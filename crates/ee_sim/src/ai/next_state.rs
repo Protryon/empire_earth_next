@@ -9,8 +9,9 @@
 #![allow(clippy::needless_range_loop)] // the C++'s loops over parallel arrays
 
 use crate::ai::lua_host::LuaHost;
-use crate::ai::next_save::{EeAiNextEvent, EeAiNextSpot, NextSave, OrderResult, PLAYERS, RESOURCES, RING};
+use crate::ai::next_save::{EeAiNextSpot, NextSave, OrderResult, StrategyEvent, PLAYERS, RESOURCES, RING};
 use crate::ai::reflex_times::ReflexTimes;
+use crate::ids::PlayerId;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 pub const THREAT_RANGE: i32 = 9;
@@ -74,14 +75,6 @@ impl Seen {
     }
 }
 
-/// An event since the last step (`EECPNextEvent`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Event {
-    pub kind: i32,
-    pub unit_type: i32,
-    pub count: i32,
-}
-
 /// Capabilities attached to the selected AI id, independent of the loaded Lua module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Capabilities {
@@ -103,9 +96,9 @@ impl LiveNext {
 
     /// The player's slot number and strategy, made when missing. The caller
     /// can read the rest of the world while it edits the strategy.
-    pub(super) fn for_player(world: &mut crate::World, me: super::CpHandle) -> (u32, &Self, &crate::World) {
+    pub(super) fn for_player(world: &mut crate::World, me: super::CpHandle) -> (PlayerId, &Self, &crate::World) {
         let player = world.player_by_handle_mut(me.0).expect("registered player");
-        let id = player.rts.player_id as u32;
+        let id = player.player_id();
         Self::ensure_in(&mut player.computer_mut().expect("computer player").objects);
         let world = &*world;
         (id, Self::existing_in(world, me).expect("strategy made above"), world)
@@ -141,7 +134,7 @@ pub struct NextState {
     pub last_seen: [u32; PLAYERS],
     pub seen_town_x: [i32; PLAYERS],
     pub seen_town_y: [i32; PLAYERS],
-    pub events: Vec<Event>,
+    pub events: Vec<StrategyEvent>,
     pub spots: Vec<Spot>,
     pub towers: Vec<Spot>,
     pub seen_citizens: [i32; PLAYERS],
@@ -287,7 +280,7 @@ impl NextState {
     pub(super) fn plan_script(
         &mut self,
         session: &super::Session,
-        id: u32,
+        id: PlayerId,
         game_seed: u32,
         entries: &[crate::ai::manifest::Entry],
     ) -> ScriptPlan {
@@ -311,7 +304,10 @@ impl NextState {
         } else if self.lua.is_some() {
             ScriptPlan::Ready
         } else {
-            ScriptPlan::Open { script: self.bind_script(entries), seed: super::lua_value::seed(game_seed, id) }
+            ScriptPlan::Open {
+                script: self.bind_script(entries),
+                seed: super::lua_value::seed(game_seed, id.raw().into()),
+            }
         }
     }
 
@@ -331,13 +327,13 @@ impl NextState {
     }
 
     /// `EECPNextEventAdd`'s body: merged with an event of the same kind and type, at most 256
-    pub fn event_add(&mut self, kind: i32, unit_type: i32, count: i32) {
-        if let Some(e) = self.events.iter_mut().find(|e| e.kind == kind && e.unit_type == unit_type) {
-            e.count = e.count.wrapping_add(count);
+    pub fn event_add(&mut self, event: StrategyEvent) {
+        if let Some(e) = self.events.iter_mut().find(|e| e.same_subject(event)) {
+            e.count = e.count.wrapping_add(event.count);
             return;
         }
         if self.events.len() < 256 {
-            self.events.push(Event { kind, unit_type, count });
+            self.events.push(event);
         }
     }
 
@@ -615,11 +611,7 @@ impl NextState {
             epoch: self.epoch as i32,
             epoch_start: self.epoch_start as u32,
             income_steps: self.income_steps as i32,
-            events: self
-                .events
-                .iter()
-                .map(|e| EeAiNextEvent { kind: e.kind as i32, unit_type: e.unit_type as i32, count: e.count as i32 })
-                .collect(),
+            events: self.events.clone(),
             script: self.script.clone(),
             started: self.started,
             failed: self.failed,
@@ -698,11 +690,7 @@ impl NextState {
             self.army_x[p] = v.army_x[p] as i32;
             self.army_y[p] = v.army_y[p] as i32;
         }
-        self.events = v
-            .events
-            .iter()
-            .map(|e| Event { kind: e.kind as i32, unit_type: e.unit_type as i32, count: e.count as i32 })
-            .collect();
+        self.events = v.events;
         self.capabilities = None;
         self.script = v.script;
         self.started = v.started;
@@ -764,6 +752,7 @@ pub fn fnv32(bytes: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::names::StrategyEventKind;
 
     #[test]
     fn native_strategy_defers_lua_and_preserves_legacy_engine_selection() {
@@ -812,7 +801,7 @@ mod tests {
         }];
         let mut s = NextState::default();
         assert_eq!(
-            s.plan_script(&session, 2, 7, &entries),
+            s.plan_script(&session, PlayerId::new(2).unwrap(), 7, &entries),
             ScriptPlan::Open { script: b"normal".to_vec(), seed: 0x0000_0007_0000_0002 }
         );
         assert_eq!(s.ai, b"default");
@@ -821,16 +810,19 @@ mod tests {
         assert!(s.capabilities.unwrap().sees_all);
         s.assign_ai(b"other");
         assert!(s.capabilities.is_none());
-        assert_eq!(s.plan_script(&session, 1, 0, &entries), ScriptPlan::Open { script: b"normal".to_vec(), seed: 1 });
+        assert_eq!(
+            s.plan_script(&session, PlayerId::new(1).unwrap(), 0, &entries),
+            ScriptPlan::Open { script: b"normal".to_vec(), seed: 1 }
+        );
         s.script.clear();
         assert_eq!(
-            s.plan_script(&session, 1, u32::MAX, &entries),
+            s.plan_script(&session, PlayerId::new(1).unwrap(), u32::MAX, &entries),
             ScriptPlan::Open { script: b"override".to_vec(), seed: 0xffff_ffff_0000_0001 }
         );
         s.failed = true;
-        assert_eq!(s.plan_script(&session, 1, 7, &entries), ScriptPlan::Failed);
+        assert_eq!(s.plan_script(&session, PlayerId::new(1).unwrap(), 7, &entries), ScriptPlan::Failed);
         s.script.clear();
-        assert_eq!(s.plan_script(&session, 2, 7, &entries), ScriptPlan::Missing);
+        assert_eq!(s.plan_script(&session, PlayerId::new(2).unwrap(), 7, &entries), ScriptPlan::Missing);
     }
 
     #[test]
@@ -888,17 +880,38 @@ mod tests {
     }
 
     #[test]
-    fn events_merge_and_cap() {
+    fn live_events_merge_with_loaded_events_only_for_the_same_subject_and_kind() {
+        use crate::ids::{ClassId, PlayerId};
+        let player = PlayerId::new(3).unwrap();
+        let class = ClassId::new(3);
         let mut s = NextState::default();
-        s.event_add(0, 7, 1);
-        s.event_add(0, 7, 2);
-        s.event_add(1, 7, 1);
+        s.event_add(StrategyEvent::from_record(StrategyEventKind::Tribute, 3, i32::MAX));
+        s.event_add(StrategyEvent::from_record(StrategyEventKind::Tribute, 259, 4));
+        s.event_add(StrategyEvent::help_request(player, 7));
+        s.event_add(StrategyEvent::unit_lost(class));
+        s.event_add(StrategyEvent::tribute(player, 1));
         assert_eq!(
             s.events,
-            vec![Event { kind: 0, unit_type: 7, count: 3 }, Event { kind: 1, unit_type: 7, count: 1 }]
+            [
+                StrategyEvent::tribute(player, i32::MIN),
+                StrategyEvent::from_record(StrategyEventKind::Tribute, 259, 4),
+                StrategyEvent::help_request(player, 7),
+                StrategyEvent::unit_lost(class),
+            ]
         );
+    }
+
+    #[test]
+    fn events_merge_and_cap() {
+        let mut s = NextState::default();
+        use StrategyEventKind::*;
+        let event = StrategyEvent::from_record;
+        s.event_add(event(UnitLost, 7, 1));
+        s.event_add(event(UnitLost, 7, 2));
+        s.event_add(event(ProductionLost, 7, 1));
+        assert_eq!(s.events, [event(UnitLost, 7, 3), event(ProductionLost, 7, 1)]);
         for k in 0..300 {
-            s.event_add(2, k, 1);
+            s.event_add(event(AdvanceLost, k, 1));
         }
         assert_eq!(s.events.len(), 256);
     }
@@ -1014,7 +1027,7 @@ mod tests {
     #[test]
     fn save_round_trip() {
         let mut s = NextState { epoch: 2, ..NextState::default() };
-        s.event_add(1, 3, 4);
+        s.event_add(StrategyEvent::from_record(StrategyEventKind::ProductionLost, 3, 4));
         s.spots.push(Spot { player: 2, x: 1, y: 2, time: 3, unit: 0 });
         s.threats.push(Spot { player: 2, x: 5, y: 6, time: 7, unit: 8 });
         s.home = vec![31, 32];

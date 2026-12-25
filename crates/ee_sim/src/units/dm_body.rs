@@ -753,7 +753,7 @@ mod multi_world_tests {
         map.tile_by_array_index_mut(idx as usize).unwrap().set_visibility_word(0, 0x0001_0000);
 
         let mut sim_player = Box::new(Player::new());
-        sim_player.rts.player_id = 1;
+        sim_player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         sim_player.rts.save_vis_map = true;
         let player = world.name_player(&mut sim_player);
         let player_id = PlayerId::new(1).unwrap();

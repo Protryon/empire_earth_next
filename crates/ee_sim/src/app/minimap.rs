@@ -96,7 +96,7 @@ impl EeAppMiniMapItem {
             let id = unit.rts.player?;
             // A loading map can refer to a staged owner before its slot is installed.
             let player = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)))?;
-            item.player = player.rts.player_id as u16;
+            item.player = player.raw_id() as u16;
             item.flag = i32::from(hides_units(class.category, class.unit_type, resource));
             item.color = if item.player == 0 {
                 let [r, g, b] = world.data.minimap_color(class.mini_map_color as u32 as usize, item.unit);
@@ -117,7 +117,7 @@ mod resource_tests {
         let mut world = crate::World::new();
         let neutral = crate::ids::PlayerId::new(0).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = 0;
+        player.rts.player_id = crate::ids::PlayerId::new(0).unwrap();
         world.set_player(neutral, player);
 
         let mut data = ee_data::tables::SimulationData::default();

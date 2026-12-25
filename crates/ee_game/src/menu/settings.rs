@@ -24,20 +24,103 @@ pub(crate) const CHECK_CONTROLS: [Id; 9] = [
 pub(crate) const MODEL_RADIOS: [Id; 3] = [Id::ModelHigh, Id::ModelMedium, Id::ModelLow];
 pub(crate) const EFFECT_RADIOS: [Id; 3] = [Id::EffectsHigh, Id::EffectsMedium, Id::EffectsLow];
 
-/// `GetGraphicsQuality`'s answer when no preset matches: Custom.
-pub const EE_SCREENS_QUALITY_CUSTOM: u32 = 5;
+/// The lines of the graphics quality combo box: the presets of the detail controls, and Custom for any other setting of
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quality {
+    Lowest,
+    Low,
+    Medium,
+    High,
+    Highest,
+    Custom,
+}
 
-/// The presets 0 (lowest) to 4 (highest): each check box's state (`kQualityCheck82` ...), in [`CHECK_CONTROLS`]' order.
-const QUALITY_CHECKS: [[bool; 9]; 5] = [
-    [false, false, false, true, false, false, false, false, false],
-    [false, false, false, true, false, false, false, false, false],
-    [false, false, false, true, true, true, true, false, false],
-    [false, true, true, true, true, true, true, false, false],
-    [true, true, true, true, true, true, true, false, false],
-];
-/// The presets' model detail and effects detail (0 low, 1 medium, 2 high: `kQualityRadios1`, `kQualityRadios2`).
-const QUALITY_MODEL: [i32; 5] = [0, 1, 1, 2, 2];
-const QUALITY_EFFECT: [i32; 5] = [0, 1, 1, 2, 2];
+impl Quality {
+    /// In the combo box's order.
+    pub const ALL: [Self; 6] = [Self::Lowest, Self::Low, Self::Medium, Self::High, Self::Highest, Self::Custom];
+
+    pub fn at(line: usize) -> Option<Self> {
+        Self::ALL.get(line).copied()
+    }
+
+    /// Its line of the combo box.
+    pub fn line(self) -> u32 {
+        self as u32
+    }
+
+    /// The hidden radio button that stands for it.
+    pub(crate) fn radio(self) -> Id {
+        match self {
+            Self::Lowest => Id::QualityLowest,
+            Self::Low => Id::QualityLow,
+            Self::Medium => Id::QualityMiddle,
+            Self::High => Id::QualityHigh,
+            Self::Highest => Id::QualityHighest,
+            Self::Custom => Id::QualityCustom,
+        }
+    }
+
+    /// What `SetGraphicsQuality` sets for a preset; Custom leaves the controls.
+    pub fn preset(self) -> Option<EeScreensPreset> {
+        let preset = |checks, detail| Some(EeScreensPreset { checks, model: detail, effect: detail });
+        match self {
+            Self::Lowest => preset([false, false, false, true, false, false, false, false, false], DetailLevel::Low),
+            Self::Low => preset([false, false, false, true, false, false, false, false, false], DetailLevel::Medium),
+            Self::Medium => preset([false, false, false, true, true, true, true, false, false], DetailLevel::Medium),
+            Self::High => preset([false, true, true, true, true, true, true, false, false], DetailLevel::High),
+            Self::Highest => preset([true, true, true, true, true, true, true, false, false], DetailLevel::High),
+            Self::Custom => None,
+        }
+    }
+
+    /// `GetGraphicsQuality`: the first preset the controls match, else Custom.
+    pub fn of(g: &EeScreensGraphics) -> Self {
+        let matches = |preset: EeScreensPreset| {
+            g.checks == preset.checks && preset.model.agrees(&g.model) && preset.effect.agrees(&g.effect)
+        };
+        Self::ALL.into_iter().find(|quality| quality.preset().is_some_and(matches)).unwrap_or(Self::Custom)
+    }
+}
+
+/// How detailed the models or the effects are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DetailLevel {
+    #[default]
+    Low,
+    Medium,
+    High,
+}
+
+impl DetailLevel {
+    /// A detail setting's level (`ShowGraphics`' switches): 0 low, 1 medium, any other value high.
+    pub fn of_setting(value: i32) -> Self {
+        match value {
+            0 => Self::Low,
+            1 => Self::Medium,
+            _ => Self::High,
+        }
+    }
+
+    /// Its place in [`MODEL_RADIOS`] and [`EFFECT_RADIOS`].
+    pub fn radio_index(self) -> usize {
+        match self {
+            Self::High => 0,
+            Self::Medium => 1,
+            Self::Low => 2,
+        }
+    }
+
+    /// The radio buttons (high, medium, low) with its own checked.
+    pub fn as_flags(self) -> [bool; 3] {
+        std::array::from_fn(|i| i == self.radio_index())
+    }
+
+    /// Whether every checked radio button (high, medium, low) is its own: none checked agrees with any level.
+    fn agrees(self, radios: &[bool; 3]) -> bool {
+        (0..3).all(|i| !radios[i] || i == self.radio_index())
+    }
+}
 
 /// The graphics controls' states as `GetGraphicsQuality` reads them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,53 +133,13 @@ pub struct EeScreensGraphics {
     pub effect: [bool; 3],
 }
 
-/// Whether the checked detail radios agree with a preset's level (2 high, 1 medium, 0 low): every checked radio's
-/// level must be the preset's (none checked agrees with any).
-fn radios_agree(radios: &[bool; 3], level: i32) -> bool {
-    (!radios[0] || level == 2) && (!radios[1] || level == 1) && (!radios[2] || level == 0)
-}
-
-/// `GetGraphicsQuality`: the first preset (0..4) the controls match, else [`EE_SCREENS_QUALITY_CUSTOM`].
-pub fn graphics_quality(g: &EeScreensGraphics) -> u32 {
-    for q in 0..5 {
-        if g.checks == QUALITY_CHECKS[q]
-            && radios_agree(&g.model, QUALITY_MODEL[q])
-            && radios_agree(&g.effect, QUALITY_EFFECT[q])
-        {
-            return q as u32;
-        }
-    }
-    EE_SCREENS_QUALITY_CUSTOM
-}
-
 /// What `SetGraphicsQuality` sets for a preset: the check boxes ([`CHECK_CONTROLS`]' order: the C++ calls
-/// `SetChecked` in that order), then the model and the effects detail radio to check (0 low, 1 medium, 2 high).
+/// `SetChecked` in that order), then the model and the effects detail radio to check.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensPreset {
     pub checks: [bool; 9],
-    pub model: i32,
-    pub effect: i32,
-}
-
-/// `SetGraphicsQuality`'s plan: none for a quality past the presets (Custom: the controls stay).
-pub fn quality_preset(quality: u32) -> Option<EeScreensPreset> {
-    let q = usize::try_from(quality).ok().filter(|&q| q < 5)?;
-    Some(EeScreensPreset { checks: QUALITY_CHECKS[q], model: QUALITY_MODEL[q], effect: QUALITY_EFFECT[q] })
-}
-
-/// The quality radio button a quality checks (`ShowGraphics`, `AdvancedGraphicsSettingsChanged`): the preset's own,
-/// 0..4, or 5, Custom (which those two also show).
-pub fn quality_radio(quality: u32) -> u32 {
-    quality.min(EE_SCREENS_QUALITY_CUSTOM)
-}
-
-/// A detail setting's radio (`ShowGraphics`' switches): 1 medium, 0 low, any other value high (2).
-pub fn detail_level(value: i32) -> i32 {
-    match value {
-        0 => 0,
-        1 => 1,
-        _ => 2,
-    }
+    pub model: DetailLevel,
+    pub effect: DetailLevel,
 }
 
 /// The texture resolution combo box's line for the setting (`ShowGraphics`): 4 the third line, 2 the second, any
@@ -129,13 +172,13 @@ pub struct EeScreensGraphicsSettings {
 
 /// `ShowGraphics`' plan: the check boxes' states in [`CHECK_CONTROLS`]' order (the C++ sets 82, 83, 84, the texture
 /// resolution line, 86, 87, 110, 88, 105, the detail radios, then 85, the v-sync box, last), the texture resolution
-/// line and the detail radios (0 low, 1 medium, 2 high).
+/// line and the detail radios.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensGraphicsShow {
     pub checks: [bool; 9],
     pub texture_line: u32,
-    pub model: i32,
-    pub effect: i32,
+    pub model: DetailLevel,
+    pub effect: DetailLevel,
 }
 
 pub fn graphics_show(s: &EeScreensGraphicsSettings) -> EeScreensGraphicsShow {
@@ -152,8 +195,8 @@ pub fn graphics_show(s: &EeScreensGraphicsSettings) -> EeScreensGraphicsShow {
             s.anti_aliasing,
         ],
         texture_line: texture_resolution_line(s.texture_resolution),
-        model: detail_level(s.model_detail),
-        effect: detail_level(s.effect_detail),
+        model: DetailLevel::of_setting(s.model_detail),
+        effect: DetailLevel::of_setting(s.effect_detail),
     }
 }
 

@@ -31,7 +31,7 @@ impl UnitEdit {
         // Stage the new owner before assigning the slot, even during a reload.
         let owner = if let Self::Player(Some(handle)) = self {
             w.player_id_of_addr(handle).or_else(|| {
-                let id = w.player_by_handle(handle)?.player_id()?;
+                let id = w.player_by_handle(handle)?.player_id();
                 w.stage_player(id, handle);
                 Some(id)
             })
@@ -106,7 +106,7 @@ mod eu_world_tests {
         let mut w = crate::World::new();
         let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = 3;
+        owner.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
         let handle = w.register_unplaced_player(owner);
         let slot = crate::ids::PlayerId::new(3).unwrap();
         Player(Some(handle)).apply_in(&mut w, unit);
@@ -223,12 +223,12 @@ mod eu_world_tests {
 
         let pid = PlayerId::new(1).unwrap();
         let mut player_a = Box::new(crate::world::Player::new());
-        player_a.rts.player_id = 1;
+        player_a.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         let player_handle_a = world_a.name_player(&mut player_a);
         world_a.set_player(pid, player_a);
 
         let mut player_b = Box::new(crate::world::Player::new());
-        player_b.rts.player_id = 1;
+        player_b.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         let player_handle_b = world_b.name_player(&mut player_b);
         world_b.set_player(pid, player_b);
 

@@ -267,7 +267,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
             let tree = w.tech_mut().new_tree();
             w.tech_mut().tree_fields_mut(tree).current_epoch = unit_type as i32;
             let mut pl = Box::new(Player::new());
-            pl.rts.player_id = 1;
+            pl.rts.player_id = ee_sim::ids::PlayerId::new(1).unwrap();
             pl.objects.technologies = Some(tree);
             let pl_handle = w.name_player(&mut pl);
             w.set_player(pid, pl);

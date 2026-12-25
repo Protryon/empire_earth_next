@@ -480,7 +480,7 @@ fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee
 
 fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, sim_world: &mut ee_sim::World) {
     let player = gc::records::owner_of(u, sim_world)
-        .map_or(-1, |player| i64::from(gc::records::player_rts(player, sim_world).player_id));
+        .map_or(-1, |player| i64::from(gc::records::player_id(player, sim_world).raw()));
     let [x, y] = gc::records::with_unit(u, |rec| rec.rts.tile_or_far(), sim_world);
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",

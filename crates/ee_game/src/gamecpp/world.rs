@@ -534,12 +534,13 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
         i += 1;
     }
     let mut i = sim_world.staged_game.players.len() as u32;
-    while i <= 16 {
+    while let Some(id) = PlayerId::from_index(i as usize) {
         if player(i, sim_world).is_some() {
             i += 1;
             continue;
         }
-        let pl = super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, Some((&name, i)), sim_world);
+        let pl =
+            super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, Some((&name[..], id)), sim_world);
         for c in 0..=16usize {
             if used[c] {
                 continue;
@@ -578,10 +579,16 @@ pub(crate) fn apply_engines(
         let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl) else {
             continue;
         };
-        let id = super::records::player_rts(pl, sim_world).player_id as u64;
-        let Some(slot) = sim_world.game_options.player(id as usize) else { continue };
+        let id = super::records::player_id(pl, sim_world);
+        let Some(slot) = sim_world.game_options.player(id.index()) else { continue };
         let choice = slot.fields.engine;
-        let picked = crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, choice, u64::from(seed), id - 1, id);
+        let picked = crate::cp_engine::cp_engine_resolve(
+            &sim_world.shared.log,
+            choice,
+            u64::from(seed),
+            id.index() as u64 - 1,
+            id,
+        );
         crate::ai_host::engine_set_fresh(owner, cp, picked, sim_world);
     }
 }
@@ -971,7 +978,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             crate::ui_runtime::ui_objects::UiSignal::DockShortcut(dock).post();
         }
         if sim_world.staged_game.fields.is_loaded_game
-            && (super::records::player_rts(player, sim_world).player_id as i64)
+            && i64::from(super::records::player_id(player, sim_world).raw())
                 < map_players(sim_world.staged_game.fields.map, sim_world)
         {
             ee_sim::units::tile_sight_host::fog_seen_in(owner, Some(player), sim_world);
@@ -1183,7 +1190,7 @@ pub fn move_to_slot(
         owner.camera.set_following(false);
     }
     super::records::with_player_mut(old, |p| p.rts.slot = own_slot, sim_world);
-    let id = super::records::player_rts(pl, sim_world).player_id as u8 as usize;
+    let id = super::records::player_id(pl, sim_world).index();
     if crate::gamecpp::net::global().is_server() {
         super::session_objs::with_current_server(|t| t.fast_selection_id = t.fast_selection[id]);
     } else {

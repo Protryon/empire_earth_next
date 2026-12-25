@@ -34,23 +34,62 @@ pub fn reason_name(reason: i64) -> &'static CStr {
     }
 }
 
-/// A tribute this AI received (the sender in the event's `unit_type`, the amount in `count`).
-pub const EVENT_TRIBUTE: i64 = 5;
-/// Another AI asked this one for troops (the sender in `unit_type`, the wanted count in `count`).
-pub const EVENT_HELP_REQUEST: i64 = 6;
+/// What happened to a computer player since its strategy's last step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StrategyEventKind {
+    #[default]
+    UnitLost,
+    ProductionLost,
+    AdvanceLost,
+    NoSite,
+    GroupWants,
+    /// A tribute this AI received: its subject is the sender, its count the amount.
+    Tribute,
+    /// Another AI asked this one for troops: its subject is the sender.
+    HelpRequest,
+    /// Another number in a save. It is saved again as it was.
+    Unknown(i32),
+}
 
-/// The events' kinds (EECPNextEventKind 0..6): `unknown` is what any other kind is called ("unknown" in the script's
-/// view, "?" in the trace).
-pub fn event_name(kind: i64, unknown: &'static CStr) -> &'static CStr {
-    match kind {
-        0 => c"unit_lost",
-        1 => c"production_lost",
-        2 => c"advance_lost",
-        3 => c"no_site",
-        4 => c"group_wants",
-        EVENT_TRIBUTE => c"tribute",
-        EVENT_HELP_REQUEST => c"help_request",
-        _ => unknown,
+impl StrategyEventKind {
+    pub const fn from_number(number: i32) -> Self {
+        match number {
+            0 => Self::UnitLost,
+            1 => Self::ProductionLost,
+            2 => Self::AdvanceLost,
+            3 => Self::NoSite,
+            4 => Self::GroupWants,
+            5 => Self::Tribute,
+            6 => Self::HelpRequest,
+            _ => Self::Unknown(number),
+        }
+    }
+
+    pub const fn number(self) -> i32 {
+        match self {
+            Self::UnitLost => 0,
+            Self::ProductionLost => 1,
+            Self::AdvanceLost => 2,
+            Self::NoSite => 3,
+            Self::GroupWants => 4,
+            Self::Tribute => 5,
+            Self::HelpRequest => 6,
+            Self::Unknown(number) => number,
+        }
+    }
+
+    /// Its name in scripts and the trace.
+    pub const fn name(self) -> Option<&'static CStr> {
+        Some(match self {
+            Self::UnitLost => c"unit_lost",
+            Self::ProductionLost => c"production_lost",
+            Self::AdvanceLost => c"advance_lost",
+            Self::NoSite => c"no_site",
+            Self::GroupWants => c"group_wants",
+            Self::Tribute => c"tribute",
+            Self::HelpRequest => c"help_request",
+            Self::Unknown(_) => return None,
+        })
     }
 }
 
@@ -119,9 +158,18 @@ mod tests {
         assert_eq!(reason_name(12), c"unexplored");
         assert_eq!(reason_name(13), c"no_dropoff");
         assert_eq!(reason_name(0), c"-");
-        assert_eq!(event_name(4, c"?"), c"group_wants");
-        assert_eq!(event_name(5, c"unknown"), c"tribute");
-        assert_eq!(event_name(6, c"unknown"), c"help_request");
+        assert_eq!(StrategyEventKind::GroupWants.name(), Some(c"group_wants"));
+        assert_eq!(StrategyEventKind::Tribute.name(), Some(c"tribute"));
+        assert_eq!(StrategyEventKind::HelpRequest.name(), Some(c"help_request"));
+    }
+
+    #[test]
+    fn a_strategy_event_keeps_its_number() {
+        for number in [i32::MIN, -1, 0, 1, 2, 3, 4, 5, 6, 7, i32::MAX] {
+            let kind = StrategyEventKind::from_number(number);
+            assert_eq!(kind.number(), number);
+            assert_eq!(kind.name().is_some(), (0..7).contains(&number));
+        }
     }
 
     #[test]

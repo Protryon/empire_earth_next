@@ -25,7 +25,7 @@ impl Control {
             Self::LoadStatus => 2,
             Self::LoadLabel => 3,
             Self::PlayerName(row) => 4 + row,
-            Self::PlayerBar(row) => 20 + row,
+            Self::PlayerBar(row) => row.wrapping_add(20),
         }
     }
 }

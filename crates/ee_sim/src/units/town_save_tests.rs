@@ -234,7 +234,7 @@ fn only_applying_to_a_live_player_restores_the_saved_town_sequence() {
     w.area_ids.town = 90;
     w.area_ids.herd = 17;
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 4;
+    player.rts.player_id = crate::ids::PlayerId::new(4).unwrap();
     let p = w.register_unplaced_player(player);
     w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: 12, ..Default::default() }));
     assert!(prepare(&mut w, crate::ids::PlayerHandle::fixture(999), true).is_none());
@@ -271,7 +271,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     let manager = EeAStarCmRecord::new();
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.rts.player_id = 1;
+    owner.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     owner.lists = Some(Box::default());
     let player = world.register_unplaced_player(owner);
     let (_, town) = world.towns_mut().alloc_town(player);

@@ -121,7 +121,7 @@ pub fn civilization_fields(player: Option<&crate::world::Player>) -> (Vec<u8>, b
         r.i32(-1);
         return (r.0, false);
     };
-    r.i32(p.rts.player_id as i64)
+    r.i32(p.raw_id() as i64)
         .i32(p.fields.population_limit_bonus as i64)
         .f32(p.fields.tribute_fee)
         .u32(p.fields.bb44 as u32)
@@ -542,7 +542,7 @@ mod tests {
     fn civilization_upgrade_halves_keep_missing_classes_and_player_fields() {
         let mut world = crate::World::new();
         let mut p = crate::world::Player::new();
-        p.rts.player_id = 4;
+        p.rts.player_id = PlayerId::new(4).unwrap();
         p.saved.civ_upgrades_purchased = true;
         p.fields.mining_limit = 9;
         assert!(civilization_fields(Some(&p)).1);

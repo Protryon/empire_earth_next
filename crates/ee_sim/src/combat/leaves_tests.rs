@@ -484,7 +484,7 @@ fn sight_resolves_cloak_and_visibility_against_the_published_viewer() {
     let owner = PlayerId::new(3).unwrap();
     for slot in [viewer, owner] {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = slot.index() as u32;
+        player.rts.player_id = slot;
         player.rts.save_vis_map = true;
         w.set_player(slot, player);
     }

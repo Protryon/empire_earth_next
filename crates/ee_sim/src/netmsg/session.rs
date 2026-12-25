@@ -222,7 +222,7 @@ pub trait SessHost {
     fn human(&mut self, player: PlayerHandle, sim_world: &crate::World) -> bool;
     fn player_slot(&mut self, player: PlayerHandle, sim_world: &crate::World) -> Option<NetSlot>;
     fn has_human(&mut self, player: PlayerHandle, sim_world: &crate::World) -> bool;
-    fn player_id(&mut self, player: PlayerHandle, sim_world: &crate::World) -> u32;
+    fn player_id(&mut self, player: PlayerHandle, sim_world: &crate::World) -> PlayerId;
     fn set_slot(&mut self, player: PlayerHandle, slot: Option<NetSlot>, sim_world: &mut crate::World);
     fn set_firewall(&mut self, player: PlayerHandle, behind: bool, sim_world: &mut crate::World);
     fn set_player_name(&mut self, player: PlayerHandle, m: &Self::Msg, world: &mut crate::World);
@@ -1141,7 +1141,7 @@ pub fn reconnect_wait_timed_out<H: SessHost + ?Sized>(s: &mut Session<H>, sim_wo
         if let Some(p) = player.filter(|&p| s.h.has_human(p, sim_world)) {
             let id = s.h.player_id(p, sim_world);
             let slot = NetSlot::to_wire(s.h.player_slot(p, sim_world));
-            let m = s.h.new_record(Kind::MigrationSlotInfo, &[i64::from(id), i64::from(slot)]);
+            let m = s.h.new_record(Kind::MigrationSlotInfo, &[i64::from(id.raw()), i64::from(slot)]);
             s.h.local_input(m, None);
         }
     }
@@ -1155,8 +1155,8 @@ pub fn reconnect_wait_timed_out<H: SessHost + ?Sized>(s: &mut Session<H>, sim_wo
 }
 
 /// A lagging player's bit (`(unsigned char)(1 << ((unsigned char)id - 1))`: the shift count as x86 masks it)
-pub fn lag_bit(player_id: i64) -> u16 {
-    let shift = (player_id as u8) as i32 - 1;
+pub fn lag_bit(player: PlayerId) -> u16 {
+    let shift = i32::from(player.raw()) - 1;
     1u32.wrapping_shl(shift as u32) as u8 as u16
 }
 
@@ -1170,7 +1170,7 @@ pub fn report_laggers<H: SessHost + ?Sized>(h: &mut H, slots: &[NetSlot], flag: 
             for &slot in slots {
                 if let Some(p) = s.h.player_by_slot(slot, sim_world) {
                     let id = s.h.player_id(p, sim_world);
-                    mask |= lag_bit(i64::from(id));
+                    mask |= lag_bit(id);
                 }
             }
             if mask != s.h.server(|t| t.lag_mask) || flag {
@@ -1668,8 +1668,8 @@ mod tests {
         fn has_human(&mut self, _: PlayerHandle, _sim_world: &crate::World) -> bool {
             false
         }
-        fn player_id(&mut self, player: PlayerHandle, _sim_world: &crate::World) -> u32 {
-            player.raw() as u32 - 10
+        fn player_id(&mut self, player: PlayerHandle, _sim_world: &crate::World) -> PlayerId {
+            PlayerId::from_index(player.raw() - 10).unwrap()
         }
         fn set_slot(&mut self, _: PlayerHandle, _: Option<NetSlot>, _sim_world: &mut crate::World) {}
         fn set_firewall(&mut self, _: PlayerHandle, _: bool, _sim_world: &mut crate::World) {}
@@ -1813,10 +1813,10 @@ mod tests {
         assert_eq!(ping_quality(500), 0.4);
         assert_eq!(ping_quality(750), 0.2);
         assert_eq!(ping_quality(751), 0.0);
-        assert_eq!(lag_bit(1), 1);
-        assert_eq!(lag_bit(8), 0x80);
-        assert_eq!(lag_bit(9), 0); // the byte cast drops the bit
-        assert_eq!(lag_bit(0), 0); // a shift of -1 is x86's 31
+        assert_eq!(lag_bit(PlayerId::new(1).unwrap()), 1);
+        assert_eq!(lag_bit(PlayerId::new(8).unwrap()), 0x80);
+        assert_eq!(lag_bit(PlayerId::new(9).unwrap()), 0); // the byte cast drops the bit
+        assert_eq!(lag_bit(PlayerId::new(0).unwrap()), 0); // a shift of -1 is x86's 31
         assert_eq!(refusal(CONNECTION_NAME_IN_USE, true), Some((IDS_PLAYER_NAME_ALREADY_EXIST_IN_GAME, Leave::Show)));
         assert_eq!(refusal(CONNECTION_GAME_IN_PROGRESS_AS_SENT, true), Some((IDS_GAME_IS_IN_PROGRESS, Leave::Show)));
         assert_eq!(refusal(CONNECTION_GAME_IN_PROGRESS, false), Some((IDS_GAME_IS_IN_PROGRESS, Leave::Versions)));

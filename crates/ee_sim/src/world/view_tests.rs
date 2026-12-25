@@ -145,7 +145,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     t0.add_unit_raw(tree_h);
 
     let mut sim_player = Box::new(crate::world::Player::new());
-    sim_player.rts.player_id = 1;
+    sim_player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     sim_player.rts.slot = 0xff;
     sim_player.rts.sees_all = true;
     sim_player.objects.color = ee_base::math::types::GeColor { red: 0.25, green: 0.5, blue: 0.75 };
@@ -246,7 +246,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         cargo.unit.complex_unit = Some(cargo_id);
     });
     // keep f.player populated for direct FakePlayer checks
-    f.player.head.rts.player_id = 1;
+    f.player.head.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     f.player.head.rts.slot = 0xff;
     f.player.head.rts.sees_all = true;
     f.player.head.objects.color = ee_base::math::types::GeColor { red: 0.25, green: 0.5, blue: 0.75 };
@@ -724,7 +724,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
 
     let pid = crate::ids::PlayerId::new(2).unwrap();
     let mut pl = Box::new(crate::world::player::Player::new());
-    pl.rts.player_id = 2;
+    pl.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     world.set_player(pid, pl);
     let pl_handle = world.player_key(pid);
 
@@ -990,7 +990,7 @@ fn ai_checksum_follows_the_published_roster_of_the_supplied_arena() {
     let mut record = FakeWorld::default();
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     player.saved.resource_caps[2..7].copy_from_slice(&[0, 0, 0, 0, 5]);
     let handle = world.register_unplaced_player(player);
     record.rts.num_players = 2;

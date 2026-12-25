@@ -188,7 +188,7 @@ fn world() -> (WorldStore, [UnitHandle; 4]) {
     ReplaceSets(&[DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut w);
     for (id, other) in [(1, 2), (2, 1)] {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = id;
+        player.rts.player_id = crate::ids::PlayerId::from_index(id as usize).unwrap();
         player.saved.enemies[other] = 1;
         w.set_player(crate::ids::PlayerId::new(id as u8).unwrap(), player);
     }

@@ -110,7 +110,7 @@ fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
     use crate::units::cu_records::Change;
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.rts.player_id = 7;
+    owner.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     let player = world.register_unplaced_player(owner);
     let at = [3, 4];
     let (group, action) = (RouteCursor::Lone { owner: player, at }, &mut RouteEdit::Single).prepare_in(&mut world);
@@ -355,7 +355,7 @@ fn point(world: &mut crate::World, x: i32, y: i32) -> UnitHandle {
 fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.lists = Some(Box::default());
     let owner = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
@@ -408,7 +408,7 @@ fn an_order_without_a_route_gets_no_point() {
     use crate::units::goal_obj::goal_new_in;
     let mut w = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.lists = Some(Box::default());
     let owner = w.name_player(&mut player);
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
@@ -472,7 +472,7 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
     let a = point(&mut world, 0, 0);
     let b = point(&mut world, 1, 0);
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     for (n, h) in [(1, a), (2, b)] {
         world.units_mut().get_by_handle_mut(h).unwrap().rts.unit_id = 0x0100_0000 | n;
         player.buckets[n as usize].first = Some(h);
@@ -644,7 +644,7 @@ fn replacing_a_last_link_waits_for_detach_before_retaining_its_successor() {
 fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
     let mut w = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     let handle = w.name_player(&mut player);
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let group = new_group_in(w.patrol_groups_mut());
@@ -671,7 +671,7 @@ fn point_creation_registers_the_goals_current_route_after_the_callback() {
     use crate::world::GoalKind;
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 7;
+    player.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     player.lists = Some(Box::default());
     let owner = world.register_unplaced_player(player);
     let goal = goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);

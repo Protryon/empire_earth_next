@@ -14,7 +14,7 @@ mod sites;
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::ids::{CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;

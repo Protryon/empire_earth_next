@@ -115,7 +115,7 @@ impl Seat {
 
     fn configure(&self, player: &mut Player) {
         let handle = player.key();
-        player.rts.player_id = u32::from(self.id.raw());
+        player.rts.player_id = self.id;
         player.rts.slot = self.slot;
         player.rts.next_unique_id = self.next_unit;
         player.rts.sees_all = self.sees_all;
@@ -269,7 +269,7 @@ impl Roster {
             let id = PlayerId::from_index(i).unwrap();
             if Some(id) == existing {
                 let p = world.player(id).ok_or("missing existing human")?;
-                if p.raw_id() != u32::from(id.raw())
+                if p.player_id() != id
                     || p.is_computer()
                     || p.computer().is_some()
                     || p.objects.computer_player.is_some()
@@ -285,7 +285,7 @@ impl Roster {
             if let Some(difficulty) = catalog {
                 use crate::units::player_body::{game::Construction, InstallPlayer, NewKind, TreeBinding};
                 let mut player = Box::new(Player::new());
-                player.rts.player_id = u32::from(seat.id.raw());
+                player.rts.player_id = seat.id;
                 player.rts.slot = u8::MAX;
                 let kind = if seat.computer.is_some() { NewKind::Computer } else { NewKind::Human };
                 let handle = Construction::new(player, kind, false).stage_native(world, difficulty)?;
@@ -325,7 +325,7 @@ impl Roster {
         }
         let mut seats = Vec::new();
         for (id, p) in world.players() {
-            if p.raw_id() != u32::from(id.raw()) {
+            if p.player_id() != id {
                 return Err("mismatched player ID");
             }
             let computer = match (p.kind.kind, p.computer()) {

@@ -1,6 +1,8 @@
 //! EE-SIM's options (TEST ONLY): the command line, a `--games` line's words and the game options they share, with
 //! the C library's number parsing the C++ driver used (`atol`, `atof`, `strtoul(.., 0)`).
 
+use crate::lobby::lobby_form::Control as LobbyControl;
+
 /// One game's options (the C++ driver's `Options`; the defaults are the oracle's game).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
@@ -10,7 +12,7 @@ pub struct Options {
     pub map_type: String,
     pub difficulty: String,
     /// `--lobby CONTROL=VALUE`
-    pub lobby: Vec<(i32, String)>,
+    pub lobby: Vec<(LobbyControl, String)>,
     pub game_seconds: f64,
     pub sample_seconds: f64,
     pub wall_timeout: f64,
@@ -328,7 +330,11 @@ pub fn game_option(args: &[String], index: &mut usize, o: &mut Options, make_dir
         "--difficulty" => o.difficulty = v,
         "--lobby" => {
             let Some(eq) = v.find('=') else { return Taken::Bad("--lobby CONTROL=VALUE".into()) };
-            o.lobby.push((c_atol(&v[..eq]), v[eq + 1..].to_string()));
+            let number = c_atol(&v[..eq]);
+            let Some(control) = u32::try_from(number).ok().and_then(LobbyControl::from_number) else {
+                return Taken::Bad(format!("--lobby: the lobby has no control {number}"));
+            };
+            o.lobby.push((control, v[eq + 1..].to_string()));
         }
         "--game-seconds" => o.game_seconds = c_atof(&v),
         "--sample-seconds" => o.sample_seconds = c_atof(&v),

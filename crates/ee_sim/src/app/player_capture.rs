@@ -111,7 +111,7 @@ pub(crate) fn capture_player_state(world: &crate::World, player: Option<&Player>
     let Some(pl) = player else { return };
     let Some(events) = pl.events.events.as_deref() else { return };
     let mut r = Vec::new();
-    put(&mut r, pl.rts.player_id as u32);
+    put(&mut r, pl.raw_id());
     put(&mut r, game_time);
     put_hash(&mut r, statistics_digest(&pl.stats_store, pl.statistics.end_time));
     put_hash(&mut r, events_digest(events));

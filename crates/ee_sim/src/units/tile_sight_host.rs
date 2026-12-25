@@ -545,7 +545,7 @@ mod tests {
         map.set_grid_slot(0, 0, Some(idx));
 
         let mut sim_player = Box::new(Player::new());
-        sim_player.rts.player_id = 1;
+        sim_player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         sim_player.rts.save_vis_map = true;
         let player = world.name_player(&mut sim_player);
         let player_id = PlayerId::new(1).unwrap();
@@ -614,7 +614,7 @@ mod tests {
         session.update(|world| {
             world.set_standalone_rate(2, 1.);
             let mut other = Box::new(Player::new());
-            other.rts.player_id = 4;
+            other.rts.player_id = crate::ids::PlayerId::new(4).unwrap();
             world.set_player(PlayerId::new(4).unwrap(), other);
             world.map_mut().unwrap().tile_by_array_index_mut(0).unwrap().resize_visibility(3);
         });

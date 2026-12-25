@@ -5,6 +5,8 @@
 use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::ids::PlayerId;
 
+use crate::lobby::lobby_form::Control as LobbyControl;
+
 /// The session's physics clock and worker state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverPhysics {
@@ -69,9 +71,9 @@ pub trait Game: Send + Sync {
     /// The control's trigger fired on the UI thread. None: the UI thread did not answer.
     fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<Press>;
     /// A lobby combo's lines and the selected one.
-    fn combo_lines(&self, control: i32) -> Option<(Vec<String>, Option<usize>)>;
+    fn combo_lines(&self, control: LobbyControl) -> Option<(Vec<String>, Option<usize>)>;
     /// A lobby combo's line picked on the UI thread; false when the lobby is not on top. None as for `click`.
-    fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
+    fn combo_select(&self, control: LobbyControl, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
     /// The lobby is on top and set up: a pick holds as soon as it is made.
     fn lobby_ready(&self) -> bool;
     /// The interface has handled everything posted to it, and what that posted in turn (waits for it).
@@ -209,10 +211,10 @@ impl Game for CppGame {
     fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<Press> {
         super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(screen, control, sim_world))
     }
-    fn combo_lines(&self, control: i32) -> Option<(Vec<String>, Option<usize>)> {
+    fn combo_lines(&self, control: LobbyControl) -> Option<(Vec<String>, Option<usize>)> {
         super::sim_host::combo_lines(control)
     }
-    fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool> {
+    fn combo_select(&self, control: LobbyControl, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool> {
         super::sed_run::on_ui(released, move |sim_world| super::sim_host::combo_select(control, index, sim_world))
     }
     fn lobby_ready(&self) -> bool {

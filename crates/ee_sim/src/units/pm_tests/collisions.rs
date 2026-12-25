@@ -105,11 +105,11 @@ fn push_inputs_track_the_last_waypoint_and_directional_relations() {
     let mine = crate::ids::PlayerId::new(1).unwrap();
     let theirs = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.saved.enemies[2] = 1;
     world.set_player(mine, player);
     let mut other = Box::new(crate::world::Player::new());
-    other.rts.player_id = 2;
+    other.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     world.set_player(theirs, other);
     let mut unit = crate::world::Unit::new(true);
     unit.rts.player = Some(mine);

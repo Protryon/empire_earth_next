@@ -118,7 +118,7 @@ fn installed_checksum_follows_owned_computer_records_without_live_links() {
     let mut w = crate::World::new();
     let id = crate::ids::PlayerId::new(2).unwrap();
     let mut p = Box::new(crate::world::Player::new_computer());
-    p.rts.player_id = 2;
+    p.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     p.saved.resource_caps[6] = 5;
     let mut place = crate::cp::placement::EeCpPlacementObj::new(w.name_player(&mut p));
     place.town = Some([2, 3]);
@@ -143,7 +143,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     use crate::world::player::Player;
     let mut world = crate::World::new();
     let mut ai = Box::new(Player::new_computer());
-    ai.rts.player_id = 3;
+    ai.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
     ai.saved.resource_caps[6] = -1;
     let cp = ai.computer_mut().unwrap();
     cp.fields.population_cap = 12;
@@ -156,7 +156,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     ai.objects.computer_player = Some(a);
     world.set_player(crate::ids::PlayerId::new(3).unwrap(), ai);
     let mut human = Box::new(Player::new());
-    human.rts.player_id = 1;
+    human.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     human.saved.resource_caps[6] = 5;
     let b = world.register_unplaced_player(human);
     let mut dump = Vec::new();

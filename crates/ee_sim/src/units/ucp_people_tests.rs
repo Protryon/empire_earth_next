@@ -494,7 +494,7 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
     player.saved.enemies[5] = 1;
     world.set_player(mine, player);
     let mut enemy = Box::new(Player::new());
-    enemy.rts.player_id = 5;
+    enemy.rts.player_id = crate::ids::PlayerId::new(5).unwrap();
     world.set_player(theirs, enemy);
     let mut other = Box::new(Unit::new(true));
     other.rts.player = Some(theirs);

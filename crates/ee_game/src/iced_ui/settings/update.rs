@@ -90,18 +90,18 @@ impl SettingsScreen {
                 self.state.show_blood = on;
                 Action::new(Id::ShowBlood, Check(on))
             }
-            Message::QualityPreset(q) => {
-                self.state.quality = q;
-                if let Some(p) = quality_preset(q as u32) {
+            Message::QualityPreset(quality) => {
+                self.state.quality = quality;
+                if let Some(p) = quality.preset() {
                     self.state.hidden_checks =
                         [p.checks[0], p.checks[1], p.checks[2], p.checks[3], p.checks[7], p.checks[8]];
                     self.state.shadows = p.checks[4];
                     self.state.clouds = p.checks[5];
                     self.state.battlefield_ambients = p.checks[6];
-                    self.state.model_detail = DetailLevel::from_i32(p.model);
-                    self.state.effect_detail = DetailLevel::from_i32(p.effect);
+                    self.state.model_detail = p.model;
+                    self.state.effect_detail = p.effect;
                 }
-                Action::new(Id::Quality, Pick(q as u32))
+                Action::new(Id::Quality, Pick(quality.line()))
             }
             Message::ModelDetail(level) => {
                 if self.state.model_detail != level {

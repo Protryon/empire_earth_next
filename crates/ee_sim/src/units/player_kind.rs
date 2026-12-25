@@ -356,7 +356,7 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
 
     let mut world = crate::World::new();
     let mut pl = Box::new(crate::world::Player::new_computer());
-    pl.rts.player_id = 1;
+    pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     pl.kind.kind = EeUnitsPlayerKindTag::Computer;
     pl.saved.resource_caps[2] = 40;
     let player = world.register_unplaced_player(pl);

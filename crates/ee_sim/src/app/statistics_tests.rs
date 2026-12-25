@@ -200,7 +200,7 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = id;
+        player.rts.player_id = crate::ids::PlayerId::from_index(id as usize).unwrap();
         player.rts.slot = id as u8;
         player.rts.observer_mode = false;
         player.saved.game_result = 0;

@@ -293,7 +293,7 @@ fn fixture_queues_the_same_control_changes_and_rejects_unusable_targets() {
         (Id::Cancel, FixtureAct::Click, Message::Cancel),
         (Id::Shadows, FixtureAct::Check(false), Message::Shadows(false)),
         (Id::MusicOff, FixtureAct::Check(true), Message::MusicQuality(MusicQuality::Off)),
-        (Id::Quality, FixtureAct::Pick(1), Message::QualityPreset(1)),
+        (Id::Quality, FixtureAct::Pick(1), Message::QualityPreset(Quality::Low)),
         (Id::MusicVolume, FixtureAct::Range(42), Message::MusicVolume(42)),
     ] {
         assert_eq!(fixture(control, input), screen.update(message));
@@ -338,7 +338,7 @@ fn one_trigger_per_detail_or_music_quality_change() {
     ] {
         check_event(&mut s, &mut controls, message, SettingsEvent::DetailChanged);
     }
-    check_event(&mut s, &mut controls, Message::QualityPreset(2), SettingsEvent::QualityPicked);
+    check_event(&mut s, &mut controls, Message::QualityPreset(Quality::Medium), SettingsEvent::QualityPicked);
     for (quality, event) in [(MusicQuality::Off, 78), (MusicQuality::Low, 77), (MusicQuality::High, 76)] {
         check_event(&mut s, &mut controls, Message::MusicQuality(quality), SettingsEvent::of_control(event).unwrap());
         let again = s.update(Message::MusicQuality(quality)).unwrap();
@@ -386,21 +386,21 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
 fn quality_preset_and_detail_controls_stay_in_sync() {
     let mut s = screen();
     // Choosing Lowest preset (0) turns off shadows/clouds/ambients and sets model/effect to Low
-    assert_eq!(s.update(Message::QualityPreset(0)), Some(Action::new(Id::Quality, Pick(0))));
+    assert_eq!(s.update(Message::QualityPreset(Quality::Lowest)), Some(Action::new(Id::Quality, Pick(0))));
     assert!(!s.state.shadows && !s.state.clouds && !s.state.battlefield_ambients);
     assert_eq!(s.state.model_detail, DetailLevel::Low);
     assert_eq!(s.state.effect_detail, DetailLevel::Low);
 
     // Re-clicking an already selected radio fires no event. Keep the explicit Custom selection.
-    s.update(Message::QualityPreset(EE_SCREENS_QUALITY_CUSTOM as usize));
+    s.update(Message::QualityPreset(Quality::Custom));
     s.update(Message::ModelDetail(DetailLevel::Low));
     s.update(Message::EffectDetail(DetailLevel::Low));
-    assert_eq!(s.state.quality, EE_SCREENS_QUALITY_CUSTOM as usize);
-    s.update(Message::QualityPreset(0));
+    assert_eq!(s.state.quality, Quality::Custom);
+    s.update(Message::QualityPreset(Quality::Lowest));
 
     // Toggling Shadows on no longer matches any preset -> switches quality to Custom (5)
     assert_eq!(s.update(Message::Shadows(true)), Some(Action::new(Id::Shadows, Check(true))));
-    assert_eq!(s.state.quality, EE_SCREENS_QUALITY_CUSTOM as usize);
+    assert_eq!(s.state.quality, Quality::Custom);
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn texts_read_populates_strings_and_initial_state_without_mutating_host() {
     assert_eq!(t.output_devices, vec!["S33148", "Headphones", "Speakers"]);
     assert_eq!(t.output_devices[t.initial.output_device], "Headphones");
     assert_eq!(t.initial.window_mode, 1);
-    assert_eq!(t.initial.quality, 4);
+    assert_eq!(t.initial.quality, Quality::Highest);
     assert_eq!(t.initial.music_volume, 65);
     assert_eq!(t.initial.sound_volume, 80);
     assert_eq!(t.initial.autosave_minutes, 15);

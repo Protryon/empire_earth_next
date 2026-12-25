@@ -30,7 +30,7 @@ enum Charge {
 
 impl Charge {
     fn prepare(self, world: &mut crate::World, player: Option<PlayerHandle>, upgrade: CivUpgrade) -> Option<PlayerId> {
-        let seat = world.player_by_handle(player)?.player_id()?;
+        let seat = world.player_by_handle(player)?.player_id();
         let allow = match self {
             Self::Free => return Some(seat),
             Self::Accepted { fallback_custom } => crate::world::WorldView::from_world(world)
@@ -669,7 +669,7 @@ mod tests {
         let handle = owner.update(|world| {
             let id = PlayerId::new(2).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.player_id = 2;
+            player.rts.player_id = PlayerId::new(2).unwrap();
             player.fields.share_bonus = 3;
             player.saved.high_ground_bonus = 3.5;
             player.civilization.max_points = 90;
@@ -733,7 +733,7 @@ mod tests {
     fn staged_purchase_needs_only_the_borrowed_world() {
         let mut world = crate::World::new();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 4;
+        player.rts.player_id = PlayerId::new(4).unwrap();
         let buyer = world.register_unplaced_player(player);
         let ready = CivilizationEdit::new(&mut world, buyer.into())
             .purchase(up(1), None, Charge::Accepted { fallback_custom: true })
@@ -854,7 +854,7 @@ mod tests {
         let slot = PlayerId::new(2).unwrap();
         owner.update(|world| {
             let mut p = Box::new(Player::new());
-            p.rts.player_id = 2;
+            p.rts.player_id = PlayerId::new(2).unwrap();
             p.saved.civ_upgrades_purchased = true;
             world.set_player(slot, p);
         });

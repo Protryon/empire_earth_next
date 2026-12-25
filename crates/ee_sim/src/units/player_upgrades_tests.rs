@@ -13,7 +13,7 @@ const NEW_UPGRADE: Option<StatsHandle> = Some(StatsHandle::fixture(0x0e40_0000))
 
 fn player(upgrade: Option<StatsHandle>) -> Box<Player> {
     let mut p = Box::new(Player::new());
-    p.rts.player_id = 1;
+    p.rts.player_id = PlayerId::new(1).unwrap();
     p.objects.upgrades = vec![None, None, upgrade];
     p
 }

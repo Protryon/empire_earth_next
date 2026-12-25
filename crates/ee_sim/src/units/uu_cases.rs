@@ -211,7 +211,7 @@ pub(super) struct Visibility(pub Option<UnitHandle>);
 impl crate::units::player::PlayerQuery for Visibility {
     type Output = u32;
     fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> u32 {
-        let pid = w.player_id_of_addr(player).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
+        let pid = w.player_id_of_addr(player).and_then(|id| w.player(id)).map_or(0, |pl| pl.player_id().index());
         w.units()
             .get_by_handle(self.0)
             .and_then(|u| w.map()?.tile_at_pos(u.rts.tile?))
@@ -884,7 +884,7 @@ mod tests {
         let mut make = |id: u8| {
             let pid = PlayerId::new(id).unwrap();
             let mut p = Box::new(Player::new());
-            p.rts.player_id = u32::from(id);
+            p.rts.player_id = crate::ids::PlayerId::new(id).unwrap();
             p.saved.enemies[2] = 1;
             p.saved.enemies[0] = 1;
             w.set_player(pid, p);
@@ -924,7 +924,7 @@ mod tests {
             let mut w = World::new();
             let pid = PlayerId::new(1).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.player_id = 1;
+            player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             player.rts.save_vis_map = true;
             w.set_player(pid, player);
 

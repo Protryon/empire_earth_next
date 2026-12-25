@@ -292,7 +292,7 @@ struct RepairSource {
 }
 
 fn prepare(world: &mut crate::World, p: crate::ids::PlayerHandle, apply: bool) -> Option<RepairSource> {
-    let player = world.player_by_handle(p)?.player_id()?;
+    let player = world.player_by_handle(p)?.player_id();
     if apply {
         restore_counter(&mut world.area_ids.town, world.pending_towns.as_deref());
     }

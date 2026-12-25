@@ -172,7 +172,7 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
     let roster = |speed| {
         let mut world = World::new();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         world.set_player(seat, player);
         world.initialize_player_groups(seat);
@@ -311,7 +311,7 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
     let roster = |speed| {
         let mut world = World::new();
         let mut p = Box::new(Player::new());
-        p.rts.player_id = 1;
+        p.rts.player_id = PlayerId::new(1).unwrap();
         p.kind.kind = EeUnitsPlayerKindTag::Human;
         world.set_player(seat, p);
         world.set_standalone_rate(2, speed);

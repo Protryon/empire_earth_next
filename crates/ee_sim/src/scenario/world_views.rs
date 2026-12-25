@@ -667,7 +667,7 @@ pub(super) fn effect_unit_in(
         damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
         tile: u.rts_fields().tile_xy.map(Into::into),
         on_tile: u.tile_in(world).is_some(),
-        player: player.and_then(|p| PlayerId::from_index(p.id() as usize)),
+        player: player.map(|p| p.player_id()),
         player_index: match view {
             Some(view) => player_index(view, player.map(|p| p.key())),
             None => u.player_id(),
@@ -902,10 +902,9 @@ pub(super) fn matching_parent_units(
             let unit = UnitView::from_world_handle(world, handle);
             let class = unit.as_ref().and_then(|u| u.class_in(world)).map(|k| k.unit_type()).unwrap_or_default();
             super::object::accepts_class(&mut catalog, &filter, class, sim_world)
-                && unit
-                    .and_then(|u| u.player_in(world))
-                    .map_or(Some(PlayerId::GAIA), |player| PlayerId::from_index(player.id() as usize))
-                    .is_some_and(|owner| owners.contains(&owner))
+                && owners.contains(
+                    &unit.and_then(|u| u.player_in(world)).map_or(PlayerId::GAIA, |player| player.player_id()),
+                )
         })
         .collect()
 }
@@ -1340,8 +1339,7 @@ impl ScenarioEdit<'_, '_> {
         phase: super::class_effects::Phase,
         record: Option<&mut super::class_effects::ClassRecord>,
     ) -> Option<super::class_effects::SightAction> {
-        let player =
-            slot.and_then(|slot| self.recipient(slot)).map(|p| (p.key(), PlayerId::from_index(p.id() as usize)));
+        let player = slot.and_then(|slot| self.recipient(slot)).map(|p| (p.key(), p.player_id()));
         let manager = self.effect_manager();
         phase.advance(self.world, player, manager, ty, change, record)
     }
@@ -1705,7 +1703,7 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(PlayerId) -> Option<PlayerVi
         ScenarioRead::Variable(a, b) => Some(slot(a)?.player().saved.scenario_variables[at(b, 10)?] as i64),
         ScenarioRead::Tribute(a, b) => Some(slot(a)?.player().saved.tributes[at(b, 10)?] as i64),
         ScenarioRead::MiningLimit(a) => Some(slot(a)?.player().fields.mining_limit as i64),
-        ScenarioRead::PlayerId(a) => Some(slot(a)?.player().rts.player_id as i64),
+        ScenarioRead::PlayerId(a) => Some(slot(a)?.player().raw_id() as i64),
         ScenarioRead::PlayerComputer(a) => fl(slot(a).is_some_and(|p| p.has_computer_player())),
         ScenarioRead::ComputerDifficulty(a) => {
             Some(slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.difficulty as i64))
@@ -1887,7 +1885,7 @@ impl ScenarioRecords<'_> {
             player: retained
                 .as_ref()
                 .and_then(|unit| unit.player_in(self.world))
-                .and_then(|p| PlayerId::from_index(p.id() as usize))
+                .map(|p| p.player_id())
                 .unwrap_or(PlayerId::GAIA),
             class: retained.and_then(|unit| unit.class_in(self.world)).map(|c| c.unit_type()).unwrap_or_default(),
             alive: saved.hit_points() as i32 > 0,

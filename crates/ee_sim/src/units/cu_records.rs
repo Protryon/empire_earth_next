@@ -165,7 +165,7 @@ impl ClassField {
 // Only placed players can participate in this lookup.
 fn stance(from: Option<&Player>, to: Option<&Player>) -> i64 {
     match (from, to) {
-        (Some(a), Some(b)) => i64::from(a.saved.enemies[b.raw_id() as usize]),
+        (Some(a), Some(b)) => i64::from(a.saved.enemies[b.player_id().index()]),
         _ => 0,
     }
 }

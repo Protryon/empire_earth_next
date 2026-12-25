@@ -180,7 +180,7 @@ pub enum CampaignField {
 }
 
 /// The control of the single player menu's name box.
-pub(super) const SP_NAME_BOX: u32 = 8;
+pub(crate) const SP_NAME_BOX: u32 = 8;
 
 /// The toolkit's and the game's calls the menus make. Texts are the game's UTF-8 bytes.
 pub trait MenuHost {

@@ -824,7 +824,7 @@ fn archive_resolves_replaced_technology_tree_after_copy() {
     let saved = SavedTree.read(&world, Some(player));
     let p = world.player_by_handle_mut(player).unwrap();
     p.objects.technologies = Some(new);
-    p.rts.player_id = 12;
+    p.rts.player_id = crate::ids::PlayerId::new(12).unwrap();
     assert_eq!(ArchiveTree::AfterCopy { player }.resolve(&mut world), Some(new));
     assert_eq!(saved, (0x8fff_ffff, Some(old)));
     assert_eq!(SavedTree.read(&world, Some(player)), (0x8fff_ffff, Some(new)));

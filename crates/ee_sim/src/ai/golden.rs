@@ -112,10 +112,11 @@ fn name_tables() {
     got.clear();
     // kinds 5 and 6 are this branch's tribute and help_request events (the C++ named both "?").
     for e in -1..=6 {
+        let kind = names::StrategyEventKind::from_number(e);
         got.push(format!(
             "event {e} {} {}",
-            names::event_name(e, c"?").to_str().unwrap(),
-            names::event_name(e, c"unknown").to_str().unwrap()
+            kind.name().unwrap_or(c"?").to_str().unwrap(),
+            kind.name().unwrap_or(c"unknown").to_str().unwrap()
         ));
     }
     check("event", &got);

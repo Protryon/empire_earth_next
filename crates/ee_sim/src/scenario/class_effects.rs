@@ -236,10 +236,10 @@ struct ClassTarget {
 }
 
 impl ClassTarget {
-    fn resolve(world: &crate::World, player: Option<(PlayerHandle, Option<PlayerId>)>, ty: Option<ClassId>) -> Self {
+    fn resolve(world: &crate::World, player: Option<(PlayerHandle, PlayerId)>, ty: Option<ClassId>) -> Self {
         let Some((player, id)) = player else { return Self::default() };
         let upgrade = ty.and_then(|ty| *world.player_by_handle(player)?.objects.upgrades.get(ty.index())?);
-        Self { player: Some(player), id, upgrade }
+        Self { player: Some(player), id: Some(id), upgrade }
     }
 
     fn start(&self, world: &mut crate::World, change: AttributeChange) -> Option<SightChange> {
@@ -314,7 +314,7 @@ impl Phase {
     pub(super) fn advance(
         self,
         world: &mut crate::World,
-        player: Option<(PlayerHandle, Option<PlayerId>)>,
+        player: Option<(PlayerHandle, PlayerId)>,
         manager: Option<crate::ids::ScenarioManagerId>,
         ty: Option<ClassId>,
         change: AttributeChange,
@@ -458,7 +458,7 @@ mod tests {
         while let Some(action) = arena.update(|world| {
             phase.advance(
                 world,
-                Some((player, PlayerId::new(1))),
+                Some((player, PlayerId::new(1).unwrap())),
                 Some(manager),
                 Some(ClassId::new(0)),
                 change(ClassAttribute::LineOfSight, false, 9),
@@ -511,7 +511,7 @@ mod tests {
         owner.update(|world| {
             let action = Phase::Start.advance(
                 world,
-                Some((player, PlayerId::new(1))),
+                Some((player, PlayerId::new(1).unwrap())),
                 Some(manager),
                 Some(ClassId::new(0)),
                 change(ClassAttribute::Power, false, 17),

@@ -32,7 +32,7 @@ use crate::ai::lua_api::*;
 use crate::ai::names_db::class_at;
 use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
 use crate::ai::units_events::{is_building, Event, Notice, Notification};
-use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
+use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, Refusal, MAX_IDS};
 use crate::ai::units_save::UnitEventKind;
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
@@ -41,8 +41,8 @@ use crate::world::{view::Header, ClassView, PlayerView, StatsView, TileView, Uni
 use ee_base::math::um;
 
 use admission::{
-    begin, begin_selection, done, ids_len, order_tiles, point_arg, result, run, trace_cmd, valid_order_point, Test,
-    BAD_ARGUMENT, CANNOT_AFFORD, CANNOT_DO, CANNOT_PLACE, COST_COMMAND, LIMIT, NOT_SEEN, OK, UNEXPLORED,
+    accept, begin, begin_selection, done, ids_len, order_tiles, point_arg, refuse, run, trace_cmd, valid_order_point,
+    Test, COST_COMMAND,
 };
 pub(super) use micro::MicroScan;
 pub(crate) use micro::{on_dealt_in, on_taken_in, swaps_notice, unit_notice, DamageNotice};
@@ -56,9 +56,7 @@ use orders::{
 use orders::{plain, queue, tech_by_name};
 #[cfg(test)]
 use places::tile_size;
-use places::{
-    lua_drop_site, lua_enemy_force, lua_find_site, lua_player_file, lua_shore, lua_test_town, lua_wall, NOT_IN_EPOCH,
-};
+use places::{lua_drop_site, lua_enemy_force, lua_find_site, lua_player_file, lua_shore, lua_test_town, lua_wall};
 use reads::{
     lua_events, lua_get, lua_map, lua_me, lua_memory, lua_players, lua_reach, lua_resources, lua_seen, lua_strength,
     lua_test_tile, lua_tile, lua_time, lua_unit, lua_units,
@@ -420,7 +418,7 @@ impl<'t> BindingWorld<'t> {
 #[derive(Clone, Copy)]
 struct Actor {
     handle: PlayerHandle,
-    id: u32,
+    id: crate::ids::PlayerId,
     sees_all: bool,
     tree: Option<crate::ids::TechTreeId>,
     enemies: [bool; crate::world::view::EE_WORLD_PLAYER_SLOTS],
@@ -432,7 +430,7 @@ impl Actor {
     fn capture(p: PlayerView<'_>) -> Self {
         Self {
             handle: p.key(),
-            id: p.id(),
+            id: p.player_id(),
             sees_all: p.sees_all(),
             tree: p.tech_tree_id(),
             enemies: std::array::from_fn(|i| p.enemy(i) != 0),
@@ -444,7 +442,7 @@ impl Actor {
     fn key(&self) -> PlayerHandle {
         self.handle
     }
-    fn id(&self) -> u32 {
+    fn player_id(&self) -> crate::ids::PlayerId {
         self.id
     }
     fn sees_all(&self) -> bool {
@@ -463,10 +461,10 @@ impl Actor {
         self.view(world).into_iter().flat_map(move |p| p.units_in(world))
     }
     fn allied(&self, p: &PlayerView<'_>) -> bool {
-        self.handle == p.key() || !self.enemies.get(p.id() as usize).copied().unwrap_or(false)
+        self.handle == p.key() || !self.enemies[p.player_id().index()]
     }
     fn tile_seen(&self, tile: &TileView<'_>) -> bool {
-        tile.visibility(self.id as usize) > 1 || self.sees_all
+        tile.visibility(self.id.index()) > 1 || self.sees_all
     }
 }
 
@@ -535,7 +533,7 @@ impl<'t> CommandSeat<'t> {
     }
 
     fn tile_explored(&self, tile: &TileView<'_>) -> bool {
-        tile.visibility(self.me.id() as usize) > 0 || self.me.sees_all()
+        tile.visibility(self.me.player_id().index()) > 0 || self.me.sees_all()
     }
 
     /// Recheck the attacker after goal callbacks. Friendly units are
@@ -730,7 +728,7 @@ fn centi(v: f32) -> i32 {
 // The state's work for the game
 
 fn tile_seen(me: &PlayerView<'_>, tile: &TileView<'_>) -> bool {
-    tile.visibility(me.id() as usize) > 1 || me.sees_all()
+    tile.visibility(me.player_id().index()) > 1 || me.sees_all()
 }
 
 fn installed_player(world: &crate::World, slot: usize) -> Option<PlayerView<'_>> {

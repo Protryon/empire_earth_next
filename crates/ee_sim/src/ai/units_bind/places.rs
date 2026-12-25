@@ -2,8 +2,6 @@
 
 use super::*;
 
-pub(super) const NOT_IN_EPOCH: i32 = 10;
-
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 pub(super) fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
@@ -41,17 +39,17 @@ pub(super) fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Some((unit_type?.raw().into(), tech, tiles, affordable))
     });
     let Some((unit_type, tech, [(x1, y1), (x2, y2)], affordable)) = plan else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     let Some(affordable) = affordable else {
-        trace_cmd(&g, s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
-        return result(l, NOT_IN_EPOCH, 0, 0);
+        trace_cmd(&g, s, "wall", Some(Refusal::NotInEpoch), 0, unit_type, 0);
+        return refuse(l, Refusal::NotInEpoch);
     };
     if !affordable {
-        trace_cmd(&g, s, "wall", CANNOT_AFFORD, 0, unit_type, x1);
-        return result(l, CANNOT_AFFORD, 0, 0);
+        trace_cmd(&g, s, "wall", Some(Refusal::CannotAfford), 0, unit_type, x1);
+        return refuse(l, Refusal::CannotAfford);
     }
-    let me_id = g.me.id() as i64;
+    let me_id = g.me.player_id().raw() as i64;
     let m = message(
         GameMessageKind::BuildWall,
         Execution::Selection,
@@ -435,7 +433,7 @@ pub(super) fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let visibility = (me.id() as usize, me.sees_all());
+    let visibility = (me.player_id().index(), me.sees_all());
     let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(map, visibility, [x, y], [sea, land], max))
     else {
         return 0;

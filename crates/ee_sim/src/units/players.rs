@@ -132,11 +132,11 @@ mod tests {
         let mut w = crate::World::new();
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.player_id = 1;
+        p.rts.player_id = PlayerId::new(1).unwrap();
         w.set_player(slot, p);
         let live = w.player_key(slot).unwrap();
         let mut staged = Box::new(crate::world::Player::new());
-        staged.rts.player_id = 1;
+        staged.rts.player_id = PlayerId::new(1).unwrap();
         let staged = w.register_unplaced_player(staged);
         reset_record(&mut w, staged);
         assert_eq!(w.unit_players.enemy(staged, 1), Some(0));

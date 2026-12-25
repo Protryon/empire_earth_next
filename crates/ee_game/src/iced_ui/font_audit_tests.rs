@@ -740,7 +740,7 @@ fn audit_every_screen(
     a.audited += 1;
 
     // 13. save_game (real English texts + file list + text_input)
-    files.set_edit_text(save_game::CONTROL_SAVE_NAME, b"Empire Save 1");
+    files.set_edit_text(crate::menu::save_load::NAME_BOX, b"Empire Save 1");
     let mut save = save_game::Snapshot::localized(false, |id| host.real_str(id));
     save.read_model(&files);
     let s = save_game::SaveGameDialog::new(save_game::Assets::synthetic(), save);

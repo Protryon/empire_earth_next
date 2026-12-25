@@ -177,7 +177,7 @@ fn citizen_mask_and_first_team_come_from_the_staged_player() {
     let mut upgrade = UnitClassUpgrade::new(Some(class));
     upgrade.fields.terrain_mask = 1 | 2 | 0x1000;
     let mut pl = Box::new(Player::new());
-    pl.rts.player_id = 4;
+    pl.rts.player_id = crate::ids::PlayerId::new(4).unwrap();
     pl.objects.upgrades.resize(known::unit::CITIZEN.index() + 1, None);
     pl.objects.upgrades[known::unit::CITIZEN.index()] = Some(world.register_upgrade(upgrade));
     let player = world.register_unplaced_player(pl);

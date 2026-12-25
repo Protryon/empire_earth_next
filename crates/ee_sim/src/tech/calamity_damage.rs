@@ -360,7 +360,7 @@ mod tests {
         ReplaceSets(&[DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut world);
         for slot in 0..=2 {
             let mut player = Box::new(Player::new());
-            player.rts.player_id = u32::from(slot);
+            player.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
             if slot == 1 {
                 player.saved.enemies[0] = 1;
                 player.saved.enemies[2] = 1;

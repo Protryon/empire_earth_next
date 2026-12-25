@@ -67,7 +67,7 @@ pub fn enemies_in(world: &crate::World, player: Option<PlayerHandle>, other_play
         return false;
     };
     let (Some(p), Some(o)) = (world.player(pid), world.player(oid)) else { return false };
-    p.saved.enemies.get(o.rts.player_id as usize).copied().unwrap_or(0) != 0
+    p.saved.enemies.get(o.rts.player_id.index()).copied().unwrap_or(0) != 0
 }
 
 pub fn held_distance_in(world: &crate::World, unit: Option<UnitHandle>, other: UnitHandle) -> f32 {

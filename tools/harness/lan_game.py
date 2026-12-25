@@ -115,10 +115,12 @@ def parse_lobby(text):
     return out
 
 
-def read_checksums(path):
+def read_checksums(path, offset=0):
     """EE_TEST_CHECKSUMS' file -> [{field: text}] in order, without a last line the game was stopped in. A tick that
     waited for the other end's orders wrote the line before it again: once is enough."""
-    text = pathlib.Path(path).read_text(encoding='ascii')
+    with pathlib.Path(path).open('rb') as file:
+        file.seek(offset)
+        text = file.read().decode('ascii')
     lines = text[:text.rfind('\n') + 1].splitlines()
     return [dict(word.split('=', 1) for word in line.split())
             for before, line in zip([None] + lines, lines) if line != before]
@@ -624,7 +626,7 @@ def net_add_direct(g, name, address):
 # Launch settings from the original two-player exercise. Only unit limit and variant
 # are reported in the game's units instead of the staging list's zero-based index.
 MP_SETTINGS = dict(map_size=1, resources=0, unit_limit=500, epoch_end=14, variant=2, wonders=3)
-MP_ROWS = dict(map_size=6, resources=5, unit_limit=24, epoch_end=16, variant=2, wonders=7)
+MP_ROWS = dict(map_size=6, resources=5, unit_limit=100, epoch_end=16, variant=2, wonders=7)
 
 
 def wait_mp_settings(g):
@@ -640,19 +642,24 @@ def mp_row(key, value):
     return value
 
 
-def mp_row_center(rect, height, count, current, target):
+def mp_list(rect, height, count, current):
     """LobbyCombo puts the list below when it fits, else above or on the roomier side."""
     left, top, width, h = rect
     line = max(h, 12)
     below = height - top - h
     full = line * count + 2
     down = full <= below or (full > top and below >= top)
-    visible = min(count, max(1, ((below if down else top) - 2) // line))
+    visible = min(count, max(1, int(((below if down else top) - 2) // line)))
     first = min(current - visible // 2, count - visible) if current >= visible else 0
-    if not first <= target < first + visible:
-        raise RuntimeError(f'staging row {target} outside visible rows {first}..{first + visible - 1}')
     y = top + h if down else max(0, top - visible * line - 2)
-    return left + width // 2, y + 1 + (target - first) * line + line // 2
+    return range(first, first + visible), (left + width // 2, y + 1 + line // 2, line)
+
+
+def mp_row_center(rect, height, count, current, target):
+    rows, (x, y, line) = mp_list(rect, height, count, current)
+    if target not in rows:
+        raise RuntimeError(f'staging row {target} outside visible rows {rows.start}..{rows.stop - 1}')
+    return x, y + (target - rows.start) * line
 
 
 def choose_mp_row(g, key, count, current, target):
@@ -665,19 +672,25 @@ def choose_mp_row(g, key, count, current, target):
     window = fixture_driver.window_state(g)['window']
     if not rect or not window:
         raise RuntimeError(f'cannot locate {widget} in the staging window')
-    x, y = mp_row_center(rect, window[1], count, current, target)
-    fixture_game.lclick(g, st['form'], x, y, f'select {key}: entry {target}')
+    # The unit limit now runs to 5,000 in steps of 50. If the requested row is
+    # outside the popup, choose its nearest visible edge and reopen around it.
+    rows, _ = mp_list(rect, window[1], count, current)
+    row = min(max(target, rows.start), rows.stop - 1)
+    if abs(row - target) >= abs(current - target):
+        raise RuntimeError(f'cannot reach {key} row {target} from row {current}')
+    x, y = mp_row_center(rect, window[1], count, current, row)
+    fixture_game.lclick(g, st['form'], x, y, f'select {key}: entry {row}')
+    return row
 
 
 def configure_mp_capture(g):
     """Choose the same match on any initial defaults, using the host's actual staging controls."""
     state = g.wait_net(lambda s: MP_SETTINGS.keys() <= s.keys(), 'the LAN launch settings', 30)
     for key, target in MP_SETTINGS.items():
-        if state[key] == target:
-            continue
-        choose_mp_row(g, key, MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
-        state = g.wait_net(lambda s: s.get(key) == target, f'{key} set to {target}', 30)
-        fixture_game.wait_iced_synced(g, f'{key} drawn')
+        while state[key] != target:
+            row = choose_mp_row(g, key, MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
+            state = g.wait_net(lambda s: key in s and mp_row(key, s[key]) == row, f'{key} row {row}', 30)
+            fixture_game.wait_iced_synced(g, f'{key} drawn')
     wait_mp_settings(g)
 
 
@@ -1369,36 +1382,42 @@ def lost_host(a, host, joiner, third, summary):
         check_checksums(a, ends, summary, None)
 
 
-def skip_cinematic(host, joiner, summary):
-    """--skip-cinematic: the scenario opens with a cinematic. The joiner's Escape must leave it running at both ends, the
-    host's must end it at both."""
+def cinematic_key(g, key):
+    """Send a real key through the window queue, including when an OK notice covers the HUD."""
+    fixture_driver.focus_game(g, take=True)
+    form = g.state()['form']
+    if form != GAME and fixture_game.modal_dialog_view(g.raw()) != 'modal_dialog:message':
+        raise RuntimeError(f'cinematic: expected the HUD or an OK notice, got form {form}')
+    g.note(f'CINEMATIC {key} on form {form}')
+    fixture_driver.hold_key(g, form, key, 150)
+
+
+def skip_cinematic(host, joiner, summary, key):
+    """In a scenario with a long opening cinematic, only the host can skip it for everyone."""
     def cinematic(g):
         return g.state()['telemetry'].get('cinematic') == 1
 
-    def escape(g):
-        fixture_driver.focus_game(g, take=True)
-        fixture_driver.hold_key(g, GAME, 'escape', 80)
-
+    summary['cinematic_key'] = key
     for g in (host, joiner):
         g.wait(lambda s: s['telemetry'].get('cinematic') == 1, 'the cinematic', 60)
     time.sleep(3)
     host.capture('cinematic')
-    escape(joiner)
+    cinematic_key(joiner, key)
     end = time.monotonic() + 8
     while time.monotonic() < end:
         if not (cinematic(host) and cinematic(joiner)):
-            raise RuntimeError('the joiner\'s Escape ended the cinematic')
+            raise RuntimeError(f"the joiner's {key} ended the cinematic")
         time.sleep(0.2)
-    joiner.note('CINEMATIC goes on after the joiner\'s Escape')
+    joiner.note(f"CINEMATIC goes on after the joiner's {key}")
     began = time.monotonic()
-    escape(host)
+    cinematic_key(host, key)
     seconds = summary['cinematic_skipped'] = {}
     while len(seconds) < 2:
         for g in (host, joiner):
             if g.label not in seconds and not cinematic(g):
                 seconds[g.label] = round(time.monotonic() - began, 1)
         if time.monotonic() - began > 20:
-            raise RuntimeError(f'20 s after the host\'s Escape the cinematic ended only at {list(seconds)}')
+            raise RuntimeError(f"20 s after the host's {key} the cinematic ended only at {list(seconds)}")
         time.sleep(0.1)
     host.note(f'CINEMATIC skipped by the host, gone after {seconds} s')
     host.capture('cinematic-skipped')
@@ -1514,6 +1533,11 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
         g.wait_net(lambda s: s['file'] == 1, 'the saved game held', 120)
     host.note(f'SHARED {shared.name}: held at both ends')
     shared.unlink()   # the launch writes it again, at both ends, from the room's bytes
+    again = summary['again'] = dict(saved=size, rows=rows)
+    if a.checksums:
+        # At rest in the lobby. The same files receive both games, and the
+        # ticks between the save and leaving can repeat after restoring.
+        again['checksum_offsets'] = {g.label: (g.out / 'checksums.txt').stat().st_size for g in ends}
     ready_and_launch(a, host, joiner, 2)
     for path in saves:
         if not path.is_file():
@@ -1523,7 +1547,6 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
     if not kept.is_file() or kept.read_bytes() != own:
         raise RuntimeError(f'the joiner\'s own {shared.name} is not kept as {kept.name}')
     joiner.note(f'KEPT the joiner\'s own {shared.name} as {kept.name} ({len(own)} bytes)')
-    again = summary['again'] = dict(saved=size, rows=rows)
     play(a, ends, out, again, 'again')
 
 
@@ -1560,7 +1583,9 @@ WOUNDED_TO = 7
 
 def check_checksums(a, ends, summary, wounded):
     """The checksums both ends wrote, compared tick by tick; with --desync-check they must differ from the wound on."""
-    result = summary['checksums'] = compare_checksums(*(read_checksums(g.out / 'checksums.txt') for g in ends))
+    offsets = summary.get('checksum_offsets', {})
+    rows = (read_checksums(g.out / 'checksums.txt', offsets.get(g.label, 0)) for g in ends)
+    result = summary['checksums'] = compare_checksums(*rows)
     found = result['difference']
     if wounded is not None:
         result['wounded'] = wounded
@@ -1949,7 +1974,7 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.skip_cinematic:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
-        skip_cinematic(host, joiner, summary)
+        skip_cinematic(host, joiner, summary, a.skip_cinematic)
     if a.joiner_orders:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
@@ -2128,9 +2153,9 @@ def main():
                          'gets from the host\'s lobby')
     ap.add_argument('--scenario', type=pathlib.Path, metavar='FILE',
                     help='play this scenario (.scn, with two open players) instead of a random map')
-    ap.add_argument('--skip-cinematic', action='store_true',
-                    help='with --scenario, which opens with a cinematic of over 20 s: only the host\'s Escape may end it, '
-                         'at both ends')
+    ap.add_argument('--skip-cinematic', nargs='?', choices=('escape', 'f1'), const='escape', type=str.lower,
+                    help="with --scenario and a cinematic of over 20 s, test the joiner's and host's skip key "
+                         "(default Escape). Only the host may end it, at both ends")
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
@@ -2217,8 +2242,8 @@ def main():
         ap.error('--skip-cinematic needs --scenario')
     if a.scenario and (a.mod_map or a.ai_players or a.computer or not a.scenario.is_file()):
         ap.error('--scenario needs a file, and no --mod-map, --ai-players or --computer')
-    if a.checksums and a.share_file:
-        ap.error('--checksums compares one game: not with --share-file')
+    if a.desync_check and a.share_file:
+        ap.error('--desync-check deliberately breaks the first game and cannot be used with --share-file')
     if a.desync_check and not a.checksums:
         ap.error('--desync-check needs --checksums')
     if a.computer and (a.lobby_only or a.share_file):

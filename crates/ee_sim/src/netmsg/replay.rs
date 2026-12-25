@@ -265,7 +265,7 @@ impl<'a, 'data> Execution<'a, 'data> {
             None
         } else {
             let Some(sender) = command_sender(world, slot) else { return Ok(None) };
-            let id = usize::from(sender.rts.player_id as u8);
+            let id = sender.player_id().index();
             if id >= SEATS {
                 return Err(Error::InvalidPlayer { index, slot });
             }

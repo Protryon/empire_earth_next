@@ -25,7 +25,7 @@ fn game_dimensions(world: &World) -> (i32, i32) {
 
 /// Seats without layers or a wall planner counter retain the ordinary EENU encoding.
 pub fn save(world: &World, slot: PlayerId) -> Option<Vec<u8>> {
-    let player = world.player(slot).filter(|p| p.raw_id() == u32::from(slot.raw()))?;
+    let player = world.player(slot).filter(|p| p.player_id() == slot)?;
     let state = player.computer()?.objects.units_state(world)?;
     with_layers(world, dimensions(installed_danger_size(world)), state, state.save())
 }
@@ -85,8 +85,7 @@ fn with_layers(world: &World, size: (i32, i32), state: &super::UnitsState, units
 /// Validate the entire terrain-dependent prefix and legacy block before
 /// changing the seat. Never import handles from the original arena.
 pub fn restore(world: &mut World, slot: PlayerId, bytes: &[u8]) -> bool {
-    let Some(player) = world.player(slot).filter(|p| p.raw_id() == u32::from(slot.raw()) && p.computer().is_some())
-    else {
+    let Some(player) = world.player(slot).filter(|p| p.player_id() == slot && p.computer().is_some()) else {
         return false;
     };
     restore_layers(world, CpHandle(player.handle()), bytes, dimensions(installed_danger_size(world)))

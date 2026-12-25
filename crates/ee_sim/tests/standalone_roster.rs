@@ -99,7 +99,7 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
 fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
     let mut world = World::new();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     let tree = world.tech_mut().new_tree();
     player.objects.technologies = Some(tree);
     let handle = world.name_player(&mut player);
@@ -173,7 +173,7 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
         fields.current_epoch = 5;
         fields.end_epoch = 8;
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.lists = Some(Box::default());
         player.objects.technologies = Some(tree);
         let handle = world.register_unplaced_player(player);

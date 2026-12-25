@@ -798,7 +798,7 @@ mod tests {
         let mut world = crate::World::new();
         let pid = crate::ids::PlayerId::new(2).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = 2;
+        player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         let handle = world.name_player(&mut player);
         world.set_player(pid, player);
         let mut unit = Box::new(crate::world::Unit::new(true));

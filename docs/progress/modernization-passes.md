@@ -52,3 +52,22 @@ decisions on format and scope first.
 Lanes run the Rust gate and the unsafe census ratchet. The coordinator merges the finished lanes on one integration
 branch and runs both game builds, the oracle, render comparison and `tools/gates.sh` there before pushing `rust`.
 Simulation results, save bytes and network bytes must not change in any of these passes.
+
+## Batch 35
+
+On 25 December, after batch 34's sound loading and private records, the next three passes covered
+[screen controls](rust-base1.md), [player numbers](typed-handles.md) and [the scripts' events](typed-operations.md).
+The checks used the same Classic scripts for both binaries.
+
+- The Linux Rust gate passed with 10,612 tests passed and 10 ignored. Both profiles linked. The data and
+  compiler checks, unsafe census and Clippy on Linux and the Windows and macOS targets passed.
+- Seeds 2 through 7 matched batch 34 for 18,516 ticks and the complete AI traces. Two late games matched
+  for another 2,744 ticks. All twelve saves at 1,000 and 1,900 seconds across six settings continued identically.
+- The editor replay matched all 9,358 lines.
+- All 28 campaign and damaged-file cases passed. The eight Linux live exercises passed under Xvfb, including
+  unit orders, construction, patrol in the editor and a LAN game.
+- The two Rust builds passed the direct image comparison on all 102 views. Both failed the same frozen images
+  on this Linux machine (5/8 tour, 13/24 multiplayer and 33/70 iced). Both measured 6.38% in the editor tab
+  body, above the frozen region's 5% limit. The images and tolerances are unchanged.
+- The older C++ capture comparisons also failed on both builds. Comparing the two Rust builds directly gave
+  identical digests for the oracle (636), late games (646) and unit profile (636).

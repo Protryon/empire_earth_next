@@ -1245,7 +1245,7 @@ fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation()
     let mut world = crate::World::new();
     let owner = PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     world.set_player(owner, player);
     let class = ClassId::new(3);
     let mut c = UnitClass::new();

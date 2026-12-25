@@ -797,8 +797,7 @@ pub(crate) struct CarrierLoad {
 impl CarrierLoad {
     pub(super) fn read(world: &crate::World, unit: Option<UnitHandle>, player: Option<PlayerId>) -> Self {
         let target = (crate::units::unit_queries::UnitQueries { unit, class: None }).resolve(world);
-        let player =
-            player.or_else(|| target.owner().and_then(crate::world::Player::player_id)).unwrap_or(PlayerId::GAIA);
+        let player = player.or_else(|| target.owner().map(crate::world::Player::player_id)).unwrap_or(PlayerId::GAIA);
         let kind = crate::units::tech_cases::carrier_fighter(target.world, player).unwrap_or(CARRIER_DEFAULT_CLASS);
         let class = target.world.unit_classes().handle_at(kind.index());
         let cargo = target.unit().map_or(0, |u| u.complex.cargo.len() as i32);

@@ -17,7 +17,7 @@ class LanSettings(unittest.TestCase):
     def host(self):
         host = Mock()
         host.raw.return_value = 'window 1024 768\n'
-        widgets = {i: dict(key='ws_' + k, rect=(x, y, 169, 23)) for i, (k, (x, y, _, _)) in enumerate(self.rows.items())}
+        widgets = {i: dict(key='ws_' + k, rect=(float(x), float(y), 169.0, 23.0)) for i, (k, (x, y, _, _)) in enumerate(self.rows.items())}
         host.state.return_value = dict(form=12, iced_top_form=30, iced=widgets)
         return host
 
@@ -78,6 +78,23 @@ class LanSettings(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'missing target'):
             lan_game.configure_mp_capture(host)
         host.capture.assert_not_called()
+
+    @patch.object(lan_game.fixture_game, 'lclick')
+    @patch.object(lan_game.fixture_game, 'wait_iced_synced')
+    def test_unit_limit_from_2000_reopens_at_each_selected_row(self, synced, pick):
+        host = self.host()
+        # The first visible row of the popup moves as the selection changes.
+        limits = iter([2000, 1400, 800, 500, 500])
+
+        def wait(predicate, what, timeout):
+            state = dict(lan_game.MP_SETTINGS, unit_limit=next(limits))
+            self.assertTrue(predicate(state), what)
+            return state
+
+        host.wait_net.side_effect = wait
+        lan_game.configure_mp_capture(host)
+        self.assertEqual([c.args[2:4] for c in pick.call_args_list], [(123, 22), (123, 22), (123, 229)])
+        self.assertEqual(host.iclick.call_count, 3)
 
     def test_scroll_offset_follows_a_selection_near_the_end(self):
         # Only 20 rows fit above this control, so the last four push the first four out.

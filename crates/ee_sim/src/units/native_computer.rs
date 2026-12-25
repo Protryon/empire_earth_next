@@ -129,10 +129,7 @@ impl NativeComputer {
         player: crate::ids::PlayerId,
     ) -> Result<(), &'static str> {
         use crate::ai::{next_game, next_state::NextState, units_bind, CpHandle};
-        let seat = world
-            .player(player)
-            .filter(|p| p.raw_id() == u32::from(player.raw()))
-            .ok_or("invalid native controller seat")?;
+        let seat = world.player(player).filter(|p| p.player_id() == player).ok_or("invalid native controller seat")?;
         let objects = &seat.computer().ok_or("missing native computer player")?.objects;
         if objects.has_strategy() || objects.units_state.is_some() {
             return Err("native controller requires a fresh seat");

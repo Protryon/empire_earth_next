@@ -415,7 +415,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = Box::new(ee_sim::world::Player::new());
-        p.rts.player_id = i as u32;
+        p.rts.player_id = ee_sim::ids::PlayerId::from_index(i).unwrap();
         p.objects.color = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
         p.saved.enemies[..4].copy_from_slice(&k.enemies);
         let h = w.sim_world.name_player(&mut p);

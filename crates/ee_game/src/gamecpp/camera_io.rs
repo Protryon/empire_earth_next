@@ -719,7 +719,7 @@ mod reading_tests {
                     tree
                 };
                 let mut pl = Box::new(ee_sim::world::Player::new());
-                pl.rts.player_id = 1;
+                pl.rts.player_id = ee_sim::ids::PlayerId::new(1).unwrap();
                 pl.objects.technologies = Some(tree);
                 pl.lists = Some(Box::default());
                 let player = w.register_unplaced_player(pl);

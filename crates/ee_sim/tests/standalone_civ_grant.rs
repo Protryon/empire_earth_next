@@ -13,7 +13,7 @@ fn approved_choices_complete_even_without_a_class_database_or_file_capture() {
     assert!(session.update(|sim_world| choice.accept(&session, slot, rules, sim_world).is_none()));
     session.update(|world| {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 2;
+        player.rts.player_id = PlayerId::new(2).unwrap();
         player.civilization.available_points = 8;
         world.set_player(slot, player);
     });
@@ -40,7 +40,7 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
     let player = session.update(|world| {
         let mut player = Box::new(Player::new());
         player.names.name = ee_sim::wide_text::WideText::from_bytes(b"remote");
-        player.rts.player_id = 2;
+        player.rts.player_id = PlayerId::new(2).unwrap();
         player.civilization.available_points = 8;
         world.set_player(seat, player);
         world.player_key(seat)

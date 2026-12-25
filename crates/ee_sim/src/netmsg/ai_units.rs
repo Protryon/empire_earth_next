@@ -62,7 +62,7 @@ impl Orders {
                     None => {
                         let actor = sender?;
                         let named = named?;
-                        if world.player(named)?.handle() != actor.key() || actor.player_id() != Some(named) {
+                        if world.player(named)?.handle() != actor.key() || actor.player_id() != named {
                             return None;
                         }
                         Some(actor)

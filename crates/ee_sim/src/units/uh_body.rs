@@ -236,7 +236,7 @@ impl Target<'_> {
     #[cfg(not(test))]
     pub(super) fn sender_id(&self, player: Option<PlayerHandle>) -> crate::ids::PlayerId {
         crate::world::PlayerView::from_world_handle(self.world, player)
-            .and_then(|p| p.player_id())
+            .map(|p| p.player_id())
             .unwrap_or(crate::ids::PlayerId::GAIA)
     }
 

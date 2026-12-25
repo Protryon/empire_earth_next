@@ -410,7 +410,7 @@ fn event_visibility_requires_two_present_allies_sharing_sight() {
     let mut world = crate::World::default();
     let [a, b] = [1, 2].map(|id| {
         let mut pl = Box::new(Player::new());
-        pl.rts.player_id = id as _;
+        pl.rts.player_id = crate::ids::PlayerId::from_index(id as usize).unwrap();
         pl.saved.shared_los = true;
         pl.saved.enemies.fill(0);
         let handle = world.name_player(&mut pl);
@@ -501,7 +501,7 @@ fn standalone_attacks_share_temporary_sight_without_a_viewer() {
     world.set_standalone_rate(2, 1.);
     let seats = [1, 2, 3].map(|id| {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = u32::from(id);
+        player.rts.player_id = crate::ids::PlayerId::new(id).unwrap();
         player.saved.shared_los = id != 3;
         player.saved.enemies.fill(0);
         player.lists = Some(Box::default());
@@ -571,7 +571,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     world.install_map(make_map());
     let [local, ally] = [1, 2].map(|id| {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = id as _;
+        player.rts.player_id = crate::ids::PlayerId::from_index(id as usize).unwrap();
         player.saved.shared_los = true;
         player.saved.enemies.fill(0);
         player.events.events = Some(Box::default());

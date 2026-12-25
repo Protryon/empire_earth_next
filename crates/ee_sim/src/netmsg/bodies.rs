@@ -1185,7 +1185,7 @@ pub trait Simulation {
     fn chat_type(&mut self, player: Option<PlayerHandle>) -> u32;
     fn enemy(&mut self, player: Option<PlayerHandle>, index: usize) -> u32;
     fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool;
-    fn player_id(&mut self, player: Option<PlayerHandle>) -> u32;
+    fn player_id(&mut self, player: Option<PlayerHandle>) -> PlayerId;
 }
 
 pub struct View<'a>(pub &'a crate::World);
@@ -1323,8 +1323,8 @@ impl Simulation for View<'_> {
     fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool {
         self.0.player_by_handle(player).and_then(|p| p.saved.send_chat_message.get(index).copied()).unwrap_or_default()
     }
-    fn player_id(&mut self, player: Option<PlayerHandle>) -> u32 {
-        self.0.player_by_handle(player).map_or(0, |p| p.rts.player_id)
+    fn player_id(&mut self, player: Option<PlayerHandle>) -> PlayerId {
+        self.0.player_by_handle(player).map_or(PlayerId::GAIA, |p| p.player_id())
     }
 }
 

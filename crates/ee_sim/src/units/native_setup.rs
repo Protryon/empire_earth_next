@@ -389,7 +389,7 @@ impl NativePlayerState {
         let id = saved.player;
         let mut player = Box::new(Player::new());
         player.rts.slot = u8::MAX;
-        player.rts.player_id = u32::from(id.raw());
+        player.rts.player_id = id;
         player.names.name = WideText::from_bytes(&saved.name);
         player.names.human_name = WideText::new();
         player.names.civilization_file = CivilizationFile::allocated();
