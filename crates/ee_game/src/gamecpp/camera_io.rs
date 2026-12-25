@@ -185,7 +185,7 @@ pub fn set_offset_turn(
 
 /// The unit's id.
 #[cfg(not(test))]
-fn handle_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<SavedUnitId> {
+pub(super) fn handle_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<SavedUnitId> {
     let id = super::records::with_unit(unit?, |unit| unit.rts.unit_id, sim_world);
     SavedUnitId::from_record(id as i32)
 }

@@ -429,6 +429,24 @@ pub struct EeAppCameraMove {
     pub turn_pitch: f32,
 }
 
+impl EeAppCameraMove {
+    /// A message follows its subject. When asked to face it, use the same subject as the second target.
+    pub(crate) fn for_message(subject: Option<SavedUnitId>, scroll_speed: i32, facing: bool) -> Self {
+        Self {
+            unit_a: subject,
+            location_a: no_location(),
+            flag_a: true,
+            duration: scroll_speed as f32,
+            unit_b: if facing { subject } else { None },
+            location_b: no_location(),
+            flag_b: false,
+            zoom: 0.1,
+            turn_yaw: if facing { std::f32::consts::PI } else { 0.0 },
+            turn_pitch: 0.0,
+        }
+    }
+}
+
 /// `MoveTo`: a move that focuses on a unit or point and faces another unit or point, optionally following them, with
 /// a zoom, a duration and a follow turn.
 pub fn move_to<H: CameraHost + ?Sized>(
