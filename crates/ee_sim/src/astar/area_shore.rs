@@ -53,7 +53,7 @@ pub(crate) fn continent_shore_next_to(
     let mut out = Vec::new();
     let own = shore(world, h);
     for t in own.iter().rev() {
-        if id == 0 || cm_queries::is_next_to_area(world, manager.expect("the continent manager"), t.x, t.y, id) {
+        if id == 0 || cm_queries::is_next_to_area(world, manager.expect("the continent manager"), *t, id) {
             out.push((t.x, t.y));
         }
     }

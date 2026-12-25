@@ -12,13 +12,20 @@ use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::astar::manager;
 use crate::astar::objects;
 use crate::game_ids::ResourceType;
-use crate::ids::{AreaHandle, AreaRef, UnitHandle};
+use crate::ids::{AreaHandle, AreaRef, SavedUnitId, UnitHandle};
 
-/// A unit's id (-1 for none) and tile (`tile_x`, `tile_y`) read from `w`.
-pub(crate) fn unit_facts_in(w: &crate::World, unit: Option<UnitHandle>) -> (i64, i32, i32) {
-    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| {
+/// Missing units are queried at the origin. A retained unit with no map
+/// placement keeps its own saved ID and off-map tile.
+#[derive(Default)]
+pub(crate) struct UnitSite {
+    id: Option<SavedUnitId>,
+    pub tile: TilePoint,
+}
+
+pub(crate) fn unit_facts_in(w: &crate::World, unit: Option<UnitHandle>) -> UnitSite {
+    w.units().get_by_handle(unit).map_or_else(UnitSite::default, |u| {
         let [x, y] = u.rts.tile_or_far();
-        (i64::from(u.rts.unit_id), x, y)
+        UnitSite { id: Some(SavedUnitId::new(u.rts.unit_id)), tile: TilePoint::new(x, y) }
     })
 }
 
@@ -40,10 +47,6 @@ pub enum CmArea {
     PathArea,
 }
 
-fn pairs(p: &[TilePoint]) -> Vec<(i32, i32)> {
-    p.iter().map(|t| (t.x, t.y)).collect()
-}
-
 /// `GetConnectedIDs` (`with_self`) / `GetAdjacentIDs`: the continents adjacent to `id`.
 pub fn adjacent_ids(r: &EeAStarCmRecord, id: u16, with_self: bool) -> Vec<u16> {
     let mut q = Query::new(r, if with_self { cap::Kind::ConnectedIds } else { cap::Kind::AdjacentIds });
@@ -56,7 +59,7 @@ pub fn adjacent_ids(r: &EeAStarCmRecord, id: u16, with_self: bool) -> Vec<u16> {
 /// `HasShoreTile(tiles)`.
 pub fn has_shore_tile(r: &EeAStarCmRecord, tiles: &[TilePoint]) -> bool {
     let mut q = Query::new(r, cap::Kind::HasShoreTile);
-    q.points(&pairs(tiles));
+    q.points(tiles);
     let result = tiles.iter().any(|&t| r.tables().is_shore(t));
     q.i(result as i64);
     result
@@ -70,11 +73,11 @@ pub fn in_same_continent(
     second: Option<UnitHandle>,
 ) -> bool {
     let mut q = Query::new(r, cap::Kind::InSameContinent);
-    let ((a, ax, ay), (b, bx, by)) = (unit_facts_in(world, first), unit_facts_in(world, second));
-    q.i(a);
-    q.i(b);
-    let result = r.continent_id_at_in(world, TilePoint { x: ax, y: ay })
-        == r.continent_id_at_in(world, TilePoint { x: bx, y: by });
+    let a = unit_facts_in(world, first);
+    let b = unit_facts_in(world, second);
+    q.unit(a.id);
+    q.unit(b.id);
+    let result = r.continent_id_at_in(world, a.tile) == r.continent_id_at_in(world, b.tile);
     q.i(result as i64);
     result
 }
@@ -82,7 +85,7 @@ pub fn in_same_continent(
 /// `InSameArea(tiles, kind)`.
 pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[TilePoint], kind: PathRegion) -> bool {
     let mut q = Query::new(r, cap::Kind::InSameArea);
-    q.points(&pairs(tiles));
+    q.points(tiles);
     q.i(kind as i64);
     let result = cm_query::in_same_area(world, r, tiles, kind);
     q.i(result as i64);
@@ -123,11 +126,11 @@ pub fn are_connected(world: &crate::World, first: Option<AreaHandle>, second: Op
 pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: Option<UnitHandle>) -> Option<AreaHandle> {
     let mut q = Query::new(r, cap::Kind::SubSectorAt);
 
-    let (id, x, y) = unit_facts_in(world, unit);
-    let h = r.sub_sector_at_in(world, TilePoint { x, y });
+    let site = unit_facts_in(world, unit);
+    let h = r.sub_sector_at_in(world, site.tile);
     let sub_id = world.areas().sub(h).map_or(-1, |s| i64::from(s.id));
 
-    q.i(id);
+    q.unit(site.id);
     q.i(sub_id);
     h
 }
@@ -137,40 +140,21 @@ pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: Option<Uni
 pub fn tiles_next_to(
     world: &crate::World,
     r: &EeAStarCmRecord,
-    x: i32,
-    y: i32,
+    center: TilePoint,
     id: u16,
     out: &mut Vec<TilePoint>,
 ) -> bool {
-    // the matrix's flags_width x flags_width entries
-    let flags: &[bool] = r.tile_flags.as_deref().map_or(&[], |g| {
-        let n = (r.flags_width * r.flags_width) as usize;
-        g.get(..n).unwrap_or(g)
-    });
-    let result = manager::tiles_next_to(
-        x,
-        y,
-        id,
-        r.width,
-        r.height,
-        flags,
-        r.flags_width,
-        &mut |tx, ty| r.continent_id_at_in(world, TilePoint { x: tx, y: ty }),
-        out,
-    );
-    let tiles: Vec<(i32, i32)> = out.iter().map(|p| (p.x, p.y)).collect();
-    cap::next_to(r, x, y, id, result, &tiles);
+    let result = manager::tiles_next_to(r, center, id, |tile| r.continent_id_at_in(world, tile), out);
+    cap::next_to(r, center, id, result, out);
     result
 }
 
 /// `IsNextToArea(x, y, id)`.
-pub fn is_next_to_area(world: &crate::World, r: &EeAStarCmRecord, x: i32, y: i32, id: u16) -> bool {
+pub fn is_next_to_area(world: &crate::World, r: &EeAStarCmRecord, center: TilePoint, id: u16) -> bool {
     let mut q = Query::new(r, cap::Kind::NextToArea);
-    q.i(x as i64);
-    q.i(y as i64);
-    q.i(id as i64);
-    let mut tiles = Vec::new();
-    let result = tiles_next_to(world, r, x, y, id, &mut tiles);
+    q.tile(center);
+    q.i(i64::from(id));
+    let result = tiles_next_to(world, r, center, id, &mut Vec::new());
     q.i(result as i64);
     result
 }
@@ -178,7 +162,7 @@ pub fn is_next_to_area(world: &crate::World, r: &EeAStarCmRecord, x: i32, y: i32
 /// `RepairPathArea(tile)`.
 pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord, tile: TilePoint) -> Query {
     let mut q = Query::new(r, cap::Kind::RepairPathArea);
-    q.tile(tile.x as i64, tile.y as i64);
+    q.tile(tile);
     crate::astar::cm_repair::repair_path_area(world, r, tile.x, tile.y);
     q.state_in(world, r);
     q
@@ -188,7 +172,8 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
 pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, unit: Option<UnitHandle>) {
     let mut q = Query::new(r, cap::Kind::RemoveForestTile);
 
-    let (id, x, y) = unit_facts_in(world, unit);
+    let site = unit_facts_in(world, unit);
+    let TilePoint { x, y } = site.tile;
     let tile = crate::world::MapView::from_world(world).and_then(|m| m.tile(i64::from(x), i64::from(y)));
     let remaining = tile.is_some_and(|tl| {
         crate::astar::world_view::tile_resource_kind_in(world, Some(tl)).is_some()
@@ -198,9 +183,9 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
             })
     });
 
-    q.i(id);
+    q.unit(site.id);
     if unit.is_some() {
-        q.tile(x as i64, y as i64);
+        q.tile(site.tile);
     }
     cm_query::remove_forest_tile(world, r, x, y, !remaining);
     q.state_in(world, r);
@@ -232,7 +217,7 @@ impl EeAStarCmRecord {
                 CmArea::PathArea => cap::Kind::PathAreaAt,
             },
         );
-        q.tile(pt.x as i64, pt.y as i64);
+        q.tile(pt);
         let result = match area {
             CmArea::ChokePoint => cm_query::choke_point_at_in(world, self, pt),
             CmArea::Forest => cm_query::forest_at_in(world, self, pt),
@@ -251,7 +236,7 @@ impl EeAStarCmRecord {
             None => TilePoint::default(),
             Some(c) => objects::area_ref_in(world.areas(), world.towns(), c).map_or_default(|a| a.area.hull_center),
         };
-        q.tile(p.x as i64, p.y as i64);
+        q.tile(p);
         p
     }
 
@@ -263,14 +248,14 @@ impl EeAStarCmRecord {
         q.i(before.len() as i64);
         let c = self.table_at(EeAStarCmTable::Continents, id as usize);
         if c.is_none() {
-            q.points(&pairs(before));
+            q.points(before);
             return None;
         }
         let mut points = Vec::new();
         if let Some(area) = objects::area_ref_in(world.areas(), world.towns(), c) {
             area.tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
         }
-        q.points(&points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
+        q.points(&points);
         Some(points)
     }
 
@@ -286,7 +271,7 @@ impl EeAStarCmRecord {
     /// `GetContinent(tile, region)` in `world`: the region id of the tile's path area.
     pub fn region_id_in(&self, world: &crate::World, pt: TilePoint, region: PathRegion) -> u16 {
         let mut q = Query::new(self, cap::Kind::Continent);
-        q.tile(pt.x as i64, pt.y as i64);
+        q.tile(pt);
         q.i(region as i64);
         let result = cm_query::region_id_at_in(world, self, pt, region);
         q.i(result as i64);

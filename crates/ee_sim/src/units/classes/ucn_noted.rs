@@ -731,8 +731,8 @@ impl<'a> ResourceCursor<'a> {
                         .map(|(u, c)| ResourceOrigin::read(world, u, c))
                         .unwrap_or_default();
                     let reachable = origin.storage.is_some() && {
-                        let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, Some(unit));
-                        can_get_to_in(world, origin.storage, (x, y))
+                        let tile = crate::astar::cm_queries::unit_facts_in(world, Some(unit)).tile;
+                        can_get_to_in(world, origin.storage, tile.into())
                     };
                     let (center, retry) = origin.centers(unit, reachable);
                     let result = (origin.class, origin.category, center, origin.range);

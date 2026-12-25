@@ -159,8 +159,15 @@ impl tr::TransportMap for TransportView<'_> {
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
         self.manager.is_some_and(|r| r.adjacent(row as usize, column as usize))
     }
-    fn next_to_area(&mut self, x: i32, y: i32, id: u16) -> bool {
-        self.manager.is_some_and(|r| crate::astar::cm_queries::is_next_to_area(self.world, r, x, y, id))
+    fn next_to_area(&mut self, [x, y]: Tile, id: u16) -> bool {
+        self.manager.is_some_and(|r| {
+            crate::astar::cm_queries::is_next_to_area(
+                self.world,
+                r,
+                crate::astar::continent_grid::TilePoint::new(x, y),
+                id,
+            )
+        })
     }
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {
         self.manager.map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false)).unwrap_or_default()

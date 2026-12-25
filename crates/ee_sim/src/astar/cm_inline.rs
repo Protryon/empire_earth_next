@@ -16,16 +16,13 @@ use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 use crate::unit_ids::Domains;
 
 /// Area effects and calamities use the non-space path region.
-pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
-    world
-        .continent_record
-        .as_deref()
-        .map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, PathRegion::Surface)))
+pub fn non_space_region(world: &crate::World, tile: TilePoint) -> i32 {
+    world.continent_record.as_deref().map_or(0, |cm| i32::from(cm.region_id_in(world, tile, PathRegion::Surface)))
 }
 
 pub fn unit_non_space_region(world: &crate::World, unit: Option<UnitHandle>) -> i32 {
-    let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-    non_space_region(world, x, y)
+    let tile = cm_queries::unit_facts_in(world, unit).tile;
+    non_space_region(world, tile)
 }
 
 impl EeAStarCmRecord {
@@ -46,14 +43,14 @@ impl EeAStarCmRecord {
 
     /// Region at the unit's tile with its CNTQ record.
     pub fn unit_region_id_in(&self, world: &crate::World, unit: Option<UnitHandle>, kind: PathRegion) -> u16 {
-        let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-        self.region_id_in(world, TilePoint { x, y }, kind)
+        let tile = cm_queries::unit_facts_in(world, unit).tile;
+        self.region_id_in(world, tile, kind)
     }
 
     /// The area lookups by a unit (`GetChokePointAt`, `GetForestAt`, `GetPathAreaAt` of a unit) at its tile.
     pub fn unit_area_at_in(&self, world: &crate::World, kind: CmArea, unit: Option<UnitHandle>) -> Option<AreaHandle> {
-        let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-        self.area_at_in(world, kind, TilePoint { x, y })
+        let tile = cm_queries::unit_facts_in(world, unit).tile;
+        self.area_at_in(world, kind, tile)
     }
 
     /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile.

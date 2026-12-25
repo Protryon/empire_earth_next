@@ -328,7 +328,7 @@ mod game {
         let input = ReachInput::read(world, unit).expect("a live unit");
         let mut query = Query::in_world(world, Kind::CanGetTo);
         query.i(i64::from(input.id));
-        query.tile(i64::from(to.0), i64::from(to.1));
+        query.tile(to.into());
         let result = match input.decide(world, to) {
             ReachDecision::Done(value) => value,
             ReachDecision::AssignPlanet(complex) => assign_and_check(world, complex, to),

@@ -795,8 +795,7 @@ pub mod game {
     impl ContainerHost for crate::units::uu_cases::View<'_> {
         fn target_continent(&mut self, target: Option<UnitHandle>) -> Option<AreaHandle> {
             let world = self.0;
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
-            let tile = crate::astar::continent_grid::TilePoint { x, y };
+            let tile = crate::astar::cm_queries::unit_facts_in(world, target).tile;
             crate::units::rec::order_terrain(world)?.continent_at_in(world, tile)
         }
         fn scan_approach(&mut self, target: Option<AreaHandle>, tiles: Vec<[i32; 2]>) -> Option<AreaHandle> {

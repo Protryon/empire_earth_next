@@ -8,60 +8,46 @@
 //! questions in its order (the host may answer from the live objects), `long` as `i32`, the float rectangle's
 //! sides truncated as the C++'s `(long)` casts.
 
+use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::ContinentCategory;
 
 /// `EEGetSquareRingTiles(x, y, radius)`: the row at `y + radius` from the left, then the sides from `y + radius - 1`
 /// down (the left tile, then the right one), then the row at `y - radius` from the left.
-pub fn square_ring(x: i32, y: i32, radius: i32) -> Vec<TilePoint> {
+pub fn square_ring(TilePoint { x, y }: TilePoint, radius: i32) -> impl DoubleEndedIterator<Item = TilePoint> {
     let side = radius.wrapping_mul(2).wrapping_add(1);
     let inner = radius.wrapping_mul(2).wrapping_sub(1);
     let left = x.wrapping_sub(radius);
-    let mut out = Vec::with_capacity((inner.wrapping_add(side).max(0) as usize) * 2);
-    for i in 0..side {
-        out.push(TilePoint { x: i.wrapping_add(left), y: y.wrapping_add(radius) });
-    }
-    let mut row = y.wrapping_sub(1).wrapping_add(radius);
-    for _ in 0..inner.max(0) {
-        out.push(TilePoint { x: left, y: row });
-        out.push(TilePoint { x: x.wrapping_add(radius), y: row });
-        row = row.wrapping_sub(1);
-    }
-    for i in 0..side {
-        out.push(TilePoint { x: left.wrapping_add(i), y: y.wrapping_sub(radius) });
-    }
-    out
+    let right = x.wrapping_add(radius);
+    let top = y.wrapping_add(radius);
+    let row = move |y| (0..side).map(move |i| TilePoint::new(left.wrapping_add(i), y));
+    let edges = (0..inner).flat_map(move |i| {
+        let y = top.wrapping_sub(1).wrapping_sub(i);
+        [TilePoint::new(left, y), TilePoint::new(right, y)]
+    });
+    row(top).chain(edges).chain(row(y.wrapping_sub(radius)))
 }
 
-/// `GetTilesNextTo(x, y, id)`: true when the tile is on continent `id`; else, when its continent borders `id`
-/// (`flags[flags_width * its id + id]`), the ring's tiles on the map and on `id` (from the ring's last tile) and
-/// whether there are any. `continent(x, y)` is the manager's `GetContinentID`.
-#[allow(clippy::too_many_arguments)] // the C++'s inputs, as the FFI hands them
+/// `GetTilesNextTo`. A tile on the target continent succeeds with no
+/// neighbours. For an adjacent continent, query the in-bounds ring tiles
+/// in reverse order, keeping every match for the CNTN record.
 pub fn tiles_next_to(
-    x: i32,
-    y: i32,
+    manager: &EeAStarCmRecord,
+    center: TilePoint,
     id: u16,
-    width: u32,
-    height: u32,
-    flags: &[bool],
-    flags_width: i32,
-    continent: &mut dyn FnMut(i32, i32) -> u16,
+    mut continent: impl FnMut(TilePoint) -> u16,
     out: &mut Vec<TilePoint>,
 ) -> bool {
     out.clear();
-    let own = continent(x, y);
+    let own = continent(center);
     if own == id {
         return true;
     }
-    let index = flags_width.wrapping_mul(own as i32).wrapping_add(id as i32);
-    if index < 0 || !flags.get(index as usize).copied().unwrap_or(false) {
+    if i32::from(own) >= manager.flags_width || !manager.adjacent(usize::from(own), usize::from(id)) {
         return false;
     }
-    for t in square_ring(x, y, 1).into_iter().rev() {
-        if t.x < 0 || t.y < 0 {
-            continue;
-        }
-        if (t.x as u32) < width && (t.y as u32) < height && continent(t.x, t.y) == id {
+    for t in square_ring(center, 1).rev() {
+        if t.x >= 0 && t.y >= 0 && (t.x as u32) < manager.width && (t.y as u32) < manager.height && continent(t) == id {
             out.push(t);
         }
     }
@@ -183,10 +169,10 @@ mod tests {
     #[test]
     fn ring_order() {
         assert_eq!(
-            square_ring(5, 5, 1),
+            square_ring(pt(5, 5), 1).collect::<Vec<_>>(),
             vec![pt(4, 6), pt(5, 6), pt(6, 6), pt(4, 5), pt(6, 5), pt(4, 4), pt(5, 4), pt(6, 4)]
         );
-        let r2 = square_ring(0, 0, 2);
+        let r2: Vec<_> = square_ring(pt(0, 0), 2).collect();
         assert_eq!(r2.len(), 16);
         assert_eq!(r2[5], pt(-2, 1));
         assert_eq!(r2[6], pt(2, 1));
@@ -196,7 +182,7 @@ mod tests {
     #[test]
     fn next_to_walks_the_ring_backwards() {
         // a 4x4 map: continent 1 on x < 2, continent 2 on x >= 2; 1 and 2 adjacent, 3 adjacent to nothing
-        let mut ids = |x: i32, y: i32| {
+        let ids = |TilePoint { x, y }| {
             if x as u32 >= 4 || y as u32 >= 4 {
                 0
             } else if x < 2 {
@@ -209,18 +195,51 @@ mod tests {
         let mut flags = vec![false; w * w];
         flags[w + 2] = true;
         flags[2 * w + 1] = true;
+        let mut map = EeAStarCmRecord::new();
+        map.width = 4;
+        map.height = 4;
+        map.flags_width = w as i32;
+        map.tile_flags = Some(flags.into_boxed_slice());
         let mut out = Vec::new();
-        assert!(tiles_next_to(1, 1, 1, 4, 4, &flags, w as i32, &mut ids, &mut out));
+        assert!(tiles_next_to(&map, pt(1, 1), 1, ids, &mut out));
         assert!(out.is_empty());
-        assert!(tiles_next_to(2, 1, 1, 4, 4, &flags, w as i32, &mut ids, &mut out));
+        assert!(tiles_next_to(&map, pt(2, 1), 1, ids, &mut out));
         assert_eq!(out, vec![pt(1, 0), pt(1, 1), pt(1, 2)]);
         // off-map ring tiles are skipped
-        assert!(tiles_next_to(2, 0, 1, 4, 4, &flags, w as i32, &mut ids, &mut out));
+        assert!(tiles_next_to(&map, pt(2, 0), 1, ids, &mut out));
         assert_eq!(out, vec![pt(1, 0), pt(1, 1)]);
         // not adjacent: nothing, false
-        assert!(!tiles_next_to(2, 1, 3, 4, 4, &flags, w as i32, &mut ids, &mut out));
+        assert!(!tiles_next_to(&map, pt(2, 1), 3, ids, &mut out));
         // adjacent continents but not this tile
-        assert!(!tiles_next_to(3, 1, 1, 4, 4, &flags, w as i32, &mut ids, &mut out));
+        assert!(!tiles_next_to(&map, pt(3, 1), 1, ids, &mut out));
+    }
+
+    #[test]
+    fn the_reverse_walk_asks_only_about_tiles_inside_the_rectangle() {
+        let mut map = EeAStarCmRecord::new();
+        map.width = 2;
+        map.height = 4;
+        map.flags_width = 3;
+        map.tile_flags = Some(vec![true; 9].into_boxed_slice());
+        let mut asked = Vec::new();
+        let mut out = vec![pt(4, 4)];
+        let center = pt(1, 3);
+        assert!(tiles_next_to(
+            &map,
+            center,
+            1,
+            |tile| {
+                asked.push(tile);
+                if tile == center {
+                    2
+                } else {
+                    1
+                }
+            },
+            &mut out
+        ));
+        assert_eq!(asked, [center, pt(1, 2), pt(0, 2), pt(0, 3)]);
+        assert_eq!(out, asked[1..]);
     }
 
     struct Host {

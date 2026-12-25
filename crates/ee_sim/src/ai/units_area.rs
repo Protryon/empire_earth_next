@@ -284,7 +284,7 @@ impl<'w> Areas<'w> {
         objects::inspect_continent_in(self.world, water, |c| {
             let shore = c.lists().map_or(&[][..], |l| l.shore());
             for p in shore.iter().rev() {
-                if id == 0 || cm_queries::is_next_to_area(self.world, self.cm, p.x, p.y, id) {
+                if id == 0 || cm_queries::is_next_to_area(self.world, self.cm, *p, id) {
                     tiles.push((p.x, p.y));
                 }
             }

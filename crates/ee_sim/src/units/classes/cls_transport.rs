@@ -70,7 +70,7 @@ pub trait TransportMap {
     fn continent_by_id(&mut self, id: u16) -> Option<AreaHandle>;
     fn continent_of(&mut self, tile: Tile, kind: PathRegion) -> u16;
     fn continent_link(&mut self, row: u16, column: u16) -> bool;
-    fn next_to_area(&mut self, x: i32, y: i32, id: u16) -> bool;
+    fn next_to_area(&mut self, tile: Tile, id: u16) -> bool;
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16>;
     /// the continent's `GetShoreInRegion(id, out, kind)`, `GetShoreNextTo(id, out)` (the AREA record's calls)
     fn shore_in_region(&mut self, continent: Option<AreaHandle>, id: u16, kind: PathRegion) -> Vec<Tile>;
@@ -613,7 +613,7 @@ fn landing_tile(
                 let id = map.continent_number(continent);
                 let Some(tile) = tile else { continue };
                 if matches!(map.tile_terrain(tile), TerrainType::DEEP_WATER | TerrainType::CLIFF | TerrainType::SPACE)
-                    || !map.next_to_area(it[0], it[1], id)
+                    || !map.next_to_area(it, id)
                     || map.blocked(player, cls.unit_type(), tile, sim_world)
                     || map.line_blocked(unload, it, sim_world)
                 {
@@ -706,7 +706,7 @@ fn scan_shore<H: TransportMap + ?Sized>(
     let mut contains_from = false;
     let mut best = 0.0f32;
     for &tile in tiles.iter().rev() {
-        if !h.next_to_area(tile[0], tile[1], id) {
+        if !h.next_to_area(tile, id) {
             continue;
         }
         update_best_unload_tile(h, t, tile, target, restrict, &mut best, &mut found, sim_world);
@@ -748,7 +748,7 @@ pub fn shore_tile<H: TransportMap + ?Sized>(
             }
         } else {
             let id = h.continent_number(to);
-            if h.next_to_area(destination[0], destination[1], id) {
+            if h.next_to_area(destination, id) {
                 *out = destination;
             }
         }
