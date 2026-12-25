@@ -1,8 +1,7 @@
 //! Game startup, persistence, session state and the adapters between game code and the simulation.
 //!
 //! Resolve live unit handles through the supplied world. The game operations in
-//! `gameops_direct` use typed arguments and return positions by value. Some older
-//! adapters still use address-sized handles and packed arguments. Capture and
+//! `gameops_direct` use typed arguments and return positions by value. Capture and
 //! replay rely on preserving the order of observable calls.
 
 // the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
@@ -17,192 +16,101 @@
     clippy::too_many_arguments
 )]
 
+pub mod ambient_io;
+pub(crate) mod app_direct;
+pub(crate) mod app_direct_ops;
 pub mod calamity;
 pub mod calamity_capture;
+pub mod calamity_hosts;
+pub mod calamity_io;
 pub mod calamity_objects;
+pub mod camera_host;
+pub mod camera_io;
+pub mod cheats;
+#[cfg(test)]
+mod cpp_consts_tests;
+pub(crate) mod database;
+pub mod db_media;
+pub mod db_text;
 pub mod editor_actions_host;
+pub mod effect_host;
+pub mod entry;
+pub mod fx_world;
 pub mod game_actions_cpp_host;
 pub(crate) mod gameops_direct;
 mod gfxops_direct;
 pub(crate) mod ghost_preview;
+pub mod global_objects;
 pub mod graphics;
-pub mod message;
-pub mod startup;
-pub mod state;
-pub mod unit_ai_host;
-pub mod unit_class_host;
-pub mod unit_complex_host;
-pub mod world;
-
-// ---- round 9, lane A: the render objects (EERenderObject.cpp, the Graphics Thread's units)
-pub mod picker;
-pub mod render_object;
-//
-//
-
-// ---- round 9, lane B: the effects' host and the map (EEEffectHost.cpp, Map)
-pub mod calamity_hosts;
-pub mod effect_host;
 pub mod map;
+pub mod map_more;
+pub mod message;
 pub mod minimap;
-pub mod tile;
-//
-//
-
-// ---- round 9, lane C: the persistent helpers (Persistent)
+pub mod mrecord;
+pub mod msg_capture;
+pub mod msg_direct;
+pub mod msg_host;
+pub mod msg_objs;
+pub mod music_io;
+pub mod net;
+pub mod options;
 pub mod persist_parts;
 pub mod persist_save;
+pub mod persist_text;
 pub mod persist_world;
 pub mod persistent;
+pub mod picker;
+pub(crate) mod pictures;
 pub mod player_alloc;
 pub mod player_archive;
 pub mod player_hosts;
+pub mod posix_main;
+pub mod preferences;
+pub mod rast;
 mod record;
 pub mod records;
-//
-//
-
-// ---- round 9, lane D: the session, the civilization builder and the tech tree (Communications, Civ Builder, Tech Tree)
-pub mod server;
-pub mod sim_calls;
-//
-//
-
-// ---- round 9, lane E: the entry points, the start screen, the fixture's host (Empire Earth)
-pub mod entry;
-pub(crate) mod unit_objs;
-//
-//
-
-// ---- round 10, lane A: the Graphics Thread (EEGraphics.cpp's RenderTo, EEROUnits.cpp and the other draw units)
+pub mod render_object;
 pub mod render_to;
+pub(crate) mod rmap_host;
+pub mod ro_misc;
 pub mod ro_units;
 pub mod ro_views;
-//
-
-// ---- round 10, lane B: the Database, the Tech Tree's loads and copies, Persistent
-pub(crate) mod database;
-pub mod db_media;
-pub mod db_text;
-pub mod tech_capture;
-//
-//
-
-// ---- round 10, lane C: Communications, the Civilization Builder's area effects and captures, Calamities, Map
-pub mod mrecord;
-pub mod msg_capture;
-//
-//
-
-// ---- round 10, lane D: the Empire Earth directory's managers and utilities
-pub mod camera_host;
-pub mod cheats;
-pub(crate) mod rmap_host;
+pub mod saved_games;
 #[cfg(not(test))]
 pub(crate) mod scenario_host;
 pub(crate) mod scenario_text;
 #[cfg(not(test))]
 pub(crate) mod scenario_world;
-pub mod utilities;
-pub mod weather;
-//
-//
-
-// ---- round 10, lane E: the entry, the start screen, the test drivers
-pub mod saved_games;
-pub mod start_screen;
-pub(crate) mod status;
-pub mod world_stats;
-//
-//
-
-// ---- round 11, lane A: the Graphics Thread and the Map
-pub mod fx_world;
-pub mod map_more;
-pub(crate) mod pictures;
-pub mod ro_misc;
-pub(crate) mod texture_layers;
-//
-//
-
-// ---- round 11, lane B: the Empire Earth directory's managers, the camera, the app captures
-pub mod ambient_io;
-pub(crate) mod app_direct;
-pub(crate) mod app_direct_ops;
-pub mod camera_io;
-pub mod music_io;
-pub mod options;
-pub mod preferences;
-pub mod stats_capture;
-//
-//
-
-// ---- round 11, lane C: Communications, Calamities, Database, Tech Tree, Persistent
-pub mod calamity_io;
-pub mod msg_host;
-pub mod msg_objs;
-pub mod net;
-pub mod persist_text;
-pub mod session_objs;
-// ---- game core round 24: the messages' strings and chat lines (were EEMessage.cpp's cases)
-pub mod msg_direct;
+pub mod server;
 pub mod server_direct;
-pub mod wstr;
-//
-//
-
-// ---- round 11, lane E: the test drivers, the entry, the world
-//
-//
-
-// ---- round 12, fork A: the Graphics Thread and the Map (EECore11OpA)
-#[cfg(test)]
-mod cpp_consts_tests;
+pub mod session_objs;
+pub mod sim_calls;
+pub mod start_screen;
+pub mod startup;
+pub mod state;
+pub mod stats_capture;
+pub(crate) mod status;
+pub mod teams;
+pub mod tech_capture;
+pub(crate) mod texture_layers;
 #[cfg(test)]
 mod texture_pack_scan_tests;
-//
-//
-
-// ---- round 12, fork B: Player, Physics Thread, Data Pre-Loading, Campaign, Random Map (EECore11OpE)
-//
-//
-
-// ---- round 12, fork C: Communications, Calamities, Database, Tech Tree, Persistent (EECore11OpC)
-//
-//
-
-// ---- round 12, fork D: the Empire Earth directory (EECore11OpB)
-//
-pub mod posix_main;
-pub mod teams;
+pub mod tile;
+pub mod unit_ai_host;
+pub mod unit_class_host;
+pub mod unit_complex_host;
+pub(crate) mod unit_objs;
+pub mod utilities;
+pub mod weather;
 pub mod window_pump;
-//
-
-// ---- round 13, fork A: the Empire Earth directory's start-up, globals and managers (EEStartupOp)
-//
-pub mod global_objects;
-//
-
-// ---- round 13, fork B: the world, the game state, Physics Thread, Player, Random Map, Campaign, Data Pre-Loading (EECore11OpE)
-//
-//
-
-// ---- round 13, fork C: the test drivers, the actions, the Graphics Thread and the Map (EECore9OpA)
-//
-pub mod rast;
-//
-
-// ---- round 13, fork D: Communications, Persistent, Database, Tech Tree, Calamities, Civilization Builder (EECore11OpC2)
-//
-//
+pub mod world;
+pub mod world_stats;
+pub mod wstr;
 
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 use ee_sim::unit_ids::EEUnitGoalKind;
-
-/// An object as the host passes it (a C++ pointer; 0 is NULL).
-pub type P = usize;
 
 /// Player `pl`'s `color` (red, green, blue; its `EeUnitsPlayerObjects` record).
 pub fn pcolor(pl: impl PlayerKey, sim_world: &ee_sim::World) -> [f32; 3] {

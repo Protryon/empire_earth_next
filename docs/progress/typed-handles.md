@@ -992,9 +992,13 @@ The line left in `ee_sim` is `open` in `ai/lua_host.rs`. It holds the identities
 
 A new kind of key goes in `KeyKind` (`crates/ee_data/src/keys.rs`). Keep the issuer inside the table that owns the objects, not in a static of its own. "None" is `Option<Key>`.
 
-What remains:
+## The last address alias (25 December)
 
-- `gamecpp`'s `P`. Messages, wide and narrow strings, units, players, maps, options and calamities share it. Units, players and classes wait for typed handles from the simulation, strings for owned strings. Messages have their own table and could take a key at any time.
-- `preload_media.rs`: the graphic object and graphic effect handles. The render lists keep the same handle as `u64` (`EeGfxListUnit::head.source`), so both have to change together.
-- `preload.rs`: the player, with `player_class_media` and `records::player_at`.
-- `commands/queue.rs`'s `Action`.
+The remaining `P = usize` declaration in `gamecpp` had no users. It is gone. Messages in the
+game use `NetMessage` and the simulation resolves handles against the supplied world. For the
+two string types see [the string pass](strings.md).
+
+`preload_media` looks up `GraphicObjectHandle` by media index and keeps sound keys in the
+table that owns the sounds. The loader gets the local player's `PlayerId` from the simulation.
+The command queue takes the caller's action type. Play uses `GameAction` and the test that
+replays recorded calls can still use the numbers from the recording.
