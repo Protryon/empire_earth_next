@@ -16,6 +16,7 @@
 //! where the original wrote past the array (every save writes 7, 2 x 5 and 5).
 
 use crate::ids::{ClassId, HerdHandle, PlayerHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
@@ -273,21 +274,40 @@ pub trait PlayerSaveHost {
     fn write_bool(&mut self, v: bool) -> i32;
 }
 
-/// `EESaveHasLiveState` (ee/EESaveGameFiles.h): from 0.254 a save keeps every patrol group in order.
-fn has_live_state(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= 254
+/// Each of the four player loaders appended records to the preceding layout.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum PlayerLayout {
+    Basic,
+    OffMap,
+    Wonders,
+    Economy,
 }
 
-/// `EEPlayer::Load`: the player's saved state; the read status (some reads' errors ignored, as in the original).
-pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut crate::World) -> i32 {
-    // the original's four bodies: era 1 < 0xd7, 2 < 0xe1, 3 < 0xe8, 4 the rest (any later major)
-    let era = match (major, minor) {
-        (0, m) if m < 0xd7 => 1,
-        (0, m) if m < 0xe1 => 2,
-        (0, m) if m < 0xe8 => 3,
-        _ => 4,
-    };
-    let verify_line: u32 = [4282, 4610, 4960, 5331][era - 1];
+impl PlayerLayout {
+    fn for_version(version: SaveVersion) -> Self {
+        match version {
+            v if v < SaveVersion::minor(0xd7) => Self::Basic,
+            v if v < SaveVersion::minor(0xe1) => Self::OffMap,
+            v if v < SaveVersion::minor(0xe8) => Self::Wonders,
+            _ => Self::Economy,
+        }
+    }
+
+    /// The original assertion line appears in the diagnostics for a missing upgrade.
+    fn upgrade_line(self) -> u32 {
+        match self {
+            Self::Basic => 4282,
+            Self::OffMap => 4610,
+            Self::Wonders => 4960,
+            Self::Economy => 5331,
+        }
+    }
+}
+
+/// Read the player's saved state in the order used by EEPlayer::Load.
+pub fn load<H: PlayerArchive>(h: &mut H, version: SaveVersion, sim_world: &mut crate::World) -> i32 {
+    let layout = PlayerLayout::for_version(version);
+    let verify_line = layout.upgrade_line();
     let mut rows: i32 = 0;
     let mut columns: i32 = 0;
     let mut count: u32 = 0;
@@ -492,9 +512,9 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             }
         }
     }
-    // Only the first era-3 format clears live wonders. Their release callbacks
+    // Only the first version with wonders clears live wonders. Their release callbacks
     // must see the old queue, including when the final read was truncated.
-    let clear_wonders = major == 0 && minor == 0xe1;
+    let clear_wonders = version == SaveVersion::minor(0xe1);
     let commit = if clear_wonders { QueueCommit::Detached } else { QueueCommit::Publish };
     let mut releases = None;
     let status = h.record_phase(
@@ -545,7 +565,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             if result == OK {
                 result = h.read_bool(&mut s.civ_upgrades_purchased);
             }
-            if era == 1 {
+            if layout == PlayerLayout::Basic {
                 return result;
             }
             if result == OK {
@@ -564,7 +584,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                         }
                     }
                     let mut wonders = Vec::new();
-                    if era > 2 && result == OK {
+                    if matches!(layout, PlayerLayout::Wonders | PlayerLayout::Economy) && result == OK {
                         count = 0;
                         result = h.read_ulong(&mut count);
                         if result == OK {
@@ -574,19 +594,19 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     h.install_offmap(records, wonders);
                 }
             }
-            if era <= 3 {
+            if layout != PlayerLayout::Economy {
                 if clear_wonders {
                     releases = Some(h.take_wonders());
                 }
                 return result;
             }
-            if major == 0 && minor < 0xe9 {
+            if version < SaveVersion::minor(0xe9) {
                 s.free_unit_counter = 0;
             } else if result == OK {
                 result = h.read_ulong(&mut s.free_unit_counter);
             }
             if result == OK {
-                if major != 0 || minor > 0xf0 {
+                if version >= SaveVersion::minor(0xf1) {
                     i = 0;
                     while i < columns as u32 && result == OK {
                         result = if i < 5 {
@@ -597,7 +617,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                         i += 1;
                     }
                 }
-                if major != 0 || minor > 0xf1 {
+                if version >= SaveVersion::minor(0xf2) {
                     i = 0;
                     while i < columns as u32 && result == OK {
                         result = if i < 5 {
@@ -608,10 +628,10 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                         i += 1;
                     }
                 }
-                if result == OK && (major != 0 || minor >= 0xf5) {
+                if result == OK && version >= SaveVersion::minor(0xf5) {
                     result = h.read_long(&mut s.num_vital_buildings);
                 }
-                if result == OK && (major != 0 || minor > 0xf5) {
+                if result == OK && version >= SaveVersion::minor(0xf6) {
                     result = h.read_ulong(&mut s.free_unit_interval);
                 }
             }
@@ -628,7 +648,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
 }
 
 /// `EEPlayer::Save`: the player's state; the write status (some writes' errors ignored, as in the original).
-pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut crate::World) -> i32 {
+pub fn save<H: PlayerArchive>(h: &mut H, version: SaveVersion, sim_world: &mut crate::World) -> i32 {
     h.records(
         |h, saved| {
             for value in saved.scenario_variables {
@@ -681,7 +701,7 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 return (result, Vec::new());
             }
             let mut patrols = h.patrols();
-            if !has_live_state(major, minor) {
+            if !version.has(SaveFeature::LiveState) {
                 // Before 0.254, omit town routes and emit ordinary routes backwards.
                 patrols.retain(|route| !route.fields.is_town_patrol);
                 patrols.reverse();
@@ -907,14 +927,13 @@ impl SavedUnit {
 fn save_unit_header(
     h: &mut (impl PlayerSaveHost + ?Sized),
     unit: &SavedUnit,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> Result<bool, i32> {
     let result = h.write_ulong(unit.unit_type.raw().into());
     if result != OK {
         return Err(result);
     }
-    let saved = unit.unit_type != known::unit::PATHPOINT || has_live_state(major, minor);
+    let saved = unit.unit_type != known::unit::PATHPOINT || version.has(SaveFeature::LiveState);
     let mut result = h.write_bool(saved);
     // The complex flag overwrites the previous result for a saved unit.
     if saved {
@@ -928,8 +947,8 @@ fn save_unit_header(
 }
 
 #[cfg(test)]
-fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, minor: u32) -> i32 {
-    match save_unit_header(h, unit, major, minor) {
+fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, version: SaveVersion) -> i32 {
+    match save_unit_header(h, unit, version) {
         Ok(true) => h.write_unit(unit),
         Ok(false) => OK,
         Err(result) => result,
@@ -940,14 +959,13 @@ fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, m
 pub struct SaveFile<'f> {
     pub source: crate::save_versions::LoadSource,
     pub file: &'f mut ee_base::fs::GameFile,
-    pub major: u32,
-    pub minor: u32,
+    pub version: SaveVersion,
 }
 
 impl SaveFile<'_> {
     /// The same file and version for a part of the save.
     pub fn reborrow(&mut self) -> SaveFile<'_> {
-        SaveFile { source: self.source, file: self.file, major: self.major, minor: self.minor }
+        SaveFile { source: self.source, file: self.file, version: self.version }
     }
 }
 
@@ -999,8 +1017,8 @@ impl<W, Q> PlayerSaveHost for PlayerFile<'_, W, Q> {
 mod archive;
 #[cfg(not(test))]
 pub(super) fn write_unit_header(player: PlayerHandle, file: SaveFile<'_>, unit: &SavedUnit) -> Result<bool, i32> {
-    let (major, minor) = (file.major, file.minor);
-    save_unit_header(&mut PlayerFile::new(player, file), unit, major, minor)
+    let version = file.version;
+    save_unit_header(&mut PlayerFile::new(player, file), unit, version)
 }
 
 #[cfg(test)]

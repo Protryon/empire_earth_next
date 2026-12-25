@@ -201,7 +201,11 @@ fn load_player(
         1 => super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, None, sim_world),
         _ => return Err(Error::Failed),
     };
-    let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source: destination.source };
+    let archive = ee_sim::units::player_save::SaveFile {
+        file,
+        version: SaveVersion::new(major, minor),
+        source: destination.source,
+    };
     Error::check(super::player_archive::load_player(owner, player, archive, sim_world))?;
     if super::records::player_id(player, sim_world) != place {
         return Err(Error::Failed);
@@ -291,7 +295,7 @@ pub(super) fn save_players(
         let kind = player_type(pl, sim_world);
         file.write_i32(kind)?;
         let source = ee_sim::save_versions::LoadSource::SavedGame;
-        let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source };
+        let archive = ee_sim::units::player_save::SaveFile { file, version: SaveVersion::new(major, minor), source };
         Error::check(super::player_archive::save_player(owner, pl, archive, sim_world))?;
         if kind != 1 {
             continue;

@@ -38,14 +38,7 @@ struct Context<'a> {
 
 impl<'a> Context<'a> {
     fn new(owner: &'a dyn GameWorld, unit: UnitHandle, archive: SaveFile<'a>) -> Self {
-        Self {
-            owner,
-            unit,
-            file: archive.file,
-            version: SaveVersion::new(archive.major, archive.minor),
-            spare: None,
-            source: archive.source,
-        }
+        Self { owner, unit, file: archive.file, version: archive.version, spare: None, source: archive.source }
     }
 }
 
@@ -135,7 +128,7 @@ pub(super) fn write_section(
     resume: Option<Resume>,
 ) -> Result<Option<SavePause>, i32> {
     let complex = || unit.snapshot.complex.as_ref().expect("only complex units suspend");
-    let version = SaveVersion::new(archive.major, archive.minor);
+    let version = archive.version;
     let mut writer = SaveRecords {
         world,
         record: rec::unit_in(world, unit.handle),
@@ -187,9 +180,10 @@ impl SavePause {
         sim_world: &mut crate::World,
     ) -> Resume {
         match self {
-            Self::Goal(queues, call) => {
-                Resume::Goal(queues, call.archive_in(owner, archive.file, (archive.major, archive.minor), sim_world))
-            }
+            Self::Goal(queues, call) => Resume::Goal(
+                queues,
+                call.archive_in(owner, archive.file, (archive.version.major, archive.version.minor), sim_world),
+            ),
             Self::Path => Resume::Path(Context::new(owner, unit, archive).save_path(sim_world)),
         }
     }

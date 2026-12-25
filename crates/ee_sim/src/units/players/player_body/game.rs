@@ -412,14 +412,14 @@ macro_rules! impl_player_body_host {
             fn clear_events(&mut self, player: PlayerHandle, owned: bool, sim_world: &mut crate::World) {
                 self.deliver_events(player_events::EventBatch::clear(player,owned), None, sim_world);
             }
-            fn herd_repair(&mut self, herd: HerdHandle, version: (u32, u32), sim_world: &mut crate::World) {
+            fn herd_repair(&mut self, herd: HerdHandle, version: SaveVersion, sim_world: &mut crate::World) {
                 crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version, sim_world);
             }
             fn register_herds(&mut self, player: PlayerHandle, sim_world: &mut crate::World) {
                 use crate::units::player_areas::{Areas,AreaKind};
                 native::OwnedPlayerAreas{owner:self.world_owner(),player}.register_areas(AreaKind::Herd, sim_world);
             }
-            fn repair_events_and_selection(&mut self, player: PlayerHandle, _version: (u32, u32), sim_world: &mut crate::World) -> i32 {
+            fn repair_events_and_selection(&mut self, player: PlayerHandle, _version: SaveVersion, sim_world: &mut crate::World) -> i32 {
                 self.deliver_events(player_events::EventBatch::repair(player), Some(player), sim_world);
                 0
             }
