@@ -356,7 +356,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: PlayerId, phase: P
             return PlacementUpgrade { origin: None, creation_sound: sound.map(|sound| audio::Cue::new(world, sound)) };
         }
     };
-    let player = super::rec::order_player(world, player.index());
+    let player = super::rec::order_player(world, player);
     let class = world.unit_classes().at(unit_type.index());
     let slot = class.map_or(0, |k| k.fields.unit_type.index());
     let upgrade = player

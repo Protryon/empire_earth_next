@@ -9,7 +9,7 @@ pub(super) fn stage_areas(
     roster: &NativeRoster,
 ) -> Result<(), &'static str> {
     let towns = &roster.towns;
-    if !towns.areas || towns.counter < 0 || towns.players.keys().any(|&id| id as usize >= pending.players.len()) {
+    if !towns.areas || towns.counter < 0 || towns.players.keys().any(|id| id.index() >= pending.players.len()) {
         return Err("invalid native town roster");
     }
     for (state, _) in &pending.players {
@@ -19,7 +19,7 @@ pub(super) fn stage_areas(
         if !lists.towns.is_empty() || !lists.herds.is_empty() {
             return Err("occupied native area lists");
         }
-        if let Some(rows) = towns.players.get(&u32::from(id.raw())) {
+        if let Some(rows) = towns.players.get(&id) {
             town_split::stage_native(world, handle, rows)?;
         }
         for herd in &state.herds {

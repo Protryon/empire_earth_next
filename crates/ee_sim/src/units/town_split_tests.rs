@@ -2,6 +2,10 @@ use super::*;
 use crate::ids::PlayerHandle;
 use std::collections::HashMap;
 
+fn player(number: u8) -> PlayerId {
+    PlayerId::new(number).unwrap()
+}
+
 /// A player (0x100) whose towns are objects with fields; the calls made.
 #[derive(Default)]
 struct World {
@@ -35,8 +39,8 @@ impl FilePrims for NoFile {
 }
 
 impl TownSplitHost for &mut World {
-    fn player(&self, index: u32) -> Option<PlayerHandle> {
-        self.context_player.or((index < 2).then_some(PlayerHandle::fixture(0x100)))
+    fn player(&self, index: PlayerId) -> Option<PlayerHandle> {
+        self.context_player.or((index.index() < 2).then_some(PlayerHandle::fixture(0x100)))
     }
     fn players(&self) -> u32 {
         2
@@ -97,13 +101,13 @@ fn a_town_is_read_by_slot_of_the_world_player() {
     let mut w = World { towns: town_slots([0x10, 0]), ..Default::default() };
     w.fields.insert(town(0x10), EeTownFields { town_id: 42, num_wonders: 9, near_water: true, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
-    assert_eq!(s.occupied(1), [0]);
-    let row = s.snapshot(1, 0);
+    assert_eq!(s.occupied(player(1)), [0]);
+    let row = s.snapshot(player(1), 0);
     assert_eq!((row.id, row.counters[3], row.near_water), (42, 9, true));
     assert_eq!(row.hull, [(5, 6)]);
-    assert_eq!(s.handle(1, 1), None);
-    assert_eq!(s.handle(1, 2), None);
-    assert!(s.occupied(2).is_empty());
+    assert_eq!(s.handle(player(1), 1), None);
+    assert_eq!(s.handle(player(1), 2), None);
+    assert!(s.occupied(player(2)).is_empty());
 }
 
 #[test]
@@ -115,8 +119,8 @@ fn repairing_a_saved_slot_replaces_counters_but_keeps_its_continent() {
     let counters = [-1, 12, 13, 14, 15, 16, 17, 18];
     let saved =
         SavedTown { id: 22, counters, near_map_edge: true, near_water: true, continent: 9, ..Default::default() };
-    s.restore(0, 0, &saved);
-    let actual = s.snapshot(0, 0);
+    s.restore(PlayerId::GAIA, 0, &saved);
+    let actual = s.snapshot(PlayerId::GAIA, 0);
     assert_eq!(actual.counters, counters);
     assert_eq!((actual.id, actual.continent, actual.near_map_edge, actual.near_water), (22, 7, true, true));
 }
@@ -127,16 +131,16 @@ fn made_towns_are_committed_in_order_or_discarded() {
     let mut s = TownSplit::new(&mut w);
     let mut io = SavedTown { id: 7, continent: 0x1_0003, ..Default::default() };
     io.counters[0] = 11;
-    assert!(s.stage(0, &io));
-    assert!(s.stage(0, &io));
-    s.commit(0);
+    assert!(s.stage(PlayerId::GAIA, &io));
+    assert!(s.stage(PlayerId::GAIA, &io));
+    s.commit(PlayerId::GAIA);
     assert!(s.made.is_empty());
     assert_eq!(s.h.towns, town_slots([1, 2]));
     assert_eq!(s.h.registered, [1, 2].map(town));
     assert_eq!(s.h.fields[&town(1)].continent, 3);
     assert_eq!(s.h.fields[&town(2)].value, 11);
     s.h.readable = false;
-    assert!(!s.stage(0, &io));
+    assert!(!s.stage(PlayerId::GAIA, &io));
     assert_eq!(s.h.deleted, [3].map(town));
 }
 
@@ -148,7 +152,7 @@ fn the_order_is_the_slots_and_the_primitives_are_the_file() {
         ..Default::default()
     };
     let mut s = TownSplit::new(&mut w);
-    s.reorder(0, &[2, 0]);
+    s.reorder(PlayerId::GAIA, &[2, 0]);
     assert_eq!(s.h.towns, town_slots([0x30, 0x10]));
     assert_eq!(s.read_long(&mut 0), 7);
     let mut read = 0;
@@ -168,7 +172,7 @@ fn saved_slot_reads_the_matching_fields_and_hull() {
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap().towns.extend([None, Some(town)]);
     let handle = world.register_unplaced_player(owner);
-    let row = TownRepair::new(&mut world, handle).snapshot(0, 1);
+    let row = TownRepair::new(&mut world, handle).snapshot(PlayerId::GAIA, 1);
     assert_eq!(row.id, 31);
     assert_eq!(row.hull, [(5, -11)]);
 }

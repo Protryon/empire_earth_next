@@ -2,6 +2,14 @@ use super::*;
 use crate::rmap::map::{Grid, URandomState};
 use ee_base::random::URandom;
 
+fn seat(number: u8) -> PlayerId {
+    PlayerId::new(number).unwrap()
+}
+
+fn start_of(number: u8) -> LandOwner {
+    LandOwner::Player(seat(number))
+}
+
 fn test_map(size: u32) -> Map {
     let n = size + 1;
     let mut map = Map::default();
@@ -28,8 +36,8 @@ fn test_map(size: u32) -> Map {
 
 fn two_players(map: &mut Map) {
     map.teams = vec![
-        Team { players: vec![1], positions: vec![Point::default()] },
-        Team { players: vec![2], positions: vec![Point::default()] },
+        Team { players: vec![seat(1)], positions: vec![Point::default()] },
+        Team { players: vec![seat(2)], positions: vec![Point::default()] },
     ];
 }
 
@@ -46,12 +54,12 @@ fn player_positions_add_owners_and_assign_teams() {
     two_players(&mut map);
     generate_player_positions(&mut map);
     assert_eq!(map.s.num_team_players, 2);
-    assert_eq!(map.players.len(), 2);
-    assert_eq!(map.players[0].index, 1);
-    assert_eq!(map.players[1].index, 2);
-    assert!(map.players.iter().all(|p| p.is_placed && !p.is_neutral));
-    assert_eq!(map.players[0].team, LandTeam::Of(0));
-    assert_eq!(map.players[1].team, LandTeam::Of(1));
+    assert_eq!(map.lands.len(), 2);
+    assert_eq!(map.lands[0].owner, start_of(1));
+    assert_eq!(map.lands[1].owner, start_of(2));
+    assert!(map.lands.iter().all(|p| p.is_placed && !p.is_neutral()));
+    assert_eq!(map.lands[0].team, LandTeam::Of(0));
+    assert_eq!(map.lands[1].team, LandTeam::Of(1));
 }
 
 #[test]
@@ -63,11 +71,11 @@ fn neutrals_get_their_kinds_and_indices() {
     map.s.neutral_ring = map.s.ring;
     map.s.moon_ring = map.s.ring;
     generate_neutral_positions(&mut map);
-    assert_eq!(map.players.len(), 3);
-    assert_eq!(map.players[0].team, LandTeam::OuterNeutral);
-    assert_eq!((map.players[1].team, map.players[1].index), (LandTeam::InnerNeutral, 1));
-    assert_eq!((map.players[2].team, map.players[2].index), (LandTeam::Moon, 2));
-    assert!(map.players[2].is_moon && map.players[2].is_outer);
+    assert_eq!(map.lands.len(), 3);
+    assert_eq!(map.lands[0].team, LandTeam::OuterNeutral);
+    assert_eq!((map.lands[1].team, map.lands[1].owner), (LandTeam::InnerNeutral, LandOwner::Neutral(1)));
+    assert_eq!((map.lands[2].team, map.lands[2].owner), (LandTeam::Moon, LandOwner::Neutral(2)));
+    assert!(map.lands[2].is_moon && map.lands[2].is_outer);
 }
 
 #[test]
@@ -81,7 +89,7 @@ fn land_water_records_tiles_and_radius() {
     map.s.num_inner_neutrals = 1;
     map.s.num_outer_neutrals = 1;
     create_land_water_map(&mut map);
-    for player in &map.players {
+    for player in &map.lands {
         assert_eq!(player.tile_count as usize, player.tiles.len());
         assert!(player.tile_count > 0);
         assert!(player.radius > 0.0);
@@ -93,8 +101,8 @@ fn land_water_records_tiles_and_radius() {
 #[test]
 fn shallows_are_skipped_unless_asked_for() {
     let mut map = test_map(16);
-    map.players.push(Player { tiles: vec![Point::new(1.0, 1.0)], ..Player::default() });
-    map.players.push(Player { tiles: vec![Point::new(12.0, 12.0)], ..Player::default() });
+    map.lands.push(Land { tiles: vec![Point::new(1.0, 1.0)], ..Land::default() });
+    map.lands.push(Land { tiles: vec![Point::new(12.0, 12.0)], ..Land::default() });
     map.s.shallows_elevation = 0.9;
     map.s.shallows_width = 2;
     let before = map.heights.clone();
@@ -122,7 +130,7 @@ fn connect_next_links_the_nearest_and_extra_short_links() {
 #[test]
 fn trees_without_tree_types_do_nothing() {
     let mut map = test_map(16);
-    map.players.push(Player { clump_centers: vec![Point::new(8.0, 8.0)], ..Player::default() });
+    map.lands.push(Land { clump_centers: vec![Point::new(8.0, 8.0)], ..Land::default() });
     create_trees(&mut map);
     assert!(map.objects.is_empty());
 }
@@ -130,7 +138,8 @@ fn trees_without_tree_types_do_nothing() {
 #[test]
 fn spread_teams_keeps_members_within_the_maximum_angle() {
     let ring = Ring { center: Point::new(0.0, 0.0), min_radius: 10.0, max_radius: 10.0 };
-    let mut teams = vec![Team { players: vec![1, 2], positions: vec![Point::new(10.0, 0.0), Point::new(-10.0, 0.0)] }];
+    let mut teams =
+        vec![Team { players: vec![seat(1), seat(2)], positions: vec![Point::new(10.0, 0.0), Point::new(-10.0, 0.0)] }];
     spread_teams(&mut teams, &ring, 0.5);
     let a = teams[0].positions[0];
     let b = teams[0].positions[1];
@@ -142,12 +151,12 @@ fn spread_teams_keeps_members_within_the_maximum_angle() {
 fn aoi_land_makes_two_continents_with_dry_starts() {
     let mut map = test_map(64);
     map.aoi = true;
-    map.players = vec![
-        Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
-        Player { position: Point::new(50.0, 30.0), index: 2, ..Player::default() },
+    map.lands = vec![
+        Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() },
+        Land { position: Point::new(50.0, 30.0), owner: start_of(2), ..Land::default() },
     ];
     aoi_land(&mut map);
-    for (i, player) in map.players.iter().enumerate() {
+    for (i, player) in map.lands.iter().enumerate() {
         let (x, y) = (player.position.x as u32, player.position.y as u32);
         assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "player {} starts in the sea", i + 1);
         assert_eq!(player.tile_count as usize, player.tiles.len());
@@ -165,7 +174,7 @@ fn aoi_highlands_raise_land_but_not_the_start_disc() {
     map.aoi = true;
     map.aoi_opts = [1, 0, 1, 1, 0];
     map.s.land_elevation_threshold = 0.5;
-    map.players = vec![Player { position: Point::new(32.0, 32.0), index: 1, ..Player::default() }];
+    map.lands = vec![Land { position: Point::new(32.0, 32.0), owner: start_of(1), ..Land::default() }];
     aoi_land(&mut map);
     let before = map.heights.clone();
     aoi_highlands(&mut map);
@@ -182,9 +191,9 @@ fn aoi_layouts_produce_distinct_land_counts() {
         let mut map = test_map(64);
         map.aoi = true;
         map.aoi_opts = [layout, 0, 1, 1, 0];
-        map.players = vec![
-            Player { position: Point::new(16.0, 20.0), index: 1, ..Player::default() },
-            Player { position: Point::new(48.0, 44.0), index: 2, ..Player::default() },
+        map.lands = vec![
+            Land { position: Point::new(16.0, 20.0), owner: start_of(1), ..Land::default() },
+            Land { position: Point::new(48.0, 44.0), owner: start_of(2), ..Land::default() },
         ];
         aoi_land(&mut map);
         (0..64).flat_map(|x| (0..64).map(move |y| (x, y))).filter(|&(x, y)| map.tiles.get(x, y) & 0x7fff != 0).count()
@@ -207,9 +216,9 @@ fn aoi_more_rivers_carve_more_water() {
         map.s.min_int_elevation = -10;
         map.s.max_int_elevation = 10;
         map.s.land_elevation_threshold = 0.5;
-        map.players = vec![
-            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
-            Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+        map.lands = vec![
+            Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() },
+            Land { position: Point::new(50.0, 32.0), owner: start_of(2), ..Land::default() },
         ];
         aoi_land(&mut map);
         aoi_rivers(&mut map);
@@ -227,9 +236,9 @@ fn aoi_one_continent_has_no_central_channel() {
     let mut map = test_map(64);
     map.aoi = true;
     map.aoi_opts = [1, 0, 1, 1, 0];
-    map.players = vec![
-        Player { position: Point::new(20.0, 32.0), index: 1, ..Player::default() },
-        Player { position: Point::new(44.0, 32.0), index: 2, ..Player::default() },
+    map.lands = vec![
+        Land { position: Point::new(20.0, 32.0), owner: start_of(1), ..Land::default() },
+        Land { position: Point::new(44.0, 32.0), owner: start_of(2), ..Land::default() },
     ];
     aoi_land(&mut map);
     // one continent: the middle column is mostly dry (no north-south channel)
@@ -242,9 +251,9 @@ fn aoi_two_continents_are_split_by_a_channel() {
     let mut map = test_map(64);
     map.aoi = true;
     map.aoi_opts = [0, 0, 1, 1, 0];
-    map.players = vec![
-        Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
-        Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+    map.lands = vec![
+        Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() },
+        Land { position: Point::new(50.0, 32.0), owner: start_of(2), ..Land::default() },
     ];
     aoi_land(&mut map);
     // the middle column is mostly water (the channel)
@@ -258,12 +267,12 @@ fn aoi_rotation_keeps_starts_dry() {
         let mut map = test_map(64);
         map.aoi = true;
         map.aoi_opts = [0, rot, 1, 1, 0];
-        map.players = vec![
-            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
-            Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+        map.lands = vec![
+            Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() },
+            Land { position: Point::new(50.0, 32.0), owner: start_of(2), ..Land::default() },
         ];
         aoi_land(&mut map);
-        for p in &map.players {
+        for p in &map.lands {
             let (x, y) = (p.position.x as u32, p.position.y as u32);
             assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "rot {rot}: start in sea");
         }
@@ -276,9 +285,9 @@ fn aoi_rotation_changes_the_land_mask() {
         let mut map = test_map(64);
         map.aoi = true;
         map.aoi_opts = [0, rot, 1, 1, 0];
-        map.players = vec![
-            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
-            Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+        map.lands = vec![
+            Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() },
+            Land { position: Point::new(50.0, 32.0), owner: start_of(2), ..Land::default() },
         ];
         aoi_land(&mut map);
         map
@@ -306,9 +315,9 @@ fn aoi_land_option_changes_continent_height() {
         let mut map = test_map(64);
         map.aoi = true;
         map.aoi_opts = [0, 0, land, 1, 0];
-        map.players = vec![
-            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
-            Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+        map.lands = vec![
+            Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() },
+            Land { position: Point::new(50.0, 32.0), owner: start_of(2), ..Land::default() },
         ];
         aoi_land(&mut map);
         map
@@ -332,7 +341,7 @@ fn aoi_rivers_option_carves_water() {
         map.s.min_int_elevation = -10;
         map.s.max_int_elevation = 10;
         map.s.land_elevation_threshold = 0.5;
-        map.players = vec![Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() }];
+        map.lands = vec![Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() }];
         aoi_land(&mut map);
         aoi_rivers(&mut map);
         map
@@ -352,9 +361,9 @@ fn aoi_rotation_turns_the_channel() {
     let mut map = test_map(64);
     map.aoi = true;
     map.aoi_opts = [0, 1, 1, 1, 0];
-    map.players = vec![
-        Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
-        Player { position: Point::new(50.0, 30.0), index: 2, ..Player::default() },
+    map.lands = vec![
+        Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() },
+        Land { position: Point::new(50.0, 30.0), owner: start_of(2), ..Land::default() },
     ];
     aoi_land(&mut map);
     // the centre stays water
@@ -369,12 +378,12 @@ fn aoi_archipelago_gives_each_start_its_own_island() {
     let mut map = test_map(64);
     map.aoi = true;
     map.aoi_opts = [3, -1, 1, 1, 1];
-    map.players = vec![
-        Player { position: Point::new(20.0, 20.0), index: 1, ..Player::default() },
-        Player { position: Point::new(44.0, 44.0), index: 2, ..Player::default() },
+    map.lands = vec![
+        Land { position: Point::new(20.0, 20.0), owner: start_of(1), ..Land::default() },
+        Land { position: Point::new(44.0, 44.0), owner: start_of(2), ..Land::default() },
     ];
     aoi_land(&mut map);
-    for player in &map.players {
+    for player in &map.lands {
         let (x, y) = (player.position.x as u32, player.position.y as u32);
         assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "a start is in the sea");
         assert!(player.tile_count > 100, "a start has only {} tiles", player.tile_count);
@@ -388,14 +397,14 @@ fn aoi_donut_keeps_the_centre_at_sea() {
     let mut map = test_map(64);
     map.aoi = true;
     map.aoi_opts = [4, -1, 1, 1, 1];
-    map.players = vec![
-        Player { position: Point::new(20.0, 20.0), index: 1, ..Player::default() },
-        Player { position: Point::new(44.0, 20.0), index: 2, ..Player::default() },
-        Player { position: Point::new(20.0, 44.0), index: 3, ..Player::default() },
-        Player { position: Point::new(44.0, 44.0), index: 4, ..Player::default() },
+    map.lands = vec![
+        Land { position: Point::new(20.0, 20.0), owner: start_of(1), ..Land::default() },
+        Land { position: Point::new(44.0, 20.0), owner: start_of(2), ..Land::default() },
+        Land { position: Point::new(20.0, 44.0), owner: start_of(3), ..Land::default() },
+        Land { position: Point::new(44.0, 44.0), owner: start_of(4), ..Land::default() },
     ];
     aoi_land(&mut map);
-    for player in &map.players {
+    for player in &map.lands {
         let (x, y) = (player.position.x as u32, player.position.y as u32);
         assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "a start is in the sea");
     }
@@ -410,7 +419,7 @@ fn aoi_rivers_carve_water_and_leave_fords() {
     map.s.max_int_elevation = 10;
     map.s.land_elevation_threshold = 0.5;
     map.aoi_opts = [0, -1, 1, 1, 1];
-    map.players = vec![Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() }];
+    map.lands = vec![Land { position: Point::new(14.0, 32.0), owner: start_of(1), ..Land::default() }];
     map.tiles = Grid::new(65, 1);
     aoi_rivers(&mut map);
     // a water cell in the river and none in the ford rows

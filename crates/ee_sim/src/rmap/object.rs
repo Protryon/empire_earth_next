@@ -15,7 +15,7 @@
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
 use crate::game_ids::ResourceType;
-use crate::ids::ClassId;
+use crate::ids::{ClassId, PlayerId};
 use crate::rmap::kinds::MapCharacteristics;
 use ee_base::plat_core::utf8;
 
@@ -25,14 +25,14 @@ use ee_base::random::URandom;
 use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::rmap::game::{
-    grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
+    grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLand, EeRmapGameLists, EeRmapGameRadii,
     EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
     EeRmapGameWall, Game, GameHost, HeightMesh, PaintScan, Rows, TileGrid, Tiles,
 };
 use crate::rmap::generator::{run_step, Step};
 use crate::rmap::map::{
-    Circle, Feature, Grid, Map, Object, Player, Rect, ResourceKind, ResourceSlot, Ring, Settings, SpacingRule, Team,
-    URandomState,
+    Circle, Feature, Grid, Land, LandId, LandOwner, Map, Object, Rect, ResourceKind, ResourceSlot, Ring, Settings,
+    SpacingRule, Team, URandomState,
 };
 use crate::rmap::math::Point;
 use crate::rmap::rmv::{
@@ -73,7 +73,7 @@ pub struct RandomMap {
     pub heights: Grid<f32>,
     pub tiles: Grid<u32>,
     pub claimed_tiles: Grid<u8>,
-    pub players: Vec<Player>,
+    pub lands: Vec<Land>,
     pub valid_tiles: Grid<u8>,
     /// `mUnitNames`: name, unit class, size
     pub unit_names: Vec<(Vec<u8>, ClassId, u32)>,
@@ -118,8 +118,8 @@ pub struct RandomMap {
     /// the block from `map_size` to `mIsSpaceMap`
     pub sc: EeRmapScriptScalars,
     /// BuildPlayerOrder's order (the adapter's globals, reset by every script read)
-    pub player_order: Vec<i32>,
-    pub player_order_index: u32,
+    pub neutral_order: Vec<LandId>,
+    pub neutral_order_index: u32,
 }
 
 impl RandomMap {
@@ -129,7 +129,7 @@ impl RandomMap {
         let mut s = Settings {
             random_seed: self.random.0.seed,
             random_integers_seed: self.random_integers.0.seed,
-            player_order_index: self.player_order_index,
+            neutral_order_index: self.neutral_order_index,
             seed: m.seed as u32,
             maximum_x: m.maximum_x as u32,
             maximum_y: m.maximum_y as u32,
@@ -227,7 +227,7 @@ impl RandomMap {
             tiles: std::mem::take(&mut self.tiles),
             claimed_tiles: std::mem::take(&mut self.claimed_tiles),
             valid_tiles: self.valid_tiles.clone(),
-            players: std::mem::take(&mut self.players),
+            lands: std::mem::take(&mut self.lands),
             teams: self.teams.clone(),
             objects: std::mem::take(&mut self.objects),
             water_points: self.water_points.clone(),
@@ -238,7 +238,7 @@ impl RandomMap {
             resource_kind_ids: self.resource_kind_ids.clone(),
             resource_slots: self.resource_slots.clone(),
             spacing_rules: self.spacing_rules.clone(),
-            player_order: std::mem::take(&mut self.player_order),
+            neutral_order: std::mem::take(&mut self.neutral_order),
             aoi: self.aoi,
             aoi_opts: self.aoi_opts,
         };
@@ -250,7 +250,7 @@ impl RandomMap {
         self.claimed_tiles = map.claimed_tiles;
         self.heights = map.heights;
         self.tiles = map.tiles;
-        self.players = map.players;
+        self.lands = map.lands;
         for (team, out) in self.teams.iter_mut().zip(map.teams.iter()) {
             for (position, new) in team.positions.iter_mut().zip(out.positions.iter()) {
                 *position = *new;
@@ -259,8 +259,8 @@ impl RandomMap {
         self.objects = map.objects;
         self.features = map.features;
         self.clump_circles = map.clump_circles;
-        self.player_order = map.player_order;
-        self.player_order_index = map.s.player_order_index;
+        self.neutral_order = map.neutral_order;
+        self.neutral_order_index = map.s.neutral_order_index;
     }
 }
 
@@ -279,6 +279,7 @@ pub trait MapGame {
 pub struct World<'a> {
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub game: &'a dyn MapGame,
+    /// The game's players by the number the map gives them: Gaia, then everyone who starts on it.
     pub players: &'a [Option<PlayerHandle>],
     /// The map the generator fills; `None` in tests without one.
     pub map: Option<MapHandle>,
@@ -297,8 +298,8 @@ impl World<'_> {
         unreachable!("no live buildings in map tests: {unit:?}");
     }
 
-    fn player(&self, index: u32) -> Option<PlayerHandle> {
-        self.players[index as usize]
+    fn player(&self, player: PlayerId) -> Option<PlayerHandle> {
+        self.players[player.index()]
     }
 }
 
@@ -476,12 +477,12 @@ impl GameHost for PassHost<'_> {
             .and_then(|c| c.terrain_types.get(terrain_type.index()).copied())
             .unwrap_or(false)
     }
-    fn max_starting_citizens(&mut self, player: u32, sim_world: &crate::World) -> i32 {
+    fn max_starting_citizens(&mut self, player: PlayerId, sim_world: &crate::World) -> i32 {
         self.world.game.max_starting_citizens(self.world.player(player), sim_world)
     }
     fn create_unit_at_point(
         &mut self,
-        owner: u32,
+        owner: PlayerId,
         class: ClassId,
         x: f32,
         y: f32,
@@ -508,7 +509,7 @@ impl GameHost for PassHost<'_> {
     }
     fn create_unit_at_tile(
         &mut self,
-        owner: u32,
+        owner: PlayerId,
         class: ClassId,
         x: i32,
         y: i32,
@@ -524,7 +525,7 @@ impl GameHost for PassHost<'_> {
             sim_world,
         );
     }
-    fn place_wall(&mut self, class: ClassId, start: Point, end: Point, player: u32, sim_world: &mut crate::World) {
+    fn place_wall(&mut self, class: ClassId, start: Point, end: Point, player: PlayerId, sim_world: &mut crate::World) {
         let player = self.world.player(player);
         let world = self.world;
         let mut line = WallLine { tiles: wall_line_tiles(sim_world, start, end), ..Default::default() };
@@ -874,8 +875,8 @@ impl RandomMap {
     /// The Default generator's `SetRandomMapValues`: resets the player order, then reads the script into the map (the
     /// defaults, the script, the rescaled elevations, the flat area, the forests' tree types).
     pub fn set_random_map_values(&mut self, script: &[u8], read: impl Fn(&[u8]) -> Option<Vec<u8>>) {
-        self.player_order.clear();
-        self.player_order_index = 0;
+        self.neutral_order.clear();
+        self.neutral_order_index = 0;
         let tables = ScriptTables {
             units: self.unit_names.iter().map(|(n, _, size)| (n.clone(), *size)).collect(),
             terrains: self.terrain_names.clone(),
@@ -895,7 +896,7 @@ impl RandomMap {
                 angle: f.angle,
                 position: Point::new(f.x, f.y),
                 unit_type: f.unit_type as i32,
-                index: f.index as i32,
+                land: None,
                 is_world_unit: f.is_world_unit as u8,
                 in_ring: f.in_ring as u8,
                 is_herd: f.is_herd as u8,
@@ -969,22 +970,22 @@ impl RandomMap {
     /// `CreateTeams`: each player not yet placed starts a team with the later players it is not at war with.
     pub fn create_teams(&mut self, world: World, sim_world: &crate::World) {
         self.teams.clear();
-        let count = world.players.len() as u32;
-        let mut assigned = vec![false; count as usize];
-        for i in 1..count {
-            if assigned[i as usize] {
+        let seats = || (1..world.players.len()).filter_map(PlayerId::from_index);
+        let mut assigned = [false; PlayerId::MAX_SLOTS];
+        for i in seats() {
+            if assigned[i.index()] {
                 continue;
             }
-            let mut team = Team { players: vec![i as i32], positions: vec![Point::default()] };
-            assigned[i as usize] = true;
-            for j in i + 1..count {
-                if assigned[j as usize] {
+            let mut team = Team { players: vec![i], positions: vec![Point::default()] };
+            assigned[i.index()] = true;
+            for j in seats().filter(|&j| j > i) {
+                if assigned[j.index()] {
                     continue;
                 }
                 if !world.game.enemies(world.player(i), world.player(j), sim_world) {
-                    team.players.push(j as i32);
+                    team.players.push(j);
                     team.positions.push(Point::default());
-                    assigned[j as usize] = true;
+                    assigned[j.index()] = true;
                 }
             }
             self.teams.push(team);
@@ -1006,11 +1007,12 @@ impl RandomMap {
 
     /// The state as the game passes read it (`EERMGameView`), with the buffers it points into.
     fn pass<R>(&mut self, world: World, pass: impl FnOnce(&mut Game, &mut PassHost) -> R) -> R {
-        let players: Vec<EeRmapGamePlayer> = self
-            .players
-            .iter()
-            .map(|p| EeRmapGamePlayer { position: p.position, index: p.index, is_neutral: p.is_neutral as u8 })
-            .collect();
+        let player = |owner| match owner {
+            LandOwner::Player(player) => Some(player),
+            LandOwner::Neutral(_) => None,
+        };
+        let lands: Vec<EeRmapGameLand> =
+            self.lands.iter().map(|p| EeRmapGameLand { position: p.position, player: player(p.owner) }).collect();
         let walls: Vec<EeRmapGameWall> = self
             .walls
             .iter()
@@ -1078,7 +1080,7 @@ impl RandomMap {
             aoi: self.aoi as u8,
         };
         let lists = EeRmapGameLists {
-            players: &players,
+            lands: &lands,
             features: &self.features,
             walls: &walls,
             unit_names: &unit_names,
@@ -1180,9 +1182,9 @@ impl RandomMap {
         self.pass(world, |g, host| g.place_objects(host, sim_world));
     }
 
-    pub fn start_point(&self, installed: Option<MapHandle>, player: u32, complete: bool) -> StartPoint {
-        let position = (player > 0).then(|| {
-            let p = self.players[player as usize - 1].position;
+    pub fn start_point(&self, installed: Option<MapHandle>, player: Option<PlayerId>, complete: bool) -> StartPoint {
+        let position = player.and_then(LandId::of_player).map(|start| {
+            let p = self.lands[start.index()].position;
             [p.x, p.y]
         });
         let characteristics = complete.then_some(self.sc.map_characteristics);

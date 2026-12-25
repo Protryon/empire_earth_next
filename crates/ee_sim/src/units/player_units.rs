@@ -27,7 +27,7 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
-use crate::ids::{ClassId, MapHandle, PlayerHandle, TechnologyId, UnitHandle};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -709,7 +709,7 @@ pub enum Roster {
     /// Follow the unit's player slot at the point of the query or edit.
     OwnerOf(Option<UnitHandle>),
     Player(Option<PlayerHandle>),
-    Slot(usize),
+    Slot(PlayerId),
 }
 
 struct UnitList {

@@ -7,25 +7,27 @@
 //!
 //! Determinism: vectors in the C++'s order; nothing hashes or sorts.
 
+use crate::ids::PlayerId;
+
 /// The teams, in `mTeams`' order.
-pub type Teams = Vec<Vec<u32>>;
+pub type Teams = Vec<Vec<PlayerId>>;
 
 /// `EETeam::AddPlayer`: pushed unless present.
-pub fn add_player(team: &mut Vec<u32>, player: u32) {
+pub fn add_player(team: &mut Vec<PlayerId>, player: PlayerId) {
     if !team.contains(&player) {
         team.push(player);
     }
 }
 
 /// `EETeam::Merge`: each of `other`'s players added.
-pub fn merge(team: &mut Vec<u32>, other: &[u32]) {
+pub fn merge(team: &mut Vec<PlayerId>, other: &[PlayerId]) {
     for &p in other {
         add_player(team, p);
     }
 }
 
 /// `EETeam::RemovePlayer`: a copy of the team without the player's first entry.
-pub fn without(team: &[u32], player: u32) -> Vec<u32> {
+pub fn without(team: &[PlayerId], player: PlayerId) -> Vec<PlayerId> {
     let mut out = team.to_vec();
     if let Some(at) = out.iter().position(|&p| p == player) {
         out.remove(at);
@@ -36,7 +38,12 @@ pub fn without(team: &[u32], player: u32) -> Vec<u32> {
 /// `EEWorld::AddTeam`: the team, after merging in every existing team none of whose players is at war with one of
 /// its players either way (the existing teams that merge leave their places), pushed at the end. `present(i)`:
 /// `players[i]` is not NULL.
-pub fn add_team(teams: &mut Teams, players: &[u32], present: &dyn Fn(u32) -> bool, enemy: &dyn Fn(u32, u32) -> bool) {
+pub fn add_team(
+    teams: &mut Teams,
+    players: &[PlayerId],
+    present: &dyn Fn(PlayerId) -> bool,
+    enemy: &dyn Fn(PlayerId, PlayerId) -> bool,
+) {
     let mut team = players.to_vec();
     let mut i = 0;
     while i < teams.len() {
@@ -64,7 +71,7 @@ pub fn add_team(teams: &mut Teams, players: &[u32], present: &dyn Fn(u32) -> boo
 
 /// `EEWorld::AddAlliance`: the two players' team, after merging in every existing team whose players are allied both
 /// ways with both of them, pushed at the end.
-pub fn add_alliance(teams: &mut Teams, a: u32, b: u32, enemy: &dyn Fn(u32, u32) -> bool) {
+pub fn add_alliance(teams: &mut Teams, a: PlayerId, b: PlayerId, enemy: &dyn Fn(PlayerId, PlayerId) -> bool) {
     let mut team = Vec::new();
     add_player(&mut team, a);
     add_player(&mut team, b);
@@ -85,10 +92,10 @@ pub fn add_alliance(teams: &mut Teams, a: u32, b: u32, enemy: &dyn Fn(u32, u32) 
 /// without the other (`AddTeam`), in order.
 pub fn break_alliance(
     teams: &mut Teams,
-    a: u32,
-    b: u32,
-    present: &dyn Fn(u32) -> bool,
-    enemy: &dyn Fn(u32, u32) -> bool,
+    a: PlayerId,
+    b: PlayerId,
+    present: &dyn Fn(PlayerId) -> bool,
+    enemy: &dyn Fn(PlayerId, PlayerId) -> bool,
 ) {
     let mut split = Vec::new();
     let mut i = 0;
@@ -107,7 +114,12 @@ pub fn break_alliance(
 }
 
 /// `EEWorld::RemovePlayerFromTeams`: every team holding the player leaves and is added again without it.
-pub fn remove_player(teams: &mut Teams, player: u32, present: &dyn Fn(u32) -> bool, enemy: &dyn Fn(u32, u32) -> bool) {
+pub fn remove_player(
+    teams: &mut Teams,
+    player: PlayerId,
+    present: &dyn Fn(PlayerId) -> bool,
+    enemy: &dyn Fn(PlayerId, PlayerId) -> bool,
+) {
     let mut split = Vec::new();
     let mut i = 0;
     while i < teams.len() {
@@ -125,13 +137,14 @@ pub fn remove_player(teams: &mut Teams, player: u32, present: &dyn Fn(u32) -> bo
 
 /// `EEWorld::RebuildTeams`' teams: one team per playing (not observing) player from 1, then an alliance for each
 /// pair of playing players allied one way (`i < j`, `players[i]`'s stance toward j), in order.
-pub fn rebuild(count: u32, observer: &dyn Fn(u32) -> bool, enemy: &dyn Fn(u32, u32) -> bool) -> Teams {
-    let mut teams: Teams = (1..count).filter(|&i| !observer(i)).map(|i| vec![i]).collect();
-    for i in 1..count {
+pub fn rebuild(count: usize, observer: &dyn Fn(PlayerId) -> bool, enemy: &dyn Fn(PlayerId, PlayerId) -> bool) -> Teams {
+    let seats = |first: usize| (first..count).filter_map(PlayerId::from_index);
+    let mut teams: Teams = seats(1).filter(|&i| !observer(i)).map(|i| vec![i]).collect();
+    for i in seats(1) {
         if observer(i) {
             continue;
         }
-        for j in i + 1..count {
+        for j in seats(i.index() + 1) {
             if !observer(j) && !enemy(i, j) {
                 add_alliance(&mut teams, i, j, enemy);
             }

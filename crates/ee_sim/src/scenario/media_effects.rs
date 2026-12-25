@@ -1,5 +1,7 @@
 //! Presentation effects execute synchronously against the active scenario run.
 
+use crate::ids::PlayerId;
+
 /// Only the first media input is detached. Dialogue evaluation still
 /// resolves its speaker and sound filename after callbacks.
 #[derive(Debug, PartialEq)]
@@ -42,7 +44,7 @@ pub enum FlareTarget {
 }
 
 pub trait MediaEffects {
-    fn flare(&mut self, player: i32, target: FlareTarget, sim_world: &mut crate::World);
+    fn flare(&mut self, player: PlayerId, target: FlareTarget, sim_world: &mut crate::World);
     fn play_sound(&mut self, filename: &[u8], sim_world: &mut crate::World);
     fn change_text(&mut self, section: u32, clear: bool, sim_world: &mut crate::World);
     fn expand_message(&mut self, message: &[u8], sim_world: &mut crate::World);
@@ -75,7 +77,7 @@ pub trait MediaEffects {
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> MediaEffects for T {
-    fn flare(&mut self, player: i32, target: FlareTarget, sim_world: &mut crate::World) {
+    fn flare(&mut self, player: PlayerId, target: FlareTarget, sim_world: &mut crate::World) {
         let tile = match target {
             FlareTarget::Tile(x, y) => (x, y),
             FlareTarget::Object(object) => {
@@ -93,7 +95,7 @@ impl<T: super::host::Host> MediaEffects for T {
                 target.tile_or_far()
             }
         };
-        self.record(Trace::Flare, &[i64::from(player), i64::from(tile.0), i64::from(tile.1)]);
+        self.record(Trace::Flare, &[player.raw().into(), i64::from(tile.0), i64::from(tile.1)]);
     }
     fn play_sound(&mut self, _: &[u8], _sim_world: &mut crate::World) {
         self.record(Trace::PlaySound, &[]);
@@ -334,11 +336,10 @@ mod live {
     use crate::scenario::{cinematic, entry, host::EeScenarioHost};
     use crate::world::outputs::{MediaRequest, ScenarioCamera, ScenarioNotice};
     impl MediaEffects for EeScenarioHost<'_> {
-        fn flare(&mut self, player: i32, target: FlareTarget, sim_world: &mut crate::World) {
+        fn flare(&mut self, player: PlayerId, target: FlareTarget, sim_world: &mut crate::World) {
             let mut events = None;
-            while let Some(boundary) = self
-                .scene
-                .edit(|edit| edit.flare(player as usize, target, self.scene.offline_local, &mut events), sim_world)
+            while let Some(boundary) =
+                self.scene.edit(|edit| edit.flare(player, target, self.scene.offline_local, &mut events), sim_world)
             {
                 boundary.deliver(self.scene.owner(), sim_world);
             }

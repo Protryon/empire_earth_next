@@ -110,7 +110,7 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(PlayerHandle,
         ee_sim::units::game_over::wonder_countdowns(world, needed, time_ms)
             .into_iter()
             .filter_map(|(_, slot, seconds)| {
-                let player = crate::gamecpp::records::player_in(sim_world, slot as usize)?;
+                let player = crate::gamecpp::records::player_in(sim_world, slot.index())?;
                 Some((player, seconds))
             })
             .collect()

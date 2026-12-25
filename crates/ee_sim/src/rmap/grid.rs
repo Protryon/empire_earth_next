@@ -1,7 +1,7 @@
 //! Tile-grid and mask queries, square and line marking (`Unit11.cpp`). Unsigned arithmetic wraps as the C++'s does:
 //! a coordinate minus a radius below zero becomes huge and is clamped or rejected by the bound checks.
 
-use crate::rmap::map::{is_cell_set, Grid};
+use crate::rmap::map::{is_cell_set, Grid, LandOwner};
 use crate::rmap::math::{floor_unsigned, Point, Rotation, Vector, HALF_PI};
 
 fn clamped_square(size: u32, x: u32, y: u32, radius: u32) -> (u32, u32, u32, u32) {
@@ -95,10 +95,9 @@ pub fn is_shore_tile(tiles: &Grid<u32>, x: u32, y: u32) -> bool {
     result
 }
 
-/// `IsTileOfType`.
-pub fn is_tile_of_type(tiles: &Grid<u32>, x: u32, y: u32, tile_type: u32, special: bool) -> bool {
-    let wanted = if special { tile_type.wrapping_add(0x400) } else { tile_type.wrapping_add(1) };
-    (tiles.get(x, y) & 0x7fff) == wanted
+/// `IsTileOfType`: whether a cell is this owner's land.
+pub fn is_land_of(tiles: &Grid<u32>, x: u32, y: u32, owner: LandOwner) -> bool {
+    (tiles.get(x, y) & 0x7fff) == owner.tile_mark()
 }
 
 /// `MarkSquare`.
@@ -148,6 +147,7 @@ pub fn is_valid_cell(valid: &Grid<u8>, x: u32, y: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::PlayerId;
 
     fn full(size: u32) -> Grid<u8> {
         Grid::new(size, 1)
@@ -195,9 +195,9 @@ mod tests {
     #[test]
     fn tile_type_is_owner_plus_one_or_neutral_offset() {
         let mut tiles = Grid::new(1, 3u32);
-        assert!(is_tile_of_type(&tiles, 0, 0, 2, false));
+        assert!(is_land_of(&tiles, 0, 0, LandOwner::Player(PlayerId::new(2).unwrap())));
         tiles.set(0, 0, 0x402);
-        assert!(is_tile_of_type(&tiles, 0, 0, 2, true));
+        assert!(is_land_of(&tiles, 0, 0, LandOwner::Neutral(2)));
     }
 
     #[test]

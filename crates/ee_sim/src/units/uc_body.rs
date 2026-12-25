@@ -2296,7 +2296,9 @@ pub(crate) mod game {
             use crate::units::player::PlayerQuery;
             self.records.records(
                 |world| {
-                    let player = crate::units::rec::order_player(world, slot).map(|p| p.key());
+                    let player = crate::ids::PlayerId::from_index(slot)
+                        .and_then(|slot| crate::units::rec::order_player(world, slot))
+                        .map(|p| p.key());
                     let placement = PlacementForClass(class).read(world, player);
                     match site {
                         PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {

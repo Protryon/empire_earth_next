@@ -66,7 +66,8 @@ fn next(
         if caster.is_some() && class.kind == Some(Calamity::kCalamityAEMindControl) {
             return Some(Action::Infect(unit));
         }
-        let from = caster.map_or(Roster::Slot(0), |_| Roster::OwnerOf(caster)).resolve_key(world);
+        let from =
+            caster.map_or(Roster::Slot(crate::ids::PlayerId::GAIA), |_| Roster::OwnerOf(caster)).resolve_key(world);
         let Some(to) = row.rts.player.map(|id| world.player_key(id)) else { continue };
         if from == to {
             continue;

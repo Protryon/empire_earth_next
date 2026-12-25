@@ -133,7 +133,7 @@ pub struct PatrolInsert {
     pub unit: u32,
     pub object: Option<crate::ids::UnitHandle>,
     pub route: Option<PatrolGroupId>,
-    pub sender: u32,
+    pub sender: PlayerId,
 }
 
 /// The two destination failures displayed by boarding and unloading commands.
@@ -2394,7 +2394,12 @@ pub(crate) mod tests {
         ) -> Option<PatrolTarget> {
             let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
             if self.command_unit_type(unit, sim_world) == Some(known::unit::PATHPOINT) {
-                return Some(PatrolTarget::Insert(PatrolInsert { unit, object: None, route: None, sender: 0 }));
+                return Some(PatrolTarget::Insert(PatrolInsert {
+                    unit,
+                    object: None,
+                    route: None,
+                    sender: PlayerId::GAIA,
+                }));
             }
             self.calls.push(Call::GoalRoute(unit));
             Some(PatrolTarget::Goal(self.goal_routes.get(&unit).and_then(|&route| Numbered::numbered(route))))

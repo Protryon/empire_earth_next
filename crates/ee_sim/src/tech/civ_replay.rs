@@ -1,6 +1,6 @@
 //! Resume purchased upgrades after a class reset or save load.
 use super::{Charge, CivilizationEdit, PreparedUpgrade};
-use crate::ids::CivUpgrade;
+use crate::ids::{CivUpgrade, PlayerId};
 use crate::tech::civilization::EE_TECH_CIV_DEFERRED_INDEX;
 use std::ops::ControlFlow;
 
@@ -19,7 +19,7 @@ pub enum ReplayKind {
 pub struct Replay {
     kind: ReplayKind,
     player: crate::ids::PlayerHandle,
-    target: i32,
+    target: PlayerId,
     remaining: Option<std::vec::IntoIter<CivUpgrade>>,
     deferred: Vec<CivUpgrade>,
     saved_high_ground: Option<f32>,
@@ -32,7 +32,7 @@ impl Replay {
         Self {
             kind,
             player,
-            target: 0,
+            target: PlayerId::GAIA,
             remaining: None,
             deferred: Vec::new(),
             saved_high_ground: None,
@@ -84,7 +84,9 @@ impl Replay {
                 self.saved_high_ground = Some(player.saved.high_ground_bonus);
             }
             let civ = &player.civilization;
-            self.target = if self.kind == Level21 { 0 } else { player.rts.player_id as i32 };
+            let target = if self.kind == Level21 { Some(PlayerId::GAIA) } else { player.player_id() };
+            let Some(target) = target else { return Break(false) };
+            self.target = target;
             let list = if self.kind == Deferred { &civ.deferred_upgrades } else { &civ.purchased_upgrades };
             self.remaining = Some(list.as_slice().to_vec().into_iter());
         } else if self.kind == Refresh {
@@ -145,7 +147,7 @@ mod tests {
         for previous in [None, Some(false)] {
             let next =
                 replay.prepare(CivilizationEdit::new(&mut world, player.into()), previous).continue_value().unwrap();
-            assert_eq!((next.target, next.plan.index), (0, 21));
+            assert_eq!((next.target, next.plan.index), (PlayerId::GAIA, 21));
         }
         assert_eq!(
             replay.prepare(CivilizationEdit::new(&mut world, player.into()), Some(false)).break_value(),

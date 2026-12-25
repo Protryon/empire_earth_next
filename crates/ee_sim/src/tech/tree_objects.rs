@@ -55,8 +55,10 @@ pub(crate) fn attached_player_in(world: &crate::World, id: TechTreeId) -> Option
 
 /// Queries which also permit lookup through the active roster.
 pub fn tree_owner_in(world: &crate::World, id: TechTreeId) -> Option<PlayerHandle> {
-    attached_player_in(world, id)
-        .or_else(|| Roster::Slot(world.tech().tree_fields(id).player_index as usize).resolve_key(world))
+    attached_player_in(world, id).or_else(|| {
+        let slot = crate::ids::PlayerId::from_index(world.tech().tree_fields(id).player_index as usize)?;
+        Roster::Slot(slot).resolve_key(world)
+    })
 }
 
 pub(crate) struct TreeOwner(pub(crate) TechTreeId);

@@ -1088,14 +1088,14 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let players = input.players_in(world);
         let present = players.map(|p| p.is_some());
         let allies =
-            players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(&world.teams, p.id(), &present, 0)));
+            players.map(|p| Some(Allies::read(&world.teams, p.filter(|p| !p.observer())?.player_id()?, &present, 0)));
         let alive = players.map(|p| p.is_some_and(|p| p.first_unit_in(world).is_some()));
         let teams = allies.iter().flatten().any(|page| page.more).then(|| world.teams.clone());
         let seat = g.read_in(world).expect("registered player");
         let players = players.map(|p| {
             p.map(|other| {
                 (
-                    other.id() as i32,
+                    other.player_id(),
                     other.key() == me.key(),
                     me.allied(&other),
                     other.enemy(me.id() as usize) != 0,
@@ -1113,9 +1113,9 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     crate::ai::lua_host::stage_player_teams(l, teams);
     for ((player, list), alive) in players.into_iter().zip(allies).zip(alive) {
         let (Some(other), Some(mut page)) = (player, list) else { continue };
-        let (oid, mine, ally, hostile, human, name, color) = other;
+        let (seat, mine, ally, hostile, human, name, color) = other;
         l.new_table();
-        set_int(l, c"id", oid);
+        set_int(l, c"id", seat.map_or(0, |seat| seat.raw().into()));
         set_bool(l, c"me", mine);
         set_bool(l, c"ally", !mine && ally);
         set_bool(l, c"enemy", !ally);
@@ -1131,7 +1131,8 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if !page.more {
                 break;
             }
-            page = crate::ai::lua_host::player_allies(l, oid as u32, &present, na as usize);
+            let Some(seat) = seat else { break };
+            page = crate::ai::lua_host::player_allies(l, seat, &present, na as usize);
         }
         l.set_field(-2, c"allies");
         set_bool(l, c"alive", alive);

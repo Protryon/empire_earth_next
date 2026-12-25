@@ -92,7 +92,7 @@ pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScen
 }
 
 #[cfg(not(test))]
-use crate::ids::ClassId;
+use crate::ids::{ClassId, PlayerId};
 #[cfg(not(test))]
 pub use game::*;
 
@@ -568,7 +568,7 @@ pub mod game {
     pub(crate) fn set_player_attribute(
         scene: v::ScenarioContext<'_>,
         source: Option<crate::ids::ScenarioElementId>,
-        player: i32,
+        player: PlayerId,
         request: crate::scenario::player::SetAttribute,
         sim_world: &mut crate::World,
     ) {
@@ -704,14 +704,14 @@ pub mod game {
     pub(crate) fn capture_class_change(
         scene: v::ScenarioContext<'_>,
         args: &[i32; 7],
-        player_id: i32,
+        player: Option<PlayerId>,
         upgrade: Option<&crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>,
         seed: u32,
         sim_world: &mut crate::World,
     ) {
         cap::capture_unit_change(
             scene,
-            crate::scenario::sm_capture::ChangeTarget::Class { player_id, upgrade },
+            crate::scenario::sm_capture::ChangeTarget::Class { player, upgrade },
             args,
             seed,
             crate::save_versions::CURRENT,

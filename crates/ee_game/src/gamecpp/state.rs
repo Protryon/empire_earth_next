@@ -499,14 +499,14 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
     }
     if options.fields.load_type == 0 {
         let mut rmap_players = Vec::new();
-        let mut local_index: u32 = 0;
+        let mut local_player = None;
         let mut i: u32 = 0;
         while (i as usize) < sim_world.staged_game.players.len() {
             let pl = player(i as usize, sim_world);
             if !super::records::player_rts(pl, sim_world).observer_mode {
                 rmap_players.push(pl);
                 if i as i32 == sim_world.staged_game.fields.local_player {
-                    local_index = (rmap_players.len() - 1) as u32;
+                    local_player = PlayerId::from_index(rmap_players.len() - 1);
                 }
             }
             i += 1;
@@ -520,7 +520,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             owner,
             options.fields.epoch_start,
             &rmap_players,
-            local_index as u32,
+            local_player,
             catalog.script(options.map_type.bytes()),
             (seed as u32, map),
             &mut place,

@@ -6,6 +6,7 @@
 #[cfg(not(test))]
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
+use crate::ids::PlayerId;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
@@ -21,7 +22,7 @@ use ee_data::known;
 
 #[derive(Clone, Copy)]
 pub(super) struct Source {
-    pub player: i32,
+    pub player: PlayerId,
     pub class: ClassId,
     pub alive: bool,
 }
@@ -29,7 +30,7 @@ pub(super) struct Source {
 #[derive(Debug, PartialEq)]
 pub(super) struct CopyUnit {
     pub index: u32,
-    pub player: i32,
+    pub player: PlayerId,
     pub class: ClassId,
 }
 
@@ -405,14 +406,13 @@ pub(super) fn installed_creation(
     let owner = (f.owner as i32).into();
     let slot = match owner {
         PlayerSelector::Seat(slot) => slot,
-        PlayerSelector::Nature if land && c.family == known::family::ANIMAL => 0,
+        PlayerSelector::Nature if land && c.family == known::family::ANIMAL => Some(PlayerId::GAIA),
         PlayerSelector::ByController { human: true, random: true } if marker && c.tile_size == 1 => {
             // A controller shuffle occurs once per spawn. Every eligible
             // player must be able to receive the entire possible count.
             let slots = PlayerChoice::installed_slots(world, owner);
             return !slots.is_empty()
-                && slots.into_iter().all(|slot| {
-                    let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
+                && slots.into_iter().all(|id| {
                     world.player(id).is_some_and(|p| {
                         installed_roster(world, id, p, f.max_count) && installed_class(world, p, class)
                     })
@@ -420,7 +420,7 @@ pub(super) fn installed_creation(
         }
         _ => return false,
     };
-    let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
+    let Some(id) = slot else { return false };
     let Some(player) = world.player(id) else { return false };
     if c.category == Category::kUnitCategoryBuilding && !marker {
         if !area.is_some_and(|a| installed_building(world, player, class, a)) {
@@ -621,8 +621,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
     if !crate::units::rec::standalone_orders(world) {
         return false;
     }
-    let super::condition::PlayerSelector::Seat(slot) = (selector as i32).into() else { return false };
-    let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
+    let super::condition::PlayerSelector::Seat(Some(id)) = (selector as i32).into() else { return false };
     let Some(player) = world.player(id) else { return false };
     let Some(map) = world.map() else { return false };
     // The swap notice reaches every computer, including nonparticipants.
@@ -811,16 +810,16 @@ mod tests {
                     b as i64
                 }
                 ScenarioRead::NumPlayers => 4,
-                ScenarioRead::PlayerExists(a) => (1..=3).contains(&a) as i64,
-                ScenarioRead::PlayerHuman(a) => (a == 1) as i64,
-                ScenarioRead::PlayerComputer(a) => (a >= 2) as i64,
+                ScenarioRead::PlayerExists(a) => (1..=3).contains(&a.raw()) as i64,
+                ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
+                ScenarioRead::PlayerComputer(a) => (a.raw() >= 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
                 ScenarioRead::ClassExists(a) => (a != 9) as i64,
                 _ => panic!("read {op:?}"),
             }
         }
-        fn create_unit(&mut self, player: i32, unit_type: ClassId, _sim_world: &mut crate::World) {
-            self.log.push(format!("unit {player} {}", unit_type.raw()));
+        fn create_unit(&mut self, player: PlayerId, unit_type: ClassId, _sim_world: &mut crate::World) {
+            self.log.push(format!("unit {} {}", player.raw(), unit_type.raw()));
         }
     }
 
@@ -832,9 +831,13 @@ mod tests {
         let mut copies = Copies { next: 0, count: h.list.len() };
         while let Some(unit) = copies.next(h.list.iter().map(|&id| {
             let (alive, class, player) = h.units[id as usize];
-            Some(Source { player: player as i32, class: ClassId::new(class as u16), alive: alive? })
+            Some(Source {
+                player: PlayerId::from_index(player as usize).unwrap(),
+                class: ClassId::new(class as u16),
+                alive: alive?,
+            })
         })) {
-            h.log.push(format!("unit {} {} 0 {}", unit.player, unit.class.raw(), unit.index));
+            h.log.push(format!("unit {} {} 0 {}", unit.player.raw(), unit.class.raw(), unit.index));
         }
         false
     }
@@ -842,15 +845,15 @@ mod tests {
     #[test]
     fn copies_refresh_the_owner_and_ignore_new_members() {
         let mut scan = Copies { next: 0, count: 3 };
-        let dead = Some(Source { player: 2, class: ClassId::new(11), alive: false });
-        let live = Some(Source { player: 3, class: ClassId::new(12), alive: true });
+        let dead = Some(Source { player: PlayerId::new(2).unwrap(), class: ClassId::new(11), alive: false });
+        let live = Some(Source { player: PlayerId::new(3).unwrap(), class: ClassId::new(12), alive: true });
         assert_eq!(
             scan.next([dead, live, live].into_iter()),
-            Some(CopyUnit { index: 1, player: 2, class: ClassId::new(12) })
+            Some(CopyUnit { index: 1, player: PlayerId::new(2).unwrap(), class: ClassId::new(12) })
         );
         assert_eq!(
             scan.next([None, live, live].into_iter()),
-            Some(CopyUnit { index: 2, player: 3, class: ClassId::new(12) })
+            Some(CopyUnit { index: 2, player: PlayerId::new(3).unwrap(), class: ClassId::new(12) })
         );
         assert_eq!(scan.next([None, live, live, live].into_iter()), None);
     }

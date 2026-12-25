@@ -46,7 +46,10 @@ fn map_attempts_use_their_own_diplomacy_for_identical_player_handles() {
     for (world, expected) in [(allied, 1), (hostile, 2), (allied, 1)] {
         map.create_teams(world, sim_world);
         assert_eq!(map.teams.len(), expected);
-        assert_eq!(map.teams.iter().flat_map(|t| t.players.iter().copied()).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(
+            map.teams.iter().flat_map(|t| t.players.iter().copied()).collect::<Vec<_>>(),
+            [1, 2].map(|player| PlayerId::new(player).unwrap())
+        );
     }
 }
 

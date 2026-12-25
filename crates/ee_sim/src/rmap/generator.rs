@@ -1,7 +1,8 @@
 //! The steps of the generator (`CMU Map Generator.cpp`): start positions, land and water, flat areas, forests,
 //! resources and shallows.
 
-use super::map::{is_cell_set, Circle, Map, Player, Ring, Team};
+use super::map::{is_cell_set, Circle, Land, LandId, LandOwner, Map, Ring, Team};
+use crate::ids::PlayerId;
 use crate::rmap::clumps::Clumps;
 use crate::rmap::fractal;
 use crate::rmap::grid::is_square_open;
@@ -17,7 +18,7 @@ const NEUTRAL_SCALE: f32 = 1.0;
 
 /// The tile shares of `CMUCreateFlatMap` and `CMUCreateLandWaterMap`.
 fn player_divisor(map: &Map) -> u32 {
-    (map.players.len() as u32)
+    (map.lands.len() as u32)
         .wrapping_sub(map.s.num_moons)
         .wrapping_sub(map.s.num_outer_neutrals)
         .wrapping_sub(map.s.num_inner_neutrals)
@@ -36,9 +37,9 @@ pub fn create_flat_map(map: &mut Map) {
     let water_tiles =
         lrintf(tile_count * water_share * map.s.outer_neutral_percent_flat / map.s.num_outer_neutrals as f32) as u32;
     let neutral_tiles = map.s.moon_size.wrapping_mul(map.s.moon_size);
-    for i in 0..map.players.len() {
-        let p = &map.players[i];
-        let (count, spread, total) = if p.is_neutral {
+    for i in 0..map.lands.len() {
+        let p = &map.lands[i];
+        let (count, spread, total) = if p.is_neutral() {
             if p.is_moon {
                 (1, 0.8f32, neutral_tiles)
             } else if p.is_outer {
@@ -52,8 +53,8 @@ pub fn create_flat_map(map: &mut Map) {
         let target = total / count;
         let distance = lrintf(sqrt_u32(target)) as u32;
         let distances = vec![distance; count as usize];
-        let (owner, flag, position) = (p.index as i32, p.is_neutral, p.position);
-        let mut clumps = Clumps::new_flat(map, distances, count, spread, target, owner, flag);
+        let (owner, position) = (p.owner, p.position);
+        let mut clumps = Clumps::new_flat(map, distances, count, spread, target, owner);
         clumps.begin(map, position);
         clumps.generate(map);
     }
@@ -67,9 +68,9 @@ pub fn create_land_water_map(map: &mut Map) {
         aoi_land(map);
         return;
     }
-    let player_count = map.players.len();
+    let land_count = map.lands.len();
     if map.clump_circles.is_empty() {
-        map.clump_circles.resize(player_count, Vec::<Circle>::new());
+        map.clump_circles.resize(land_count, Vec::<Circle>::new());
     }
     let water_share = map.s.outer_neutral_percent_land;
     let land_share = map.s.inner_neutral_percent_land;
@@ -80,11 +81,11 @@ pub fn create_land_water_map(map: &mut Map) {
     let land_tiles = lrintf(tile_count * land_share / map.s.num_inner_neutrals as f32) as u32;
     let water_tiles = lrintf(tile_count * water_share / map.s.num_outer_neutrals as f32) as u32;
     let neutral_tiles = map.s.moon_size.wrapping_mul(map.s.moon_size);
-    let mut clumps = Vec::with_capacity(player_count);
-    for i in 0..player_count {
-        let p = &map.players[i];
-        let (is_neutral, position) = (p.is_neutral, p.position);
-        let (total, count, spread) = if p.is_neutral {
+    let mut clumps = Vec::with_capacity(land_count);
+    for land in map.land_ids() {
+        let p = map.land(land);
+        let position = p.position;
+        let (total, count, spread) = if p.is_neutral() {
             if p.is_moon {
                 (neutral_tiles, 1, 0.8f32)
             } else if p.is_outer {
@@ -99,7 +100,7 @@ pub fn create_land_water_map(map: &mut Map) {
         let distance = lrintf(sqrt_u32(target)) as u32;
         let distances = vec![distance; count as usize];
         // CreatePlayerClumps: the grower's target is the total over the clump count again
-        let mut clump = Clumps::new_land(map, distances, count, spread, total / count, i as u32, is_neutral);
+        let mut clump = Clumps::new_land(map, distances, count, spread, total / count, land);
         clump.begin(map, position);
         clumps.push(clump);
     }
@@ -116,27 +117,27 @@ pub fn create_land_water_map(map: &mut Map) {
         k += 1;
     }
     for (i, clump) in clumps.iter().enumerate() {
-        map.players[i].clump_centers.clear();
+        map.lands[i].clump_centers.clear();
         for j in 0..clump.clump_count as usize {
             if clump.sizes[j] > 0 {
-                map.players[i].clump_centers.push(clump.centers[j]);
+                map.lands[i].clump_centers.push(clump.centers[j]);
             }
         }
     }
     for (i, clump) in clumps.iter().enumerate() {
-        let player = &mut map.players[i];
-        player.tile_count = clump.total_size() as i32;
-        player.tiles = clump.placed.clone();
-        if player.is_neutral {
+        let land = &mut map.lands[i];
+        land.tile_count = clump.total_size() as i32;
+        land.tiles = clump.placed.clone();
+        if land.is_neutral() {
             continue;
         }
-        for tile in &player.tiles {
-            let distance = player.position.distance_to_squared(*tile);
-            if distance > player.radius {
-                player.radius = distance;
+        for tile in &land.tiles {
+            let distance = land.position.distance_to_squared(*tile);
+            if distance > land.radius {
+                land.radius = distance;
             }
         }
-        player.radius = sqrt(player.radius);
+        land.radius = sqrt(land.radius);
     }
 }
 
@@ -205,8 +206,8 @@ pub fn aoi_land(map: &mut Map) {
     let mut west: Vec<Point> = Vec::new();
     let mut east: Vec<Point> = Vec::new();
     let mut all: Vec<Point> = Vec::new();
-    for p in &map.players {
-        if p.is_neutral {
+    for p in &map.lands {
+        if p.is_neutral() {
             continue;
         }
         all.push(p.position);
@@ -296,19 +297,19 @@ pub fn aoi_land(map: &mut Map) {
     // archipelago already has a full island round every player's start
     let ring_layout = matches!(opts[0].clamp(0, 4), 3 | 4);
     let islands = blobs.len();
-    for p in &map.players {
-        if ring_layout && !p.is_neutral {
+    for p in &map.lands {
+        if ring_layout && !p.is_neutral() {
             continue;
         }
         // neutrals (and moons) get a slightly larger safe islet, so their towns and mines
         // are not squeezed onto a single tile (upstream: a start's yard and the ring round it)
-        let radius = e * if p.is_neutral { 0.06 } else { 0.04 };
+        let radius = e * if p.is_neutral() { 0.06 } else { 0.04 };
         blobs.push(AoiBlob { cx: p.position.x, cy: p.position.y, rx: radius, ry: radius, bite: false });
     }
 
     let n = map.s.grid_size + 1;
     let stride = n as usize;
-    let mut owner = vec![0u32; stride * stride];
+    let mut owner: Vec<Option<LandId>> = vec![None; stride * stride];
     for x in 0..=extent {
         for y in 0..=extent {
             let (ux, uy) = (x as u32, y as u32);
@@ -348,17 +349,17 @@ pub fn aoi_land(map: &mut Map) {
                 continue;
             }
             // the nearest player's land
-            let mut best = 0u32;
+            let mut best = LandId::new(0);
             let mut best_d = f32::INFINITY;
-            for (pi, p) in map.players.iter().enumerate() {
+            for (land, p) in map.land_ids().zip(&map.lands) {
                 let (dx, dy) = (p.position.x - x as f32, p.position.y - y as f32);
                 let d = dx * dx + dy * dy;
                 if d < best_d {
                     best_d = d;
-                    best = pi as u32;
+                    best = land;
                 }
             }
-            owner[x as usize * stride + y as usize] = best + 1;
+            owner[x as usize * stride + y as usize] = Some(best);
         }
     }
     // rotation (opts[1]): -1 picks one from the seed; 0..3 rotate the whole land mask that many
@@ -369,7 +370,7 @@ pub fn aoi_land(map: &mut Map) {
     }
     rot = rot.clamp(0, 3);
     if rot != 0 {
-        let mut rotated = vec![0u32; stride * stride];
+        let mut rotated = vec![None; stride * stride];
         for x in 0..=extent {
             for y in 0..=extent {
                 let (rx, ry) = match rot {
@@ -384,7 +385,7 @@ pub fn aoi_land(map: &mut Map) {
     }
     // dry ground under every start (a disc, so the flat area is land): applied AFTER rotation so the
     // start's land follows the rotated mask and the start stays dry
-    for (pi, p) in map.players.iter().enumerate() {
+    for (land, p) in map.land_ids().zip(&map.lands) {
         let (px, py) = (p.position.x as i32, p.position.y as i32);
         for dy in -6..=6 {
             for dx in -6..=6 {
@@ -398,41 +399,34 @@ pub fn aoi_land(map: &mut Map) {
                 if map.valid_tiles.get(x as u32, y as u32) == 0 {
                     continue;
                 }
-                owner[x as usize * stride + y as usize] = pi as u32 + 1;
+                owner[x as usize * stride + y as usize] = Some(land);
                 map.flat_tiles.set(x as u32, y as u32, 1);
             }
         }
     }
     // the mask, and every player's land for its forests and resources
-    let mut tiles_by_player: Vec<Vec<Point>> = vec![Vec::new(); map.players.len()];
+    let mut tiles_by_land: Vec<Vec<Point>> = vec![Vec::new(); map.lands.len()];
     for x in 0..=extent {
         for y in 0..=extent {
             let (ux, uy) = (x as u32, y as u32);
             if map.valid_tiles.get(ux, uy) == 0 {
                 continue;
             }
-            let o = owner[x as usize * stride + y as usize];
-            if o == 0 {
+            let Some(land) = owner[x as usize * stride + y as usize] else {
                 map.tiles.set(ux, uy, 0);
                 continue;
-            }
-            let pi = o as usize - 1;
-            let p = &map.players[pi];
-            let value = if p.is_neutral {
-                let mut v = (p.index & 0x3ff).wrapping_add(0x400);
-                if p.is_moon {
-                    v |= 0x8000;
-                }
-                v
-            } else {
-                p.index.wrapping_add(1)
             };
+            let p = map.land(land);
+            let mut value = p.owner.tile_mark();
+            if p.is_neutral() && p.is_moon {
+                value |= 0x8000;
+            }
             map.tiles.set(ux, uy, value);
-            tiles_by_player[pi].push(Point::new(x as f32, y as f32));
+            tiles_by_land[land.index()].push(Point::new(x as f32, y as f32));
         }
     }
-    for (pi, p) in map.players.iter_mut().enumerate() {
-        let mut tiles = std::mem::take(&mut tiles_by_player[pi]);
+    for (i, p) in map.lands.iter_mut().enumerate() {
+        let mut tiles = std::mem::take(&mut tiles_by_land[i]);
         let count = tiles.len();
         // forest centres spread through the player's land (they start a free radius away from each)
         let mut centers = Vec::with_capacity(4);
@@ -477,8 +471,8 @@ pub fn aoi_rivers(map: &mut Map) {
     let deep = sea - 1.0 / range;
     let mut west = Vec::new();
     let mut east = Vec::new();
-    for p in &map.players {
-        if p.is_neutral {
+    for p in &map.lands {
+        if p.is_neutral() {
             continue;
         }
         if p.position.x < e * 0.5 {
@@ -530,11 +524,9 @@ fn aoi_carve_river(map: &mut Map, start: f32, extent: i32, seed: u32, deep: f32)
         if y % 18 < 3 {
             continue;
         }
-        if map
-            .players
-            .iter()
-            .any(|p| !p.is_neutral && (p.position.x - rx as f32).abs() <= 6.0 && (p.position.y - y as f32).abs() <= 6.0)
-        {
+        if map.lands.iter().any(|p| {
+            !p.is_neutral() && (p.position.x - rx as f32).abs() <= 6.0 && (p.position.y - y as f32).abs() <= 6.0
+        }) {
             continue;
         }
         for dx in 0..2 {
@@ -574,8 +566,8 @@ pub fn aoi_highlands(map: &mut Map) {
     let sea = map.s.land_elevation_threshold;
     // a raise of a tenth of the way to the top of the height range
     let high = sea + 0.10 * (1.0 - sea).max(0.05);
-    for (pi, p) in map.players.iter().enumerate() {
-        if p.is_neutral || p.tiles.is_empty() {
+    for (pi, p) in map.lands.iter().enumerate() {
+        if p.is_neutral() || p.tiles.is_empty() {
             continue;
         }
         let (cx, cy) = (p.position.x, p.position.y);
@@ -642,14 +634,14 @@ pub fn create_trees(map: &mut Map) {
     let water_trees =
         lrintf(water_share * tile_count * map.s.outer_neutral_tree_percentage / map.s.num_outer_neutrals as f32) as u32;
     let spread = map.s.forest_chaos_level;
-    for i in 0..map.players.len() {
+    for i in 0..map.lands.len() {
         let clump_count = map.s.max_clumps_per_forest;
         let per_clump = map.s.forests_per_player;
-        let total = if map.players[i].is_neutral {
-            if map.players[i].is_moon {
+        let total = if map.lands[i].is_neutral() {
+            if map.lands[i].is_moon {
                 continue;
             }
-            if map.players[i].is_outer {
+            if map.lands[i].is_outer {
                 water_trees
             } else {
                 land_trees
@@ -662,7 +654,7 @@ pub fn create_trees(map: &mut Map) {
             size = 1;
         }
         let distance = lrintf(sqrt_u32(size)) as u32;
-        let points = map.players[i].clump_centers.len() as u32;
+        let points = map.lands[i].clump_centers.len() as u32;
         if points == 0 {
             continue;
         }
@@ -676,12 +668,11 @@ pub fn create_trees(map: &mut Map) {
         let mut index = 0u32;
         for _ in 0..per_clump {
             let distances = vec![distance; clump_count as usize];
-            let owner = map.players[i].index as i32;
-            let mut clumps = Clumps::new_tree(map, spread, clump_count, size, distances, owner);
+            let mut clumps = Clumps::new_tree(map, spread, clump_count, size, distances);
             let ring = Ring {
                 min_radius: map.s.forest_free_radius,
                 max_radius: map.s.forest_free_radius + map.s.forest_free_radius,
-                center: map.players[i].clump_centers[index as usize],
+                center: map.lands[i].clump_centers[index as usize],
             };
             let next = step.wrapping_add(index) % points;
             let mut center = None;
@@ -707,7 +698,7 @@ pub fn create_trees(map: &mut Map) {
 
 /// `CMUGenerateNeutralPositions`: the outer neutrals, inner neutrals and moons, at spread-out points on their rings.
 pub fn generate_neutral_positions(map: &mut Map) {
-    let mut occupied: Vec<Point> = map.players.iter().map(|p| p.position).collect();
+    let mut occupied: Vec<Point> = map.lands.iter().map(|p| p.position).collect();
     let outer = map.s.num_outer_neutrals;
     if outer != 0 {
         let ring = map.s.ring;
@@ -726,13 +717,12 @@ pub fn generate_neutral_positions(map: &mut Map) {
             relax_points(&mut positions, &occupied, &ring, NEUTRAL_SCALE, spacing, map.s.max_loop_count);
         }
         for (i, position) in positions.iter().enumerate() {
-            map.players.push(Player {
-                index: i as u32,
-                is_neutral: true,
+            map.lands.push(Land {
+                owner: LandOwner::Neutral(i as u32),
                 is_outer: true,
                 team: LandTeam::OuterNeutral,
                 position: *position,
-                ..Player::default()
+                ..Land::default()
             });
             occupied.push(*position);
         }
@@ -755,12 +745,11 @@ pub fn generate_neutral_positions(map: &mut Map) {
             relax_points(&mut positions, &[], &ring, NEUTRAL_SCALE, spacing, map.s.max_loop_count);
         }
         for (i, position) in positions.iter().enumerate() {
-            map.players.push(Player {
-                index: (i as u32).wrapping_add(outer),
-                is_neutral: true,
+            map.lands.push(Land {
+                owner: LandOwner::Neutral((i as u32).wrapping_add(outer)),
                 team: LandTeam::InnerNeutral,
                 position: *position,
-                ..Player::default()
+                ..Land::default()
             });
         }
     }
@@ -782,27 +771,26 @@ pub fn generate_neutral_positions(map: &mut Map) {
             relax_points(&mut positions, &[], &ring, NEUTRAL_SCALE, spacing, map.s.max_loop_count);
         }
         for (i, position) in positions.iter().enumerate() {
-            map.players.push(Player {
-                index: inner.wrapping_add(outer).wrapping_add(i as u32),
-                is_neutral: true,
+            map.lands.push(Land {
+                owner: LandOwner::Neutral(inner.wrapping_add(outer).wrapping_add(i as u32)),
                 is_outer: true,
                 is_moon: true,
                 team: LandTeam::Moon,
                 position: *position,
-                ..Player::default()
+                ..Land::default()
             });
         }
     }
     adjust_positions(map);
 }
 
-/// `CMUGeneratePlayerPositions`: every team player as a map owner, start points on the player ring, assigned to
+/// `CMUGeneratePlayerPositions`: every team player's land mass, start points on the player ring, assigned to
 /// teams, team-mates pulled together, positions pushed to valid ground.
 pub fn generate_player_positions(map: &mut Map) {
     let count: u32 = map.teams.iter().map(|t| t.players.len() as u32).sum();
     map.s.num_team_players = count;
-    for i in 0..count {
-        map.players.push(Player { is_outer: true, index: i + 1, ..Player::default() });
+    for player in (1..=count as usize).filter_map(PlayerId::from_index) {
+        map.lands.push(Land { is_outer: true, owner: LandOwner::Player(player), ..Land::default() });
     }
     let ring = map.s.ring;
     let mut positions = vec![Point::default(); count as usize];
@@ -821,8 +809,10 @@ pub fn generate_player_positions(map: &mut Map) {
     spread_teams(&mut map.teams, &ring, map.s.max_angle_between_team_members);
     for t in 0..map.teams.len() {
         for j in 0..map.teams[t].players.len() {
-            let number = map.teams[t].players[j];
-            map.players[(number - 1) as usize].position = map.teams[t].positions[j];
+            let position = map.teams[t].positions[j];
+            if let Some(start) = LandId::of_player(map.teams[t].players[j]) {
+                map.land_mut(start).position = position;
+            }
         }
     }
     adjust_positions(map);
@@ -877,8 +867,9 @@ fn assign_team_positions(map: &mut Map, positions: &[Point]) {
     }
     for i in 0..team_count {
         for j in 0..map.teams[i].players.len() {
-            let number = map.teams[i].players[j];
-            map.players[(number - 1) as usize].team = LandTeam::Of(i as u32);
+            if let Some(start) = LandId::of_player(map.teams[i].players[j]) {
+                map.land_mut(start).team = LandTeam::Of(i as u32);
+            }
         }
     }
 }
@@ -970,23 +961,23 @@ fn adjust_positions(map: &mut Map) {
     let width = area.right - area.left;
     let height = area.bottom - area.top;
     let size = if abs(width) > abs(height) { lrintf(abs(width)) as u32 } else { lrintf(abs(height)) as u32 };
-    for i in 0..map.players.len() {
-        if map.players[i].is_placed {
+    for i in 0..map.lands.len() {
+        if map.lands[i].is_placed {
             continue;
         }
-        let position = map.players[i].position;
+        let position = map.lands[i].position;
         let mut direction = Vector { x: position.x - center.x, y: position.y - center.y, z: 0.0 };
         direction.normalize();
-        let mut step = if map.players[i].is_moon {
+        let mut step = if map.lands[i].is_moon {
             1.0f32
-        } else if map.players[i].is_outer {
+        } else if map.lands[i].is_outer {
             map.s.outer_push_from_map_center as f32
         } else {
             map.s.inner_push_from_map_center as f32
         };
-        let radius = if !map.players[i].is_neutral {
+        let radius = if !map.lands[i].is_neutral() {
             size.wrapping_add(border)
-        } else if map.players[i].is_moon {
+        } else if map.lands[i].is_moon {
             0
         } else {
             border
@@ -1003,19 +994,19 @@ fn adjust_positions(map: &mut Map) {
                 && !is_square_open(&map.valid_tiles, x, y, radius)
             {
                 searching = false;
-                map.players[i].position = Point::new(x as f32, y as f32);
+                map.lands[i].position = Point::new(x as f32, y as f32);
             } else {
                 step -= 1.0;
             }
             j += 1;
         }
-        map.players[i].is_placed = true;
+        map.lands[i].is_placed = true;
     }
 }
 
 /// `CMUGenerateResources`.
 pub fn generate_resources(map: &mut Map) {
-    let mut sites: Vec<Vec<Point>> = map.players.iter().map(|p| vec![p.position]).collect();
+    let mut sites: Vec<Vec<Point>> = map.lands.iter().map(|p| vec![p.position]).collect();
     place_player_objects(map);
     for kind in MapObject::ALL {
         place_objects(map, &mut sites, kind);
@@ -1130,11 +1121,11 @@ pub fn generate_shallows(map: &mut Map) {
         return;
     }
     let mut remaining = Vec::new();
-    for player in 0..map.players.len() {
-        if !map.players[player].tiles.is_empty() {
-            let last = map.players[player].tiles.len() as i32 - 1;
+    for player in 0..map.lands.len() {
+        if !map.lands[player].tiles.is_empty() {
+            let last = map.lands[player].tiles.len() as i32 - 1;
             let index = map.random_integers.generate_int(0, last) as usize;
-            remaining.push(map.players[player].tiles[index]);
+            remaining.push(map.lands[player].tiles[index]);
         }
     }
     if remaining.is_empty() {

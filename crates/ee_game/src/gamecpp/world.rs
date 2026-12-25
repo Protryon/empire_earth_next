@@ -415,18 +415,17 @@ fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 /// alliance ends.
 pub fn set_stance(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    id: u32,
-    other: i32,
-    stance: i32,
+    ids: [PlayerId; 2],
+    stance: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    let [Some(player), Some(target)] = [id, other as u32].map(|slot| player(slot, sim_world)) else {
+    let [Some(player), Some(target)] = ids.map(|id| player(id.raw().into(), sim_world)) else {
         return;
     };
     ee_sim::units::player_diplomacy::WorldStance {
-        ids: [id, other as u32],
+        ids,
         players: [player, target],
-        stance: stance as u32,
+        stance,
         map: map(sim_world).is_some(),
     }
     .apply_with_redraw(owner, super::minimap::minimap_redraw, sim_world);
@@ -598,7 +597,7 @@ fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::T
         let players = num_players(sim_world);
         ({
             let world = &mut *sim_world;
-            ee_sim::app::teams_ffi::rebuild_in(world, players)
+            ee_sim::app::teams_ffi::rebuild_in(world, players as usize)
         });
         gaia_stances(owner, sim_world);
     }

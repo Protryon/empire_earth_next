@@ -434,7 +434,6 @@ pub struct EeRmapScriptFeature {
     pub x: f32,
     pub y: f32,
     pub unit_type: i32,
-    pub index: i32,
     pub is_world_unit: bool,
     pub in_ring: bool,
     pub is_herd: bool,
@@ -1132,7 +1131,6 @@ impl<H: ScriptHost> Reader<'_, H> {
                         in_ring: token == Attribute::PlaceUnitInRing || token == Attribute::PlaceWorldUnitInRing,
                         is_herd: false,
                         angle: if floats.len() == 4 { floats[3] * DEGREES } else { PI },
-                        index: 0,
                     });
                 }
             }

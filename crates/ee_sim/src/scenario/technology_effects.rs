@@ -3,7 +3,7 @@
 use super::aivar::AiWrite;
 use super::{effect_types::Favorite, kinds::AiToggle};
 use crate::cp::fields::EeCpFields;
-use crate::ids::{ClassId, TechnologyId};
+use crate::ids::{ClassId, PlayerId, TechnologyId};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::tech::nodes::{active_tree, BoundTree};
 use crate::tech_tree_ids::EETechKind;
@@ -15,8 +15,8 @@ pub enum TechnologyChange {
 }
 
 pub trait TechnologyEffects {
-    fn change_technology(&mut self, player: i32, change: TechnologyChange, sim_world: &mut crate::World);
-    fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>, sim_world: &mut crate::World);
+    fn change_technology(&mut self, player: PlayerId, change: TechnologyChange, sim_world: &mut crate::World);
+    fn computer_effect(&mut self, players: &[PlayerId], effect: ComputerEffect<'_>, sim_world: &mut crate::World);
 }
 
 /// Player choice, including its random draw and capture, precedes this edit.
@@ -99,13 +99,13 @@ impl ComputerEdit {
     }
 
     #[cfg(not(test))]
-    fn store(mut self, edit: &mut super::world_views::ScenarioEdit<'_, '_>, player: i32) {
+    fn store(mut self, edit: &mut super::world_views::ScenarioEdit<'_, '_>, player: PlayerId) {
         if let Self::Favorites(choices) = &mut self {
             for (slot, class) in choices {
                 *class = class.filter(|&class| edit.can_favor(*slot, class));
             }
         }
-        if let Some(cp) = edit.player(player.into()).and_then(|p| p.computer.as_deref_mut()) {
+        if let Some(cp) = edit.player(player).and_then(|p| p.computer.as_deref_mut()) {
             self.apply(&mut cp.fields);
         }
     }
@@ -116,7 +116,7 @@ impl ComputerEffect<'_> {
     fn apply(
         self,
         mut edit: super::world_views::ScenarioEdit<'_, '_>,
-        players: &mut std::slice::Iter<'_, i32>,
+        players: &mut std::slice::Iter<'_, PlayerId>,
         source: Option<ScenarioElementId>,
         options: Option<&crate::app::options_fields::EeAppOptionsFields>,
     ) -> Option<super::world_views::AttackPlan> {
@@ -273,7 +273,7 @@ pub(super) fn advance_technology(
 fn change_technology(
     scene: super::world_views::ScenarioContext<'_>,
     source: Option<ScenarioElementId>,
-    slot: i32,
+    slot: PlayerId,
     change: TechnologyChange,
     replace_queued: impl Fn(Option<crate::ids::PlayerHandle>, Option<crate::ids::UnitClassHandle>, &mut crate::World),
     sim_world: &mut crate::World,
@@ -308,7 +308,7 @@ mod live {
     use crate::scenario::host::EeScenarioHost;
 
     impl TechnologyEffects for EeScenarioHost<'_> {
-        fn change_technology(&mut self, player: i32, change: TechnologyChange, sim_world: &mut crate::World) {
+        fn change_technology(&mut self, player: PlayerId, change: TechnologyChange, sim_world: &mut crate::World) {
             let owner = self.scene.owner();
             change_technology(
                 self.scene,
@@ -328,7 +328,7 @@ mod live {
             );
         }
 
-        fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>, sim_world: &mut crate::World) {
+        fn computer_effect(&mut self, players: &[PlayerId], effect: ComputerEffect<'_>, sim_world: &mut crate::World) {
             let source = self.ctx.effect();
             let mut players = players.iter();
             let mut pending: Option<(crate::scenario::world_views::AttackPlan, i32)> = None;
@@ -352,36 +352,36 @@ mod live {
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> TechnologyEffects for T {
-    fn change_technology(&mut self, player: i32, change: TechnologyChange, _sim_world: &mut crate::World) {
+    fn change_technology(&mut self, player: PlayerId, change: TechnologyChange, _sim_world: &mut crate::World) {
         let trace = match change {
             TechnologyChange::Grant => Trace::TechAdd,
             TechnologyChange::Remove => Trace::TechRemove,
         };
-        self.record(trace, &[i64::from(player)]);
+        self.record(trace, &[player.raw().into()]);
         self.record(Trace::AddPending, &[]);
     }
-    fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>, sim_world: &mut crate::World) {
+    fn computer_effect(&mut self, players: &[PlayerId], effect: ComputerEffect<'_>, sim_world: &mut crate::World) {
         use super::host::ScenarioRead;
         for &player in players {
             if self.read(ScenarioRead::PlayerExists(player), sim_world) == 0
-                || self.record(Trace::PlayerIsHuman, &[i64::from(player)]) != 0
+                || self.record(Trace::PlayerIsHuman, &[player.raw().into()]) != 0
             {
                 continue;
             }
             match effect {
                 ComputerEffect::Toggle(toggle, on) => {
-                    self.record(Trace::AiToggle, &[i64::from(player), toggle as i64, i64::from(on)]);
+                    self.record(Trace::AiToggle, &[player.raw().into(), toggle as i64, i64::from(on)]);
                 }
                 ComputerEffect::Favorites(choices) => {
                     for (slot, class) in choices {
                         if let Some(class) = class {
-                            self.record(Trace::AiFavorite, &[i64::from(player), slot as i64, class.raw().into()]);
+                            self.record(Trace::AiFavorite, &[player.raw().into(), slot as i64, class.raw().into()]);
                         }
                     }
                 }
                 ComputerEffect::Variables { writes, deferred } => {
                     for _ in writes {
-                        self.record(Trace::AiStore, &[i64::from(player)]);
+                        self.record(Trace::AiStore, &[player.raw().into()]);
                     }
                     if deferred {
                         let id = self.read(ScenarioRead::PlayerId(player), sim_world);
@@ -488,7 +488,7 @@ mod tests {
             change_technology(
                 scene,
                 Some(source),
-                1,
+                PlayerId::new(1).unwrap(),
                 TechnologyChange::Grant,
                 |_, _, _sim_world| panic!("grant replaced a queued unit"),
                 sim_world,
@@ -505,7 +505,7 @@ mod tests {
             change_technology(
                 scene,
                 Some(source),
-                1,
+                PlayerId::new(1).unwrap(),
                 TechnologyChange::Remove,
                 |handle, queued, _sim_world| {
                     assert_eq!((handle, queued), (player, Some(class)));

@@ -21,6 +21,10 @@ use ee_sim::{
 use std::rc::Rc;
 use std::sync::Arc;
 
+fn seat_id(number: u32) -> ee_sim::ids::PlayerId {
+    ee_sim::ids::PlayerId::from_index(number as usize).unwrap()
+}
+
 fn id(slot: u8) -> PlayerId {
     PlayerId::new(slot).unwrap()
 }
@@ -343,9 +347,9 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
     assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
     live.update(|world| {
         for team in 0..32 {
-            teams_ffi::set_team_in(world, team, &[1, 2]);
+            teams_ffi::set_team_in(world, team, &[seat_id(1), seat_id(2)]);
         }
-        teams_ffi::set_team_in(world, 32, &[2, 3]);
+        teams_ffi::set_team_in(world, 32, &[seat_id(2), seat_id(3)]);
         world.player_mut(id(2)).unwrap().saved.resource_caps[2] = 20;
         world.player_mut(id(2)).unwrap().saved.enemies[3] = 0;
         world.player_mut(id(3)).unwrap().saved.enemies[2] = 0;
@@ -364,7 +368,7 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
             assert_eq!(sender.saved.enemies[3], 1);
             assert_eq!(sender.saved.resource_caps[2], 9);
             assert_eq!(world.player(id(1)).unwrap().saved.resource_caps[2], 11);
-            assert!(!teams_ffi::all_in(world).iter().any(|t| t.contains(&2) && t.contains(&3)));
+            assert!(!teams_ffi::all_in(world).iter().any(|t| t.contains(&seat_id(2)) && t.contains(&seat_id(3))));
         });
         retire(store);
     }

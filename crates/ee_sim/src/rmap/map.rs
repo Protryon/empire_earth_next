@@ -2,6 +2,7 @@
 //! long` is `u32` and `long` is `i32` here on every target: the width the Windows build, the recorded gate and the
 //! original 32-bit generator have.
 
+use crate::ids::PlayerId;
 use crate::rmap::kinds::{LandTeam, MapCharacteristics, MapObject};
 use crate::rmap::math::Point;
 use ee_base::random::URandom;
@@ -82,7 +83,8 @@ pub struct Feature {
     pub angle: f32,
     pub position: Point,
     pub unit_type: i32,
-    pub index: i32,
+    /// The land mass a herd was placed for; none for the script's own units.
+    pub land: Option<LandId>,
     pub is_world_unit: u8,
     pub in_ring: u8,
     pub is_herd: u8,
@@ -114,26 +116,78 @@ pub struct SpacingRule {
     pub maximum: i32,
 }
 
-/// `EERMPlayer`.
+/// Whose land a land mass is. The map's tiles are marked with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LandOwner {
+    /// A player's start.
+    Player(PlayerId),
+    /// A land mass without a player: a count over the outer ones, the inner ones, then the moons.
+    Neutral(u32),
+}
+
+impl Default for LandOwner {
+    fn default() -> Self {
+        Self::Player(PlayerId::GAIA)
+    }
+}
+
+impl LandOwner {
+    /// The value of this owner's cells in `Map::tiles`.
+    pub fn tile_mark(self) -> u32 {
+        match self {
+            Self::Player(player) => u32::from(player.raw()) + 1,
+            Self::Neutral(number) => number.wrapping_add(NEUTRAL_LAND),
+        }
+    }
+}
+
+/// The least tile mark of a land mass without a player.
+const NEUTRAL_LAND: u32 = 0x400;
+
+/// A land mass by its place in `Map::lands`: the players' starts in their order, then the neutral ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LandId(u32);
+
+impl LandId {
+    pub const fn new(place: usize) -> Self {
+        Self(place as u32)
+    }
+
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Where a player starts; Gaia has no start.
+    pub fn of_player(player: PlayerId) -> Option<Self> {
+        player.index().checked_sub(1).map(Self::new)
+    }
+}
+
+/// `EERMPlayer`: a player's start or a neutral land mass.
 #[derive(Clone, Debug, Default)]
-pub struct Player {
+pub struct Land {
     pub tiles: Vec<Point>,
     pub clump_centers: Vec<Point>,
     pub position: Point,
     pub radius: f32,
-    pub index: u32,
+    pub owner: LandOwner,
     pub team: LandTeam,
     pub tile_count: i32,
-    pub is_neutral: bool,
     pub is_outer: bool,
     pub is_moon: bool,
     pub is_placed: bool,
 }
 
-/// `EERMTeam`. `players` holds 1-based player numbers.
+impl Land {
+    pub fn is_neutral(&self) -> bool {
+        matches!(self.owner, LandOwner::Neutral(_))
+    }
+}
+
+/// `EERMTeam`.
 #[derive(Clone, Debug, Default)]
 pub struct Team {
-    pub players: Vec<i32>,
+    pub players: Vec<PlayerId>,
     pub positions: Vec<Point>,
 }
 
@@ -142,7 +196,7 @@ pub struct Team {
 pub struct Settings {
     pub random_seed: u32,
     pub random_integers_seed: u32,
-    pub player_order_index: u32,
+    pub neutral_order_index: u32,
     pub seed: u32,
     pub maximum_x: u32,
     pub maximum_y: u32,
@@ -235,7 +289,7 @@ pub struct Map {
     pub tiles: Grid<u32>,
     pub claimed_tiles: Grid<u8>,
     pub valid_tiles: Grid<u8>,
-    pub players: Vec<Player>,
+    pub lands: Vec<Land>,
     pub teams: Vec<Team>,
     pub objects: Vec<Object>,
     pub water_points: Vec<Point>,
@@ -246,10 +300,26 @@ pub struct Map {
     pub resource_kind_ids: Vec<i32>,
     pub resource_slots: Vec<ResourceSlot>,
     pub spacing_rules: Vec<SpacingRule>,
-    pub player_order: Vec<i32>,
+    /// The neutral land masses in the order the resources are placed on them.
+    pub neutral_order: Vec<LandId>,
     /// Port: "Age of AI": the map type, and its options ([layout, rotation, land, climate, rivers]).
     pub aoi: bool,
     pub aoi_opts: [i32; 5],
+}
+
+impl Map {
+    /// Every land mass; the iterator doesn't borrow the map.
+    pub fn land_ids(&self) -> impl Iterator<Item = LandId> {
+        (0..self.lands.len()).map(LandId::new)
+    }
+
+    pub fn land(&self, id: LandId) -> &Land {
+        &self.lands[id.index()]
+    }
+
+    pub fn land_mut(&mut self, id: LandId) -> &mut Land {
+        &mut self.lands[id.index()]
+    }
 }
 
 /// A `URandom` with a `Default` (the seed comes from `Settings`).

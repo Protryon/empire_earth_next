@@ -3,6 +3,10 @@ use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::world::game_hooks::{GameWorld, TestOwner};
 
+fn seat(number: u8) -> PlayerId {
+    PlayerId::new(number).unwrap()
+}
+
 #[test]
 fn patrol_ids_are_independent_and_reset_with_the_world() {
     let mut a = crate::World::new();
@@ -111,7 +115,7 @@ fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
     let at = [3, 4];
     let (group, action) = (RouteCursor::Lone { owner: player, at }, &mut RouteEdit::Single).prepare_in(&mut world);
     let group = group.unwrap();
-    assert_eq!(action, Some(RouteAction::Create { at, after: None, player: 7 }));
+    assert_eq!(action, Some(RouteAction::Create { at, after: None, player: seat(7) }));
     let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     Change::PatrolGroup(Some(group)).apply(&mut world, Some(handle));
     assert_eq!(world.units().get(unit).unwrap().complex.patrol_group, Some(group));
@@ -365,7 +369,7 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     world.patrol_groups_mut().get_mut(group).unwrap().points.clear();
     assert_eq!(
         edit.advance(&mut world, group, Resume::Deleted),
-        Some(RouteAction::Create { at: [1, 1], after: Some(c), player: 1 })
+        Some(RouteAction::Create { at: [1, 1], after: Some(c), player: seat(1) })
     );
     let d = point(&mut world, 1, 1);
     assert_eq!(edit.advance(&mut world, group, Resume::Created { after: Some(c), unit: Some(d) }), None);
@@ -439,7 +443,7 @@ fn adding_on_the_first_tile_only_closes_the_loop() {
     world.install_map(Box::new(map));
     world.patrol_groups_mut().get_mut(group).unwrap().points.push(a);
     assert_eq!(
-        (RouteCursor::Existing(group, Resume::Append { at: [0, 0], player: 1 }), &mut RouteEdit::Single)
+        (RouteCursor::Existing(group, Resume::Append { at: [0, 0], player: seat(1) }), &mut RouteEdit::Single)
             .prepare_in(&mut world),
         (Some(group), None)
     );
@@ -516,8 +520,8 @@ fn relinking_waits_for_release_and_inserts_against_the_changed_route() {
     set_group_points(&mut world, group, &[a]);
     let mut edit = RouteEdit::Single;
     assert_eq!(
-        edit.advance(&mut world, group, Resume::Append { at: [1, 0], player: 1 }),
-        Some(RouteAction::Create { at: [1, 0], after: Some(a), player: 1 })
+        edit.advance(&mut world, group, Resume::Append { at: [1, 0], player: seat(1) }),
+        Some(RouteAction::Create { at: [1, 0], after: Some(a), player: seat(1) })
     );
     world.units_mut().get_by_handle_mut(b).unwrap().complex.patrol_group = Some(old);
     set_group_points(&mut world, old, &[c]);
@@ -656,7 +660,7 @@ fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
         let cursor = RouteCursor::Ordered { player: handle, command };
         assert_eq!(
             (cursor, &mut RouteEdit::Single).prepare_in(&mut w),
-            (Some(group), Some(RouteAction::Create { at: [3, 7], after: Some(a), player: 1 }))
+            (Some(group), Some(RouteAction::Create { at: [3, 7], after: Some(a), player: seat(1) }))
         );
     }
 }
@@ -679,7 +683,7 @@ fn point_creation_registers_the_goals_current_route_after_the_callback() {
     let first = RouteCursor::Goal { owner, goal: Some(goal), at };
     assert_eq!(
         (first, &mut edit).prepare_in(&mut world),
-        (Some(old), Some(RouteAction::Create { at, after: None, player: 7 }))
+        (Some(old), Some(RouteAction::Create { at, after: None, player: seat(7) }))
     );
     assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().patrols.is_empty());
     let unit = point(&mut world, 3, 4);

@@ -14,6 +14,10 @@ use ee_sim::{
 };
 use std::rc::Rc;
 
+fn seat_id(number: u32) -> ee_sim::ids::PlayerId {
+    ee_sim::ids::PlayerId::from_index(number as usize).unwrap()
+}
+
 fn game() -> (World, OfflineVictory) {
     let mut world = World::new();
     for (team, slot) in [1_u8, 5].into_iter().enumerate() {
@@ -22,7 +26,7 @@ fn game() -> (World, OfflineVictory) {
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         player.saved.end_of_game_count = 1;
         world.set_player(PlayerId::new(slot).unwrap(), player);
-        teams_ffi::set_team_in(&mut world, team, &[u32::from(slot)]);
+        teams_ffi::set_team_in(&mut world, team, &[seat_id(u32::from(slot))]);
     }
     let rules = OfflineVictory {
         manager: world.scenario_mut().new_manager(),

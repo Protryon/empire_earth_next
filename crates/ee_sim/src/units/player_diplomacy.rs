@@ -46,7 +46,7 @@ pub fn restore_shared_sight(w: &mut crate::World, players: &[PlayerHandle]) {
 /// A player as the stance sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
-    id: usize,
+    id: Option<PlayerId>,
     save_vis: bool,
     stance: u32,
 }
@@ -55,14 +55,14 @@ pub struct View {
 /// player's current stance before editing membership.
 #[derive(Clone, Copy)]
 pub enum TeamChange {
-    Ally(u32, u32),
-    Break(u32, u32),
+    Ally(PlayerId, PlayerId),
+    Break(PlayerId, PlayerId),
 }
 
 impl TeamChange {
-    fn toward(self) -> usize {
+    fn toward(self) -> PlayerId {
         match self {
-            Self::Ally(a, _) | Self::Break(a, _) => a as usize,
+            Self::Ally(a, _) | Self::Break(a, _) => a,
         }
     }
 }
@@ -75,11 +75,8 @@ struct Reconcile {
 impl PlayerMutation for Reconcile {
     type Output = bool;
     fn apply_in(self, world: &mut crate::World) -> bool {
-        let stance = world
-            .player_by_handle(self.other)
-            .and_then(|other| other.saved.enemies.get(self.change.toward()))
-            .copied()
-            .unwrap_or(0);
+        let stance =
+            world.player_by_handle(self.other).map_or(0, |other| other.saved.enemies[self.change.toward().index()]);
         if stance != 0 {
             return false;
         }
@@ -157,7 +154,12 @@ pub enum StancePhase {
     Finish { other: PlayerHandle },
 }
 
-fn publish_stance(world: &mut crate::World, player: PlayerHandle, (target, stance): (usize, u32), phase: StancePhase) {
+fn publish_stance(
+    world: &mut crate::World,
+    player: PlayerHandle,
+    (target, stance): (PlayerId, u32),
+    phase: StancePhase,
+) {
     if let StancePhase::Finish { other } = phase {
         let records = crate::world::view::WorldPublication::for_player(
             world.player_by_handle(player).map(crate::world::PlayerView::from_player),
@@ -177,14 +179,14 @@ fn publish_stance(world: &mut crate::World, player: PlayerHandle, (target, stanc
 /// Both players and their lists belong to the same borrowed simulation.
 /// Sight, event, selection and redraw calls happen outside this phase.
 pub trait Relations {
-    fn view(&self, player: Option<PlayerHandle>, toward: usize) -> View;
+    fn view(&self, player: Option<PlayerHandle>, toward: Option<PlayerId>) -> View;
     fn enemy_sight_powers(&self) -> usize;
     fn reconcile(&mut self, other: PlayerHandle, change: TeamChange) -> bool;
     fn ally(&mut self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, add: bool);
     fn set_sharer(&mut self, other: PlayerHandle, add: bool);
     fn share_sight(&mut self, enabled: bool);
     fn reset_wonders(&mut self, other: PlayerHandle);
-    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase);
+    fn store_stance(&mut self, target: PlayerId, stance: u32, phase: StancePhase);
     fn viewing(&self, other: PlayerHandle) -> bool;
 }
 
@@ -256,12 +258,12 @@ impl PlayerEdit<'_> {
 }
 
 impl Relations for PlayerEdit<'_> {
-    fn view(&self, player: Option<PlayerHandle>, toward: usize) -> View {
+    fn view(&self, player: Option<PlayerHandle>, toward: Option<PlayerId>) -> View {
         let Some(p) = self.world.player_by_handle(self.resolve(player)) else { return View::default() };
         View {
-            id: p.raw_id() as usize,
+            id: p.player_id(),
             save_vis: p.rts.save_vis_map,
-            stance: p.saved.enemies.get(toward).copied().unwrap_or(0),
+            stance: toward.map_or(0, |toward| p.saved.enemies[toward.index()]),
         }
     }
     fn enemy_sight_powers(&self) -> usize {
@@ -284,7 +286,7 @@ impl Relations for PlayerEdit<'_> {
     fn reset_wonders(&mut self, other: PlayerHandle) {
         super::player_rest::WonderChange::Restart { other }.update(self.world, self.player);
     }
-    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) {
+    fn store_stance(&mut self, target: PlayerId, stance: u32, phase: StancePhase) {
         publish_stance(self.world, self.player, (target, stance), phase)
     }
     fn viewing(&self, other: PlayerHandle) -> bool {
@@ -341,9 +343,9 @@ impl Diplomacy for EeUnitsPlayerRefs<'_> {
 /// Yield only when a callback can observe or change a pending stance.
 enum StanceAction {
     Unchanged,
-    Share { count: usize, me: usize, target: usize },
-    Sight { target: usize },
-    Clear { target: usize },
+    Share { count: usize, me: Option<PlayerId>, target: PlayerId },
+    Sight { target: PlayerId },
+    Clear { target: PlayerId },
     Redraw,
 }
 
@@ -355,15 +357,16 @@ struct StanceEdit {
 
 impl StanceEdit {
     // A network slot can differ from the player's raw ID during slot changes.
-    fn start(self, r: &mut impl Relations, map: bool, target: u32) -> (bool, StanceAction) {
-        let allied = r.view(None, target as usize).stance == 0;
+    fn start(self, r: &mut impl Relations, map: bool, target: PlayerId) -> (bool, StanceAction) {
+        let allied = r.view(None, Some(target)).stance == 0;
         (allied, self.begin(r, map))
     }
 
     fn begin(&self, r: &mut impl Relations, map: bool) -> StanceAction {
-        let me = r.view(None, 0);
+        let me = r.view(None, None);
         let other = r.view(Some(self.other), me.id);
-        let old = r.view(None, other.id).stance;
+        let Some(target) = other.id else { return StanceAction::Unchanged };
+        let old = r.view(None, Some(target)).stance;
         if old == self.stance {
             return StanceAction::Unchanged;
         }
@@ -373,15 +376,15 @@ impl StanceEdit {
             } else if self.stance == 0 || old == 0 {
                 let count = r.enemy_sight_powers();
                 if count != 0 {
-                    return StanceAction::Share { count, me: me.id, target: other.id };
+                    return StanceAction::Share { count, me: me.id, target };
                 }
-                return self.after_sharing(r, other.id, other.stance);
+                return self.after_sharing(r, target, other.stance);
             }
         }
-        self.publish(r, other.id)
+        self.publish(r, target)
     }
 
-    fn after_sharing(&self, r: &mut impl Relations, target: usize, reciprocal: u32) -> StanceAction {
+    fn after_sharing(&self, r: &mut impl Relations, target: PlayerId, reciprocal: u32) -> StanceAction {
         if reciprocal != 0 {
             return self.publish(r, target);
         }
@@ -391,7 +394,7 @@ impl StanceEdit {
         StanceAction::Sight { target }
     }
 
-    fn publish(&self, r: &mut impl Relations, target: usize) -> StanceAction {
+    fn publish(&self, r: &mut impl Relations, target: PlayerId) -> StanceAction {
         r.store_stance(target, self.stance, StancePhase::Finish { other: self.other });
         StanceAction::Redraw
     }
@@ -474,7 +477,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
     fn change_stance(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        ids: [u32; 2],
+        ids: [PlayerId; 2],
         other: PlayerHandle,
         stance: u32,
         map: bool,
@@ -489,7 +492,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
 
     fn reconcile_stance(
         &mut self,
-        [a, b]: [u32; 2],
+        [a, b]: [PlayerId; 2],
         edit: StanceEdit,
         allied: bool,
         sim_world: &mut crate::World,
@@ -621,7 +624,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
 /// A synchronous diplomacy order from the game, a script or a scenario.
 /// Invalidate the minimap before checking the reciprocal stance.
 pub struct WorldStance {
-    pub ids: [u32; 2],
+    pub ids: [PlayerId; 2],
     pub players: [PlayerHandle; 2],
     pub stance: u32,
     pub map: bool,
@@ -632,7 +635,7 @@ pub struct WorldStance {
 #[must_use]
 pub struct PendingStance {
     pub sender: PlayerHandle,
-    ids: [u32; 2],
+    ids: [PlayerId; 2],
     edit: StanceEdit,
     allied: bool,
     action: StanceAction,

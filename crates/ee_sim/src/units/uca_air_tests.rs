@@ -556,12 +556,12 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
             carrier: Option<UnitHandle>,
             class: Option<UnitClassHandle>,
             at: GeTransformation,
-            player: i32,
+            player: crate::ids::PlayerId,
             _sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
             assert!(self.world.units().get_by_handle(carrier).is_some());
             assert_eq!(class, Some(self.world.unit_classes().handle_at(CARRIER_DEFAULT_CLASS.index()).unwrap()));
-            assert_eq!(player, 3);
+            assert_eq!(player.raw(), 3);
             assert_eq!((at.m[0][3], at.m[1][3]), (-10000., -10000.));
             u(90 + self.loaded.len())
         }
@@ -570,11 +570,11 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
             self.loaded.push(aircraft);
         }
     }
-    for player in [-1, 3] {
+    for player in [None, crate::ids::PlayerId::new(3)] {
         let mut world = crate::World::new();
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = if player == -1 { 3 } else { 2 };
+        owner.rts.player_id = if player.is_none() { 3 } else { 2 };
         world.set_player(pid, owner);
         world.unit_classes_mut().insert(CARRIER_DEFAULT_CLASS, crate::world::UnitClass::new());
         let key = crate::ids::ClassId::new(10);

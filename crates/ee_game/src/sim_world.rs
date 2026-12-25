@@ -1348,6 +1348,10 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
 
+    fn seat_id(number: u32) -> ee_sim::ids::PlayerId {
+        ee_sim::ids::PlayerId::from_index(number as usize).unwrap()
+    }
+
     #[test]
     fn renderer_and_environment_use_their_own_sessions_catalogs() {
         let first = WorldCell::isolated();
@@ -1474,7 +1478,7 @@ mod tests {
         let cell = WorldCell::isolated();
         let other = WorldCell::isolated();
         let caller = Location::caller();
-        let form = |world: &mut World| ee_sim::app::teams_ffi::set_team_in(world, 0, &[1, 2]);
+        let form = |world: &mut World| ee_sim::app::teams_ffi::set_team_in(world, 0, &[seat_id(1), seat_id(2)]);
         let ((), batch) = cell.locked_edit(caller, |world| {
             form(world);
             assert!(!cell.has_teams());
@@ -1888,7 +1892,7 @@ mod tests {
         let _w = WorldScope::write_if(true);
         with_world_mut(ee_sim::app::teams_ffi::clear_in);
         assert!(!has_teams());
-        with_world_mut(|world| ee_sim::app::teams_ffi::append_in(world, vec![vec![1]]));
+        with_world_mut(|world| ee_sim::app::teams_ffi::append_in(world, vec![vec![seat_id(1)]]));
         assert!(has_teams());
         with_world_mut(ee_sim::app::teams_ffi::clear_in);
         assert!(!has_teams());

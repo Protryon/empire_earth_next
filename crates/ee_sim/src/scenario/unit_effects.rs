@@ -2,7 +2,7 @@
 
 use super::effect_types::AttributeChange;
 use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
-use crate::ids::{ClassId, UnitHandle};
+use crate::ids::{ClassId, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 /// Stance changes that need no gameplay callback. The selected part must be
 /// alive, while the changes themselves belong to its complex root.
@@ -163,7 +163,7 @@ fn member_scan_resumes_with_the_live_ids_and_original_count() {
 
 pub enum RenameTarget {
     Members(u32),
-    Class { slot: i32, class: ClassId },
+    Class { slot: PlayerId, class: ClassId },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -178,7 +178,7 @@ pub trait UnitEffects {
     fn unit_action(&mut self, id: u32, action: crate::unit_ids::EEUnitActionID, sim_world: &mut crate::World);
     fn change_members(&mut self, object: u32, effect: MemberEffect, sim_world: &mut crate::World);
     fn apply_unit_goal(&mut self, id: u32, sim_world: &mut crate::World);
-    fn convert_unit(&mut self, id: u32, player: i32, sim_world: &mut crate::World);
+    fn convert_unit(&mut self, id: u32, player: PlayerId, sim_world: &mut crate::World);
     fn face_members(&mut self, object: u32, yaw: f32, immediate: bool, sim_world: &mut crate::World);
     fn rename(&mut self, target: RenameTarget, sim_world: &mut crate::World) -> RenameResult;
     fn refresh_panel(&mut self, sim_world: &mut crate::World);
@@ -235,8 +235,8 @@ impl<T: super::host::Host> UnitEffects for T {
     fn apply_unit_goal(&mut self, id: u32, _sim_world: &mut crate::World) {
         self.record(Trace::UnitSetGoal, &[i64::from(id)]);
     }
-    fn convert_unit(&mut self, id: u32, player: i32, _sim_world: &mut crate::World) {
-        self.record(Trace::Convert, &[i64::from(id), i64::from(player)]);
+    fn convert_unit(&mut self, id: u32, player: PlayerId, _sim_world: &mut crate::World) {
+        self.record(Trace::Convert, &[i64::from(id), player.raw().into()]);
     }
     fn face_members(&mut self, object: u32, yaw: f32, immediate: bool, sim_world: &mut crate::World) {
         use super::effect::{count, unit_at};
@@ -265,7 +265,7 @@ impl<T: super::host::Host> UnitEffects for T {
                 }
             }
             RenameTarget::Class { slot, class } => {
-                self.record(Trace::RenameClass, &[i64::from(slot), class.raw().into()]);
+                self.record(Trace::RenameClass, &[slot.raw().into(), class.raw().into()]);
             }
         }
         RenameResult::Complete
@@ -394,7 +394,7 @@ mod live {
     use crate::scenario::{host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc, unit_queries::SavedComplex};
 
-    use super::{RenameResult, RenameTarget};
+    use super::{PlayerId, RenameResult, RenameTarget};
     use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
     struct FaceGround([f32; 3]);
 
@@ -488,12 +488,12 @@ mod live {
                 sim_world,
             );
         }
-        fn convert_unit(&mut self, id: u32, player: i32, sim_world: &mut crate::World) {
+        fn convert_unit(&mut self, id: u32, player: PlayerId, sim_world: &mut crate::World) {
             if self.ctx.run_mut().is_some() {
                 crate::units::uu_body::game::convert(
                     self.scene.owner(),
                     self.scene.records(|records| records.saved(id).handle, sim_world),
-                    player.into(),
+                    player.raw().into(),
                     false,
                     sim_world,
                 );
@@ -1066,7 +1066,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
                 scene.view(world),
                 &obj.fields,
                 &obj.units.items,
-                &[0],
+                &[PlayerId::GAIA],
                 world
             ),
             [saved, saved]
@@ -1076,7 +1076,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
             scene.view(world),
             &obj.fields,
             &obj.units.items,
-            &[1],
+            &[PlayerId::new(1).unwrap()],
             world
         )
         .is_empty());
@@ -1172,7 +1172,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     assert!(cast().is_none());
     assert!(next(sim_world,).is_none());
     assert_eq!(rename(sim_world, RenameTarget::Members(0)), RenameResult::EmptySelection);
-    rename(sim_world, RenameTarget::Class { slot: 1, class: ClassId::default() });
+    rename(sim_world, RenameTarget::Class { slot: PlayerId::new(1).unwrap(), class: ClassId::default() });
     assert_eq!(name(), b"Scout class");
 
     use super::create::{Creation, Step};

@@ -5,7 +5,7 @@
 
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
-use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, PlayerId, TownHandle, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
@@ -1047,7 +1047,7 @@ impl SightPulse {
 #[derive(Clone, Copy)]
 pub(crate) enum PulseTargets {
     Exploration { player: PlayerHandle, unit: UnitHandle },
-    Placed { player: usize, kind: ClassId, radius: f32 },
+    Placed { player: PlayerId, kind: ClassId, radius: f32 },
 }
 
 impl PulseTargets {
@@ -1304,7 +1304,7 @@ fn passability(flags: u32) -> i32 {
 
 /// `GetTeamIndex()`: the first team holding the player's id (0 none).
 pub(crate) fn team_index(world: &crate::World, p: PlayerHandle) -> usize {
-    let id = world.player_by_handle(p).map_or(0, crate::world::Player::raw_id);
+    let Some(id) = world.player_by_handle(p).and_then(crate::world::Player::player_id) else { return 0 };
     world.teams.iter().position(|members| members.contains(&id)).unwrap_or(0)
 }
 
@@ -2357,7 +2357,7 @@ mod selection_transaction_tests {
             player: PlayerHandle,
         }
         impl TownSplitHost for OwnerSplit<'_> {
-            fn player(&self, _: u32) -> Option<PlayerHandle> {
+            fn player(&self, _: PlayerId) -> Option<PlayerHandle> {
                 Some(self.player)
             }
             fn counter(&self) -> i32 {
@@ -2510,7 +2510,7 @@ mod selection_transaction_tests {
         );
 
         let mut split = TownSplit::new(OwnerSplit { owner: owner1, player: p1 });
-        split.reorder(0, &[1, 0]);
+        split.reorder(PlayerId::GAIA, &[1, 0]);
         let saved = crate::units::town_save::SavedTown {
             id: 99,
             hull: Vec::new(),
@@ -2520,8 +2520,8 @@ mod selection_transaction_tests {
             continent: 3,
             area: vec![1],
         };
-        assert!(split.stage(0, &saved));
-        split.commit(0);
+        assert!(split.stage(PlayerId::GAIA, &saved));
+        split.commit(PlayerId::GAIA);
 
         // Illegal nested borrow inside an active `inspect` still traps and releases cleanly.
         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -2951,7 +2951,11 @@ mod borrowed_player_tests {
         pl.objects.upgrades.resize(known::unit::CITIZEN.index() + 1, None);
         pl.objects.upgrades[known::unit::CITIZEN.index()] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
-        world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
+        world.teams = std::sync::Arc::new(
+            [&[1][..], &[3, 4], &[4]]
+                .map(|team| team.iter().map(|&n| crate::ids::PlayerId::new(n).unwrap()).collect())
+                .to_vec(),
+        );
         assert_eq!(team_index(&world, player), 1);
         assert_eq!(citizen_passability_in(&world, player), 14);
         assert_eq!(citizen_passability_in(&world, PlayerHandle::fixture(999)), 0);
@@ -3087,7 +3091,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
         assert_eq!(pulse.advance(&mut world).unwrap().on, on);
     }
     assert!(pulse.advance(&mut world).is_none());
-    assert!(PulseTargets::Placed { player: 1, kind: ClassId::new(0), radius: 2. }
+    assert!(PulseTargets::Placed { player: PlayerId::new(1).unwrap(), kind: ClassId::new(0), radius: 2. }
         .collect(&world)
         .advance(&mut world)
         .is_none());

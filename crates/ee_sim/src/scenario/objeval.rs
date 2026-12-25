@@ -5,6 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerId;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
@@ -19,10 +20,10 @@ use crate::unit_ids::EEUnitActionID;
 pub enum ObjectEdit<'a> {
     Clear,
     CopyParent(usize),
-    FilterParent(&'a [i32]),
+    FilterParent(&'a [PlayerId]),
     Erase(usize),
     Created(&'a [u32]),
-    Rebuild(&'a [i32], &'a EeScenarioObjectFilter),
+    Rebuild(&'a [PlayerId], &'a EeScenarioObjectFilter),
     FinishRebuild(Vec<u32>),
 }
 
@@ -170,8 +171,8 @@ pub(super) trait Members {
     fn selection(&mut self, member: Option<MemberCheck>) -> Selection;
     fn edit_object(&mut self, edit: ObjectEdit<'_>);
     fn units(&self) -> Vec<u32>;
-    fn selected(&self, player: i32, unit: i32) -> bool;
-    fn visible(&self, player: i32, unit: i32) -> bool;
+    fn selected(&self, player: PlayerId, unit: i32) -> bool;
+    fn visible(&self, player: PlayerId, unit: i32) -> bool;
 }
 
 pub(super) struct Scan {
@@ -186,9 +187,9 @@ pub(super) struct Scan {
 pub(super) enum Resume {
     Start(EeScenarioObjectFields),
     Parent(usize),
-    Owners { from_parent: bool, players: Vec<i32> },
-    Selected(Candidate, Vec<i32>),
-    Visible(i32, Vec<i32>),
+    Owners { from_parent: bool, players: Vec<PlayerId> },
+    Selected(Candidate, Vec<PlayerId>),
+    Visible(i32, Vec<PlayerId>),
     Area(i32, i64),
     Near(i64),
     Shuffled(Vec<u32>),
@@ -507,8 +508,8 @@ mod tests {
                 }
                 ScenarioRead::NumPlayers => 3,
                 ScenarioRead::PlayerExists(_a) => 1,
-                ScenarioRead::PlayerHuman(a) => (a == 1) as i64,
-                ScenarioRead::PlayerComputer(a) => (a == 2) as i64,
+                ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
+                ScenarioRead::PlayerComputer(a) => (a.raw() == 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
                 ScenarioRead::ClassSelectable(_a) | ScenarioRead::ClassExists(_a) => 1,
                 ScenarioRead::ClassCategory(_) | ScenarioRead::CategoryInSet(_, _) => 0,
@@ -543,11 +544,11 @@ mod tests {
     }
 
     impl Members for World {
-        fn selected(&self, player: i32, id: i32) -> bool {
-            self.selected.contains(&(player, id))
+        fn selected(&self, player: PlayerId, id: i32) -> bool {
+            self.selected.contains(&(player.raw().into(), id))
         }
-        fn visible(&self, player: i32, _: i32) -> bool {
-            player != 1
+        fn visible(&self, player: PlayerId, _: i32) -> bool {
+            player.raw() != 1
         }
         fn units(&self) -> Vec<u32> {
             self.list.iter().map(|&id| id as u32).collect()
@@ -578,7 +579,7 @@ mod tests {
                         let (unit, class, owner, _, _) = self.units[id as usize];
                         unit.is_some()
                             && accepts_class(self, &filter, ClassId::from_saved(class.cast_signed()), sim_world)
-                            && owners.contains(&owner)
+                            && owners.iter().any(|player| i32::from(player.raw()) == owner)
                     });
                     self.list = units;
                 }
@@ -587,7 +588,7 @@ mod tests {
                 }
                 ObjectEdit::Rebuild(players, filter) => {
                     for &player in players {
-                        for id in self.chains[player as usize].clone() {
+                        for id in self.chains[player.index()].clone() {
                             let class = self.units[id as usize].1;
                             if accepts_class(self, filter, ClassId::from_saved(class.cast_signed()), sim_world) {
                                 self.list.push(id);
@@ -681,11 +682,16 @@ mod tests {
         w.f.selected_by_check = 2;
         w.list[4] = 3;
         w.selected.push((1, 0));
-        let Boundary::Selected(next, 7) = scan.advance(&mut w, Resume::Selected(candidate, vec![1])) else {
+        let Boundary::Selected(next, 7) =
+            scan.advance(&mut w, Resume::Selected(candidate, vec![PlayerId::new(1).unwrap()]))
+        else {
             panic!("selection must use the updated rule and continue")
         };
         assert_eq!((scan.index, next.id), (4, 3));
-        assert!(matches!(scan.advance(&mut w, Resume::Selected(next, vec![1])), Boundary::Complete(true)));
+        assert!(matches!(
+            scan.advance(&mut w, Resume::Selected(next, vec![PlayerId::new(1).unwrap()])),
+            Boundary::Complete(true)
+        ));
     }
 
     #[test]
