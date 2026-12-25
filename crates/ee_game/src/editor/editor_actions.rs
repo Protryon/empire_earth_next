@@ -14,6 +14,7 @@
 //! Every host call is in the original's order; the floats are the original's operations (`f32`, in order).
 
 use ee_data::known;
+use ee_sim::app::map::{CliffBounds, PaintRect};
 use std::collections::VecDeque;
 
 use ee_base::math::types::GeRectangle;
@@ -58,30 +59,21 @@ pub trait SeaHost {
     fn ambient_class(&self, terrain: i32, index: i32) -> Option<ClassId>;
     fn seed(&self) -> u32;
     fn elevation_tool(&self) -> ElevationTool;
-    fn raise(&mut self, area: SeaRect, change: ElevationChange, world: &mut World) -> SeaRect;
+    fn raise(&mut self, area: PaintRect, change: ElevationChange, world: &mut World) -> PaintRect;
     fn stop_follow(&mut self, world: &mut World);
-    fn paint(&mut self, area: SeaRect, terrain: i32, texture: i32, world: &mut World);
+    fn paint(&mut self, area: PaintRect, terrain: i32, texture: i32, world: &mut World);
     fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World);
-    fn cliffs(&mut self, area: SeaRect, world: &mut World);
-    fn remove_flat(&mut self, area: SeaRect, world: &mut World);
-    fn redraw(&mut self, area: SeaRect, world: &mut World);
+    fn cliffs(&mut self, area: CliffBounds, world: &mut World);
+    fn remove_flat(&mut self, area: CliffBounds, world: &mut World);
+    fn redraw(&mut self, area: PaintRect, world: &mut World);
     fn store_tile(&mut self, world: &mut World);
-    fn elevation_changed(&mut self, area: SeaRect, world: &mut World);
+    fn elevation_changed(&mut self, area: PaintRect, world: &mut World);
     /// The units on the tile (x, y), each the first part of its unit and referenced, with whether it is a path
     /// point: in the tile's list order.
     fn tile_units(&mut self, x: i32, y: i32, world: &mut World) -> Vec<(UnitId, bool)>;
     /// A unit removed as the bulldozer removes it (a resource emptied first, killed, taken from its player) and its
     /// reference released.
     fn remove_unit(&mut self, unit: UnitId, world: &mut World);
-}
-
-/// An area in tiles (top >= bottom: the loops count y down).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SeaRect {
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
 }
 
 /// Which paint an action is.
@@ -95,16 +87,6 @@ pub enum SePaintKind {
     Bulldozer,
 }
 
-impl SeaRect {
-    fn cliff_bounds(self) -> Self {
-        Self {
-            left: self.left.wrapping_sub(2),
-            right: self.right.wrapping_add(3),
-            bottom: self.bottom.wrapping_sub(2),
-            top: self.top.wrapping_add(3),
-        }
-    }
-}
 /// Typed shared reference to a paint action's record (`game_actions.rs`).
 #[derive(Clone)]
 pub struct PaintRef(std::sync::Arc<std::sync::Mutex<Option<SePaint>>>);
@@ -150,8 +132,8 @@ impl Eq for PaintRef {}
 #[derive(Clone, Debug, PartialEq)]
 pub struct SePaint {
     pub kind: SePaintKind,
-    pub pending: VecDeque<SeaRect>,
-    pub painted: Vec<SeaRect>,
+    pub pending: VecDeque<PaintRect>,
+    pub painted: Vec<PaintRect>,
 }
 
 impl SePaint {
@@ -160,8 +142,8 @@ impl SePaint {
     }
 
     /// `SetArea`: queues the area when it changes anything; whether it queued.
-    pub fn set_area<H: SeaHost + ?Sized>(&mut self, h: &mut H, rect: SeaRect, sim_world: &mut World) -> bool {
-        let SeaRect { left, top, right, bottom } = rect;
+    pub fn set_area<H: SeaHost + ?Sized>(&mut self, h: &mut H, rect: PaintRect, sim_world: &mut World) -> bool {
+        let PaintRect { left, top, right, bottom } = rect;
         let changed = match self.kind {
             // any of its tiles on the map
             SePaintKind::Terrain { .. } => {
@@ -213,7 +195,7 @@ impl SePaint {
                 h.paint(r, terrain, texture, sim_world);
             }
             plant_terrain_units(h, terrain, r, sim_world);
-            h.cliffs(r.cliff_bounds(), sim_world);
+            h.cliffs(r.cliff_bounds(2), sim_world);
             h.redraw(r, sim_world);
         }
     }
@@ -230,15 +212,12 @@ impl SePaint {
             }
             ElevationTool::CliffPaths => (0.0, false, SEA_SLOPE_STEEP, SEA_SLOPE_GENTLE, 1.0),
         };
-        let mut region = SeaRect::default();
+        let mut region = PaintRect::default();
         while let Some(r) = self.pending.pop_back() {
             self.painted.push(r);
             region = h.raise(r, ElevationChange { raise, height, plateau, slope, roughness }, sim_world);
-            h.remove_flat(
-                SeaRect { right: region.right.wrapping_add(1), top: region.top.wrapping_add(1), ..region },
-                sim_world,
-            );
-            h.cliffs(region.cliff_bounds(), sim_world);
+            h.remove_flat(region.cliff_bounds(0), sim_world);
+            h.cliffs(region.cliff_bounds(2), sim_world);
             h.redraw(region, sim_world);
         }
         h.store_tile(sim_world);
@@ -279,7 +258,7 @@ fn elevation_height<H: SeaHost + ?Sized>(h: &H, level: i8) -> f32 {
 
 /// `PlantTerrainUnits`: the terrain's ambient units over the area's tiles, one draw (1..100 against the chance) per
 /// tile on the map and one more for the class when it hits; the random seeded from the clock.
-pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: SeaRect, sim_world: &mut World) {
+pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: PaintRect, sim_world: &mut World) {
     let AmbientUnits { chance, classes, .. } = h.ambient(terrain);
     if chance <= 0 {
         return;
@@ -613,36 +592,36 @@ mod tests {
         fn elevation_tool(&self) -> ElevationTool {
             ElevationTool::ALL[self.mode as usize]
         }
-        fn raise(&mut self, r: SeaRect, c: ElevationChange, _: &mut World) -> SeaRect {
+        fn raise(&mut self, r: PaintRect, c: ElevationChange, _: &mut World) -> PaintRect {
             self.log.push(format!(
                 "raise {:?} {:?}",
                 [r.left, r.right, r.top, r.bottom, i32::from(c.raise)],
                 [c.height, c.plateau, c.slope, c.roughness]
             ));
-            SeaRect { left: r.left - 1, ..r }
+            PaintRect { left: r.left - 1, ..r }
         }
         fn stop_follow(&mut self, _: &mut World) {
             self.log.push("stop".into());
         }
-        fn paint(&mut self, r: SeaRect, t: i32, x: i32, _: &mut World) {
+        fn paint(&mut self, r: PaintRect, t: i32, x: i32, _: &mut World) {
             self.log.push(format!("paint {:?}", [r.left, r.right, r.top, r.bottom, t, x]));
         }
         fn plant(&mut self, class: ClassId, [x, y]: [i32; 2], _: &mut World) {
             self.log.push(format!("plant {:?}", [class.raw().into(), x, y]));
         }
-        fn cliffs(&mut self, r: SeaRect, _: &mut World) {
+        fn cliffs(&mut self, r: CliffBounds, _: &mut World) {
             self.log.push(format!("cliffs {:?}", [r.left, r.right, r.bottom, r.top]));
         }
-        fn remove_flat(&mut self, r: SeaRect, _: &mut World) {
+        fn remove_flat(&mut self, r: CliffBounds, _: &mut World) {
             self.log.push(format!("flat {:?}", [r.left, r.right, r.bottom, r.top]));
         }
-        fn redraw(&mut self, r: SeaRect, _: &mut World) {
+        fn redraw(&mut self, r: PaintRect, _: &mut World) {
             self.log.push(format!("redraw {:?}", [r.left, r.right, r.top, r.bottom]));
         }
         fn store_tile(&mut self, _: &mut World) {
             self.log.push("store".into());
         }
-        fn elevation_changed(&mut self, r: SeaRect, _: &mut World) {
+        fn elevation_changed(&mut self, r: PaintRect, _: &mut World) {
             self.log.push(format!("changed {:?}", [r.left, r.top, r.right, r.bottom]));
         }
         fn tile_units(&mut self, x: i32, y: i32, _sim_world: &mut World) -> Vec<(UnitId, bool)> {
@@ -658,8 +637,8 @@ mod tests {
         let sim_world = &mut World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-        assert!(!p.set_area(&mut h, SeaRect { left: 30, top: 2, right: 32, bottom: 0 }, sim_world));
-        assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
+        assert!(!p.set_area(&mut h, PaintRect { left: 30, top: 2, right: 32, bottom: 0 }, sim_world));
+        assert!(p.set_area(&mut h, PaintRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
         assert_eq!(p.pending.len(), 1);
     }
 
@@ -668,8 +647,8 @@ mod tests {
         let sim_world = &mut World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-        p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
-        p.set_area(&mut h, SeaRect { left: 8, top: 9, right: 9, bottom: 8 }, sim_world);
+        p.set_area(&mut h, PaintRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
+        p.set_area(&mut h, PaintRect { left: 8, top: 9, right: 9, bottom: 8 }, sim_world);
         p.run(&mut h, sim_world);
         assert_eq!(
             h.log,
@@ -691,7 +670,7 @@ mod tests {
         let sim_world = &mut World::new();
         let mut h = Rec { chance: 100, ambients_only: true, time: 5000, ..Rec::default() };
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 41, texture: 2 });
-        p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
+        p.set_area(&mut h, PaintRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
         p.run(&mut h, sim_world);
         // no paint; four tiles on the map, every draw under 100 hits: one plant each, in y-down, x-up order
         let plants: Vec<&String> = h.log.iter().filter(|l| l.starts_with("plant")).collect();
@@ -710,7 +689,7 @@ mod tests {
     fn no_chance_no_draw() {
         let sim_world = &mut World::new();
         let mut h = Rec { chance: 0, ..Rec::default() };
-        plant_terrain_units(&mut h, 3, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
+        plant_terrain_units(&mut h, 3, PaintRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
         assert!(h.log.is_empty());
     }
 
@@ -720,9 +699,9 @@ mod tests {
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Elevation { level: 0 });
         h.mode = 2; // level ground: height 0 everywhere already
-        assert!(!p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
+        assert!(!p.set_area(&mut h, PaintRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
         h.heights.insert((7, 7), 0.5); // right + 1, top + 1
-        assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
+        assert!(p.set_area(&mut h, PaintRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
     }
 
     #[test]
@@ -737,7 +716,7 @@ mod tests {
             let mut h = Rec { mode, ..Rec::default() };
             h.heights.insert((5, 5), 9.0);
             let mut p = SePaint::new(SePaintKind::Elevation { level });
-            assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
+            assert!(p.set_area(&mut h, PaintRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
             p.run(&mut h, sim_world);
             assert_eq!(h.log[1], want, "mode {mode} level {level}");
             // the area as Raise left it (left - 1) goes on to the cliffs, the minimap and the effects
@@ -771,7 +750,7 @@ mod tests {
         h.units.insert((5, 6), vec![(a, false), (b, true)]);
         h.units.insert((6, 5), vec![(c, true), (d, false)]);
         let mut p = SePaint::new(SePaintKind::Bulldozer);
-        assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
+        assert!(p.set_area(&mut h, PaintRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
         p.run(&mut h, sim_world);
         assert_eq!(h.log, ["stop", "remove 2", "remove 3", "remove 1", "remove 4", "redraw [5, 6, 6, 5]",]);
     }

@@ -72,12 +72,13 @@ fn create_map(
 pub fn paint_rect(
     owner: &crate::sim_world::WorldCell,
     map: MapHandle,
-    [left, right, top, bottom]: [i32; 4],
+    area: terrain::PaintRect,
     terrain: i32,
     cliff: i32,
     left_out: &std::collections::BTreeSet<[i32; 2]>,
     sim_world: &mut ee_sim::World,
 ) {
+    let terrain::PaintRect { left, right, top, bottom } = area;
     let a = [left, right, top, bottom, terrain, cliff];
     scoped(
         map,
@@ -85,12 +86,7 @@ pub fn paint_rect(
         a,
         [left, right, bottom, top],
         |sim_world| {
-            edit(
-                owner,
-                map,
-                |h, d| terrain::paint_terrain_rect(h, d, left, right, top, bottom, terrain, cliff, left_out),
-                sim_world,
-            )
+            edit(owner, map, |h, d| terrain::paint_terrain_rect(h, d, area, terrain, cliff, left_out), sim_world)
         },
         sim_world,
     );
@@ -119,16 +115,17 @@ pub fn paint(
 pub fn update_cliffs(
     owner: &crate::sim_world::WorldCell,
     map: MapHandle,
-    [left, right, bottom, top]: [i32; 4],
+    area: terrain::CliffBounds,
     sim_world: &mut ee_sim::World,
 ) {
+    let terrain::CliffBounds { left, right, bottom, top } = area;
     let a = [left, right, bottom, top, 0, 0];
     scoped(
         map,
         MapEdit::UpdateCliffs,
         a,
         [left - 1, right, bottom - 1, top],
-        |sim_world| edit(owner, map, |h, d| terrain::update_cliffs(h, d, left, right, bottom, top), sim_world),
+        |sim_world| edit(owner, map, |h, d| terrain::update_cliffs(h, d, area), sim_world),
         sim_world,
     );
 }
@@ -137,17 +134,17 @@ pub fn update_cliffs(
 pub fn remove_flat_cliffs(
     owner: &crate::sim_world::WorldCell,
     map: MapHandle,
-    [left, right, bottom, top]: [u32; 4],
+    area: terrain::CliffBounds,
     sim_world: &mut ee_sim::World,
 ) {
-    let (l, r, b, t) = (left as i32, right as i32, bottom as i32, top as i32);
-    let a = [l, r, b, t, 0, 0];
+    let terrain::CliffBounds { left, right, bottom, top } = area;
+    let a = [left, right, bottom, top, 0, 0];
     scoped(
         map,
         MapEdit::RemoveFlatCliffs,
         a,
-        [l - 1, r, b - 1, t],
-        |sim_world| edit(owner, map, |h, d| terrain::remove_flat_cliffs(h, d, left, right, bottom, top), sim_world),
+        [left - 1, right, bottom - 1, top],
+        |sim_world| edit(owner, map, |h, d| terrain::remove_flat_cliffs(h, d, area), sim_world),
         sim_world,
     );
 }
@@ -184,7 +181,7 @@ pub fn set_cliff_texture(
         |sim_world| {
             super::global_objects::edit_map(map, |m| m.fields.u19565c = cliff as u32, sim_world);
             let size = super::map::rts(map, sim_world).size;
-            update_cliffs(owner, map, [0, size, 0, size], sim_world);
+            update_cliffs(owner, map, terrain::CliffBounds::square(size), sim_world);
         },
         sim_world,
     );

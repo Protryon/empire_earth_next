@@ -581,7 +581,7 @@ pub fn map_save_set_default(
 pub fn map_save_finish(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world: &mut ee_sim::World) -> i32 {
     make_regions(owner, m, sim_world);
     let size = rts(m, sim_world).size as i64;
-    super::map_more::update_cliffs(owner, m, [0, size as i32, 0, size as i32], sim_world);
+    super::map_more::update_cliffs(owner, m, app_map::CliffBounds::square(size as i32), sim_world);
     0
 }
 

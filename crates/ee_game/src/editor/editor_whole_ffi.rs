@@ -203,7 +203,7 @@ impl ActionHost for Host<'_> {
         terrain_mut_in(world).set_water_color_set(x, y);
     }
     fn update_cliffs(&mut self, size: u32, world: &mut World) {
-        let area = [0, size as i32, 0, size as i32];
+        let area = ee_sim::app::map::CliffBounds::square(size as i32);
         crate::gamecpp::map_more::update_cliffs(self.live_world(), installed(world), area, world);
     }
 
