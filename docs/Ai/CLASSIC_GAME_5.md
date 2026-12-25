@@ -15,6 +15,12 @@ recruits through their first fight.
 The [Bronze reserve tests](CLASSIC_MINE_RESERVES.md) keep
 the last miner working while the army rebuilds. They also track
 workers trained while raiders are in town.
+The [hiring tests](CLASSIC_HIRING_CENTERS.md) follow those
+replacements out of the town center and count which workers
+manage to deliver a load.
+The [barracks replays](CLASSIC_BARRACKS_RECOVERY.md) follow the
+other seat after it lost its only barracks. Infantry requests could
+wait more than 20 minutes for a new training site and a purchase.
 
 ## When did income fall behind?
 

@@ -44,7 +44,8 @@ end
 
 local function start(ids)
     R.begin_step(view)
-    roster, queues, accepted, memory, reject = ids, {}, {}, {t={epoch_count=ERA.space + 1}}, nil
+    roster, queues, accepted, reject = ids, {}, {}, nil
+    memory = {t={epoch_count=ERA.space + 1, personality={demand_split=true}}}
     for _, id in ipairs(ids) do queues[id] = {} end
 end
 

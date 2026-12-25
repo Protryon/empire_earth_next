@@ -54,6 +54,15 @@ class Decisions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.event(dict(changed=change))
 
+    def test_replay_a_build_purchase_before_the_builder_is_selected(self):
+        row = self.b | dict(changed="build n=1 a=34 first=5 result=ok")
+        filename, hook = d.event(row)
+        self.assertEqual(filename, "build.lua")
+        src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/filename).read_bytes()
+        self.assertIn(b"if view.time == 211", d.alter(src, hook, 211, 1))
+        with self.assertRaises(ValueError):
+            d.event(row | dict(changed="build n=0 a=34 result=denied"))
+
     def test_existing_arms_are_immutable(self):
         with TemporaryDirectory() as name:
             folder = Path(name)

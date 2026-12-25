@@ -1,0 +1,32 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -654,6 +654,29 @@
+         return a.id < b.id
+     end)
+     if idle_only and units[1].queue ~= 0 then return 0 end
++    -- Distribute complete rounds as before. For the last few hires,
++    -- prefer a clear center if its queue is no longer than the chosen one.
++    local extra = count % #units
++    if extra > 0 and q.class == C.citizen and view.era >= ERA.bronze
++        and M.hire_for_jobs(memory) and units[extra].queue == units[extra+1].queue then
++        local function exposed(u)
++            local offset = (R.class_of(u.type).size or 0) // 2
++            local x, y = u.x + offset, u.y + offset
++            return #ai.seen{enemy=true, armed=true, near={x,y,8}, limit=1} > 0
++        end
++        local j = extra + 1
++        for i = extra, 1, -1 do
++            if j > #units or units[i].queue ~= units[j].queue then break end
++            if exposed(units[i]) then
++                while j <= #units and units[j].queue == units[i].queue and exposed(units[j]) do
++                    j = j + 1
++                end
++                if j > #units or units[i].queue ~= units[j].queue then break end
++                units[i], units[j] = units[j], units[i]
++                j = j + 1
++            end
++        end
++    end
+     local made, j = 0, 1
+     for _ = 1, count do
+         local code = ai.train(units[j].id, q.class, 1)

@@ -1,5 +1,20 @@
 # Classic AI campaign
 
+The [barracks study](CLASSIC_BARRACKS_RECOVERY.md) follows a
+spearman request through the loss of the last training site.
+From Copper onward Classic puts a missing barracks back in the
+building queue if a waiting unit needs it. The town under pressure
+in the game five replay paid for a spearman within a minute of
+starting the foundation, compared with more than 23 minutes after
+the same point previously.
+
+The [hiring comparison](CLASSIC_HIRING_CENTERS.md) follows workers
+from payment to their first delivery. From Bronze onward, when
+Classic has more idle centers than hires, it prefers exits away
+from visible armed enemies. Nine of twenty test games changed.
+More workers made a delivery, although two late battles left
+substantially smaller armies.
+
 The [emergency reserve study](CLASSIC_MINE_RESERVES.md) follows
 one surviving miner through the next training decision. From
 Bronze, a weaker army can now pay for a single replacement while

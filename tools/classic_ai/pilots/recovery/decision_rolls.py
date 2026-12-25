@@ -12,6 +12,7 @@ import defender_rolls as recruit
 rolls = recruit.m
 cf = rolls.cf
 HOOKS = {"train": ("units.lua", recruit.LINE),
+         "build": ("build.lua", "function M.update(view, memory)\n"),
          "screen": ("militia.lua", "local function militia(memory, victim, attacker_player, time)\n"),
          "gather": ("resource.lua",
                     "function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)\n")}
@@ -25,7 +26,7 @@ def event(row):
             raise ValueError("expected a worker defense order")
         return HOOKS["screen"]
     name = row["changed"].split()[0] if row["changed"] else ""
-    if name not in ("train", "gather") or "result=ok" not in row["changed"].split():
+    if name not in ("train", "build", "gather") or "result=ok" not in row["changed"].split():
         raise ValueError("expected an accepted purchase or gathering order")
     return HOOKS[name]
 

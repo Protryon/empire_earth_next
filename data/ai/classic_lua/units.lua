@@ -674,6 +674,26 @@ local function start_production(view, memory, q, count, idle_only)
         return a.id < b.id
     end)
     if idle_only and units[1].queue ~= 0 then return 0 end
+    -- For a partial round of hires among idle centers, avoid sending
+    -- citizens out beside visible enemies. Keep the same number of hires.
+    if q.class == C.citizen and view.era >= ERA.bronze and M.hire_for_jobs(memory)
+        and count < #units and units[count+1].queue == 0 then
+        local function exposed(u)
+            local half = (R.class_of(u.type).size or 0) // 2
+            return #ai.seen{enemy=true, armed=true, near={u.x+half,u.y+half,8}, limit=1} > 0
+        end
+        local j = count + 1
+        for i = count, 1, -1 do
+            if exposed(units[i]) then
+                while j <= #units and units[j].queue == 0 and exposed(units[j]) do
+                    j = j + 1
+                end
+                if j > #units or units[j].queue ~= 0 then break end
+                units[i], units[j] = units[j], units[i]
+                j = j + 1
+            end
+        end
+    end
     local made, j = 0, 1
     for _ = 1, count do
         local code = ai.train(units[j].id, q.class, 1)
@@ -957,6 +977,22 @@ local function standing(view, memory, um, room, workers)
     end
 end
 
+-- A soldier request can outlive its barracks. A pagoda can train
+-- some of the same units, so check all producers before rebuilding.
+local function restore_barracks(view, memory, t)
+    local needed = false
+    for _, producer in ipairs(t.producers or {}) do
+        if M.count(producer) > 0 then return end
+        if producer == C.barracks then needed = true end
+    end
+    if not needed then return end
+    local tech = M.class_tech(view, C.barracks)
+    if tech and tech.available and not tech.obsolete and tech.epoch <= view.epoch then
+        -- The normal queue accounts for existing orders and foundations.
+        require("classic_lua.build").queue(view, memory, C.barracks, false, false)
+    end
+end
+
 -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
 -- requests of each epoch to the current one while there is room
 function M.update(view, memory)
@@ -1018,6 +1054,9 @@ function M.update(view, memory)
             elseif hold then
                 k = k + 1
             else
+                if view.era >= ERA.copper and M.hire_for_jobs(memory) then
+                    restore_barracks(view, memory, t)
+                end
                 local cost = M.cost(q.class)
                 local all = room >= q.n * size
                 if not all then
