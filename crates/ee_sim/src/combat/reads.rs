@@ -219,8 +219,8 @@ impl ImpactWalk for crate::World {
         first_part_in(self, unit)
     }
     fn enemies(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>) -> bool {
-        let id = store::player_of_in(self, other).map_or(0, |p| p.id);
-        store::player_of_in(self, player).is_some_and(|p| p.enemies.get(id as usize).is_some_and(|&v| v != 0))
+        let id = store::player_number_in(self, other);
+        store::at_war_in(self, player, id)
     }
     fn fire_high_set(&self, unit: Option<UnitHandle>) -> bool {
         self.units()
@@ -666,9 +666,8 @@ impl EnemyWalk for crate::World {
         UnitView::from_world_handle(self, unit).map_or(0., |u| super::query_views::sight_range(self, &u))
     }
     fn hostile(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>) -> bool {
-        let id = store::player_of_in(self, other).map_or(0, |p| p.id);
-        id != 0
-            && store::player_of_in(self, player).is_some_and(|p| p.enemies.get(id as usize).is_some_and(|&v| v != 0))
+        let id = store::player_number_in(self, other);
+        id != crate::ids::PlayerId::GAIA.into() && store::at_war_in(self, player, id)
     }
     fn targetable_by(&self, unit: Option<UnitHandle>, candidate: Option<UnitHandle>) -> bool {
         targetable_in(self, unit, candidate)

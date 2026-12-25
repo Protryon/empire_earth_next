@@ -76,10 +76,13 @@ impl AirportTarget {
 fn airport_override_still_requires_a_listed_enemy() {
     use crate::units::players::PlayerRecord;
     let mut world = crate::World::new();
-    let mut target = PlayerRecord { id: 2, ..Default::default() };
+    let mut target = PlayerRecord { id: crate::ids::RecordedPlayer::from_record(2), ..Default::default() };
     target.enemies[1] = 1;
     world.unit_players.set(PlayerHandle::fixture(22), target);
-    world.unit_players.set(PlayerHandle::fixture(11), PlayerRecord { id: 1, ..Default::default() });
+    world.unit_players.set(
+        PlayerHandle::fixture(11),
+        PlayerRecord { id: crate::ids::RecordedPlayer::from_record(1), ..Default::default() },
+    );
     let mut order = AirportTarget { id: SavedUnitId::new(0x0200_0001), damage_index: 0, any_visible: true };
     assert!(order.resolve(&world, PlayerHandle::fixture(11)).is_none());
     let target =
@@ -545,8 +548,11 @@ mod tests {
 
     fn host() -> MockHost {
         let mut h = MockHost::default();
-        h.players.insert(PlayerHandle::fixture(P), PlayerRecord { id: 1, ..Default::default() });
-        let mut enemy = PlayerRecord { id: 2, ..Default::default() };
+        h.players.insert(
+            PlayerHandle::fixture(P),
+            PlayerRecord { id: crate::ids::RecordedPlayer::from_record(1), ..Default::default() },
+        );
+        let mut enemy = PlayerRecord { id: crate::ids::RecordedPlayer::from_record(2), ..Default::default() };
         enemy.enemies[1] = 1;
         h.players.insert(PlayerHandle::fixture(Q), enemy);
         h

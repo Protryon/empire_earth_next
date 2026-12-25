@@ -62,7 +62,7 @@ impl UsHost for Mock {
     fn player_check(&mut self, players: &[(PlayerHandle, PlayerRecord)]) -> u32 {
         assert_eq!(players.len(), 1);
         let (handle, player) = players[0];
-        assert_eq!((handle, player.id, player.enemies.len(), player.enemies[0]), (PLAYER, 1, 17, 9));
+        assert_eq!((handle, player.id.number(), player.enemies.len(), player.enemies[0]), (PLAYER, 1, 17, 9));
         0
     }
     fn order_check(&mut self, ids: &[u32]) -> OrderCheck {

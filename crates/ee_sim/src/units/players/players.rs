@@ -8,19 +8,42 @@
 //!
 //! Determinism: a `BTreeMap` by the player's handle, read by key only; plain stores of the C++ values.
 
-use crate::ids::{PlayerHandle, PlayerId};
+use crate::ids::{PlayerHandle, PlayerId, RecordedPlayer};
 use std::collections::BTreeMap;
 
 /// The player ids (`gWorld.players`, `enemies`: 17 entries).
-pub const EE_UNITS_PLAYER_COUNT: usize = 17;
+pub const EE_UNITS_PLAYER_COUNT: usize = PlayerId::MAX_SLOTS;
 
 /// One player object's table.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerRecord {
     /// `player_id`
-    pub id: u32,
+    pub id: RecordedPlayer,
     /// `enemies` (the `unsigned long`s' low 32 bits: the stances are 0 and 1, the scenario's diplomacy values)
     pub enemies: [u32; EE_UNITS_PLAYER_COUNT],
+}
+
+impl Default for PlayerRecord {
+    fn default() -> Self {
+        Self { id: PlayerId::GAIA.into(), enemies: [0; EE_UNITS_PLAYER_COUNT] }
+    }
+}
+
+impl From<&crate::world::Player> for PlayerRecord {
+    fn from(player: &crate::world::Player) -> Self {
+        Self { id: player.player_id().into(), enemies: player.saved.enemies }
+    }
+}
+
+impl PlayerRecord {
+    /// A recorded player number need not name one of this table's 17 slots.
+    pub(crate) fn stance(&self, other: RecordedPlayer) -> Option<u32> {
+        Some(self.enemies[other.slot()?.index()])
+    }
+
+    pub(crate) fn at_war(&self, other: RecordedPlayer) -> bool {
+        self.stance(other).is_some_and(|v| v != 0)
+    }
 }
 
 /// The tables by player object.
@@ -54,7 +77,7 @@ impl Players {
 
     /// `enemies[other]` of the player object (None: no table, or an id out of range).
     pub fn enemy(&self, object: PlayerHandle, other: u32) -> Option<u32> {
-        self.players.get(&object).and_then(|p| p.enemies.get(other as usize).copied())
+        self.players.get(&object)?.stance(RecordedPlayer::from_record(other))
     }
 
     /// TEST ONLY: the world's players (object, as the C++ has it) against the tables: the count that differ or
@@ -108,7 +131,7 @@ pub(super) fn hostile_to(
     player: PlayerHandle,
 ) -> bool {
     let Some(me) = records.get(&player) else { return false };
-    records.get(&owner).and_then(|p| p.enemies.get(me.id as usize)).is_some_and(|&value| value != 0)
+    records.get(&owner).is_some_and(|p| p.at_war(me.id))
 }
 
 #[cfg(test)]
@@ -120,7 +143,7 @@ mod tests {
     }
 
     fn rec(id: u32) -> PlayerRecord {
-        let mut r = PlayerRecord { id, ..Default::default() };
+        let mut r = PlayerRecord { id: RecordedPlayer::from_record(id), ..Default::default() };
         for (i, e) in r.enemies.iter_mut().enumerate() {
             *e = u32::from(i as u32 != id);
         }
@@ -176,10 +199,27 @@ mod tests {
     }
 
     #[test]
+    fn diplomacy_preserves_stances_and_rejects_invalid_words_before_indexing() {
+        let mut record = rec(3);
+        record.enemies[0] = 9;
+        record.enemies[16] = 7;
+        for (slot, value) in [(0, 9), (3, 0), (16, 7)] {
+            let other = RecordedPlayer::from_record(slot);
+            assert_eq!(record.stance(other), Some(value));
+            assert_eq!(record.at_war(other), value != 0);
+        }
+        for word in [17, 256, 257, 0x1_0010, u32::MAX] {
+            let other = RecordedPlayer::from_record(word);
+            assert_eq!(record.stance(other), None);
+            assert!(!record.at_war(other));
+        }
+    }
+
+    #[test]
     fn diplomacy_helpers_round_trip() {
         let words: [u32; EE_UNITS_PLAYER_COUNT] = std::array::from_fn(|i| i as u32);
         let mut w = crate::World::new();
-        let record = PlayerRecord { id: 5, enemies: words };
+        let record = PlayerRecord { id: RecordedPlayer::from_record(5), enemies: words };
         w.unit_players.set(player(0xfe00_0000), record);
         assert_eq!(w.unit_players.enemy(player(0xfe00_0000), 16), Some(16));
         assert_eq!(w.unit_players.check(&[(player(0xfe00_0000), record)]), 0);

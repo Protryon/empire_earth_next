@@ -91,7 +91,10 @@ fn inspect(h: &mut impl UsHost) -> Report {
     for i in 0..crate::units::players::EE_UNITS_PLAYER_COUNT {
         let Some(list) = h.roster(i) else { continue };
         let Some(player) = list.player else { continue };
-        players.push((player, PlayerRecord { id: list.owner, enemies: list.enemies }));
+        players.push((
+            player,
+            PlayerRecord { id: crate::ids::RecordedPlayer::from_record(list.owner), enemies: list.enemies },
+        ));
         let mut unit = list.first;
         while let Some((id, entry, next)) = unit.and_then(|unit| h.listing(unit, Some((list.owner, list.player)))) {
             objects.push((id, entry));

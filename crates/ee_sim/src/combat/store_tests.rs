@@ -24,7 +24,7 @@ impl Records {
     }
 
     pub(crate) fn put_player(&mut self, player: usize, id: u32, enemies: &[u32]) {
-        let mut table = EeCombatStoredPlayer { id, enemies: [0; 17] };
+        let mut table = EeCombatStoredPlayer { id: RecordedPlayer::from_record(id), ..Default::default() };
         for &e in enemies {
             table.enemies[e as usize] = 1;
         }
@@ -196,7 +196,22 @@ fn no_object_no_record() {
     assert_eq!(unit_of_in(&w, None), None);
     assert_eq!(player_of_in(&w, None), None);
     assert_eq!(unit_of_in(&w, Some(UnitHandle::fixture(0xdead))), None);
-    assert!(!at_war_in(&w, Some(PlayerHandle::fixture(0xdead)), 1));
+    assert!(!at_war_in(&w, Some(PlayerHandle::fixture(0xdead)), RecordedPlayer::from_record(1)));
+}
+
+#[test]
+fn a_missing_opponent_uses_nature_but_an_invalid_record_has_no_stance() {
+    let mut w = crate::World::new();
+    let owner = Some(PlayerHandle::fixture(0x710));
+    w.combat_records.put_player(0x710, 2, &[0, 1]);
+    let other = Some(PlayerHandle::fixture(0x810));
+    assert!(at_war_in(&w, owner, player_number_in(&w, other)));
+    w.combat_records.put_player(0x810, 257, &[]);
+    let recorded = player_number_in(&w, other);
+    assert_eq!(recorded.number(), 257);
+    assert!(!at_war_in(&w, owner, recorded));
+    w.combat_records.put_player(0x810, 1, &[]);
+    assert!(at_war_in(&w, owner, player_number_in(&w, other)));
 }
 
 #[test]
@@ -405,9 +420,9 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
         (Some(EEUnitCategory::kUnitCategoryHelicopter), Some(ClassId::new(0x2e6)), FamilyId::new(11), 4)
     );
     assert_eq!(r1.location, [3.25f32.to_bits(), (-1.5f32).to_bits(), 0.75f32.to_bits()]);
-    assert_eq!(player_of_in(&w, p2_handle).unwrap().id, 2);
-    assert!(at_war_in(&w, p1_handle, 2));
-    assert!(!at_war_in(&w, p2_handle, 1));
+    assert_eq!(player_of_in(&w, p2_handle).unwrap().id.slot(), PlayerId::new(2));
+    assert!(at_war_in(&w, p1_handle, RecordedPlayer::from_record(2)));
+    assert!(!at_war_in(&w, p2_handle, RecordedPlayer::from_record(1)));
     assert_eq!(unit_stats_in(&w, Some(u1_handle)).unwrap().max_hit_points, 300);
 
     let mut cond = EeCombatConditionIn::default();
@@ -442,7 +457,7 @@ fn mock_records_are_local_to_one_world_and_reset_with_it() {
     a.combat_records.put_player(0x456, 2, &[1]);
     a.combat_records.put_stats(0x789, some_stats());
     assert_eq!(unit_of_in(&a, Some(UnitHandle::fixture(0x123))).unwrap().id, 99);
-    assert!(at_war_in(&a, Some(PlayerHandle::fixture(0x456)), 1));
+    assert!(at_war_in(&a, Some(PlayerHandle::fixture(0x456)), RecordedPlayer::from_record(1)));
     assert_eq!(stats_of_in(&a, Some(StatsHandle::fixture(0x789))), Some(some_stats()));
     let assert_empty = |empty: &crate::World| {
         assert_eq!(unit_of_in(empty, Some(UnitHandle::fixture(0x123))), None);
