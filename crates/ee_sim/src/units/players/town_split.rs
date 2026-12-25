@@ -288,8 +288,8 @@ mod tests;
 // The standalone driver is excluded from the lib test build. Run its town
 // codec here against the same live allocator and geometry decoder.
 #[cfg(test)]
-#[path = "offline_towns.rs"]
+#[path = "../offline_towns.rs"]
 mod portable;
 #[cfg(test)]
-#[path = "offline_sections.rs"]
+#[path = "../offline_sections.rs"]
 mod sections;

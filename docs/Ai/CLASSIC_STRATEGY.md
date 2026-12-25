@@ -10,7 +10,7 @@ The [lead audit](../../tools/classic_ai/conversion.py) uses **both players' repo
 
 The report's citizen count includes fishing boats. The accompanying AI view gives land workers and fishing boats separately. Its timestamp can precede a sample or game end by up to 32 seconds. An apparent discrepancy near a defeat can be a real death between the view and the final report.
 
-The [victory check](../../crates/ee_sim/src/units/game_over.rs) uses the vital count and the default `defeat_without_recovery` rule in random maps. A living vital non-building unit can keep a player in the game, except a fishing boat. A completed town center or capitol can keep the economy alive if the player can pay to train a citizen. A tower alone will not do it. Use the simulator's declared winner. Treat the time cap as unresolved.
+The [victory check](../../crates/ee_sim/src/units/players/game_over.rs) uses the vital count and the default `defeat_without_recovery` rule in random maps. A living vital non-building unit can keep a player in the game, except a fishing boat. A completed town center or capitol can keep the economy alive if the player can pay to train a citizen. A tower alone will not do it. Use the simulator's declared winner. Treat the time cap as unresolved.
 
 ### Historical cases
 

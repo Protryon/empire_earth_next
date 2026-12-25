@@ -561,7 +561,7 @@ The settings tour and both editors passed on Linux. See the [batch checks](moder
 
 ## Player statistics and worker messages (batch 37)
 
-A player's 31 series now have one type, [`Statistic`](../../crates/ee_sim/src/units/player_stats.rs).
+A player's 31 series now have one type, [`Statistic`](../../crates/ee_sim/src/units/players/player_stats.rs).
 The simulation, scenario conditions and match reports use the same names. The file and script interfaces
 keep the original numbers. Series zero is a real variable. A unit or a resource with no corresponding
 statistic maps to `None`. Tests check the reserved series and the stock order separately.

@@ -55,7 +55,7 @@ The maps and play differ. That comparison does not isolate a code change.
 * **The last stand.** Combat took the last land citizen at 86:51.010.
   Classic had 16 food, one built Capitol, one built Town Center, two
   fishing boats and no army. The last paid citizen order was at 85:55.
-  The [recovery rule](../../crates/ee_sim/src/units/game_over.rs)
+  The [recovery rule](../../crates/ee_sim/src/units/players/game_over.rs)
   checks whether the town can already pay for a citizen. Fishing
   boats do not sustain the player under this rule, even if they can
   still deliver food. The trace includes both buildings in

@@ -97,6 +97,7 @@ pub mod eu_more;
 #[path = "goals/explore/mod.rs"]
 pub mod explore;
 pub mod ffi;
+#[path = "players/game_over.rs"]
 pub mod game_over;
 #[path = "goals/gather/mod.rs"]
 pub mod gather;
@@ -141,7 +142,9 @@ pub mod host;
 #[cfg(not(test))]
 #[path = "goals/host_fwd.rs"]
 pub mod host_fwd;
+#[path = "players/improve.rs"]
 pub mod improve;
+#[path = "players/improvement.rs"]
 pub mod improvement;
 pub mod kinds;
 pub mod landing;
@@ -166,28 +169,49 @@ pub mod physics_save;
 pub mod physics_tick;
 pub mod pick_sweep;
 pub mod placement;
+#[path = "players/player/mod.rs"]
 pub mod player;
+#[path = "players/player_areas.rs"]
 pub mod player_areas;
+#[path = "players/player_body/mod.rs"]
 pub mod player_body;
+#[path = "players/player_civ.rs"]
 pub mod player_civ;
+#[path = "players/player_diplomacy.rs"]
 pub mod player_diplomacy;
+#[path = "players/player_econ.rs"]
 pub mod player_econ;
+#[path = "players/player_events.rs"]
 pub mod player_events;
+#[path = "players/player_kind.rs"]
 pub mod player_kind;
+#[path = "players/player_lists.rs"]
 pub mod player_lists;
 #[cfg(not(test))]
+#[path = "players/player_native.rs"]
 pub mod player_native;
+#[path = "players/player_objects.rs"]
 pub mod player_objects;
+#[path = "players/player_rest.rs"]
 pub mod player_rest;
+#[path = "players/player_roster.rs"]
 pub mod player_roster;
+#[path = "players/player_save.rs"]
 pub mod player_save;
 #[cfg(not(test))]
+#[path = "players/player_save_members.rs"]
 pub mod player_save_members;
+#[path = "players/player_stats.rs"]
 pub mod player_stats;
+#[path = "players/player_tick.rs"]
 pub mod player_tick;
+#[path = "players/player_units/mod.rs"]
 pub mod player_units;
+#[path = "players/player_upgrades.rs"]
 pub mod player_upgrades;
+#[path = "players/player_views.rs"]
 pub mod player_views;
+#[path = "players/players.rs"]
 pub mod players;
 pub mod pm;
 pub mod pm_air;
@@ -200,6 +224,7 @@ mod pm_tests;
 pub mod rally;
 pub mod rec;
 pub mod research;
+#[path = "players/rts_player_save.rs"]
 pub mod rts_player_save;
 #[path = "goals/rust_goal/mod.rs"]
 pub mod rust_goal;
@@ -209,11 +234,13 @@ pub mod select;
 pub mod selection;
 pub mod sight;
 pub mod sight_host;
+#[path = "players/stats.rs"]
 pub mod stats;
 pub mod step;
 pub mod store;
 pub mod sweep_game;
 pub mod sync_checksum;
+#[path = "players/tech_cases.rs"]
 pub mod tech_cases;
 pub mod tick;
 #[cfg(not(test))]
@@ -221,6 +248,7 @@ pub mod tick_driver;
 pub mod tile_sight;
 pub mod tile_sight_host;
 pub mod town_save;
+#[path = "players/town_split.rs"]
 pub mod town_split;
 pub mod turret;
 pub mod u12a_small;
@@ -275,6 +303,7 @@ pub mod upd_entry;
 pub mod update;
 mod update_steps;
 pub mod update_views;
+#[path = "players/upgrade_media.rs"]
 pub mod upgrade_media;
 pub mod us_check;
 pub mod us_fill;

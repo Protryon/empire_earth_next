@@ -10,7 +10,7 @@ The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **28 product
 
 * An update releases the world borrow before dispatch. A barrier flushes the pending prefix in [S/world/game_hooks.rs:476](../../crates/ee_sim/src/world/game_hooks.rs#L476). An output handler can reenter and deliver a nested batch before the next item in the original one. G/physics.rs:1061,1086 scopes deferral through G/sim_world.rs:588.
 * G/sim_world.rs:623–633 binds the farm transport for a proposal batch. Every production batch ends with `release_retired`, even if it contained no media request. The last reader of an old graphics table may have just released a row.
-* Standalone stores retain ordinary outputs for collection. Connected sessions deliver presentation requests to their sink. Both run [upgrade transactions](../../crates/ee_sim/src/units/upgrade_media.rs) inside simulation. Prior deferred notifications flush before resolving the player and slot. The driver releases the arena before waiting or delivering a member, then resolves the next slot after delivery. Game test dispatch also skips `Llm`, `Effect`, `FinishFire`, `DestroyEffect` and `PlayerAlert`. Compare real production paths.
+* Standalone stores retain ordinary outputs for collection. Connected sessions deliver presentation requests to their sink. Both run [upgrade transactions](../../crates/ee_sim/src/units/players/upgrade_media.rs) inside simulation. Prior deferred notifications flush before resolving the player and slot. The driver releases the arena before waiting or delivering a member, then resolves the next slot after delivery. Game test dispatch also skips `Llm`, `Effect`, `FinishFire`, `DestroyEffect` and `PlayerAlert`. Compare real production paths.
 
 ## Media and audio
 
@@ -41,7 +41,7 @@ There are **ten direct turret count reads** under S/units, S/combat and S/world 
 Round 178 removed the production `UpgradeMedia` output and the game-side driver. The [connected cast regression](../../crates/ee_sim/tests/standalone_cast.rs) checks upgrade counts directly when the caster changes owners. The sink handles sounds and graphics while the simulation acquires and releases class and button references.
 
 Round 190 removes the device failure callback from `SoundMedia`. The
-[upgrade scan](../../crates/ee_sim/src/units/upgrade_media.rs) advances one
+[upgrade scan](../../crates/ee_sim/src/units/players/upgrade_media.rs) advances one
 slot at a time. A stale catalog handle is a content error in both connected
 and standalone sessions. A missing sample file or device is local to the
 game. The media loader counts a failed acquisition until release. Keeping
