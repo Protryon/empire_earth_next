@@ -483,7 +483,7 @@ fn a_checkpoint_keeps_each_shared_attack_until_its_own_sight_expires() {
     });
     ee_sim::units::player_diplomacy::restore_shared_sight(&mut world, &owners);
     let mut map = Box::new(Map::new(1.));
-    map.configure_dimensions(4, 4, 4);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 4, height: 4, players: 4 });
     map.reserve_tiles(1);
     map.reset_grid(64);
     let (index, _) = map.take_next_tile(0.).unwrap();

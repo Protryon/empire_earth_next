@@ -16,6 +16,7 @@ use ee_sim::ids::{HandleKey, MapHandle, PlayerHandle, PlayerId, PlayerKey, TileH
 use ee_sim::save_versions::SaveVersion;
 use ee_sim::terrain::ColorSetId;
 use ee_sim::terrain::TerrainField;
+use ee_sim::world::map::GridHeader;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use super::db_media;
@@ -72,20 +73,12 @@ pub(crate) fn map_tile(m: impl HandleKey<MapHandle>, x: i64, y: i64, sim_world: 
 pub(crate) fn rts_create(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    width: i32,
-    height: i32,
-    players: u32,
+    grid: GridHeader,
     create_tiles: bool,
     sim_world: &mut ee_sim::World,
 ) {
     release_tile_holders(owner, m, sim_world);
-    crate::rts::map::create(
-        sim_world.map_by_handle_mut(m).expect("installed map"),
-        width,
-        height,
-        players,
-        create_tiles,
-    );
+    crate::rts::map::create(sim_world.map_by_handle_mut(m).expect("installed map"), grid, create_tiles);
 }
 
 /// The unit the world knows by its saved id.
@@ -293,12 +286,10 @@ pub fn map_tile_count(m: MapHandle, sim_world: &ee_sim::World) -> u32 {
 pub fn map_create_map(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    width: i32,
-    height: i32,
-    players: u32,
+    grid: GridHeader,
     sim_world: &mut ee_sim::World,
 ) {
-    rts_create(owner, m, width, height, players, true, sim_world);
+    rts_create(owner, m, grid, true, sim_world);
     make_regions(owner, m, sim_world);
     let dimensions = dims(m, sim_world);
     app_map::fill_base_terrain(&mut MapIoHost { owner, map: m, world: sim_world }, &dimensions);

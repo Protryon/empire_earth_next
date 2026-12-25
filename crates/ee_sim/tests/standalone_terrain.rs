@@ -323,7 +323,7 @@ fn diamond() -> WorldStore {
     let mut world = World::new();
     let mut map = Box::new(ee_sim::world::Map::new(1.));
     // Non-square mesh, so transposing the tile grid changes its corners.
-    map.configure_dimensions(7, 5, 3);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 7, height: 5, players: 3 });
     map.rts.b195620 = true;
     map.terrain.create_flat_mesh(7, 5);
     map.reserve_tiles(144);

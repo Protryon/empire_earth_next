@@ -512,7 +512,7 @@ fn standalone_attacks_share_temporary_sight_without_a_viewer() {
     });
     crate::units::player_diplomacy::restore_shared_sight(&mut world, &seats);
     let mut map = Box::new(Map::new(1.));
-    map.configure_dimensions(4, 4, 4);
+    map.configure_dimensions(crate::world::map::GridHeader { width: 4, height: 4, players: 4 });
     map.reserve_tiles(1);
     map.reset_grid(64);
     let (index, _) = map.take_next_tile(0.).unwrap();

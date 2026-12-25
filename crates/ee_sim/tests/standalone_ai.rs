@@ -1345,7 +1345,11 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     let (staged, pending) = match_with_attack(8.);
     let seat = CpHandle::from(pending);
     staged.update(|world| {
-        world.map_mut().unwrap().configure_dimensions(3, 5, 3);
+        world.map_mut().unwrap().configure_dimensions(ee_sim::world::map::GridHeader {
+            width: 3,
+            height: 5,
+            players: 3,
+        });
         assert!(checkpoint::restore_player(world, seat, &game));
     });
     assert_eq!(staged.inspect(|w| checkpoint::save_player(staged.as_ref(), w, seat)).unwrap(), game);
@@ -3960,7 +3964,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let (resumed, other, copy) = citizen_with_micro(12, false, Some(order));
     let (first, bytes) = live.update(|world| {
         let map = world.map_mut().unwrap();
-        map.configure_dimensions(6, 6, map.rts.u19561c);
+        map.configure_dimensions(ee_sim::world::map::GridHeader { width: 6, height: 6, players: map.rts.u19561c });
         let graph = graph::install(world, 12);
         (graph, TerrainArchive::save(world).unwrap())
     });

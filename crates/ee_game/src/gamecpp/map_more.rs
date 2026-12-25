@@ -53,18 +53,13 @@ fn update_water(owner: &crate::sim_world::WorldCell, map: MapHandle, x: i32, y: 
 }
 
 /// EEMap::CreateMap: a new map of the size on the base terrain.
-fn create_map(
-    owner: &crate::sim_world::WorldCell,
-    map: MapHandle,
-    GridHeader { width, height, players }: GridHeader,
-    sim_world: &mut ee_sim::World,
-) {
+fn create_map(owner: &crate::sim_world::WorldCell, map: MapHandle, grid: GridHeader, sim_world: &mut ee_sim::World) {
     scoped(
         map,
         MapEdit::CreateMap,
-        [width, height, players as i32, 0, 0, 0],
+        [grid.width, grid.height, grid.players as i32, 0, 0, 0],
         [1, 0, 0, 0],
-        |sim_world| map_create_map(owner, map, width, height, players, sim_world),
+        |sim_world| map_create_map(owner, map, grid, sim_world),
         sim_world,
     );
 }
@@ -448,8 +443,8 @@ impl MapIo for MapTransfer<'_> {
             change.apply(&mut map.rts, &mut map.fields)
         }
     }
-    fn create_map(&mut self, GridHeader { width, height, players }: GridHeader, sim_world: &mut ee_sim::World) {
-        super::map::rts_create(self.owner, self.map, width, height, players, false, sim_world);
+    fn create_map(&mut self, grid: GridHeader, sim_world: &mut ee_sim::World) {
+        super::map::rts_create(self.owner, self.map, grid, false, sim_world);
     }
     fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, version: SaveVersion, sim_world: &mut ee_sim::World) {
         let idx = if present {

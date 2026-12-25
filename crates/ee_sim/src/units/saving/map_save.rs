@@ -37,14 +37,7 @@ pub trait MapIo: SaveIo {
 
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
-/// Only the six serialized words and the derived grid size travel across file
-/// and terrain callbacks. No map reference survives a call to the stream.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct GridHeader {
-    pub width: i32,
-    pub height: i32,
-    pub players: u32,
-}
+pub use crate::world::map::GridHeader;
 
 impl GridHeader {
     /// A grid that is no wider than this takes little memory, whatever the file says.
@@ -69,6 +62,8 @@ impl GridHeader {
     }
 }
 
+/// Only the six saved words and the derived grid size cross the file
+/// and terrain callbacks. No map reference survives a stream call.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct MapRecords {
     pub grid: GridHeader,

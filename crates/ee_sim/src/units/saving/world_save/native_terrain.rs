@@ -65,7 +65,7 @@ impl NativeTerrain {
             return Err("truncated native tile grid");
         }
         let mut map = Box::new(Map::new(0.40824828));
-        map.configure_dimensions(width, height, players);
+        map.configure_dimensions(crate::world::map::GridHeader { width, height, players });
         map.rts.b195620 = true;
         map.rts.f1955f8 = 84.;
         map.rts.f1955fc = 42.;
