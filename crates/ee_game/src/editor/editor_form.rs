@@ -336,8 +336,8 @@ pub(crate) trait EditorFormHost: TabHost {
     fn step_grid(&mut self, back: bool);
     fn mouse(&mut self) -> [f32; 2];
 
-    /// The scenario's triggers saved to ScenarioTriggers.scn; the open's result (0: saved).
-    fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> i32;
+    /// The scenario's triggers saved to ScenarioTriggers.scn: false when the file cannot be opened.
+    fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> bool;
     fn mark(&mut self, form: &EditorForm, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World);
     fn preview_placement(
         &mut self,
@@ -933,14 +933,14 @@ impl EditorForm {
     // ---- the trigger-only save (Ctrl+S)
 
     /// The scenario's triggers saved to ScenarioTriggers.scn and, if it opened, ScenarioTriggers.txt written with
-    /// the report ([`trigger_report`]); the open's result.
-    pub(crate) fn save_triggers<H: EditorFormHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
-        let result = h.save_triggers(sim_world);
-        if result == 0 {
+    /// the report ([`trigger_report`]). Whether it opened.
+    pub(crate) fn save_triggers<H: EditorFormHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+        let saved = h.save_triggers(sim_world);
+        if saved {
             let text = trigger_report(&ScenarioLists::current(sim_world));
             h.write_trigger_report(&text);
         }
-        result
+        saved
     }
 }
 

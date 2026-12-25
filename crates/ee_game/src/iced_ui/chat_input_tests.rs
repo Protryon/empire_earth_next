@@ -209,9 +209,7 @@ impl ChatInputHost for ModelChatHost {
     fn mouse_inside(&mut self) -> bool {
         false
     }
-    fn close(&mut self) -> i32 {
-        0
-    }
+    fn close(&mut self) {}
     fn has_player(&mut self, _: &ee_sim::World) -> bool {
         true
     }
@@ -233,7 +231,7 @@ fn the_open_writes_the_model_and_tab_cycles_its_radios() {
     let sim_world = &mut ee_sim::World::new();
     use crate::menu::chat::ChatEvent;
     let mut host = ModelChatHost { player_type: 1, ..Default::default() };
-    assert_eq!(input_event(&mut host, ChatEvent::Open, sim_world), 0);
+    input_event(&mut host, ChatEvent::Open, sim_world);
     // the player's chat type (allies) checked before the radios' events were hung: nothing fired
     assert!(host.model.radio_checked(Recipient::Allies.control()) && host.fired.is_empty());
     assert_eq!(host.model.hot_key(HotKey::Enter), Some(ChatEvent::Send.into()));
@@ -274,7 +272,7 @@ fn typed_recipient_requests_preserve_the_network_order() {
     let mut host = ModelChatHost::default();
     let world = &mut ee_sim::World::new();
     for event in [ChatEvent::ToAll, ChatEvent::ToAllies, ChatEvent::ToEnemies, ChatEvent::ToCustom] {
-        assert_eq!(input_event(&mut host, event, world), 0);
+        input_event(&mut host, event, world);
     }
     assert_eq!(host.chat_types, [0, 1, 2, 3]);
 }

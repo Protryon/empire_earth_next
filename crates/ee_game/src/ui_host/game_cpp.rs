@@ -1059,7 +1059,7 @@ shims! {
     fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
     fn lobby_keep_save(header: SaveHeader) = lobby_form_ffi::keep_save;
     @world_cell: &crate::sim_world::WorldCell; fn physics_timer(timer: PhysicsTimer) = es_direct::physics_timer;
-    fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
+    fn post_enter_scenario_editor() = es_direct::post_enter_scenario_editor;
     fn post_user_pause() = ui15a_direct::post_user_pause;
     fn form_music(screen: ScreenId, out: EeScreensShimOut) = scr_direct::form_music;
     fn form_set_music(screen: ScreenId, text: EeScreensShimText) = scr_direct::form_set_music;
@@ -1119,7 +1119,7 @@ shims! {
     fn time_of_day() -> ee_base::time::TimeOfDay = crate::gamecpp::time_of_day;
     fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
     fn settings_set_last_quick_save(name: EeScreensShimText) = es_direct::settings_set_last_quick_save;
-    fn preferences_save() -> bool = cpp_direct::preferences_save;
+    fn preferences_save() = crate::gamecpp::preferences::save_g_prefs;
     fn send_save_to_all(name: EeScreensShimText) = es_direct::send_save_to_all;
     @sim_world: &ee_sim::World; fn current_player() -> Option<PlayerHandle> = uit_world::mg_current_player;
     @sim_world: &ee_sim::World; fn current_lead_unit() -> Option<UnitHandle> = scr_rec::current_lead_unit;
@@ -1590,14 +1590,13 @@ shims! {
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_gate_ghosts(form: Option<FormKey>) = uit_direct::sc_mg_clear_gate_ghosts;
     @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: Option<FormKey>, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_pointer(pointer: PointerShape) = input_direct::sc_mg_pointer;
-    fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
+    fn sc_mg_show_dialog() = cpp_direct::sc_mg_show_dialog;
     @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: Option<FormKey>, group: ControlGroup) = ui15a_direct::sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = es_direct::sc_mg_set_hidden_mode;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
     @world_cell: &crate::sim_world::WorldCell; fn sc_cam_freeze(frozen: bool) = scr_rec::sc_cam_freeze;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
-    fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     // (the shim sweep: Rust called directly, by its symbol)
     fn world_pause(pause: bool) -> i32 = crate::gamecpp::world::pause;
     @sim_world: &ee_sim::World; fn first_selected_unit() -> Option<UnitHandle> = debug_sound_ffi::first_selected_unit;

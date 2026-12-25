@@ -8,7 +8,7 @@ use crate::input::hotkeyobj::HotKey;
 /// What an event does.
 pub(crate) trait Event: Any + Send + Sync + core::fmt::Debug {
     /// Run on the form `form` (`None`: on no form), fired by `trigger` or posted.
-    fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32;
+    fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, sim_world: &mut ee_sim::World);
 }
 
 /// An event, shared by the shortcuts and the queued posts that hold it.
@@ -34,8 +34,8 @@ impl UiEvent {
         Self(Arc::new(event))
     }
 
-    pub(crate) fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
-        self.0.process(form, trigger, sim_world)
+    pub(crate) fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) {
+        self.0.process(form, trigger, sim_world);
     }
 }
 
@@ -48,9 +48,7 @@ pub(crate) mod numbered {
     struct Numbered(usize);
 
     impl Event for Numbered {
-        fn process(&self, _: Option<FormKey>, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
-            0
-        }
+        fn process(&self, _: Option<FormKey>, _: Option<HotKey>, _: &mut ee_sim::World) {}
     }
 
     impl UiEvent {
@@ -87,9 +85,8 @@ mod tests {
     }
 
     impl Event for Probe {
-        fn process(&self, _: Option<FormKey>, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
+        fn process(&self, _: Option<FormKey>, _: Option<HotKey>, _: &mut ee_sim::World) {
             assert!(!self.0.load(Ordering::SeqCst));
-            73
         }
     }
 
@@ -160,11 +157,10 @@ pub(crate) mod shortcuts {
         struct RemoveSelf(Arc<()>);
 
         impl super::Event for RemoveSelf {
-            fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, _sim_world: &mut ee_sim::World) -> i32 {
+            fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, _sim_world: &mut ee_sim::World) {
                 assert_eq!(form, FormKey::from_word(0x50));
                 EeUiHotKey::destroy(trigger.unwrap());
                 assert_eq!(Arc::strong_count(&self.0), 2);
-                0
             }
         }
 

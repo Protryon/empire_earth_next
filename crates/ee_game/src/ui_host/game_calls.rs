@@ -251,16 +251,11 @@ pub(crate) fn mg_dump_media<C: Cpp + ?Sized>(
     leaks: bool,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
-) -> u32 {
+) {
     // Replace or append the startup media log, optionally including leaks.
-    let mut file = match c.media_dump_open(replace) {
-        Ok(file) => file,
-        // (the event's result: the open's status code)
-        Err(e) => return e.code() as u32,
-    };
+    let Ok(mut file) = c.media_dump_open(replace) else { return };
     c.add_chat_log(Text::of(b"Dumped Media Information."), 0);
     c.world_dump_media(&mut file, leaks, sim_world, world_cell);
-    0
 }
 
 pub(crate) fn mg_shift<C: Cpp + ?Sized>(c: &mut C, pressed: bool, sim_world: &mut ee_sim::World) {
@@ -276,15 +271,14 @@ pub(crate) fn mg_to_editor<C: Cpp + ?Sized>(
     form: Option<FormKey>,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
-) -> u32 {
+) {
     // back from a test game to the scenario editor: the ghosts cleared, the player to the editor slot, the
     // simulation stopped, the editor switch and the pause posted
     c.sc_mg_clear_ghosts(form, sim_world);
     c.world_move_player_to_editor(sim_world);
     c.physics_timer(crate::physics::PhysicsTimer::Stop, world_cell);
-    let r = c.post_enter_scenario_editor();
+    c.post_enter_scenario_editor();
     c.post_pause_information(true);
-    r as u32
 }
 
 pub(crate) fn mg_quick_save<C: Cpp + ?Sized>(c: &mut C) {
@@ -402,8 +396,8 @@ pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape, owne
     c.sc_mg_pointer(pointer, owner);
 }
 
-pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    c.sc_mg_show_dialog()
+pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) {
+    c.sc_mg_show_dialog();
 }
 
 pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(
@@ -434,10 +428,6 @@ pub(crate) fn mg_zoom_style<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_
 
 pub(crate) fn pgs_set_page<C: Cpp + ?Sized>(c: &mut C, page: i32) {
     c.sc_pgs_set_page(page);
-}
-
-pub(crate) fn pgs_save<C: Cpp + ?Sized>(c: &mut C) {
-    c.sc_preferences_save();
 }
 
 pub(crate) fn le_player_info<C: Cpp + ?Sized>(c: &mut C, info: PlayerInformation) {
@@ -496,8 +486,8 @@ pub(crate) fn ambient<C: Cpp + ?Sized>(c: &mut C, enabled: bool, owner: &crate::
     c.rc_ambient(enabled, owner);
 }
 
-pub(crate) fn save_preferences<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    c.sc_preferences_save() as u32
+pub(crate) fn save_preferences<C: Cpp + ?Sized>(c: &mut C) {
+    c.preferences_save();
 }
 
 pub(crate) fn screen_count<C: Cpp + ?Sized>(c: &mut C, rasterizer: u32) -> u32 {

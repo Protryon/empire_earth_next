@@ -265,9 +265,9 @@ impl EditorFormHost for Rec {
     fn mouse(&mut self) -> [f32; 2] {
         [71.0, 93.0]
     }
-    fn save_triggers(&mut self, _: &mut ee_sim::World) -> i32 {
+    fn save_triggers(&mut self, _: &mut ee_sim::World) -> bool {
         self.number(857, 0, 0);
-        0
+        true
     }
 
     fn mark(&mut self, _: &EditorForm, unit: UnitHandle, change: SelectionChange, _: &mut ee_sim::World) {

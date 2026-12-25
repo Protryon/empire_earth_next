@@ -14,8 +14,8 @@ use ee_base::string_ids;
 struct Editor;
 
 /// Both the iced page and deferred events (posted saves, dialog answers) use the same host.
-pub(crate) fn dispatch(event: CampaignEditorEvent, sim_world: &mut ee_sim::World) -> i32 {
-    crate::menu::campaign_editor::dispatch(&mut Editor, event, sim_world)
+pub(crate) fn dispatch(event: CampaignEditorEvent, sim_world: &mut ee_sim::World) {
+    crate::menu::campaign_editor::dispatch(&mut Editor, event, sim_world);
 }
 
 /// The scenarios' folder the background combo box lists (`gStartupDirectory` + `data\Scenarios\`).
@@ -97,8 +97,8 @@ impl CampaignEditorHost for Editor {
     fn reset(&mut self) {
         with_model(|m| m.reset(&mut CampaignFiles(Ffi)));
     }
-    fn new_campaign(&mut self) -> i32 {
-        with_model(|m| m.new_campaign(&mut CampaignFiles(Ffi)))
+    fn new_campaign(&mut self) -> bool {
+        with_model(|m| m.new_campaign(&mut CampaignFiles(Ffi))) == 0
     }
     fn unlocked(&mut self) -> bool {
         campaign_model_ffi::unlocked()

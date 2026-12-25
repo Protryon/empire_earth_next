@@ -144,9 +144,8 @@ impl ChatInputHost for Driver {
     fn mouse_inside(&mut self) -> bool {
         self.contains()
     }
-    fn close(&mut self) -> i32 {
+    fn close(&mut self) {
         self.line(format!("  closeform 11 -> {}", self.close));
-        self.close as i32
     }
     fn has_player(&mut self, _: &World) -> bool {
         self.player
@@ -300,23 +299,20 @@ fn golden_chat() {
             if action[0] != "fire" {
                 assert_eq!(event_name(e), action[1..].join(" "), "case {n}");
             }
-            let result = match e {
+            match e {
                 MenuEvent::Chat(event) => input_event(&mut w, event, sim_world),
-                MenuEvent::ChatLog(event) => {
-                    log_event(&mut w, event, sim_world);
-                    0
-                }
+                MenuEvent::ChatLog(event) => log_event(&mut w, event, sim_world),
                 other => panic!("case {n}: {other:?}"),
-            };
-            w.line(format!("  result {result}"));
+            }
         }
         let r = |i: usize| w.radios[RADIO_ORDER[i] as usize] as i32;
         let after = format!("  after radios {} {} {} {} lines {}", r(0), r(1), r(2), r(3), w.lines);
         w.line(after);
-        let expected = &case[s + 2..];
+        // (an event has no result)
+        let expected: Vec<_> = case[s + 2..].iter().filter(|line| !line.starts_with("  result ")).collect();
         for (i, e) in expected.iter().enumerate() {
             assert!(i < w.out.len(), "case {n} ({action_line}): missing line {i}: {e}");
-            assert_eq!(w.out[i], *e, "case {n} ({action_line}) line {i}");
+            assert_eq!(w.out[i], **e, "case {n} ({action_line}) line {i}");
         }
         assert_eq!(w.out.len(), expected.len(), "case {n}: extra lines {:?}", &w.out[expected.len()..]);
     }

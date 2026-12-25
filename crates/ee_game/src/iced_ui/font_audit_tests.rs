@@ -288,15 +288,9 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
 
     fn resign(&mut self) {}
     fn restart(&mut self) {}
-    fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) -> i32 {
-        0
-    }
-    fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
-        0
-    }
-    fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
-        0
-    }
+    fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) {}
+    fn close_screen(&mut self, _: &mut ee_sim::World) {}
+    fn open_settings(&mut self, _: &mut ee_sim::World) {}
     fn is_server(&mut self, _: &ee_sim::World) -> bool {
         false
     }

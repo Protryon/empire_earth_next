@@ -153,8 +153,8 @@ pub(crate) fn select(key: usize, worker: Worker) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dismiss() -> u32 {
-    finish(mailbox(|m| m.hud.dialog.completion.clone()))
+pub(crate) fn dismiss() {
+    finish(mailbox(|m| m.hud.dialog.completion.clone()));
 }
 
 pub(crate) fn stop() {
@@ -173,18 +173,15 @@ pub(crate) fn pump() {
 }
 
 /// Capture identity with the timer and release the mailbox before posting.
-fn finish(completion: Option<Completion>) -> u32 {
+fn finish(completion: Option<Completion>) {
     #[cfg(not(test))]
-    {
-        let Some(Completion { key, worker }) = completion else { return 0 };
-        let Some(worker) = worker.upgrade() else { return 0 };
-        crate::physics::Physics::from_worker(worker).post_dialog_completion(key)
+    if let Some(Completion { key, worker }) = completion {
+        if let Some(worker) = worker.upgrade() {
+            crate::physics::Physics::from_worker(worker).post_dialog_completion(key);
+        }
     }
     #[cfg(test)]
-    {
-        let _ = completion;
-        0
-    }
+    let _ = completion;
 }
 
 #[cfg(test)]

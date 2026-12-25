@@ -296,9 +296,8 @@ pub fn tp_mg_chat_log(text: crate::ui_host::game_cpp::EeScreensShimText) {
 }
 
 /// `gUserInterface->PostEnterScenarioEditor(gUIManager->GetInScenarioEditor())`.
-pub fn post_enter_scenario_editor() -> i32 {
+pub fn post_enter_scenario_editor() {
     UiSignal::EnterEditor { already_open: crate::ui_runtime::ui_objects::in_scenario_editor() }.post();
-    0
 }
 
 // ---- the lobby options' strings (UWideString handles: str_direct's record calls)

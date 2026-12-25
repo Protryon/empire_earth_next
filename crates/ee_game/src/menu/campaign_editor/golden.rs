@@ -220,9 +220,9 @@ impl CampaignEditorHost for Driver {
     fn reset(&mut self) {
         self.line(b"m.reset");
     }
-    fn new_campaign(&mut self) -> i32 {
+    fn new_campaign(&mut self) -> bool {
         self.says(format!("m.new -> {}", self.new_answer));
-        self.new_answer as i32
+        self.new_answer == 0
     }
     fn unlocked(&mut self) -> bool {
         let v = self.answers["unlocked"];
@@ -542,9 +542,12 @@ impl Driver {
 #[test]
 fn replays_the_cpp_golden() {
     let sim_world = &mut ee_sim::World::new();
-    // the driver's text-mode stdout ends its lines CR LF
-    let want: Vec<&[u8]> =
-        GOLDEN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
+    // the driver's text-mode stdout ends its lines CR LF; an event has no result
+    let want: Vec<&[u8]> = GOLDEN
+        .split(|&b| b == b'\n')
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+        .filter(|l| !l.is_empty() && !l.starts_with(b"  result ") && !l.starts_with(b"  posted result "))
+        .collect();
     let mut s = Driver { seed: 5, combo: u32::MAX, ..Driver::default() };
     let mut checked = 0;
     let mut seen = [0usize; 18];
@@ -555,8 +558,7 @@ fn replays_the_cpp_golden() {
         s.sync();
         match kind {
             0..=13 => {
-                let r = dispatch(&mut s, KINDS[kind as usize], sim_world);
-                s.says(format!("result {r}"));
+                dispatch(&mut s, KINDS[kind as usize], sim_world);
             }
             14 | 15 => {
                 if !s.questions.is_empty() {
@@ -583,8 +585,7 @@ fn replays_the_cpp_golden() {
             }
             _ => {
                 for code in std::mem::take(&mut s.posted) {
-                    let r = dispatch(&mut s, code, sim_world);
-                    s.says(format!("posted result {r}"));
+                    dispatch(&mut s, code, sim_world);
                 }
             }
         }

@@ -267,7 +267,8 @@ pub trait CampaignEditorHost: EditorControls {
     fn post_save_continuation(&mut self);
     fn close_screen(&mut self);
     fn reset(&mut self);
-    fn new_campaign(&mut self) -> i32;
+    /// A new campaign in the model; false when one of its default texts is missing.
+    fn new_campaign(&mut self) -> bool;
     fn unlocked(&mut self) -> bool;
     fn password_entered(&mut self) -> bool;
     fn save(&mut self, world: &mut ee_sim::World) -> bool;
@@ -457,18 +458,12 @@ fn unsaved<H: CampaignEditorHost + ?Sized>(h: &mut H) -> bool {
 }
 
 /// `NewCampaign`: the model reset to a new campaign, the file selection cleared and the form refreshed.
-fn new_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
-    let mut r = h.new_campaign();
-    if r == 0 {
-        if h.is_kind(Control::Campaigns, ControlKind::List) {
-            h.list_clear_selection(Control::Campaigns);
-            show_password(h, b"");
-            refresh(h, sim_world);
-        } else {
-            r = 3;
-        }
+fn new_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    if h.new_campaign() && h.is_kind(Control::Campaigns, ControlKind::List) {
+        h.list_clear_selection(Control::Campaigns);
+        show_password(h, b"");
+        refresh(h, sim_world);
     }
-    r
 }
 
 /// `GetSelectedCampaign`: the selected campaign's file name (with the campaign extension).
@@ -496,37 +491,35 @@ fn selected_scenario<H: CampaignEditorHost + ?Sized>(h: &mut H, control: Control
     (control != Control::Available || !name.is_empty()).then_some(name)
 }
 
-/// `OpenCampaign`: the selected campaign loaded and shown; a load error shown and a new campaign started. 3 when
-/// none is selected.
-fn open_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
-    let Some(name) = selected_campaign(h) else {
-        return 3;
-    };
-    if h.load(&name) {
+/// `OpenCampaign`: the selected campaign loaded and shown; a load error shown and a new campaign started.
+/// Whether one was loaded.
+fn open_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    let Some(name) = selected_campaign(h) else { return false };
+    let loaded = h.load(&name);
+    if loaded {
         show_password(h, b"");
         refresh(h, sim_world);
-        0
     } else {
         let text = h.error();
         h.message(&text, true);
         new_campaign(h, sim_world);
-        3
     }
+    loaded
 }
 
-/// `SaveCampaignNow`: the form read and the campaign saved at once (the questions' saves); 0 when saved.
-fn save_now<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+/// `SaveCampaignNow`: the form read and the campaign saved at once (the questions' saves). Whether it was.
+fn save_now<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
     if !read_form(h) {
         refresh(h, sim_world);
-        return 1;
+        return false;
     }
     if !h.save(sim_world) {
         let text = h.error();
         h.message(&text, true);
-        return 1;
+        return false;
     }
     show_list(h, CampaignList::Campaigns, Control::Campaigns, sim_world);
-    0
+    true
 }
 
 /// `MoveSelection`: the campaign's scenario list's selection moved (not above the top).
@@ -566,19 +559,14 @@ fn ask<H: CampaignEditorHost + ?Sized>(h: &mut H, prompt: CampaignPrompt) {
     h.question(prompt, &text);
 }
 
-/// One of the editor's events: its `ProcessEvent` result (a question's answer is 0).
-pub fn dispatch<H: CampaignEditorHost + ?Sized>(
-    h: &mut H,
-    event: CampaignEditorEvent,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
+/// Runs one of the editor's events.
+pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: CampaignEditorEvent, sim_world: &mut ee_sim::World) {
     match event {
         CampaignEditorEvent::Open => {
             h.fill_backgrounds(true);
             h.reset();
-            let r = new_campaign(h, sim_world);
+            new_campaign(h, sim_world);
             refresh(h, sim_world);
-            r
         }
         CampaignEditorEvent::AddScenario | CampaignEditorEvent::RemoveScenario => {
             let changed = if event == CampaignEditorEvent::AddScenario {
@@ -588,19 +576,13 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
             };
             if changed {
                 show_scenario_lists(h, sim_world);
-                0
-            } else {
-                1
             }
         }
         CampaignEditorEvent::MoveUp | CampaignEditorEvent::MoveDown => {
             let delta = if event == CampaignEditorEvent::MoveUp { -1 } else { 1 };
-            match selected_scenario(h, Control::Scenarios) {
-                Some(name) if h.move_scenario(&name, delta) && move_selection(h, delta) => {
-                    refresh(h, sim_world);
-                    0
-                }
-                _ => 1,
+            let name = selected_scenario(h, Control::Scenarios);
+            if name.is_some_and(|name| h.move_scenario(&name, delta)) && move_selection(h, delta) {
+                refresh(h, sim_world);
             }
         }
         CampaignEditorEvent::Save => {
@@ -608,7 +590,6 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
             let text = h.string(string_ids::IDS_PLEASE_WAIT);
             h.message(&text, false);
             h.post_save_continuation();
-            0
         }
         CampaignEditorEvent::SaveContinued => {
             if read_form(h) {
@@ -616,20 +597,18 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
                     // the error's message closes the wait message
                     let text = h.error();
                     h.none_found(&text);
-                    return 0;
+                    return;
                 }
                 show_list(h, CampaignList::Campaigns, Control::Campaigns, sim_world);
             }
             refresh(h, sim_world);
             h.close_screen();
-            0
         }
         CampaignEditorEvent::SelectCampaign => {
             if unsaved(h) {
                 ask(h, CampaignPrompt::Open);
-                0
             } else {
-                open_campaign(h, sim_world)
+                open_campaign(h, sim_world);
             }
         }
         CampaignEditorEvent::Password => {
@@ -638,7 +617,6 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
                 h.set_field(Field::Password, &password);
                 refresh(h, sim_world);
             }
-            3
         }
         CampaignEditorEvent::Delete => {
             if selected_campaign(h).is_some() {
@@ -647,14 +625,12 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
                 let text = h.string(string_ids::IDS_YOU_MUST_FIRST_SELECT_CAMPAIGN);
                 h.message(&text, true);
             }
-            0
         }
         CampaignEditorEvent::New => {
             if unsaved(h) {
                 ask(h, CampaignPrompt::New);
-                0
             } else {
-                new_campaign(h, sim_world)
+                new_campaign(h, sim_world);
             }
         }
         CampaignEditorEvent::ToMain => {
@@ -663,7 +639,6 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
             } else {
                 h.close_screen();
             }
-            0
         }
         CampaignEditorEvent::ToEditor => {
             if unsaved(h) {
@@ -671,12 +646,11 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
             } else {
                 h.launch_scenario_editor(sim_world);
             }
-            0
         }
         CampaignEditorEvent::SaveBeforeOpen => {
             // a save that adds a file to the list moves the selection down a line first
             let count = h.list_count(Control::Campaigns);
-            if save_now(h, sim_world) == 0 {
+            if save_now(h, sim_world) {
                 if count < h.list_count(Control::Campaigns) {
                     if let Some(line) = h.list_selected(Control::Campaigns) {
                         h.list_select(Control::Campaigns, line.wrapping_add(1), false);
@@ -684,41 +658,33 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
                 }
                 open_campaign(h, sim_world);
             }
-            0
         }
         CampaignEditorEvent::DiscardBeforeOpen => {
             open_campaign(h, sim_world);
-            0
         }
         CampaignEditorEvent::SaveBeforeNew => {
-            if save_now(h, sim_world) == 0 {
+            if save_now(h, sim_world) {
                 new_campaign(h, sim_world);
             }
-            0
         }
         CampaignEditorEvent::DiscardBeforeNew => {
             new_campaign(h, sim_world);
-            0
         }
         CampaignEditorEvent::SaveBeforeMain => {
-            if save_now(h, sim_world) == 0 {
+            if save_now(h, sim_world) {
                 h.close_screen();
             }
-            0
         }
         CampaignEditorEvent::DiscardBeforeMain => {
             h.close_screen();
-            0
         }
         CampaignEditorEvent::SaveBeforeEditor => {
-            if save_now(h, sim_world) == 0 {
+            if save_now(h, sim_world) {
                 h.launch_scenario_editor(sim_world);
             }
-            0
         }
         CampaignEditorEvent::DiscardBeforeEditor => {
             h.launch_scenario_editor(sim_world);
-            0
         }
         CampaignEditorEvent::DeleteYes => {
             // the selected file deleted, the next selection opened (or a new campaign); the error shown
@@ -726,7 +692,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
             let deleted = selected_campaign(h).map(|name| h.delete(&name));
             if deleted == Some(true) {
                 refresh(h, sim_world);
-                if open_campaign(h, sim_world) == 3 {
+                if !open_campaign(h, sim_world) {
                     h.new_campaign();
                     refresh(h, sim_world);
                 }
@@ -734,9 +700,8 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
                 let text = if deleted.is_some() { h.error() } else { Vec::new() };
                 h.message(&text, true);
             }
-            0
         }
-        CampaignEditorEvent::Close | CampaignEditorEvent::NameChanged => 0,
+        CampaignEditorEvent::Close | CampaignEditorEvent::NameChanged => {}
     }
 }
 

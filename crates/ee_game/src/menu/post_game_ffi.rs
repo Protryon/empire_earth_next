@@ -38,7 +38,7 @@ impl PostGameHost for GameHost {
         game_calls::pgs_set_page(&mut Ffi, page.page() as i32);
     }
     fn save_preferences(&mut self) {
-        game_calls::pgs_save(&mut Ffi);
+        game_calls::save_preferences(&mut Ffi);
     }
     /// There is no service with a room to go back to.
     fn rejoin(&mut self) {}

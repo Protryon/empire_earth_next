@@ -1802,7 +1802,7 @@ pub fn trigger_report(
     if setup {
         Setup::Report.run(sim_world);
     }
-    out.push(format!("  result {}", x::save_triggers(sim_world)));
+    out.push(format!("  saved {}", x::save_triggers(sim_world)));
     let game_path = ht(owner, O::StartupPath, 0, 0, sim_world) + "ScenarioTriggers.txt";
     let native_path = ee_base::plat_core::path::native_path(game_path.as_bytes())
         .unwrap_or_else(|_| std::path::PathBuf::from(&game_path));

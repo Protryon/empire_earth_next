@@ -100,16 +100,16 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
             EE_SCREENS_GAME_MG_COPY_BITMAPS, slot.number(), source.number(), |_| ();
         switch_screen(screen: crate::iced_ui::ScreenId) = EE_SCREENS_OP_SWITCH, screen.number(), 0, |_| ();
         dialog_shown(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_DIALOG_SHOWN, 0, 0, |r| r != 0;
-        show_dialog(_world: &mut ee_sim::World) -> i32 = EE_SCREENS_GAME_MG_SHOW_DIALOG, 0, 0, |r| r as i32;
-        open_civ_builder() -> i32 = EE_SCREENS_GAME_MG_CIV_BUILDER, 0, 0, |r| r as i32;
+        show_dialog(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_SHOW_DIALOG, 0, 0, |_| ();
+        open_civ_builder() = EE_SCREENS_GAME_MG_CIV_BUILDER, 0, 0, |_| ();
         set_formation(formation: i32, _world: &mut ee_sim::World) =
             EE_SCREENS_GAME_MG_SET_FORMATION, formation as u32, 0, |_| ();
         set_shift(pressed: bool, _world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_SHIFT, pressed as u32, 0, |_| ();
         post_user_pause() = EE_SCREENS_GAME_GO_USER_PAUSE, 1, 0, |_| ();
-        enter_editor(_world: &mut ee_sim::World) -> i32 = EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, |r| r as i32;
+        enter_editor(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, |_| ();
         quick_save(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_QUICK_SAVE, 0, 0, |_| ();
-        dump_media(replace: bool, leaks: bool, _world: &mut ee_sim::World) -> i32 =
-            EE_SCREENS_GAME_MG_DUMP_MEDIA, replace as u32, leaks as u32, |r| r as i32;
+        dump_media(replace: bool, leaks: bool, _world: &mut ee_sim::World) =
+            EE_SCREENS_GAME_MG_DUMP_MEDIA, replace as u32, leaks as u32, |_| ();
         set_hidden_mode(mode: HiddenUnits, _world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_SET_HIDDEN_MODE, mode as u32, 0, |_| ();
         mark_hidden_moved(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED, 0, 0, |_| ();
         follow_lead(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_FOLLOW_LEAD, 0, 0, |_| ();
@@ -126,7 +126,7 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
     fn quick_load(&mut self, save: QuickSave, not_found: &[u8]) {
         self.put_text(EE_SCREENS_TEXT_MG_QUICK_LOAD, u32::from(save == QuickSave::Auto), not_found);
     }
-    fn send(&mut self, message: MainGameMessage, _world: &mut ee_sim::World) -> i32 {
+    fn send(&mut self, message: MainGameMessage, _world: &mut ee_sim::World) {
         let (op, a) = match message {
             MainGameMessage::IncrementRallyTimer(timer) => (EE_SCREENS_GAME_MG_RALLY, timer as u32),
             MainGameMessage::KillUnits { all } => (EE_SCREENS_GAME_MG_KILL, u32::from(all)),
@@ -134,6 +134,6 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
             MainGameMessage::GameSpeed(speed) => (EE_SCREENS_GAME_MG_SEND_SPEED, speed.to_bits()),
             MainGameMessage::SetBehavior(behavior) => (EE_SCREENS_GAME_MG_BEHAVIOR, behavior.number()),
         };
-        self.call(op, a, 0) as i32
+        self.call(op, a, 0);
     }
 }

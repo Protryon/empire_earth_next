@@ -12,8 +12,8 @@ use crate::ui_runtime::ui_objects;
 use ee_sim::world::WorldView;
 
 /// Runs one of the main game form's events: its result.
-pub(crate) fn dispatch(host: &mut Form, event: MainGameEvent, sim_world: &mut ee_sim::World) -> i32 {
-    crate::hud::main_game::dispatch(host, event, sim_world)
+pub(crate) fn dispatch(host: &mut Form, event: MainGameEvent, sim_world: &mut ee_sim::World) {
+    crate::hud::main_game::dispatch(host, event, sim_world);
 }
 
 /// Resolve the active session only for actions that need its services.
@@ -100,17 +100,16 @@ impl MainGameHost for Form {
     fn dialog_shown(&mut self, world: &ee_sim::World) -> bool {
         hud_model::dialog::shown() || WorldView::from_world(world).is_some_and(|w| w.in_cinematic())
     }
-    fn open_civ_builder(&mut self) -> i32 {
+    fn open_civ_builder(&mut self) {
         crate::ui_runtime::ui_objects_ffi::open_civ_builder();
-        0
     }
     fn chat_log(&mut self, text: &[u8]) {
         use crate::ui_host::game_cpp::Cpp;
         Ffi.tp_mg_chat_log(crate::ui_host::game_cpp::EeScreensShimText::of(text));
     }
-    fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World) -> i32 {
+    fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World) {
         let player = WorldView::from_world(world).and_then(|w| w.current_player_id());
-        hud_sends::send(&hud_sends::main_game(message, player)) as i32
+        hud_sends::send(&hud_sends::main_game(message, player));
     }
     fn quick_load(&mut self, save: QuickSave, not_found: &[u8]) {
         crate::ui_host::game_texts::quick_load(&mut Ffi, save, not_found);
@@ -128,11 +127,11 @@ impl MainGameHost for Form {
     fn reset_pointer(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_pointer(&mut Ffi, crate::rts::mouse::PointerShape::Normal, event_owner());
     }
-    fn dump_media(&mut self, replace: bool, leaks: bool, world: &mut ee_sim::World) -> i32 {
-        game_calls::mg_dump_media(&mut Ffi, replace, leaks, world, event_owner()) as i32
+    fn dump_media(&mut self, replace: bool, leaks: bool, world: &mut ee_sim::World) {
+        game_calls::mg_dump_media(&mut Ffi, replace, leaks, world, event_owner());
     }
-    fn show_dialog(&mut self, _world: &mut ee_sim::World) -> i32 {
-        game_calls::mg_show_dialog(&mut Ffi) as i32
+    fn show_dialog(&mut self, _world: &mut ee_sim::World) {
+        game_calls::mg_show_dialog(&mut Ffi);
     }
     fn set_entity_group(&mut self, group: ControlGroup, world: &mut ee_sim::World) {
         game_calls::mg_entity_group(&mut Ffi, self.0, group, world);
@@ -140,8 +139,8 @@ impl MainGameHost for Form {
     fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World) {
         game_calls::mg_shift(&mut Ffi, pressed, world);
     }
-    fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32 {
-        game_calls::mg_to_editor(&mut Ffi, self.0, world, event_owner()) as i32
+    fn enter_editor(&mut self, world: &mut ee_sim::World) {
+        game_calls::mg_to_editor(&mut Ffi, self.0, world, event_owner());
     }
     fn quick_save(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_quick_save(&mut Ffi);

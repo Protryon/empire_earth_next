@@ -288,16 +288,12 @@ fn golden_camera() {
         }
         kinds.insert(kind.to_string());
         if let Some(event) = event {
-            let result = match event {
+            match event {
                 Kind::Formation(formation) => {
                     main_game::dispatch(&mut w, main_game::MainGameEvent::Formation(formation), sim_world)
                 }
-                Kind::Camera(event) => {
-                    dispatch(&mut w, &grabs, event, sim_world);
-                    0
-                }
-            };
-            w.out.push(format!("  result {result}"));
+                Kind::Camera(event) => dispatch(&mut w, &grabs, event, sim_world),
+            }
         }
         let mut after = format!(
             "  after mode {} zoom {:08x} frozen {} move main {} editor {} buttons",
@@ -311,7 +307,8 @@ fn golden_camera() {
             after += &format!(" {normal}/{pressed}");
         }
         w.out.push(after);
-        let expected = &case[2..];
+        // (an event has no result)
+        let expected: Vec<_> = case[2..].iter().copied().filter(|line| !line.starts_with("  result ")).collect();
         for (k, e) in expected.iter().enumerate() {
             assert!(k < w.out.len(), "case {n} ({}): missing line {k}: {e}", case[0]);
             assert_eq!(w.out[k], *e, "case {n} ({}) line {k}", case[0]);

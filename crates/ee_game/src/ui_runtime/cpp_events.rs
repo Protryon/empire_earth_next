@@ -31,27 +31,28 @@ pub(crate) enum ScreenEvent {
 
 impl ScreenEvent {
     /// Run on the form `form` (`None`: on no form).
-    fn run(self, c: &mut impl Cpp, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
+    fn run(self, c: &mut impl Cpp, form: Option<FormKey>, sim_world: &mut ee_sim::World) {
         match self {
             Self::Command { button, pressed } => main_group_calls::hot_key_event(c, button, pressed, sim_world),
-            Self::TimerExpired => return c.ev_timer_expired(sim_world),
+            Self::TimerExpired => {
+                c.ev_timer_expired(sim_world);
+            }
             Self::EndCinematic => c.ev_end_cinematic(sim_world),
             #[cfg(not(test))]
             Self::Game(event) => {
-                return crate::hud::main_game_ffi::dispatch(&mut crate::menu::menus_ffi::Form(form), event, sim_world);
+                crate::hud::main_game_ffi::dispatch(&mut crate::menu::menus_ffi::Form(form), event, sim_world);
             }
             #[cfg(not(test))]
             Self::Camera(event) => crate::input::camera_ffi::dispatch(event, sim_world),
             #[cfg(not(test))]
             Self::Shortcut(shortcut) => crate::input::hot_keys_ffi::dispatch(shortcut, sim_world),
             #[cfg(not(test))]
-            Self::Screen(event) => return crate::menu::menus_ffi::dispatch_screen_event(event, form, sim_world),
+            Self::Screen(event) => crate::menu::menus_ffi::dispatch_screen_event(event, form, sim_world),
             #[cfg(test)]
             Self::Game(_) | Self::Camera(_) | Self::Shortcut(_) | Self::Screen(_) => {
                 let _ = form;
             }
         }
-        0
     }
 }
 
@@ -63,18 +64,16 @@ pub(crate) fn dispatch_nav_event(event: MenuEvent, sim_world: &mut ee_sim::World
 
 impl Event for ScreenEvent {
     #[cfg(not(test))]
-    fn process(&self, form: Option<FormKey>, _trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
+    fn process(&self, form: Option<FormKey>, _trigger: Option<HotKey>, sim_world: &mut ee_sim::World) {
         // A shortcut may outlive removal of the form it was bound to.
         if form.is_some() && crate::ui_runtime::world_form::find(form).is_none() {
-            return 0;
+            return;
         }
-        self.run(&mut crate::ui_host::game_cpp::Ffi, form, sim_world)
+        self.run(&mut crate::ui_host::game_cpp::Ffi, form, sim_world);
     }
 
     #[cfg(test)]
-    fn process(&self, _: Option<FormKey>, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
-        0
-    }
+    fn process(&self, _: Option<FormKey>, _: Option<HotKey>, _: &mut ee_sim::World) {}
 }
 
 #[cfg(test)]
@@ -95,9 +94,8 @@ mod tests {
     fn the_events() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        f.answer("ev_timer_expired", &[3]);
-        assert_eq!(ScreenEvent::TimerExpired.run(&mut f, FormKey::from_word(9), sim_world), 3);
-        assert_eq!(ScreenEvent::EndCinematic.run(&mut f, FormKey::from_word(9), sim_world), 0);
+        ScreenEvent::TimerExpired.run(&mut f, FormKey::from_word(9), sim_world);
+        ScreenEvent::EndCinematic.run(&mut f, FormKey::from_word(9), sim_world);
         assert_eq!(f.calls(), "ev_timer_expired()\nev_end_cinematic()");
         // a hot key: pressed (the saved groups' state reset), released
         let mut f = Fake::default();

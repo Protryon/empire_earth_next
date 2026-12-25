@@ -277,11 +277,8 @@ mod live {
     pub(crate) fn form_call(command: crate::editor::editor_form::FormCommand, sim_world: &mut ee_sim::World) {
         fwd!(crate::editor::editor_form_ffi::run_form_command(command, sim_world))
     }
-    pub(crate) fn save_triggers(sim_world: &mut ee_sim::World) -> i32 {
-        fwd!(crate::editor::editor_form_ffi::deliver(
-            crate::editor::editor_events::EditorEvent::SaveTriggers,
-            sim_world
-        ))
+    pub(crate) fn save_triggers(sim_world: &mut ee_sim::World) -> bool {
+        fwd!(crate::editor::editor_form_ffi::save_triggers(sim_world))
     }
 }
 

@@ -1252,15 +1252,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         // (paused in an editor test: the menu asks for its Unpause and Return to Editor strings)
         fn resign(&mut self) {}
         fn restart(&mut self) {}
-        fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) -> i32 {
-            0
-        }
-        fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
-            0
-        }
-        fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
-            0
-        }
+        fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) {}
+        fn close_screen(&mut self, _: &mut ee_sim::World) {}
+        fn open_settings(&mut self, _: &mut ee_sim::World) {}
         fn is_server(&mut self, _: &ee_sim::World) -> bool {
             false
         }

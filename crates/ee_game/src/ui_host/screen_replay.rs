@@ -130,12 +130,18 @@ pub(crate) fn call(
             mg_clear_ghosts(c, form, sim_world);
             0
         }
-        EE_SCREENS_GAME_MG_DUMP_MEDIA => mg_dump_media(c, a != 0, b != 0, sim_world, world_cell),
+        EE_SCREENS_GAME_MG_DUMP_MEDIA => {
+            mg_dump_media(c, a != 0, b != 0, sim_world, world_cell);
+            0
+        }
         EE_SCREENS_GAME_MG_SHIFT => {
             mg_shift(c, a != 0, sim_world);
             0
         }
-        EE_SCREENS_GAME_MG_TO_EDITOR => mg_to_editor(c, form, sim_world, world_cell),
+        EE_SCREENS_GAME_MG_TO_EDITOR => {
+            mg_to_editor(c, form, sim_world, world_cell);
+            0
+        }
         EE_SCREENS_GAME_MG_QUICK_SAVE => {
             mg_quick_save(c);
             0
@@ -175,7 +181,10 @@ pub(crate) fn call(
             mg_pointer(c, crate::rts::mouse::PointerShape::from_slot(a).unwrap(), crate::sim_world::cell());
             0
         }
-        EE_SCREENS_GAME_MG_SHOW_DIALOG => mg_show_dialog(c),
+        EE_SCREENS_GAME_MG_SHOW_DIALOG => {
+            mg_show_dialog(c);
+            0
+        }
         EE_SCREENS_GAME_MG_ENTITY_GROUP => {
             mg_entity_group(c, form, crate::hud::main_form::ControlGroup::from_number(a.into()).unwrap(), sim_world);
             0
@@ -259,7 +268,10 @@ pub(crate) fn call(
             ambient(c, a != 0, crate::sim_world::cell());
             0
         }
-        EE_SCREENS_GAME_SAVE => save_preferences(c),
+        EE_SCREENS_GAME_SAVE => {
+            save_preferences(c);
+            0
+        }
         EE_SCREENS_GAME_SCREEN_COUNT => screen_count(c, a),
         EE_SCREENS_GAME_EXTERNAL_LOBBY => {
             c.rc_external_lobby();
