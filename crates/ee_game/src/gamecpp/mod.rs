@@ -261,23 +261,6 @@ pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rec
     camera.edit_viewport(|vp| vp.set_view_rectangle(rect));
 }
 
-/// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
-pub(crate) fn window_os_op(owner: &crate::sim_world::WorldCell, op: u8) {
-    #[cfg(not(test))]
-    {
-        let Some(os) = owner.window.platform_window() else { return };
-        match op {
-            0 => os.show(false),
-            1 => os.raise(),
-            2 => os.set_fixed_size(true),
-            3 => ee_base::plat_winit::start_text_input(),
-            _ => {}
-        }
-    }
-    #[cfg(test)]
-    let _ = (owner, op);
-}
-
 /// Draws the effects of `queue` in the graphics system the caller holds, in the effects' scene block.
 pub(crate) fn effect_queues_draw_in(
     g: &mut ee_render::renderer::system::System,
