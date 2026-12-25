@@ -12,6 +12,7 @@ use crate::astar::{
     pm::{EePathRequestRecord, RequestRecord},
     request,
 };
+use crate::formations::FormationKind;
 use crate::ids::GroupId;
 use crate::ids::{
     ClassId, GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey,
@@ -577,10 +578,14 @@ fn identical_group_handles_use_their_hosts_reference_counts_and_formations() {
 
     first.arena.clone().edit(|sim_world| reference_in(&first, a, sim_world));
     first.update_world(|world| {
-        crate::formations::units::replace_group_in(world, a, crate::formations::units::FormationSource::New(6))
+        crate::formations::units::replace_group_in(
+            world,
+            a,
+            crate::formations::units::FormationSource::New(FormationKind::InwardCircle),
+        )
     });
-    assert_eq!(first.inspect(|w, _| (references(w, a), marker_formation(w, a))), (2, 6));
-    assert_eq!(second.inspect(|w, _| (references(w, b), marker_formation(w, b))), (1, 0));
+    assert_eq!(first.inspect(|w, _| (references(w, a), marker_formation(w, a))), (2, FormationKind::InwardCircle));
+    assert_eq!(second.inspect(|w, _| (references(w, b), marker_formation(w, b))), (1, FormationKind::ShortLine));
 
     second.arena.clone().edit(|sim_world| dereference(&mut second, b, sim_world));
     assert!(second.inspect(|w, _| w.formations.is_empty()));
@@ -617,7 +622,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let c = w.unit(UnitHandle::fixture(0x30), 3, ClassId::new(9), 0b100);
     let g = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Saved, Some(PLAYER), 4, sim_world));
     {
-        assert_eq!(w.inspect(|world, _| marker_formation(world, g)), 0);
+        assert_eq!(w.inspect(|world, _| marker_formation(world, g)), FormationKind::ShortLine);
         w.arena.clone().edit(|sim_world| add(&mut w, g, a, sim_world));
         w.arena.clone().edit(|sim_world| add(&mut w, g, b, sim_world));
         w.arena.clone().edit(|sim_world| add(&mut w, g, c, sim_world));
@@ -1138,14 +1143,18 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
     let copied = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Saved, Some(PLAYER), 1, sim_world));
     let active = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, Some(PLAYER), 0, sim_world));
     w.update_world(|world| {
-        crate::formations::units::replace_group_in(world, source, crate::formations::units::FormationSource::New(6))
+        crate::formations::units::replace_group_in(
+            world,
+            source,
+            crate::formations::units::FormationSource::New(FormationKind::InwardCircle),
+        )
     });
     w.arena.clone().edit(|sim_world| copy_units(&mut w, copied, source, sim_world));
     w.arena.clone().edit(|sim_world| fill(&mut w, active, copied, 1, 1, sim_world));
     w.arena.clone().edit(|sim_world| dereference(&mut w, source, sim_world));
-    assert_eq!(w.inspect(|world, _| marker_formation(world, copied)), 6);
+    assert_eq!(w.inspect(|world, _| marker_formation(world, copied)), FormationKind::InwardCircle);
     w.arena.clone().edit(|sim_world| dereference(&mut w, copied, sim_world));
-    assert_eq!(w.inspect(|world, _| marker_formation(world, active)), 6);
+    assert_eq!(w.inspect(|world, _| marker_formation(world, active)), FormationKind::InwardCircle);
     w.arena.clone().edit(|sim_world| dereference(&mut w, active, sim_world));
 }
 
@@ -1346,8 +1355,8 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(s.values[0], 2.5);
         assert_eq!(s.flags, [false, true, false, false]);
         assert_eq!(s.requests[0].unit_ids, vec![1, 2]);
-        assert_eq!(s.formation.heading, 1.5);
-        let saved = s.formation;
+        let saved = s.formation.unwrap();
+        assert_eq!(saved.heading, 1.5);
         let (header, player, [first, second]) = restore_roster(&w);
         publish_roster(&w, &header);
         let mut restore = GroupRestore::new(lists);

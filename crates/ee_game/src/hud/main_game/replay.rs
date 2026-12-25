@@ -102,7 +102,7 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
         dialog_shown(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_DIALOG_SHOWN, 0, 0, |r| r != 0;
         show_dialog(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_SHOW_DIALOG, 0, 0, |_| ();
         open_civ_builder() = EE_SCREENS_GAME_MG_CIV_BUILDER, 0, 0, |_| ();
-        set_formation(formation: i32, _world: &mut ee_sim::World) =
+        set_formation(formation: ee_sim::formations::FormationKind, _world: &mut ee_sim::World) =
             EE_SCREENS_GAME_MG_SET_FORMATION, formation as u32, 0, |_| ();
         set_shift(pressed: bool, _world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_SHIFT, pressed as u32, 0, |_| ();
         post_user_pause() = EE_SCREENS_GAME_GO_USER_PAUSE, 1, 0, |_| ();

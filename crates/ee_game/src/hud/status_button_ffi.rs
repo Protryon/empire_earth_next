@@ -4,6 +4,7 @@
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::{CalamityId, ClassId, TechNodeId};
+use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
@@ -64,8 +65,8 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn node_present(&mut self, world: &World) -> bool {
         self.node(world).is_some()
     }
-    fn node_kind(&mut self, world: &World) -> i32 {
-        self.node(world).map_or(0, |node| uit_direct::sbt_node_kind(node, world) as i32)
+    fn node_kind(&mut self, world: &World) -> Option<EETechKind> {
+        self.node(world).and_then(|node| uit_direct::sbt_node_kind(node, world))
     }
     fn node_class(&mut self, world: &World) -> Option<ClassId> {
         uit_direct::sbt_node_class(self.node(world)?, world)

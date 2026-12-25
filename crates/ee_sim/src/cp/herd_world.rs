@@ -766,7 +766,7 @@ fn destination(world: &crate::World, [x, y]: [i32; 2], continent: u16) -> Option
 }
 
 struct Circle {
-    handle: Option<crate::ids::FormationHandle>,
+    handle: crate::ids::FormationHandle,
     retain: bool,
     members: Vec<Option<UnitHandle>>,
 }
@@ -787,7 +787,7 @@ impl PlayerMutation for CirclePlacement<'_> {
 
     fn apply_in(self, w: &mut crate::World) -> Self::Output {
         use super::herd::Formation;
-        use crate::formations::units as formations;
+        use crate::formations::{units as formations, FormationKind};
         use ee_base::math::types::Ge3DPoint;
         use std::ops::ControlFlow::{Break, Continue};
         let (circle, radius) = match self {
@@ -808,7 +808,7 @@ impl PlayerMutation for CirclePlacement<'_> {
                             .unwrap_or_default();
                         if destination(w, tile, continent).is_none() {
                             // Even skipped moves consume a formation ID.
-                            let handle = formations::formation_new_in(w, 6);
+                            let handle = formations::formation_new_in(w, FormationKind::InwardCircle);
                             formations::formation_dereference_in(w, handle);
                             return Break((Vec::new(), Vec::new()));
                         }
@@ -825,7 +825,7 @@ impl PlayerMutation for CirclePlacement<'_> {
                         (members(), center)
                     }
                 };
-                let handle = formations::formation_new_in(w, 6);
+                let handle = formations::formation_new_in(w, FormationKind::InwardCircle);
                 formations::formation_fields_mut_in(w, handle).center = center;
                 let circle = Circle { handle, retain: matches!(plan, Formation::Chase { .. }), members: units };
                 match plan {

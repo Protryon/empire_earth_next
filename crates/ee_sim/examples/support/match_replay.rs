@@ -358,7 +358,7 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
 // Check identities inside each session. Equal bytes alone cannot tell us
 // that a command reached the correct group, or that the formation is shared.
 fn check_selection(world: &ee_sim::World, tick: u32) {
-    use ee_sim::formations::units::formation_fields_in;
+    use ee_sim::formations::{units::formation_fields_in, FormationKind};
     let player = &world.player(WORKER.player().unwrap()).unwrap().objects;
     let active = world.groups().get(player.active_group).unwrap();
     let hotkey = player.groups[3];
@@ -384,7 +384,11 @@ fn check_selection(world: &ee_sim::World, tick: u32) {
     if tick >= 15 {
         assert_eq!(active.formation, saved.formation, "shared formation at tick {tick}");
         let shape = formation_fields_in(world, saved.formation);
-        assert_eq!(shape.kind, if tick < 25 { 6 } else { 2 }, "formation command at tick {tick}");
+        assert_eq!(
+            shape.kind,
+            if tick < 25 { FormationKind::InwardCircle } else { FormationKind::LooseLine },
+            "formation command at tick {tick}"
+        );
     }
 }
 

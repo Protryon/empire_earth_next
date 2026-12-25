@@ -6,7 +6,7 @@
 //! The original kept the entries in a form manager it attached to the chat log form on first use; nothing else read
 //! that manager, so there is none now.
 
-pub use crate::ui_runtime::ui_posts::ChatLogEntry;
+pub use crate::ui_runtime::ui_posts::{ChatKind, ChatLogEntry};
 
 /// The chat log.
 #[derive(Debug, Default)]
@@ -64,7 +64,7 @@ pub fn load<F: ChatLogFile + ?Sized>(log: &std::sync::Mutex<ChatLog>, file: &mut
         if result != 0 {
             continue;
         }
-        entry.kind = kind;
+        entry.kind = ChatKind::from_number(kind);
         let (r, name) = file.read_string();
         result = r;
         entry.name = name;
@@ -105,7 +105,7 @@ pub fn save<F: ChatLogFile + ?Sized>(log: &std::sync::Mutex<ChatLog>, file: &mut
         if result != 0 {
             break;
         }
-        result = file.write_u32(entry.kind);
+        result = file.write_u32(entry.kind.number());
         if result != 0 {
             continue;
         }

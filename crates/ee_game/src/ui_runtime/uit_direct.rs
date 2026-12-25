@@ -229,8 +229,8 @@ pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Op
 pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<CalamityId> {
     sbt_node_calamity(rec.o.node?, sim_world)
 }
-pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    node_data(node, sim_world).map_or(0, |d| d.kind) as i64
+pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> Option<EETechKind> {
+    node_data(node, sim_world)?.kind()
 }
 /// The class the node makes: none for 0 too.
 pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ClassId> {
@@ -334,6 +334,7 @@ pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
 }
 
 use crate::hud::hud_direct::EeScreensCursorRead as CursorRead;
+use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::unit_ids::UnitKinds;
 
 /// The kinds of the selected group.

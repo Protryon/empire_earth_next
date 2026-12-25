@@ -97,7 +97,7 @@ fn replays_the_cpp_golden() {
                     if count != 0 {
                         out.push(format!("  queuetext {count}"));
                     }
-                    let is_calamity = kind == KIND_CALAMITY && calamity != 0;
+                    let is_calamity = kind == 5 && calamity != 0;
                     if is_calamity {
                         out.push(format!("  calamity {calamity}"));
                         facts.calamity_cost = cost;
@@ -178,7 +178,6 @@ fn replays_the_cpp_golden() {
                         has_class,
                         named,
                         if has_class { population } else { 0 },
-                        kind,
                         if kind == 5 { cost } else { 0 },
                         makes,
                         name,

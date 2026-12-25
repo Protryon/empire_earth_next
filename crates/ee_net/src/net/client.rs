@@ -29,10 +29,6 @@ pub const UNIT: u32 = 3;
 /// `kConnectionAccepted`
 pub const CONNECTION_ACCEPTED: i32 = 1;
 
-/// The threads this object starts (`QHost::thread_new`), as the record tells them apart
-pub const THREAD_CL_MAIN: u32 = 4;
-pub const THREAD_CL_RECEIVE: u32 = 5;
-
 // the members the client reads (NEMRecord's numbering: ee_netmsg engine.rs's wire order)
 /// the tick's tick; the tick response's servers' tick; the start game's offset start time
 const TICK_CT: u32 = 0;
@@ -350,11 +346,11 @@ impl<H: ClientHost> Client<H> {
         };
         // (the receive thread waits for the main thread's word, too)
         let main = body(Self::main_thread, |e| vec![&e.main_started, &e.main_finished, &e.receive_can_go]);
-        let t = self.host.thread_new(THREAD_CL_MAIN, "CommMain", main);
+        let t = self.host.thread_new(CommThread::ClientMain, main);
         self.verify(t.is_some(), 1245);
         self.main_thread.put(t);
         let receive = body(Self::receive_thread, |e| vec![&e.receive_started, &e.receive_finished]);
-        let t = self.host.thread_new(THREAD_CL_RECEIVE, "CommRecv", receive);
+        let t = self.host.thread_new(CommThread::ClientReceive, receive);
         self.verify(t.is_some(), 1246);
         self.receive_thread.put(t);
         self.host.event_wait(&self.events.main_started, None);

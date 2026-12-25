@@ -5,6 +5,7 @@ use crate::ui_host::game_cpp::Fake;
 use crate::ui_host::screen_numbers::*;
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::app::options_fields::{LobbyOption, SlotField};
+use ee_sim::formations::FormationKind;
 /// The original chat form installed an edit trigger and a hot key together.
 /// Live chat binds Enter to the navigation model in menus_ffi.
 #[cfg(test)]
@@ -152,7 +153,7 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_MG_SELECTED_COMMAND => mg_selected_command(c, a, sim_world),
         EE_SCREENS_GAME_MG_SET_FORMATION => {
-            mg_set_formation(c, a as i32, sim_world);
+            mg_set_formation(c, FormationKind::from_id(a).expect("a formation of the menu"), sim_world);
             0
         }
         EE_SCREENS_GAME_PDCS_REQUEST => {

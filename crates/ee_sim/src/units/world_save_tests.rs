@@ -822,8 +822,9 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
 #[test]
 fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     use crate::formations::units::{formation_dereference_in, formation_new_in};
+    use crate::formations::FormationKind;
     let mut world = crate::World::new();
-    let old = formation_new_in(&mut world, 1);
+    let old = formation_new_in(&mut world, FormationKind::LongLine);
     world.executing_local_selection = true;
     world.sight_updates_enabled = false;
     world.dop_contacts_loaded.push((UnitHandle::fixture(12), 42, vec![34]));
@@ -836,9 +837,9 @@ fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     assert!(world.world_save_ghosts.records.is_empty());
     assert!(take_ghost_references(&mut world).is_empty());
     assert!(world.formations.is_empty());
-    let new = formation_new_in(&mut world, 1);
+    let new = formation_new_in(&mut world, FormationKind::LongLine);
     formation_dereference_in(&mut world, old);
-    assert_eq!(world.formations.snapshot(new.unwrap()).unwrap().1, 1);
+    assert_eq!(world.formations.snapshot(new).unwrap().1, 1);
 }
 
 #[test]
@@ -1215,6 +1216,7 @@ fn improved_stats_reject_unknown_class_numbers_nonfinite_values_and_short_record
 #[test]
 fn groups_that_shared_a_formation_share_it_after_a_load() {
     use crate::formations::units::{formation_fields_in, formation_fields_mut_in, replace_group_in, FormationSource};
+    use crate::formations::FormationKind;
     use crate::units::group_obj::EeUnitsPlayerGroups;
     use crate::{ids::PlayerId, world::group::GroupKind, world::Group, world::Player};
     let seat = PlayerId::from_index(2).unwrap();
@@ -1225,7 +1227,7 @@ fn groups_that_shared_a_formation_share_it_after_a_load() {
         let ids: [_; 5] = std::array::from_fn(|i| {
             let kind = [GroupKind::Selected, GroupKind::Saved, GroupKind::Active][i.min(2)];
             let id = w.groups_mut().alloc(Group { kind, ..Default::default() });
-            replace_group_in(&mut w, id, FormationSource::New(3));
+            replace_group_in(&mut w, id, FormationSource::New(FormationKind::StaggeredLine));
             id
         });
         player.objects.active_group = Some(ids[0]);

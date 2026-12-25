@@ -3,8 +3,8 @@
 //! recorded from the C++ before it was deleted.
 
 use crate::formations::{
-    circle_place, line_offsets, line_place, preset, wedge_geometry, wedge_place, EeFormationCircle, EeFormationFrame,
-    EeFormationLine, EeFormationSlot, EeFormationWedge, Preset,
+    circle_place, line_offsets, line_place, preset, wedge_geometry, wedge_place, CircleFacing, EeFormationCircle,
+    EeFormationFrame, EeFormationLine, EeFormationSlot, EeFormationWedge, FormationKind, Preset,
 };
 
 /// "FMLN", "FMWG", "FMCI" (little-endian u32 of the four letters).
@@ -73,7 +73,7 @@ pub enum Shape {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormationCall {
     /// `EEFormation::mType`
-    pub kind: i32,
+    pub kind: FormationKind,
     pub frame: EeFormationFrame,
     pub shape: Shape,
     pub radii: Vec<f32>,
@@ -90,7 +90,8 @@ pub fn decode(record: &Record) -> Option<Result<FormationCall, String>> {
 
 fn decode_formation(record: &Record) -> Result<FormationCall, String> {
     let mut r = Reader { data: record.payload, at: 0 };
-    let kind = r.i32()?;
+    let number = r.u32()?;
+    let kind = FormationKind::from_id(number).ok_or_else(|| format!("formation {number}"))?;
     let orientation = [r.vec3()?, r.vec3()?, r.vec3()?];
     let center = r.vec3()?;
     let heading = r.f32()?;
@@ -108,7 +109,11 @@ fn decode_formation(record: &Record) -> Result<FormationCall, String> {
             row_depth: r.f32()?,
             count: r.u32()?,
         }),
-        _ => Shape::Circle(EeFormationCircle { mode: r.i32()?, half_arc: r.f32()?, min_radius: r.f32()? }),
+        _ => {
+            let number = r.u32()?;
+            let facing = CircleFacing::from_id(number).ok_or_else(|| format!("circle facing {number}"))?;
+            Shape::Circle(EeFormationCircle { facing, half_arc: r.f32()?, min_radius: r.f32()? })
+        }
     };
     let n = r.u32()?;
     let radii = (0..n).map(|_| r.f32()).collect::<Result<_, _>>()?;
@@ -143,17 +148,16 @@ pub fn replay_shape(shape: &Shape, frame: &EeFormationFrame, radii: &[f32]) -> V
 /// `EEFCircle`'s half arc (`3.14159265f`; no caller changes it).
 pub const CIRCLE_HALF_ARC: f32 = 3.14159265;
 
-/// The members a formation type's constructor gave it (`EEFormation::Create`'s classes, now one record): the
-/// preset's line offsets or wedge arms, a circle's mode, arc and the caller's minimum radius. `None` for a type
-/// `Create` does not make.
-pub fn shape_of(kind: i32, min_radius: f32) -> Option<Shape> {
-    Some(match preset(kind)? {
+/// The members a formation's constructor gave it (`EEFormation::Create`'s classes, now one record): the preset's
+/// line offsets or wedge arms, a circle's facing, arc and the caller's minimum radius.
+pub fn shape_of(kind: FormationKind, min_radius: f32) -> Shape {
+    match preset(kind) {
         Preset::Line(spacing, depth, count, rows) => {
             Shape::Line(EeFormationLine { count, rows: rows + 1, spacing, depth }, line_offsets(spacing, count))
         }
         Preset::Wedge(spacing, angle, count) => Shape::Wedge(wedge_geometry(spacing, angle, count)),
-        Preset::Circle(mode) => Shape::Circle(EeFormationCircle { mode, half_arc: CIRCLE_HALF_ARC, min_radius }),
-    })
+        Preset::Circle(facing) => Shape::Circle(EeFormationCircle { facing, half_arc: CIRCLE_HALF_ARC, min_radius }),
+    }
 }
 
 /// The shape's capture tag and words (the record's members after the common frame, as the C++ wrote them).
@@ -169,7 +173,7 @@ pub fn shape_words(shape: &Shape) -> (u32, Vec<u32>) {
             w.extend([wedge.spacing.to_bits(), wedge.row_depth.to_bits(), wedge.count]);
             (TAG_WEDGE, w)
         }
-        Shape::Circle(c) => (TAG_CIRCLE, vec![c.mode as u32, c.half_arc.to_bits(), c.min_radius.to_bits()]),
+        Shape::Circle(c) => (TAG_CIRCLE, vec![c.facing as u32, c.half_arc.to_bits(), c.min_radius.to_bits()]),
     }
 }
 
@@ -177,21 +181,21 @@ pub fn shape_words(shape: &Shape) -> (u32, Vec<u32>) {
 /// gated through the captured state).
 pub fn constructed_as_preset(call: &FormationCall) -> bool {
     match (preset(call.kind), &call.shape) {
-        (Some(Preset::Line(spacing, depth, count, rows)), Shape::Line(line, offsets)) => {
+        (Preset::Line(spacing, depth, count, rows), Shape::Line(line, offsets)) => {
             let expected = EeFormationLine { count, rows: rows + 1, spacing, depth };
             bits_eq(&[line.spacing, line.depth], &[expected.spacing, expected.depth])
                 && line.count == expected.count
                 && line.rows == expected.rows
                 && bits_eq(offsets, &line_offsets(spacing, count))
         }
-        (Some(Preset::Wedge(spacing, angle, count)), Shape::Wedge(wedge)) => {
+        (Preset::Wedge(spacing, angle, count), Shape::Wedge(wedge)) => {
             let expected = wedge_geometry(spacing, angle, count);
             bits_eq(&wedge_floats(wedge), &wedge_floats(&expected)) && wedge.count == expected.count
         }
-        (Some(Preset::Circle(mode)), Shape::Circle(circle)) => {
+        (Preset::Circle(facing), Shape::Circle(circle)) => {
             // the arc and the minimum radius may be the caller's (EECPAttackFormationNode sets a half arc of pi/2,
-            // EEHerd a minimum radius): only the mode is the constructor's alone
-            circle.mode == mode
+            // EEHerd a minimum radius): only the facing is the constructor's alone
+            circle.facing == facing
         }
         _ => false,
     }

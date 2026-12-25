@@ -38,7 +38,7 @@ fn main_game_event_for(id: u32) -> u32 {
         206 => MainGameEvent::Behavior(Behavior::StandGround).number(),
         207 => MainGameEvent::Behavior(Behavior::Guard).number(),
         209 => MainGameEvent::Behavior(Behavior::Aggressive).number(),
-        241..=248 => MainGameEvent::Formation(id - 241).number(),
+        241..=248 => MainGameEvent::Formation(ee_sim::formations::FormationKind::from_id(id - 241).unwrap()).number(),
         249 => MainGameEvent::PreviousMessages.number(),
         _ => 0,
     }

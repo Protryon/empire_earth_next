@@ -3039,7 +3039,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         assert_eq!(world.path_member(0x0100_0001), Some(worker));
         assert_eq!(world.path_member(0x0200_0001), None);
         let formation = ee_sim::formations::units::formation_fields_in(world, group.formation);
-        assert_eq!(formation.kind, 5);
+        assert_eq!(formation.kind, ee_sim::formations::FormationKind::ShallowWedge);
         assert!(formation.b5c);
         let ee_sim::world::GoalKind::Location(location) = &world.goals().get(group.goal).unwrap().state else {
             panic!("missing location order")

@@ -3,6 +3,7 @@
 use super::*;
 use crate::hud::main_group::Behavior;
 use crate::hud::resource::Resource;
+use ee_sim::formations::FormationKind;
 use ee_sim::ids::ClassId;
 
 fn detail() -> StatusBarDetail {
@@ -387,13 +388,13 @@ fn upgrade_costs_follow_bindings_and_do_not_leak_to_a_new_selection() {
 fn choosing_a_behavior_or_formation_updates_only_the_selected_commands_sprites() {
     let mut model = HudModel::default();
     model.copy_command_sprites(Control::Action(0), Control::Behavior(Behavior::StandGround));
-    model.copy_command_sprites(Control::Action(8), Control::Formation(0));
+    model.copy_command_sprites(Control::Action(8), Control::Formation(FormationKind::from_id(0).unwrap()));
     model.copy_command_sprites(Control::Action(0), Control::Behavior(Behavior::Guard));
-    model.copy_command_sprites(Control::Action(8), Control::Formation(7));
+    model.copy_command_sprites(Control::Action(8), Control::Formation(FormationKind::OutwardCircle));
     model.copy_command_sprites(Control::Action(0), Control::CivBuilderAlert);
     model.copy_command_sprites(Control::Research(0), Control::Behavior(Behavior::Scout));
     assert_eq!(model.command_sprite(Control::Action(0)), Some(Control::Behavior(Behavior::Guard)));
-    assert_eq!(model.command_sprite(Control::Action(8)), Some(Control::Formation(7)));
+    assert_eq!(model.command_sprite(Control::Action(8)), Some(Control::Formation(FormationKind::OutwardCircle)));
     assert_eq!(model.command_sprite(Control::Research(0)), None);
     model.clear_commands();
     assert_eq!(model.command_sprite(Control::Action(0)), None);

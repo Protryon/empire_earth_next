@@ -7,6 +7,7 @@ use crate::hud::main_game::RallyTimer;
 use crate::hud::status_box::{BoxBar, BoxControl};
 use crate::iced_ui::hud::Control;
 use crate::input::mouse_modes::MouseMode;
+use ee_sim::formations::FormationKind;
 use ee_sim::ids::{TechnologyId, UnitHandle};
 use ee_sim::World;
 
@@ -156,8 +157,8 @@ pub trait GroupHost {
     ) -> Option<TechnologyId>;
     /// The market's cloak effect added or removed.
     fn cloak(&mut self, unit: PanelUnit, on: bool, world: &mut World);
-    /// The formation type of the current player's selected group.
-    fn formation(&mut self, world: &World) -> i32;
+    /// The formation of the current player's selected group.
+    fn formation(&mut self, world: &World) -> Option<FormationKind>;
 
     fn hide_status_box(&mut self, world: &World);
     /// One of the status box's own controls, in its order.
@@ -329,9 +330,9 @@ pub fn show_command_button(
             None => h.missing_face(MissingFace::Behavior),
         }
     } else if command == Command::Formations {
-        match u32::try_from(h.formation(world)) {
-            Ok(formation @ 0..8) => h.copy_face(control, Control::Formation(formation)),
-            _ => h.missing_face(MissingFace::Formation),
+        match h.formation(world) {
+            Some(formation) => h.copy_face(control, Control::Formation(formation)),
+            None => h.missing_face(MissingFace::Formation),
         }
     }
     h.show_control(control, true);
