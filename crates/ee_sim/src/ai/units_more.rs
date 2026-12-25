@@ -1202,14 +1202,14 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
     let place = if is_int(l, 2) {
         u32::try_from(l.to_integer(2)).ok().and_then(case_ops::ImprovementPlace::from_number)
     } else {
         None
     };
-    let Some(place) = place else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(place) = place else { return refuse(l, Refusal::BadArgument) };
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
         let unit_type = unit.class_in(world)?.unit_type();
@@ -1218,10 +1218,10 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let order = crate::units::player::ImprovementOrder { unit_type, kind };
         Some((unit.id(), economy.can_buy(order, None, world).then_some(kind)))
     });
-    let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let Some(kind) = affordable else { return result(l, CANNOT_AFFORD, 0, 0) };
+    let Some((unit_id, affordable)) = unit else { return refuse(l, Refusal::BadArgument) };
+    let Some(kind) = affordable else { return refuse(l, Refusal::CannotAfford) };
     exec(&g, s, Execution::Borrowed, GameMessageKind::ImproveUnit, &[V::I(i64::from(unit_id)), V::I(kind as i64)]);
-    result(l, OK, 1, 0)
+    accept(l, 1)
 }
 
 /// `ai.gate(type, x, y)`: a gate of the class over the finished wall pieces at the tile, at once (EEBuildGate);
@@ -1229,7 +1229,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let named = l.type_of(1) == LUA_TNIL || (l.type_of(1) == LUA_TSTRING && l.str_eq(1, c"gate"));
     let explicit = (!named || tree(&g).is_none()).then(|| class_arg(l, s, 1));
     let tile = (is_int(l, 2) && is_int(l, 3)).then(|| (int_at(l, 2), int_at(l, 3)));
@@ -1247,15 +1247,15 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Some((unit_type?.raw().into(), tech, (x, y), side))
     });
     let Some((unit_type, tech, (x, y), side)) = plan else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     let Some(side) = side else {
-        trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
-        return result(l, NOT_IN_EPOCH, 0, 0);
+        trace_cmd(&g, s, "gate", Some(Refusal::NotInEpoch), 0, unit_type, 0);
+        return refuse(l, Refusal::NotInEpoch);
     };
     if side == 0 {
-        trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
-        return result(l, CANNOT_PLACE, 0, 0);
+        trace_cmd(&g, s, "gate", Some(Refusal::CannotPlace), 0, unit_type, x * 10000 + y);
+        return refuse(l, Refusal::CannotPlace);
     }
     let me_id = g.me.id() as i64;
     exec(
@@ -1265,8 +1265,8 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         GameMessageKind::BuildGate,
         &[V::P(x as f32, y as f32), V::I(TechnologyId::to_record(tech).into()), V::I(side), V::I(me_id)],
     );
-    trace_cmd(&g, s, "gate", OK, 1, unit_type, x * 10000 + y);
-    result(l, OK, 1, 0)
+    trace_cmd(&g, s, "gate", None, 1, unit_type, x * 10000 + y);
+    accept(l, 1)
 }
 
 fn resource_of(g: &CommandSeat<'_>, resource: ResourceType) -> i32 {
@@ -1309,27 +1309,27 @@ fn recipient(input: BindingWorld<'_>, s: StateRef<'_>, slot: i32) -> Option<(Pla
 pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::direct_command(l, me_handle);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     if recipient(input, s, other).is_none_or(|(p, _)| p == g.me.key()) || l.type_of(2) != LUA_TTABLE {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
     let mut amount = [0i32; 5];
     let mut total: i32 = 0;
     for k in 0..5 {
         amount[k] = units_lua::opt_amount(l, 2, RESOURCE_NAMES[k]);
         if amount[k] > resource_of(&g, ResourceType::STOCKED[k]) {
-            trace_cmd(&g, s, "tribute", CANNOT_AFFORD, 0, other, amount[k]);
-            return result(l, CANNOT_AFFORD, 0, 0);
+            trace_cmd(&g, s, "tribute", Some(Refusal::CannotAfford), 0, other, amount[k]);
+            return refuse(l, Refusal::CannotAfford);
         }
         total = total.wrapping_add(amount[k]);
     }
     if total <= 0 {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
     // opt_amount can run Lua table accessors. Resolve the slot again.
     let Some((target, receiver)) = recipient(input, s, other).filter(|(p, _)| *p != g.me.key()) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     s.command().submit(world_ops::GiveTribute {
         from: me_handle,
@@ -1338,19 +1338,19 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         receiver,
         amounts: amount,
     });
-    trace_cmd(&g, s, "tribute", OK, 1, other, total);
-    result(l, OK, 1, 0)
+    trace_cmd(&g, s, "tribute", None, 1, other, total);
+    accept(l, 1)
 }
 
 /// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
 pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
     let sender = g.me.id() as i32;
-    let Some((_, Some(cp))) = recipient(input, s, other) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some((_, Some(cp))) = recipient(input, s, other) else { return refuse(l, Refusal::BadArgument) };
     if !s.read(|world, _| {
         let Some((receiver, objects)) = cp.select_in(world) else { return false };
         if !objects.has_strategy() {
@@ -1358,24 +1358,24 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         crate::ai::next_game::next_event_add_in(
             receiver,
-            crate::ai::next_value::ViewEvent {
-                kind: crate::ai::names::EVENT_HELP_REQUEST as i32,
+            crate::ai::next_save::StrategyEvent {
+                kind: crate::ai::names::StrategyEventKind::HelpRequest,
                 unit_type: sender,
                 count: n,
             },
         );
         true
     }) {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
-    result(l, OK, 1, 0)
+    accept(l, 1)
 }
 
 /// `ai.trade(resource, "buy" or "sell", n)`: n lots of 100 bought with gold or sold for it (1 or 5 a call)
 pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::direct_command(l, me_handle);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let resource = match l.type_of(1) == LUA_TSTRING {
         true => match l.to_cstr(1).map_or(&b""[..], CStr::to_bytes) {
             b"food" => Some(ResourceType::FOOD),
@@ -1390,12 +1390,12 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let sell = way == b"sell";
     let n = if is_int(l, 3) { int_at(l, 3) } else { 1 };
     let Some(resource) = resource.filter(|_| (sell || way == b"buy") && (n == 1 || n == 5)) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     let stock = if sell { resource_of(&g, resource) } else { resource_of(&g, ResourceType::GOLD) };
     if stock <= 0 {
-        trace_cmd(&g, s, "trade", CANNOT_AFFORD, 0, resource.raw(), n);
-        return result(l, CANNOT_AFFORD, 0, 0);
+        trace_cmd(&g, s, "trade", Some(Refusal::CannotAfford), 0, resource.raw(), n);
+        return refuse(l, Refusal::CannotAfford);
     }
     exec(
         &g,
@@ -1404,8 +1404,8 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         GameMessageKind::ExchangeResources,
         &[V::I(sell as i64), V::I(resource.raw() as i64), V::I((n == 5) as i64)],
     );
-    trace_cmd(&g, s, "trade", OK, n, resource.raw(), sell as i32);
-    result(l, OK, n, 0)
+    trace_cmd(&g, s, "trade", None, n, resource.raw(), sell as i32);
+    accept(l, n)
 }
 
 /// Resolve both participants and begin the stance while the roster is
@@ -1469,7 +1469,7 @@ pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         command.state().owner.flush_outputs_in(world);
         Some(pending)
     });
-    let Some(pending) = pending else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(pending) = pending else { return refuse(l, Refusal::BadArgument) };
     let (_, mut change) = pending.result();
     loop {
         let next = command.execute(|world| {
@@ -1480,25 +1480,25 @@ pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let Some(next) = next else { break };
         change = next;
     }
-    result(l, OK, 1, 0)
+    accept(l, 1)
 }
 
 /// `ai.diplomacy(player, "ally" or "enemy")`: the stance towards another player
 pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::direct_command(l, input.player);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     if other <= 0 {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
     let stance: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
     let ally = stance == b"ally";
     if !ally && stance != b"enemy" {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
     let (Some(sender), Some(target)) = (PlayerId::from_index(g.me.id() as usize), PlayerId::from_index(other as usize))
     else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     let order = DiplomacyOrder { input, sender, other: target, ally };
     let changed = {
@@ -1512,10 +1512,10 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
     };
     if !changed {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
-    trace_cmd(&g, s, "diplomacy", OK, 1, other, i32::from(!ally));
-    result(l, OK, 1, 0)
+    trace_cmd(&g, s, "diplomacy", None, 1, other, i32::from(!ally));
+    accept(l, 1)
 }
 
 /// `ai.garrison_fill(id, n)` -> ok: an own finished building's garrison raised by n with no citizen going in (only

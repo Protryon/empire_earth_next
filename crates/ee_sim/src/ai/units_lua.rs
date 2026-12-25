@@ -12,6 +12,7 @@
 use std::ffi::CStr;
 
 use crate::ai::lua_api::*;
+use crate::ai::units_state::Layer;
 use crate::ids::ClassId;
 
 /// The ids one call takes (`kMaxIds`).
@@ -19,20 +20,38 @@ pub(crate) const MAX_IDS: usize = 4000;
 /// Class names in one filter's `type` list (`kUnitsMaxTypes`).
 pub(crate) const MAX_TYPES: usize = 16;
 
-/// A command's refusal reasons (`CmdReason`), by index.
-const REASON_NAMES: [&CStr; 11] = [
-    c"none",
-    c"bad_argument",
-    c"not_own",
-    c"not_seen",
-    c"unexplored",
-    c"cannot_place",
-    c"cannot_afford",
-    c"cannot_do",
-    c"limit",
-    c"full",
-    c"not_in_epoch",
-];
+/// Why the game refuses a script's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    BadArgument,
+    NotOwn,
+    NotSeen,
+    Unexplored,
+    CannotPlace,
+    CannotAfford,
+    CannotDo,
+    Limit,
+    /// Scripts know the name; no order is refused with it yet.
+    Full,
+    NotInEpoch,
+}
+
+/// A refusal's name in scripts and the trace; an accepted order's is "none".
+pub(crate) const fn reason_name(refusal: Option<Refusal>) -> &'static CStr {
+    let Some(refusal) = refusal else { return c"none" };
+    match refusal {
+        Refusal::BadArgument => c"bad_argument",
+        Refusal::NotOwn => c"not_own",
+        Refusal::NotSeen => c"not_seen",
+        Refusal::Unexplored => c"unexplored",
+        Refusal::CannotPlace => c"cannot_place",
+        Refusal::CannotAfford => c"cannot_afford",
+        Refusal::CannotDo => c"cannot_do",
+        Refusal::Limit => c"limit",
+        Refusal::Full => c"full",
+        Refusal::NotInEpoch => c"not_in_epoch",
+    }
+}
 
 /// An `(sort key, id)` pair of the C++'s `std::vector<std::pair<long long, long>>` (the same layout).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -264,10 +283,10 @@ pub(crate) fn push_sorted(l: LuaCtx<'_>, entries: &mut [EeAiUnitsSortEntry], lim
 }
 
 /// `EECPUnitsResult`: a command's result: "ok"/"refused", the reason's name, the count, the id (nil for 0) -> 4.
-pub(crate) fn push_result(l: LuaCtx<'_>, reason: i32, count_id: (i32, i32)) -> i32 {
+pub(crate) fn push_result(l: LuaCtx<'_>, refusal: Option<Refusal>, count_id: (i32, i32)) -> i32 {
     let (count, id) = count_id;
-    l.push_cstr(if reason == 0 { c"ok" } else { c"refused" });
-    l.push_cstr(REASON_NAMES[reason as usize]);
+    l.push_cstr(if refusal.is_none() { c"ok" } else { c"refused" });
+    l.push_cstr(reason_name(refusal));
     l.push_integer(count as i64);
     if id != 0 {
         l.push_integer(id as i64);
@@ -277,17 +296,16 @@ pub(crate) fn push_result(l: LuaCtx<'_>, reason: i32, count_id: (i32, i32)) -> i
     4
 }
 
-/// `EECPUnitsLayerArg`: the layer an optional string argument names -> 0 threat (also the default: not a string),
-/// 1 lost, 2 influence, -1 unknown.
-pub(crate) fn layer_arg(l: LuaCtx<'_>, index: i32) -> i32 {
+/// The layer an optional string argument names: the threat if it is not a string, `None` for an unknown name.
+pub(crate) fn layer_arg(l: LuaCtx<'_>, index: i32) -> Option<Layer> {
     if l.type_of(index) != LUA_TSTRING {
-        return 0;
+        return Some(Layer::Threat);
     }
     match l.to_cstr(index).map_or(&b""[..], CStr::to_bytes) {
-        b"threat" => 0,
-        b"lost" => 1,
-        b"influence" => 2,
-        _ => -1,
+        b"threat" => Some(Layer::Threat),
+        b"lost" => Some(Layer::Lost),
+        b"influence" => Some(Layer::Influence),
+        _ => None,
     }
 }
 
@@ -494,7 +512,15 @@ mod tests {
                     write!(s, "optamount food={a} gold={b} x={c}").unwrap();
                 }
                 6 => write!(s, "classarg {}", class_number(ctx, 1, class_by_name)).unwrap(),
-                7 => write!(s, "layer {}", layer_arg(ctx, 1)).unwrap(),
+                7 => {
+                    let number = match layer_arg(ctx, 1) {
+                        Some(Layer::Threat) => 0,
+                        Some(Layer::Lost) => 1,
+                        Some(Layer::Influence) => 2,
+                        None => -1,
+                    };
+                    write!(s, "layer {number}").unwrap()
+                }
                 _ => {
                     let mut f = EeAiUnitsFilter::default();
                     read_filter(ctx, 1, &mut f, class_by_name);
@@ -538,9 +564,23 @@ mod tests {
 
     fn others(ctx: LuaCtx<'_>, host: &LuaHost) {
         let top = ctx.get_top();
-        for reason in 0..=10 {
+        use Refusal::*;
+        let refusals = [
+            None,
+            Some(BadArgument),
+            Some(NotOwn),
+            Some(NotSeen),
+            Some(Unexplored),
+            Some(CannotPlace),
+            Some(CannotAfford),
+            Some(CannotDo),
+            Some(Limit),
+            Some(Full),
+            Some(NotInEpoch),
+        ];
+        for (reason, refusal) in (0..).zip(refusals) {
             for id in [0, 5, -2] {
-                let n = push_result(ctx, reason, (reason * 3 - 4, id));
+                let n = push_result(ctx, refusal, (reason * 3 - 4, id));
                 let mut s = format!("result {reason} {id} n={n}:");
                 for k in top + 1..=ctx.get_top() {
                     s += " ";

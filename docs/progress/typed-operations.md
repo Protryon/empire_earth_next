@@ -838,3 +838,17 @@ December 25, on `rust-sim-formation-kind`.
 - Saves, orders, captures and scripts keep the numbers. A number that names no formation does what it did: in an order the group keeps its formation, in the save of an active group it has none afterwards, and a tape or an offline save with it is refused.
 - `ChatKind::Other` keeps a number from a save that has no meaning, so the next save has it again.
 - The tables use the technology kinds 0, 1, 3 to 7 and 9. The comparisons also named 2, 8 and 10. A number that names no kind goes to the shortest queue in a research order, as 2 and 8 did, and its button is not that of a unit, as with 10. A mod's table could tell the difference: with any of them but 10 the button was a unit's before, and with any but 2 and 8 the order went to every building.
+
+## Thirty-third round: the scripts' events and refusals (written, not checked)
+
+December 25, on `rust-sim-ai-events`, on top of the thirty-second round.
+
+| Was | Now |
+| --- | --- |
+| An event of a strategy script as three numbers, in three identical records (`ViewEvent`, `next_state::Event`, `EeAiNextEvent`) | One `StrategyEvent` with a `StrategyEventKind`; `Unknown` keeps a number of a save that names no kind |
+| The reason that a script's order is refused as an `i32`, with two lists of names | `Refusal`, and no refusal for an accepted order |
+| The layer of the danger map as 0, 1, 2 or -1 | `Option<Layer>` |
+
+- Scripts, saves and the trace should have the same names and numbers as before.
+- Missing: this has not been compiled yet. It needs clippy on Linux and Windows, the tests of `ee_sim` (`ai::golden` has the recorded names) and of `ee_fuzz`, and games with seeds 2 and 3 whose checksums equal those of the version before it.
+- Still numbers beside it: `code` and `reason` of `next_save::OrderResult`. Every order that a strategy returns is refused now, so they are only 2 and 6 in a new save.

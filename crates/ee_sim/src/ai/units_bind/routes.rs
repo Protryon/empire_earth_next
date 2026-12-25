@@ -2,20 +2,10 @@
 
 use super::*;
 
-/// The layer an optional string argument names (None: unknown)
-fn layer_arg(l: LuaCtx<'_>, index: i32) -> Option<Layer> {
-    match units_lua::layer_arg(l, index) {
-        0 => Some(Layer::Threat),
-        1 => Some(Layer::Lost),
-        2 => Some(Layer::Influence),
-        _ => None,
-    }
-}
-
 /// `ai.danger(x, y[, layer])`
 pub(super) fn lua_danger(l: LuaCtx<'_>) -> i32 {
     let s = StateRef::charged(l, me_of(l), COST_TILE);
-    let layer = layer_arg(l, 3);
+    let layer = units_lua::layer_arg(l, 3);
     match layer {
         Some(layer) if is_int(l, 1) && is_int(l, 2) => {
             let (x, y) = (int_at(l, 1), int_at(l, 2));
@@ -29,7 +19,7 @@ pub(super) fn lua_danger(l: LuaCtx<'_>) -> i32 {
 /// `ai.danger_box(x1, y1, x2, y2[, layer])` -> the highest and the summed value of the cells over the box
 pub(super) fn lua_danger_box(l: LuaCtx<'_>) -> i32 {
     let s = StateRef::of(l, me_of(l));
-    let result = layer_arg(l, 5).and_then(|layer| {
+    let result = units_lua::layer_arg(l, 5).and_then(|layer| {
         if !(1..=4).all(|i| is_int(l, i)) {
             return None;
         }

@@ -32,7 +32,7 @@ use crate::ai::lua_api::*;
 use crate::ai::names_db::class_at;
 use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
 use crate::ai::units_events::{is_building, Event, Notice, Notification};
-use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
+use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, Refusal, MAX_IDS};
 use crate::ai::units_save::UnitEventKind;
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
@@ -41,8 +41,8 @@ use crate::world::{view::Header, ClassView, PlayerView, StatsView, TileView, Uni
 use ee_base::math::um;
 
 use admission::{
-    begin, begin_selection, done, ids_len, order_tiles, point_arg, result, run, trace_cmd, valid_order_point, Test,
-    BAD_ARGUMENT, CANNOT_AFFORD, CANNOT_DO, CANNOT_PLACE, COST_COMMAND, LIMIT, NOT_SEEN, OK, UNEXPLORED,
+    accept, begin, begin_selection, done, ids_len, order_tiles, point_arg, refuse, run, trace_cmd, valid_order_point,
+    Test, COST_COMMAND,
 };
 pub(super) use micro::MicroScan;
 pub(crate) use micro::{on_dealt_in, on_taken_in, swaps_notice, unit_notice, DamageNotice};
@@ -56,9 +56,7 @@ use orders::{
 use orders::{plain, queue, tech_by_name};
 #[cfg(test)]
 use places::tile_size;
-use places::{
-    lua_drop_site, lua_enemy_force, lua_find_site, lua_player_file, lua_shore, lua_test_town, lua_wall, NOT_IN_EPOCH,
-};
+use places::{lua_drop_site, lua_enemy_force, lua_find_site, lua_player_file, lua_shore, lua_test_town, lua_wall};
 use reads::{
     lua_events, lua_get, lua_map, lua_me, lua_memory, lua_players, lua_reach, lua_resources, lua_seen, lua_strength,
     lua_test_tile, lua_tile, lua_time, lua_unit, lua_units,
