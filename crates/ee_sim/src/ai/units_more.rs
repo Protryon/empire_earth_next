@@ -1993,8 +1993,8 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     || i32::from(areas.region(gx, gy, sea)) != land
                     || skip_points[..nskip].iter().any(|p| wrapping_distance_squared([gx, gy], *p) <= grid * grid);
                 if !skip {
-                    let score = isqrt_up(wrapping_distance_squared([gx, gy], [x, y]))
-                        - isqrt_up(wrapping_distance_squared([gx, gy], [ax, ay])) / 2;
+                    let score = whole_tiles(wrapping_distance_squared([gx, gy], [x, y]))
+                        - whole_tiles(wrapping_distance_squared([gx, gy], [ax, ay])) / 2;
                     if best.is_none_or(|b| score < b.0) {
                         best = Some((score, gx, gy));
                     }
