@@ -5,7 +5,7 @@
 #![cfg(not(test))]
 
 use crate::ids::UnitHandle;
-use crate::save_versions::{SaveFeature, SaveVersion};
+use crate::save_versions::SaveVersion;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
@@ -31,21 +31,9 @@ struct Context<'a> {
     owner: &'a dyn GameWorld,
     unit: UnitHandle,
     file: &'a mut GameFile,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     spare: Option<crate::units::goals::EeUnitsGoalQueue>,
     source: crate::save_versions::LoadSource,
-}
-
-fn input(archive: &SaveFile<'_>) -> EeUnitsUnitSaveIn {
-    let (major, minor) = (archive.major, archive.minor);
-    // Only complex records consume these versioned sections.
-    EeUnitsUnitSaveIn {
-        major,
-        minor,
-        live_state: u8::from(SaveVersion::new(major, minor).has(SaveFeature::LiveState)),
-        running_state: u8::from(SaveVersion::new(major, minor).has(SaveFeature::RunningState)),
-    }
 }
 
 impl<'a> Context<'a> {
@@ -54,8 +42,7 @@ impl<'a> Context<'a> {
             owner,
             unit,
             file: archive.file,
-            major: archive.major,
-            minor: archive.minor,
+            version: SaveVersion::new(archive.major, archive.minor),
             spare: None,
             source: archive.source,
         }
@@ -68,9 +55,9 @@ pub(super) fn load_unit(
     archive: SaveFile<'_>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let input = input(&archive);
     let mut ctx = Context::new(owner, unit, archive);
-    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input, sim_world);
+    let version = ctx.version;
+    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, version, sim_world);
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner), sim_world);
     }
@@ -148,7 +135,7 @@ pub(super) fn write_section(
     resume: Option<Resume>,
 ) -> Result<Option<SavePause>, i32> {
     let complex = || unit.snapshot.complex.as_ref().expect("only complex units suspend");
-    let input = input(&archive);
+    let version = SaveVersion::new(archive.major, archive.minor);
     let mut writer = SaveRecords {
         world,
         record: rec::unit_in(world, unit.handle),
@@ -156,7 +143,7 @@ pub(super) fn write_section(
         file: archive.file,
     };
     let queues = match resume {
-        None => match SavePhase::Begin(&unit.snapshot).advance(&mut writer, &input) {
+        None => match SavePhase::Begin(&unit.snapshot).advance(&mut writer, version) {
             SaveAction::Goals(count) => dop_save::queues(&mut writer, count).map_err(ee_base::fs::Error::code),
             SaveAction::Done(0) => return Ok(None),
             SaveAction::Done(status) => return Err(status),
@@ -165,7 +152,7 @@ pub(super) fn write_section(
         Some(Resume::Goal(queues, 0)) => Ok(queues),
         Some(Resume::Goal(_, status)) => Err(status),
         Some(Resume::Path(status)) => {
-            return finish_section(SavePhase::AfterPath(complex(), status).advance(&mut writer, &input));
+            return finish_section(SavePhase::AfterPath(complex(), status).advance(&mut writer, version));
         }
     };
     let record = writer.record;
@@ -179,7 +166,7 @@ pub(super) fn write_section(
         },
         Err(status) => status,
     };
-    finish_section(SavePhase::AfterGoals(complex(), status).advance(&mut writer, &input))
+    finish_section(SavePhase::AfterGoals(complex(), status).advance(&mut writer, version))
 }
 
 fn finish_section(action: SaveAction) -> Result<Option<SavePause>, i32> {
@@ -326,7 +313,7 @@ impl Restore for Context<'_> {
 
 impl Loader for Context<'_> {
     fn restore_pose(&mut self, pose: SavedPose, sim_world: &mut crate::World) {
-        let target = PoseTarget { unit: self.unit, source: self.source, version: (self.major, self.minor) };
+        let target = PoseTarget { unit: self.unit, source: self.source, version: self.version };
         if let Some(value) = pose.commit_in(self.owner, target, sim_world) {
             crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), Some(self.unit), value, sim_world);
         }
@@ -392,7 +379,13 @@ impl Loader for Context<'_> {
                         ..Default::default()
                     }),
                 };
-                crate::units::goals::load_queue_in(ctx.owner, q, ctx.file, (ctx.major, ctx.minor), sim_world)
+                crate::units::goals::load_queue_in(
+                    ctx.owner,
+                    q,
+                    ctx.file,
+                    (ctx.version.major, ctx.version.minor),
+                    sim_world,
+                )
             },
         )
     }

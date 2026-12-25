@@ -17,7 +17,6 @@ use crate::{
         rust_goal::{GoalBase, Held},
         save_prim::{NativeFields, Primitive, SaveIo},
         unit_load::{self, Loader, SavedPose},
-        unit_save::EeUnitsUnitSaveIn,
         waypoints::{EeUnitsWaypoint, EeUnitsWaypoints},
     },
     world::{unit::PendingComplexUnitRefs, unit_fields::EeUnitsComplexUnitFields, Unit},
@@ -298,8 +297,7 @@ impl NativeComplex {
         // heading and class-dependent reset inputs, so no draw is needed.
         crate::units::unit_bulk::reset(&mut unit.complex, &Default::default());
         unit.waypoints = Some(Box::default());
-        let input = EeUnitsUnitSaveIn { major: version.0, minor: version.1, live_state: 1, running_state: 1 };
-        let status = unit_load::complex_load_rest(&mut reader, &mut unit.complex, &input, 0, None, sim_world);
+        let status = unit_load::complex_load_rest(&mut reader, &mut unit.complex, version.into(), 0, None, sim_world);
         if let Some(error) = reader.error {
             return Err(error);
         }
