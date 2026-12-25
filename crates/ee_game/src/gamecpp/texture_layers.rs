@@ -286,7 +286,7 @@ mod tests {
     use ee_base::png::{PngFrame, PngTexture};
     use ee_render::renderer::texture_files::{TexturePack, TextureRequest};
     use ee_render::renderer::textures::{TextureSource, TextureStage};
-    use ee_render::scene::draw_names::EeGfxTextureLoad;
+    use ee_render::scene::draw_names::TextureLoading;
 
     fn picture() -> PngTexture {
         PngTexture {
@@ -321,7 +321,7 @@ mod tests {
             frame_format: 0,
             use_pack: false,
         };
-        let load = library.load("textures\\x", &EeGfxTextureLoad { request, stage: TextureStage::default() });
+        let load = library.load("textures\\x", &TextureLoading { request, stage: TextureStage::default() });
         (library, load.unwrap())
     }
 

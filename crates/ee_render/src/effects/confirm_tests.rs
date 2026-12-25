@@ -3,8 +3,8 @@
 use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{identity, EeGfxEffectRecord, EffectBase, Stop};
-use crate::effects::vent::EeGfxFrames;
+use crate::effects::state::{identity, EffectBase, EffectRecord, Stop};
+use crate::effects::vent::Frames;
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -14,9 +14,9 @@ struct Host {
     calls: Vec<String>,
     queue_stop: Option<Stop>,
     enemy: bool,
-    goal: EeGfxConfirmGoal,
-    unit: EeGfxConfirmUnit,
-    frames: EeGfxFrames,
+    goal: ConfirmGoal,
+    unit: ConfirmUnit,
+    frames: Frames,
 }
 
 impl EffectHost for Host {
@@ -45,7 +45,7 @@ impl PlaceHost for Host {
 }
 
 impl FramesHost for Host {
-    fn frames(&mut self, index: u32) -> EeGfxFrames {
+    fn frames(&mut self, index: u32) -> Frames {
         self.calls.push(format!("frames {index}"));
         self.frames
     }
@@ -64,11 +64,11 @@ impl ConfirmHost for Host {
         self.calls.push("enemy".into());
         self.enemy
     }
-    fn confirm_goal(&mut self, goal_index: u32, [x, y]: [i32; 2]) -> EeGfxConfirmGoal {
+    fn confirm_goal(&mut self, goal_index: u32, [x, y]: [i32; 2]) -> ConfirmGoal {
         self.calls.push(format!("goal {goal_index} {x} {y}"));
         self.goal
     }
-    fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
+    fn confirm_unit(&mut self) -> ConfirmUnit {
         self.calls.push("unit".into());
         self.unit
     }
@@ -82,8 +82,8 @@ impl ConfirmHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 3.0,
         start_size: 0.5,
         duration: 1000,
@@ -96,21 +96,21 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn host() -> Host {
-    Host { frames: EeGfxFrames { start: 2, time: 40, count: 4, last: 5 }, ..Default::default() }
+    Host { frames: Frames { start: 2, time: 40, count: 4, last: 5 }, ..Default::default() }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> OpResult {
     confirm(op, of!(r, Confirm), g, h)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> Vec<String> {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> Vec<String> {
     let mut x = LogRaster::default();
     drawn_effect(&mut x, r, g, pictures);
     x.calls
 }
 
-fn made(op: EffectOp, h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::CONFIRMATION);
+fn made(op: EffectOp, h: &mut Host) -> EffectRecord {
+    let mut r = EffectRecord::new(GraphicKind::CONFIRMATION);
     assert_eq!(run(op, &mut r, &facts(), h), Ok(()));
     r
 }
@@ -139,7 +139,7 @@ fn the_colour_and_size_follow_the_command() {
     ] {
         let mut h = host();
         let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
-        let g = EeGfxGraphicFacts { int_param1: number, ..facts() };
+        let g = GraphicFacts { int_param1: number, ..facts() };
         assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
         let c = own!(r, Confirm);
         assert_eq!((c.confirms, c.color, r.base.bounding_radius), (confirms, color, 3.0));
@@ -153,14 +153,14 @@ fn the_colour_and_size_follow_the_command() {
         // without a unit: the start sizes
         let mut h = host();
         let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
-        let _ = run(EffectOp::SetUp, &mut r, &EeGfxGraphicFacts { has_unit: false, ..g }, &mut h);
+        let _ = run(EffectOp::SetUp, &mut r, &GraphicFacts { has_unit: false, ..g }, &mut h);
         assert_eq!((own!(r, Confirm).start_size, own!(r, Confirm).end_size, own!(r, Confirm).color), (0.5, 3.0, color));
         assert!(!h.calls.contains(&"selection".to_string()));
     }
     // an attack on an enemy's unit
     let mut h = Host { enemy: true, ..host() };
     let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
-    let _ = run(EffectOp::SetUp, &mut r, &EeGfxGraphicFacts { int_param1: 4, ..facts() }, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &GraphicFacts { int_param1: 4, ..facts() }, &mut h);
     assert_eq!(own!(r, Confirm).color, RED);
     assert_eq!(h.calls, ["media", "selection", "enemy", "frames 0"]);
 }
@@ -168,12 +168,12 @@ fn the_colour_and_size_follow_the_command() {
 #[test]
 fn a_move_shows_the_units_goal() {
     for (goal, color) in [
-        (EeGfxConfirmGoal::NoUnit, PINK),
-        (EeGfxConfirmGoal::Blocked, RED),
-        (EeGfxConfirmGoal::Forced, GREEN),
-        (EeGfxConfirmGoal::Move, ORANGE),
-        (EeGfxConfirmGoal::Unloading, YELLOW),
-        (EeGfxConfirmGoal::Other, PINK),
+        (ConfirmGoal::NoUnit, PINK),
+        (ConfirmGoal::Blocked, RED),
+        (ConfirmGoal::Forced, GREEN),
+        (ConfirmGoal::Move, ORANGE),
+        (ConfirmGoal::Unloading, YELLOW),
+        (ConfirmGoal::Other, PINK),
     ] {
         for index in [0, 1] {
             let mut h = Host { goal, ..host() };
@@ -183,7 +183,7 @@ fn a_move_shows_the_units_goal() {
             let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
             assert_eq!(own!(r, Confirm).color, color);
             assert_eq!(h.calls[1], format!("goal {index} 12 -4"));
-            let sized = index == 0 && goal != EeGfxConfirmGoal::NoUnit;
+            let sized = index == 0 && goal != ConfirmGoal::NoUnit;
             assert_eq!(own!(r, Confirm).end_size, if sized { 2.5 } else { 3.0 });
         }
     }
@@ -191,12 +191,10 @@ fn a_move_shows_the_units_goal() {
 
 #[test]
 fn the_ring_ages_follows_its_unit_and_animates() {
-    let mut h = Host {
-        unit: EeGfxConfirmUnit { position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, ..Default::default() },
-        ..host()
-    };
+    let mut h =
+        Host { unit: ConfirmUnit { position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, ..Default::default() }, ..host() };
     let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
-    let g = EeGfxGraphicFacts { int_param1: 2, ..facts() };
+    let g = GraphicFacts { int_param1: 2, ..facts() };
     let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
     h.calls.clear();
     // 100 ms: 2.5 frames of 40 ms rounded to even, 2 frames, 20 ms left
@@ -207,29 +205,24 @@ fn the_ring_ages_follows_its_unit_and_animates() {
     // past the last frame: ends without flag 1, back to the start with it
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     assert_eq!(own!(r, Confirm).frame, 4);
-    assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &GraphicFacts { flag1: true, ..g }, &mut h), Ok(()));
     assert_eq!(own!(r, Confirm).frame, 2);
     // a tree: an id-based spot on its tile, on the ground
-    h.unit = EeGfxConfirmUnit { tree: true, id: 7, tile_size: 2, tile_x: 10, tile_y: 20, ..h.unit };
+    h.unit = ConfirmUnit { tree: true, id: 7, tile_size: 2, tile_x: 10, tile_y: 20, ..h.unit };
     h.calls.clear();
-    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &GraphicFacts { flag1: true, ..g }, &mut h);
     // id 7: (7 % 3 - 1) x 2 x 0.125 + 1 + 10, (7 / 3 % 3 - 1) x 2 x 0.125 + 1 + 20
     assert_eq!(r.base.position, Ge3DPoint { x: 11.0, y: 21.25, z: 7.0 });
     assert_eq!(h.calls[2], "terrain 11 21.25");
     // a unit without hit points: its top point
-    h.unit = EeGfxConfirmUnit {
-        tree: false,
-        dead_top: true,
-        top: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-        scale: 2.0,
-        ..h.unit
-    };
-    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
+    h.unit =
+        ConfirmUnit { tree: false, dead_top: true, top: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, scale: 2.0, ..h.unit };
+    let _ = run(EffectOp::Step, &mut r, &GraphicFacts { flag1: true, ..g }, &mut h);
     assert_eq!(r.base.position, Ge3DPoint { x: 102.0, y: 4.0, z: 3.0 });
     // a move or no unit: it stays
     h.calls.clear();
     own_mut!(r, Confirm).confirms = Some(Confirms::Move);
-    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &GraphicFacts { flag1: true, ..g }, &mut h);
     assert_eq!(h.calls, ["frames 0"]);
     // past the duration
     own_mut!(r, Confirm).age = 1000.0;
@@ -240,7 +233,7 @@ fn the_ring_ages_follows_its_unit_and_animates() {
 fn the_ring_queues_in_2_and_draws_in_pass_4() {
     let mut h = host();
     let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
-    let g = EeGfxGraphicFacts { int_param1: 3, ..facts() };
+    let g = GraphicFacts { int_param1: 3, ..facts() };
     let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
     own_mut!(r, Confirm).age = 500.0;
     own_mut!(r, Confirm).frame = 4;

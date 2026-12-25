@@ -2,7 +2,7 @@ use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use super::*;
 use crate::renderer::model_store::{ModelDrawState, ModelStore};
-use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::quads::{GeColor, TexCoord};
 
 fn point(x: f32, y: f32, z: f32) -> MeshVertex {
     MeshVertex { point: Some(Ge3DPoint { x, y, z }), ..MeshVertex::default() }
@@ -26,9 +26,9 @@ fn a_mesh_is_stored_as_the_ge_arrays_store_it() {
     let mut b = BuiltModels::default();
     let id = quad(&mut b, true);
     let colors = [MeshVertex {
-        color: Some(EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 }),
+        color: Some(GeColor { red: 1.0, green: 0.5, blue: 0.0 }),
         opacity: Some(0.25),
-        coord: Some(EeGfxTexCoord { u: 0.75, v: 0.5 }),
+        coord: Some(TexCoord { u: 0.75, v: 0.5 }),
         normal: Some(GeVector::new(0.0, 0.0, 1.0)),
         ..MeshVertex::default()
     }];

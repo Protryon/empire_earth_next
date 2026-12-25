@@ -7,10 +7,10 @@ use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::world::{PlayerView, UnitView};
 use ee_sim::World;
 
-use crate::effects::farm::EeGfxFarmUnit;
-use crate::effects::nuclear::EeGfxUnitTile;
-use crate::effects::vent::EeGfxVentUnit;
-use crate::scene::quads::EeGfxColor;
+use crate::effects::farm::FarmUnit;
+use crate::effects::nuclear::UnitTile;
+use crate::effects::vent::VentUnit;
+use crate::scene::quads::GeColor;
 
 fn the(unit: Option<UnitView<'_>>) -> UnitView<'_> {
     unit.expect("the effect's unit")
@@ -55,26 +55,23 @@ pub fn unit_hidden(world: &World, unit: Option<UnitView<'_>>, player: Option<Pla
 }
 
 /// `mUnit->mComplexUnit->mPlayer->mColor`
-pub fn player_color(world: &World, unit: Option<UnitView<'_>>) -> EeGfxColor {
+pub fn player_color(world: &World, unit: Option<UnitView<'_>>) -> GeColor {
     let c = complex(world, unit).player_in(world).expect("a unit's owner").color();
-    EeGfxColor { red: c[0], green: c[1], blue: c[2] }
+    GeColor { red: c[0], green: c[1], blue: c[2] }
 }
 
 /// The nuclear explosion's place off the map: whether the unit is on it, its class's tile size, its tile.
-pub fn unit_tile(world: &World, unit: Option<UnitView<'_>>) -> EeGfxUnitTile {
+pub fn unit_tile(world: &World, unit: Option<UnitView<'_>>) -> UnitTile {
     let u = the(unit);
     let size = u.class_in(world).expect("a unit's class").unit_class().fields.tile_size;
     let (x, y) = u.tile_or_far();
-    EeGfxUnitTile { on_map: u.has_tile_node(), size: size as f32, x: x as i32 as f32, y: y as i32 as f32 }
+    UnitTile { on_map: u.has_tile_node(), size: size as f32, x: x as i32 as f32, y: y as i32 as f32 }
 }
 
 /// The damage vent's unit: dead (its complex unit's command), its stats' maximum hit points.
-pub fn vent_unit(world: &World, unit: Option<UnitView<'_>>) -> EeGfxVentUnit {
+pub fn vent_unit(world: &World, unit: Option<UnitView<'_>>) -> VentUnit {
     let max = the(unit).stats().expect("a unit's stats").max_hit_points() as i32;
-    EeGfxVentUnit {
-        dead: complex(world, unit).command_type() == EEUnitActionID::kActionDead,
-        max_hit_points: max as f32,
-    }
+    VentUnit { dead: complex(world, unit).command_type() == EEUnitActionID::kActionDead, max_hit_points: max as f32 }
 }
 
 /// `mUnit->GetClass()->GetScale()`
@@ -93,12 +90,12 @@ pub fn market_unbuilt(world: &World, unit: Option<UnitView<'_>>) -> bool {
 }
 
 /// The farm's unit: its tile, its class's tile size, its complex unit's build state and crop variant (`cloaked`).
-pub fn farm_unit(world: &World, unit: Option<UnitView<'_>>) -> EeGfxFarmUnit {
+pub fn farm_unit(world: &World, unit: Option<UnitView<'_>>) -> FarmUnit {
     let unit = the(unit);
     let c = complex(world, Some(unit));
     let size = unit.class_in(world).expect("a unit's class").unit_class().fields.tile_size;
     let variant = c.complex_fields().cloaked;
-    EeGfxFarmUnit { tile: unit.rts_fields().tile_xy, tile_size: size, built: c.is_built(), variant: variant as i32 }
+    FarmUnit { tile: unit.rts_fields().tile_xy, tile_size: size, built: c.is_built(), variant: variant as i32 }
 }
 
 /// `mUnit->mUnitClass->mSelectionSize`

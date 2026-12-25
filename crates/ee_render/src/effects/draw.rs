@@ -3,10 +3,10 @@
 //! ask for is all in [`EffectPictures`].
 
 use crate::effects::confirm::CommandPicture;
-use crate::effects::op::EeGfxGraphicFacts;
-use crate::effects::parts::EeGfx2DPart;
-use crate::effects::record::{EeGfxEffectRecord, EffectBase, EffectState as S};
-use crate::effects::vent::EeGfxFrames;
+use crate::effects::op::GraphicFacts;
+use crate::effects::parts::FlatPart;
+use crate::effects::record::{EffectBase, EffectRecord, EffectState as S};
+use crate::effects::vent::Frames;
 use crate::effects::{
     additive, aged, beam, confirm, decal, farm, follow, glow, hurricane, icon, icons, nuclear, orbit, particles, parts,
     quake, rising, shockwave, shot, sprite, tracer, trail, vent, volcano, vortex, wall, weather,
@@ -15,8 +15,8 @@ use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::renderer::scene_pass::ScenePass;
 use crate::renderer::scene_state::ShadingSource;
 use crate::scene::draw_list::DrawList;
-use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
-use crate::scene::lighting::EeGfxLighting;
+use crate::scene::draw_names::{DrawnModel, DrawnTexture};
+use crate::scene::lighting::SceneLighting;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -78,7 +78,7 @@ pub struct Look {
     /// what the piece and what is behind it count
     pub blending: (BlendFactor, BlendFactor),
     pub shading: ShadingSource,
-    pub lighting: EeGfxLighting,
+    pub lighting: SceneLighting,
 }
 
 impl Look {
@@ -87,14 +87,14 @@ impl Look {
         depth: ZBufferMode::TestOnly,
         blending: (BlendFactor::One, BlendFactor::One),
         shading: ShadingSource::Material,
-        lighting: EeGfxLighting::White,
+        lighting: SceneLighting::White,
     };
     /// Blended by its texture's alpha, lit as a unit, hiding nothing that comes later.
     pub const BLENDED: Look = Look {
         depth: ZBufferMode::TestOnly,
         blending: (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha),
         shading: ShadingSource::Material,
-        lighting: EeGfxLighting::Unit,
+        lighting: SceneLighting::Unit,
     };
     /// As a unit's model: blended, and hiding what is behind it.
     pub const SOLID: Look = Look { depth: ZBufferMode::TestAndWrite, ..Look::BLENDED };
@@ -104,30 +104,30 @@ impl Look {
 /// would be told.
 pub trait EffectPictures {
     /// the model of its graphic object
-    fn model(&self) -> EeGfxModel;
+    fn model(&self) -> DrawnModel;
     /// the graphic object's model of the state `index`
-    fn model_at(&self, index: u32) -> EeGfxModel;
+    fn model_at(&self, index: u32) -> DrawnModel;
     /// the graphic object's texture of the state `index`
-    fn texture(&self, index: u32) -> EeGfxTexture;
+    fn texture(&self, index: u32) -> DrawnTexture;
     /// the graphic object's animation `index`
-    fn frames(&self, index: u32) -> EeGfxFrames;
+    fn frames(&self, index: u32) -> Frames;
     /// the model of the graphic object's part `index` that circles around it
-    fn orbital_model(&self, index: u32) -> EeGfxModel;
+    fn orbital_model(&self, index: u32) -> DrawnModel;
     /// its unit's model of the state `index`
-    fn unit_model_at(&self, index: u32) -> EeGfxModel;
+    fn unit_model_at(&self, index: u32) -> DrawnModel;
     /// the plane that a flat effect shows its texture on
-    fn plane(&self) -> EeGfxModel;
+    fn plane(&self) -> DrawnModel;
     /// the effect's parts
     fn part_count(&self) -> u32;
-    fn part(&self, index: u32) -> EeGfx2DPart;
-    fn part_frames(&self, index: u32) -> EeGfxFrames;
-    fn part_texture(&self, index: u32) -> EeGfxTexture;
+    fn part(&self, index: u32) -> FlatPart;
+    fn part_frames(&self, index: u32) -> Frames;
+    fn part_texture(&self, index: u32) -> DrawnTexture;
     /// the ground under each of the marching icons shown
     fn grounds(&self) -> &[Option<Ge3DPoint>];
     /// whether the player wants to see blood
     fn blood(&self) -> bool;
     /// a command confirmation's picture, one of the units' (`x` has their media)
-    fn command_texture(&self, x: &DrawList<'_>, picture: CommandPicture) -> EeGfxTexture;
+    fn command_texture(&self, x: &DrawList<'_>, picture: CommandPicture) -> DrawnTexture;
 }
 
 /// An effect as its draw sees it: what all have and its kind's own state.
@@ -138,7 +138,7 @@ pub struct Shown<'a, T> {
 }
 
 /// The draws of the effect `r` into `x`.
-pub fn draw_effect(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList<'_>) {
+pub fn draw_effect(r: &EffectRecord, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList<'_>) {
     let base = &r.base;
     match &r.own {
         S::Volcano(own) => volcano::draw(Shown { base, own }, g, x),
@@ -181,18 +181,18 @@ pub fn draw_effect(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &dyn 
 #[cfg(test)]
 #[derive(Clone, Default)]
 pub struct TestPictures {
-    pub model: EeGfxModel,
-    pub models: Vec<EeGfxModel>,
-    pub unit_models: Vec<EeGfxModel>,
-    pub orbital_models: Vec<EeGfxModel>,
-    pub plane: EeGfxModel,
-    pub texture: EeGfxTexture,
-    pub frames: EeGfxFrames,
-    pub parts: Vec<EeGfx2DPart>,
-    pub part_frames: EeGfxFrames,
+    pub model: DrawnModel,
+    pub models: Vec<DrawnModel>,
+    pub unit_models: Vec<DrawnModel>,
+    pub orbital_models: Vec<DrawnModel>,
+    pub plane: DrawnModel,
+    pub texture: DrawnTexture,
+    pub frames: Frames,
+    pub parts: Vec<FlatPart>,
+    pub part_frames: Frames,
     pub grounds: Vec<Option<Ge3DPoint>>,
     pub blood: bool,
-    pub command_textures: Vec<EeGfxTexture>,
+    pub command_textures: Vec<DrawnTexture>,
     /// what the draws asked for, in order
     pub asked: std::cell::RefCell<Vec<String>>,
 }
@@ -213,8 +213,8 @@ impl TestPictures {
 #[cfg(test)]
 pub fn drawn_effect(
     x: &mut crate::scene::draw_names::LogRaster,
-    r: &EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
+    r: &EffectRecord,
+    g: &GraphicFacts,
     pictures: &TestPictures,
 ) {
     x.drawn(true, |l| draw_effect(r, g, pictures, l));
@@ -222,41 +222,41 @@ pub fn drawn_effect(
 
 #[cfg(test)]
 impl EffectPictures for TestPictures {
-    fn model(&self) -> EeGfxModel {
+    fn model(&self) -> DrawnModel {
         self.ask("model");
         self.model
     }
-    fn model_at(&self, index: u32) -> EeGfxModel {
+    fn model_at(&self, index: u32) -> DrawnModel {
         self.ask(format!("model {index}"));
         self.models.get(index as usize).copied().unwrap_or_default()
     }
-    fn texture(&self, index: u32) -> EeGfxTexture {
+    fn texture(&self, index: u32) -> DrawnTexture {
         self.ask(format!("texture {index}"));
         self.texture
     }
-    fn frames(&self, _index: u32) -> EeGfxFrames {
+    fn frames(&self, _index: u32) -> Frames {
         self.frames
     }
-    fn orbital_model(&self, index: u32) -> EeGfxModel {
+    fn orbital_model(&self, index: u32) -> DrawnModel {
         self.orbital_models.get(index as usize).copied().unwrap_or_default()
     }
-    fn unit_model_at(&self, index: u32) -> EeGfxModel {
+    fn unit_model_at(&self, index: u32) -> DrawnModel {
         self.ask(format!("unit model {index}"));
         self.unit_models.get(index as usize).copied().unwrap_or_default()
     }
-    fn plane(&self) -> EeGfxModel {
+    fn plane(&self) -> DrawnModel {
         self.plane
     }
     fn part_count(&self) -> u32 {
         self.parts.len() as u32
     }
-    fn part(&self, index: u32) -> EeGfx2DPart {
+    fn part(&self, index: u32) -> FlatPart {
         self.parts[index as usize]
     }
-    fn part_frames(&self, _index: u32) -> EeGfxFrames {
+    fn part_frames(&self, _index: u32) -> Frames {
         self.part_frames
     }
-    fn part_texture(&self, _index: u32) -> EeGfxTexture {
+    fn part_texture(&self, _index: u32) -> DrawnTexture {
         self.texture
     }
     fn grounds(&self) -> &[Option<Ge3DPoint>] {
@@ -265,7 +265,7 @@ impl EffectPictures for TestPictures {
     fn blood(&self) -> bool {
         self.blood
     }
-    fn command_texture(&self, _x: &DrawList<'_>, picture: CommandPicture) -> EeGfxTexture {
+    fn command_texture(&self, _x: &DrawList<'_>, picture: CommandPicture) -> DrawnTexture {
         self.ask(format!("command texture {picture:?}"));
         self.command_textures.get(picture as usize).copied().unwrap_or_default()
     }

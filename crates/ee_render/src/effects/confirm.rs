@@ -22,19 +22,19 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::state::{EffectOf, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
-use crate::scene::lighting::EeGfxLighting;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::lighting::SceneLighting;
+use crate::scene::quads::GeColor;
 
-const GREEN: EeGfxColor = EeGfxColor { red: 0.37, green: 1.0, blue: 0.37 };
-const ORANGE: EeGfxColor = EeGfxColor { red: 0.94, green: 0.61, blue: 0.26 };
-const RED: EeGfxColor = EeGfxColor { red: 1.0, green: 0.15, blue: 0.15 };
-const YELLOW: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 0.1 };
-const PINK: EeGfxColor = EeGfxColor { red: 1.0, green: 0.5, blue: 1.0 };
+const GREEN: GeColor = GeColor { red: 0.37, green: 1.0, blue: 0.37 };
+const ORANGE: GeColor = GeColor { red: 0.94, green: 0.61, blue: 0.26 };
+const RED: GeColor = GeColor { red: 1.0, green: 0.15, blue: 0.15 };
+const YELLOW: GeColor = GeColor { red: 1.0, green: 1.0, blue: 0.1 };
+const PINK: GeColor = GeColor { red: 1.0, green: 0.5, blue: 1.0 };
 /// `GEColor()`
-const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+const WHITE: GeColor = GeColor { red: 1.0, green: 1.0, blue: 1.0 };
 
 /// Which command a confirmation answers: its row's first whole number.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,9 +75,9 @@ pub enum CommandPicture {
 
 /// The command confirmation's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxEffectConfirm {
+pub struct EffectConfirm {
     /// `color`
-    pub color: EeGfxColor,
+    pub color: GeColor,
     /// the command it answers, and the queue's copy
     pub confirms: Option<Confirms>,
     pub draw_confirms: Option<Confirms>,
@@ -94,9 +94,9 @@ pub struct EeGfxEffectConfirm {
     pub goal_index: u32,
 }
 
-impl Default for EeGfxEffectConfirm {
+impl Default for EffectConfirm {
     fn default() -> Self {
-        EeGfxEffectConfirm {
+        EffectConfirm {
             color: WHITE,
             confirms: Some(Confirms::default()),
             draw_confirms: None,
@@ -114,7 +114,7 @@ impl Default for EeGfxEffectConfirm {
 
 /// The goal that a confirmed move left with its unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EeGfxConfirmGoal {
+pub enum ConfirmGoal {
     /// no unit or no complex unit
     #[default]
     NoUnit,
@@ -133,7 +133,7 @@ pub enum EeGfxConfirmGoal {
 /// Where the unit stands for the confirmation: its position; a tree's id, class tile size and tile; else whether it
 /// has no hit points, a complex unit and a model (`dead_top`) and then the model's top point and the scale.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxConfirmUnit {
+pub struct ConfirmUnit {
     pub position: Ge3DPoint,
     pub tree: bool,
     pub id: i32,
@@ -150,21 +150,21 @@ pub trait ConfirmHost: EffectHost + PlaceHost + FramesHost {
     fn own_media(&mut self) -> Result<()>;
     fn selection_size(&mut self) -> f32;
     fn confirm_enemy(&mut self) -> bool;
-    fn confirm_goal(&mut self, goal_index: u32, tile: [i32; 2]) -> EeGfxConfirmGoal;
-    fn confirm_unit(&mut self) -> EeGfxConfirmUnit;
+    fn confirm_goal(&mut self, goal_index: u32, tile: [i32; 2]) -> ConfirmGoal;
+    fn confirm_unit(&mut self) -> ConfirmUnit;
     fn terrain_z(&mut self, x: f32, y: f32) -> f32;
     fn effect_queue(&mut self, r: &mut EffectBase) -> OpResult;
 }
 
 /// The sizes of a ring on a unit: its selection circle's.
-fn unit_sizes<H: ConfirmHost>(c: &mut EeGfxEffectConfirm, h: &mut H) {
+fn unit_sizes<H: ConfirmHost>(c: &mut EffectConfirm, h: &mut H) {
     let selection = h.selection_size();
     c.start_size = selection * 1.25 * c.start_size;
     c.end_size = selection * 1.25;
 }
 
 /// `SetUp`.
-fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EffectConfirm>, g: &GraphicFacts, h: &mut H) -> OpResult {
     let c = &mut *r.own;
     c.start_size = g.start_size;
     let height = g.size;
@@ -197,15 +197,15 @@ fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGra
         Some(Confirms::Move) => {
             let (index, position) = (r.own.goal_index, r.base.position);
             let goal = h.confirm_goal(index, [um::floor(position.x), um::floor(position.y)]);
-            if goal != EeGfxConfirmGoal::NoUnit && index == 0 {
+            if goal != ConfirmGoal::NoUnit && index == 0 {
                 unit_sizes(r.own, h);
             }
             r.own.color = match goal {
-                EeGfxConfirmGoal::Blocked => RED,
-                EeGfxConfirmGoal::Forced => GREEN,
-                EeGfxConfirmGoal::Move => ORANGE,
-                EeGfxConfirmGoal::Unloading => YELLOW,
-                EeGfxConfirmGoal::NoUnit | EeGfxConfirmGoal::Other => PINK,
+                ConfirmGoal::Blocked => RED,
+                ConfirmGoal::Forced => GREEN,
+                ConfirmGoal::Move => ORANGE,
+                ConfirmGoal::Unloading => YELLOW,
+                ConfirmGoal::NoUnit | ConfirmGoal::Other => PINK,
             };
         }
         None => {}
@@ -219,7 +219,7 @@ fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGra
 }
 
 /// `Step`.
-fn step<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn step<H: ConfirmHost>(r: &mut EffectOf<'_, EffectConfirm>, g: &GraphicFacts, h: &mut H) -> OpResult {
     let frames = h.frames(0);
     let current = r.own.frame;
     let mut frame = current;
@@ -265,12 +265,7 @@ fn step<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraph
 }
 
 /// The ring, facing the camera, in its command's picture.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectConfirm>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, EffectConfirm>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.plane();
     let (c, position) = (*r.own, r.base.position);
     // clamped as the original (a NaN stays NaN, as f32::clamp keeps it)
@@ -280,7 +275,7 @@ pub(crate) fn draw(
         return;
     }
     x.set_fog(false);
-    x.look(Look { lighting: EeGfxLighting::White, ..Look::BLENDED }, g);
+    x.look(Look { lighting: SceneLighting::White, ..Look::BLENDED }, g);
     x.set_zcompare(CompareFunction::Less);
     let mut t = GeTransformation::default();
     t.place(&position);
@@ -307,8 +302,8 @@ pub(crate) fn draw(
 /// The command confirmation's operations.
 pub fn confirm<H: ConfirmHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectConfirm>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectConfirm>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {

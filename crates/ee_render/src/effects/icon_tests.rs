@@ -3,9 +3,9 @@
 use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
-use crate::effects::orbit::{EeGfxAnimation, EeGfxOrbital};
+use crate::effects::orbit::{Orbital, PlayedAnimation};
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::state::{EffectBase, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 
@@ -39,14 +39,14 @@ impl OrbitalHost for Host {
     fn orbital_count(&mut self) -> u32 {
         self.orbitals
     }
-    fn orbital(&mut self, index: u32) -> EeGfxOrbital {
-        EeGfxOrbital { speed: 1.0 + index as f32, angle: 0.5 }
+    fn orbital(&mut self, index: u32) -> Orbital {
+        Orbital { speed: 1.0 + index as f32, angle: 0.5 }
     }
 }
 
 impl IconHost for Host {
-    fn animation(&mut self) -> EeGfxAnimation {
-        EeGfxAnimation { start: 2, frame_time: 40, frame_count: 5 }
+    fn animation(&mut self) -> PlayedAnimation {
+        PlayedAnimation { start: 2, frame_time: 40, frame_count: 5 }
     }
     fn unit_raised_position(&mut self) -> Ge3DPoint {
         self.calls.push("raised".into());
@@ -60,8 +60,8 @@ impl IconHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 2.0,
         start_size: 1.0,
         param1: 0.5,
@@ -76,16 +76,16 @@ fn facts() -> EeGfxGraphicFacts {
         speed: 0.1,
         alpha_ref: 0.75,
         has_effect: true,
-        ..EeGfxGraphicFacts::default()
+        ..GraphicFacts::default()
     }
 }
 
-fn run(op: EffectOp, r: &mut Box<EeGfxEffectRecord>, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut Box<EffectRecord>, g: &GraphicFacts, h: &mut Host) -> OpResult {
     icon(op, of!(r, Icon), g, h)
 }
 
-fn record(kind: GraphicKind) -> Box<EeGfxEffectRecord> {
-    Box::new(EeGfxEffectRecord::new(kind))
+fn record(kind: GraphicKind) -> Box<EffectRecord> {
+    Box::new(EffectRecord::new(kind))
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn queue_skips_an_unbuilt_market_and_keeps_the_draw_copies() {
     h.base = Some(Stop::Unseen);
     assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h), Err(Stop::Unseen));
     // flag 2: no base queue
-    let g = EeGfxGraphicFacts { flag2: true, ..facts() };
+    let g = GraphicFacts { flag2: true, ..facts() };
     h.market = true;
     assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
     assert_eq!(h.calls, ["base"]);
@@ -175,7 +175,7 @@ fn step_ages_turns_the_orbitals_and_follows() {
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     h.calls.clear();
-    let g = EeGfxGraphicFacts { duration: 150, ..facts() };
+    let g = GraphicFacts { duration: 150, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     assert_eq!(h.calls, ["raised", "move", "raised", "move"]);
@@ -193,7 +193,7 @@ fn it_draws_the_tweened_model_and_restores_the_fog() {
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
     own_mut!(r, Icon).icon.draw_frame = 4;
-    let g = EeGfxGraphicFacts { int_param1: 3, int_param2: 1, ..facts() };
+    let g = GraphicFacts { int_param1: 3, int_param2: 1, ..facts() };
     x.calls.clear();
     let pictures = TestPictures::default();
     drawn_effect(&mut x, &r, &g, &pictures);
@@ -206,7 +206,7 @@ fn it_draws_the_tweened_model_and_restores_the_fog() {
     assert!(calls.find("scroll u").unwrap() < calls.find("draw").unwrap());
     // flag 1: alpha blended, prelit, z writes; no scroll
     x.calls.clear();
-    let g = EeGfxGraphicFacts { flag1: true, ..facts() };
+    let g = GraphicFacts { flag1: true, ..facts() };
     drawn_effect(&mut x, &r, &g, &TestPictures::default());
     let calls = x.calls.join("|");
     assert!(
@@ -233,7 +233,7 @@ fn repair_reloads_and_copies_the_orbitals_again() {
     assert_eq!((own!(r, Icon).icon.scale, own!(r, Icon).orbit.count, own!(r, Icon).icon.frame), (2.0, 2, 2));
     // without a graphic effect the scale stays; the copies are appended as the original's
     own_mut!(r, Icon).icon.scale = 0.5;
-    let _ = run(EffectOp::Repair, &mut r, &EeGfxGraphicFacts { has_effect: false, ..facts() }, &mut h);
+    let _ = run(EffectOp::Repair, &mut r, &GraphicFacts { has_effect: false, ..facts() }, &mut h);
     assert_eq!(own!(r, Icon).icon.scale, 0.5);
     assert_eq!(own!(r, Icon).orbit.orbitals.as_deref().unwrap().list.len(), 4);
 }
@@ -241,14 +241,14 @@ fn repair_reloads_and_copies_the_orbitals_again() {
 #[test]
 fn the_goal_saves_its_time_left_after_the_icon() {
     let h = Host::default();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::GOAL);
+    let mut r = EffectRecord::new(GraphicKind::GOAL);
     own_mut!(r, Icon).icon.age = 2.5;
     own_mut!(r, Icon).icon.follow_unit = true;
     own_mut!(r, Icon).icon.time_left = 90_000;
     let mut f = WordFile::default();
     assert_eq!(icon_file(false, Ok(()), of!(r, Icon), &mut f), Ok(()));
     assert_eq!(f.items, [2.5f32.to_bits(), 1, 90_000]);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::GOAL);
+    let mut back = EffectRecord::new(GraphicKind::GOAL);
     assert_eq!(icon_file(true, Ok(()), of!(back, Icon), &mut f), Ok(()));
     assert_eq!(
         (own!(back, Icon).icon.age, own!(back, Icon).icon.follow_unit, own!(back, Icon).icon.time_left),
@@ -259,7 +259,7 @@ fn the_goal_saves_its_time_left_after_the_icon() {
     assert_eq!(icon_file(false, Err(Error::NotFound), of!(r, Icon), &mut none), Err(Error::NotFound));
     assert!(none.items.is_empty());
     // the icon writes no time left
-    let mut icon = EeGfxEffectRecord::new(GraphicKind::ICON);
+    let mut icon = EffectRecord::new(GraphicKind::ICON);
     own_mut!(icon, Icon).icon.follow_unit = true;
     let mut f = WordFile::default();
     let _ = icon_file(false, Ok(()), of!(icon, Icon), &mut f);

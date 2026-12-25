@@ -8,7 +8,7 @@ use ee_base::math::types::{GeRectangle, GeTransformation};
 use crate::renderer::lights::SceneLight;
 use crate::renderer::models::{Blend, Depth, Lighting, ModelState};
 use crate::renderer::terrain::{Fog, Ripple, TerrainLights};
-use crate::scene::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
+use crate::scene::lighting::{lighting, LightingInputs, LightingOp, SceneLighting};
 
 /// GE's fog attributes (`GERFogAttributes` less its density, which nothing reads).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -188,7 +188,7 @@ impl SceneState {
     }
 
     /// The lighting set-up `kind` from `inputs`.
-    pub fn set_lighting(&mut self, kind: EeGfxLighting, inputs: &EeGfxLightingInputs) {
+    pub fn set_lighting(&mut self, kind: SceneLighting, inputs: &LightingInputs) {
         lighting(kind, inputs, |op| match op {
             LightingOp::Fog(on) => self.fog_on = on,
             LightingOp::FogColor(color) => self.set_fog_color(color),

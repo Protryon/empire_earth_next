@@ -44,7 +44,7 @@ fn ceil_unsigned(value: f32) -> u32 {
 
 /// `SetMap`'s results.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxMiniMapTransforms {
+pub struct MiniMapTransforms {
     pub map_to_pixel: GeTransformation,
     pub pixel_to_map: GeTransformation,
     pub map_to_cell: GeTransformation,
@@ -95,7 +95,7 @@ fn grid(map: MapExtent, side: f32, last: f32, diagonal: f32) -> (GeTransformatio
 }
 
 /// `SetMap` for a map of `map`'s extent.
-pub fn transforms(map: MapExtent) -> EeGfxMiniMapTransforms {
+pub fn transforms(map: MapExtent) -> MiniMapTransforms {
     let MapExtent { height, width, .. } = map;
     let (larger, mut smaller) =
         if height > width { (height as f32, width as f32) } else { (width as f32, height as f32) };
@@ -117,7 +117,7 @@ pub fn transforms(map: MapExtent) -> EeGfxMiniMapTransforms {
     }
     let pixel_height = ceil_unsigned(d);
     let (map_to_cell, cell_to_map) = grid(map, smaller, smaller - 1.0, diagonal);
-    EeGfxMiniMapTransforms { map_to_pixel, pixel_to_map, map_to_cell, cell_to_map, pixel_width, pixel_height }
+    MiniMapTransforms { map_to_pixel, pixel_to_map, map_to_cell, cell_to_map, pixel_width, pixel_height }
 }
 
 /// `ProjectToGround`: where a screen point's ray meets height `z` ahead of the near plane, else the ray's far point.
@@ -135,14 +135,14 @@ pub fn project_to_ground(vp: &GeViewport, orthographic: bool, point: Ge2DPoint, 
 
 /// `Refresh`'s corners: 0 bottom left, 1 bottom right, 2 top left, 3 top right (`mCorner0..3`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxMiniMapView {
+pub struct MiniMapView {
     pub corners: [Ge2DPoint; 4],
 }
 
 /// `Refresh`: the view `vp` with its camera turned to the same heading, pitched 30 degrees down and at least 5 high,
 /// its screen corners projected onto the ground and through `map_to_pixel`; the far corners pulled in so neither
 /// side is longer than the near edge (at least 32 pixels).
-pub fn view_trapezoid(vp: &GeViewport, orthographic: bool, map_to_pixel: &GeTransformation) -> EeGfxMiniMapView {
+pub fn view_trapezoid(vp: &GeViewport, orthographic: bool, map_to_pixel: &GeTransformation) -> MiniMapView {
     let mut v = *vp;
     let mut camera = v.camera;
     let direction = camera.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
@@ -171,7 +171,7 @@ pub fn view_trapezoid(vp: &GeViewport, orthographic: bool, map_to_pixel: &GeTran
         let scale = width / distance;
         c3 = Ge2DPoint { x: (c3.x - c1.x) * scale + c1.x, y: c1.y + (c3.y - c1.y) * scale };
     }
-    EeGfxMiniMapView { corners: [c0, c1, c2, c3] }
+    MiniMapView { corners: [c0, c1, c2, c3] }
 }
 
 /// The original's mini-map scale on a window of `width` x `height` (the UI's logical pixels): the window over

@@ -9,7 +9,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
-use crate::effects::farm_mesh::{crops, ground, EeGfxFarmField, FarmTerrain};
+use crate::effects::farm_mesh::{crops, ground, FarmField, FarmTerrain};
 use crate::scene::mesh::{Mesh, MeshTriangle, MeshVertex};
 use crate::view::golden_mouse::{check, Log, Rng};
 
@@ -103,14 +103,8 @@ fn the_farm_meshes_match_the_cpp_golden() {
         let _drop_y = g.r();
         let _screen = g.r();
         let (x, y, s) = (tile_x as f32, tile_y as f32, size as f32);
-        let field = EeGfxFarmField {
-            left: x,
-            top: y,
-            right: s + x - 1.0,
-            bottom: s + y - 1.0,
-            row_length: size + 1,
-            tile_size: s,
-        };
+        let field =
+            FarmField { left: x, top: y, right: s + x - 1.0, bottom: s + y - 1.0, row_length: size + 1, tile_size: s };
         let terrain = Terrain { salt };
         let rl = (size + 1) as usize;
         let mut v = vec![MeshVertex::default(); rl * rl];

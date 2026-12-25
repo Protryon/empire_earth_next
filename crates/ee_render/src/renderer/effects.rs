@@ -3,8 +3,8 @@
 //!
 //! Across all effect queues (`DrawPass2`, `DrawPass4`, `DrawPass5`, `DrawPass6`), every 3D effect emits one of two
 //! primitive types:
-//! - **Batched quads** ([`EffectQuadBatch`]): camera-facing additive glow sprites (`EE_GFX_BATCH_CAMERA`) and
-//!   alpha-blended ground sprites, ground quads, blended sprites, and upright strips/ribbons (`EE_GFX_BATCH_GROUND`),
+//! - **Batched quads** ([`EffectQuadBatch`]): camera-facing additive glow sprites (`BATCH_CAMERA`) and
+//!   alpha-blended ground sprites, ground quads, blended sprites, and upright strips/ribbons (`BATCH_GROUND`),
 //!   with per-vertex position, D3D `ARGB` colour, and texture coordinates.
 //! - **3D effect models** ([`ModelDraws`]): projectiles, calamities (volcano cone, tornadoes, shockwaves, beams),
 //!   plane sprites, smoke/fire meshes, and walls.
@@ -21,9 +21,9 @@ use super::textures::TextureId;
 /// Which classic effect batch produced a [`EffectQuadBatch`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EffectBatchKind {
-    /// `EE_GFX_BATCH_CAMERA` (0): camera-facing additive glow sprites (`Blend::Add`, no fog, white ambient).
+    /// `BATCH_CAMERA` (0): camera-facing additive glow sprites (`Blend::Add`, no fog, white ambient).
     CameraAdditive,
-    /// `EE_GFX_BATCH_GROUND` (1): alpha-blended ground sprites, quads, blended sprites, and strips/ribbons
+    /// `BATCH_GROUND` (1): alpha-blended ground sprites, quads, blended sprites, and strips/ribbons
     /// (`Blend::Alpha`, scene fog, prelit ambient).
     GroundBlended,
 }

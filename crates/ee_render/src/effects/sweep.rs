@@ -21,7 +21,7 @@ use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
 use ee_sim::world::UnitView;
 
 use crate::effects::effect::{self as obj};
-use crate::effects::live_effects::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use crate::effects::live_effects::{self as mgr, EffectArgs, EffectManager, EFMU, EFST};
 use crate::effects::world;
 use ee_sim::world::effect_store::EffectEntry;
 
@@ -190,7 +190,7 @@ impl PlayerUnitScan for SweepUnits {
 }
 
 /// Run after the simulation stops, on the game's own manager.
-pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world: &mut ee_sim::World) {
+pub fn sweep(m: &EffectManager, world: &ee_sim::world::WorldRead, sim_world: &mut ee_sim::World) {
     let session = m.session();
     let token = EffectScope { graphics: &m.graphics, world, session: &session };
     let tags = [EFSW, EFST, EFMU];
@@ -249,7 +249,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
 #[allow(clippy::too_many_arguments)]
 fn sweep_case(
     token: EffectScope<'_>,
-    m: &EeGfxEffectManager,
+    m: &EffectManager,
     kind: GraphicKind,
     entry: Entry,
     g: Option<GraphicEffectId>,
@@ -264,7 +264,7 @@ fn sweep_case(
     let (a, b) = (a.handle, b.handle);
     let mut handle = 0u32;
     token.graphic(g).lend_kind(Some(kind));
-    let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
+    let mut args = EffectArgs { graphic_effect: g, ..EffectArgs::default() };
     match entry {
         OnUnit => {
             args.entry = EffectEntry::Unit;

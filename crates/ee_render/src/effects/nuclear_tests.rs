@@ -5,7 +5,7 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::state::{EffectBase, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 
@@ -13,7 +13,7 @@ use ee_base::fs::Error;
 struct Host {
     calls: Vec<String>,
     queue_stop: Option<Stop>,
-    tile: EeGfxUnitTile,
+    tile: UnitTile,
     hidden: bool,
     space: Vec<(u32, u32)>,
 }
@@ -39,7 +39,7 @@ impl BlastHost for Host {
         self.calls.push("position".into());
         Ge3DPoint { x: 10.25, y: 20.5, z: 3.0 }
     }
-    fn unit_tile(&mut self) -> EeGfxUnitTile {
+    fn unit_tile(&mut self) -> UnitTile {
         self.tile
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
@@ -59,8 +59,8 @@ impl BlastHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 2.0,
         start_size: 8.0,
         duration: 1000,
@@ -78,13 +78,13 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster::default();
     let result = blast(op, of!(r, Blast), g, h);
     (result, x)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
     let mut x = LogRaster::default();
     drawn_effect(&mut x, r, g, pictures);
     x
@@ -92,8 +92,8 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 
 #[test]
 fn the_explosion_stands_on_the_ground_at_its_unit_or_its_tile() {
-    let mut h = Host { tile: EeGfxUnitTile { on_map: true, size: 2.0, x: 30.0, y: 40.0 }, ..Default::default() };
-    let mut r = EeGfxEffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
+    let mut h = Host { tile: UnitTile { on_map: true, size: 2.0, x: 30.0, y: 40.0 }, ..Default::default() };
+    let mut r = EffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
     own_mut!(r, Blast).blast.flash = 0.5;
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!((own!(r, Blast).blast.flash, own!(r, Blast).blast.rise), (0.0, 0.0));
@@ -118,7 +118,7 @@ fn the_explosion_stands_on_the_ground_at_its_unit_or_its_tile() {
 #[test]
 fn the_explosion_flashes_rises_and_ends_risen() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
+    let mut r = EffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(
         (own!(r, Blast).blast.flash, own!(r, Blast).blast.rise, own!(r, Blast).blast.scroll),
@@ -149,7 +149,7 @@ fn the_explosion_flashes_rises_and_ends_risen() {
 
 #[test]
 fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
+    let mut r = EffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
     r.base.transformation.m[0][3] = 1.0;
     r.base.transformation.m[1][3] = 2.0;
     r.base.transformation.m[2][3] = 3.0;
@@ -204,7 +204,7 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
 #[test]
 fn the_energy_wave_cycles_its_phase_for_its_duration() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WAVE);
+    let mut r = EffectRecord::new(GraphicKind::ENERGY_WAVE);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(h.calls, ["position", "move", "media"]);
@@ -212,7 +212,7 @@ fn the_energy_wave_cycles_its_phase_for_its_duration() {
         (r.base.transformation.m[0][3], r.base.transformation.m[2][3], r.base.bounding_radius),
         (10.25, 3.0, 2.0)
     );
-    let g = EeGfxGraphicFacts { param1: 200.0, ..facts() };
+    let g = GraphicFacts { param1: 200.0, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
     // 250 / 200 wraps once
     assert_eq!((own!(r, Blast).blast.phase, own!(r, Blast).age), (1.25 - 1.0, 0.25));
@@ -227,7 +227,7 @@ fn the_energy_wave_cycles_its_phase_for_its_duration() {
 #[test]
 fn the_energy_wave_takes_its_corners_and_draws_its_ground_quad() {
     let mut h = Host { space: vec![(11, 21)], ..Default::default() };
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WAVE);
+    let mut r = EffectRecord::new(GraphicKind::ENERGY_WAVE);
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     own_mut!(r, Blast).blast.phase = 0.5;
     h.calls.clear();
@@ -250,17 +250,17 @@ fn the_energy_wave_takes_its_corners_and_draws_its_ground_quad() {
 #[test]
 fn both_save_and_load_their_two_values() {
     let mut h = Host::default();
-    let mut n = EeGfxEffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
+    let mut n = EffectRecord::new(GraphicKind::NUCLEAR_EXPLOSION);
     own_mut!(n, Blast).blast.flash = 0.5;
     own_mut!(n, Blast).blast.rise = 0.25;
-    let mut w = EeGfxEffectRecord::new(GraphicKind::ENERGY_WAVE);
+    let mut w = EffectRecord::new(GraphicKind::ENERGY_WAVE);
     own_mut!(w, Blast).age = 0.75;
     own_mut!(w, Blast).blast.phase = 0.125;
     for r in [&mut n, &mut w] {
         let mut m = WordFile::default();
         assert_eq!(blast_file(false, of!(r, Blast), &mut m, &mut h), Ok(()));
         assert_eq!(m.items.len(), 2);
-        let mut back = EeGfxEffectRecord::new(r.base.kind);
+        let mut back = EffectRecord::new(r.base.kind);
         h.calls.clear();
         assert_eq!(blast_file(true, of!(back, Blast), &mut WordFile::new(m.items.clone()), &mut h), Ok(()));
         assert_eq!(h.calls, ["media"]);
@@ -274,7 +274,7 @@ fn both_save_and_load_their_two_values() {
             (own!(r, Blast).blast.flash, own!(r, Blast).blast.rise, own!(r, Blast).blast.phase, own!(r, Blast).age)
         );
         // one word short: the explosion's first error, the wave's phase read's
-        let mut short = EeGfxEffectRecord::new(r.base.kind);
+        let mut short = EffectRecord::new(r.base.kind);
         assert_eq!(
             blast_file(true, of!(short, Blast), &mut WordFile::new(m.items[..1].to_vec()), &mut h),
             Err(Error::EndOfFile)

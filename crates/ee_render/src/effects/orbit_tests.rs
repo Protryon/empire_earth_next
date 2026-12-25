@@ -4,7 +4,7 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
+use crate::effects::state::{EffectBase, EffectRandom, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 
@@ -13,8 +13,8 @@ struct Host {
     rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_stop: Option<Stop>,
-    orbitals: Vec<EeGfxOrbital>,
-    animation: EeGfxAnimation,
+    orbitals: Vec<Orbital>,
+    animation: PlayedAnimation,
 }
 
 impl EffectHost for Host {
@@ -54,13 +54,13 @@ impl OrbitalHost for Host {
     fn orbital_count(&mut self) -> u32 {
         self.orbitals.len() as u32
     }
-    fn orbital(&mut self, index: u32) -> EeGfxOrbital {
+    fn orbital(&mut self, index: u32) -> Orbital {
         self.orbitals[index as usize]
     }
 }
 
 impl OrbitHost for Host {
-    fn animation(&mut self) -> EeGfxAnimation {
+    fn animation(&mut self) -> PlayedAnimation {
         self.animation
     }
     fn animation_sound(&mut self, frame: u32, changed: bool) {
@@ -72,12 +72,12 @@ impl OrbitHost for Host {
 }
 
 fn host() -> Host {
-    let o = |speed| EeGfxOrbital { speed, angle: 0.5 };
+    let o = |speed| Orbital { speed, angle: 0.5 };
     Host { orbitals: vec![o(1.0), o(-2.0)], ..Default::default() }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 1.5,
         duration: 1000,
         tick_seconds: 0.5,
@@ -89,25 +89,25 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster::default();
     let result = orbit(op, of!(r, Orbit), g, h);
     (result, x)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
     let mut x = LogRaster::default();
     drawn_effect(&mut x, r, g, pictures);
     x
 }
 
-fn list(r: &EeGfxEffectRecord) -> &EeGfxOrbitals {
+fn list(r: &EffectRecord) -> &Orbitals {
     own!(r, Orbit).orbit.orbitals.as_deref().unwrap()
 }
 
 #[test]
 fn an_orbital_turns_at_its_speed_wrapped_to_pi() {
-    let mut o = EeGfxOrbital { speed: 2.0, angle: 3.0 };
+    let mut o = Orbital { speed: 2.0, angle: 3.0 };
     o.update(0.5);
     assert_eq!(o.angle, 4.0 - TWO_PI);
     o.speed = -20.0;
@@ -115,8 +115,8 @@ fn an_orbital_turns_at_its_speed_wrapped_to_pi() {
     assert_eq!(o.angle, ((((4.0 - TWO_PI) - 20.0) + TWO_PI + TWO_PI) + TWO_PI) + TWO_PI);
 }
 
-fn projectile(h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
+fn projectile(h: &mut Host) -> EffectRecord {
+    let mut r = EffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, Ge3DPoint { x: 5.0, y: 2.0, z: 1.0 });
     let _ = run(EffectOp::Start(EffectStart::Between { from, to }), &mut r, &facts(), h);
     r
@@ -157,7 +157,7 @@ fn the_projectile_flies_from_one_point_to_the_other() {
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(own!(r, Orbit).shot.position, 0.5);
     assert_eq!((r.base.transformation.m[0][3], r.base.transformation.m[2][3]), (3.0, 2.0));
-    let mut turned = EeGfxOrbital { speed: 1.0, angle: before };
+    let mut turned = Orbital { speed: 1.0, angle: before };
     turned.update(0.5);
     assert_eq!(list(&r).list[0].angle, turned.angle);
     // the queue keeps the position, the place and the angles
@@ -211,7 +211,7 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     let mut m = WordFile::default();
     assert_eq!(orbit_file(false, of!(r, Orbit), &mut m, &mut h), Ok(()));
     assert_eq!(m.items.len(), 8);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
+    let mut back = EffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
     h.calls.clear();
     assert_eq!(orbit_file(true, of!(back, Orbit), &mut WordFile::new(m.items.clone()), &mut h), Ok(()));
     let mut expected = ee_base::random::URandom::new(1);
@@ -227,7 +227,7 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     );
     assert_eq!((own!(back, Orbit).orbit.count, list(&back).list.len()), (2, 2));
     // a short file: the first error
-    let mut short = EeGfxEffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
+    let mut short = EffectRecord::new(GraphicKind::LINEAR_PROJECTILE);
     assert_eq!(
         orbit_file(true, of!(short, Orbit), &mut WordFile::new(m.items[..3].to_vec()), &mut h),
         Err(Error::EndOfFile)
@@ -237,13 +237,13 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
 }
 
 fn sick_host() -> Host {
-    Host { animation: EeGfxAnimation { start: 2, frame_time: 100, frame_count: 4 }, ..host() }
+    Host { animation: PlayedAnimation { start: 2, frame_time: 100, frame_count: 4 }, ..host() }
 }
 
 #[test]
 fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
     let mut h = sick_host();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::DISEASE);
+    let mut r = EffectRecord::new(GraphicKind::DISEASE);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     // the orbitals keep the graphic's angles (no draw)
@@ -259,12 +259,12 @@ fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!((own!(r, Orbit).aged.age, own!(r, Orbit).orbit.time, own!(r, Orbit).orbit.frame), (0.25, 50.0, 0));
     assert_eq!(h.calls, ["location", "move", "sound 0 true"]);
-    let mut turned = EeGfxOrbital { speed: 1.0, angle: 0.5 };
+    let mut turned = Orbital { speed: 1.0, angle: 0.5 };
     turned.update(0.5);
     assert_eq!(list(&r).list[0].angle, turned.angle);
     // under a frame: the same frame, no change
     h.calls.clear();
-    let short = EeGfxGraphicFacts { tick_time: 25.0, ..facts() };
+    let short = GraphicFacts { tick_time: 25.0, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &short, &mut h).0, Ok(()));
     assert_eq!((own!(r, Orbit).orbit.time, own!(r, Orbit).orbit.frame), (75.0, 0));
     assert_eq!(h.calls.last().unwrap(), "sound 0 false");
@@ -280,7 +280,7 @@ fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
     assert_eq!(h.calls, ["queue Units"]);
     // a dead unit or the end of its time: 7, untouched
     h.calls.clear();
-    let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
+    let dead = GraphicFacts { unit_hit_points: 0, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
     own_mut!(r, Orbit).aged.age = 0.9;
@@ -291,15 +291,15 @@ fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
 #[test]
 fn the_virus_follows_its_unit_and_scrolls_its_texture() {
     let mut h = sick_host();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::VIRUS);
+    let mut r = EffectRecord::new(GraphicKind::VIRUS);
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     assert_eq!(h.calls, ["media", "follow"]);
     h.calls.clear();
-    let g = EeGfxGraphicFacts { param1: 0.005, ..facts() };
+    let g = GraphicFacts { param1: 0.005, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
     assert_eq!(own!(r, Orbit).orbit.scroll, 0.005f32 * 250.0 - 1.0);
     assert_eq!(h.calls, ["follow", "sound 0 true"]);
-    let back = EeGfxGraphicFacts { param1: -0.005, ..facts() };
+    let back = GraphicFacts { param1: -0.005, ..facts() };
     let _ = run(EffectOp::Step, &mut r, &back, &mut h);
     assert_eq!(own!(r, Orbit).orbit.scroll, (0.005f32 * 250.0 - 1.0) + -0.005 * 250.0 + 1.0);
     let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
@@ -310,7 +310,7 @@ fn the_virus_follows_its_unit_and_scrolls_its_texture() {
 fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
     for kind in [GraphicKind::DISEASE, GraphicKind::VIRUS] {
         let mut h = sick_host();
-        let mut r = EeGfxEffectRecord::new(kind);
+        let mut r = EffectRecord::new(kind);
         let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
         own_mut!(r, Orbit).aged.location = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
         own_mut!(r, Orbit).orbit.draw_frame = 3;
@@ -339,7 +339,7 @@ fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
 fn the_disease_and_the_virus_save_and_load_time_frame_age_and_scroll() {
     for (kind, words) in [(GraphicKind::DISEASE, 3), (GraphicKind::VIRUS, 4)] {
         let mut h = sick_host();
-        let mut r = EeGfxEffectRecord::new(kind);
+        let mut r = EffectRecord::new(kind);
         own_mut!(r, Orbit).orbit.time = 12.5;
         own_mut!(r, Orbit).orbit.frame = 3;
         own_mut!(r, Orbit).aged.age = 0.5;
@@ -347,7 +347,7 @@ fn the_disease_and_the_virus_save_and_load_time_frame_age_and_scroll() {
         let mut m = WordFile::default();
         assert_eq!(orbit_file(false, of!(r, Orbit), &mut m, &mut h), Ok(()));
         assert_eq!(m.items.len(), words);
-        let mut back = EeGfxEffectRecord::new(kind);
+        let mut back = EffectRecord::new(kind);
         assert_eq!(orbit_file(true, of!(back, Orbit), &mut WordFile::new(m.items.clone()), &mut h), Ok(()));
         assert_eq!(
             (own!(back, Orbit).orbit.time, own!(back, Orbit).orbit.frame, own!(back, Orbit).aged.age),
@@ -355,7 +355,7 @@ fn the_disease_and_the_virus_save_and_load_time_frame_age_and_scroll() {
         );
         assert_eq!(own!(back, Orbit).orbit.scroll, if words == 4 { 0.75 } else { 0.0 });
         assert_eq!((own!(back, Orbit).orbit.count, list(&back).list[0].angle), (2, 0.5));
-        let mut short = EeGfxEffectRecord::new(kind);
+        let mut short = EffectRecord::new(kind);
         assert_eq!(
             orbit_file(true, of!(short, Orbit), &mut WordFile::new(m.items[..2].to_vec()), &mut h),
             Err(Error::EndOfFile)

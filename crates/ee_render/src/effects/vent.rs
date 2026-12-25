@@ -19,10 +19,10 @@ use ee_base::fs::Result;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp};
+use crate::effects::op::{EffectOp, GraphicFacts};
 use crate::effects::state::{identity, EffectOf, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
-use crate::scene::lighting::EeGfxLighting;
+use crate::scene::lighting::SceneLighting;
 
 /// ms between two matches of the jets to the damage.
 const COUNT_CHECK_TIME: f32 = 2000.0;
@@ -33,7 +33,7 @@ const VENT_ROTATION: [[f32; 4]; 4] =
 
 /// One jet (`EEE3DDamageVentPart`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxVentPart {
+pub struct VentPart {
     /// the vent's tag point index
     pub tag: i32,
     /// the unit's location moved along the jet
@@ -55,10 +55,10 @@ pub struct EeGfxVentPart {
     pub draw_orientation: GeTransformation,
 }
 
-impl EeGfxVentPart {
+impl VentPart {
     /// A new jet on `tag` (the implicit constructor's identities; the C++ left the draw copies unset).
-    fn new(tag: i32, speed: f32) -> EeGfxVentPart {
-        EeGfxVentPart {
+    fn new(tag: i32, speed: f32) -> VentPart {
+        VentPart {
             tag,
             transformation: identity(),
             speed,
@@ -77,30 +77,30 @@ impl EeGfxVentPart {
 
 /// The jets (`mParts`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct EeGfxVentParts {
-    pub list: Vec<EeGfxVentPart>,
+pub struct VentParts {
+    pub list: Vec<VentPart>,
 }
 
 /// The damage vent's state.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EeGfxEffectVent {
+pub struct EffectVent {
     /// `mParts` (made on first use; owned by the record)
-    pub parts: Option<Box<EeGfxVentParts>>,
+    pub parts: Option<Box<VentParts>>,
     /// `mDrawCount`: the queue's jet count
     pub draw_count: u32,
     /// `mNextCountCheckTime`: ms to the next match of the jets to the damage
     pub next_count_time: f32,
 }
 
-impl Default for EeGfxEffectVent {
-    fn default() -> EeGfxEffectVent {
-        EeGfxEffectVent { parts: None, draw_count: 0, next_count_time: 0.0 }
+impl Default for EffectVent {
+    fn default() -> EffectVent {
+        EffectVent { parts: None, draw_count: 0, next_count_time: 0.0 }
     }
 }
 
 /// The damage vent's unit: its command is to die; its maximum hit points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxVentUnit {
+pub struct VentUnit {
     pub dead: bool,
     pub max_hit_points: f32,
 }
@@ -108,7 +108,7 @@ pub struct EeGfxVentUnit {
 /// A jet's places on the unit (the C++'s tag points at frame 0 around the unit's location scaled by its stats): its
 /// vent, its aim, and the vent's offset from the model's centre turned by that location.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxVentPoints {
+pub struct VentPoints {
     pub from: Ge3DPoint,
     pub to: Ge3DPoint,
     pub translation: GeVector,
@@ -116,7 +116,7 @@ pub struct EeGfxVentPoints {
 
 /// A graphic object's animation `index`: its start frame, frame time (ms), frame count and last frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxFrames {
+pub struct Frames {
     pub start: u32,
     pub time: u32,
     pub count: u32,
@@ -127,15 +127,15 @@ pub struct EeGfxFrames {
 pub trait VentHost: EffectHost + RandomHost + PlaceHost + FramesHost {
     fn unit_position(&mut self) -> Ge3DPoint;
     fn place_linked(&mut self, point: &Ge3DPoint);
-    fn vent_unit(&mut self) -> EeGfxVentUnit;
+    fn vent_unit(&mut self) -> VentUnit;
     fn vent_count(&mut self) -> u32;
     fn vent_offsets(&mut self, tag: i32) -> (Ge3DPoint, Ge3DPoint);
-    fn vent_points(&mut self, tag: i32) -> EeGfxVentPoints;
+    fn vent_points(&mut self, tag: i32) -> VentPoints;
     fn unit_class_scale(&mut self) -> f32;
 }
 
 /// The record's jets (made on first use).
-pub(crate) fn parts<'a>(r: &'a mut EffectOf<'_, EeGfxEffectVent>) -> &'a mut Vec<EeGfxVentPart> {
+pub(crate) fn parts<'a>(r: &'a mut EffectOf<'_, EffectVent>) -> &'a mut Vec<VentPart> {
     &mut r.own.parts.get_or_insert_with(Box::default).list
 }
 
@@ -149,8 +149,8 @@ fn aim<H: VentHost>(tag: i32, h: &mut H) -> GeTransformation {
 }
 
 /// `Step` while the unit lives damaged: follows the unit, matches the jets to the damage every 2 s, moves them.
-fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> OpResult {
-    let &EeGfxGraphicFacts {
+fn step<H: VentHost>(r: &mut EffectOf<'_, EffectVent>, g: &GraphicFacts, health: f32, h: &mut H) -> OpResult {
+    let &GraphicFacts {
         param2: health_limit,
         param5: growth_speed,
         param6: shortest_interval,
@@ -175,7 +175,7 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
         r.own.next_count_time <= 0.0
     };
     if due {
-        let &EeGfxGraphicFacts { param3: least, param4: most, .. } = g;
+        let &GraphicFacts { param3: least, param4: most, .. } = g;
         r.own.next_count_time = COUNT_CHECK_TIME;
         let count = h.vent_count();
         let have = parts(r).len() as u32;
@@ -203,7 +203,7 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
                     other = 0;
                 }
             }
-            let mut part = EeGfxVentPart::new(tag, rng.random_float(least, most));
+            let mut part = VentPart::new(tag, rng.random_float(least, most));
             if !aims {
                 part.orientation = aim(tag, h);
             }
@@ -288,8 +288,8 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
 /// The damage vent's virtuals.
 pub fn damage_vent<H: VentHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectVent>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectVent>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -314,7 +314,7 @@ pub fn damage_vent<H: VentHost>(
             Ok(())
         }
         EffectOp::Step => {
-            let &EeGfxGraphicFacts { param2: health_limit, .. } = g;
+            let &GraphicFacts { param2: health_limit, .. } = g;
             if !g.has_unit {
                 return Err(Stop::Ended);
             }
@@ -332,15 +332,10 @@ pub fn damage_vent<H: VentHost>(
 }
 
 /// Each jet: the model turned along it, as long as it is now.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectVent>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, EffectVent>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.model();
     let texture = pictures.texture(0);
-    x.look(if g.flag2 { Look::ADDED } else { Look { lighting: EeGfxLighting::White, ..Look::BLENDED } }, g);
+    x.look(if g.flag2 { Look::ADDED } else { Look { lighting: SceneLighting::White, ..Look::BLENDED } }, g);
     if g.flag2 {
         let t = r.base.transformation;
         x.fog_factor(&t.position());

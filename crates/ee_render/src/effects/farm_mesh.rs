@@ -2,7 +2,7 @@
 
 use crate::scene::mesh::Mesh;
 use ee_base::math::types::{Ge3DPoint, GeVector};
-pub use ee_sim::geom::farm::{self, crops, ground, EeGfxFarmField, EeGfxFarmPlace, FarmTerrain};
+pub use ee_sim::geom::farm::{self, crops, ground, FarmField, FarmPlace, FarmTerrain};
 
 impl farm::FarmMesh for Mesh<'_> {
     fn point(&mut self, index: i64, point: Ge3DPoint) {
@@ -40,8 +40,8 @@ mod tests {
         }
     }
 
-    fn field(size: i32) -> EeGfxFarmField {
-        EeGfxFarmField {
+    fn field(size: i32) -> FarmField {
+        FarmField {
             left: 10.0,
             top: 20.0,
             right: 10.0 + size as f32 - 1.0,

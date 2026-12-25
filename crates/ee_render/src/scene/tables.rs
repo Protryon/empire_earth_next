@@ -9,7 +9,7 @@ use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts};
 use crate::renderer::model_store::ModelStore;
 use crate::renderer::models::AddressMode;
 use crate::renderer::textures::{AnimatedTextures, TexturesHeld};
-use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
+use crate::scene::draw_names::{DrawnModel, DrawnTexture};
 use crate::scene::media::SceneMedia;
 use crate::scene::mesh::{MeshTriangle, MeshVertex};
 
@@ -66,13 +66,13 @@ impl RasterTables<'_> {
 
     /// `CreateModel(polygons, vertices, 1, 0, 1, 0, name, flags)` as a model built in Rust (flags 1: a vertex
     /// array with colours).
-    pub(crate) fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
-        EeGfxModel::Built(self.with_built(|b| b.create(counts, name, flags == 1)))
+    pub(crate) fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> DrawnModel {
+        DrawnModel::Built(self.with_built(|b| b.create(counts, name, flags == 1)))
     }
 
     /// A built mesh's set values into a built model (`EEEffectMesh::Store`).
-    pub(crate) fn store_mesh(&mut self, m: EeGfxModel, vertices: &[MeshVertex], triangles: &[MeshTriangle]) {
-        if let EeGfxModel::Built(id) = m {
+    pub(crate) fn store_mesh(&mut self, m: DrawnModel, vertices: &[MeshVertex], triangles: &[MeshTriangle]) {
+        if let DrawnModel::Built(id) = m {
             self.with_built(|b| b.store_mesh(id, vertices, triangles));
         }
     }
@@ -81,65 +81,65 @@ impl RasterTables<'_> {
     // models' (R4.5b step 3): every one is built in Rust, so a loaded model has none of them done (0, nothing).
 
     /// The vertex array's size (`GetSize()`).
-    pub(crate) fn vertex_count(&mut self, m: EeGfxModel) -> u32 {
+    pub(crate) fn vertex_count(&mut self, m: DrawnModel) -> u32 {
         match m {
-            EeGfxModel::Built(id) => self.with_built(|b| b.vertex_count(id)),
-            EeGfxModel::None | EeGfxModel::Loaded(_) => 0,
+            DrawnModel::Built(id) => self.with_built(|b| b.vertex_count(id)),
+            DrawnModel::None | DrawnModel::Loaded(_) => 0,
         }
     }
 
     /// `GetVertexArray(0)->GetPoint(point, index)`.
-    pub(crate) fn vertex_point(&mut self, m: EeGfxModel, index: u32) -> Ge3DPoint {
+    pub(crate) fn vertex_point(&mut self, m: DrawnModel, index: u32) -> Ge3DPoint {
         match m {
-            EeGfxModel::Built(id) => self.with_built(|b| b.vertex_point(id, index)),
-            EeGfxModel::None | EeGfxModel::Loaded(_) => Ge3DPoint::default(),
+            DrawnModel::Built(id) => self.with_built(|b| b.vertex_point(id, index)),
+            DrawnModel::None | DrawnModel::Loaded(_) => Ge3DPoint::default(),
         }
     }
 
     /// `GetVertexArray(0)->SetPoint(point, index)`.
-    pub(crate) fn set_vertex_point(&mut self, m: EeGfxModel, index: u32, point: &Ge3DPoint) {
-        if let EeGfxModel::Built(id) = m {
+    pub(crate) fn set_vertex_point(&mut self, m: DrawnModel, index: u32, point: &Ge3DPoint) {
+        if let DrawnModel::Built(id) = m {
             self.with_built(|b| b.set_vertex_point(id, index, point));
         }
     }
 
-    pub(crate) fn bounds(&mut self, m: EeGfxModel) {
-        if let EeGfxModel::Built(id) = m {
+    pub(crate) fn bounds(&mut self, m: DrawnModel) {
+        if let DrawnModel::Built(id) = m {
             self.with_built(|b| b.compute_bounds(id));
         }
     }
 
-    pub(crate) fn normals(&mut self, m: EeGfxModel) {
-        if let EeGfxModel::Built(id) = m {
+    pub(crate) fn normals(&mut self, m: DrawnModel) {
+        if let DrawnModel::Built(id) = m {
             self.with_built(|b| b.compute_normals(id));
         }
     }
 
-    pub(crate) fn reference(&mut self, m: EeGfxModel) {
+    pub(crate) fn reference(&mut self, m: DrawnModel) {
         match m {
-            EeGfxModel::None => {}
-            EeGfxModel::Loaded(h) => self.models.reference(h),
-            EeGfxModel::Built(id) => self.with_built(|b| b.reference(id)),
+            DrawnModel::None => {}
+            DrawnModel::Loaded(h) => self.models.reference(h),
+            DrawnModel::Built(id) => self.with_built(|b| b.reference(id)),
         }
     }
 
-    pub(crate) fn dereference(&mut self, m: EeGfxModel) {
+    pub(crate) fn dereference(&mut self, m: DrawnModel) {
         match m {
-            EeGfxModel::None => {}
-            EeGfxModel::Loaded(h) => self.models.dereference(h),
-            EeGfxModel::Built(id) => self.dereference_built(id),
+            DrawnModel::None => {}
+            DrawnModel::Loaded(h) => self.models.dereference(h),
+            DrawnModel::Built(id) => self.dereference_built(id),
         }
     }
 
     /// Material 0's ranges: polygons from 0 (LOD 0), vertices from 0.
-    pub(crate) fn material_ranges(&mut self, m: EeGfxModel, polygons: u32, vertices: u32) {
-        if let EeGfxModel::Built(id) = m {
+    pub(crate) fn material_ranges(&mut self, m: DrawnModel, polygons: u32, vertices: u32) {
+        if let DrawnModel::Built(id) = m {
             self.with_built(|b| b.material_ranges(id, polygons, vertices));
         }
     }
 
     /// `SetStageTextureAddressingMode(kAddressingWrap)`: the renderer's texture sampled wrapped from now.
-    pub(crate) fn texture_wrap(&mut self, t: EeGfxTexture) {
+    pub(crate) fn texture_wrap(&mut self, t: DrawnTexture) {
         if let Some(m) = t.material() {
             self.with_animated(|a| a.set_address_mode(m.texture, AddressMode::Wrap));
         }

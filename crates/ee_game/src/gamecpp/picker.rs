@@ -5,8 +5,8 @@
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_data::unit_roles::Role;
 use ee_render::frame::fill::HiddenUnits;
-use ee_render::view::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
-use ee_render::view::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
+use ee_render::view::pick::{admits, PickAdd, PickQuestion, PickUnit};
+use ee_render::view::pick_walk::{self, PickBoxUnit, PickEntry, PickFindUnit, PickHost, PickView};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};
@@ -17,7 +17,7 @@ use std::sync::{Arc, Weak};
 /// picked with the World in hand, so a pick never sees a frame that is half filled.
 pub struct UnitPicker {
     viewport: GeViewport,
-    entries: Box<[EeGfxPickEntry]>,
+    entries: Box<[PickEntry]>,
     /// The models this frame's entries name, bound at the first admitted entry.
     models: Weak<ModelCatalog>,
     count: u32,
@@ -27,7 +27,7 @@ pub struct UnitPicker {
 
 impl Default for UnitPicker {
     fn default() -> Self {
-        let empty = EeGfxPickEntry {
+        let empty = PickEntry {
             location: GeTransformation::IDENTITY,
             model: None,
             volumes: None,
@@ -106,7 +106,7 @@ pub fn add_unit(
         super::records::UnitKey::of(unit),
         |world, u| {
             let class = &world.class(u.unit.unit_class?)?.fields;
-            let add = EeGfxPickAdd {
+            let add = PickAdd {
                 count: index as u32,
                 capacity: picker.entries.len() as u32,
                 pixel_size,
@@ -186,12 +186,7 @@ impl Candidate {
 impl PickHost for Walk {
     type Candidate = Candidate;
     type Picked = UnitHandle;
-    fn find_unit(
-        &mut self,
-        _: u32,
-        id: u32,
-        sim_world: &ee_sim::World,
-    ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
+    fn find_unit(&mut self, _: u32, id: u32, sim_world: &ee_sim::World) -> Option<(Self::Candidate, PickFindUnit)> {
         let key = super::records::UnitKey::message(id, sim_world)?;
         let gaia = super::records::player_in(sim_world, 0);
         super::records::read_unit_in(
@@ -199,7 +194,7 @@ impl PickHost for Walk {
             |world, u| {
                 let class = &world.class(u.unit.unit_class.expect("picked unit class")).expect("live class").fields;
                 let owner = u.rts.player.and_then(|id| world.player_key(id));
-                let facts = EeGfxPickUnit {
+                let facts = PickUnit {
                     complex: u.unit.complex_unit.is_some_and(|id| world.units().get(id).is_some()),
                     gaia: owner == gaia,
                     armed: owner == gaia
@@ -219,15 +214,15 @@ impl PickHost for Walk {
                         id: world.units().id_of_handle(u.key())?,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.category),
                     },
-                    EeGfxPickFindUnit { facts, on_map: u.rts.tile_xy.is_some() },
+                    PickFindUnit { facts, on_map: u.rts.tile_xy.is_some() },
                 ))
             },
             sim_world,
         )
     }
 
-    fn ask(&mut self, unit: Self::Candidate, question: EeGfxPickQuestion) -> bool {
-        if question == EeGfxPickQuestion::LandBuilding {
+    fn ask(&mut self, unit: Self::Candidate, question: PickQuestion) -> bool {
+        if question == PickQuestion::LandBuilding {
             return unit.land_building;
         }
         unit.ally
@@ -238,7 +233,7 @@ impl PickHost for Walk {
         super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
     }
 
-    fn pixel_size(&mut self, entry: &EeGfxPickEntry) -> f32 {
+    fn pixel_size(&mut self, entry: &PickEntry) -> f32 {
         if let Some(volumes) = &entry.volumes {
             return ee_sim::geom::visibility::volumes_pixel_size(
                 &entry.location,
@@ -271,7 +266,7 @@ impl PickHost for Walk {
         )
     }
 
-    fn box_unit(&mut self, _: u32, id: u32, sim_world: &ee_sim::World) -> Option<EeGfxPickBoxUnit> {
+    fn box_unit(&mut self, _: u32, id: u32, sim_world: &ee_sim::World) -> Option<PickBoxUnit> {
         let key = super::records::UnitKey::message(id, sim_world)?;
         super::records::read_unit_in(
             key,
@@ -282,7 +277,7 @@ impl PickHost for Walk {
                 let outer = units.get(oid).expect("live outer unit");
                 let class = &w.class(u.unit.unit_class.expect("picked unit class")).expect("live class").fields;
                 let player = u.rts.player.and_then(|pid| w.player(pid)).map(|p| p.handle());
-                Some(EeGfxPickBoxUnit {
+                Some(PickBoxUnit {
                     complex: u.unit.complex_unit.is_some(),
                     pickable: ee_sim::units::cls_dispatch::pickable(class.category, class.unit_type, class.is_flare),
                     alive: u.unit.hit_points > 0,
@@ -308,7 +303,7 @@ impl PickHost for Walk {
 }
 
 impl UnitPicker {
-    fn walk(&mut self, models: Arc<ModelCatalog>) -> (Walk, &mut [EeGfxPickEntry]) {
+    fn walk(&mut self, models: Arc<ModelCatalog>) -> (Walk, &mut [PickEntry]) {
         (
             Walk { models, viewport: self.viewport, orthographic: self.orthographic, ids: Vec::new() },
             &mut self.entries[..self.count as usize],
@@ -330,7 +325,7 @@ fn find_unit(
     }
     let mut k = owner.picker.lock();
     let models = k.models.upgrade()?;
-    let view = EeGfxPickView {
+    let view = PickView {
         viewport: k.viewport,
         orthographic: k.orthographic,
         show_hidden: k.hidden_units != HiddenUnits::Opaque,

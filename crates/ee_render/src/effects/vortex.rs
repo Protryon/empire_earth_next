@@ -7,7 +7,7 @@ use crate::effects::record::VortexState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::orbit::{orbitals, turn_orbitals};
 use crate::effects::state::{EffectOf, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
@@ -18,12 +18,7 @@ pub trait VortexHost: EffectHost + PlaceHost + OrbitalHost {
 }
 
 /// The vortex's virtuals.
-pub fn vortex<H: VortexHost>(
-    op: EffectOp,
-    r: &mut EffectOf<'_, VortexState>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-) -> OpResult {
+pub fn vortex<H: VortexHost>(op: EffectOp, r: &mut EffectOf<'_, VortexState>, g: &GraphicFacts, h: &mut H) -> OpResult {
     match op {
         // at the point: age 0, frame 0, no orbitals
         EffectOp::Start(EffectStart::At(at)) => {
@@ -58,7 +53,7 @@ pub fn vortex<H: VortexHost>(
         }
         // ages and spins; follows a unit with a complex unit; the orbitals turn; ends once over
         EffectOp::Step => {
-            let &EeGfxGraphicFacts { param1: spin, .. } = g;
+            let &GraphicFacts { param1: spin, .. } = g;
             let age = {
                 let s = &mut r.own.sprite;
                 s.age += g.tick_time / g.duration as f32;
@@ -113,7 +108,7 @@ pub fn vortex_file<H: VortexHost, F: FileIo>(
 }
 
 /// The vortex: its model with its parts turned, blended, fading over the last tenth of its age.
-pub(crate) fn draw(r: Shown<'_, VortexState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+pub(crate) fn draw(r: Shown<'_, VortexState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.model();
     x.look(Look::SOLID, g);
     let s = r.own.sprite;

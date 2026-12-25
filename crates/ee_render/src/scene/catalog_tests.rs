@@ -25,9 +25,8 @@ struct Live<'a> {
 }
 
 fn load<'a>(row: &Row, path: Option<&FsPath>, cache: &'a ModelCache) -> Live<'a> {
-    let host =
-        EeGfxGobjHost { textures: &Default::default(), load_texture: |_, _, _| None, release_texture: |_, _| {} };
-    let load = EeGfxGobjLoad { data_path: path, pixel_depth: 32, mip_levels_to_drop: 0, host: &host, models: cache };
+    let host = GobjHost { textures: &Default::default(), load_texture: |_, _, _| None, release_texture: |_, _| {} };
+    let load = GobjLoad { data_path: path, pixel_depth: 32, mip_levels_to_drop: 0, host: &host, models: cache };
     let mut definition = GraphicDefinition { fields: row.fields, ..Default::default() };
     definition.names[0] = row.shared[..].into();
     for (part, name) in row.parts.iter().enumerate() {

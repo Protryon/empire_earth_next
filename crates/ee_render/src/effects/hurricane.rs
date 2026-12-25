@@ -6,14 +6,14 @@
 
 use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::effects::host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
-use crate::effects::orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals, EeGfxAnimation};
+use crate::effects::orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals, PlayedAnimation};
 use crate::effects::record::HurricaneState;
 use crate::gestate::CullMode;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::lrintf;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp};
+use crate::effects::op::{EffectOp, GraphicFacts};
 use crate::effects::state::{EffectOf, EffectRandom, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
 
@@ -22,7 +22,7 @@ const LEAST: f32 = 0.1;
 
 /// What the hurricane asks.
 pub trait HurricaneHost: EffectHost + RandomHost + PlaceHost + OrbitalHost {
-    fn animation(&mut self) -> EeGfxAnimation;
+    fn animation(&mut self) -> PlayedAnimation;
     fn animation_sound(&mut self, frame: u32, changed: bool);
     fn spawn_count(&mut self) -> u32;
     fn spawn_at(&mut self, index: u32, frame: u32) -> Ge3DPoint;
@@ -33,7 +33,7 @@ pub trait HurricaneHost: EffectHost + RandomHost + PlaceHost + OrbitalHost {
 pub(crate) fn hurricane<H: HurricaneHost>(
     op: EffectOp,
     r: &mut EffectOf<'_, HurricaneState>,
-    g: &EeGfxGraphicFacts,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -74,7 +74,7 @@ pub(crate) fn hurricane<H: HurricaneHost>(
 }
 
 /// The step: ends once its unit is dead and it has shrunk to a tenth, else what comes of the linked effect's placement.
-fn step<H: HurricaneHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn step<H: HurricaneHost>(r: &mut EffectOf<'_, HurricaneState>, g: &GraphicFacts, h: &mut H) -> OpResult {
     let (old, mut time) = (r.own.orbit.frame, r.own.orbit.time);
     let mut frame = old;
     let elapsed = g.tick_time;
@@ -109,7 +109,7 @@ fn step<H: HurricaneHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphic
     };
     let mut placed = Ok(());
     if spawn <= 0.0 && g.has_linked1 {
-        let &EeGfxGraphicFacts { int_param1: interval, int_param2: interval_spread, .. } = g;
+        let &GraphicFacts { int_param1: interval, int_param2: interval_spread, .. } = g;
         let rng = h.effect_random();
         let point = spawn_point(h, old, &rng);
         placed = h.spawn(&point);
@@ -147,12 +147,7 @@ fn spawn_point<H: HurricaneHost>(h: &mut H, frame: u32, rng: &EffectRandom) -> e
 }
 
 /// The pass-6 draw.
-pub(crate) fn draw(
-    r: Shown<'_, HurricaneState>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, HurricaneState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.model();
     x.set_culling(CullMode::Cw);
     x.look(Look::SOLID, g);

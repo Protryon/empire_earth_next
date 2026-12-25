@@ -18,8 +18,8 @@ use crate::renderer::textures::{AnimatedTextureId, MaterialTexture, TextureStage
 #[cfg(test)]
 use crate::scene::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};
 #[cfg(test)]
-use crate::scene::lighting::EeGfxLightingInputs;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::lighting::LightingInputs;
+use crate::scene::quads::GeColor;
 #[cfg(test)]
 use crate::scene::tables;
 use ee_sim::geom::model_handle::ModelHandle;
@@ -27,33 +27,33 @@ use ee_sim::geom::model_handle::ModelHandle;
 /// A model to draw: none, a loaded one (a node of the model cache: the units' and effects' models, R4.5b step 6) or
 /// one built in Rust (the procedural models: R4.5b step 3, `renderer::built_models`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EeGfxModel {
+pub enum DrawnModel {
     #[default]
     None,
     Loaded(ModelHandle),
     Built(BuiltModelId),
 }
 
-impl EeGfxModel {
+impl DrawnModel {
     /// A model built in Rust, none for none.
-    pub fn built(model: Option<BuiltModelId>) -> EeGfxModel {
-        model.map_or(EeGfxModel::None, EeGfxModel::Built)
+    pub fn built(model: Option<BuiltModelId>) -> DrawnModel {
+        model.map_or(DrawnModel::None, DrawnModel::Built)
     }
 
     /// The loaded model a record keeps (a graphic object's models, an orbital's, a turret's), none for none.
-    pub fn loaded(model: Option<ModelHandle>) -> EeGfxModel {
-        model.map_or(EeGfxModel::None, EeGfxModel::Loaded)
+    pub fn loaded(model: Option<ModelHandle>) -> DrawnModel {
+        model.map_or(DrawnModel::None, DrawnModel::Loaded)
     }
 
     /// Whether this is no model.
     pub fn is_none(self) -> bool {
-        self == EeGfxModel::None
+        self == DrawnModel::None
     }
 
     /// The tests' stand-in for a loaded model (`n` its index, the log's number).
     #[cfg(test)]
-    pub fn test_loaded(n: u32) -> EeGfxModel {
-        EeGfxModel::Loaded(ModelHandle::new(n, std::num::NonZeroU32::MIN))
+    pub fn test_loaded(n: u32) -> DrawnModel {
+        DrawnModel::Loaded(ModelHandle::new(n, std::num::NonZeroU32::MIN))
     }
 }
 
@@ -61,26 +61,26 @@ impl EeGfxModel {
 /// at its first; none draws untextured. The texture handle of the `Raster` trait (R4.5b step 5): a typed
 /// id into the renderer's table, never an address. Its stage is the renderer's (`texture_wrap`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGfxTexture(Option<MaterialTexture>);
+pub struct DrawnTexture(Option<MaterialTexture>);
 
-impl EeGfxTexture {
+impl DrawnTexture {
     /// No texture.
-    pub const NONE: EeGfxTexture = EeGfxTexture(None);
+    pub const NONE: DrawnTexture = DrawnTexture(None);
 
     /// The renderer's texture `texture` (none: no texture).
-    pub fn new(texture: Option<MaterialTexture>) -> EeGfxTexture {
-        EeGfxTexture(texture)
+    pub fn new(texture: Option<MaterialTexture>) -> DrawnTexture {
+        DrawnTexture(texture)
     }
 
     /// A loaded texture (a graphic object's: none, or the renderer's animated texture) at its first
     /// frame.
-    pub fn loaded(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
-        EeGfxTexture(texture.map(MaterialTexture::current))
+    pub fn loaded(texture: Option<AnimatedTextureId>) -> DrawnTexture {
+        DrawnTexture(texture.map(MaterialTexture::current))
     }
 
     /// The texture at its frame `frame`; one of a fixed frame keeps it.
-    pub fn at(self, frame: u32) -> EeGfxTexture {
-        EeGfxTexture(self.0.map(|t| MaterialTexture { frame: t.frame.or(Some(frame)), ..t }))
+    pub fn at(self, frame: u32) -> DrawnTexture {
+        DrawnTexture(self.0.map(|t| MaterialTexture { frame: t.frame.or(Some(frame)), ..t }))
     }
 
     /// What a material holding this texture samples (None: untextured).
@@ -95,23 +95,23 @@ impl EeGfxTexture {
 
     /// A test texture numbered `n` (its id's index; 0 none).
     #[cfg(test)]
-    pub(crate) fn for_test(n: usize) -> EeGfxTexture {
+    pub(crate) fn for_test(n: usize) -> DrawnTexture {
         let id = crate::renderer::ids::Id::from_raw(n as u64 + 1).filter(|_| n != 0);
-        EeGfxTexture(id.map(MaterialTexture::current))
+        DrawnTexture(id.map(MaterialTexture::current))
     }
 }
 
 /// A texture's load: what is asked of the texture manager, and how the texture's materials sample it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxTextureLoad {
+pub struct TextureLoading {
     pub request: TextureRequest,
     pub stage: TextureStage,
 }
 
-impl EeGfxTextureLoad {
+impl TextureLoading {
     /// The effects' common load: 16 bits, alpha and MIP maps biased by -1, modulated, `address_mode` as given.
-    pub fn effect(address_mode: AddressMode) -> EeGfxTextureLoad {
-        EeGfxTextureLoad {
+    pub fn effect(address_mode: AddressMode) -> TextureLoading {
+        TextureLoading {
             request: TextureRequest {
                 pixel_depth: 16,
                 has_alpha: true,
@@ -148,11 +148,11 @@ impl LabelFont {
 /// A unit's label (`EEROUnits::DrawLabels`): transparent, centred, the UTF-8 `text` in the labels' `font` and `color` at
 /// (`x`, `y`), the clip targets `view` and `strip` and the bottom edge `label_targets` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxLabel<'a> {
+pub struct DrawnLabel<'a> {
     pub text: &'a [u8],
     pub x: f32,
     pub y: f32,
-    pub color: EeGfxColor,
+    pub color: GeColor,
     pub font: LabelFont,
     pub view: &'a GeRectangle,
     pub strip: &'a GeRectangle,
@@ -161,8 +161,8 @@ pub struct EeGfxLabel<'a> {
 
 /// One screen line of a batch (`screen_lines`): its colour and ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxScreenLine {
-    pub color: EeGfxColor,
+pub struct DrawnLine {
+    pub color: GeColor,
     pub start: Ge2DPoint,
     pub end: Ge2DPoint,
 }
@@ -173,7 +173,7 @@ pub struct EeGfxScreenLine {
 pub struct LogRaster {
     pub calls: Vec<String>,
     pub fog: bool,
-    pub ambient: EeGfxColor,
+    pub ambient: GeColor,
     pub fog_value: f32,
     pub camera: GeTransformation,
     pub culling: CullMode,
@@ -182,7 +182,7 @@ pub struct LogRaster {
     /// the alpha reference `get_alpha_ref` answers
     pub alpha_ref: f32,
     /// the models made (`create_model`) in the order made; they are built in `tables`
-    pub made: Vec<EeGfxModel>,
+    pub made: Vec<DrawnModel>,
     /// the log's raster tables (the built models, the animated textures), which its draw lists share
     pub tables: std::rc::Rc<std::cell::RefCell<tables::TestTables>>,
     /// whether the scene has an alpha test
@@ -192,10 +192,10 @@ pub struct LogRaster {
 #[cfg(test)]
 impl LogRaster {
     /// The model behind a handle `create_model` gave.
-    pub fn model(&self, model: EeGfxModel) -> crate::renderer::built_models::BuiltView {
+    pub fn model(&self, model: DrawnModel) -> crate::renderer::built_models::BuiltView {
         match model {
-            EeGfxModel::Built(id) => self.tables.borrow().built.view(id).expect("a live built model"),
-            EeGfxModel::None | EeGfxModel::Loaded(_) => panic!("not a built model"),
+            DrawnModel::Built(id) => self.tables.borrow().built.view(id).expect("a live built model"),
+            DrawnModel::None | DrawnModel::Loaded(_) => panic!("not a built model"),
         }
     }
     /// The names of the models made, in the order made.
@@ -207,11 +207,11 @@ impl LogRaster {
 /// A model's number in the log: a built one's slot + 1 (the order made, while none went), a loaded one's index (0 for
 /// none).
 #[cfg(test)]
-pub(crate) fn log_id(model: EeGfxModel) -> usize {
+pub(crate) fn log_id(model: DrawnModel) -> usize {
     match model {
-        EeGfxModel::Built(id) => id.index() as usize + 1,
-        EeGfxModel::Loaded(h) => h.index() as usize,
-        EeGfxModel::None => 0,
+        DrawnModel::Built(id) => id.index() as usize + 1,
+        DrawnModel::Loaded(h) => h.index() as usize,
+        DrawnModel::None => 0,
     }
 }
 
@@ -235,8 +235,8 @@ impl LogRaster {
             state,
             camera: crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 },
             camera_inverse: GeTransformation::IDENTITY,
-            standing_plane: EeGfxModel::None,
-            lighting: EeGfxLightingInputs::default(),
+            standing_plane: DrawnModel::None,
+            lighting: LightingInputs::default(),
             fog: FogAnswer::Fixed(self.fog_value),
             screen: ScreenAnswer::Scaled(10.0),
         }

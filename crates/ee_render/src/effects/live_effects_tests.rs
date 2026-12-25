@@ -13,7 +13,7 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
     let mut world = ee_sim::World::new();
     let worker = std::sync::Arc::downgrade(&world.shared.clock);
     world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 42, ..Default::default() });
-    let manager = EeGfxEffectManager::new(
+    let manager = EffectManager::new(
         &obj::tests::MockUnits,
         std::sync::Arc::new(crate::renderer::system::Graphics::new(Default::default())),
         world.shared.effect_resources().clone(),
@@ -42,13 +42,12 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     };
     session.graphic_effects.set_detail(0xff);
     let baseline = std::sync::Arc::strong_count(&session);
-    let m =
-        Box::new(EeGfxEffectManager::new(&obj::tests::MockUnits, graphics.clone(), session.effect_resources().clone()));
+    let m = Box::new(EffectManager::new(&obj::tests::MockUnits, graphics.clone(), session.effect_resources().clone()));
     assert!(std::sync::Arc::ptr_eq(session.effect_resources(), &m.session()));
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     // a kind the unit entry does not make: refused, nothing made
     token.graphic(g.id()).lend_kind(Some(ee_sim::world::graphic_effects::GraphicKind(0x50)));
-    let args = EeGfxEffectArgs { graphic_effect: g.id(), ..EeGfxEffectArgs::default() };
+    let args = EffectArgs { graphic_effect: g.id(), ..EffectArgs::default() };
     assert_eq!(m.create_in(token, &args, None, sim_world), (Err(Stop::NotMade), None));
     assert_eq!(m.count(false), 0);
     // the explosion (4) on no unit: made, set up and registered under handles 1 and 2, newest first

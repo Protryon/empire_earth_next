@@ -8,7 +8,7 @@
 use ee_render::camera::GameCamera;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_render::view::camera_math::EeGfxEdgePlanes;
+use ee_render::view::camera_math::EdgePlanes;
 
 use crate::app::camera::{
     self, CameraHost, CameraSlot, CameraSwitches, CameraUnit, EeAppCameraFields, EeAppCameraKey, EeAppCameraMove,
@@ -584,10 +584,10 @@ impl CameraHost for CameraIoHost<'_> {
     fn mesh_z(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> f32 {
         crate::rts::map::read_terrain(self.map, |t| t.mesh_z(x, y), sim_world)
     }
-    fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EeGfxEdgePlanes {
+    fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EdgePlanes {
         // the world's terrain's four edge planes (GetFrontPlane .. GetRightPlane)
         let [front, back, left, right] = crate::rts::map::read_terrain(self.map, |t| *t.planes(), sim_world);
-        EeGfxEdgePlanes { front, back, left, right }
+        EdgePlanes { front, back, left, right }
     }
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
         super::map::screen_line(self.targets, ee_base::math::types::Ge2DPoint { x, y })

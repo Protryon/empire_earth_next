@@ -2,7 +2,7 @@
 //! has them, and a draw list reaches them through its tables ([`crate::scene::draw_list::DrawList::media`]).
 
 use crate::renderer::built_models::BuiltModelId;
-use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
+use crate::scene::draw_names::{DrawnModel, DrawnTexture};
 
 /// The segments of an area-effect ring.
 pub(crate) const AREA_RING_SEGMENTS: usize = 7;
@@ -11,31 +11,31 @@ pub(crate) const AREA_RING_SEGMENTS: usize = 7;
 #[derive(Debug, Default)]
 pub struct SceneMedia {
     /// the pictures of the command confirmations, by [`CommandPicture`](crate::effects::confirm::CommandPicture)
-    pub(crate) command_pictures: [EeGfxTexture; 3],
+    pub(crate) command_pictures: [DrawnTexture; 3],
     /// the texture of the selection rings
-    pub(crate) selection_texture: EeGfxTexture,
+    pub(crate) selection_texture: DrawnTexture,
     /// the texture of the area effects' rings
-    pub(crate) area_ring_texture: EeGfxTexture,
+    pub(crate) area_ring_texture: DrawnTexture,
     /// the area-effect rings by strength, from 1: that many segments in the ring's colour, the rest highlighted
     pub(crate) area_rings: [Option<BuiltModelId>; AREA_RING_SEGMENTS],
     /// the selection rings, the small one first
     pub(crate) selection_rings: [Option<BuiltModelId>; 3],
     /// the sky's (none without clouds until they are turned on)
-    pub(crate) clouds: EeGfxTexture,
-    pub(crate) stars: EeGfxTexture,
+    pub(crate) clouds: DrawnTexture,
+    pub(crate) stars: DrawnTexture,
     /// the quad that every ground shadow is drawn with, referenced while it lives
     pub(crate) shadow_model: Option<BuiltModelId>,
 }
 
-/// A kept model as the draws name it (none: `EeGfxModel::None`).
-pub(crate) fn model(kept: Option<BuiltModelId>) -> EeGfxModel {
-    kept.map_or(EeGfxModel::None, EeGfxModel::Built)
+/// A kept model as the draws name it (none: `DrawnModel::None`).
+pub(crate) fn model(kept: Option<BuiltModelId>) -> DrawnModel {
+    kept.map_or(DrawnModel::None, DrawnModel::Built)
 }
 
 /// A model to keep (a built one; any other keeps none).
-pub(crate) fn keep(model: EeGfxModel) -> Option<BuiltModelId> {
+pub(crate) fn keep(model: DrawnModel) -> Option<BuiltModelId> {
     match model {
-        EeGfxModel::Built(id) => Some(id),
-        EeGfxModel::None | EeGfxModel::Loaded(_) => None,
+        DrawnModel::Built(id) => Some(id),
+        DrawnModel::None | DrawnModel::Loaded(_) => None,
     }
 }

@@ -81,7 +81,7 @@ fn render_object_rs_constants() {
         ("kAreaEffectMoraleFromBuildings", 5),
         ("kAreaEffectMoraleFromMilitaryHeroes", 6),
     ]);
-    assert_eq!(ee_render::scene::lighting::EeGfxLighting::DimUnit as i32, 10);
+    assert_eq!(ee_render::scene::lighting::SceneLighting::DimUnit as i32, 10);
 }
 
 /// Once EEEffectHost.cpp's static_assert "gamecpp effect_host.rs".

@@ -15,33 +15,33 @@ use ee_base::random::float_to_long;
 use ee_sim::geom::bounds;
 use std::ops::RangeInclusive;
 
-use crate::effects::effect::{set_transformation_in, EeGfxEffectAsk};
+use crate::effects::effect::{set_transformation_in, EffectAsk};
 use crate::effects::game::EffectGame;
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::reads::{terrain, EffectScope};
 use crate::effects::state::{load_point, save_point, EffectBase, EffectOf, OpResult, Stop};
-use crate::effects::volcano_mesh::{self, sizes, EeGfxVolcanoArea, VolcanoTerrain};
+use crate::effects::volcano_mesh::{self, sizes, VolcanoArea, VolcanoTerrain};
 use crate::renderer::built_models::ModelCounts;
 use crate::scene::draw_list::DrawList;
-use crate::scene::draw_names::EeGfxModel;
-use crate::scene::lighting::EeGfxLighting;
+use crate::scene::draw_names::DrawnModel;
+use crate::scene::lighting::SceneLighting;
 use crate::scene::mesh::{Mesh, MeshTriangle, MeshVertex};
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 /// The mesh's terrain points (`mPoints`) and cone heights (`heights`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct EeGfxVolcanoMesh {
+pub struct VolcanoMesh {
     pub points: Vec<Ge3DPoint>,
     pub heights: Vec<f32>,
     /// The mesh as shaped, until the queue stores it in the model.
-    pub due: Option<EeGfxVolcanoShape>,
+    pub due: Option<VolcanoShape>,
     /// Last rise time displayed with jitter. This belongs to the model, not the save.
     last_jitter: i32,
 }
 
 /// A volcano's mesh on the terrain.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct EeGfxVolcanoShape {
+pub struct VolcanoShape {
     pub vertices: Vec<MeshVertex>,
     pub triangles: Vec<MeshTriangle>,
     /// Whether it wears the graphic object's texture 0.
@@ -50,9 +50,9 @@ pub struct EeGfxVolcanoShape {
 
 /// The volcano's state.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EeGfxEffectVolcano {
+pub struct EffectVolcano {
     /// `area` and `center` (saved)
-    pub area: EeGfxVolcanoArea,
+    pub area: VolcanoArea,
     /// `growth`: 0 on the terrain .. 1 the cone (saved)
     pub growth: f32,
     /// `mTimeLeft` (saved)
@@ -64,21 +64,21 @@ pub struct EeGfxEffectVolcano {
     /// `mDone`: the mesh is at its growth
     pub done: bool,
     /// The model the queue made of the mesh, referenced.
-    pub model: EeGfxModel,
+    pub model: DrawnModel,
     /// the mesh (made on first use; owned by the record)
-    pub mesh: Option<Box<EeGfxVolcanoMesh>>,
+    pub mesh: Option<Box<VolcanoMesh>>,
 }
 
-impl Default for EeGfxEffectVolcano {
-    fn default() -> EeGfxEffectVolcano {
-        EeGfxEffectVolcano {
-            area: EeGfxVolcanoArea::default(),
+impl Default for EffectVolcano {
+    fn default() -> EffectVolcano {
+        EffectVolcano {
+            area: VolcanoArea::default(),
             growth: 0.0,
             time_left: 0,
             time: 0,
             grown: false,
             done: false,
-            model: EeGfxModel::None,
+            model: DrawnModel::None,
             mesh: None,
         }
     }
@@ -86,16 +86,11 @@ impl Default for EeGfxEffectVolcano {
 
 /// What the volcano asks of the ground.
 pub trait VolcanoHost: EffectHost + MeshHost {
-    fn volcano_build(
-        &mut self,
-        r: &mut EffectBase,
-        area: &mut EeGfxVolcanoArea,
-        mesh: &mut EeGfxVolcanoMesh,
-    ) -> OpResult;
+    fn volcano_build(&mut self, r: &mut EffectBase, area: &mut VolcanoArea, mesh: &mut VolcanoMesh) -> OpResult;
 }
 
 /// `BuildModel`: the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
-fn build<H: VolcanoHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -> OpResult {
+fn build<H: VolcanoHost>(r: &mut EffectOf<'_, EffectVolcano>, h: &mut H) -> OpResult {
     let n = sizes(r.own.area.right - r.own.area.left).vertices.max(0) as usize;
     let mut m = r.own.mesh.take().unwrap_or_default();
     m.points.resize(n, Ge3DPoint::default());
@@ -106,7 +101,7 @@ fn build<H: VolcanoHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) ->
 }
 
 /// The mesh that waits for its model stored in a new one; whether the volcano can be drawn.
-fn store<H: VolcanoHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawList) -> bool {
+fn store<H: VolcanoHost>(v: &mut EffectVolcano, h: &mut H, x: &mut DrawList) -> bool {
     let Some(mesh) = v.mesh.as_mut().filter(|m| m.due.is_some()) else { return true };
     if !h.media_loaded() {
         return false;
@@ -135,8 +130,8 @@ fn store<H: VolcanoHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawList
 /// The volcano's virtuals.
 pub fn volcano<H: VolcanoHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectVolcano>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectVolcano>,
+    g: &GraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
@@ -222,7 +217,7 @@ pub fn volcano<H: VolcanoHost>(
         }
         // rise over time 1, hold for the duration, sink over time 1; ends when the time is out
         EffectOp::Step => {
-            let &EeGfxGraphicFacts { time1: growth_time, .. } = g;
+            let &GraphicFacts { time1: growth_time, .. } = g;
             let v = &mut *r.own;
             let mut elapsed = float_to_long(g.tick_time);
             if elapsed <= 0 {
@@ -260,7 +255,7 @@ const FAR_EDGE: f32 = 65536.0;
 
 /// `GERectangle::Load` of the area's edges. The mesh has as many vertices as the area is long, so a width or a height
 /// outside `sides` is an error, as is an edge no map has.
-pub(crate) fn load_area<F: FileIo>(f: &mut F, a: &mut EeGfxVolcanoArea, sides: RangeInclusive<f32>) -> Result<()> {
+pub(crate) fn load_area<F: FileIo>(f: &mut F, a: &mut VolcanoArea, sides: RangeInclusive<f32>) -> Result<()> {
     if !f.is_open() {
         return Err(Error::NotOpen);
     }
@@ -275,7 +270,7 @@ pub(crate) fn load_area<F: FileIo>(f: &mut F, a: &mut EeGfxVolcanoArea, sides: R
 }
 
 /// `GERectangle::Save` of the area's edges.
-pub(crate) fn save_area<F: FileIo>(f: &mut F, a: &EeGfxVolcanoArea) -> Result<()> {
+pub(crate) fn save_area<F: FileIo>(f: &mut F, a: &VolcanoArea) -> Result<()> {
     if !f.is_open() {
         return Err(Error::NotOpen);
     }
@@ -290,7 +285,7 @@ pub(crate) fn save_area<F: FileIo>(f: &mut F, a: &EeGfxVolcanoArea) -> Result<()
 /// the mesh for reshaping.
 pub fn volcano_file<H: VolcanoHost, F: FileIo>(
     load: bool,
-    r: &mut EffectOf<'_, EeGfxEffectVolcano>,
+    r: &mut EffectOf<'_, EffectVolcano>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
@@ -328,7 +323,7 @@ impl VolcanoTerrain for MapTerrain<'_> {
         self.terrain.z(x, y)
     }
 
-    fn color(&mut self, x: u32, y: u32) -> EeGfxColor {
+    fn color(&mut self, x: u32, y: u32) -> GeColor {
         self.game.terrain_color(u32::from(self.terrain.tile(x, y).texture_set_id))
     }
 
@@ -338,7 +333,7 @@ impl VolcanoTerrain for MapTerrain<'_> {
 
     /// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left,
     /// 1 bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
-    fn light(&mut self, x: i32, y: i32, corner: volcano_mesh::Corner) -> EeGfxColor {
+    fn light(&mut self, x: i32, y: i32, corner: volcano_mesh::Corner) -> GeColor {
         let (dx, dy) = corner.vertex_offset();
         let vertex = self.terrain.point((x + dx) as u32, (y + dy) as u32);
         self.game.terrain_light(u32::from(vertex.color_table_index))
@@ -350,15 +345,15 @@ impl VolcanoTerrain for MapTerrain<'_> {
 /// image's alpha (ee_gfx volcano.rs); the effect placed at its centre, the bounding radius to the cone's top.
 pub(crate) fn shape_on_map(
     token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    (base, area): (&mut EffectBase, &mut EeGfxVolcanoArea),
-    mesh: &mut EeGfxVolcanoMesh,
+    ask: &EffectAsk,
+    (base, area): (&mut EffectBase, &mut VolcanoArea),
+    mesh: &mut VolcanoMesh,
     world: &ee_sim::World,
 ) -> OpResult {
     let height_scale = token.graphic(ask.head().graphic_effect).fields().size;
     let sizes = volcano_mesh::sizes(area.right - area.left);
-    let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
-    let row = volcano_mesh::EE_GFX_VOLCANO_IMAGE_SIDE;
+    let mut colors = vec![GeColor::default(); sizes.vertices as usize];
+    let row = volcano_mesh::VOLCANO_IMAGE_SIDE;
     let loaded = ask.effect.game().volcano_picture(row);
     // BuildModel returns the lookup's status, and none for a picture that does not decode (its volcano is black, flat)
     let not_found = Error::NotFound;
@@ -388,14 +383,14 @@ pub(crate) fn shape_on_map(
         radius = bound;
     }
     base.bounding_radius = radius;
-    mesh.due = Some(EeGfxVolcanoShape { vertices, triangles, textured: result.is_ok() });
+    mesh.due = Some(VolcanoShape { vertices, triangles, textured: result.is_ok() });
     result
 }
 
 /// The cone in its vertex colours, z written.
-pub(crate) fn draw(r: Shown<'_, EeGfxEffectVolcano>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+pub(crate) fn draw(r: Shown<'_, EffectVolcano>, g: &GraphicFacts, x: &mut DrawList) {
     x.depth_range(0.0, 1.0);
-    x.look(Look { shading: ShadingSource::Vertex, lighting: EeGfxLighting::Terrain, ..Look::SOLID }, g);
+    x.look(Look { shading: ShadingSource::Vertex, lighting: SceneLighting::Terrain, ..Look::SOLID }, g);
     x.model_draw(r.own.model, 1.0);
 }
 

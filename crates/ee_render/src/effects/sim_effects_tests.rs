@@ -2,7 +2,7 @@
 //! `EEEffectManager`'s `Create*` method builds (ee/EEEffectManager.h), every other member at its default.
 
 use super::sim_effects::args_of;
-use crate::effects::live_effects::EeGfxEffectArgs;
+use crate::effects::live_effects::EffectArgs;
 use crate::effects::reads::GraphicEffectId;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::ClassId;
@@ -14,15 +14,15 @@ fn graphic() -> Option<GraphicEffectId> {
     GraphicEffectId::from_handle(0x1234_5678)
 }
 
-fn args(place: EffectPlace) -> EeGfxEffectArgs {
+fn args(place: EffectPlace) -> EffectArgs {
     args_of(&EffectRequest { graphic_effect: graphic(), place }).unwrap()
 }
 
-fn base(entry: EffectEntry) -> EeGfxEffectArgs<'static> {
-    EeGfxEffectArgs { entry, graphic_effect: graphic(), ..EeGfxEffectArgs::default() }
+fn base(entry: EffectEntry) -> EffectArgs<'static> {
+    EffectArgs { entry, graphic_effect: graphic(), ..EffectArgs::default() }
 }
 
-fn same(a: &EeGfxEffectArgs, b: &EeGfxEffectArgs) {
+fn same(a: &EffectArgs, b: &EffectArgs) {
     assert_eq!(a.entry, b.entry);
     assert_eq!(a.graphic_effect, b.graphic_effect);
     assert_eq!((a.unit, a.to_unit), (b.unit, b.to_unit));
@@ -46,7 +46,7 @@ fn on_a_unit() {
     });
     same(
         &a,
-        &EeGfxEffectArgs {
+        &EffectArgs {
             unit: UnitHandle::from_raw(0x10),
             keeps_unit: true,
             tag_point: 4,
@@ -64,34 +64,25 @@ fn between_units_and_to_a_point() {
     });
     same(
         &a,
-        &EeGfxEffectArgs {
+        &EffectArgs {
             unit: UnitHandle::from_raw(0x10),
             to_unit: UnitHandle::from_raw(0x20),
             ..base(EffectEntry::BetweenUnits)
         },
     );
     let a = args(EffectPlace::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_u64(0x30), at: P, goal_index: 1 });
-    same(
-        &a,
-        &EeGfxEffectArgs { unit: UnitHandle::from_raw(0x30), at: P, goal_index: 1, ..base(EffectEntry::UnitToPoint) },
-    );
+    same(&a, &EffectArgs { unit: UnitHandle::from_raw(0x30), at: P, goal_index: 1, ..base(EffectEntry::UnitToPoint) });
 }
 
 #[test]
 fn placed_transformation_line_between() {
-    same(&args(EffectPlace::Placed { at: P }), &EeGfxEffectArgs { at: P, ..base(EffectEntry::Placed) });
+    same(&args(EffectPlace::Placed { at: P }), &EffectArgs { at: P, ..base(EffectEntry::Placed) });
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
-    same(
-        &args(EffectPlace::Transformation(t)),
-        &EeGfxEffectArgs { transformation: t, ..base(EffectEntry::Transformation) },
-    );
+    same(&args(EffectPlace::Transformation(t)), &EffectArgs { transformation: t, ..base(EffectEntry::Transformation) });
     let l = Ge3DLine { start: P, direction: GeVector { x: 0.0, y: 1.0, z: 0.0 } };
-    same(&args(EffectPlace::Line(l)), &EeGfxEffectArgs { line: l, ..base(EffectEntry::Line) });
-    same(
-        &args(EffectPlace::Between { from: P, to: Q }),
-        &EeGfxEffectArgs { at: P, to: Q, ..base(EffectEntry::Between) },
-    );
+    same(&args(EffectPlace::Line(l)), &EffectArgs { line: l, ..base(EffectEntry::Line) });
+    same(&args(EffectPlace::Between { from: P, to: Q }), &EffectArgs { at: P, to: Q, ..base(EffectEntry::Between) });
 }
 
 #[test]
@@ -100,7 +91,7 @@ fn weather_tiles_as_x_y_pairs() {
     let a = args(EffectPlace::Weather { tiles: &tiles });
     assert_eq!(a.entry, EffectEntry::Weather);
     assert_eq!(a.tiles.as_flattened(), &[3, 4, 5, 6, 7, 8]);
-    same(&a, &EeGfxEffectArgs { tiles: &tiles, ..base(EffectEntry::Weather) });
+    same(&a, &EffectArgs { tiles: &tiles, ..base(EffectEntry::Weather) });
 }
 
 #[test]

@@ -14,10 +14,10 @@ use ee_sim::units::uu_ffi::{can_stand_on_in, farm_drop_sites_in, units_on_tile_i
 use ee_sim::world::unit::Units;
 use ee_sim::world::{TileView, Unit, UnitView, WorldView};
 
-use crate::effects::confirm::EeGfxConfirmGoal;
-use crate::effects::damage::EeGfxDamagedTick;
-use crate::effects::effect::{EeGfxEffectAsk, EeGfxEffectTick, EffectRegionsId};
-use crate::effects::glow::EeGfxGlowArea;
+use crate::effects::confirm::ConfirmGoal;
+use crate::effects::damage::DamageTick;
+use crate::effects::effect::{EffectAsk, EffectRegionsId, EffectTick};
+use crate::effects::glow::GlowArea;
 use crate::effects::reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind};
 
 // ---- the clock
@@ -25,7 +25,7 @@ use crate::effects::reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind
 /// The clock, the viewer and the wind as they are now: for a new effect or a new queue pass (an update already has the
 /// tick it was admitted with). An effect manager reads the clock of its own session's World, also while a staged game
 /// loads; one that outlives its session has no time left.
-pub(crate) fn tick(scope: EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffectTick {
+pub(crate) fn tick(scope: EffectScope<'_>, world: &ee_sim::World) -> EffectTick {
     if std::ptr::eq(&**world.shared.effect_resources(), scope.session) {
         shown(world.effect_tick(), world)
     } else {
@@ -35,9 +35,9 @@ pub(crate) fn tick(scope: EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffect
 
 /// `timing` with the World's viewer, wind and speed. The admitted timing and any projectile deadlines stay as they
 /// are, also when a presentation callback changes the speed or advances another frame.
-pub fn shown(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
+pub fn shown(timing: EffectTick, world: &ee_sim::World) -> EffectTick {
     let wind = world.world_record.wind_direction;
-    EeGfxEffectTick {
+    EffectTick {
         viewer: usize::try_from(world.world_record.current_player).ok().and_then(PlayerId::from_index),
         world_speed: world.rts_record.game_speed,
         wind: Ge3DPoint { x: wind.x, y: wind.y, z: wind.z },
@@ -110,29 +110,29 @@ pub(crate) fn doppelganger([x, y]: [i64; 2], source: Silhouette, world: &ee_sim:
 }
 
 /// The glow's area: the visible terrain's bottom left and size, the unit's tile.
-pub(crate) fn glow_area(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> EeGfxGlowArea {
+pub(crate) fn glow_area(ask: &EffectAsk, world: &ee_sim::World) -> GlowArea {
     let window = terrain(world).visible_window();
     let (x, y) = window.origin;
     let (width, height) = window.size;
     let unit = unit_of(ask, world).expect("live unit");
     let [tile_x, tile_y] = unit.rts.tile_or_far();
-    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x, tile_y }
+    GlowArea { x, y, width, height, rows: window.rows, tile_x, tile_y }
 }
 
 // ---- the effect's unit
 
 /// The effect's unit, by its handle.
-fn unit_of<'w>(ask: &EeGfxEffectAsk, world: &'w ee_sim::World) -> Option<&'w Unit> {
+fn unit_of<'w>(ask: &EffectAsk, world: &'w ee_sim::World) -> Option<&'w Unit> {
     world.units().get_by_handle(ask.head().unit.handle()?)
 }
 
 /// The effect's unit, by the id it was retained under.
-fn retained_unit<'w>(ask: &EeGfxEffectAsk, world: &'w ee_sim::World) -> Option<&'w Unit> {
+fn retained_unit<'w>(ask: &EffectAsk, world: &'w ee_sim::World) -> Option<&'w Unit> {
     world.units().get(ask.head().unit.id()?)
 }
 
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place).
-pub(crate) fn wall_gate_posts(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
+pub(crate) fn wall_gate_posts(ask: &EffectAsk, world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
     gate_posts(unit_of(ask, world)?, world)
 }
 
@@ -150,7 +150,7 @@ fn gate_posts(unit: &Unit, world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoin
 }
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile.
-pub(crate) fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, world: &ee_sim::World) -> Option<f32> {
+pub(crate) fn wall_piece(ask: &EffectAsk, x: i32, y: i32, world: &ee_sim::World) -> Option<f32> {
     let units = world.units();
     let owner_of = |unit: &Unit| unit.rts.player.and_then(|id| world.player(id)).map(|p| p.raw_id());
     let wall = unit_of(ask, world).and_then(|u| u.unit.complex_unit).and_then(|id| units.get(id));
@@ -187,7 +187,7 @@ fn is_gate_side_part(world: &ee_sim::World, gate: &Unit) -> bool {
 // ---- the farm
 
 /// The tile of the farm's first drop site (none without one).
-pub(crate) fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(i32, i32)> {
+pub(crate) fn farm_drop_site(ask: &EffectAsk, world: &ee_sim::World) -> Option<(i32, i32)> {
     let units = world.units();
     let farm = units.key_of(unit_of(ask, world)?.unit.complex_unit?)?;
     let sites = farm_drop_sites_in(world, Some(farm));
@@ -197,13 +197,13 @@ pub(crate) fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Opt
 }
 
 /// The farm unit's crop variant stored (`cloaked`).
-pub(crate) fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32, world: &mut ee_sim::World) {
+pub(crate) fn farm_set_variant(ask: &EffectAsk, variant: i32, world: &mut ee_sim::World) {
     let complex = retained_unit(ask, world).and_then(|unit| unit.unit.complex_unit).expect("live farm");
     world.units_mut().get_mut(complex).expect("live complex unit").complex.cloaked = variant as u32;
 }
 
 /// Whether any player remembers the farm on its tile.
-pub(crate) fn farm_doppelganger_any(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> bool {
+pub(crate) fn farm_doppelganger_any(ask: &EffectAsk, world: &ee_sim::World) -> bool {
     let Some(unit) = retained_unit(ask, world) else { return false };
     let Some(tile) = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)) else { return false };
     dm_body::has_tile_image(world, tile, unit)
@@ -211,17 +211,12 @@ pub(crate) fn farm_doppelganger_any(ask: &EeGfxEffectAsk, world: &ee_sim::World)
 
 /// Whether the farm as the current player remembers it is built (none without such a memory: the free camera, or a
 /// player who sees everything).
-pub(crate) fn farm_doppelganger(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<bool> {
+pub(crate) fn farm_doppelganger(ask: &EffectAsk, world: &ee_sim::World) -> Option<bool> {
     dm_body::remembered_built(world, retained_unit(ask, world)?)
 }
 
 /// The farm's draw opacity from `opacity` (Fn23CEE2).
-pub(crate) fn farm_opacity(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    mut opacity: f32,
-    world: &ee_sim::World,
-) -> f32 {
+pub(crate) fn farm_opacity(token: EffectScope<'_>, ask: &EffectAsk, mut opacity: f32, world: &ee_sim::World) -> f32 {
     let appearance = retained_unit(ask, world)
         .and_then(|unit| UnitView::from_world_id(world, unit.unit.complex_unit?))
         .map(|complex| Appearance::read(world, complex, false))
@@ -235,15 +230,10 @@ pub(crate) fn farm_opacity(
 /// The goal a state-0 confirmation shows: the last goal of the unit's goal queue as a location goal (on the tile at
 /// the effect: blocked when the unit cannot stand there and its player sees it; forced; a move), else whether its
 /// active goal unloads a transport (EEE3DCommandConfirmation::SetUp).
-pub(crate) fn confirm_goal(
-    ask: &EeGfxEffectAsk,
-    queue: u32,
-    [tx, ty]: [i32; 2],
-    world: &ee_sim::World,
-) -> EeGfxConfirmGoal {
-    let Some(unit) = unit_of(ask, world) else { return EeGfxConfirmGoal::NoUnit };
+pub(crate) fn confirm_goal(ask: &EffectAsk, queue: u32, [tx, ty]: [i32; 2], world: &ee_sim::World) -> ConfirmGoal {
+    let Some(unit) = unit_of(ask, world) else { return ConfirmGoal::NoUnit };
     let Some(complex) = unit.unit.complex_unit.and_then(|id| world.units().get(id)) else {
-        return EeGfxConfirmGoal::NoUnit;
+        return ConfirmGoal::NoUnit;
     };
     let kind_of = |goal| world.goals().get(goal).map(|g| g.kind);
     let last = complex.owned_goal_queue(queue as usize).expect("live unit goal queue").goals.last().copied().flatten();
@@ -256,18 +246,18 @@ pub(crate) fn confirm_goal(
             })
         };
         if !can_stand_on_in(ask.owner, [tx, ty], complex.key(), world) && seen() {
-            return EeGfxConfirmGoal::Blocked;
+            return ConfirmGoal::Blocked;
         }
         return if ee_sim::units::goal_calls::location_goal_of_in(world, last).forced_move {
-            EeGfxConfirmGoal::Forced
+            ConfirmGoal::Forced
         } else {
-            EeGfxConfirmGoal::Move
+            ConfirmGoal::Move
         };
     }
     if kind_of(complex.complex.active_goal) == Some(EEUnitGoalKind::kGoalUnloadTransport) {
-        EeGfxConfirmGoal::Unloading
+        ConfirmGoal::Unloading
     } else {
-        EeGfxConfirmGoal::Other
+        ConfirmGoal::Other
     }
 }
 
@@ -282,8 +272,8 @@ pub(crate) fn damaged_tick(
     unit: Option<UnitId>,
     finished: bool,
     world: &ee_sim::World,
-) -> EeGfxDamagedTick {
-    let mut tick = EeGfxDamagedTick {
+) -> DamageTick {
+    let mut tick = DamageTick {
         has_linked2: token.graphic(graphic).linked(1).is_some(),
         health_limit: token.graphic(graphic).fields().param2,
         ..Default::default()

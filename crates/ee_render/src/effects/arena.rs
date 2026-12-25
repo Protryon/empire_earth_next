@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::effects::effect::{Effect, RegionTables, RenderQueue};
 use crate::effects::game::EffectGame;
-use crate::effects::live_effects::EeGfxEffectManager;
+use crate::effects::live_effects::EffectManager;
 use ee_sim::ids::EffectManagerHandle;
 use ee_sim::world::keyed::Keyed;
 
@@ -63,7 +63,7 @@ pub struct LiveEffects {
     /// one queue per pass (the original's `gEffectQueues[5]`), each effect referenced while queued
     pub(super) queues: parking_lot::Mutex<[RenderQueue; EffectQueue::ALL.len()]>,
     /// The game's manager, and that of a game being made or loaded. Locked for one look or change.
-    managers: parking_lot::Mutex<Keyed<EffectManagerHandle, Arc<EeGfxEffectManager>>>,
+    managers: parking_lot::Mutex<Keyed<EffectManagerHandle, Arc<EffectManager>>>,
 }
 
 /// One effect of its owner's, live or not: what a call on it needs.
@@ -104,21 +104,21 @@ impl LiveEffects {
     }
 
     /// Keeps `manager` until [`take_manager`](Self::take_manager), for the handle by which a game knows it.
-    pub fn add_manager(&self, manager: EeGfxEffectManager) -> EffectManagerHandle {
+    pub fn add_manager(&self, manager: EffectManager) -> EffectManagerHandle {
         self.managers.lock().insert(Arc::new(manager))
     }
 
-    pub fn manager(&self, manager: EffectManagerHandle) -> Option<Arc<EeGfxEffectManager>> {
+    pub fn manager(&self, manager: EffectManagerHandle) -> Option<Arc<EffectManager>> {
         self.managers.lock().get(manager).cloned()
     }
 
     /// The manager of the game that is played (none between games).
-    pub fn current_manager(&self, world: &ee_sim::World) -> Option<Arc<EeGfxEffectManager>> {
+    pub fn current_manager(&self, world: &ee_sim::World) -> Option<Arc<EffectManager>> {
         self.manager(world.world_record.effect_manager?)
     }
 
-    /// Takes the manager out, for its end ([`EeGfxEffectManager::free`]).
-    pub fn take_manager(&self, manager: EffectManagerHandle) -> Option<Arc<EeGfxEffectManager>> {
+    /// Takes the manager out, for its end ([`EffectManager::free`]).
+    pub fn take_manager(&self, manager: EffectManagerHandle) -> Option<Arc<EffectManager>> {
         self.managers.lock().remove(manager)
     }
 

@@ -1,7 +1,7 @@
 //! The units and map objects of a frame: their media (the confirmations' textures, the area-effect ring and the three
 //! selection rings), the scene pass (the selection rings and area-effect rings, the models, the buildings being placed,
 //! the air units' rings and the bars) and the labels. What is drawn is the frame's lists (`frame/render_lists.rs`) with
-//! the settings of [`EeGfxUnitsScene`]; the bars, the line batch and the labels' text are the frame's 2D over the
+//! the settings of [`UnitsScene`]; the bars, the line batch and the labels' text are the frame's 2D over the
 //! world.
 //!
 //! Drawn only (the renderer's thread).
@@ -23,32 +23,32 @@ use crate::renderer::models::AddressMode;
 use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use crate::scene::draw_list::DrawList;
-use crate::scene::draw_names::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
-use crate::scene::lighting::EeGfxLighting;
+use crate::scene::draw_names::{DrawnLine, DrawnModel, DrawnTexture, TextureLoading};
+use crate::scene::lighting::SceneLighting;
 use crate::scene::media::{self, SceneMedia, AREA_RING_SEGMENTS};
 use crate::scene::mesh::MeshVertex;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 use crate::scene::rings::{area_effect_ring, selection_model, ModelDetail, RingShade};
 use crate::scene::unit_marks::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
-    screen_point, selection_ring, unit_bar, unit_bar_point, Bar, BarStretch, EeGfxBarSizes,
+    screen_point, selection_ring, unit_bar, unit_bar_point, Bar, BarSizes, BarStretch,
 };
 
-const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
-    EeGfxColor { red, green, blue }
+const fn c(red: f32, green: f32, blue: f32) -> GeColor {
+    GeColor { red, green, blue }
 }
 /// The rings' and bars' colours.
-const RING_HIGHLIGHT_COLOR: EeGfxColor = c(0.537, 0.678, 1.0);
-const RING_COLOR: EeGfxColor = c(0.0, 1.0, 0.0);
-const SELECTION_LIGHT: EeGfxColor = c(1.0, 0.75, 0.5);
-const SELECTION_MIDDLE: EeGfxColor = c(1.0, 0.56, 0.25);
-const SELECTION_DARK: EeGfxColor = c(1.0, 0.375, 0.0);
-const BAR_COLOR: EeGfxColor = c(0.0, 1.0, 0.0);
-const BAR_BACK_COLOR: EeGfxColor = c(1.0, 0.0, 0.0);
-const BAR_BORDER_COLOR: EeGfxColor = c(0.9, 0.9, 0.9);
-const POWER_COLOR: EeGfxColor = c(0.0, 0.0, 0.7);
-const POWER_BACK_COLOR: EeGfxColor = c(1.0, 1.0, 1.0);
-const WHITE: EeGfxColor = c(1.0, 1.0, 1.0);
+const RING_HIGHLIGHT_COLOR: GeColor = c(0.537, 0.678, 1.0);
+const RING_COLOR: GeColor = c(0.0, 1.0, 0.0);
+const SELECTION_LIGHT: GeColor = c(1.0, 0.75, 0.5);
+const SELECTION_MIDDLE: GeColor = c(1.0, 0.56, 0.25);
+const SELECTION_DARK: GeColor = c(1.0, 0.375, 0.0);
+const BAR_COLOR: GeColor = c(0.0, 1.0, 0.0);
+const BAR_BACK_COLOR: GeColor = c(1.0, 0.0, 0.0);
+const BAR_BORDER_COLOR: GeColor = c(0.9, 0.9, 0.9);
+const POWER_COLOR: GeColor = c(0.0, 0.0, 0.7);
+const POWER_BACK_COLOR: GeColor = c(1.0, 1.0, 1.0);
+const WHITE: GeColor = c(1.0, 1.0, 1.0);
 /// The unit's constants: the tint's fog band, the least alpha reference, the opacity above which
 /// a model writes z.
 const FOG_DEPTH: f32 = 500.0;
@@ -60,7 +60,7 @@ const OBJECT_TURN: f32 = 0.7853982;
 const LINE_BATCH: usize = 0x40;
 
 /// The frame's lists and settings.
-pub struct EeGfxUnitsScene<'a> {
+pub struct UnitsScene<'a> {
     /// the main viewport (`gU4E8F08`): read at each use, the passes change its depth range
     pub viewport: &'a crate::camera::FrameViewport,
     /// `gOrthographicView`, `gRenderSnapshot.in_cinematic`, `gShowCollisionSpheres`, `gInterpolateFrames`,
@@ -87,14 +87,14 @@ pub struct EeGfxUnitsScene<'a> {
 }
 
 /// A command confirmation's picture in `media`.
-pub(crate) fn command_texture_in(media: &SceneMedia, picture: CommandPicture) -> EeGfxTexture {
+pub(crate) fn command_texture_in(media: &SceneMedia, picture: CommandPicture) -> DrawnTexture {
     media.command_pictures[picture as usize]
 }
 
 /// The units' media loaded: the command pictures, the rings' textures, the area effects' rings and the three selection
 /// rings at `detail`.
 pub fn load_media(x: &mut DrawList, detail: ModelDetail) {
-    let load = EeGfxTextureLoad::effect(AddressMode::Wrap);
+    let load = TextureLoading::effect(AddressMode::Wrap);
     for (picture, name) in [
         (CommandPicture::Unit, "textures\\UnitCommandConfirmation"),
         (CommandPicture::Path, "textures\\PathCommandConfirmation"),
@@ -163,11 +163,11 @@ pub fn release_media(x: &mut DrawList) {
         area.into_iter().chain(selection).flatten().collect::<Vec<_>>()
     });
     for id in models {
-        x.model_dereference(EeGfxModel::Built(id));
+        x.model_dereference(DrawnModel::Built(id));
     }
 }
 
-impl EeGfxUnitsScene<'_> {
+impl UnitsScene<'_> {
     /// The main viewport as it is now (a copy).
     fn viewport(&self) -> GeViewport {
         self.viewport.snapshot()
@@ -266,11 +266,11 @@ fn seen_through(state: &mut SceneState, alpha_ref: f32, opacity: f32) {
 }
 
 /// The light of a unit or map object: the unit's own, or dimmed where the player no longer sees.
-fn seen_light(fogged: bool) -> EeGfxLighting {
+fn seen_light(fogged: bool) -> SceneLighting {
     if fogged {
-        EeGfxLighting::DimUnit
+        SceneLighting::DimUnit
     } else {
-        EeGfxLighting::RestoreUnit
+        SceneLighting::RestoreUnit
     }
 }
 
@@ -280,11 +280,11 @@ fn draw_object_model(x: &mut DrawList, o: &RenderObject, camera_yaw: f32, cullin
     let Some(graphic) = o.graphic.as_ref().filter(|_| o.model_scale > 0.0) else { return };
     let (Some(model), texture) = animation_part(graphic, o.model_index as usize) else { return };
     let fields = graphic.fields();
-    let mut state = x.scene_lit(&[EeGfxLighting::MapObject, seen_light(o.is_fogged)]);
+    let mut state = x.scene_lit(&[SceneLighting::MapObject, seen_light(o.is_fogged)]);
     state.culling = culling;
     seen_through(&mut state, fields.alpha_reference, o.opacity);
     x.posed(model, fields.opacity, &state, |pose, _| {
-        pose.texture(EeGfxTexture::loaded(texture).material());
+        pose.texture(DrawnTexture::loaded(texture).material());
         pose.draw.set_opacity(&[], o.opacity);
         pose.frames(o.current_frame, o.next_frame, o.fraction);
         pose.place(&at(turned(camera_yaw - OBJECT_TURN, 0.0), o.place()), o.model_scale);
@@ -303,7 +303,7 @@ fn bar_place(graphic: &Option<Gobj>) -> Ge3DPoint {
     graphic.as_ref().map(Gobj::bar).unwrap_or_default()
 }
 
-fn color([red, green, blue]: [f32; 3]) -> EeGfxColor {
+fn color([red, green, blue]: [f32; 3]) -> GeColor {
     c(red, green, blue)
 }
 
@@ -315,7 +315,7 @@ fn at(mut t: GeTransformation, p: Ge3DPoint) -> GeTransformation {
 
 /// The fog band in front of a unit's centre (`DrawPlacement`'s red fog, `DrawUnitModels`' tint): `color` from `scale` fog
 /// depths before the centre.
-fn fog_band(state: &mut SceneState, s: &EeGfxUnitsScene, u: &RenderUnit, color: [f32; 3], scale: f32) {
+fn fog_band(state: &mut SceneState, s: &UnitsScene, u: &RenderUnit, color: [f32; 3], scale: f32) {
     let info = u.graphic.as_ref().and_then(|graphic| graphic.model_info(u.animation as usize));
     let center = u.transformation.apply_point(info.map(|model| model.center).unwrap_or_default());
     let camera = s.viewport().camera_inverse.apply_point(center);
@@ -327,7 +327,7 @@ fn fog_band(state: &mut SceneState, s: &EeGfxUnitsScene, u: &RenderUnit, color: 
 
 /// `DrawUnitModel`: a unit's model with its frame textures, player colour, turning parts, gate offset, frames
 /// and opacity (by the model detail), then its scaffolding's model, both in `state`.
-fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit, mut state: SceneState) {
+fn draw_unit_model(x: &mut DrawList, s: &UnitsScene, u: &RenderUnit, mut state: SceneState) {
     let Some(graphic) = u.graphic.as_ref().filter(|graphic| graphic.fields().is_drawn && u.scale > 0.0) else { return };
     let fields = graphic.fields();
     seen_through(&mut state, fields.alpha_reference, u.opacity);
@@ -341,7 +341,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit, mut st
     let (model, texture) = animation_part(graphic, animation);
     if let Some(model) = model {
         x.posed(model, detail, &state, |pose, textures| {
-            let texture = EeGfxTexture::loaded(u.texture.or(texture)).material();
+            let texture = DrawnTexture::loaded(u.texture.or(texture)).material();
             pose.texture(texture);
             if let Some(m) = texture {
                 pose.texture_frames(m, if m.frame.is_none() { textures.frame_count(m.texture) } else { 0 });
@@ -374,7 +374,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit, mut st
     let Some(scaffolding) = u.scaffolding.as_ref().filter(|graphic| graphic.fields().is_drawn) else { return };
     let (Some(model), texture) = scaffolding.read(|loaded| (loaded.model, loaded.texture)) else { return };
     x.posed(model, fields.opacity, &state, |pose, _| {
-        pose.draw.set_material_texture(&[], 0, EeGfxTexture::loaded(texture).material());
+        pose.draw.set_material_texture(&[], 0, DrawnTexture::loaded(texture).material());
         scaffolding.read(|loaded| loaded.set_color(pose, 0, u.player_color));
         pose.draw.set_opacity(&[], if u.second_full_opacity { 1.0 } else { u.opacity });
         pose.place(&at(second, position(&u.transformation)), u.scale);
@@ -382,8 +382,8 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit, mut st
 }
 
 /// A unit's model as `DrawUnitModels` draws it: a tinted one in a fog band of its tint.
-fn draw_unit(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit) {
-    let mut state = x.scene_lit(&[EeGfxLighting::Unit, seen_light(u.is_fogged)]);
+fn draw_unit(x: &mut DrawList, s: &UnitsScene, u: &RenderUnit) {
+    let mut state = x.scene_lit(&[SceneLighting::Unit, seen_light(u.is_fogged)]);
     state.culling = CullMode::Cw;
     if u.is_tinted {
         fog_band(&mut state, s, u, u.tint_color, u.fog_scale);
@@ -399,7 +399,7 @@ enum SeenThrough<'a> {
 
 /// The units and map objects that are seen through, the farthest from the camera first, so that each is blended over
 /// what stands behind it. (The original drew them by their textures, all units before all objects.)
-fn far_first<'a>(s: &EeGfxUnitsScene<'a>) -> Vec<SeenThrough<'a>> {
+fn far_first<'a>(s: &UnitsScene<'a>) -> Vec<SeenThrough<'a>> {
     let camera_inverse = s.viewport().camera_inverse;
     let depth = |place: Ge3DPoint| camera_inverse.apply_point(place).y;
     let units = s.lists.units_in(Layer::SeeThrough);
@@ -412,10 +412,10 @@ fn far_first<'a>(s: &EeGfxUnitsScene<'a>) -> Vec<SeenThrough<'a>> {
 
 /// `DrawPlacement`: a building being placed (fogged red where it cannot be), then for land buildings its
 /// footprint's outline and blocked edges as screen lines, in batches of 64.
-fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &RenderGhost) {
+fn draw_placement(x: &mut DrawList, s: &UnitsScene, g: &RenderGhost) {
     let u = &g.unit;
     if u.scale != 0.0 {
-        let mut state = x.scene_lit(&[EeGfxLighting::Unit]);
+        let mut state = x.scene_lit(&[SceneLighting::Unit]);
         state.culling = CullMode::Cw;
         if !u.can_place {
             fog_band(&mut state, s, u, [1.0, 0.0, 0.0], 0.6);
@@ -429,11 +429,7 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &RenderGhost) {
     let vp = s.viewport();
     let batch: Vec<_> = placement_lines(&vp, s.orthographic, u.grid_size, g.tile_x, g.tile_y, &g.heights, &g.usable)
         .into_iter()
-        .map(|l| EeGfxScreenLine {
-            color: if l.blocked { BAR_BACK_COLOR } else { BAR_COLOR },
-            start: l.start,
-            end: l.end,
-        })
+        .map(|l| DrawnLine { color: if l.blocked { BAR_BACK_COLOR } else { BAR_COLOR }, start: l.start, end: l.end })
         .collect();
     for chunk in batch.chunks(LINE_BATCH) {
         x.screen_lines(chunk, start, end);
@@ -442,7 +438,7 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &RenderGhost) {
 
 /// A bar rhombus's four vertex colours: `color` but the border colour at `border` (the fill's top right, its back's
 /// top left).
-fn bar_colors(color: EeGfxColor, border: usize) -> [EeGfxColor; 4] {
+fn bar_colors(color: GeColor, border: usize) -> [GeColor; 4] {
     let mut c = [color; 4];
     c[border] = BAR_BORDER_COLOR;
     c
@@ -453,11 +449,11 @@ fn bar_colors(color: EeGfxColor, border: usize) -> [EeGfxColor; 4] {
 #[allow(clippy::too_many_arguments)]
 fn draw_bar(
     x: &mut DrawList,
-    s: &EeGfxUnitsScene,
-    sizes: &EeGfxBarSizes,
+    s: &UnitsScene,
+    sizes: &BarSizes,
     u: &RenderUnit,
-    color: EeGfxColor,
-    back: EeGfxColor,
+    color: GeColor,
+    back: GeColor,
     fraction: f32,
     row: i32,
 ) {
@@ -486,7 +482,7 @@ fn draw_bar(
 }
 
 /// `DrawUnitBars`: the power's bar (when the unit has any) and one bar per other fraction above it.
-fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, u: &RenderUnit) {
+fn draw_unit_bars(x: &mut DrawList, s: &UnitsScene, sizes: &BarSizes, u: &RenderUnit) {
     let mut row = 0;
     if let Some(power) = u.power {
         row = 1;
@@ -499,7 +495,7 @@ fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, 
 }
 
 /// `DrawObjectBars`: a selected object's health bar above it.
-fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, o: &RenderObject) {
+fn draw_object_bars(x: &mut DrawList, s: &UnitsScene, sizes: &BarSizes, o: &RenderObject) {
     let world = object_bar_point(o.place(), bar_place(&o.graphic), o.model_scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
     let (health, lost) = ([BAR_COLOR; 4], [BAR_BACK_COLOR; 4]);
@@ -514,7 +510,7 @@ fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes
 }
 
 /// `DrawBars`: the bars sized from the window, of every selected unit and object and the pointed-at ones.
-fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene) {
+fn draw_bars(x: &mut DrawList, s: &UnitsScene) {
     let sizes = bar_sizes(s.window_width, s.window_height);
     for u in s.lists.selected_units() {
         draw_unit_bars(x, s, &sizes, u);
@@ -528,7 +524,7 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene) {
 }
 
 /// The scene, each of its passes in its own states in the graphics system the caller holds.
-pub fn draw_scene(system: &mut System, s: &EeGfxUnitsScene<'_>) {
+pub fn draw_scene(system: &mut System, s: &UnitsScene<'_>) {
     render_scene(s, system, |g, pass, f| {
         let scene = g.renderer().pass_state(pass);
         g.drawn_in(scene, f)
@@ -541,7 +537,7 @@ pub fn draw_scene(system: &mut System, s: &EeGfxUnitsScene<'_>) {
 /// All of it in the graphics system the caller holds (`system`): the draws of each pass are a list made and replayed by
 /// `drawn` ([`System::drawn_in`] in the pass's states in the game), around the hosts' calls.
 fn render_scene(
-    s: &EeGfxUnitsScene<'_>,
+    s: &UnitsScene<'_>,
     system: &mut System,
     mut drawn: impl FnMut(&mut System, ScenePass, &mut dyn FnMut(&mut DrawList)),
 ) {
@@ -587,7 +583,7 @@ fn render_scene(
 
 /// `DrawLabels`: the units' labels (a command's name starting with a blank at the unit, the debug label
 /// above its unit's bars in its player's colour), clipped beside the main game form's bottom strip.
-pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
+pub fn draw_labels(x: &mut DrawList, s: &UnitsScene<'_>) {
     let vp = s.viewport();
     let clip = label_clip(vp.view_rectangle, s.window_width, s.window_height, s.free_camera, s.panel_active);
     let mut label_color = WHITE;

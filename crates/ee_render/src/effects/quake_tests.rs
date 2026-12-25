@@ -4,8 +4,8 @@ use super::*;
 use crate::effects::draw::EffectQueue;
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase};
-use crate::scene::draw_names::{EeGfxTexture, LogRaster};
+use crate::effects::state::{EffectBase, EffectRecord};
+use crate::scene::draw_names::{DrawnTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -37,8 +37,8 @@ impl MeshHost for Host {
     fn media_loaded(&mut self) -> bool {
         !self.loading
     }
-    fn texture_at(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
+    fn texture_at(&mut self, _index: u32) -> DrawnTexture {
+        DrawnTexture::NONE
     }
 }
 
@@ -51,22 +51,22 @@ impl QuakeHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts { duration: 3000, tick_time: 1000.0, ..EeGfxGraphicFacts::default() }
+fn facts() -> GraphicFacts {
+    GraphicFacts { duration: 3000, tick_time: 1000.0, ..GraphicFacts::default() }
 }
 
-fn call(op: EffectOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
+fn call(op: EffectOp, r: &mut EffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
     x.drawn(false, |l| quake(op, of!(r, Quake), &facts(), h, l))
 }
 
 /// What the simulation keeps of a crack: all but the queue's model.
-fn simulated(r: &EeGfxEffectRecord) -> EeGfxEffectQuake {
-    EeGfxEffectQuake { model: EeGfxModel::None, ..*own!(r, Quake) }
+fn simulated(r: &EffectRecord) -> EffectQuake {
+    EffectQuake { model: DrawnModel::None, ..*own!(r, Quake) }
 }
 
 /// A crack 2.5 long along y from (10, 20), set up.
-fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::EARTHQUAKE);
+fn made() -> (EffectRecord, Host, LogRaster) {
+    let mut r = EffectRecord::new(GraphicKind::EARTHQUAKE);
     let create = EffectOp::Start(EffectStart::Between {
         from: Ge3DPoint { x: 10.0, y: 20.0, z: 3.0 },
         to: Ge3DPoint { x: 10.0, y: 22.5, z: 1.0 },
@@ -175,7 +175,7 @@ fn a_saved_crack_loads_and_rebuilds() {
     let mut f = WordFile::default();
     assert_eq!(quake_file(false, of!(r, Quake), &mut f, &mut h), Ok(()));
     assert_eq!(f.items.len(), 6);
-    let mut l = EeGfxEffectRecord::new(GraphicKind::EARTHQUAKE);
+    let mut l = EffectRecord::new(GraphicKind::EARTHQUAKE);
     assert_eq!(quake_file(true, of!(l, Quake), &mut f, &mut h), Ok(()));
     assert_eq!((own!(l, Quake).distance, own!(l, Quake).length, own!(l, Quake).segment_count), (1.25, 2.5, 3));
     assert_eq!(call(EffectOp::Repair, &mut l, &mut h, &mut x), Ok(()));
@@ -191,7 +191,7 @@ fn a_saved_crack_longer_than_any_map_does_not_load() {
         own_mut!(r, Quake).segment_count = segments;
         let mut f = WordFile::default();
         assert_eq!(quake_file(false, of!(r, Quake), &mut f, &mut h), Ok(()));
-        let mut l = EeGfxEffectRecord::new(GraphicKind::EARTHQUAKE);
+        let mut l = EffectRecord::new(GraphicKind::EARTHQUAKE);
         assert_eq!(quake_file(true, of!(l, Quake), &mut f, &mut h), loaded, "{segments}");
     }
 }

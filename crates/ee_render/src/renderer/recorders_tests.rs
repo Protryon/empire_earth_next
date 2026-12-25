@@ -17,7 +17,7 @@ use ee_base::png::{PngFrame, PngTexture};
 use std::sync::Arc;
 
 const VIEW: GeRectangle = GeRectangle { left: 10.0, top: 20.0, right: 110.0, bottom: 70.0 };
-const RED: EeGfxColor = EeGfxColor { red: 1.0, green: 0.0, blue: 0.0 };
+const RED: GeColor = GeColor { red: 1.0, green: 0.0, blue: 0.0 };
 
 /// One white pixel for the placement's dots, no other picture.
 struct Dots;
@@ -58,14 +58,14 @@ fn view() -> DrawView {
 }
 
 /// A triangle built in Rust, between the camera's clipping distances.
-fn triangle(g: &mut System) -> EeGfxModel {
+fn triangle(g: &mut System) -> DrawnModel {
     let built = g.renderer().built_models_mut();
     let id = built.create(ModelCounts { polygons: 1, vertices: 3 }, "triangle", false);
     let point = |x, z| MeshVertex { point: Some(Ge3DPoint { x, y: 5.0, z }), ..MeshVertex::default() };
     built.store_mesh(id, &[point(0.0, 0.0), point(1.0, 0.0), point(0.0, 1.0)], &[Some([0, 1, 2])]);
     built.material_ranges(id, 1, 3);
     built.compute_bounds(id);
-    EeGfxModel::Built(id)
+    DrawnModel::Built(id)
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn the_view_keeps_each_texture_s_own_mip_bias() {
 }
 
 /// A plain draw of `model`.
-fn drawn(model: EeGfxModel) -> PosedModel {
+fn drawn(model: DrawnModel) -> PosedModel {
     PosedModel { model, pose: ModelDrawState::default(), detail: 1.0, state: ModelState::default() }
 }
 
@@ -117,7 +117,7 @@ fn a_model_is_recorded_into_the_block_in_progress() {
 fn a_model_outside_a_block_is_one_of_the_models() {
     in_a_frame(|g| {
         let model = triangle(g);
-        g.draw_posed(drawn(EeGfxModel::None));
+        g.draw_posed(drawn(DrawnModel::None));
         assert!(frame(g).models.pieces.is_empty());
         g.draw_posed(drawn(model));
         let f = frame(g);
@@ -134,7 +134,7 @@ fn a_draw_s_pose_is_not_kept_in_a_built_model() {
         let pose = ModelDrawState { scale: 1.5, ..ModelDrawState::default() };
         g.draw_posed(PosedModel { pose, ..drawn(model) });
         assert_eq!(frame(g).models.pieces.len(), 1);
-        let EeGfxModel::Built(id) = model else { unreachable!() };
+        let DrawnModel::Built(id) = model else { unreachable!() };
         assert_eq!(g.renderer().built_models_mut().look(id), Some(&ModelDrawState::default()));
     });
 }
@@ -144,15 +144,15 @@ fn quads_are_recorded_in_the_effects_block_only() {
     in_a_frame(|g| {
         let quad = [EffectVertex::default(); 4];
         let batch = EffectBatchKind::GroundBlended;
-        g.record_batch(batch, &quad, EeGfxTexture::NONE, ModelState::default());
+        g.record_batch(batch, &quad, DrawnTexture::NONE, ModelState::default());
         g.begin_block(RecordTarget::Models);
-        g.record_batch(batch, &quad, EeGfxTexture::NONE, ModelState::default());
+        g.record_batch(batch, &quad, DrawnTexture::NONE, ModelState::default());
         g.end_block(RecordTarget::Models);
         assert!(frame(g).effects.batches.is_empty());
         g.begin_block(RecordTarget::Effects);
-        g.record_batch(batch, &quad[..3], EeGfxTexture::NONE, ModelState::default());
+        g.record_batch(batch, &quad[..3], DrawnTexture::NONE, ModelState::default());
         assert!(frame(g).effects.batches.is_empty(), "less than a quad");
-        g.record_batch(batch, &quad, EeGfxTexture::NONE, ModelState::default());
+        g.record_batch(batch, &quad, DrawnTexture::NONE, ModelState::default());
         let f = frame(g);
         assert_eq!((f.effects.batches.len(), f.effects.quad_vertices.len()), (1, 4));
     });
@@ -167,8 +167,7 @@ fn bars_lines_labels_and_the_selection_box_are_the_2d_over_the_world() {
         assert_eq!(w.viewport, Some([10, 20, 100, 50]));
         assert_eq!((w.quads[0].rect, w.quads[0].colors), (Rect::new(10.0, 20.0, 100.0, 50.0), [red; 4]));
 
-        let line =
-            EeGfxScreenLine { color: RED, start: Ge2DPoint { x: 1.0, y: 2.0 }, end: Ge2DPoint { x: 3.0, y: 4.0 } };
+        let line = DrawnLine { color: RED, start: Ge2DPoint { x: 1.0, y: 2.0 }, end: Ge2DPoint { x: 3.0, y: 4.0 } };
         g.draw_placement_lines(&[line; 2], 0.25, 0.75);
         g.draw_selection_box(&[[1.0, 2.0, 3.0, 4.0]; 8]);
         g.draw_effect_line([5.0, 6.0], [7.0, 8.0], (1.0, 0.5), None);
@@ -225,7 +224,7 @@ fn without_a_frame_nothing_is_recorded() {
         g.record_batch(
             EffectBatchKind::CameraAdditive,
             &[EffectVertex::default(); 4],
-            EeGfxTexture::NONE,
+            DrawnTexture::NONE,
             ModelState::default(),
         );
         g.record_bar(&VIEW, [RED; 4]);

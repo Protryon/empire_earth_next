@@ -10,15 +10,15 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 use crate::scene::mesh::{Mesh, MeshTriangle, MeshVertex};
 
-pub use ee_base::math::types::GeColor as EeGfxColor;
+pub use ee_base::math::types::GeColor;
 
-fn scaled(color: EeGfxColor, s: f32) -> EeGfxColor {
-    EeGfxColor { red: color.red * s, green: color.green * s, blue: color.blue * s }
+fn scaled(color: GeColor, s: f32) -> GeColor {
+    GeColor { red: color.red * s, green: color.green * s, blue: color.blue * s }
 }
 
 /// `GETextureCoordinate`'s storage.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxTexCoord {
+pub struct TexCoord {
     pub u: f32,
     pub v: f32,
 }
@@ -26,17 +26,17 @@ pub struct EeGfxTexCoord {
 /// One quad of an effect batch: its colour and normal (the same at every corner) and its four corners in the order
 /// they are set (the batch's indices `count` .. `count + 3`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectQuad {
-    pub color: EeGfxColor,
+pub struct EffectQuad {
+    pub color: GeColor,
     pub normal: GeVector,
     pub points: [Ge3DPoint; 4],
-    pub coords: [EeGfxTexCoord; 4],
+    pub coords: [TexCoord; 4],
     pub opacities: [f32; 4],
 }
 
 /// The rasterizer's linear fog for `GetEffectFogFactor`: its range.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectFog {
+pub struct EffectFog {
     pub start: f32,
     pub end: f32,
     pub scale: f32,
@@ -44,7 +44,7 @@ pub struct EeGfxEffectFog {
 
 /// `GetEffectFogFactor`: 1 without fog, else fading from 1 at the fog's start to 0 at its end by the
 /// distance along the camera (row 1 of the camera's inverse).
-pub fn fog_factor(point: Ge3DPoint, fog: Option<&EeGfxEffectFog>, camera_inverse: &GeTransformation) -> f32 {
+pub fn fog_factor(point: Ge3DPoint, fog: Option<&EffectFog>, camera_inverse: &GeTransformation) -> f32 {
     let Some(fog) = fog else { return 1.0 };
     let m = &camera_inverse.m;
     let distance = point.y * m[1][1] + point.z * m[1][2] + point.x * m[1][0] + m[1][3];
@@ -72,11 +72,11 @@ fn quad_transformation(yaw: f32, pitch: f32, roll: f32, position: Ge3DPoint) -> 
 }
 
 /// The unit square's texture corners in the quads' order.
-const SQUARE: [EeGfxTexCoord; 4] = [
-    EeGfxTexCoord { u: 0.0, v: 0.0 },
-    EeGfxTexCoord { u: 1.0, v: 0.0 },
-    EeGfxTexCoord { u: 1.0, v: 1.0 },
-    EeGfxTexCoord { u: 0.0, v: 1.0 },
+const SQUARE: [TexCoord; 4] = [
+    TexCoord { u: 0.0, v: 0.0 },
+    TexCoord { u: 1.0, v: 0.0 },
+    TexCoord { u: 1.0, v: 1.0 },
+    TexCoord { u: 0.0, v: 1.0 },
 ];
 
 /// A camera-facing quad (turned by the camera's yaw and pitch, rolled by `rotation`): corners in its x-z plane.
@@ -103,7 +103,7 @@ fn ground_quad(position: Ge3DPoint, yaw: f32, size: f32) -> ([Ge3DPoint; 4], GeV
 #[allow(clippy::too_many_arguments)]
 pub fn glow_sprite(
     position: Ge3DPoint,
-    color: EeGfxColor,
+    color: GeColor,
     rotation: f32,
     size: f32,
     alpha: f32,
@@ -111,40 +111,40 @@ pub fn glow_sprite(
     fog: f32,
     camera_yaw: f32,
     camera_pitch: f32,
-) -> EeGfxEffectQuad {
+) -> EffectQuad {
     let mut dim = fog;
     dim *= alpha * brightness;
     let (points, normal) = camera_quad(position, rotation, size, camera_yaw, camera_pitch);
-    EeGfxEffectQuad { color: scaled(color, dim), normal, points, coords: SQUARE, opacities: [1.0; 4] }
+    EffectQuad { color: scaled(color, dim), normal, points, coords: SQUARE, opacities: [1.0; 4] }
 }
 
 /// `AddGroundSprite`'s (one opacity) and `AddGroundQuad`'s (one per corner) quad: the colour by the brightness.
 pub fn ground_sprite(
     position: Ge3DPoint,
-    color: EeGfxColor,
+    color: GeColor,
     rotation: f32,
     size: f32,
     opacities: [f32; 4],
     brightness: f32,
-) -> EeGfxEffectQuad {
+) -> EffectQuad {
     let (points, normal) = ground_quad(position, rotation, size);
-    EeGfxEffectQuad { color: scaled(color, brightness), normal, points, coords: SQUARE, opacities }
+    EffectQuad { color: scaled(color, brightness), normal, points, coords: SQUARE, opacities }
 }
 
 /// `AddBlendedSprite`'s quad: camera-facing, the colour by the brightness, the alpha at every corner.
 #[allow(clippy::too_many_arguments)]
 pub fn blended_sprite(
     position: Ge3DPoint,
-    color: EeGfxColor,
+    color: GeColor,
     rotation: f32,
     size: f32,
     alpha: f32,
     brightness: f32,
     camera_yaw: f32,
     camera_pitch: f32,
-) -> EeGfxEffectQuad {
+) -> EffectQuad {
     let (points, normal) = camera_quad(position, rotation, size, camera_yaw, camera_pitch);
-    EeGfxEffectQuad { color: scaled(color, brightness), normal, points, coords: SQUARE, opacities: [alpha; 4] }
+    EffectQuad { color: scaled(color, brightness), normal, points, coords: SQUARE, opacities: [alpha; 4] }
 }
 
 /// `AddGroundStrip`'s quad: upright from `from` to `to`, `height` tall above the line between them, textured from
@@ -154,12 +154,12 @@ pub fn ground_strip(
     from: Ge3DPoint,
     to: Ge3DPoint,
     height: f32,
-    color: EeGfxColor,
-    origin: EeGfxTexCoord,
-    extent: EeGfxTexCoord,
+    color: GeColor,
+    origin: TexCoord,
+    extent: TexCoord,
     alpha: f32,
     brightness: f32,
-) -> EeGfxEffectQuad {
+) -> EffectQuad {
     let dx = to.x - from.x;
     let dy = to.y - from.y;
     let half_dx = dx * 0.5;
@@ -178,12 +178,12 @@ pub fn ground_strip(
     ];
     let (u1, v1) = (origin.u + extent.u, origin.v + extent.v);
     let coords = [
-        EeGfxTexCoord { u: origin.u, v: origin.v },
-        EeGfxTexCoord { u: u1, v: origin.v },
-        EeGfxTexCoord { u: u1, v: v1 },
-        EeGfxTexCoord { u: origin.u, v: v1 },
+        TexCoord { u: origin.u, v: origin.v },
+        TexCoord { u: u1, v: origin.v },
+        TexCoord { u: u1, v: v1 },
+        TexCoord { u: origin.u, v: v1 },
     ];
-    EeGfxEffectQuad { color: scaled(color, brightness), normal, points, coords, opacities: [alpha; 4] }
+    EffectQuad { color: scaled(color, brightness), normal, points, coords, opacities: [alpha; 4] }
 }
 
 /// A plane model's mesh (four vertices, two triangles): standing (the 2D effects' quad, facing -y) or on the ground.
@@ -198,7 +198,7 @@ pub fn plane(standing: bool, mesh: &mut Mesh) {
         let i = i as i64;
         mesh.point(i, Ge3DPoint { x, y, z });
         mesh.normal(i, normal);
-        mesh.color(i, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
+        mesh.color(i, GeColor { red: 1.0, green: 1.0, blue: 1.0 });
         mesh.opacity(i, 1.0);
         mesh.coord(i, COORDS[i as usize].0, COORDS[i as usize].1);
     }
@@ -226,7 +226,7 @@ mod tests {
         let up = GeVector { x: 0.0, y: 0.0, z: 1.0 };
         assert!(v.iter().all(|x| x.normal == Some(up)));
         assert_eq!(v[0].point, Some(Ge3DPoint { x: -0.5, y: 0.5, z: 0.0 }));
-        assert_eq!(v[3].coord, Some(EeGfxTexCoord { u: 1.0, v: 1.0 }));
+        assert_eq!(v[3].coord, Some(TexCoord { u: 1.0, v: 1.0 }));
         assert_eq!(t, [Some([0, 1, 2]), Some([2, 1, 3])]);
         let (v, _) = plane_arrays(true);
         assert_eq!(v[2].point, Some(Ge3DPoint { x: -0.5, y: 0.0, z: -0.5 }));
@@ -237,7 +237,7 @@ mod tests {
     fn the_fog_fades_from_its_start_to_its_end() {
         let mut inverse = GeTransformation::IDENTITY;
         inverse.m[1][3] = 0.0;
-        let fog = EeGfxEffectFog { start: 10.0, end: 20.0, scale: 0.1 };
+        let fog = EffectFog { start: 10.0, end: 20.0, scale: 0.1 };
         let at = |y: f32| fog_factor(Ge3DPoint { x: 0.0, y, z: 0.0 }, Some(&fog), &inverse);
         assert_eq!(at(5.0), 1.0);
         assert_eq!(at(15.0), 0.5);
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn a_ground_sprite_lies_flat_round_its_centre() {
-        let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+        let white = GeColor { red: 1.0, green: 1.0, blue: 1.0 };
         let q = ground_sprite(Ge3DPoint { x: 5.0, y: 5.0, z: 2.0 }, white, 0.0, 2.0, [0.5; 4], 0.5);
         assert_eq!(q.points[0], Ge3DPoint { x: 4.0, y: 6.0, z: 2.0 });
         assert_eq!(q.points[2], Ge3DPoint { x: 6.0, y: 4.0, z: 2.0 });
@@ -258,14 +258,14 @@ mod tests {
 
     #[test]
     fn a_strip_stands_between_its_ends() {
-        let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+        let white = GeColor { red: 1.0, green: 1.0, blue: 1.0 };
         let q = ground_strip(
             Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 },
             Ge3DPoint { x: 4.0, y: 0.0, z: 3.0 },
             2.0,
             white,
-            EeGfxTexCoord { u: 0.0, v: 0.0 },
-            EeGfxTexCoord { u: 1.0, v: 1.0 },
+            TexCoord { u: 0.0, v: 0.0 },
+            TexCoord { u: 1.0, v: 1.0 },
             1.0,
             1.0,
         );

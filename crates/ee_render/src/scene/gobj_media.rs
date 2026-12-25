@@ -17,7 +17,7 @@ use crate::renderer::posed_models::Pose;
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::AnimatedTextureId;
 use crate::renderer::textures::TextureStage;
-use crate::scene::draw_names::EeGfxTextureLoad;
+use crate::scene::draw_names::TextureLoading;
 pub use ee_sim::geom::graphic::PartModels;
 use ee_sim::geom::graphic::{part_kind, row_models, scan_parts, wheel_radius, ModelKey, PartKind};
 use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, RowMedia};
@@ -167,15 +167,12 @@ impl GraphicMedia {
 }
 
 #[derive(Clone, Copy)]
-pub struct EeGfxGobjHost<'a> {
+pub struct GobjHost<'a> {
     pub textures: &'a crate::renderer::textures::TextureLibrary,
     /// The renderer's texture `name` loaded as `load` asks (`gTextureManager->LoadTexture` and the stage settings
     /// made on it): one use of it; None when its file is not found
-    pub load_texture: fn(
-        &crate::renderer::textures::TextureLibrary,
-        name: &str,
-        load: &EeGfxTextureLoad,
-    ) -> Option<AnimatedTextureId>,
+    pub load_texture:
+        fn(&crate::renderer::textures::TextureLibrary, name: &str, load: &TextureLoading) -> Option<AnimatedTextureId>,
     /// One use of a texture `load_texture` loaded given back (`Dereference`)
     pub release_texture: fn(&crate::renderer::textures::TextureLibrary, texture: AnimatedTextureId),
 }
@@ -183,11 +180,11 @@ pub struct EeGfxGobjHost<'a> {
 /// One load's world: the data path the models are found on (`gDataPath`, an `FSPath`), the texture settings
 /// (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`) and the host.
 #[derive(Clone, Copy)]
-pub struct EeGfxGobjLoad<'a> {
+pub struct GobjLoad<'a> {
     pub data_path: Option<&'a ee_base::fs::path_obj::FsPath>,
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
-    pub host: &'a EeGfxGobjHost<'a>,
+    pub host: &'a GobjHost<'a>,
     /// The session's model cache the models load into.
     pub models: &'a ModelCache,
 }
@@ -270,13 +267,13 @@ impl PartModels<ModelHandle> for CacheParts<'_> {
     }
 }
 
-fn load_model(load: &EeGfxGobjLoad<'_>, key: &ModelKey) -> Option<ModelHandle> {
+fn load_model(load: &GobjLoad<'_>, key: &ModelKey) -> Option<ModelHandle> {
     let model = load.models.load(load.data_path, key).ok()?;
     load.models.reference(model);
     Some(model)
 }
 
-fn load_texture(host: &EeGfxGobjHost, slot: &mut Option<AnimatedTextureId>, name: &[u8], load: &EeGfxTextureLoad) {
+fn load_texture(host: &GobjHost, slot: &mut Option<AnimatedTextureId>, name: &[u8], load: &TextureLoading) {
     if slot.is_none() && !name.is_empty() {
         *slot = (host.load_texture)(host.textures, &String::from_utf8_lossy(name), load);
     }
@@ -289,8 +286,8 @@ pub fn object_texture_load(
     has_alpha: bool,
     mip_maps: bool,
     bias: f32,
-) -> EeGfxTextureLoad {
-    EeGfxTextureLoad {
+) -> TextureLoading {
+    TextureLoading {
         request: TextureRequest { pixel_depth, has_alpha, mip_maps, drop_levels, frame_format: 0, use_pack: true },
         stage: TextureStage { mip_map_bias: bias.clamp(-16.0, 15.99), ..TextureStage::default() },
     }
@@ -310,7 +307,7 @@ fn model_names(row: &GraphicDefinition) -> [&[u8]; PARTS] {
 
 impl LoadedGraphic {
     /// Load the shared resources, per-animation resources and parts. A file that is not found leaves its place empty.
-    pub fn load(row: &GraphicDefinition, load: &EeGfxGobjLoad<'_>) -> Self {
+    pub fn load(row: &GraphicDefinition, load: &GobjLoad<'_>) -> Self {
         let mut new = Self::default();
         let host = load.host;
         let f = &row.fields;
@@ -356,7 +353,7 @@ impl LoadedGraphic {
     }
 
     /// Give back every model and texture the load took.
-    pub fn unload(mut self, row: &GraphicDefinition, host: &EeGfxGobjHost, models: &ModelCache) {
+    pub fn unload(mut self, row: &GraphicDefinition, host: &GobjHost, models: &ModelCache) {
         if let Some(shadow) = self.shadow_model.take() {
             models.dereference(shadow);
         }

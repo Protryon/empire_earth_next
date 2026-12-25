@@ -5,7 +5,7 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut, seen};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::state::{EffectBase, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 
@@ -31,8 +31,8 @@ impl EffectHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 2.0,
         duration: 50000,
         alpha_ref: 0.5,
@@ -42,21 +42,21 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     let result = shot(op, of!(r, Shot), g, h);
     (result, x)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     drawn_effect(&mut x, r, g, pictures);
     x
 }
 
 /// A shot made from (1, 2, 3) to `end`.
-fn made(kind: GraphicKind, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(kind);
+fn made(kind: GraphicKind, end: Ge3DPoint, h: &mut Host) -> EffectRecord {
+    let mut r = EffectRecord::new(kind);
     let start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mut create = EffectOp::Start(EffectStart::OnUnit(None));
     if kind == GraphicKind::PULSE_CANNON_BALL {
@@ -96,8 +96,8 @@ fn made_it_faces_along_its_path_at_the_duration_rate() {
     }
     // a tracer keeps its scales and its colour
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::TRACERS);
-    own_mut!(r, Shot).color = EeGfxColor { red: 1.0, green: 0.0, blue: 0.5 };
+    let mut r = EffectRecord::new(GraphicKind::TRACERS);
+    own_mut!(r, Shot).color = GeColor { red: 1.0, green: 0.0, blue: 0.5 };
     own_mut!(r, Shot).path.direction = GeVector { x: 0.0, y: 0.0, z: 4.0 };
     // The admitted shot's speed survives a different visual duration.
     own_mut!(r, Shot).speed = ShotFlight::launch(&own!(r, Shot).path, 25_000).speed;
@@ -162,9 +162,9 @@ fn the_ball_draws_itself_and_its_glow_additively() {
 fn a_tracer_draws_in_colour_or_textured_dimming_past_half_way() {
     let mut h = Host::default();
     let mut r = made(GraphicKind::TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
-    own_mut!(r, Shot).color = EeGfxColor { red: 1.0, green: 0.25, blue: 0.0 };
+    own_mut!(r, Shot).color = GeColor { red: 1.0, green: 0.25, blue: 0.0 };
     own_mut!(r, Shot).draw_position = 0.75;
-    let g = EeGfxGraphicFacts { flag1: true, alpha_ref: 0.0, ..facts() };
+    let g = GraphicFacts { flag1: true, alpha_ref: 0.0, ..facts() };
     let x = draw(&r, &g, &TestPictures::default());
     assert_eq!(x.calls[0], "alpharef 0");
     assert_eq!(x.calls[5], "color 1 0.25 0");
@@ -267,7 +267,7 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
         if let Some(impact) = tick.linked_impact {
             assert_eq!(impact.fixed_position(), Some(Ge3DPoint::new(1., 12., 3.)));
         }
-        let g = EeGfxGraphicFacts { projectile: tick.projectile, ..facts() };
+        let g = GraphicFacts { projectile: tick.projectile, ..facts() };
         assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, result);
         assert_eq!(r.base.transformation.m[1][3], 12.0);
         update.finish_step(&crate::effects::effect::tests::MockUnits, result.is_err().then_some(1), sim_world);
@@ -284,7 +284,7 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     let mut m = WordFile::default();
     assert_eq!(save_shot(seen!(b, Shot), &mut m), Ok(()));
     assert_eq!(m.items.len(), 2 + 6 + 2);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::PULSE_CANNON_BALL);
+    let mut back = EffectRecord::new(GraphicKind::PULSE_CANNON_BALL);
     assert_eq!(load_shot(of!(back, Shot), &mut WordFile::new(m.items.clone())), Ok(()));
     let (s, t) = (own!(back, Shot), own!(b, Shot));
     assert_eq!((s.position, s.speed, s.path, s.scale, s.glow_scale), (t.position, t.speed, t.path, 4.0, 1.5));
@@ -294,7 +294,7 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     let mut m = WordFile::default();
     assert_eq!(save_shot(seen!(r, Shot), &mut m), Ok(()));
     assert_eq!(m.items.len(), 8);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::TRACERS);
+    let mut back = EffectRecord::new(GraphicKind::TRACERS);
     assert_eq!(load_shot(of!(back, Shot), &mut WordFile::new(m.items[..5].to_vec())), Err(Error::EndOfFile));
     assert_eq!((own!(back, Shot).path.start, own!(back, Shot).path.direction.x), (own!(r, Shot).path.start, 0.0));
     // the media is loaded first through the host, and its result ignored

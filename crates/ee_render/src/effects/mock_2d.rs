@@ -1,10 +1,10 @@
 //! A scripted host and an in-memory effect file for the twenty-first round's 2D effects' tests
 //! (`icons.rs`, `glow.rs`, `decal.rs`): every call logged, the answers set by the test.
 
-use crate::effects::glow::{EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp, GlowHost};
+use crate::effects::glow::{GlowArea, GlowHost, GlowSetUp, GlowStand};
 use crate::effects::host::{EffectHost, ParticleHost, PlaceHost, RandomHost};
-use crate::effects::icons::{EeGfxIconUnit, MarchingIconsHost};
-use crate::effects::particle::{EeGfxParticleGround, EeGfxParticleTick};
+use crate::effects::icons::{IconUnit, MarchingIconsHost};
+use crate::effects::particle::{ParticleGroundFacts, ParticleTick};
 use crate::effects::state::{OpResult, Stop};
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
@@ -17,14 +17,14 @@ pub struct Host {
     pub base: Option<Stop>,
     pub media: Option<Error>,
     pub location: GeTransformation,
-    pub unit: Option<EeGfxIconUnit>,
+    pub unit: Option<IconUnit>,
     /// the points under an area effect
     pub covered: Vec<(f32, f32)>,
-    pub set_up: EeGfxGlowSetUp,
+    pub set_up: GlowSetUp,
     pub names: Vec<&'static str>,
-    pub place: EeGfxGlowPlace,
-    pub area: EeGfxGlowArea,
-    pub tick: EeGfxParticleTick,
+    pub place: GlowStand,
+    pub area: GlowArea,
+    pub tick: ParticleTick,
 }
 
 impl EffectHost for Host {
@@ -51,7 +51,7 @@ impl PlaceHost for Host {
 }
 
 impl MarchingIconsHost for Host {
-    fn icon_unit(&mut self) -> Option<EeGfxIconUnit> {
+    fn icon_unit(&mut self) -> Option<IconUnit> {
         self.unit
     }
     fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool {
@@ -61,20 +61,20 @@ impl MarchingIconsHost for Host {
 }
 
 impl GlowHost for Host {
-    fn glow_set_up(&mut self) -> EeGfxGlowSetUp {
+    fn glow_set_up(&mut self) -> GlowSetUp {
         self.calls.push("glow setup".into());
         self.set_up
     }
     fn glow_tag_name(&mut self, index: u32) -> Vec<u8> {
         self.names[index as usize].as_bytes().to_vec()
     }
-    fn glow_place(&mut self) -> EeGfxGlowPlace {
+    fn glow_place(&mut self) -> GlowStand {
         self.place
     }
     fn glow_point(&mut self, index: u32) -> Ge3DPoint {
         Ge3DPoint { x: index as f32, y: 10.0, z: 20.0 }
     }
-    fn glow_area(&mut self) -> EeGfxGlowArea {
+    fn glow_area(&mut self) -> GlowArea {
         self.area
     }
 }
@@ -86,10 +86,10 @@ impl RandomHost for Host {
 }
 
 impl ParticleHost for Host {
-    fn particle_tick(&mut self, _at: Ge3DPoint) -> EeGfxParticleTick {
+    fn particle_tick(&mut self, _at: Ge3DPoint) -> ParticleTick {
         self.tick
     }
-    fn particle_ground(&mut self) -> EeGfxParticleGround<'_> {
-        EeGfxParticleGround::Empty
+    fn particle_ground(&mut self) -> ParticleGroundFacts<'_> {
+        ParticleGroundFacts::Empty
     }
 }

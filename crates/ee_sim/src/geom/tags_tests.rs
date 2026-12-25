@@ -117,7 +117,7 @@ fn kind_of(name: &[u8]) -> i32 {
 #[test]
 fn the_scan_files_each_point_under_its_root_and_kind() {
     let f = world();
-    let mut tags = EeGfxGraphicTags::default();
+    let mut tags = GraphicTags::default();
     let mut out = ScanPoints::default();
     tags.collect(&f, 0, h(0x100), &GeTransformation::IDENTITY, Some(h(0x100)), 1, &mut out);
     // both models' weapon mounts in part 0's list, in scan order (the root's first)
@@ -143,7 +143,7 @@ fn the_scan_files_each_point_under_its_root_and_kind() {
 fn a_root_without_a_status_bar_takes_its_box_top_and_never_lowers_the_bar() {
     let mut f = world();
     f.models.get_mut(&h(0x100)).unwrap().subs.clear();
-    let mut tags = EeGfxGraphicTags::default();
+    let mut tags = GraphicTags::default();
     let mut out = ScanPoints { bar: p(7.0, 7.0, 10.0), ..Default::default() };
     tags.collect(&f, 0, h(0x100), &moved(0.0, 0.0, 1.0), Some(h(0x100)), 5, &mut out);
     // the box's top 3, raised by the parent's 1: below the bar's 10, which stays
@@ -151,7 +151,7 @@ fn a_root_without_a_status_bar_takes_its_box_top_and_never_lowers_the_bar() {
     // last5 (5) is not below the frame count (2): no top point
     assert_eq!(out.top, Ge3DPoint::default());
     let mut out = ScanPoints::default();
-    let mut tags = EeGfxGraphicTags::default();
+    let mut tags = GraphicTags::default();
     tags.collect(&f, 0, h(0x100), &moved(0.0, 0.0, 1.0), Some(h(0x100)), 5, &mut out);
     assert_eq!(out.bar.z, 4.0);
     assert_eq!(out.bar.x, 0.0);
@@ -160,7 +160,7 @@ fn a_root_without_a_status_bar_takes_its_box_top_and_never_lowers_the_bar() {
 #[test]
 fn later_parts_skip_the_kinds_of_part_0s_model_but_keep_their_mounts() {
     let f = world();
-    let mut tags = EeGfxGraphicTags::default();
+    let mut tags = GraphicTags::default();
     let mut out = ScanPoints::default();
     tags.collect(&f, 3, h(0x100), &GeTransformation::IDENTITY, Some(h(0x100)), 1, &mut out);
     assert!(tags.kinds.values().all(|l| l.is_empty()));
@@ -171,7 +171,7 @@ fn later_parts_skip_the_kinds_of_part_0s_model_but_keep_their_mounts() {
 #[test]
 fn a_point_goes_through_its_part_its_model_chain_and_the_location() {
     let f = world();
-    let point = EeGfxTagPoint { model: h(0x200), index: 1 };
+    let point = TagPoint { model: h(0x200), index: 1 };
     // frame 1: (2, 0, 0) by the sub-model (1, 2, 3), then the root's (0, 0, 1)
     assert_eq!(offset(&f, &point, 1, None), p(3.0, 2.0, 4.0));
     let mut turn = GeTransformation::IDENTITY;

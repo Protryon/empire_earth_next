@@ -7,7 +7,7 @@
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::math::um::{floor, floor_unsigned};
 
-use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::quads::{GeColor, TexCoord};
 
 /// The band of each group of four sky vertices.
 const SKY_BANDS: [usize; 5] = [0, 0, 1, 2, 3];
@@ -65,9 +65,9 @@ const STAR_VERTICES: [(usize, f32); 24] = [
 /// One frame's sky: the fog colour (the lowest band's), the sky dome's vertex colours and points, and the outer and
 /// inner star models' points (the inner a quarter of the outer).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxSkyFrame {
-    pub fog: EeGfxColor,
-    pub sky_colors: [EeGfxColor; 20],
+pub struct SkyFrame {
+    pub fog: GeColor,
+    pub sky_colors: [GeColor; 20],
     pub sky_points: [Ge3DPoint; 20],
     pub outer_stars: [Ge3DPoint; 24],
     pub inner_stars: [Ge3DPoint; 24],
@@ -99,7 +99,7 @@ fn sky_corners(size: i32, width: i32) -> [Ge2DPoint; 4] {
 /// the 4 x 17 table `colors` (`gSkyColors`), and the models' points over a map of `size` tiles a side and width
 /// `width` (`l195614`). A time past 1 read past a band in the original (and past the table from 17/16 on): the
 /// table index is held at its last entry instead.
-pub fn sky_frame(time_of_day: f32, colors: &[EeGfxColor; 68], size: i32, width: i32) -> EeGfxSkyFrame {
+pub fn sky_frame(time_of_day: f32, colors: &[GeColor; 68], size: i32, width: i32) -> SkyFrame {
     let time = time_of_day * 16.0;
     let fraction = time - floor(time) as f32;
     let index = floor_unsigned(time) as usize;
@@ -109,7 +109,7 @@ pub fn sky_frame(time_of_day: f32, colors: &[EeGfxColor; 68], size: i32, width: 
     }
     let complement = 1.0 - fraction;
     let entry = |band: usize, step: usize| colors[band.wrapping_mul(17).wrapping_add(step).min(67)];
-    let mut bands = [EeGfxColor::default(); 4];
+    let mut bands = [GeColor::default(); 4];
     for (i, c) in bands.iter_mut().enumerate() {
         let a = entry(i, index);
         let b = entry(i, next);
@@ -118,9 +118,9 @@ pub fn sky_frame(time_of_day: f32, colors: &[EeGfxColor; 68], size: i32, width: 
         c.blue = a.blue * complement + b.blue * fraction;
     }
     let corners = sky_corners(size, width);
-    let mut frame = EeGfxSkyFrame {
+    let mut frame = SkyFrame {
         fog: bands[0],
-        sky_colors: [EeGfxColor::default(); 20],
+        sky_colors: [GeColor::default(); 20],
         sky_points: [Ge3DPoint::default(); 20],
         outer_stars: [Ge3DPoint::default(); 24],
         inner_stars: [Ge3DPoint::default(); 24],
@@ -148,16 +148,16 @@ const CLOUD_REPEAT: f32 = 4000.0;
 /// One frame's cloud layer: its eight points (the outer square's four, then the inner's), their texture
 /// coordinates, and the cloud offset (`wrapped`: it was 1 or more and is now its fraction, to be stored back).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxCloudLayer {
+pub struct CloudLayer {
     pub points: [Ge3DPoint; 8],
-    pub coords: [EeGfxTexCoord; 8],
+    pub coords: [TexCoord; 8],
     pub offset: f32,
     pub wrapped: bool,
 }
 
 /// `UpdateCloudLayer`: the layer over a map of `size` tiles a side and width `width`, its texture scrolled by
 /// `offset` (the environment's cloud offset).
-pub fn cloud_layer(size: i32, width: i32, offset: f32) -> EeGfxCloudLayer {
+pub fn cloud_layer(size: i32, width: i32, offset: f32) -> CloudLayer {
     let size = size as f32;
     let low = size - width as f32 - 1.0;
     let high = width as f32 + 1.0;
@@ -186,7 +186,7 @@ pub fn cloud_layer(size: i32, width: i32, offset: f32) -> EeGfxCloudLayer {
     if wrapped {
         offset = offset - floor(offset) as f32;
     }
-    let t = |u: f32, v: f32| EeGfxTexCoord { u, v };
+    let t = |u: f32, v: f32| TexCoord { u, v };
     let coords = [
         t(offset, offset),
         t(width + offset, offset),
@@ -197,7 +197,7 @@ pub fn cloud_layer(size: i32, width: i32, offset: f32) -> EeGfxCloudLayer {
         t(inner_u + offset, height - inner_v + offset),
         t(width - inner_u + offset, height - inner_v + offset),
     ];
-    EeGfxCloudLayer { points, coords, offset, wrapped }
+    CloudLayer { points, coords, offset, wrapped }
 }
 
 /// `StepGridMode`: the editor's terrain grid mode, forwards or backwards through 0..17, wrapping round.
@@ -219,10 +219,10 @@ pub fn grid_mode_step(mode: i32, backwards: bool) -> i32 {
 mod tests {
     use super::*;
 
-    fn table() -> [EeGfxColor; 68] {
-        let mut t = [EeGfxColor::default(); 68];
+    fn table() -> [GeColor; 68] {
+        let mut t = [GeColor::default(); 68];
         for (i, c) in t.iter_mut().enumerate() {
-            *c = EeGfxColor { red: i as f32, green: 0.5, blue: -(i as f32) };
+            *c = GeColor { red: i as f32, green: 0.5, blue: -(i as f32) };
         }
         t
     }
@@ -256,7 +256,7 @@ mod tests {
         let c = cloud_layer(100, 50, 2.25);
         assert!(c.wrapped);
         assert_eq!(c.offset, 0.25);
-        assert_eq!(c.coords[0], EeGfxTexCoord { u: 0.25, v: 0.25 });
+        assert_eq!(c.coords[0], TexCoord { u: 0.25, v: 0.25 });
         let c = cloud_layer(100, 50, 0.5);
         assert!(!c.wrapped && c.offset == 0.5);
         assert!(c.coords[4].u > c.coords[0].u && c.coords[5].u < c.coords[1].u);

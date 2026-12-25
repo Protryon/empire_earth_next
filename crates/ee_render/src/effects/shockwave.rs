@@ -8,8 +8,8 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::effects::aged::{aged_step, load_aged, save_aged, EeGfxEffectAged};
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::aged::{aged_step, load_aged, save_aged, EffectAged};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::reads::TagKind;
 use crate::effects::state::{EffectOf, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
@@ -23,8 +23,8 @@ pub trait ShockwaveHost: EffectHost {
 /// The shockwave's virtuals.
 pub fn shockwave<H: ShockwaveHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectAged>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectAged>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -71,7 +71,7 @@ pub fn shockwave<H: ShockwaveHost>(
 /// ignore: the age.
 pub fn shockwave_file<H: ShockwaveHost, F: FileIo>(
     load: bool,
-    r: &mut EffectOf<'_, EeGfxEffectAged>,
+    r: &mut EffectOf<'_, EffectAged>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
@@ -84,12 +84,7 @@ pub fn shockwave_file<H: ShockwaveHost, F: FileIo>(
 }
 
 /// The shockwave: additive, facing the camera, dimming over the second half of its age.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectAged>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, EffectAged>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.plane();
     let age = r.own.draw_age;
     let fade = (1.0 - age) * (1.0 - age);

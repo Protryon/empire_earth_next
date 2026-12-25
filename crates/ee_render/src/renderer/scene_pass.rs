@@ -4,7 +4,7 @@
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use crate::renderer::scene_state::{SceneState, ShadingSource};
 use crate::renderer::Renderer;
-use crate::scene::lighting::{EeGfxLighting, EeGfxLightingInputs};
+use crate::scene::lighting::{LightingInputs, SceneLighting};
 
 /// A part of the 3D scene, in the order a frame draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub enum ScenePass {
 
 impl ScenePass {
     /// The states of the pass under the frame's `lighting`.
-    pub fn state(self, lighting: &EeGfxLightingInputs) -> SceneState {
+    pub fn state(self, lighting: &LightingInputs) -> SceneState {
         let mut s = SceneState {
             blending: (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha),
             z_buffer: ZBufferMode::TestOnly,
@@ -40,7 +40,7 @@ impl ScenePass {
             color_keying: true,
             ..SceneState::default()
         };
-        s.set_lighting(EeGfxLighting::SceneFog, lighting);
+        s.set_lighting(SceneLighting::SceneFog, lighting);
         match self {
             ScenePass::TerrainEffects => {
                 s.blending = (BlendFactor::One, BlendFactor::Zero);
@@ -49,17 +49,17 @@ impl ScenePass {
             }
             ScenePass::Ground | ScenePass::Models => {
                 s.shading = ShadingSource::Material;
-                s.set_lighting(EeGfxLighting::White, lighting);
+                s.set_lighting(SceneLighting::White, lighting);
             }
             ScenePass::Rings => {
                 s.z_compare = CompareFunction::Less;
                 s.depth_range = (0.0, 0.0);
-                s.set_lighting(EeGfxLighting::White, lighting);
+                s.set_lighting(SceneLighting::White, lighting);
             }
-            ScenePass::AirRings => s.set_lighting(EeGfxLighting::White, lighting),
+            ScenePass::AirRings => s.set_lighting(SceneLighting::White, lighting),
             ScenePass::UnitEffects => {
                 s.z_buffer = ZBufferMode::TestAndWrite;
-                s.set_lighting(EeGfxLighting::White, lighting);
+                s.set_lighting(SceneLighting::White, lighting);
             }
             // unlit
             ScenePass::Water => {}
@@ -71,7 +71,7 @@ impl ScenePass {
 impl Renderer {
     /// The states of `pass` in this frame.
     pub fn pass_state(&self, pass: ScenePass) -> SceneState {
-        pass.state(&EeGfxLightingInputs::of(self))
+        pass.state(&LightingInputs::of(self))
     }
 }
 
@@ -90,8 +90,8 @@ mod tests {
         ScenePass::Water,
     ];
 
-    fn frame() -> EeGfxLightingInputs {
-        EeGfxLightingInputs { light_fade: 0.5, rear_clipping: 100.0, zoom_lock: 1.0, ..Default::default() }
+    fn frame() -> LightingInputs {
+        LightingInputs { light_fade: 0.5, rear_clipping: 100.0, zoom_lock: 1.0, ..Default::default() }
     }
 
     #[test]
@@ -102,7 +102,7 @@ mod tests {
             assert_eq!((fog.start, fog.end), (92.0, 100.0), "{pass:?}");
             assert!(s.color_key && !s.specular, "{pass:?}");
             assert_eq!(s.culling, CullMode::None, "{pass:?}");
-            let flat = pass.state(&EeGfxLightingInputs { orthographic: true, ..frame() });
+            let flat = pass.state(&LightingInputs { orthographic: true, ..frame() });
             assert!(!flat.fog_on, "{pass:?} in the orthographic view");
         }
     }

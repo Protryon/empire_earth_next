@@ -4,7 +4,7 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::op::EffectStart;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::state::{EffectBase, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::Ge3DPoint;
@@ -56,23 +56,23 @@ impl AdditiveHost for Host {
         self.calls.push("radius".into());
         1.5
     }
-    fn unit_frame(&mut self) -> EeGfxUnitFrame {
+    fn unit_frame(&mut self) -> UnitFrame {
         self.calls.push("frame".into());
-        EeGfxUnitFrame { frame: 9, animation: 2 }
+        UnitFrame { frame: 9, animation: 2 }
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts { alpha_ref: 0.5, has_unit: true, unit_hit_points: 10, ..Default::default() }
+fn facts() -> GraphicFacts {
+    GraphicFacts { alpha_ref: 0.5, has_unit: true, unit_hit_points: 10, ..Default::default() }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, fog_value: 0.25, ..Default::default() };
     let result = additive(op, of!(r, Additive), g, h);
     (result, x)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
     let mut x = LogRaster { fog: true, fog_value: 0.25, ..Default::default() };
     drawn_effect(&mut x, r, g, pictures);
     x
@@ -81,9 +81,9 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 #[test]
 fn the_pass_follows_its_unit_and_queues_its_frame() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ADDITIVE_PASS);
+    let mut r = EffectRecord::new(GraphicKind::ADDITIVE_PASS);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(*own!(r, Additive), EeGfxEffectPass::default());
+    assert_eq!(*own!(r, Additive), AdditivePass::default());
     // the set-up's result is the unit model's media's, the graphic's ignored
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotOpen)));
     assert_eq!(h.calls, ["media", "unit media", "scale", "location", "move", "radius"]);
@@ -104,7 +104,7 @@ fn the_pass_follows_its_unit_and_queues_its_frame() {
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["scale", "location", "move", "radius"]);
     h.calls.clear();
-    let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
+    let dead = GraphicFacts { unit_hit_points: 0, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
     // the repair after a load takes the unit's model and scale
@@ -116,7 +116,7 @@ fn the_pass_follows_its_unit_and_queues_its_frame() {
 
 #[test]
 fn the_draw_redraws_the_unit_model_additively() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ADDITIVE_PASS);
+    let mut r = EffectRecord::new(GraphicKind::ADDITIVE_PASS);
     own_mut!(r, Additive).draw_transformation.m[0][3] = 4.0;
     own_mut!(r, Additive).frame = 6;
     own_mut!(r, Additive).model_index = 3;
@@ -141,7 +141,7 @@ fn the_draw_redraws_the_unit_model_additively() {
             "draw 1"
         ]
     );
-    let g = EeGfxGraphicFacts { alpha_ref: 0.0, ..facts() };
+    let g = GraphicFacts { alpha_ref: 0.0, ..facts() };
     assert_eq!(draw(&r, &g, &TestPictures::default()).calls[0], "alpharef 0");
 }
 

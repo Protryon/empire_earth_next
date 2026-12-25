@@ -32,7 +32,7 @@ use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, Textu
 use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::textures::TextureStage;
-use ee_render::scene::draw_names::EeGfxTextureLoad;
+use ee_render::scene::draw_names::TextureLoading;
 use ee_sim::ids::{ButtonHandle, ClassId, GraphicObjectHandle};
 
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
@@ -502,7 +502,7 @@ fn pixel_depth() -> u32 {
 /// modes (modulated, clamped, MIP bias -1; the filters are the terrain pass's sampler's). One use of it, released
 /// with the terrain's textures.
 pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedTextureId> {
-    let load = EeGfxTextureLoad {
+    let load = TextureLoading {
         request: TextureRequest {
             pixel_depth: pixel_depth(),
             has_alpha: terrain_record(terrain).has_alpha,

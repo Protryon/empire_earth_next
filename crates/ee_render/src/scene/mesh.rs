@@ -5,15 +5,15 @@
 
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
-use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::quads::{GeColor, TexCoord};
 
 /// What a builder says of one vertex.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MeshVertex {
     pub point: Option<Ge3DPoint>,
     pub normal: Option<GeVector>,
-    pub coord: Option<EeGfxTexCoord>,
-    pub color: Option<EeGfxColor>,
+    pub coord: Option<TexCoord>,
+    pub color: Option<GeColor>,
     pub opacity: Option<f32>,
 }
 
@@ -57,11 +57,11 @@ impl<'a> Mesh<'a> {
 
     pub fn coord(&mut self, i: i64, u: f32, w: f32) {
         if let Some(v) = self.vertex(i) {
-            v.coord = Some(EeGfxTexCoord { u, v: w });
+            v.coord = Some(TexCoord { u, v: w });
         }
     }
 
-    pub fn color(&mut self, i: i64, c: EeGfxColor) {
+    pub fn color(&mut self, i: i64, c: GeColor) {
         if let Some(v) = self.vertex(i) {
             v.color = Some(c);
         }

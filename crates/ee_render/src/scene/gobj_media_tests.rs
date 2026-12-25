@@ -117,7 +117,7 @@ fn the_part_scan_walks_depth_first_under_the_combined_transformations() {
 fn an_unload_releases_a_shared_texture_once() {
     use std::sync::Mutex;
     static TEXTURES: Mutex<Vec<u64>> = Mutex::new(Vec::new());
-    let host = EeGfxGobjHost {
+    let host = GobjHost {
         textures: &Default::default(),
         load_texture: |_, name, _| {
             AnimatedTextureId::from_raw(match name {
@@ -129,7 +129,7 @@ fn an_unload_releases_a_shared_texture_once() {
         },
         release_texture: |_, id| TEXTURES.lock().unwrap().push(id.to_raw()),
     };
-    let load = EeGfxGobjLoad {
+    let load = GobjLoad {
         data_path: None,
         pixel_depth: 32,
         mip_levels_to_drop: 0,

@@ -3,18 +3,18 @@
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::catalog::{ModelCatalog, ModelId};
 pub use ee_sim::geom::tags::scale;
-use ee_sim::geom::tags::{offset, point_at, EeGfxTagList, TagModels};
+use ee_sim::geom::tags::{offset, point_at, TagList, TagModels};
 use std::sync::Arc;
 
 /// One list of a graphic's tag points, with the models they are on.
 #[derive(Clone, Debug)]
 pub struct TagPoints {
     models: Arc<ModelCatalog>,
-    list: EeGfxTagList<ModelId>,
+    list: TagList<ModelId>,
 }
 
 impl TagPoints {
-    pub fn new(models: &Arc<ModelCatalog>, list: &EeGfxTagList<ModelId>) -> Self {
+    pub fn new(models: &Arc<ModelCatalog>, list: &TagList<ModelId>) -> Self {
         Self { models: models.clone(), list: list.clone() }
     }
 

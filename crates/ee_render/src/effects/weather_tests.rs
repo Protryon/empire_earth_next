@@ -4,8 +4,8 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::effects::storm::{with_storm, EeGfxStormDrop, StormHost, Thunder};
+use crate::effects::state::{EffectBase, EffectRandom, EffectRecord, Stop};
+use crate::effects::storm::{with_storm, StormDrop, StormHost, Thunder};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use std::sync::Arc;
@@ -55,22 +55,22 @@ impl RainHost for Host {
 }
 
 impl WeatherHost for Host {
-    fn rain_sounds(&mut self, _r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, thunder: Option<Thunder>) {
+    fn rain_sounds(&mut self, _r: &EffectOf<'_, EffectStorm>, start: bool, thunder: Option<Thunder>) {
         self.calls.push(format!("sounds {start} {thunder:?}"));
     }
 }
 
 /// A storm of `kind` over tiles (2..5, 3) as the tiles' constructor makes it.
-fn storm(kind: GraphicKind, h: &mut Host) -> Box<EeGfxEffectRecord> {
-    let mut r = Box::new(EeGfxEffectRecord::new(kind));
+fn storm(kind: GraphicKind, h: &mut Host) -> Box<EffectRecord> {
+    let mut r = Box::new(EffectRecord::new(kind));
     let tiles = [[2, 3], [3, 3], [4, 3], [5, 3]];
     own_mut!(r, Storm).set_tiles(&tiles);
     let _ = call(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), h, &mut LogRaster::default());
     r
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         param1: 2.0,
         param2: 8.0,
         param3: 1.0,
@@ -85,7 +85,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn call(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host, x: &mut LogRaster) -> OpResult {
+fn call(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host, x: &mut LogRaster) -> OpResult {
     x.drawn(false, |l| weather(op, of!(r, Storm), g, h, l))
 }
 
@@ -171,10 +171,10 @@ fn the_snowflake_is_a_quad_without_a_tint_or_sounds() {
 }
 
 /// Puts drops into the storm's lists.
-fn drops(r: &mut EeGfxEffectRecord, n: usize) {
+fn drops(r: &mut EffectRecord, n: usize) {
     with_storm(of!(r, Storm), |_, l| {
         for i in 0..n {
-            l.drops.push(EeGfxStormDrop {
+            l.drops.push(StormDrop {
                 position: Ge3DPoint { x: i as f32, y: 1.0, z: 2.0 },
                 angle: 0.5,
                 ..Default::default()
@@ -255,7 +255,7 @@ fn a_storm_saves_and_loads_after_its_base() {
     assert_eq!(weather_file(false, Err(Error::NotFound), of!(rr, Storm), &mut f), Err(Error::NotFound));
     assert!(f.items.is_empty());
     assert_eq!(weather_file(false, Ok(()), of!(rr, Storm), &mut f), Ok(()));
-    let mut l = Box::new(EeGfxEffectRecord::new(GraphicKind::SNOW));
+    let mut l = Box::new(EffectRecord::new(GraphicKind::SNOW));
     let lr = &mut *l;
     assert_eq!(weather_file(true, Ok(()), of!(lr, Storm), &mut f), Ok(()));
     assert_eq!((own!(lr, Storm).center_x, own!(lr, Storm).center_y), (3, 3));

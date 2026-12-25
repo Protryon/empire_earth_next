@@ -12,24 +12,24 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::effects::quake_rows::{build_rows, hold_time, rows, segment_polygons, EE_GFX_QUAKE_ROW_U};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
+use crate::effects::quake_rows::{build_rows, hold_time, rows, segment_polygons, QUAKE_ROW_U};
 use crate::effects::state::{EffectOf, OpResult, Stop};
 use crate::renderer::built_models::ModelCounts;
 use crate::scene::draw_list::DrawList;
-use crate::scene::draw_names::EeGfxModel;
-use crate::scene::lighting::EeGfxLighting;
+use crate::scene::draw_names::DrawnModel;
+use crate::scene::lighting::SceneLighting;
 use crate::scene::mesh::MeshVertex;
-use crate::scene::quads::EeGfxTexCoord;
+use crate::scene::quads::TexCoord;
 
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): the reshaped rows' lift over the ground.
 const HEIGHT_EPSILON: f32 = 0.01;
 
 /// The crack's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxEffectQuake {
+pub struct EffectQuake {
     /// `model` ("earthquake model"), referenced; none until the crack is first queued
-    pub model: EeGfxModel,
+    pub model: DrawnModel,
     /// `mDistance`: the front's distance from the start (saved)
     pub distance: f32,
     /// `speed`: the length over the duration
@@ -45,10 +45,10 @@ pub struct EeGfxEffectQuake {
     pub closing: bool,
 }
 
-impl Default for EeGfxEffectQuake {
-    fn default() -> EeGfxEffectQuake {
-        EeGfxEffectQuake {
-            model: EeGfxModel::None,
+impl Default for EffectQuake {
+    fn default() -> EffectQuake {
+        EffectQuake {
+            model: DrawnModel::None,
             distance: 0.0,
             speed: 0.0,
             length: 0.0,
@@ -78,7 +78,7 @@ fn ceil(value: f32) -> i32 {
 
 /// `BuildModel`: five ground-hugging vertices across per row, eight triangles a segment, the first row on
 /// the ground and the others at the origin until the queue moves them; textured with the graphic's first texture.
-fn build<H: QuakeHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mut DrawList) {
+fn build<H: QuakeHost>(r: &mut EffectOf<'_, EffectQuake>, h: &mut H, x: &mut DrawList) {
     let (t, segments) = (r.base.transformation, r.own.segment_count);
     let vertices = segments.wrapping_add(1).wrapping_mul(5);
     let polygons = segments.wrapping_mul(8);
@@ -94,7 +94,7 @@ fn build<H: QuakeHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mu
         let ground = h.ground_point(&t.apply_point(point));
         point.z = ground.z;
         vertex.point = Some(point);
-        vertex.coord = Some(EeGfxTexCoord { u: EE_GFX_QUAKE_ROW_U[i], v: 0.0 });
+        vertex.coord = Some(TexCoord { u: QUAKE_ROW_U[i], v: 0.0 });
     }
     for vertex in v.iter_mut().skip(5) {
         vertex.point = Some(Ge3DPoint::default());
@@ -106,9 +106,9 @@ fn build<H: QuakeHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mu
         for k in 0..8 {
             tr[(s * 8 + k) as usize] = Some([p[k as usize * 3], p[k as usize * 3 + 1], p[k as usize * 3 + 2]]);
         }
-        for (i, u) in EE_GFX_QUAKE_ROW_U.iter().enumerate() {
+        for (i, u) in QUAKE_ROW_U.iter().enumerate() {
             let vertex = &mut v[(s * 5 + 5) as usize + i];
-            vertex.coord = Some(EeGfxTexCoord { u: *u, v: rows[s as usize] });
+            vertex.coord = Some(TexCoord { u: *u, v: rows[s as usize] });
         }
     }
     x.store_mesh(model, &v, &tr);
@@ -122,7 +122,7 @@ fn build<H: QuakeHost>(r: &mut EffectOf<'_, EeGfxEffectQuake>, h: &mut H, x: &mu
 
 /// Sample the middle vertex of each distinct row. Ground projection only
 /// changes z, so the transformed x/y are already the tile coordinates.
-fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl QuakeHost) -> bool {
+fn reaches_space(q: &EffectQuake, t: &GeTransformation, h: &mut impl QuakeHost) -> bool {
     for row in rows(q.distance, q.segment_count as usize) {
         let point = t.apply_point(Ge3DPoint { x: 0.0, y: row.y, z: 0.0 });
         if h.space_tile(um::floor_unsigned(point.x), um::floor_unsigned(point.y)) {
@@ -138,8 +138,8 @@ fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl QuakeH
 /// The crack's virtuals.
 pub fn quake<H: QuakeHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectQuake>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectQuake>,
+    g: &GraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
@@ -200,9 +200,9 @@ pub fn quake<H: QuakeHost>(
                     point.z = ground.z + HEIGHT_EPSILON;
                     x.set_vertex_point(q.model, vertex + i, &point);
                 }
-                for (i, u) in EE_GFX_QUAKE_ROW_U.iter().enumerate() {
+                for (i, u) in QUAKE_ROW_U.iter().enumerate() {
                     let c = &mut coords[vertex as usize + i];
-                    c.coord = Some(EeGfxTexCoord { u: *u, v: row.front_v });
+                    c.coord = Some(TexCoord { u: *u, v: row.front_v });
                 }
             }
             x.store_mesh(q.model, &coords, &[]);
@@ -250,7 +250,7 @@ const MAX_SEGMENTS: u32 = 0x4000;
 /// after the base's, whose result both ignore.
 pub fn quake_file<H: QuakeHost, F: FileIo>(
     load: bool,
-    r: &mut EffectOf<'_, EeGfxEffectQuake>,
+    r: &mut EffectOf<'_, EffectQuake>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
@@ -278,8 +278,8 @@ pub fn quake_file<H: QuakeHost, F: FileIo>(
 }
 
 /// The crack, blended over the ground in the terrain's light.
-pub(crate) fn draw(r: Shown<'_, EeGfxEffectQuake>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    x.look(Look { lighting: EeGfxLighting::Terrain, ..Look::BLENDED }, g);
+pub(crate) fn draw(r: Shown<'_, EffectQuake>, g: &GraphicFacts, x: &mut DrawList) {
+    x.look(Look { lighting: SceneLighting::Terrain, ..Look::BLENDED }, g);
     x.model_draw(r.own.model, 1.0);
 }
 

@@ -7,14 +7,14 @@ use ee_base::math::types::GeVector;
 
 use crate::frame::capture::SwayClock;
 use crate::frame::fill::HiddenUnits;
-use crate::frame::scene::{self, EeGfxSceneFade};
+use crate::frame::scene::{self, SceneFade};
 use crate::renderer::textures::AnimatedTextureId;
-use crate::scene::draw_names::EeGfxTexture;
+use crate::scene::draw_names::DrawnTexture;
 
 /// The scene's environment.
 pub struct SceneEnvironment {
     pub env: RenderEnv,
-    pub fade: EeGfxSceneFade,
+    pub fade: SceneFade,
     pub ambient: [f32; 3],
     pub fog: [f32; 3],
     pub sun: GeVector,
@@ -47,7 +47,7 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 impl Default for SceneEnvironment {
     fn default() -> Self {
         Self {
-            fade: EeGfxSceneFade::default(),
+            fade: SceneFade::default(),
             ambient: WHITE,
             fog: WHITE,
             sun: GeVector::default(),
@@ -134,7 +134,7 @@ pub struct GameScene {
     cliffs: Vec<Option<AnimatedTextureId>>,
     /// The texture of the area effects on the ground, which the ground circles and the grid runs use too (none before it
     /// is loaded and after its release).
-    pub area_effect: EeGfxTexture,
+    pub area_effect: DrawnTexture,
 }
 
 impl GameScene {
@@ -202,7 +202,7 @@ mod tests {
         let mut scene = GameScene::default();
         scene.change(SceneChange::LightFade { down: true, frames: 4 });
         scene.change(SceneChange::Letterbox { out: false, frames: 4 });
-        let (mut fade, zoom) = (EeGfxSceneFade::default(), scene.clocks.letterbox_zoom);
+        let (mut fade, zoom) = (SceneFade::default(), scene.clocks.letterbox_zoom);
         scene::start_fade(&mut fade, true, 4);
         scene::start_letterbox(&mut fade, false, 4, zoom);
         assert_eq!(scene.environment.fade, fade);

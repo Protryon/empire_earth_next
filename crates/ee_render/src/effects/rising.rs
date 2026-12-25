@@ -3,17 +3,17 @@
 //! with the terrain fully transparent with z writes, so that it hides what is behind it. Its state is its age
 //! (`aged.rs`).
 
-use crate::effects::aged::{load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick};
+use crate::effects::aged::{load_aged, save_aged, timed_step, EffectAged, TimedTick};
 use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::effects::host::EffectHost;
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::state::{identity, EffectOf, OpResult};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeVector};
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::scene::draw_list::DrawList;
-use crate::scene::lighting::EeGfxLighting;
+use crate::scene::lighting::SceneLighting;
 
 /// The time warp starts this far below the unit when it rises.
 const TIME_WARP_DROP: f32 = 0.2;
@@ -28,14 +28,14 @@ pub trait RisingHost: EffectHost {
 /// The teleport's and time warp's virtuals.
 pub(crate) fn rising<H: RisingHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectAged>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectAged>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     let warp = r.base.kind == GraphicKind::TIME_WARP;
     match op {
         EffectOp::Start(EffectStart::OnUnit(_)) => {
-            let &EeGfxGraphicFacts { param1: speed, flag1: sinking, .. } = g;
+            let &GraphicFacts { param1: speed, flag1: sinking, .. } = g;
             if warp {
                 // the warp's age starts at zero (the original left it unset)
                 r.own.age = 0.0;
@@ -80,7 +80,7 @@ pub(crate) fn rising<H: RisingHost>(
             Ok(())
         }
         EffectOp::Step => {
-            let tick = EeGfxTimedTick {
+            let tick = TimedTick {
                 tick_seconds: g.tick_seconds,
                 tick_time: g.tick_time,
                 duration: g.duration,
@@ -100,7 +100,7 @@ pub(crate) fn rising<H: RisingHost>(
 pub(crate) fn rising_file<F: FileIo>(
     load: bool,
     before: Result<()>,
-    r: &mut EffectOf<'_, EeGfxEffectAged>,
+    r: &mut EffectOf<'_, EffectAged>,
     f: &mut F,
 ) -> Result<()> {
     before?;
@@ -112,14 +112,9 @@ pub(crate) fn rising_file<F: FileIo>(
 }
 
 /// The teleport and the time warp: fully transparent, writing only the depth.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectAged>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, EffectAged>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.model();
-    x.look(Look { lighting: EeGfxLighting::White, ..Look::SOLID }, g);
+    x.look(Look { lighting: SceneLighting::White, ..Look::SOLID }, g);
     x.set_alpha_testing(false);
     x.model_opacity(model, 0.0);
     let (location, mut t) = (r.own.location, r.base.transformation);
@@ -136,7 +131,7 @@ mod tests {
     use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
     use crate::effects::host::EffectHost;
     use crate::effects::record::{of, own, own_mut};
-    use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+    use crate::effects::state::{EffectBase, EffectRecord, Stop};
     use crate::scene::draw_names::LogRaster;
 
     #[derive(Default)]
@@ -173,8 +168,8 @@ mod tests {
         }
     }
 
-    fn facts() -> EeGfxGraphicFacts {
-        EeGfxGraphicFacts {
+    fn facts() -> GraphicFacts {
+        GraphicFacts {
             size: 1.5,
             param1: 4.0,
             param2: 8.0,
@@ -187,13 +182,13 @@ mod tests {
         }
     }
 
-    fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+    fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
         let x = LogRaster { fog: true, ..Default::default() };
         let result = rising(op, of!(r, Rising), g, h);
         (result, x)
     }
 
-    fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+    fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
         let mut x = LogRaster { fog: true, ..Default::default() };
         drawn_effect(&mut x, r, g, pictures);
         x
@@ -202,21 +197,17 @@ mod tests {
     #[test]
     fn made_on_a_unit_they_launch_two_lines_from_the_far_end() {
         let mut h = Host::default();
-        let mut w = EeGfxEffectRecord::new(GraphicKind::TIME_WARP);
+        let mut w = EffectRecord::new(GraphicKind::TIME_WARP);
         own_mut!(w, Rising).age = 7.0;
         let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut w, &facts(), &mut h);
         // rising: the warp starts 0.2 below the unit, the lines go down from the model's top
         assert_eq!((w.base.transformation.m[0][3], w.base.transformation.m[2][3]), (10.0, 3.0 - 0.2));
         assert_eq!((own!(w, Rising).age, w.base.bounding_radius), (0.0, 1.5));
         assert_eq!(h.calls, ["move", "line 10 20 6 -4 1", "line 10 20 6 -4 2"]);
-        let mut p = EeGfxEffectRecord::new(GraphicKind::TELEPORT);
+        let mut p = EffectRecord::new(GraphicKind::TELEPORT);
         let mut h = Host::default();
-        let _ = run(
-            EffectOp::Start(EffectStart::OnUnit(None)),
-            &mut p,
-            &EeGfxGraphicFacts { flag1: false, ..facts() },
-            &mut h,
-        );
+        let _ =
+            run(EffectOp::Start(EffectStart::OnUnit(None)), &mut p, &GraphicFacts { flag1: false, ..facts() }, &mut h);
         // sinking: the model starts one height below the unit, the lines go up from the unit
         assert_eq!(p.base.transformation.m[2][3], 0.0);
         assert_eq!(h.calls[1], "line 10 20 3 4 1");
@@ -225,7 +216,7 @@ mod tests {
     #[test]
     fn set_up_queue_and_step() {
         let mut h = Host::default();
-        let mut p = EeGfxEffectRecord::new(GraphicKind::TELEPORT);
+        let mut p = EffectRecord::new(GraphicKind::TELEPORT);
         own_mut!(p, Rising).age = 5.0;
         let _ = run(EffectOp::SetUp, &mut p, &facts(), &mut h);
         assert_eq!((own!(p, Rising).age, p.base.bounding_radius), (0.0, 1.5));
@@ -243,7 +234,7 @@ mod tests {
         assert_eq!(h.calls.last().map(String::as_str), Some("move"));
         own_mut!(p, Rising).age = 1000.0;
         assert_eq!(run(EffectOp::Step, &mut p, &facts(), &mut h).0, Err(Stop::Ended));
-        let mut w = EeGfxEffectRecord::new(GraphicKind::TIME_WARP);
+        let mut w = EffectRecord::new(GraphicKind::TIME_WARP);
         own_mut!(w, Rising).age = 5.0;
         let _ = run(EffectOp::SetUp, &mut w, &facts(), &mut h);
         assert_eq!(own!(w, Rising).age, 5.0);
@@ -253,7 +244,7 @@ mod tests {
 
     #[test]
     fn the_draw_masks_the_depth() {
-        let mut p = EeGfxEffectRecord::new(GraphicKind::TELEPORT);
+        let mut p = EffectRecord::new(GraphicKind::TELEPORT);
         own_mut!(p, Rising).location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let x = draw(&p, &facts(), &TestPictures::default());
         assert_eq!(
@@ -272,7 +263,7 @@ mod tests {
                 "draw 1"
             ]
         );
-        let x = draw(&p, &EeGfxGraphicFacts { alpha_ref: 0.0, ..facts() }, &TestPictures::default());
+        let x = draw(&p, &GraphicFacts { alpha_ref: 0.0, ..facts() }, &TestPictures::default());
         assert_eq!(x.calls[0], "alpharef 0");
     }
 }

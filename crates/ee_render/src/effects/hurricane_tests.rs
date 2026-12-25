@@ -4,9 +4,9 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::op::EffectStart;
-use crate::effects::orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
+use crate::effects::orbit::{Orbital, Orbitals, PlayedAnimation};
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{identity, EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::state::{identity, EffectBase, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -17,7 +17,7 @@ struct Host {
     rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_stop: Option<Stop>,
-    orbitals: Vec<EeGfxOrbital>,
+    orbitals: Vec<Orbital>,
     spawns: u32,
     spawn_stop: Option<Stop>,
 }
@@ -59,14 +59,14 @@ impl OrbitalHost for Host {
     fn orbital_count(&mut self) -> u32 {
         self.orbitals.len() as u32
     }
-    fn orbital(&mut self, index: u32) -> EeGfxOrbital {
+    fn orbital(&mut self, index: u32) -> Orbital {
         self.orbitals[index as usize]
     }
 }
 
 impl HurricaneHost for Host {
-    fn animation(&mut self) -> EeGfxAnimation {
-        EeGfxAnimation { start: 2, frame_time: 100, frame_count: 4 }
+    fn animation(&mut self) -> PlayedAnimation {
+        PlayedAnimation { start: 2, frame_time: 100, frame_count: 4 }
     }
     fn animation_sound(&mut self, frame: u32, changed: bool) {
         self.calls.push(format!("sound {frame} {changed}"));
@@ -85,12 +85,12 @@ impl HurricaneHost for Host {
 }
 
 fn host() -> Host {
-    let o = |speed| EeGfxOrbital { speed, angle: 0.5 };
+    let o = |speed| Orbital { speed, angle: 0.5 };
     Host { orbitals: vec![o(1.0), o(-2.0)], ..Default::default() }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 1.5,
         duration: 1000,
         tick_seconds: 0.5,
@@ -104,24 +104,24 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster::default();
     let result = hurricane(op, of!(r, Hurricane), g, h);
     (result, x)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
     let mut x = LogRaster::default();
     drawn_effect(&mut x, r, g, pictures);
     x
 }
 
-fn list(r: &EeGfxEffectRecord) -> &EeGfxOrbitals {
+fn list(r: &EffectRecord) -> &Orbitals {
     own!(r, Hurricane).orbit.orbitals.as_deref().unwrap()
 }
 
-fn made(h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::HURRICANE);
+fn made(h: &mut Host) -> EffectRecord {
+    let mut r = EffectRecord::new(GraphicKind::HURRICANE);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), h).0, Ok(()));
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), h).0, Err(Stop::Failed(Error::NotFound)));
     r
@@ -144,7 +144,7 @@ fn the_hurricane_grows_spawns_and_plays_its_animation() {
     let mut r = made(&mut h);
     h.calls.clear();
     // the spawn timer is due at once: one tag point (one draw), the linked effect's result, a new timer (one draw)
-    let g = EeGfxGraphicFacts { has_linked1: true, ..facts() };
+    let g = GraphicFacts { has_linked1: true, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Err(Stop::Unseen));
     let mut expected = ee_base::random::URandom::new(1);
     expected.generate(); // tag
@@ -192,7 +192,7 @@ fn the_hurricane_shrinks_after_its_unit_dies() {
     let mut r = made(&mut h);
     own_mut!(r, Hurricane).orbit.scale = 0.2;
     h.calls.clear();
-    let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
+    let dead = GraphicFacts { unit_hit_points: 0, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h).0, Ok(()));
     assert_eq!(own!(r, Hurricane).orbit.scale, 0.1);
     assert!(h.calls.is_empty());
@@ -245,7 +245,7 @@ fn the_hurricane_queues_in_four_and_draws_with_clockwise_culling() {
 #[test]
 fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     let mut h = host();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::HURRICANE);
+    let mut r = EffectRecord::new(GraphicKind::HURRICANE);
     own_mut!(r, Hurricane).orbit.time = 12.5;
     own_mut!(r, Hurricane).orbit.frame = 3;
     own_mut!(r, Hurricane).orbit.spawn_time = 40.0;
@@ -254,13 +254,13 @@ fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     let mut m = WordFile::default();
     assert_eq!(hurricane_file(false, of!(r, Hurricane), &mut m, &mut h), Ok(()));
     assert_eq!(m.items.len(), 5);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::HURRICANE);
+    let mut back = EffectRecord::new(GraphicKind::HURRICANE);
     assert_eq!(hurricane_file(true, of!(back, Hurricane), &mut WordFile::new(m.items.clone()), &mut h), Ok(()));
     assert_eq!(h.calls, ["media"]);
     let o = &own!(back, Hurricane).orbit;
     assert_eq!((o.time, o.frame, o.spawn_time, own!(back, Hurricane).age, o.scale), (12.5, 3, 40.0, 0.5, 0.75));
     assert_eq!((o.count, list(&back).list[0].angle), (2, 0.5));
-    let mut short = EeGfxEffectRecord::new(GraphicKind::HURRICANE);
+    let mut short = EffectRecord::new(GraphicKind::HURRICANE);
     assert_eq!(
         hurricane_file(true, of!(short, Hurricane), &mut WordFile::new(m.items[..4].to_vec()), &mut h),
         Err(Error::EndOfFile)

@@ -17,9 +17,9 @@ use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
 use crate::effects::reads::Gobj;
-use crate::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
+use crate::frame::fill::{fill_object_fields, fill_unit_fields, FillFrame, FillHost};
 use crate::frame::render_lists::{RenderObject, RenderUnit};
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -592,9 +592,9 @@ impl FillHost for Host<'_> {
     fn physical_frame(&mut self, unit: ee_sim::ids::UnitId) -> u32 {
         self.unit_by_id(unit).complex.as_ref().unwrap().frame
     }
-    fn tint(&mut self, unit: ee_sim::ids::UnitId) -> EeGfxColor {
+    fn tint(&mut self, unit: ee_sim::ids::UnitId) -> GeColor {
         let c = self.unit_by_id(unit).complex.as_ref().unwrap().color;
-        EeGfxColor { red: c[0], green: c[1], blue: c[2] }
+        GeColor { red: c[0], green: c[1], blue: c[2] }
     }
     fn side_part(&mut self, unit: ee_sim::ids::UnitId) -> bool {
         self.unit_by_id(unit).complex.as_ref().unwrap().side
@@ -751,7 +751,7 @@ fn words(h: &RenderUnit) -> Vec<String> {
     v
 }
 
-fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
+fn frame_of(f: &KFrame, w: &World) -> FillFrame {
     // the yaw: the camera's forward (0, 1, 0), as FillRenderLists turns it
     let m = &f.camera;
     let dx = 0.0 * m[0][2] + 1.0 * m[0][1] + 0.0 * m[0][0];
@@ -767,7 +767,7 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
     } else {
         None
     };
-    EeGfxFillFrame {
+    FillFrame {
         yaw,
         free_camera: f.free,
         sway_clock: f.sway,

@@ -5,12 +5,12 @@
 use crate::effects::reads::EffectScope;
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
-use crate::effects::live_effects::{self as fm, EeGfxEffectArgs};
+use crate::effects::live_effects::{self as fm, EffectArgs};
 use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
-pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
-    let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_effect, ..EeGfxEffectArgs::default() };
+pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EffectArgs<'a>> {
+    let mut a = EffectArgs { graphic_effect: request.graphic_effect, ..EffectArgs::default() };
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
             a.entry = EffectEntry::Unit;

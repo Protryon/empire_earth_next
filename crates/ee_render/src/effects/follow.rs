@@ -3,7 +3,7 @@
 //! scrolls its texture between params 2 and 3, flashes to param 6 when its unit loses hit points and fades towards
 //! param 5, fading out over its last tenth.
 
-use crate::effects::aged::{load_aged, save_aged, timed_step, EeGfxTimedTick};
+use crate::effects::aged::{load_aged, save_aged, timed_step, TimedTick};
 use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::effects::host::EffectHost;
 use crate::effects::record::{EffectBase, FollowState};
@@ -12,7 +12,7 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::scene::draw_list::DrawList;
 
 /// The blast wave's and shield's smallest scale.
@@ -36,7 +36,7 @@ fn win_max(a: f32, b: f32) -> f32 {
 pub(crate) fn follow<H: FollowHost>(
     op: EffectOp,
     r: &mut EffectOf<'_, FollowState>,
-    g: &EeGfxGraphicFacts,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     let blast = r.base.kind == GraphicKind::BLAST_WAVE;
@@ -75,7 +75,7 @@ pub(crate) fn follow<H: FollowHost>(
                     h.follow_unit(r.base);
                 }
             } else {
-                let &EeGfxGraphicFacts { param5: opacity, .. } = g;
+                let &GraphicFacts { param5: opacity, .. } = g;
                 {
                     r.own.aged.age = 0.0;
                     let s = &mut r.own.shield;
@@ -109,7 +109,7 @@ pub(crate) fn follow<H: FollowHost>(
             if g.has_unit {
                 h.follow_unit(r.base);
             }
-            let tick = EeGfxTimedTick {
+            let tick = TimedTick {
                 tick_seconds: g.tick_seconds,
                 tick_time: g.tick_time,
                 duration: g.duration,
@@ -119,7 +119,7 @@ pub(crate) fn follow<H: FollowHost>(
             timed_step(r.base, &mut r.own.aged, &tick).map(|_| ())
         }
         EffectOp::Step => {
-            let &EeGfxGraphicFacts {
+            let &GraphicFacts {
                 param1: scroll_speed,
                 param2: scroll_low,
                 param3: scroll_high,
@@ -194,7 +194,7 @@ pub fn save_shield<F: FileIo>(r: &EffectOf<'_, FollowState>, f: &mut F) -> Resul
 }
 
 /// The blast wave: growing (or shrinking with flag 1), additive, dimming over the second half of its age.
-fn draw_blast(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+fn draw_blast(r: Shown<'_, FollowState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let t = r.base.transformation;
     let draw_age = r.own.aged.draw_age;
     let model = pictures.model();
@@ -222,7 +222,7 @@ fn draw_blast(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn E
 }
 
 /// The shield: blended at its opacity, its texture scrolled in v, fading over the last tenth of its age.
-fn draw_shield(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+fn draw_shield(r: Shown<'_, FollowState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let (location, draw_age, s) = (r.own.aged.location, r.own.aged.draw_age, r.own.shield);
     let model = pictures.model();
     x.look(Look::SOLID, g);
@@ -236,7 +236,7 @@ fn draw_shield(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn 
 }
 
 /// The blast wave or the shield.
-pub(crate) fn draw(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+pub(crate) fn draw(r: Shown<'_, FollowState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     if r.base.kind == GraphicKind::SHIELD {
         draw_shield(r, g, pictures, x);
     } else {
@@ -247,7 +247,7 @@ pub(crate) fn draw(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &
 /// The shield's state (`follow.rs`): its texture scroll and direction, its opacity, its unit's hit points at
 /// the last tick, and the draw's copies.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectShield {
+pub struct EffectShield {
     /// saved
     pub scroll: f32,
     pub draw_scroll: f32,

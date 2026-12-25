@@ -12,7 +12,7 @@ use ee_render::renderer::posed_models::PosedModel;
 use ee_render::renderer::scene_pass::ScenePass;
 use ee_render::renderer::system::System;
 use ee_render::renderer::textures::{AnimatedTextureId, MaterialTexture};
-use ee_render::scene::draw_names::EeGfxModel;
+use ee_render::scene::draw_names::DrawnModel;
 
 // ---- the ground point under the mouse
 
@@ -57,7 +57,7 @@ pub(crate) fn execute_fields(
 pub(crate) struct Arrow {
     graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
     camera: std::sync::Arc<GameCamera>,
-    model: EeGfxModel,
+    model: DrawnModel,
     texture: Option<AnimatedTextureId>,
 }
 

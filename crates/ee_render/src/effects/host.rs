@@ -4,12 +4,12 @@
 //! that forgets one does not compile. The game's answers are `live.rs`; the tests script theirs.
 
 use crate::effects::draw::EffectQueue;
-use crate::effects::orbit::EeGfxOrbital;
-use crate::effects::particle::{EeGfxParticleGround, EeGfxParticleTick};
+use crate::effects::orbit::Orbital;
+use crate::effects::particle::{ParticleGroundFacts, ParticleTick};
 use crate::effects::record::EffectBase;
 use crate::effects::state::OpResult;
-use crate::effects::vent::EeGfxFrames;
-use crate::scene::draw_names::EeGfxTexture;
+use crate::effects::vent::Frames;
+use crate::scene::draw_names::DrawnTexture;
 use ee_base::fs::Result;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -52,20 +52,20 @@ pub trait PlaceHost {
 
 /// The animations of the effect's graphic object.
 pub trait FramesHost {
-    fn frames(&mut self, index: u32) -> EeGfxFrames;
+    fn frames(&mut self, index: u32) -> Frames;
 }
 
 /// The parts of the graphic object that circle around it.
 pub trait OrbitalHost {
     fn orbital_count(&mut self) -> u32;
-    fn orbital(&mut self, index: u32) -> EeGfxOrbital;
+    fn orbital(&mut self, index: u32) -> Orbital;
 }
 
 /// The texture of a mesh that the effect builds itself.
 pub trait MeshHost {
     /// Whether the graphic object's textures can be read. The first one to find that they cannot asks for the load.
     fn media_loaded(&mut self) -> bool;
-    fn texture_at(&mut self, index: u32) -> EeGfxTexture;
+    fn texture_at(&mut self, index: u32) -> DrawnTexture;
 }
 
 /// The wind that carries smoke and breath.
@@ -75,6 +75,6 @@ pub trait WindHost {
 
 /// A particle's tick and the ground under it.
 pub trait ParticleHost {
-    fn particle_tick(&mut self, at: Ge3DPoint) -> EeGfxParticleTick;
-    fn particle_ground(&mut self) -> EeGfxParticleGround<'_>;
+    fn particle_tick(&mut self, at: Ge3DPoint) -> ParticleTick;
+    fn particle_ground(&mut self) -> ParticleGroundFacts<'_>;
 }

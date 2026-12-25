@@ -4,7 +4,7 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{identity, EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
+use crate::effects::state::{identity, EffectBase, EffectRandom, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -76,9 +76,9 @@ impl EnergyWallHost for Host {
         self.calls.push("open".into());
         self.open
     }
-    fn player_color(&mut self) -> EeGfxColor {
+    fn player_color(&mut self) -> GeColor {
         self.calls.push("color".into());
-        EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 }
+        GeColor { red: 0.5, green: 0.25, blue: 1.0 }
     }
     fn unit_hidden(&mut self) -> bool {
         self.calls.push("hidden".into());
@@ -86,8 +86,8 @@ impl EnergyWallHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         param1: 0.75,
         param2: 0.2,
         param3: 0.6,
@@ -102,13 +102,13 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
     let x = LogRaster::default();
     let res = wall(op, of!(r, Wall), g, h);
     (res, x.calls)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> Vec<String> {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> Vec<String> {
     let mut x = LogRaster::default();
     drawn_effect(&mut x, r, g, pictures);
     x.calls
@@ -117,7 +117,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 #[test]
 fn a_wall_is_placed_on_its_unit_and_finds_its_segments_when_made() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
+    let mut r = EffectRecord::new(GraphicKind::ENERGY_WALL);
     assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls[..5], ["position", "posts", "location", "position", "move"]);
     assert_eq!(h.calls[5..], ["piece 9 10", "piece 9 9", "piece 10 9", "piece 11 9"]);
@@ -137,7 +137,7 @@ fn a_wall_is_placed_on_its_unit_and_finds_its_segments_when_made() {
 #[test]
 fn a_gates_posts_are_its_end_parts() {
     let mut h = Host { gate: true, ..Host::default() };
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
+    let mut r = EffectRecord::new(GraphicKind::ENERGY_WALL);
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     let w = &own!(r, Wall);
     assert!(w.state.gate);
@@ -149,7 +149,7 @@ fn a_gates_posts_are_its_end_parts() {
 #[test]
 fn the_wall_queues_its_alpha_colour_and_frame() {
     let mut h = Host { open: Some(0.25), ..Host::default() };
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
+    let mut r = EffectRecord::new(GraphicKind::ENERGY_WALL);
     // not placed: nothing
     assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h), (Ok(()), vec![]));
     assert!(h.calls.is_empty());
@@ -164,7 +164,7 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     assert_eq!(h.calls, ["base", "open", "hidden", "color", "queue Water"]);
     let w = &own!(r, Wall);
     assert_eq!((w.alpha, w.gate_alpha), (0.6, 0.75 * (0.6 - 0.2) + 0.2));
-    assert_eq!(w.color, EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
+    assert_eq!(w.color, GeColor { red: 0.5, green: 0.25, blue: 1.0 });
     // frame 13: (5, 3) x 0.14
     assert_eq!((w.offset_u, w.offset_v), (5.0 * 0.14, 3.0 * 0.14));
     // seen through a doppelganger: frame 0 once
@@ -177,13 +177,13 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     assert_eq!((own!(r, Wall).alpha, own!(r, Wall).gate_alpha, own!(r, Wall).offset_u), (0.0, 0.0, 5.0 * 0.14));
     // a free camera: the segments again and a random frame
     h.calls.clear();
-    let _ = run(EffectOp::Queue, &mut r, &EeGfxGraphicFacts { free_camera: true, ..facts() }, &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &GraphicFacts { free_camera: true, ..facts() }, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("piece")));
     assert_eq!(h.rng.random_seed(), 1);
     let frame = (own!(r, Wall).offset_u, own!(r, Wall).offset_v);
     own_mut!(r, Wall).state.segments = 0;
     let saved = own!(r, Wall).state;
-    let _ = run(EffectOp::Queue, &mut r, &EeGfxGraphicFacts { free_camera: true, ..facts() }, &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &GraphicFacts { free_camera: true, ..facts() }, &mut h);
     assert_eq!((own!(r, Wall).offset_u, own!(r, Wall).offset_v), frame);
     assert_eq!(own!(r, Wall).state, saved);
     assert_eq!(draw(&r, &facts(), &TestPictures::default()).len(), 1);
@@ -195,7 +195,7 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
 #[test]
 fn the_wall_draws_a_strip_to_each_segment_and_across_a_gate() {
     let mut h = Host { gate: true, open: Some(1.0), ..Host::default() };
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
+    let mut r = EffectRecord::new(GraphicKind::ENERGY_WALL);
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
     let calls = draw(&r, &facts(), &TestPictures::default());
@@ -212,7 +212,7 @@ fn the_wall_draws_a_strip_to_each_segment_and_across_a_gate() {
 #[test]
 fn an_unplaced_wall_is_placed_at_its_step_and_searches_every_500_ms() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
+    let mut r = EffectRecord::new(GraphicKind::ENERGY_WALL);
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["media"]);
     h.calls.clear();
@@ -232,7 +232,7 @@ fn an_unplaced_wall_is_placed_at_its_step_and_searches_every_500_ms() {
 #[test]
 fn the_wall_saves_after_the_base_and_loads_by_version() {
     let mut h = Host { gate: true, ..Host::default() };
-    let mut r = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
+    let mut r = EffectRecord::new(GraphicKind::ENERGY_WALL);
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     let mut m = WordFile::default();
     assert_eq!(
@@ -243,7 +243,7 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     assert_eq!(wall_file(false, Ok(()), of!(r, Wall), &mut m, SaveVersion::minor(268), &mut h), Ok(()));
     assert_eq!(m.items.len(), 34);
     h.calls.clear();
-    let mut back = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
+    let mut back = EffectRecord::new(GraphicKind::ENERGY_WALL);
     // the base's result is ignored
     assert_eq!(
         wall_file(
@@ -266,7 +266,7 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     old.extend([1, 1]);
     old.extend([0u32; 54]);
     old.extend([0b11, 250]);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::ENERGY_WALL);
+    let mut back = EffectRecord::new(GraphicKind::ENERGY_WALL);
     assert_eq!(
         wall_file(true, Ok(()), of!(back, Wall), &mut WordFile::new(old), SaveVersion::minor(249), &mut h),
         Ok(())

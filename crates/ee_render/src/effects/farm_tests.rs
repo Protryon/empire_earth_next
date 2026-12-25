@@ -4,8 +4,8 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, SaveVersion, Stop};
-use crate::scene::draw_names::{EeGfxTexture, LogRaster};
+use crate::effects::state::{EffectBase, EffectRecord, SaveVersion, Stop};
+use crate::scene::draw_names::{DrawnTexture, LogRaster};
 use ee_base::math::types::GeVector;
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -29,7 +29,7 @@ struct Host {
     farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
     installed: Option<ee_sim::world::unit::BuiltModel>,
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
-    unit: EeGfxFarmUnit,
+    unit: FarmUnit,
     drop_site: Option<(i32, i32)>,
     doppelganger: Option<bool>,
     loops: bool,
@@ -45,7 +45,7 @@ impl Default for Host {
             farm: None,
             installed: None,
             session: ee_sim::world::game_hooks::SharedWorld::default().effect_resources().clone(),
-            unit: EeGfxFarmUnit { tile: Some([10, 20]), tile_size: 2, built: false, variant: 0 },
+            unit: FarmUnit { tile: Some([10, 20]), tile_size: 2, built: false, variant: 0 },
             drop_site: None,
             doppelganger: None,
             loops: false,
@@ -75,14 +75,14 @@ impl MeshHost for Host {
     fn media_loaded(&mut self) -> bool {
         !self.loading
     }
-    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
+    fn texture_at(&mut self, index: u32) -> DrawnTexture {
         self.calls.push(format!("texture {index}"));
-        EeGfxTexture::NONE
+        DrawnTexture::NONE
     }
 }
 
 impl FarmHost for Host {
-    fn farm_unit(&mut self) -> EeGfxFarmUnit {
+    fn farm_unit(&mut self) -> FarmUnit {
         self.unit
     }
     fn farm_terrain(&mut self) -> &dyn farm::FarmTerrain {
@@ -131,30 +131,30 @@ impl Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 0.25,
         param2: 100.0,
         param3: 0.5,
         int_param1: 2,
         tick_time: 125.0,
         unit_hit_points: 10,
-        ..EeGfxGraphicFacts::default()
+        ..GraphicFacts::default()
     }
 }
 
-fn call(op: EffectOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
+fn call(op: EffectOp, r: &mut EffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
     x.drawn(false, |l| farm_effect(op, of!(r, Farm), &facts(), h, l))
 }
 
 /// The farm shown in a frame: its two models as the display has them.
-fn shown(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) {
+fn shown(r: &mut EffectRecord, h: &mut Host, x: &mut LogRaster) {
     assert_eq!(call(EffectOp::Queue, r, h, x), Ok(()));
 }
 
 /// A farm made on its unit and set up.
-fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::FARM);
+fn made() -> (EffectRecord, Host, LogRaster) {
+    let mut r = EffectRecord::new(GraphicKind::FARM);
     let mut h = Host::default();
     let mut x = LogRaster::default();
     assert_eq!(call(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &mut h, &mut x), Ok(()));
@@ -207,7 +207,7 @@ fn a_field_is_shown_once_its_textures_can_be_read() {
 
 #[test]
 fn the_variant_comes_from_the_first_drop_site() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::FARM);
+    let mut r = EffectRecord::new(GraphicKind::FARM);
     let mut h = Host { drop_site: Some((6, 2)), ..Host::default() };
     let mut x = LogRaster::default();
     let _ = call(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &mut h, &mut x);
@@ -260,7 +260,7 @@ fn a_built_farm_grows_and_sways_its_crops() {
 #[test]
 fn a_dead_farm_ends_without_a_doppelganger() {
     let (mut r, mut h, mut x) = made();
-    let g = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
+    let g = GraphicFacts { unit_hit_points: 0, ..facts() };
     // SAFETY: a live record
     assert_eq!(x.drawn(false, |l| farm_effect(EffectOp::Step, of!(r, Farm), &g, &mut h, l)), Err(Stop::Ended));
 }
@@ -294,7 +294,7 @@ fn a_saved_farm_loads_and_repairs() {
     own_mut!(r, Farm).bb4 = true;
     let mut f = WordFile::default();
     assert_eq!(farm_file(false, of!(r, Farm), &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
-    let mut l = EeGfxEffectRecord::new(GraphicKind::FARM);
+    let mut l = EffectRecord::new(GraphicKind::FARM);
     assert_eq!(farm_file(true, of!(l, Farm), &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(own!(l, Farm).area, own!(r, Farm).area);
     assert!(own!(l, Farm).rebuild && !own!(l, Farm).bb4);
@@ -324,12 +324,12 @@ fn repair_keeps_the_saved_crop_when_the_nearest_drop_site_changed() {
 
 #[test]
 fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
-    fn step(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) {
-        let g = EeGfxGraphicFacts { tick_time: 62.5, ..facts() };
+    fn step(r: &mut EffectRecord, h: &mut Host, x: &mut LogRaster) {
+        let g = GraphicFacts { tick_time: 62.5, ..facts() };
         let op = EffectOp::Step;
         assert_eq!(x.drawn(false, |l| farm_effect(op, of!(r, Farm), &g, h, l)), Ok(()));
     }
-    fn points(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> Vec<Ge3DPoint> {
+    fn points(r: &mut EffectRecord, h: &mut Host, x: &mut LogRaster) -> Vec<Ge3DPoint> {
         let collision = h.field().crops().vertex_arrays[0].clone();
         shown(r, h, x);
         assert_eq!(collision, x.model(own!(r, Farm).crops).points);
@@ -346,7 +346,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         assert_eq!(own!(r, Farm).sway.frame, frame);
         let mut f = WordFile::default();
         assert_eq!(farm_file(false, of!(r, Farm), &mut f, version, &mut h), Ok(()));
-        let mut back = EeGfxEffectRecord::new(GraphicKind::FARM);
+        let mut back = EffectRecord::new(GraphicKind::FARM);
         let mut other = Host::default();
         other.unit.built = true;
         let mut y = LogRaster::default();
@@ -384,7 +384,7 @@ fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
             let version = SaveVersion::minor(minor);
             let mut f = WordFile::default();
             assert_eq!(farm_file(false, of!(r, Farm), &mut f, version, &mut h), Ok(()));
-            let mut back = EeGfxEffectRecord::new(GraphicKind::FARM);
+            let mut back = EffectRecord::new(GraphicKind::FARM);
             let mut other = Host { unit: h.unit, ..Host::default() };
             let mut y = LogRaster::default();
             assert_eq!(farm_file(true, of!(back, Farm), &mut f, version, &mut other), Ok(()));
@@ -441,7 +441,7 @@ fn farm_height_records_reject_truncation_nonfinite_data_and_wrong_layouts() {
         broken.items[index] = value;
         assert_ne!(farm_file(true, of!(r, Farm), &mut broken, version, &mut h), Ok(()));
     }
-    let mut back = EeGfxEffectRecord::new(GraphicKind::FARM);
+    let mut back = EffectRecord::new(GraphicKind::FARM);
     assert_eq!(farm_file(true, of!(back, Farm), &mut f, version, &mut h), Ok(()));
     h.unit.tile_size = 3;
     assert_ne!(call(EffectOp::Repair, &mut back, &mut h, &mut x), Ok(()));
@@ -471,7 +471,7 @@ fn farm_archive_keeps_legacy_boundaries_and_rejects_bad_motion_records() {
 
 #[test]
 fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
-    fn saved(r: &mut EeGfxEffectRecord, h: &mut Host) -> Vec<u32> {
+    fn saved(r: &mut EffectRecord, h: &mut Host) -> Vec<u32> {
         let mut file = WordFile::default();
         assert_eq!(crate::effects::state::save_base(&r.base, &mut file, 3, Some(4)), Ok(()));
         assert_eq!(crate::effects::state::save_3d(&r.base, &mut file), Ok(()));
@@ -489,7 +489,7 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
         h.unit.tile = Some([14, 20]);
         h.drop_site = Some((0, 2));
         h.calls.clear();
-        let g = EeGfxGraphicFacts { free_camera: true, ..facts() };
+        let g = GraphicFacts { free_camera: true, ..facts() };
         for _ in 0..frames {
             let op = EffectOp::Queue;
             assert_eq!(x.drawn(false, |l| farm_effect(op, of!(r, Farm), &g, &mut h, l)), Ok(()));
@@ -519,7 +519,7 @@ fn a_field_moved_back_is_shown_as_before_the_preview() {
     h.unit.built = true;
     let _ = call(EffectOp::Rebuild, &mut r, &mut h, &mut x);
     let mut frame = |h: &mut Host| {
-        let g = EeGfxGraphicFacts { free_camera: true, ..facts() };
+        let g = GraphicFacts { free_camera: true, ..facts() };
         let op = EffectOp::Queue;
         assert_eq!(x.drawn(false, |l| farm_effect(op, of!(r, Farm), &g, h, l)), Ok(()));
         [own!(r, Farm).ground, own!(r, Farm).crops].map(|model| x.model(model).points)
@@ -544,7 +544,7 @@ fn a_field_larger_than_its_farm_is_not_loaded() {
     let mut load = |edge: usize, value: f32| {
         let mut broken = WordFile { items: f.items.clone(), at: 0 };
         broken.items[edge] = value.to_bits();
-        let mut back = EeGfxEffectRecord::new(GraphicKind::FARM);
+        let mut back = EffectRecord::new(GraphicKind::FARM);
         let loaded = farm_file(true, of!(back, Farm), &mut broken, version, &mut h);
         (loaded, loaded.is_ok().then(|| call(EffectOp::Repair, &mut back, &mut h, &mut x)))
     };

@@ -5,7 +5,7 @@ use ee_audio::sound::managerobj::{self as sound_manager, Node};
 use ee_base::math::types::Ge3DPoint;
 use ee_render::effects::effect::SoundNode;
 use ee_render::effects::game::{EffectGame, EffectVisibility, NoMedia};
-use ee_render::scene::quads::EeGfxColor;
+use ee_render::scene::quads::GeColor;
 use ee_sim::ids::GraphicObjectHandle;
 
 use super::{db_media, global_objects, rast};
@@ -82,15 +82,15 @@ impl EffectGame for GameAroundEffects {
         picture.map_err(ee_base::fs::Error::code)
     }
 
-    fn terrain_color(&self, texture_set: u32) -> EeGfxColor {
+    fn terrain_color(&self, texture_set: u32) -> GeColor {
         let color = db_media::terrain_color(texture_set as i32);
-        EeGfxColor { red: color.red, green: color.green, blue: color.blue }
+        GeColor { red: color.red, green: color.green, blue: color.blue }
     }
 
-    fn terrain_light(&self, index: u32) -> EeGfxColor {
+    fn terrain_light(&self, index: u32) -> GeColor {
         let [red, green, blue] =
             if db_media::terrain_color_exists(index) { db_media::terrain_color_at(index) } else { [1.0; 3] };
-        EeGfxColor { red, green, blue }
+        GeColor { red, green, blue }
     }
 }
 

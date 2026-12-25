@@ -7,7 +7,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::scene::quads::EeGfxTexCoord;
+use crate::scene::quads::TexCoord;
 
 /// The ring's step (-2 pi / 14).
 pub(crate) const RING_STEP: f32 = -0.44879895;
@@ -16,9 +16,9 @@ pub(crate) const SELECTION_WIDTHS: [f32; 3] = [0.08, 0.05, 0.025];
 
 /// The area-effect ring: its points and texture coordinates by vertex and its triangles' vertex indices.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxRingModel {
+pub struct RingModel {
     pub points: [Ge3DPoint; 26],
-    pub coords: [EeGfxTexCoord; 26],
+    pub coords: [TexCoord; 26],
     pub indices: [u32; 30],
 }
 
@@ -32,9 +32,9 @@ pub enum RingShade {
 
 /// One selection ring: its points, their texture coordinates and shades (two of each a segment) and as many triangles.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EeGfxSelectionModel {
+pub struct SelectionModel {
     pub points: Vec<Ge3DPoint>,
-    pub coords: Vec<EeGfxTexCoord>,
+    pub coords: Vec<TexCoord>,
     pub shades: Vec<RingShade>,
     pub triangles: Vec<[u32; 3]>,
 }
@@ -48,7 +48,7 @@ const RING_ZERO: [usize; 10] = [0, 3, 6, 9, 12, 15, 18, 25, 22, 23];
 const RING_TURNS: [(usize, usize); 6] = [(13, 20), (7, 14), (1, 8), (2, 4), (5, 10), (11, 16)];
 
 /// `LoadMedia`'s area-effect ring.
-pub fn area_effect_ring() -> EeGfxRingModel {
+pub fn area_effect_ring() -> RingModel {
     let mut points = [Ge3DPoint::default(); 26];
     for i in RING_ZERO {
         points[i] = Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
@@ -65,11 +65,11 @@ pub fn area_effect_ring() -> EeGfxRingModel {
         points[a] = p;
         points[b] = p;
     }
-    let mut coords = [EeGfxTexCoord::default(); 26];
+    let mut coords = [TexCoord::default(); 26];
     for (c, p) in coords.iter_mut().zip(points.iter()) {
-        *c = EeGfxTexCoord { u: p.x + 0.5, v: -(p.y - 0.5) };
+        *c = TexCoord { u: p.x + 0.5, v: -(p.y - 0.5) };
     }
-    EeGfxRingModel { points, coords, indices: RING_INDICES }
+    RingModel { points, coords, indices: RING_INDICES }
 }
 
 /// How finely the units' models are drawn (a setting).
@@ -105,7 +105,7 @@ impl ModelDetail {
 /// `LoadMedia`'s selection ring of size `size` (0..2: its width) at model detail `detail`: the inner and outer
 /// points turned by 2 pi / segments (the turns accumulate in one transformation), the texture's v 0 inside and 1
 /// outside, two triangles per segment closing on the first pair.
-pub fn selection_model(detail: ModelDetail, size: usize) -> EeGfxSelectionModel {
+pub fn selection_model(detail: ModelDetail, size: usize) -> SelectionModel {
     let shades = detail.shades();
     let angle = 6.2831855f32 / shades.len() as f32;
     let inner = Ge3DPoint { x: 0.0, y: 0.5, z: 0.0 };
@@ -127,8 +127,8 @@ pub fn selection_model(detail: ModelDetail, size: usize) -> EeGfxSelectionModel 
             }
         })
         .collect();
-    EeGfxSelectionModel {
-        coords: (0..count).map(|i| EeGfxTexCoord { u: 0.5, v: (i & 1) as f32 }).collect(),
+    SelectionModel {
+        coords: (0..count).map(|i| TexCoord { u: 0.5, v: (i & 1) as f32 }).collect(),
         shades: shades.iter().flat_map(|&shade| [shade; 2]).collect(),
         points,
         triangles,

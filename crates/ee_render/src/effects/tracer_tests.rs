@@ -4,7 +4,7 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::state::{EffectBase, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -35,9 +35,9 @@ impl EffectHost for Host {
 }
 
 impl TracerHost for Host {
-    fn tracer_ends(&mut self, _weapon: u32, _target_point: Ge3DPoint) -> EeGfxTracerEnds {
+    fn tracer_ends(&mut self, _weapon: u32, _target_point: Ge3DPoint) -> TracerEnds {
         self.calls.push("ends".into());
-        EeGfxTracerEnds {
+        TracerEnds {
             start: Ge3DPoint { x: 1.0, y: 0.0, z: 2.0 },
             end: Ge3DPoint { x: 1.0, y: 8.0, z: 2.0 },
             has_target: self.target,
@@ -52,8 +52,8 @@ impl TracerHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 2.0,
         param1: 0.01,
         param2: 0.001,
@@ -70,13 +70,13 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, ..Default::default() };
     let result = tracer(op, of!(r, Tracer), g, h);
     (result, x)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
     let mut x = LogRaster { fog: true, ..Default::default() };
     drawn_effect(&mut x, r, g, pictures);
     x
@@ -84,7 +84,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 
 #[test]
 fn made_it_starts_fresh_and_aims() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+    let mut r = EffectRecord::new(GraphicKind::TRACER_BEAM);
     own_mut!(r, Tracer).tracer.age = 0.75;
     own_mut!(r, Tracer).tracer.timed = true;
     own_mut!(r, Tracer).tracer.impact_created = true;
@@ -122,11 +122,11 @@ fn made_it_starts_fresh_and_aims() {
 
 #[test]
 fn set_up_and_queue() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+    let mut r = EffectRecord::new(GraphicKind::TRACER_BEAM);
     let mut h = Host { media: Some(Error::AlreadyOpen), ..Default::default() };
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::AlreadyOpen)));
     assert_eq!((own!(r, Tracer).tracer.timed, own!(r, Tracer).tracer.width, r.base.bounding_radius), (true, 0.3, 2.0));
-    let _ = run(EffectOp::SetUp, &mut r, &EeGfxGraphicFacts { flag1: true, ..facts() }, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &GraphicFacts { flag1: true, ..facts() }, &mut h);
     assert!(!own!(r, Tracer).tracer.timed);
     own_mut!(r, Tracer).tracer.age = 0.25;
     own_mut!(r, Tracer).tracer.length = 6.0;
@@ -150,7 +150,7 @@ fn set_up_and_queue() {
 
 #[test]
 fn the_draw_stretches_the_model() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+    let mut r = EffectRecord::new(GraphicKind::TRACER_BEAM);
     r.base.transformation.m[0][3] = 3.0;
     r.base.transformation.m[1][3] = 4.0;
     own_mut!(r, Tracer).draw.length = 6.0;
@@ -172,7 +172,7 @@ fn the_draw_stretches_the_model() {
         ]
     );
     // additive under flag 2, with the fog factor at the beam; without a graphic object the alpha reference is 0
-    let g = EeGfxGraphicFacts { flag2: true, alpha_ref: 0.0, ..facts() };
+    let g = GraphicFacts { flag2: true, alpha_ref: 0.0, ..facts() };
     let x = draw(&r, &g, &TestPictures::default());
     assert_eq!(
         &x.calls[..7],
@@ -182,10 +182,10 @@ fn the_draw_stretches_the_model() {
 
 #[test]
 fn a_timed_beam_projects_the_impact_flag_and_ends() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+    let mut r = EffectRecord::new(GraphicKind::TRACER_BEAM);
     own_mut!(r, Tracer).tracer.timed = true;
     let mut h = Host { target: true, ..Default::default() };
-    let g = EeGfxGraphicFacts { tick_time: 125.0, param5: 0.55, ..facts() };
+    let g = GraphicFacts { tick_time: 125.0, param5: 0.55, ..facts() };
     let mut results = Vec::new();
     for _ in 0..9 {
         results.push(run(EffectOp::Step, &mut r, &g, &mut h).0);
@@ -195,7 +195,7 @@ fn a_timed_beam_projects_the_impact_flag_and_ends() {
     // each step aims first
     assert_eq!(&h.calls[..3], ["ends", "move", "ends"]);
     // A beam aimed at a point still places the linked effect.
-    let mut r = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+    let mut r = EffectRecord::new(GraphicKind::TRACER_BEAM);
     own_mut!(r, Tracer).tracer.timed = true;
     let mut h = Host::default();
     for _ in 0..11 {
@@ -206,7 +206,7 @@ fn a_timed_beam_projects_the_impact_flag_and_ends() {
 
 #[test]
 fn load_and_save_through_the_host() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+    let mut r = EffectRecord::new(GraphicKind::TRACER_BEAM);
     own_mut!(r, Tracer).tracer.age = 0.5;
     own_mut!(r, Tracer).tracer.weapon_tag_point = 2;
     let mut h = Host::default();
@@ -220,7 +220,7 @@ fn load_and_save_through_the_host() {
     assert_eq!(tracer_file(false, Ok(()), of!(r, Tracer), &mut f, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!((f.items[0], f.items[1], f.items.len()), (42, 0.5f32.to_bits(), 10));
     // the load ignores the base's result; its target id goes to the host
-    let mut back = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+    let mut back = EffectRecord::new(GraphicKind::TRACER_BEAM);
     let mut h = Host::default();
     assert_eq!(
         tracer_file(true, Err(Error::NotOpen), of!(back, Tracer), &mut f, SaveVersion::minor(0x10c), &mut h),

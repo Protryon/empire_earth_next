@@ -3,7 +3,7 @@
 use super::*;
 use crate::effects::draw::EffectQueue;
 use crate::effects::record::of;
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::state::{EffectBase, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::Ge3DPoint;
@@ -37,7 +37,7 @@ impl MultiHost for Host {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
     let x = LogRaster::default();
     let res = multi(op, of!(r, Multi), g, h);
     (res, x.calls)
@@ -52,8 +52,8 @@ fn the_multi_effect_starts_its_linked_effects_through_every_entry_point() {
     ] {
         for third in [false, true] {
             let mut h = Host::default();
-            let mut r = EeGfxEffectRecord::new(GraphicKind::MULTI_EFFECT);
-            let g = EeGfxGraphicFacts { has_linked3: third, has_linked1: false, ..Default::default() };
+            let mut r = EffectRecord::new(GraphicKind::MULTI_EFFECT);
+            let g = GraphicFacts { has_linked3: third, has_linked1: false, ..Default::default() };
             let (res, draws) = run(op, &mut r, &g, &mut h);
             assert_eq!(res, Ok(()));
             assert!(draws.is_empty());
@@ -63,7 +63,7 @@ fn the_multi_effect_starts_its_linked_effects_through_every_entry_point() {
                     .map(String::from)
                     .collect();
             assert_eq!(h.calls, want);
-            assert_eq!(r, EeGfxEffectRecord::new(GraphicKind::MULTI_EFFECT));
+            assert_eq!(r, EffectRecord::new(GraphicKind::MULTI_EFFECT));
         }
     }
 }
@@ -71,12 +71,12 @@ fn the_multi_effect_starts_its_linked_effects_through_every_entry_point() {
 #[test]
 fn the_multi_effect_is_never_queued_and_ends_at_its_first_step() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(GraphicKind::MULTI_EFFECT);
-    let g = EeGfxGraphicFacts { has_linked3: true, ..Default::default() };
+    let mut r = EffectRecord::new(GraphicKind::MULTI_EFFECT);
+    let g = GraphicFacts { has_linked3: true, ..Default::default() };
     assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h).0, Err(Stop::Unseen));
     assert_eq!(run(EffectOp::Repair, &mut r, &g, &mut h), (Ok(()), vec![]));
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
-    assert_eq!(r, EeGfxEffectRecord::new(GraphicKind::MULTI_EFFECT));
+    assert_eq!(r, EffectRecord::new(GraphicKind::MULTI_EFFECT));
 }

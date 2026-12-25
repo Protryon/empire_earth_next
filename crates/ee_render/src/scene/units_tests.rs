@@ -13,11 +13,11 @@ fn no_effects(_: &mut System) {}
 fn test_graphic(drawn: bool) -> Gobj {
     let mut row = ee_sim::geom::graphic_store::GraphicDefinition::default();
     (row.fields.alpha_reference, row.fields.opacity, row.fields.is_drawn) = (0.5, 0.8, drawn);
-    let model = |n| match EeGfxModel::test_loaded(n) {
-        EeGfxModel::Loaded(model) => Some(model),
+    let model = |n| match DrawnModel::test_loaded(n) {
+        DrawnModel::Loaded(model) => Some(model),
         _ => None,
     };
-    let texture = |n| EeGfxTexture::for_test(n).material().map(|m| m.texture);
+    let texture = |n| DrawnTexture::for_test(n).material().map(|m| m.texture);
     let mut loaded = LoadedGraphic { model: model(0x50), texture: texture(0x31), ..Default::default() };
     for animation in [0, 2] {
         (loaded.models[animation], loaded.textures[animation]) = (model(0x20), texture(0x30));
@@ -66,8 +66,8 @@ impl Frame {
         }
         Frame { vp: Default::default(), lists }
     }
-    fn scene(&self) -> EeGfxUnitsScene<'_> {
-        EeGfxUnitsScene {
+    fn scene(&self) -> UnitsScene<'_> {
+        UnitsScene {
             viewport: &self.vp,
             orthographic: false,
             cinematic: false,
@@ -162,8 +162,8 @@ fn draws(list: &DrawList) -> Vec<PosedModel> {
     draws.collect()
 }
 
-fn texture_of(draw: &PosedModel) -> EeGfxTexture {
-    EeGfxTexture::new(draw.pose.materials[0].texture.expect("a texture"))
+fn texture_of(draw: &PosedModel) -> DrawnTexture {
+    DrawnTexture::new(draw.pose.materials[0].texture.expect("a texture"))
 }
 
 /// The posed draws of a list that `f` records over a scene with an alpha test.
@@ -201,7 +201,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     // the second model stands at the same place, solid
     assert_eq!((log_id(second.model), second.detail, second.pose.opacity, second.pose.scale), (0x50, 0.8, 1.0, 1.5));
     assert_eq!((second.pose.current_frame, second.pose.world_transform), (0, Some(u.transformation.m)));
-    assert_eq!(second.pose.materials[0].texture, Some(EeGfxTexture::for_test(0x31).material()));
+    assert_eq!(second.pose.materials[0].texture, Some(DrawnTexture::for_test(0x31).material()));
     assert_eq!(second.state, first.state);
     // fainter than the reference: tested against nearly nothing
     u.opacity = 0.25;
@@ -298,7 +298,7 @@ fn the_scene_skips_the_rings_and_bars_in_cinematics() {
     s.cinematic = true;
     s.draw_effects = &effects;
     let mut x = LogRaster::default();
-    let mut passes = |s: &EeGfxUnitsScene<'_>| {
+    let mut passes = |s: &UnitsScene<'_>| {
         let mut passes = Vec::new();
         // in a held system, which nothing in the scene may lock again
         crate::renderer::system::Graphics::new(Default::default()).access(|g| {
@@ -368,18 +368,18 @@ fn a_placement_outlines_land_buildings_in_batches() {
 }
 
 /// The area ring of `strength` in `x`'s media.
-fn area_ring(x: &LogRaster, strength: usize) -> EeGfxModel {
+fn area_ring(x: &LogRaster, strength: usize) -> DrawnModel {
     crate::scene::media::model(x.tables.borrow().media.area_rings[strength - 1])
 }
 
 /// The selection ring of `size` in `x`'s media.
-fn selection_ring_model(x: &LogRaster, size: usize) -> EeGfxModel {
+fn selection_ring_model(x: &LogRaster, size: usize) -> DrawnModel {
     crate::scene::media::model(x.tables.borrow().media.selection_rings[size])
 }
 
 #[test]
 fn a_bar_is_its_part_and_the_rest_each_in_its_own_colours() {
-    let bars = |power: Option<f32>| -> Vec<[EeGfxColor; 4]> {
+    let bars = |power: Option<f32>| -> Vec<[GeColor; 4]> {
         let f = Frame::new([]);
         let mut list = LogRaster::default().list(true);
         draw_unit_bars(&mut list, &f.scene(), &bar_sizes(1024, 768), &RenderUnit { power, ..unit() });

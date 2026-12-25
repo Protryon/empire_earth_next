@@ -8,21 +8,21 @@
 //! texture coordinate, colour and opacity, the triangles and the material's ranges). This test rebuilds the model
 //! lines from `models.rs` and the unit's colours and compares the digests.
 
-use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::quads::{GeColor, TexCoord};
 use crate::scene::rings::{area_effect_ring, selection_model, ModelDetail};
 use crate::view::golden_mouse::{digest, Log};
 use ee_base::math::types::Ge3DPoint;
 
 const GOLDEN: &str = include_str!("golden_media.txt");
 
-const RING_HIGHLIGHT: EeGfxColor = EeGfxColor { red: 0.537, green: 0.678, blue: 1.0 };
-const SELECTION_COLORS: [EeGfxColor; 3] = [
-    EeGfxColor { red: 1.0, green: 0.75, blue: 0.5 },
-    EeGfxColor { red: 1.0, green: 0.56, blue: 0.25 },
-    EeGfxColor { red: 1.0, green: 0.375, blue: 0.0 },
+const RING_HIGHLIGHT: GeColor = GeColor { red: 0.537, green: 0.678, blue: 1.0 };
+const SELECTION_COLORS: [GeColor; 3] = [
+    GeColor { red: 1.0, green: 0.75, blue: 0.5 },
+    GeColor { red: 1.0, green: 0.56, blue: 0.25 },
+    GeColor { red: 1.0, green: 0.375, blue: 0.0 },
 ];
 
-fn vertex(log: &mut Log, i: usize, p: Ge3DPoint, t: EeGfxTexCoord, c: EeGfxColor) {
+fn vertex(log: &mut Log, i: usize, p: Ge3DPoint, t: TexCoord, c: GeColor) {
     log.t("v");
     log.i(i as i64);
     log.i(15);

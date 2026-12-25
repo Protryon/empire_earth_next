@@ -4,8 +4,8 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom};
-use crate::scene::draw_names::{EeGfxTexture, LogRaster};
+use crate::effects::state::{EffectBase, EffectRandom, EffectRecord};
+use crate::scene::draw_names::{DrawnTexture, LogRaster};
 use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
@@ -35,9 +35,9 @@ impl MeshHost for Host {
     fn media_loaded(&mut self) -> bool {
         !self.loading
     }
-    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
+    fn texture_at(&mut self, index: u32) -> DrawnTexture {
         self.calls.push(format!("texture {index}"));
-        EeGfxTexture::NONE
+        DrawnTexture::NONE
     }
 }
 
@@ -45,8 +45,8 @@ impl VolcanoHost for Host {
     fn volcano_build(
         &mut self,
         _r: &mut crate::effects::state::EffectBase,
-        _area: &mut EeGfxVolcanoArea,
-        mesh: &mut EeGfxVolcanoMesh,
+        _area: &mut VolcanoArea,
+        mesh: &mut VolcanoMesh,
     ) -> OpResult {
         self.calls.push(format!("build {}", mesh.points.len()));
         assert_eq!(mesh.points.len(), mesh.heights.len());
@@ -56,13 +56,13 @@ impl VolcanoHost for Host {
         mesh.heights.fill(10.0);
         let vertices = mesh.points.iter().map(|&point| MeshVertex { point: Some(point), ..Default::default() });
         let triangles = vec![Some([0, 1, 2])];
-        mesh.due = Some(EeGfxVolcanoShape { vertices: vertices.collect(), triangles, textured: true });
+        mesh.due = Some(VolcanoShape { vertices: vertices.collect(), triangles, textured: true });
         Ok(())
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         tick_time: 250.0,
         time1: 1000,
         time2: 300,
@@ -73,12 +73,12 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
+fn run(op: EffectOp, r: &mut EffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
     x.drawn(false, |l| volcano(op, of!(r, Volcano), &facts(), h, l))
 }
 
-fn made() -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::VOLCANO);
+fn made() -> EffectRecord {
+    let mut r = EffectRecord::new(GraphicKind::VOLCANO);
     let at = Ge3DPoint { x: 10.0, y: 20.0, z: 0.0 };
     let _ = run(EffectOp::Start(EffectStart::At(at)), &mut r, &mut Host::default(), &mut LogRaster::default());
     r
@@ -168,7 +168,7 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     let n = sizes(6.0).vertices as usize;
     own_mut!(r, Volcano).growth = 0.5;
     assert_eq!(run(EffectOp::Queue, &mut r, &mut h, &mut x), Ok(()));
-    let points = |r: &EeGfxEffectRecord, x: &LogRaster| x.model(own!(r, Volcano).model).points;
+    let points = |r: &EffectRecord, x: &LogRaster| x.model(own!(r, Volcano).model).points;
     assert_eq!(h.rng.jitter_seed(), 1);
     // no jitter yet (time 0 <= time 2): z between the terrain's 2 and the cone's 10
     assert_eq!(points(&r, &x)[5], Ge3DPoint { x: 5.0, y: 21.0, z: 6.0 });
@@ -222,7 +222,7 @@ fn repainting_a_rising_volcano_cannot_change_the_save_or_rng() {
         let vertices = x.model(own!(visible, Volcano).model).points;
         let _ = run(EffectOp::Queue, &mut visible, &mut h, &mut x);
         assert_eq!(x.model(own!(visible, Volcano).model).points, vertices);
-        let mut save = |effect: &mut EeGfxEffectRecord| {
+        let mut save = |effect: &mut EffectRecord| {
             let mut data = WordFile::default();
             assert_eq!(volcano_file(false, of!(effect, Volcano), &mut data, &mut h), Ok(()));
             data.items
@@ -245,7 +245,7 @@ fn load_and_save_ignore_the_base() {
     let mut h = Host::default();
     assert_eq!(volcano_file(false, of!(r, Volcano), &mut f, &mut h), Ok(()));
     assert_eq!(f.items.len(), 4 + 3 + 4);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::VOLCANO);
+    let mut back = EffectRecord::new(GraphicKind::VOLCANO);
     own_mut!(back, Volcano).done = true;
     assert_eq!(volcano_file(true, of!(back, Volcano), &mut f, &mut h), Ok(()));
     assert_eq!(h.calls, ["media"]);
@@ -269,12 +269,12 @@ fn an_area_of_another_size_is_not_loaded() {
     {
         let mut broken = WordFile { items: f.items.clone(), at: 0 };
         broken.items[edge] = value.to_bits();
-        let mut back = EeGfxEffectRecord::new(GraphicKind::VOLCANO);
+        let mut back = EffectRecord::new(GraphicKind::VOLCANO);
         assert_eq!(volcano_file(true, of!(back, Volcano), &mut broken, &mut h), Err(Error::Failed), "{edge} {value}");
     }
     // every edge is as far
     let mut far = WordFile { items: f.items.clone(), at: 0 };
     far.items[..4].fill(3e9_f32.to_bits());
-    let mut back = EeGfxEffectRecord::new(GraphicKind::VOLCANO);
+    let mut back = EffectRecord::new(GraphicKind::VOLCANO);
     assert_eq!(volcano_file(true, of!(back, Volcano), &mut far, &mut h), Err(Error::Failed));
 }

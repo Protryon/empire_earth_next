@@ -596,8 +596,8 @@ impl Renderer {
     pub fn gather_terrain_lights(&self, visible_rows: usize) -> Option<terrain::TerrainLights> {
         let mut state = scene_state::SceneState::default();
         state.set_lighting(
-            crate::scene::lighting::EeGfxLighting::Terrain,
-            &crate::scene::lighting::EeGfxLightingInputs::of(self),
+            crate::scene::lighting::SceneLighting::Terrain,
+            &crate::scene::lighting::LightingInputs::of(self),
         );
         state.terrain_lights(visible_rows)
     }

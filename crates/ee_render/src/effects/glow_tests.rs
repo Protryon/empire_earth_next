@@ -5,7 +5,7 @@ use crate::effects::draw::{drawn_effect, TestPictures};
 use crate::effects::mock_2d::Host;
 use crate::effects::mock_file::TypedFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, Stop};
+use crate::effects::state::{EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -28,7 +28,7 @@ fn scans_as_sscanf() {
 fn a_full_name_gives_every_field() {
     let mut rgb = [0.0; 3];
     let s = spot_from_name(b"light_255_128_0_300_1000_250", &mut rgb);
-    assert_eq!(s.color, EeGfxColor { red: 1.0, green: 128.0 / 255.0, blue: 0.0 });
+    assert_eq!(s.color, GeColor { red: 1.0, green: 128.0 / 255.0, blue: 0.0 });
     assert_eq!((s.on_time, s.period, s.start), (300, 1000, 250));
 }
 
@@ -39,11 +39,11 @@ fn missing_fields_take_the_defaults() {
     // start scanned from the whole name (none)
     let s = spot_from_name(b"light", &mut rgb);
     let dim = 1.0f32 / 255.0;
-    assert_eq!(s.color, EeGfxColor { red: dim, green: dim, blue: dim });
+    assert_eq!(s.color, GeColor { red: dim, green: dim, blue: dim });
     assert_eq!((s.on_time, s.period, s.start), (500, 500, 0));
     // the colour only: the timing's defaults
     let s = spot_from_name(b"l_10_20_30", &mut rgb);
-    assert_eq!(s.color, EeGfxColor { red: 10.0 / 255.0, green: 20.0 / 255.0, blue: dim });
+    assert_eq!(s.color, GeColor { red: 10.0 / 255.0, green: 20.0 / 255.0, blue: dim });
     assert_eq!((s.on_time, s.period), (500, 500));
     // a field that does not scan keeps the carried colour
     let mut rgb = [51.0, 0.0, 0.0];
@@ -57,13 +57,13 @@ fn missing_fields_take_the_defaults() {
 
 #[test]
 fn set_up_makes_a_spot_per_tag_or_one_default() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::LIGHT_GLOW);
+    let mut r = EffectRecord::new(GraphicKind::LIGHT_GLOW);
     let mut h = Host {
-        set_up: EeGfxGlowSetUp { count: 2, position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 } },
+        set_up: GlowSetUp { count: 2, position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 } },
         names: vec!["light_255_0_0_100_200_0", "light_0_255_0_50_100_10"],
         ..Default::default()
     };
-    let g = EeGfxGraphicFacts { size: 1.5, ..Default::default() };
+    let g = GraphicFacts { size: 1.5, ..Default::default() };
     {
         assert_eq!(glow(EffectOp::SetUp, of!(r, Glow), &g, &mut h), Ok(()));
         assert_eq!(spots(of!(r, Glow)).len(), 2);
@@ -80,16 +80,16 @@ fn set_up_makes_a_spot_per_tag_or_one_default() {
 
 #[test]
 fn step_blinks_the_spots_on_screen_and_hides_off_it() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::LIGHT_GLOW);
+    let mut r = EffectRecord::new(GraphicKind::LIGHT_GLOW);
     let mut h = Host {
-        set_up: EeGfxGlowSetUp { count: 2, position: Ge3DPoint::default() },
+        set_up: GlowSetUp { count: 2, position: Ge3DPoint::default() },
         names: vec!["light_255_0_0_100_200_0", "light_0_255_0_50_100_300"],
-        place: EeGfxGlowPlace { show: true, has_tags: true, position: Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 } },
-        area: EeGfxGlowArea { rows: 1, x: 10, y: 10, width: 20, height: 20, tile_x: 8, tile_y: 32 },
+        place: GlowStand { show: true, has_tags: true, position: Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 } },
+        area: GlowArea { rows: 1, x: 10, y: 10, width: 20, height: 20, tile_x: 8, tile_y: 32 },
         ..Default::default()
     };
     let mut x = LogRaster::default();
-    let g = EeGfxGraphicFacts { tick_time: 150.0, unit_hit_points: 3, time1: 300, size: 2.0, ..Default::default() };
+    let g = GraphicFacts { tick_time: 150.0, unit_hit_points: 3, time1: 300, size: 2.0, ..Default::default() };
     {
         let _ = glow(EffectOp::SetUp, of!(r, Glow), &g, &mut h);
         // age 150: the first lit (150 % 200 > 100: off), the second not started
@@ -120,18 +120,18 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
         h.area.rows = 0;
         let _ = glow(EffectOp::Step, of!(r, Glow), &g, &mut h);
         assert!(own!(r, Glow).hidden);
-        let g = EeGfxGraphicFacts { unit_hit_points: 0, ..g };
+        let g = GraphicFacts { unit_hit_points: 0, ..g };
         assert_eq!(glow(EffectOp::Step, of!(r, Glow), &g, &mut h), Err(Stop::Ended));
     }
 }
 
 #[test]
 fn the_file_holds_the_age() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::LIGHT_GLOW);
+    let mut r = EffectRecord::new(GraphicKind::LIGHT_GLOW);
     own_mut!(r, Glow).age = 1234.5;
     let mut f = TypedFile::default();
     assert_eq!(glow_file(false, of!(r, Glow), &mut f), Ok(()));
-    let mut back = EeGfxEffectRecord::new(GraphicKind::LIGHT_GLOW);
+    let mut back = EffectRecord::new(GraphicKind::LIGHT_GLOW);
     assert_eq!(glow_file(true, of!(back, Glow), &mut f), Ok(()));
     assert_eq!(own!(back, Glow).age, 1234.5);
     assert_eq!(glow_file(true, of!(back, Glow), &mut f), Err(Error::EndOfFile));

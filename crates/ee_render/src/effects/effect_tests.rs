@@ -19,7 +19,7 @@ use crate::effects::reads::tests::push_loaded;
 use crate::effects::record::{own_mut, EffectState};
 use crate::renderer::model_store::ModelDrawState;
 use crate::scene::gobj_media::LoadedGraphic;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -177,10 +177,10 @@ impl EffectGame for LoggedGame {
     fn volcano_picture(&self, _: usize) -> std::result::Result<Vec<u32>, i32> {
         never()
     }
-    fn terrain_color(&self, _: u32) -> EeGfxColor {
+    fn terrain_color(&self, _: u32) -> GeColor {
         never()
     }
-    fn terrain_light(&self, _: u32) -> EeGfxColor {
+    fn terrain_light(&self, _: u32) -> GeColor {
         never()
     }
 }
@@ -209,7 +209,7 @@ fn base_queue(token: EffectScope<'_>, e: EffectRef<'_>, in_view: bool, sim_world
 }
 
 /// The effect's facts for an operation.
-fn facts(token: EffectScope<'_>, e: EffectRef<'_>, op: EffectOp, sim_world: &ee_sim::World) -> EeGfxGraphicFacts {
+fn facts(token: EffectScope<'_>, e: EffectRef<'_>, op: EffectOp, sim_world: &ee_sim::World) -> GraphicFacts {
     let tick = world::tick(token, sim_world);
     fx(e, |o| {
         facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.base.kind, op, tick, sim_world)
@@ -309,7 +309,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     e.begin(GraphicKind::RAIN);
     fx(e, |o| o.head.sound = sound(0x51));
     fx(e, |o| o.head.rumble = sound(0x52));
-    fx(e, |o| own_mut!(o.record, Storm).model = crate::scene::draw_names::EeGfxModel::Built(storm));
+    fx(e, |o| own_mut!(o.record, Storm).model = crate::scene::draw_names::DrawnModel::Built(storm));
     // SAFETY: the last reference
     e.release(sim_world);
     let _ = graphics.media().built_counts.apply(&mut built);
@@ -329,7 +329,7 @@ fn releasing_a_built_model_queues_its_count_without_locking_the_graphics_system(
     built.reference(model);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(GraphicKind::VOLCANO);
-    fx(e, |o| own_mut!(o.record, Volcano).model = crate::scene::draw_names::EeGfxModel::Built(model));
+    fx(e, |o| own_mut!(o.record, Volcano).model = crate::scene::draw_names::DrawnModel::Built(model));
     e.release(sim_world);
     assert!(built.contains(model), "the renderer has not run yet");
     let _ = graphics.media().built_counts.apply(&mut built);
@@ -540,7 +540,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
 }
 
 /// The game's answers during `ask`.
-fn answers<'a>(token: EffectScope<'a>, call: &'a EeGfxEffectAsk<'a>, world: &'a mut ee_sim::World) -> LiveHost<'a> {
+fn answers<'a>(token: EffectScope<'a>, call: &'a EffectAsk<'a>, world: &'a mut ee_sim::World) -> LiveHost<'a> {
     LiveHost { world, call, unit: attached_unit(token, &call.head()) }
 }
 
@@ -575,7 +575,7 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     fx(e, |o| o.record.base.local_to = PlayerId::new(1));
     assert_eq!(base_queue(token, e, false, sim_world), Err(Stop::Unseen), "a different viewer");
     fx(e, |effect| {
-        let frame = EeGfxEffectTick { viewer: PlayerId::new(1), ..Default::default() };
+        let frame = EffectTick { viewer: PlayerId::new(1), ..Default::default() };
         let ask = lend(e, effect, EffectTask::Op(EffectOp::Queue), Some(frame));
         assert_eq!(
             effect.record.base.base_queue(token, &ask, false, sim_world),
@@ -773,7 +773,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
         };
         let hidden = save(sim_world);
         for i in 1..=2 {
-            let tick = EeGfxEffectTick { game_clock: i as f32 * 250.0, ..Default::default() };
+            let tick = EffectTick { game_clock: i as f32 * 250.0, ..Default::default() };
             for _ in 0..2 {
                 // the queue pass's way: in the held system, which nothing may lock again
                 let queued = crate::renderer::system::Graphics::new(Default::default())
@@ -793,7 +793,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
             assert_eq!(save(sim_world), hidden);
         }
         assert_eq!(
-            step_at(token, e, EeGfxEffectTick { game_clock: 1001.0, ..Default::default() }, sim_world).ok().unwrap().0,
+            step_at(token, e, EffectTick { game_clock: 1001.0, ..Default::default() }, sim_world).ok().unwrap().0,
             Err(Stop::Ended)
         );
         e.release(sim_world);
@@ -848,7 +848,7 @@ fn a_plain_step_matches_the_whole_operation() {
         let mut steps = 0;
         loop {
             steps += 1;
-            let tick = EeGfxEffectTick {
+            let tick = EffectTick {
                 game_clock: steps as f32 * 300.0,
                 tick_seconds: 0.3,
                 tick_time: 300.0,
@@ -1041,7 +1041,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
     use ee_sim::geom::catalog::{ModelCatalog, ModelId};
     let graphics = &stage();
     use ee_sim::geom::collision::{units_scaled_walk, CollisionFrame, CollisionMaterial, CollisionModel};
-    use ee_sim::geom::farm::{EeGfxFarmField, FarmGeometry, Surface};
+    use ee_sim::geom::farm::{FarmField, FarmGeometry, Surface};
     use ee_sim::world::Unit;
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
@@ -1054,8 +1054,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
     let mut terrain = ee_sim::terrain::TerrainField::new(42);
     terrain.create_flat_mesh(32, 32);
     let mid = (terrain.tile_row_count() / 2) as f32;
-    let area =
-        EeGfxFarmField { left: mid, top: mid, right: mid + 1.0, bottom: mid + 1.0, row_length: 3, tile_size: 2.0 };
+    let area = FarmField { left: mid, top: mid, right: mid + 1.0, bottom: mid + 1.0, row_length: 3, tile_size: 2.0 };
     for queued in [false, true] {
         let sim_world = &mut ee_sim::World::new();
         let corner = |x, y| Ge3DPoint { x, y, z: 0.0 };
@@ -1150,7 +1149,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
 
 /// The pose that a drawing of a queued effect of kind `k`, turned to `angle`, gives its graphic's one orbiting part.
 fn draw_of_orbiting_part(k: GraphicKind, angle: f32) -> ModelDrawState {
-    use crate::effects::orbit::{EeGfxOrbital, EeGfxOrbitals};
+    use crate::effects::orbit::{Orbital, Orbitals};
     use crate::scene::draw_list::DrawItem;
     let graphics = &stage();
     let sim_world = &ee_sim::World::new();
@@ -1162,8 +1161,8 @@ fn draw_of_orbiting_part(k: GraphicKind, angle: f32) -> ModelDrawState {
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
         session: session.effect_resources(),
     };
-    let (body, part) = (EeGfxModel::test_loaded(0x7300), EeGfxModel::test_loaded(0x9100));
-    let handle = |model| if let EeGfxModel::Loaded(h) = model { h } else { unreachable!("a loaded model") };
+    let (body, part) = (DrawnModel::test_loaded(0x7300), DrawnModel::test_loaded(0x9100));
+    let handle = |model| if let DrawnModel::Loaded(h) = model { h } else { unreachable!("a loaded model") };
     // the icon draws one of its graphic's animations' models, the others the shared one
     loaded.model = Some(handle(body));
     loaded.models[0] = loaded.model;
@@ -1183,8 +1182,8 @@ fn draw_of_orbiting_part(k: GraphicKind, angle: f32) -> ModelDrawState {
             EffectState::Vortex(own) => &mut own.orbit,
             _ => unreachable!("{k} has no orbiting parts"),
         };
-        let list = vec![EeGfxOrbital { speed: 1.0, angle }];
-        (orbit.count, orbit.orbitals) = (1, Some(Box::new(EeGfxOrbitals { list, angles: vec![angle] })));
+        let list = vec![Orbital { speed: 1.0, angle }];
+        (orbit.count, orbit.orbitals) = (1, Some(Box::new(Orbitals { list, angles: vec![angle] })));
         let snapshot = QueuedEffect::snapshot(token, e, o, Default::default(), sim_world);
         o.head.graphic_object = None;
         snapshot
@@ -1211,7 +1210,7 @@ fn turned(angle: f32) -> ModelDrawState {
 /// without the texture it is an opaque square that hides the ground.
 #[test]
 fn a_drawn_icon_textures_and_turns_its_orbiting_part() {
-    let texture = EeGfxTexture::loaded(AnimatedTextureId::from_raw(0x7100));
+    let texture = DrawnTexture::loaded(AnimatedTextureId::from_raw(0x7100));
     let mut expected = turned(0.75);
     expected.set_material_texture(&[], 0, texture.material());
     let icon = GraphicKind::ICON;
@@ -1305,7 +1304,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     );
     let projection = |icon| {
         let unit = EffectUnit { token, handle: None, id: None };
-        let tick = EeGfxEffectTick { icon, ..Default::default() };
+        let tick = EffectTick { icon, ..Default::default() };
         facts_at(token, graphic.id(), unit, GraphicKind::SQUARE_ICONS, EffectOp::Step, tick, sim_world).icon
     };
     session.graphic_effects.set_detail(0);
@@ -1331,7 +1330,7 @@ fn the_kinds_without_a_family_of_their_own() {
     let (_lock, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     fx(e, |fx| fx.record.set_kind(GraphicKind::DAMAGED));
-    let g = EeGfxGraphicFacts::default();
+    let g = GraphicFacts::default();
     let run = |op, sim_world: &mut ee_sim::World| {
         with_ask(e, EffectTask::Op(op), |call, r| {
             let mut h = answers(token, call, sim_world);
@@ -1379,10 +1378,10 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
         h.location.m[1][3] = 35.0;
         use ee_sim::world::effect_store::IconFrame;
         let icon = if selected { IconFrame::Visible } else { IconFrame::Hidden };
-        let g = EeGfxGraphicFacts { icon, int_param2: 90, tick_time: 125.0, ..Default::default() };
+        let g = GraphicFacts { icon, int_param2: 90, tick_time: 125.0, ..Default::default() };
         fx(e, |fx| {
             let r = &mut fx.record;
-            let save = |r: &mut EeGfxEffectRecord, h: &mut Host| {
+            let save = |r: &mut EffectRecord, h: &mut Host| {
                 let mut f = TypedFile::default();
                 let mut parts = LoadParts { media: None, parts: &mut Vec::new() };
                 assert_eq!(state::save_base(&r.base, &mut f, 42, Some(2)), Ok(()));

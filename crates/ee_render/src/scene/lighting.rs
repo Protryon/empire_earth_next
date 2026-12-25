@@ -7,7 +7,7 @@
 use ee_base::math::types::GeVector;
 
 use crate::renderer::Renderer;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 /// The ambient scale of the map objects' second light set.
 const MAP_OBJECT_AMBIENT: f32 = 0.6;
@@ -20,7 +20,7 @@ const FOG_BASE: f32 = 4.0;
 /// The set-ups, one per C++ function.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGfxLighting {
+pub enum SceneLighting {
     /// `SetSceneFog`
     SceneFog = 0,
     /// `SetFogOff`
@@ -64,29 +64,29 @@ pub enum LightingOp {
     Light(bool),
 }
 
-fn rgb(c: EeGfxColor) -> [f32; 3] {
+fn rgb(c: GeColor) -> [f32; 3] {
     [c.red, c.green, c.blue]
 }
 
 /// What the set-ups read: the light fade, the fog colour (`gU4E9220`), the view, the environment
 /// (`gRenderEnvironment`), the sun (`gU4E9210`) and whether units are lit (`gUnitLighting`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxLightingInputs {
+pub struct LightingInputs {
     pub light_fade: f32,
-    pub fog_color: EeGfxColor,
+    pub fog_color: GeColor,
     pub orthographic: bool,
     pub unit_lighting: bool,
     pub rear_clipping: f32,
     /// The part of the rear clipping distance where the fog starts, for a mod that gives one.
     pub fog_start: Option<f32>,
     pub zoom_lock: f32,
-    pub prelit: EeGfxColor,
-    pub dim_prelit: EeGfxColor,
-    pub cloud: EeGfxColor,
-    pub terrain_ambient: EeGfxColor,
-    pub terrain_light: EeGfxColor,
-    pub unit_ambient: EeGfxColor,
-    pub unit_light: EeGfxColor,
+    pub prelit: GeColor,
+    pub dim_prelit: GeColor,
+    pub cloud: GeColor,
+    pub terrain_ambient: GeColor,
+    pub terrain_light: GeColor,
+    pub unit_ambient: GeColor,
+    pub unit_light: GeColor,
     pub terrain_ambient_intensity: f32,
     pub terrain_light_intensity: f32,
     pub unit_ambient_intensity: f32,
@@ -94,12 +94,12 @@ pub struct EeGfxLightingInputs {
     pub sun: GeVector,
 }
 
-impl EeGfxLightingInputs {
+impl LightingInputs {
     /// What `renderer`'s scene and settings say now.
     pub fn of(renderer: &Renderer) -> Self {
         let e = &renderer.game_scene().environment;
         let settings = renderer.scene_settings();
-        let color = |[red, green, blue]: [f32; 3]| EeGfxColor { red, green, blue };
+        let color = |[red, green, blue]: [f32; 3]| GeColor { red, green, blue };
         Self {
             light_fade: e.fade.light_fade,
             fog_color: color(e.fog),
@@ -128,7 +128,7 @@ impl Renderer {
     /// The scene's fog (`SceneFog`'s changes): (start, end, colour), None when it is off (the orthographic view).
     pub fn scene_fog(&self) -> Option<(f32, f32, [f32; 3])> {
         let (mut on, mut range, mut color) = (false, (0.0, 0.0), [0.0; 3]);
-        lighting(EeGfxLighting::SceneFog, &EeGfxLightingInputs::of(self), |op| match op {
+        lighting(SceneLighting::SceneFog, &LightingInputs::of(self), |op| match op {
             LightingOp::Fog(value) => on = value,
             LightingOp::FogRange(start, end) => range = (start, end),
             LightingOp::FogColor(value) => color = value,
@@ -139,17 +139,14 @@ impl Renderer {
 }
 
 /// Hands the changes of a set-up to `change`, in their order.
-pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl FnMut(LightingOp)) {
+pub fn lighting(kind: SceneLighting, i: &LightingInputs, mut change: impl FnMut(LightingOp)) {
     use LightingOp as Op;
     let fade = i.light_fade;
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+    let white = GeColor { red: 1.0, green: 1.0, blue: 1.0 };
     match kind {
-        EeGfxLighting::SceneFog => {
-            let c = EeGfxColor {
-                red: i.fog_color.red * fade,
-                green: i.fog_color.green * fade,
-                blue: i.fog_color.blue * fade,
-            };
+        SceneLighting::SceneFog => {
+            let c =
+                GeColor { red: i.fog_color.red * fade, green: i.fog_color.green * fade, blue: i.fog_color.blue * fade };
             if !i.orthographic {
                 change(Op::Fog(true));
                 change(Op::FogColor(rgb(c)));
@@ -163,16 +160,16 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
                 change(Op::Fog(false));
             }
         }
-        EeGfxLighting::FogOff => change(Op::Fog(false)),
-        EeGfxLighting::Off => {
+        SceneLighting::FogOff => change(Op::Fog(false)),
+        SceneLighting::Off => {
             change(Op::AmbientIntensity(0.0));
             change(Op::Light(false));
             change(Op::Lighting(false));
         }
-        EeGfxLighting::Prelit | EeGfxLighting::Cloud | EeGfxLighting::White => {
+        SceneLighting::Prelit | SceneLighting::Cloud | SceneLighting::White => {
             let c = match kind {
-                EeGfxLighting::Prelit => i.prelit,
-                EeGfxLighting::Cloud => i.cloud,
+                SceneLighting::Prelit => i.prelit,
+                SceneLighting::Cloud => i.cloud,
                 _ => white,
             };
             change(Op::AmbientColor(rgb(c)));
@@ -180,7 +177,7 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
             change(Op::Light(false));
             change(Op::Lighting(true));
         }
-        EeGfxLighting::Terrain => {
+        SceneLighting::Terrain => {
             change(Op::Light(false));
             change(Op::Lighting(true));
             change(Op::AmbientColor(rgb(i.terrain_ambient)));
@@ -190,8 +187,8 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
             change(Op::LightDirection([i.sun.x, i.sun.y, i.sun.z]));
             change(Op::Light(true));
         }
-        EeGfxLighting::MapObject | EeGfxLighting::Unit => {
-            let map_object = kind == EeGfxLighting::MapObject;
+        SceneLighting::MapObject | SceneLighting::Unit => {
+            let map_object = kind == SceneLighting::MapObject;
             change(Op::Light(false));
             change(Op::Lighting(true));
             if i.unit_lighting {
@@ -214,8 +211,8 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
                 change(Op::AmbientIntensity(if map_object { MAP_OBJECT_AMBIENT } else { fade }));
             }
         }
-        EeGfxLighting::RestoreUnit | EeGfxLighting::DimUnit => {
-            let dim = kind == EeGfxLighting::DimUnit;
+        SceneLighting::RestoreUnit | SceneLighting::DimUnit => {
+            let dim = kind == SceneLighting::DimUnit;
             if i.unit_lighting {
                 let (ambient, light) = if dim {
                     (i.unit_ambient_intensity * fade * 0.5, i.unit_light_intensity * fade * 0.5)
@@ -237,15 +234,15 @@ mod tests {
     use super::LightingOp as Op;
     use super::*;
 
-    fn made(kind: EeGfxLighting, i: &EeGfxLightingInputs) -> Vec<LightingOp> {
+    fn made(kind: SceneLighting, i: &LightingInputs) -> Vec<LightingOp> {
         let mut ops = Vec::new();
         lighting(kind, i, |op| ops.push(op));
         ops
     }
 
-    fn inputs() -> EeGfxLightingInputs {
-        let c = |r: f32| EeGfxColor { red: r, green: r + 0.1, blue: r + 0.2 };
-        EeGfxLightingInputs {
+    fn inputs() -> LightingInputs {
+        let c = |r: f32| GeColor { red: r, green: r + 0.1, blue: r + 0.2 };
+        LightingInputs {
             light_fade: 0.5,
             fog_color: c(0.4),
             orthographic: false,
@@ -272,7 +269,7 @@ mod tests {
     fn the_scene_fog_ends_at_the_rear_distance_unless_orthographic() {
         let mut i = inputs();
         assert_eq!(
-            made(EeGfxLighting::SceneFog, &i),
+            made(SceneLighting::SceneFog, &i),
             [
                 Op::Fog(true),
                 Op::FogColor([0.2, 0.5 * 0.5, 0.6 * 0.5]),
@@ -281,20 +278,20 @@ mod tests {
             ]
         );
         i.fog_start = Some(0.25);
-        assert_eq!(made(EeGfxLighting::SceneFog, &i)[2], Op::FogRange(25.0, 100.0));
+        assert_eq!(made(SceneLighting::SceneFog, &i)[2], Op::FogRange(25.0, 100.0));
         i.orthographic = true;
-        assert_eq!(made(EeGfxLighting::SceneFog, &i), [Op::Fog(false)]);
-        assert_eq!(made(EeGfxLighting::FogOff, &i), [Op::Fog(false)]);
+        assert_eq!(made(SceneLighting::SceneFog, &i), [Op::Fog(false)]);
+        assert_eq!(made(SceneLighting::FogOff, &i), [Op::Fog(false)]);
     }
 
     #[test]
     fn the_flat_set_ups_light_by_one_colour() {
         let i = inputs();
-        assert_eq!(made(EeGfxLighting::Off, &i), [Op::AmbientIntensity(0.0), Op::Light(false), Op::Lighting(false)]);
+        assert_eq!(made(SceneLighting::Off, &i), [Op::AmbientIntensity(0.0), Op::Light(false), Op::Lighting(false)]);
         for (kind, colour) in [
-            (EeGfxLighting::Prelit, i.prelit),
-            (EeGfxLighting::Cloud, i.cloud),
-            (EeGfxLighting::White, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 }),
+            (SceneLighting::Prelit, i.prelit),
+            (SceneLighting::Cloud, i.cloud),
+            (SceneLighting::White, GeColor { red: 1.0, green: 1.0, blue: 1.0 }),
         ] {
             assert_eq!(
                 made(kind, &i),
@@ -308,7 +305,7 @@ mod tests {
         let mut i = inputs();
         let sun = Op::LightDirection([0.0, 0.6, -0.08]);
         assert_eq!(
-            made(EeGfxLighting::Terrain, &i),
+            made(SceneLighting::Terrain, &i),
             [
                 Op::Light(false),
                 Op::Lighting(true),
@@ -321,7 +318,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            made(EeGfxLighting::Unit, &i),
+            made(SceneLighting::Unit, &i),
             [
                 Op::Light(false),
                 Op::Lighting(true),
@@ -334,13 +331,13 @@ mod tests {
             ]
         );
         // the map objects flatten the sun (z times 10, normalized) and dim the ambient light
-        let o = made(EeGfxLighting::MapObject, &i);
+        let o = made(SceneLighting::MapObject, &i);
         assert_eq!(o[3], Op::AmbientIntensity(0.9 * (0.5 * 0.6)));
         let Op::LightDirection([_, y, z]) = o[6] else { panic!("no direction: {o:?}") };
         assert!((y - 0.6).abs() < 1e-6 && (z + 0.8).abs() < 1e-6);
         // without unit lighting: the prelit colour, the map objects at 0.6, the units at the fade
         i.unit_lighting = false;
-        for (kind, intensity) in [(EeGfxLighting::MapObject, 0.6), (EeGfxLighting::Unit, 0.5)] {
+        for (kind, intensity) in [(SceneLighting::MapObject, 0.6), (SceneLighting::Unit, 0.5)] {
             assert_eq!(
                 made(kind, &i),
                 [
@@ -356,12 +353,12 @@ mod tests {
     #[test]
     fn restore_and_dim_change_the_light() {
         let mut i = inputs();
-        for (kind, ambient, light) in [(EeGfxLighting::RestoreUnit, 0.45, 0.55), (EeGfxLighting::DimUnit, 0.225, 0.275)]
+        for (kind, ambient, light) in [(SceneLighting::RestoreUnit, 0.45, 0.55), (SceneLighting::DimUnit, 0.225, 0.275)]
         {
             assert_eq!(made(kind, &i), [Op::AmbientIntensity(ambient), Op::LightIntensity(light)]);
         }
         i.unit_lighting = false;
-        for (kind, colour) in [(EeGfxLighting::RestoreUnit, i.prelit), (EeGfxLighting::DimUnit, i.dim_prelit)] {
+        for (kind, colour) in [(SceneLighting::RestoreUnit, i.prelit), (SceneLighting::DimUnit, i.dim_prelit)] {
             assert_eq!(made(kind, &i), [Op::AmbientColor(rgb(colour)), Op::AmbientIntensity(0.5)]);
         }
     }

@@ -5,15 +5,15 @@ use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::host::{FramesHost, RandomHost, WindHost};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own};
-use crate::effects::state::{identity, EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::effects::vent::EeGfxFrames;
+use crate::effects::state::{identity, EffectBase, EffectRandom, EffectRecord, Stop};
+use crate::effects::vent::Frames;
 use crate::scene::draw_names::LogRaster;
 
 #[derive(Default)]
 struct Host {
     random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
-    frames: EeGfxFrames,
+    frames: Frames,
 }
 
 impl EffectHost for Host {
@@ -39,7 +39,7 @@ impl RandomHost for Host {
 }
 
 impl FramesHost for Host {
-    fn frames(&mut self, _index: u32) -> EeGfxFrames {
+    fn frames(&mut self, _index: u32) -> Frames {
         self.frames
     }
 }
@@ -50,8 +50,8 @@ impl WindHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 2.0,
         start_size: 1.0,
         duration: 1000,
@@ -66,14 +66,14 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> OpResult {
     // SAFETY: the record is live and only reached through this pointer during the call
     trail(op, of!(r, Trail), g, h)
 }
 
 #[test]
 fn breath_takes_its_timings_from_the_mouth_and_the_move() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::WINTER_BREATH);
+    let mut r = EffectRecord::new(GraphicKind::WINTER_BREATH);
     let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mouth = Breath { at, location: identity(), tagged: true, moving: true };
     let mut h = Host::default();
@@ -91,7 +91,7 @@ fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     assert!((own!(r, Trail).velocity.y - half).abs() < 1e-6 && (own!(r, Trail).velocity.z + half).abs() < 1e-6);
     // without the tag list: inert
     let nowhere = Breath { at: Ge3DPoint::default(), location: identity(), tagged: false, moving: false };
-    let mut q = EeGfxEffectRecord::new(GraphicKind::WINTER_BREATH);
+    let mut q = EffectRecord::new(GraphicKind::WINTER_BREATH);
     let _ = run(EffectOp::Start(EffectStart::Breath(nowhere)), &mut q, &g, &mut h);
     assert_eq!((own!(q, Trail).duration, own!(q, Trail).speed, own!(q, Trail).fade), (0, 0.0, 0.0));
     assert_eq!(run(EffectOp::Step, &mut q, &g, &mut h), Err(Stop::Ended));
@@ -104,16 +104,16 @@ fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     let mut m = WordFile::default();
     let _ = trail_file(false, of!(r, Trail), &mut m, &mut h);
     assert_eq!(m.items.len(), 14);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::WINTER_BREATH);
+    let mut back = EffectRecord::new(GraphicKind::WINTER_BREATH);
     assert_eq!(trail_file(true, of!(back, Trail), &mut m, &mut h), Ok(()));
     assert_eq!(own!(back, Trail), own!(r, Trail));
 }
 
 #[test]
 fn projectile_runs_its_line_in_the_duration() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::PROJECTILE_2D);
+    let mut r = EffectRecord::new(GraphicKind::PROJECTILE_2D);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 1.0, z: 0.0 }, Ge3DPoint { x: 4.0, y: 5.0, z: 0.0 });
-    let mut h = Host { frames: EeGfxFrames { start: 1, time: 50, count: 3, last: 2 }, ..Default::default() };
+    let mut h = Host { frames: Frames { start: 1, time: 50, count: 3, last: 2 }, ..Default::default() };
     let g = facts();
     let _ = run(EffectOp::Start(EffectStart::Between { from, to }), &mut r, &g, &mut h);
     assert_eq!((r.base.position.x, own!(r, Trail).velocity), (1.0, Ge3DPoint { x: 3.0, y: 4.0, z: 0.0 }));
@@ -126,7 +126,7 @@ fn projectile_runs_its_line_in_the_duration() {
     let mut m = WordFile::default();
     let _ = trail_file(false, of!(r, Trail), &mut m, &mut h);
     assert_eq!(m.items.len(), 16);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::PROJECTILE_2D);
+    let mut back = EffectRecord::new(GraphicKind::PROJECTILE_2D);
     assert_eq!(trail_file(true, of!(back, Trail), &mut m, &mut h), Ok(()));
     assert_eq!(
         (own!(back, Trail).start, own!(back, Trail).velocity, own!(back, Trail).age),

@@ -3,8 +3,8 @@
 use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::record::{of, own};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::scene::draw_names::{EeGfxTexture, LogRaster};
+use crate::effects::state::{EffectBase, EffectRandom, EffectRecord, Stop};
+use crate::scene::draw_names::{DrawnTexture, LogRaster};
 use ee_base::fs::{Error, Result};
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -13,9 +13,9 @@ struct Host {
     rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_stop: Option<Stop>,
-    unit: EeGfxVentUnit,
+    unit: VentUnit,
     count: u32,
-    frames: EeGfxFrames,
+    frames: Frames,
 }
 
 impl EffectHost for Host {
@@ -50,7 +50,7 @@ impl PlaceHost for Host {
 }
 
 impl FramesHost for Host {
-    fn frames(&mut self, index: u32) -> EeGfxFrames {
+    fn frames(&mut self, index: u32) -> Frames {
         self.calls.push(format!("frames {index}"));
         self.frames
     }
@@ -64,7 +64,7 @@ impl VentHost for Host {
     fn place_linked(&mut self, p: &Ge3DPoint) {
         self.calls.push(format!("place {} {} {}", p.x, p.y, p.z));
     }
-    fn vent_unit(&mut self) -> EeGfxVentUnit {
+    fn vent_unit(&mut self) -> VentUnit {
         self.unit
     }
     fn vent_count(&mut self) -> u32 {
@@ -75,9 +75,9 @@ impl VentHost for Host {
         self.calls.push(format!("offsets {tag}"));
         (Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 })
     }
-    fn vent_points(&mut self, tag: i32) -> EeGfxVentPoints {
+    fn vent_points(&mut self, tag: i32) -> VentPoints {
         self.calls.push(format!("points {tag}"));
-        EeGfxVentPoints {
+        VentPoints {
             from: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
             to: Ge3DPoint { x: 1.0, y: 2.0, z: 5.0 },
             translation: GeVector::new(0.5, 0.25, 0.0),
@@ -89,8 +89,8 @@ impl VentHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 2.0,
         start_size: 1.0,
         param2: 0.5,
@@ -111,44 +111,41 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn host() -> Host {
     Host {
-        unit: EeGfxVentUnit { dead: false, max_hit_points: 100.0 },
+        unit: VentUnit { dead: false, max_hit_points: 100.0 },
         count: 4,
-        frames: EeGfxFrames { start: 0, time: 40, count: 3, last: 2 },
+        frames: Frames { start: 0, time: 40, count: 3, last: 2 },
         ..Default::default()
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
     let x = LogRaster::default();
     let res = damage_vent(op, of!(r, Vent), g, h);
     (res, x.calls)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> Vec<String> {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> Vec<String> {
     let mut x = LogRaster::default();
     drawn_effect(&mut x, r, g, pictures);
     x.calls
 }
 
-fn jets(r: &mut EeGfxEffectRecord) -> Vec<EeGfxVentPart> {
+fn jets(r: &mut EffectRecord) -> Vec<VentPart> {
     parts(of!(r, Vent)).clone()
 }
 
 #[test]
 fn the_vent_ends_without_a_unit_or_once_dead_or_healed() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
+    let mut r = EffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
-    assert_eq!(
-        run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { has_unit: false, ..facts() }, &mut h).0,
-        Err(Stop::Ended)
-    );
+    assert_eq!(run(EffectOp::Step, &mut r, &GraphicFacts { has_unit: false, ..facts() }, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
     h.unit.dead = true;
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
     h.unit.dead = false;
     // 50 of 100: not below param 2
     assert_eq!(
-        run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { unit_hit_points: 50, ..facts() }, &mut h).0,
+        run(EffectOp::Step, &mut r, &GraphicFacts { unit_hit_points: 50, ..facts() }, &mut h).0,
         Err(Stop::Ended)
     );
     assert!(h.calls.is_empty());
@@ -157,9 +154,9 @@ fn the_vent_ends_without_a_unit_or_once_dead_or_healed() {
 
 #[test]
 fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
+    let mut r = EffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
-    let g = EeGfxGraphicFacts { has_linked1: false, ..facts() };
+    let g = GraphicFacts { has_linked1: false, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
     // follows the unit: its position, no orientation
     assert_eq!(
@@ -196,7 +193,7 @@ fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
     assert_eq!(both.len(), 2);
     assert_ne!(both[0].tag, both[1].tag);
     // 0.25 of 0.5 below: floor(0.5 x 4 / 0.5) + 1 = 3 wanted; at 45 hit points 1 wanted: one jet dropped at once
-    let g45 = EeGfxGraphicFacts { unit_hit_points: 45, ..g };
+    let g45 = GraphicFacts { unit_hit_points: 45, ..g };
     for _ in 0..40 {
         let _ = run(EffectOp::Step, &mut r, &g45, &mut h);
     }
@@ -205,7 +202,7 @@ fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
 
 #[test]
 fn the_jets_animate_and_place_their_sub_effects() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
+    let mut r = EffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
     let g = facts();
     let _ = run(EffectOp::Step, &mut r, &g, &mut h);
@@ -233,17 +230,17 @@ fn the_jets_animate_and_place_their_sub_effects() {
     assert!(frames.contains(&0) && frames.iter().all(|&f| f < 3));
     // flag 1: aimed again every step
     h.calls.clear();
-    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &GraphicFacts { flag1: true, ..g }, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("offsets")));
 }
 
 #[test]
 fn linked_vent_draws_coordinates_in_zyx_order_from_the_host() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
+    let mut r = EffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
     h.rng.set_random_seed(93);
     let mut expected = ee_base::random::URandom::new(93);
-    let g = EeGfxGraphicFacts { param4: 2.0, param7: 120.0, param8: 4.0, ..facts() };
+    let g = GraphicFacts { param4: 2.0, param7: 120.0, param8: 4.0, ..facts() };
     let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     expected.generate(); // tag
     let jet = &jets(&mut r)[0];
@@ -257,7 +254,7 @@ fn linked_vent_draws_coordinates_in_zyx_order_from_the_host() {
 
 #[test]
 fn the_vent_queues_and_draws_its_jets() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::DAMAGE_VENT);
+    let mut r = EffectRecord::new(GraphicKind::DAMAGE_VENT);
     let mut h = host();
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(r.base.bounding_radius, 3.5);
@@ -271,12 +268,12 @@ fn the_vent_queues_and_draws_its_jets() {
     assert_eq!(h.calls, ["queue Water"]);
     let jet = jets(&mut r)[0];
     assert_eq!((jet.draw_length, jet.draw_frame, own!(r, Vent).draw_count), (jet.length, jet.frame, 1));
-    let pictures = TestPictures { texture: EeGfxTexture::for_test(0x31), frames: h.frames, ..Default::default() };
+    let pictures = TestPictures { texture: DrawnTexture::for_test(0x31), frames: h.frames, ..Default::default() };
     let calls = draw(&r, &facts(), &pictures);
     assert_eq!(calls[..5], ["alpharef 0.25", "zbuffer 2", "blend SrcAlpha InvSrcAlpha", "shading 0", "lighting White"]);
     assert!(calls.contains(&format!("own texture at {}", jet.draw_frame)));
     assert_eq!(calls.last().unwrap(), "draw 1");
-    let additive = draw(&r, &EeGfxGraphicFacts { flag2: true, ..facts() }, &pictures);
+    let additive = draw(&r, &GraphicFacts { flag2: true, ..facts() }, &pictures);
     assert!(additive.contains(&"blend One One".to_string()));
     assert!(additive.iter().any(|c| c.starts_with("fogfactor")));
 }

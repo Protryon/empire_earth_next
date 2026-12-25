@@ -3,8 +3,8 @@
 use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::record::{own, EffectState};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::effects::vent::EeGfxFrames;
+use crate::effects::state::{EffectBase, EffectRandom, EffectRecord, Stop};
+use crate::effects::vent::Frames;
 use crate::scene::draw_names::LogRaster;
 
 #[derive(Default)]
@@ -12,8 +12,8 @@ struct Host {
     random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     base: Option<Stop>,
-    parts: Vec<EeGfx2DPart>,
-    frames: EeGfxFrames,
+    parts: Vec<FlatPart>,
+    frames: Frames,
     max: i32,
     follow: bool,
 }
@@ -48,28 +48,28 @@ impl WindHost for Host {
 }
 
 impl PartsHost for Host {
-    fn create_parts(&mut self, lift: f32) -> EeGfx2DPlace {
+    fn create_parts(&mut self, lift: f32) -> FlatPlace {
         self.calls.push(format!("parts {lift}"));
         self.parts = (0..3)
-            .map(|i| EeGfx2DPart {
+            .map(|i| FlatPart {
                 position: Ge3DPoint { x: i as f32, y: 0.0, z: 1.0 },
                 tag: i,
                 frame: self.frames.start,
                 ..Default::default()
             })
             .collect();
-        EeGfx2DPlace { position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, height: 5.0 }
+        FlatPlace { position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, height: 5.0 }
     }
     fn part_count(&mut self) -> u32 {
         self.parts.len() as u32
     }
-    fn part(&mut self, i: u32) -> EeGfx2DPart {
+    fn part(&mut self, i: u32) -> FlatPart {
         self.parts[i as usize]
     }
-    fn set_part(&mut self, i: u32, part: &EeGfx2DPart) {
+    fn set_part(&mut self, i: u32, part: &FlatPart) {
         self.parts[i as usize] = *part;
     }
-    fn part_frames(&mut self, _i: u32) -> EeGfxFrames {
+    fn part_frames(&mut self, _i: u32) -> Frames {
         self.frames
     }
     fn parts_snapshot(&mut self) {
@@ -91,8 +91,8 @@ impl PartsHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 2.0,
         start_size: 1.0,
         duration: 1000,
@@ -110,7 +110,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> OpResult {
     effect(op, r, g, h)
 }
 
@@ -120,8 +120,8 @@ fn pictures(h: &Host) -> TestPictures {
 }
 
 /// One operation of the effect's family.
-fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
-    let EeGfxEffectRecord { base, own } = r;
+fn effect(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> OpResult {
+    let EffectRecord { base, own } = r;
     match own {
         EffectState::Parts(own) => parts(op, &mut EffectOf { base, own }, g, h),
         EffectState::Plume(own) => plume(op, &mut EffectOf { base, own }, g, h),
@@ -131,8 +131,8 @@ fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mu
 
 #[test]
 fn explosion_animates_its_parts_until_all_are_done() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::EXPLOSION);
-    let mut h = Host { frames: EeGfxFrames { start: 1, time: 100, count: 3, last: 2 }, ..Default::default() };
+    let mut r = EffectRecord::new(GraphicKind::EXPLOSION);
+    let mut h = Host { frames: Frames { start: 1, time: 100, count: 3, last: 2 }, ..Default::default() };
     let mut x = LogRaster::default();
     let g = facts();
     assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
@@ -152,13 +152,9 @@ fn explosion_animates_its_parts_until_all_are_done() {
 
 #[test]
 fn fire_burns_more_parts_the_more_damaged() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::FIRE);
-    let mut h = Host {
-        frames: EeGfxFrames { start: 2, time: 100, count: 4, last: 5 },
-        max: 10,
-        follow: true,
-        ..Default::default()
-    };
+    let mut r = EffectRecord::new(GraphicKind::FIRE);
+    let mut h =
+        Host { frames: Frames { start: 2, time: 100, count: 4, last: 5 }, max: 10, follow: true, ..Default::default() };
     h.random.set_random_seed(5);
     let g = facts();
     let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
@@ -166,7 +162,7 @@ fn fire_burns_more_parts_the_more_damaged() {
     // health 0.2 of a 0.5 threshold: 0.6 of 3 parts
     assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Ok(()));
     assert_eq!(own!(r, Parts).last_part, 2);
-    let healthy = EeGfxGraphicFacts { unit_hit_points: 9, ..g };
+    let healthy = GraphicFacts { unit_hit_points: 9, ..g };
     assert_eq!(run(EffectOp::Queue, &mut r, &healthy, &mut h), Err(Stop::NothingShown));
     assert_eq!(run(EffectOp::Step, &mut r, &healthy, &mut h), Err(Stop::Ended));
     // a step follows the unit and loops the frames within the animation
@@ -178,8 +174,8 @@ fn fire_burns_more_parts_the_more_damaged() {
 
 #[test]
 fn exhaust_trail_spins_and_grows() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::EXHAUST_TRAIL);
-    let mut h = Host { frames: EeGfxFrames { start: 1, time: 100, count: 4, last: 4 }, ..Default::default() };
+    let mut r = EffectRecord::new(GraphicKind::EXHAUST_TRAIL);
+    let mut h = Host { frames: Frames { start: 1, time: 100, count: 4, last: 4 }, ..Default::default() };
     h.random.set_random_seed(2);
     let mut x = LogRaster::default();
     let g = facts();
@@ -200,7 +196,7 @@ fn exhaust_trail_spins_and_grows() {
 
 #[test]
 fn muzzle_blast_trails_its_puffs() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_MUZZLE_BLAST);
+    let mut r = EffectRecord::new(GraphicKind::SMOKE_MUZZLE_BLAST);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 }, Ge3DPoint { x: 4.0, y: 5.0, z: 1.0 });
     let mut h = Host::default();
     h.random.set_random_seed(3);
@@ -216,5 +212,5 @@ fn muzzle_blast_trails_its_puffs() {
     drawn_effect(&mut x, &r, &g, &pictures(&h));
     assert_eq!(x.calls.len(), 3);
     assert!(x.calls.iter().all(|c| c.starts_with("sprite 2")));
-    assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_seconds: 1.0, ..g }, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &GraphicFacts { tick_seconds: 1.0, ..g }, &mut h), Err(Stop::Ended));
 }

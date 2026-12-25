@@ -17,8 +17,8 @@
 use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::effects::host::{EffectHost, ParticleHost, RandomHost};
 use crate::effects::particle::{
-    load_particle, particle_set_up, particle_step, particle_update, save_particle, EeGfxParticleSetUp, Ground,
-    ParticleGround,
+    load_particle, particle_set_up, particle_step, particle_update, save_particle, Ground, ParticleGround,
+    ParticleSetUp,
 };
 use crate::effects::state::{identity, load_point, save_point, EffectBase, EffectOf, OpResult, SaveVersion, Stop};
 use crate::gestate::CompareFunction;
@@ -26,17 +26,17 @@ use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-pub use ee_sim::world::effect_store::emitter::{Emitter as EeGfxEffectEmitter, EmitterBurst as EeGfxEmitterBurst};
-use ee_sim::world::effect_store::emitter::{EmitterUnit as EeGfxEmitterUnit, Path};
+pub use ee_sim::world::effect_store::emitter::{Emitter, EmitterBurst};
+use ee_sim::world::effect_store::emitter::{EmitterUnit, Path};
 use ee_sim::world::effect_store::particle;
-pub use ee_sim::world::effect_store::particle::ParticleMotion as EeGfxEmitterMove;
+pub use ee_sim::world::effect_store::particle::ParticleMotion;
 use ee_sim::world::effects::EffectRandom;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::record::ParticleState;
 use crate::scene::draw_list::DrawList;
-use crate::scene::lighting::EeGfxLighting;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::lighting::SceneLighting;
+use crate::scene::quads::GeColor;
 
 /// A marching line's end: the unit it starts at or the one it goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +52,7 @@ impl LineEnd {
 
 /// A marching line's state (`EEE3DMarchingLine`'s plain members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectMarch {
+pub struct EffectMarch {
     /// `mFrom`, `mTo`: the ends without units
     pub from: Ge3DPoint,
     pub to: Ge3DPoint,
@@ -67,7 +67,7 @@ pub struct EeGfxEffectMarch {
 /// What the particle emitter asks.
 pub trait ParticleEmitterHost: EffectHost + RandomHost + ParticleHost + EmitterHost {
     fn emitter_place(&mut self, r: &mut EffectBase);
-    fn emitter_unit(&mut self, tag_point: u32) -> EeGfxEmitterUnit;
+    fn emitter_unit(&mut self, tag_point: u32) -> EmitterUnit;
     fn emitter_sound(&mut self, location: &Ge3DPoint, first: bool);
 }
 
@@ -81,7 +81,7 @@ pub trait MarchingLineHost: EffectHost {
 }
 
 /// The particles' and the emitter's ground through the host.
-fn ground<H: ParticleHost>(h: &mut H) -> crate::effects::particle::EeGfxParticleGround<'_> {
+fn ground<H: ParticleHost>(h: &mut H) -> crate::effects::particle::ParticleGroundFacts<'_> {
     h.particle_ground()
 }
 
@@ -105,7 +105,7 @@ fn place<H: EffectHost>(r: &mut EffectBase, h: &mut H, p: Ge3DPoint) {
 pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
     op: EffectOp,
     r: &mut EffectOf<'_, ParticleState>,
-    g: &EeGfxGraphicFacts,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -126,8 +126,7 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
         }
         // the turn and brightness, the radius, the media
         EffectOp::SetUp => {
-            let s =
-                EeGfxParticleSetUp { fixed_turn: g.int_param1 != 0, brightness: g.param2, brightness_spread: g.param3 };
+            let s = ParticleSetUp { fixed_turn: g.int_param1 != 0, brightness: g.param2, brightness_spread: g.param3 };
             {
                 particle_set_up(&h.effect_random(), r, &s);
                 r.base.bounding_radius = g.size;
@@ -162,14 +161,14 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
 /// position; the model's colour, opacity and the fog restored.
 pub(crate) fn draw_particle(
     r: Shown<'_, ParticleState>,
-    g: &EeGfxGraphicFacts,
+    g: &GraphicFacts,
     pictures: &dyn EffectPictures,
     x: &mut DrawList,
 ) {
-    let &EeGfxGraphicFacts { param1: opacity, param5: red, param6: green, param7: blue, flag1: glows, .. } = g;
+    let &GraphicFacts { param1: opacity, param5: red, param6: green, param7: blue, flag1: glows, .. } = g;
     let p = r.own.display();
     let model = pictures.model();
-    let color = EeGfxColor { red, green, blue };
+    let color = GeColor { red, green, blue };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
     if !glows {
         x.look(Look::BLENDED, g);
@@ -196,8 +195,8 @@ pub(crate) fn draw_particle(
 /// The emitter's virtuals.
 pub(crate) fn emitter<H: ParticleEmitterHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectEmitter>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, Emitter>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -231,20 +230,16 @@ pub(crate) fn emitter<H: ParticleEmitterHost>(
 
 /// `EEE3DParticleEmitter::Step`: the place (the unit's tag point, else its own move), the end (its unit's
 /// death or hit points, its duration), the transformation there, the animation sound, the burst.
-fn emitter_step<H: ParticleEmitterHost>(
-    r: &mut EffectOf<'_, EeGfxEffectEmitter>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-) -> OpResult {
+fn emitter_step<H: ParticleEmitterHost>(r: &mut EffectOf<'_, Emitter>, g: &GraphicFacts, h: &mut H) -> OpResult {
     let delta = emitter_begin(r, g.tick_seconds);
     let seconds = delta / 1000.0;
     let mut location = Ge3DPoint::default();
     let mut transformation = identity();
     let unit = h.emitter_unit(r.own.tag_point);
     // `Move`: drag, gravity, wind and rise; a bounce off the terrain (ends off the map with it)
-    let step = |r: &mut EffectOf<'_, EeGfxEffectEmitter>, h: &mut H, out: &mut Ge3DPoint| {
+    let step = |r: &mut EffectOf<'_, Emitter>, h: &mut H, out: &mut Ge3DPoint| {
         let wind = h.particle_tick(*out).wind;
-        let m = EeGfxEmitterMove {
+        let m = ParticleMotion {
             wind,
             rise: g.param4,
             gravity: g.param8,
@@ -289,7 +284,7 @@ fn emitter_step<H: ParticleEmitterHost>(
         h.move_to_transformation(r.base);
         let first = !r.own.stepped;
         h.emitter_sound(&location, first);
-        let b = EeGfxEmitterBurst {
+        let b = EmitterBurst {
             count: g.int_param3 as u32,
             position_spread: g.emit_spread,
             flat: g.emit_flat,
@@ -310,11 +305,11 @@ fn emitter_step<H: ParticleEmitterHost>(
 
 /// The burst over a copy of the record (the lines it launches make other effects, not this one).
 fn on_burst<H: ParticleEmitterHost>(
-    r: &mut EffectOf<'_, EeGfxEffectEmitter>,
+    r: &mut EffectOf<'_, Emitter>,
     delta: f32,
     location: Ge3DPoint,
     transformation: &GeTransformation,
-    b: &EeGfxEmitterBurst,
+    b: &EmitterBurst,
     res: OpResult,
     h: &mut H,
 ) -> OpResult {
@@ -324,8 +319,8 @@ fn on_burst<H: ParticleEmitterHost>(
 /// The marching line's virtuals.
 pub(crate) fn march<H: MarchingLineHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectMarch>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectMarch>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -394,7 +389,7 @@ pub(crate) fn particle_file<H: EffectHost + ParticleHost, F: FileIo>(
 pub(crate) fn march_file<H: MarchingLineHost, F: FileIo>(
     load: bool,
     base: Result<()>,
-    r: &mut EffectOf<'_, EeGfxEffectMarch>,
+    r: &mut EffectOf<'_, EffectMarch>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
@@ -408,11 +403,7 @@ pub(crate) fn march_file<H: MarchingLineHost, F: FileIo>(
 
 /// The marching line's reads after the base's: the time, mCC and the two units' ids (kept until
 /// `RepairPointers`).
-fn load_march<H: MarchingLineHost, F: FileIo>(
-    r: &mut EffectOf<'_, EeGfxEffectMarch>,
-    f: &mut F,
-    h: &mut H,
-) -> Result<()> {
+fn load_march<H: MarchingLineHost, F: FileIo>(r: &mut EffectOf<'_, EffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
     r.own.time = f.read_f32()?;
     r.own.cc = f.read_f32()?;
     for end in LineEnd::BOTH {
@@ -424,7 +415,7 @@ fn load_march<H: MarchingLineHost, F: FileIo>(
 }
 
 /// The marching line's writes after the base's: the time, mCC and each end unit's flag and id.
-fn save_march<H: MarchingLineHost, F: FileIo>(r: &EffectOf<'_, EeGfxEffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
+fn save_march<H: MarchingLineHost, F: FileIo>(r: &EffectOf<'_, EffectMarch>, f: &mut F, h: &mut H) -> Result<()> {
     f.write_f32(r.own.time)?;
     f.write_f32(r.own.cc)?;
     for end in LineEnd::BOTH {
@@ -438,28 +429,28 @@ fn save_march<H: MarchingLineHost, F: FileIo>(r: &EffectOf<'_, EeGfxEffectMarch>
 }
 
 /// A line on the screen between the ends, from opaque to 0.3, without fog, over the terrain only.
-pub(crate) fn draw_march(r: Shown<'_, EeGfxEffectMarch>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+pub(crate) fn draw_march(r: Shown<'_, EffectMarch>, g: &GraphicFacts, x: &mut DrawList) {
     let (from, to) = (r.own.draw_from, r.own.draw_to);
     let start = x.screen_point(&from);
     let end = x.screen_point(&to);
     x.set_fog(false);
-    x.look(Look { shading: ShadingSource::Vertex, lighting: EeGfxLighting::White, ..Look::BLENDED }, g);
+    x.look(Look { shading: ShadingSource::Vertex, lighting: SceneLighting::White, ..Look::BLENDED }, g);
     x.set_zcompare(CompareFunction::Less);
     x.screen_line(start, end, 1.0, 0.3);
 }
 
 /// `EEE3DParticleEmitter::Step`'s start: the tick in ms (`GetTickSeconds() * 1000`) added to the running time;
 /// returns it (the move takes it in seconds, `/ 1000`).
-pub fn emitter_begin(r: &mut EffectOf<'_, EeGfxEffectEmitter>, tick_seconds: f32) -> f32 {
+pub fn emitter_begin(r: &mut EffectOf<'_, Emitter>, tick_seconds: f32) -> f32 {
     r.own.begin(tick_seconds)
 }
 
 /// `EEE3DParticleEmitter::Move`: drag, gravity, wind and rise on the velocity, the next position from the
 /// transformation's; with flag 2 a bounce off the terrain, ends off the map.
 pub fn emitter_move<G: ParticleGround>(
-    r: &mut EffectOf<'_, EeGfxEffectEmitter>,
+    r: &mut EffectOf<'_, Emitter>,
     seconds: f32,
-    m: &EeGfxEmitterMove,
+    m: &ParticleMotion,
     ground: &mut G,
     out: &mut Ge3DPoint,
 ) -> OpResult {
@@ -491,10 +482,10 @@ pub trait EmitterHost {
 /// burst).
 pub fn emitter_burst<H: EmitterHost>(
     rng: &EffectRandom,
-    r: &mut EffectOf<'_, EeGfxEffectEmitter>,
+    r: &mut EffectOf<'_, Emitter>,
     delta: f32,
     (location, transformation): (Ge3DPoint, &GeTransformation),
-    b: &EeGfxEmitterBurst,
+    b: &EmitterBurst,
     result: OpResult,
     host: &mut H,
 ) -> OpResult {
@@ -510,7 +501,7 @@ pub fn emitter_burst<H: EmitterHost>(
 
 /// `EEE3DParticleEmitter::Load`'s own reads after `EEEffect3D::Load` (ignored): the velocity, running time,
 /// countdown and tag point; the first error.
-pub fn load_emitter<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectEmitter>, f: &mut F) -> Result<()> {
+pub fn load_emitter<F: FileIo>(r: &mut EffectOf<'_, Emitter>, f: &mut F) -> Result<()> {
     let e = &mut *r.own;
     e.velocity = load_point(f)?;
     e.time = f.read_f32()?;
@@ -520,7 +511,7 @@ pub fn load_emitter<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectEmitter>, f: &mut
 }
 
 /// `EEE3DParticleEmitter::Save`'s own writes.
-pub fn save_emitter<F: FileIo>(r: &EffectOf<'_, EeGfxEffectEmitter>, f: &mut F) -> Result<()> {
+pub fn save_emitter<F: FileIo>(r: &EffectOf<'_, Emitter>, f: &mut F) -> Result<()> {
     let e = &*r.own;
     save_point(f, &e.velocity)?;
     f.write_f32(e.time)?;
@@ -533,7 +524,7 @@ pub fn save_emitter<F: FileIo>(r: &EffectOf<'_, EeGfxEffectEmitter>, f: &mut F) 
 mod tests;
 
 /// The emitter's `Load` or `Save`; the base's result is ignored.
-pub(crate) fn emitter_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffectEmitter>, f: &mut F) -> Result<()> {
+pub(crate) fn emitter_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, Emitter>, f: &mut F) -> Result<()> {
     if load {
         load_emitter(r, f)
     } else {

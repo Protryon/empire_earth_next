@@ -4,11 +4,11 @@
 //! the same rows to build the visible strip.
 
 /// The texture's u across the five vertices of a row.
-pub const EE_GFX_QUAKE_ROW_U: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+pub const QUAKE_ROW_U: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 
 /// One of `Queue`'s rows: the row's distance along the crack (its local y) and the texture's v there.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxQuakeRow {
+pub struct QuakeRow {
     pub y: f32,
     pub front_v: f32,
 }
@@ -54,14 +54,14 @@ pub fn build_rows(out: &mut [f32]) {
 }
 
 /// Each segment ends at its own far edge or the front of the crack, whichever comes first.
-pub(super) fn rows(distance: f32, count: usize) -> impl Iterator<Item = EeGfxQuakeRow> {
+pub(super) fn rows(distance: f32, count: usize) -> impl Iterator<Item = QuakeRow> {
     let mut v = 0.25f32;
     let mut end = 1.0f32;
     (0..count).map(move |_| {
         let row = if distance < end {
-            EeGfxQuakeRow { y: distance, front_v: (1.0 - (end - distance)) * 0.25 + v - 0.25 }
+            QuakeRow { y: distance, front_v: (1.0 - (end - distance)) * 0.25 + v - 0.25 }
         } else {
-            EeGfxQuakeRow { y: end, front_v: v }
+            QuakeRow { y: end, front_v: v }
         };
         end += 1.0;
         v += 0.25;
@@ -70,7 +70,7 @@ pub(super) fn rows(distance: f32, count: usize) -> impl Iterator<Item = EeGfxQua
 }
 
 #[cfg(test)]
-pub fn queue_rows(distance: f32, out: &mut [EeGfxQuakeRow]) {
+pub fn queue_rows(distance: f32, out: &mut [QuakeRow]) {
     let source = rows(distance, out.len());
     for (r, row) in out.iter_mut().zip(source) {
         *r = row;
@@ -95,9 +95,9 @@ mod tests {
 
     #[test]
     fn the_rows_stop_at_the_front() {
-        let mut rows = [EeGfxQuakeRow::default(); 4];
+        let mut rows = [QuakeRow::default(); 4];
         queue_rows(1.5, &mut rows);
-        assert_eq!(rows[0], EeGfxQuakeRow { y: 1.0, front_v: 0.25 });
+        assert_eq!(rows[0], QuakeRow { y: 1.0, front_v: 0.25 });
         assert_eq!(rows[1].y, 1.5);
         assert_eq!(rows[1].front_v, 0.375);
         assert_eq!(rows[3].y, 1.5);

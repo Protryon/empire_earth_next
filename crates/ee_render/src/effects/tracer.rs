@@ -8,12 +8,12 @@ use crate::effects::state::{load_point, save_point, saved_unit, unit_to_save, Ef
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::scene::draw_list::DrawList;
-use crate::scene::lighting::EeGfxLighting;
+use crate::scene::lighting::SceneLighting;
 use ee_sim::world::effect_store::tracer::{self, TracerTick};
 
-pub use ee_sim::world::effect_store::tracer::Tracer as EeGfxEffectTracer;
+pub use ee_sim::world::effect_store::tracer::Tracer;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TracerDraw {
@@ -25,7 +25,7 @@ pub struct TracerDraw {
 
 /// The beam's two ends as the C++ finds them on the units (`Aim` before `tracer::aim`), and whether it has a target unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxTracerEnds {
+pub struct TracerEnds {
     pub start: Ge3DPoint,
     pub end: Ge3DPoint,
     pub has_target: bool,
@@ -33,7 +33,7 @@ pub struct EeGfxTracerEnds {
 
 /// What the tracer beam asks of its weapon and its target.
 pub trait TracerHost: EffectHost {
-    fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds;
+    fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> TracerEnds;
     fn tracer_saved_target(&mut self, target: Option<u32>);
     fn tracer_target_id(&mut self) -> Option<u32>;
 }
@@ -41,8 +41,8 @@ pub trait TracerHost: EffectHost {
 /// `Aim`: the ends from the host, the beam between them at the record's age (grown by param 5, shrunk after param
 /// 6), its length and transformation (`SetTransformation`: the record's, then the host's `move_to`); whether the beam
 /// has a target unit.
-fn aim<H: TracerHost>(r: &mut EffectOf<'_, TracerState>, g: &EeGfxGraphicFacts, h: &mut H) -> bool {
-    let &EeGfxGraphicFacts { param5: reach_age, param6: leave_age, .. } = g;
+fn aim<H: TracerHost>(r: &mut EffectOf<'_, TracerState>, g: &GraphicFacts, h: &mut H) -> bool {
+    let &GraphicFacts { param5: reach_age, param6: leave_age, .. } = g;
     let ends = h.tracer_ends(r.own.tracer.weapon_tag_point as u32, r.own.tracer.target_point);
     let a = tracer::aim(ends.start, ends.end, r.own.tracer.age, reach_age, leave_age);
     {
@@ -54,12 +54,7 @@ fn aim<H: TracerHost>(r: &mut EffectOf<'_, TracerState>, g: &EeGfxGraphicFacts, 
 }
 
 /// The tracer beam's virtuals (`RepairPointers` is the C++'s: the target's saved id).
-pub fn tracer<H: TracerHost>(
-    op: EffectOp,
-    r: &mut EffectOf<'_, TracerState>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-) -> OpResult {
+pub fn tracer<H: TracerHost>(op: EffectOp, r: &mut EffectOf<'_, TracerState>, g: &GraphicFacts, h: &mut H) -> OpResult {
     match op {
         // the target point and the weapon's tag point are in the record already
         EffectOp::Start(EffectStart::OnUnit(_)) => {
@@ -168,9 +163,9 @@ pub fn save_tracer<F: FileIo>(r: &EffectOf<'_, TracerState>, f: &mut F, target: 
 }
 
 /// The beam model stretched from the weapon towards the target.
-pub(crate) fn draw(r: Shown<'_, TracerState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+pub(crate) fn draw(r: Shown<'_, TracerState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.model();
-    x.look(if g.flag2 { Look::ADDED } else { Look { lighting: EeGfxLighting::White, ..Look::BLENDED } }, g);
+    x.look(if g.flag2 { Look::ADDED } else { Look { lighting: SceneLighting::White, ..Look::BLENDED } }, g);
     let texture = pictures.texture(0);
     x.model_own_texture(model, texture);
     let (t, b) = (r.base.transformation, r.own.draw);
@@ -193,14 +188,14 @@ mod tests {
     use super::*;
     use crate::effects::mock_file::TypedFile;
     use crate::effects::record::{of, own, own_mut, seen};
-    use crate::effects::state::EeGfxEffectRecord;
+    use crate::effects::state::EffectRecord;
     use ee_base::fs::{Error, FsFile};
     use ee_sim::world::graphic_effects::GraphicKind;
 
     #[test]
     fn save_and_load_with_and_without_the_weapon_tag_point() {
-        let mut r = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
-        own_mut!(r, Tracer).tracer = EeGfxEffectTracer {
+        let mut r = EffectRecord::new(GraphicKind::TRACER_BEAM);
+        own_mut!(r, Tracer).tracer = Tracer {
             target_point: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
             scroll: 0.25,
             age: 0.5,
@@ -214,7 +209,7 @@ mod tests {
         assert_eq!(save_tracer(seen!(r, Tracer), &mut m, None), Ok(()));
         let types: String = m.items.iter().map(|x| x.0).collect();
         assert_eq!(types, "ufbffffffi");
-        let mut back = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+        let mut back = EffectRecord::new(GraphicKind::TRACER_BEAM);
         assert_eq!(m.read_u32(), Ok(0xffff_ffff));
         assert_eq!(load_tracer(of!(back, Tracer), &mut m, SaveVersion::minor(0xfa)), Ok(()));
         let mut want = own!(r, Tracer).tracer;
@@ -222,14 +217,14 @@ mod tests {
         assert_eq!(own!(back, Tracer).tracer, want);
         // before 0.250: no weapon tag point read, it is 0
         m.at = 1;
-        let mut old = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+        let mut old = EffectRecord::new(GraphicKind::TRACER_BEAM);
         own_mut!(old, Tracer).tracer.weapon_tag_point = 9;
         assert_eq!(load_tracer(of!(old, Tracer), &mut m, SaveVersion::minor(0xf9)), Ok(()));
         assert_eq!(own!(old, Tracer).tracer.weapon_tag_point, 0);
         assert_eq!(m.at, 9);
         // an empty file: the tag point 0
         let mut e = TypedFile::default();
-        let mut none = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);
+        let mut none = EffectRecord::new(GraphicKind::TRACER_BEAM);
         own_mut!(none, Tracer).tracer.weapon_tag_point = 9;
         assert_eq!(load_tracer(of!(none, Tracer), &mut e, SaveVersion::new(1, 0)), Err(Error::EndOfFile));
         assert_eq!(own!(none, Tracer).tracer.weapon_tag_point, 0);

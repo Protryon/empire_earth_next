@@ -18,9 +18,9 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::{PlayerId, UnitId};
 
 /// `kGoalSpacing`: the icons' spacing across the queues.
-const EE_GFX_MARKER_GOAL_SPACING: f32 = 0.4;
+const MARKER_GOAL_SPACING: f32 = 0.4;
 /// `kGoalHeight`: the markers' height above the ground.
-const EE_GFX_MARKER_GOAL_HEIGHT: f32 = 0.02;
+const MARKER_GOAL_HEIGHT: f32 = 0.02;
 /// What a marker shows, in the order in which a goal's markers are made.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MarkerType {
@@ -59,14 +59,14 @@ impl MarkerType {
 
     /// How far sideways this marker stands for a goal in `queue` of a unit of `kind`; none when such a goal does not
     /// show it. `several_rallies`: more than one selected building has a rally order.
-    fn offset(self, kind: UnitKind, queue: u32, p: &EeGfxGoalPlayer, several_rallies: bool) -> Option<f32> {
+    fn offset(self, kind: UnitKind, queue: u32, p: &GoalPlayer, several_rallies: bool) -> Option<f32> {
         use UnitKind::{Aircraft, Airport, Building, Carrier, Other};
         // An airport's queues 1 to 4 are its fighters', bombers', atomic bombers' and paratroopers' orders.
         let known_yet = !matches!(queue, 3 | 4) || p.late_epoch;
         let (shows, offset) = match (self, kind) {
             (Self::Line, Other) => (queue == 0, 0.0),
             (Self::Line, Airport) => {
-                (queue != 0 && known_yet, queue.wrapping_sub(2) as i32 as f32 * EE_GFX_MARKER_GOAL_SPACING)
+                (queue != 0 && known_yet, queue.wrapping_sub(2) as i32 as f32 * MARKER_GOAL_SPACING)
             }
             (Self::Line, Building) => (queue == 1 && several_rallies, 0.0),
             (Self::Line, Carrier) => (p.shift_mode, 0.0),
@@ -74,13 +74,11 @@ impl MarkerType {
             (Self::Waypoint, Carrier) => (p.shift_mode && queue == 0, 0.0),
             (Self::Line | Self::Waypoint, Aircraft) => (true, 0.0),
             (Self::BuildingRally, Building) => (queue == 1, 0.0),
-            (Self::FighterRally, Airport) => (queue == 1, -EE_GFX_MARKER_GOAL_SPACING),
+            (Self::FighterRally, Airport) => (queue == 1, -MARKER_GOAL_SPACING),
             (Self::FighterRally, Aircraft | Carrier) => (queue == 1, 0.0),
             (Self::BomberRally, Airport) => (queue == 2, 0.0),
-            (Self::AtomicBomberRally, Airport) => (queue == 3 && known_yet, EE_GFX_MARKER_GOAL_SPACING),
-            (Self::ParatrooperRally, Airport) => {
-                (queue == 4 && known_yet, EE_GFX_MARKER_GOAL_SPACING + EE_GFX_MARKER_GOAL_SPACING)
-            }
+            (Self::AtomicBomberRally, Airport) => (queue == 3 && known_yet, MARKER_GOAL_SPACING),
+            (Self::ParatrooperRally, Airport) => (queue == 4 && known_yet, MARKER_GOAL_SPACING + MARKER_GOAL_SPACING),
             _ => (false, 0.0),
         };
         shows.then_some(offset)
@@ -122,7 +120,7 @@ pub struct GoalMarker {
 
 /// The player `Rebuild` places markers for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxGoalPlayer {
+pub struct GoalPlayer {
     /// its epoch is Atomic - WW2 or later
     pub late_epoch: bool,
     pub shift_mode: bool,
@@ -132,7 +130,7 @@ pub struct EeGfxGoalPlayer {
 
 /// A selected unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxGoalUnit {
+pub struct GoalUnit {
     pub category: EEUnitCategory,
     pub unit_type: ClassId,
     pub air_traffic_type: i32,
@@ -155,7 +153,7 @@ pub enum StepTarget {
 
 /// A queued goal.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxGoalStep {
+pub struct GoalStep {
     pub from: Ge3DPoint,
     pub kind: GoalKind,
     /// a location goal's automatic waypoint (no marker)
@@ -165,7 +163,7 @@ pub struct EeGfxGoalStep {
     pub to: Ge3DPoint,
 }
 
-impl EeGfxGoalStep {
+impl GoalStep {
     /// The unit that the goal aims at, if it says one that still exists.
     fn unit(&self) -> Option<UnitId> {
         match self.target {
@@ -190,7 +188,7 @@ pub struct GoalSegment {
 impl GoalSegment {
     /// A missing target definition carries the previous target only for
     /// attack and garrison orders. An explicitly empty target clears it.
-    pub fn target(self, step: &EeGfxGoalStep) -> Option<UnitId> {
+    pub fn target(self, step: &GoalStep) -> Option<UnitId> {
         match step.kind {
             GoalKind::LoadGarrison | GoalKind::AttackUnit => match step.target {
                 StepTarget::Unit(target) => target,
@@ -204,10 +202,10 @@ impl GoalSegment {
 /// The markers' questions, and the effects they show.
 pub trait GoalHost {
     fn player_count(&mut self, sim_world: &ee_sim::World) -> u32;
-    fn player(&mut self, sim_world: &ee_sim::World) -> (PlayerId, EeGfxGoalPlayer);
-    fn unit(&mut self, unit: u32, sim_world: &ee_sim::World) -> EeGfxGoalUnit;
+    fn player(&mut self, sim_world: &ee_sim::World) -> (PlayerId, GoalPlayer);
+    fn unit(&mut self, unit: u32, sim_world: &ee_sim::World) -> GoalUnit;
     fn goal_count(&mut self, unit: u32, queue: u32, sim_world: &ee_sim::World) -> u32;
-    fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> EeGfxGoalStep;
+    fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> GoalStep;
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint>;
     fn create(&mut self, marker: MarkerType, player: PlayerId, sim_world: &mut ee_sim::World) -> Option<u32>;
     fn destroy(&mut self, effect: u32, sim_world: &ee_sim::World);
@@ -232,18 +230,18 @@ impl GoalHost for Markers<'_> {
     fn player_count(&mut self, sim_world: &ee_sim::World) -> u32 {
         goal_reads::player_count(sim_world)
     }
-    fn player(&mut self, sim_world: &ee_sim::World) -> (PlayerId, EeGfxGoalPlayer) {
+    fn player(&mut self, sim_world: &ee_sim::World) -> (PlayerId, GoalPlayer) {
         let (player, group, facts) = goal_reads::selection(sim_world);
         self.group = group;
         (player, facts)
     }
-    fn unit(&mut self, unit: u32, sim_world: &ee_sim::World) -> EeGfxGoalUnit {
+    fn unit(&mut self, unit: u32, sim_world: &ee_sim::World) -> GoalUnit {
         goal_reads::unit(self.group(), unit, sim_world)
     }
     fn goal_count(&mut self, unit: u32, queue: u32, sim_world: &ee_sim::World) -> u32 {
         goal_reads::goal_count(self.group(), unit, queue, sim_world)
     }
-    fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> EeGfxGoalStep {
+    fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> GoalStep {
         goal_reads::goal(self.group(), segment, sim_world)
     }
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint> {
@@ -276,7 +274,7 @@ enum UnitKind {
     Other,
 }
 
-fn unit_kind(u: &EeGfxGoalUnit) -> UnitKind {
+fn unit_kind(u: &GoalUnit) -> UnitKind {
     if u.category == EEUnitCategory::kUnitCategoryAirplane || u.category == EEUnitCategory::kUnitCategoryPlanetSpaceship
     {
         UnitKind::Aircraft
@@ -296,15 +294,15 @@ fn unit_kind(u: &EeGfxGoalUnit) -> UnitKind {
 
 /// `EEGraphicalGoalManager`: the markers by player, then by type.
 #[derive(Debug, Default)]
-pub struct EeGfxGoalMarkers {
+pub struct GoalMarkers {
     pub goals: BTreeMap<PlayerId, BTreeMap<MarkerType, Vec<GoalMarker>>>,
     /// The player who had more than one building rally order on the last rebuild, even if they shared a flag.
     multiple_rallies: Option<PlayerId>,
 }
 
-impl EeGfxGoalMarkers {
+impl GoalMarkers {
     pub fn new() -> Self {
-        EeGfxGoalMarkers::default()
+        GoalMarkers::default()
     }
 
     /// A player's markers of a type (the empty list made when missing, as `operator[]` did).
@@ -398,7 +396,7 @@ impl EeGfxGoalMarkers {
                         if t == MarkerType::BuildingRally {
                             building_rallies += 1;
                         }
-                        let offset = Ge3DPoint { x: aside, y: 0.0, z: EE_GFX_MARKER_GOAL_HEIGHT };
+                        let offset = Ge3DPoint { x: aside, y: 0.0, z: MARKER_GOAL_HEIGHT };
                         // SetRallyGoal clones the order into each building's queue. Draw only one flag
                         // at that exact map point. Keep line and waypoint effects separate, and retain
                         // the different flags for each kind of aircraft.
@@ -486,7 +484,7 @@ fn add(a: Ge3DPoint, b: Ge3DPoint) -> Ge3DPoint {
     Ge3DPoint { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
 }
 
-impl EeGfxGoalMarkers {
+impl GoalMarkers {
     /// `Update` (every tick, `EEEffectManager::Update`) on the game's World.
     pub fn update_in(&mut self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) {
         self.update(&mut Markers { token, group: None }, sim_world);
@@ -506,8 +504,8 @@ mod tests {
 
     #[derive(Default)]
     struct World {
-        player: EeGfxGoalPlayer,
-        units: Vec<(EeGfxGoalUnit, Vec<Vec<EeGfxGoalStep>>)>,
+        player: GoalPlayer,
+        units: Vec<(GoalUnit, Vec<Vec<GoalStep>>)>,
         players: u32,
         next: u32,
         log: Vec<String>,
@@ -521,16 +519,16 @@ mod tests {
         fn player_count(&mut self, _sim_world: &ee_sim::World) -> u32 {
             self.players
         }
-        fn player(&mut self, _sim_world: &ee_sim::World) -> (PlayerId, EeGfxGoalPlayer) {
+        fn player(&mut self, _sim_world: &ee_sim::World) -> (PlayerId, GoalPlayer) {
             (ONE, self.player)
         }
-        fn unit(&mut self, unit: u32, _sim_world: &ee_sim::World) -> EeGfxGoalUnit {
+        fn unit(&mut self, unit: u32, _sim_world: &ee_sim::World) -> GoalUnit {
             self.units[unit as usize].0
         }
         fn goal_count(&mut self, unit: u32, queue: u32, _sim_world: &ee_sim::World) -> u32 {
             self.units[unit as usize].1.get(queue as usize).map_or(0, |q| q.len() as u32)
         }
-        fn goal(&mut self, segment: GoalSegment, _sim_world: &ee_sim::World) -> EeGfxGoalStep {
+        fn goal(&mut self, segment: GoalSegment, _sim_world: &ee_sim::World) -> GoalStep {
             let queue = &self.units[segment.unit as usize].1[segment.queue as usize];
             let mut step = queue[segment.goal as usize];
             step.from = match segment.previous {
@@ -563,14 +561,14 @@ mod tests {
         }
     }
 
-    fn goal(kind: GoalKind, to: Ge3DPoint) -> EeGfxGoalStep {
-        EeGfxGoalStep { kind, to, ..Default::default() }
+    fn goal(kind: GoalKind, to: Ge3DPoint) -> GoalStep {
+        GoalStep { kind, to, ..Default::default() }
     }
 
-    fn soldier(queues: Vec<Vec<EeGfxGoalStep>>) -> (EeGfxGoalUnit, Vec<Vec<EeGfxGoalStep>>) {
+    fn soldier(queues: Vec<Vec<GoalStep>>) -> (GoalUnit, Vec<Vec<GoalStep>>) {
         let n = queues.len() as u32;
         (
-            EeGfxGoalUnit {
+            GoalUnit {
                 category: EEUnitCategory::kUnitCategoryHelicopter,
                 on_tile: true,
                 queue_count: n,
@@ -588,7 +586,7 @@ mod tests {
             goal(GoalKind::Location, pt(5.0, 6.0, 0.0)),
             goal(GoalKind::Location, pt(7.0, 8.0, 0.0)),
         ]]));
-        let mut m = EeGfxGoalMarkers::new();
+        let mut m = GoalMarkers::new();
         m.update(&mut w, sim_world);
         assert!(w.log.is_empty());
         w.player.shift_mode = true;
@@ -628,7 +626,7 @@ mod tests {
     fn selected_buildings_share_one_flag_per_rally_point() {
         let sim_world = &mut ee_sim::World::new();
         let mut w = World { players: 2, ..Default::default() };
-        let building = EeGfxGoalUnit {
+        let building = GoalUnit {
             category: EEUnitCategory::kUnitCategoryBuilding,
             on_tile: true,
             queue_count: 2,
@@ -637,7 +635,7 @@ mod tests {
         let rally = goal(GoalKind::Location, pt(5.0, 6.0, 0.0));
         w.units = vec![(building, vec![vec![], vec![rally]]); 3];
         w.player.unit_count = 3;
-        let mut markers = EeGfxGoalMarkers::new();
+        let mut markers = GoalMarkers::new();
         let flag = MarkerType::BuildingRally;
         markers.update(&mut w, sim_world);
         assert_eq!(markers.count(ONE, MarkerType::Line), 1);
@@ -673,7 +671,7 @@ mod tests {
     fn an_airports_queues_spread_its_flags_and_targets_carry_over() {
         let sim_world = &mut ee_sim::World::new();
         let mut w = World { players: 2, ..Default::default() };
-        w.player = EeGfxGoalPlayer { late_epoch: true, shift_mode: false, unit_count: 1 };
+        w.player = GoalPlayer { late_epoch: true, shift_mode: false, unit_count: 1 };
         let mut attack = goal(GoalKind::AttackUnit, pt(1.0, 1.0, 0.0));
         attack.target = StepTarget::Unit(UnitId::from_raw(1 << 32 | 9));
         // a garrison goal with no container found keeps the attack's target
@@ -681,10 +679,10 @@ mod tests {
         let queues =
             vec![vec![], vec![attack, garrison], vec![], vec![], vec![goal(GoalKind::Other, pt(3.0, 3.0, 0.0))]];
         w.units.push((
-            EeGfxGoalUnit { unit_type: known::unit::B_AIRPORT, held: true, queue_count: 5, ..Default::default() },
+            GoalUnit { unit_type: known::unit::B_AIRPORT, held: true, queue_count: 5, ..Default::default() },
             queues,
         ));
-        let mut m = EeGfxGoalMarkers::new();
+        let mut m = GoalMarkers::new();
         m.update(&mut w, sim_world);
         // queue 1: a line (offset (1 - 2) * 0.4) and the type 3 flag (offset -0.4) for both goals; queue 4: a line
         // (offset 0.8) and the type 6 flag (0.8)
@@ -707,11 +705,11 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut w = World { players: 2, ..Default::default() };
         let airport =
-            EeGfxGoalUnit { unit_type: known::unit::B_AIRPORT, on_tile: true, queue_count: 3, ..Default::default() };
+            GoalUnit { unit_type: known::unit::B_AIRPORT, on_tile: true, queue_count: 3, ..Default::default() };
         let rally = goal(GoalKind::Location, pt(4.0, 4.0, 0.0));
         w.units = vec![(airport, vec![vec![], vec![rally], vec![rally]]); 2];
         w.player.unit_count = 2;
-        let mut markers = EeGfxGoalMarkers::new();
+        let mut markers = GoalMarkers::new();
         markers.update(&mut w, sim_world);
         assert_eq!(markers.count(ONE, MarkerType::Line), 4);
         assert_eq!(markers.count(ONE, MarkerType::FighterRally), 1);
@@ -732,7 +730,7 @@ mod tests {
             auto,
             goal(GoalKind::Location, pt(8.0, 9.0, 0.0)),
         ]]));
-        let mut markers = EeGfxGoalMarkers::new();
+        let mut markers = GoalMarkers::new();
         markers.update(&mut w, sim_world);
         let lines = &markers.goals[&ONE][&MarkerType::Line];
         assert_eq!(lines.len(), 2);
@@ -744,14 +742,14 @@ mod tests {
     fn auto_waypoints_and_unplaced_units_give_nothing() {
         let sim_world = &mut ee_sim::World::new();
         let mut w = World { players: 2, ..Default::default() };
-        w.player = EeGfxGoalPlayer { late_epoch: false, shift_mode: true, unit_count: 2 };
+        w.player = GoalPlayer { late_epoch: false, shift_mode: true, unit_count: 2 };
         let mut auto = goal(GoalKind::Location, pt(1.0, 1.0, 0.0));
         auto.auto_waypoint = true;
         w.units.push(soldier(vec![vec![auto]]));
         let mut away = soldier(vec![vec![goal(GoalKind::Location, pt(1.0, 1.0, 0.0))]]);
         away.0.on_tile = false;
         w.units.push(away);
-        let mut m = EeGfxGoalMarkers::new();
+        let mut m = GoalMarkers::new();
         m.update(&mut w, sim_world);
         assert!(w.log.is_empty());
     }

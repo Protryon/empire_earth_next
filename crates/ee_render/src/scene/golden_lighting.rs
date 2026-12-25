@@ -13,8 +13,8 @@
 
 use ee_base::math::types::GeVector;
 
-use crate::scene::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp as Op};
-use crate::scene::quads::EeGfxColor;
+use crate::scene::lighting::{lighting, LightingInputs, LightingOp as Op, SceneLighting};
+use crate::scene::quads::GeColor;
 
 const GOLDEN: &str = include_str!("golden_lighting.txt");
 
@@ -31,11 +31,11 @@ impl Lcg {
     fn ch(&mut self) -> f32 {
         self.unit() * 1.4 - 0.2
     }
-    fn col(&mut self) -> EeGfxColor {
+    fn col(&mut self) -> GeColor {
         let red = self.ch();
         let green = self.ch();
         let blue = self.ch();
-        EeGfxColor { red, green, blue }
+        GeColor { red, green, blue }
     }
     fn sg(&mut self) -> f32 {
         self.unit() * 2.0 - 1.0
@@ -84,24 +84,24 @@ impl Light {
 
 #[test]
 fn the_lighting_set_ups_match_the_cpp() {
-    const KINDS: [EeGfxLighting; 11] = [
-        EeGfxLighting::SceneFog,
-        EeGfxLighting::FogOff,
-        EeGfxLighting::Off,
-        EeGfxLighting::Prelit,
-        EeGfxLighting::Cloud,
-        EeGfxLighting::White,
-        EeGfxLighting::Terrain,
-        EeGfxLighting::MapObject,
-        EeGfxLighting::Unit,
-        EeGfxLighting::RestoreUnit,
-        EeGfxLighting::DimUnit,
+    const KINDS: [SceneLighting; 11] = [
+        SceneLighting::SceneFog,
+        SceneLighting::FogOff,
+        SceneLighting::Off,
+        SceneLighting::Prelit,
+        SceneLighting::Cloud,
+        SceneLighting::White,
+        SceneLighting::Terrain,
+        SceneLighting::MapObject,
+        SceneLighting::Unit,
+        SceneLighting::RestoreUnit,
+        SceneLighting::DimUnit,
     ];
     let mut r = Lcg(1);
     let mut light = Light { color: [1.0; 3], computed: [1.0; 3], intensity: 1.0, direction: GeVector::default() };
     let mut lines = GOLDEN.lines();
     for case in 0..600 {
-        let mut i = EeGfxLightingInputs::default();
+        let mut i = LightingInputs::default();
         i.light_fade = if r.next() % 5 == 0 { 1.0 } else { r.unit() };
         i.fog_color = r.col();
         i.prelit = r.col();
@@ -164,7 +164,7 @@ fn the_lighting_set_ups_match_the_cpp() {
             text.push_str(&t);
         });
         // the original told its device of the changed light; here the light itself is the scene's
-        if i.unit_lighting && matches!(KINDS[kind as usize], EeGfxLighting::RestoreUnit | EeGfxLighting::DimUnit) {
+        if i.unit_lighting && matches!(KINDS[kind as usize], SceneLighting::RestoreUnit | SceneLighting::DimUnit) {
             text.push_str(&format!(" upd {slot} {screen}{}", light.text()));
         }
         text.push_str(&format!(" | {slot}{}", light.text()));

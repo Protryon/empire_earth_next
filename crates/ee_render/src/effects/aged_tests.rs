@@ -5,7 +5,7 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::state::{EffectBase, EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::Ge3DPoint;
@@ -40,8 +40,8 @@ impl AgedHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 3.0,
         start_size: 1.0,
         duration: 1000,
@@ -51,14 +51,14 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     x.camera.m[0][0] = 2.0;
     let result = aged(op, of!(r, Aged), g, h);
     (result, x)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     drawn_effect(&mut x, r, g, pictures);
     x
@@ -67,7 +67,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 #[test]
 fn the_splash_is_placed_queued_and_aged() {
     let mut h = Host::default();
-    let mut s = EeGfxEffectRecord::new(GraphicKind::WATER_SPLASH);
+    let mut s = EffectRecord::new(GraphicKind::WATER_SPLASH);
     let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let _ = run(EffectOp::Start(EffectStart::At(at)), &mut s, &facts(), &mut h);
     assert_eq!(
@@ -89,14 +89,14 @@ fn the_splash_is_placed_queued_and_aged() {
     own_mut!(s, Aged).age = 0.75;
     assert_eq!(run(EffectOp::Step, &mut s, &facts(), &mut h).0, Ok(()));
     assert_eq!(run(EffectOp::Step, &mut s, &facts(), &mut h).0, Err(Stop::Ended));
-    let mut f = EeGfxEffectRecord::new(GraphicKind::SCREEN_FLASH);
+    let mut f = EffectRecord::new(GraphicKind::SCREEN_FLASH);
     own_mut!(f, Aged).age = 0.75;
     assert_eq!(run(EffectOp::Step, &mut f, &facts(), &mut h).0, Err(Stop::Ended));
 }
 
 #[test]
 fn the_splash_draw_eases_flattens_and_fades() {
-    let mut s = EeGfxEffectRecord::new(GraphicKind::WATER_SPLASH);
+    let mut s = EffectRecord::new(GraphicKind::WATER_SPLASH);
     s.base.transformation.m[0][3] = 4.0;
     own_mut!(s, Aged).draw_age = 0.5;
     let x = draw(&s, &facts(), &TestPictures::default());
@@ -118,7 +118,7 @@ fn the_splash_draw_eases_flattens_and_fades() {
     );
     // the last tenth fades; a zero size draws at the smallest scale
     own_mut!(s, Aged).draw_age = 0.8;
-    let g = EeGfxGraphicFacts { size: 0.0, start_size: 0.0, alpha_ref: 0.0, ..facts() };
+    let g = GraphicFacts { size: 0.0, start_size: 0.0, alpha_ref: 0.0, ..facts() };
     let x = draw(&s, &g, &TestPictures::default());
     let eased = 1.0 - (1.0f32 - 0.8) * (1.0 - 0.8);
     assert_eq!(x.calls[0], "alpharef 0");
@@ -129,7 +129,7 @@ fn the_splash_draw_eases_flattens_and_fades() {
 #[test]
 fn the_flash_sits_on_its_unit_and_draws_in_front() {
     let mut h = Host::default();
-    let mut f = EeGfxEffectRecord::new(GraphicKind::SCREEN_FLASH);
+    let mut f = EffectRecord::new(GraphicKind::SCREEN_FLASH);
     own_mut!(f, Aged).age = 0.5;
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut f, &facts(), &mut h);
     assert_eq!(own!(f, Aged).age, 0.0);
@@ -164,12 +164,12 @@ fn the_flash_sits_on_its_unit_and_draws_in_front() {
 fn both_save_and_load_their_age_ignoring_the_base_and_the_media() {
     for kind in [GraphicKind::WATER_SPLASH, GraphicKind::SCREEN_FLASH] {
         let mut h = Host::default();
-        let mut r = EeGfxEffectRecord::new(kind);
+        let mut r = EffectRecord::new(kind);
         own_mut!(r, Aged).age = 0.625;
         let mut m = WordFile::default();
         assert_eq!(aged_file(false, of!(r, Aged), &mut m, &mut h), Ok(()));
         assert_eq!(m.items, [0.625f32.to_bits()]);
-        let mut back = EeGfxEffectRecord::new(kind);
+        let mut back = EffectRecord::new(kind);
         assert_eq!(aged_file(true, of!(back, Aged), &mut WordFile::new(m.items), &mut h), Ok(()));
         assert_eq!((own!(back, Aged).age, h.calls.len()), (0.625, 1));
     }

@@ -13,10 +13,10 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::effects::beam_stretch::{stretch, stretch_y, EeGfxBeamVertex};
+use crate::effects::beam_stretch::{stretch, stretch_y, BeamVertex};
 use crate::effects::golden_farm::dump_mesh;
 use crate::scene::mesh::MeshVertex;
-use crate::scene::quads::EeGfxTexCoord;
+use crate::scene::quads::TexCoord;
 use crate::view::golden_mouse::{check, Log, Rng};
 use ee_sim::world::effect_store::tracer::aim;
 
@@ -144,10 +144,10 @@ fn the_beam_matches_the_cpp_golden() {
         }
         // DrawPass6
         let count = (1 + g.r() % 12) as usize;
-        let mut vertices = vec![EeGfxBeamVertex::default(); count];
+        let mut vertices = vec![BeamVertex::default(); count];
         for v in &mut vertices {
             v.point = Ge3DPoint { x: g.f(-1.0, 1.0), y: g.f(-0.5, 0.5), z: g.f(-1.0, 1.0) };
-            v.coord = EeGfxTexCoord { u: g.f(0.0, 1.0), v: g.f(0.0, 1.0) };
+            v.coord = TexCoord { u: g.f(0.0, 1.0), v: g.f(0.0, 1.0) };
         }
         let subs = g.r() % 3;
         let mut internal = Vec::new();

@@ -11,20 +11,20 @@ use ee_base::math::um::{um_arccos, um_arctan2};
 use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 /// A shot's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectShot {
+pub struct EffectShot {
     /// `mPath`: from the weapon point to the end (saved)
     pub path: Ge3DLine,
     /// `location`: the place the draw uses (`Queue` copies it); the end while constructing
     pub location: Ge3DPoint,
     /// `color`: the shooter's player colour (the tracers')
-    pub color: EeGfxColor,
+    pub color: GeColor,
     /// the ball's `scale` and its glow's `mGlowScale` (saved) and the draw's copies
     pub scale: f32,
     pub draw_scale: f32,
@@ -52,8 +52,8 @@ pub fn is_shot(kind: GraphicKind) -> bool {
 /// The shots' virtuals.
 pub(crate) fn shot<H: EffectHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectShot>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectShot>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     let kind = r.base.kind;
@@ -145,7 +145,7 @@ pub(crate) fn shot<H: EffectHost>(
 
 /// The ball's pulse along the way: 1.25 in the odd tenths past the first, 1 in the even ones (the glow back to 0.1
 /// in the second tenth).
-fn pulse(s: &mut EeGfxEffectShot) {
+fn pulse(s: &mut EffectShot) {
     let p = s.position;
     if p > 0.9 {
         s.scale = 1.25;
@@ -170,7 +170,7 @@ fn pulse(s: &mut EeGfxEffectShot) {
 }
 
 /// The ball's explosion past the end: growing to 32 by 1.4, its glow up to 1.5 and back to 0.1.
-fn explode(s: &mut EeGfxEffectShot) {
+fn explode(s: &mut EffectShot) {
     let p = s.position;
     if p > 1.4 {
         s.scale = 32.0;
@@ -207,7 +207,7 @@ pub(crate) fn save_line<F: FileIo>(f: &mut F, line: &Ge3DLine) -> Result<()> {
 
 /// A shot's own Load after the base's and the media load (both ignored): the position, speed, path and, the ball's,
 /// both scales; the first error.
-pub fn load_shot<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+pub fn load_shot<F: FileIo>(r: &mut EffectOf<'_, EffectShot>, f: &mut F) -> Result<()> {
     let s = &mut *r.own;
     s.position = f.read_f32()?;
     s.speed = f.read_f32()?;
@@ -220,7 +220,7 @@ pub fn load_shot<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectShot>, f: &mut F) ->
 }
 
 /// A shot's own Save after the base's (ignored).
-pub fn save_shot<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+pub fn save_shot<F: FileIo>(r: &EffectOf<'_, EffectShot>, f: &mut F) -> Result<()> {
     let s = &*r.own;
     f.write_f32(s.position)?;
     f.write_f32(s.speed)?;
@@ -234,17 +234,12 @@ pub fn save_shot<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Res
 
 /// A shot, additive and lit by the fog at its place: the ball with its glow, a tracer or a shell in its colour (flag 1)
 /// or textured, dimming over the second half of its way.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectShot>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, EffectShot>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let (mut t, s) = (r.base.transformation, *r.own);
     let mut glow_t = t;
     let ball = r.base.kind == GraphicKind::PULSE_CANNON_BALL;
     let model = pictures.model();
-    let glow = if ball { pictures.model_at(1) } else { crate::scene::draw_names::EeGfxModel::None };
+    let glow = if ball { pictures.model_at(1) } else { crate::scene::draw_names::DrawnModel::None };
     let scale = g.size;
     x.look(Look::ADDED, g);
     if ball || !g.flag1 {
@@ -282,7 +277,7 @@ mod tests;
 /// `Load` or `Save`; the base's and the media's results are ignored.
 pub(crate) fn shot_file<H: EffectHost, F: FileIo>(
     load: bool,
-    r: &mut EffectOf<'_, EeGfxEffectShot>,
+    r: &mut EffectOf<'_, EffectShot>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {

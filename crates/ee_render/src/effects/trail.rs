@@ -9,11 +9,11 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::effects::op::{Breath, EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::effects::sprite::EeGfxEffectSprite;
+use crate::effects::op::{Breath, EffectOp, EffectStart, GraphicFacts};
+use crate::effects::sprite::EffectSprite;
 use crate::effects::state::{load_point, save_point, EffectOf, OpResult, Stop};
 use crate::scene::draw_list::{DrawList, SpriteKind};
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 /// Whether `kind` is one of this file's: the winter breath or the 2D projectile.
 pub fn is_trail(kind: GraphicKind) -> bool {
@@ -24,15 +24,15 @@ pub fn is_trail(kind: GraphicKind) -> bool {
 const BREATH_RISE: f32 = 0.0007;
 
 /// The record's line (the projectile's path: `start` and the direction in `velocity`).
-fn line(s: &EeGfxEffectSprite) -> Ge3DLine {
+fn line(s: &EffectSprite) -> Ge3DLine {
     Ge3DLine { start: s.start, direction: GeVector { x: s.velocity.x, y: s.velocity.y, z: s.velocity.z } }
 }
 
 /// The winter breath's and projectile's virtuals.
 pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectSprite>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectSprite>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     let breath = r.base.kind == GraphicKind::WINTER_BREATH;
@@ -169,10 +169,10 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
 
 /// up to three turned sprites back along the direction (the later after their delays), growing with age and
 /// fading by the breath's fade; 0.
-fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    let &EeGfxGraphicFacts { time1: puff_delay, alpha: puff_distance, .. } = g;
+fn draw_breath(r: Shown<'_, EffectSprite>, g: &GraphicFacts, x: &mut DrawList) {
+    let &GraphicFacts { time1: puff_delay, alpha: puff_distance, .. } = g;
     let s = *r.own;
-    let white = EeGfxColor::WHITE;
+    let white = GeColor::WHITE;
     let mut p = s.draw_position;
     let age = s.draw_age / s.duration as f32;
     let size = (g.size - g.start_size) * age + g.start_size;
@@ -205,7 +205,7 @@ fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut D
 /// frame and path again.
 pub fn trail_file<H: EffectHost, F: FileIo>(
     load: bool,
-    r: &mut EffectOf<'_, EeGfxEffectSprite>,
+    r: &mut EffectOf<'_, EffectSprite>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
@@ -259,12 +259,7 @@ pub fn trail_file<H: EffectHost, F: FileIo>(
 }
 
 /// The 2D projectile: additive and lit by the fog, at the drawn position.
-fn draw_projectile(
-    r: Shown<'_, EeGfxEffectSprite>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+fn draw_projectile(r: Shown<'_, EffectSprite>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let camera = x.camera();
     let model = pictures.plane();
     x.look(Look::ADDED, g);
@@ -281,12 +276,7 @@ fn draw_projectile(
 }
 
 /// The winter breath or the 2D projectile.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectSprite>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, EffectSprite>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     if r.base.kind == GraphicKind::WINTER_BREATH {
         draw_breath(r, g, x);
     } else {

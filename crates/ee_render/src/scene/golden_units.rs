@@ -27,7 +27,7 @@ struct Case {
     g: Rng,
     log: Log,
     vp: GeViewport,
-    sizes: EeGfxBarSizes,
+    sizes: BarSizes,
     /// gOrthographicView: the last screen case's (the bars project with it too)
     ortho: bool,
 }
@@ -180,13 +180,8 @@ impl Case {
 #[test]
 fn rounits_match_the_cpp_golden() {
     let mut golden = GOLDEN.lines();
-    let mut c = Case {
-        g: Rng(1),
-        log: Log::default(),
-        vp: GeViewport::default(),
-        sizes: EeGfxBarSizes::default(),
-        ortho: false,
-    };
+    let mut c =
+        Case { g: Rng(1), log: Log::default(), vp: GeViewport::default(), sizes: BarSizes::default(), ortho: false };
     let mut n = 0i64;
     let mut bar = Ge3DPoint::default();
     for _ in 0..24 {

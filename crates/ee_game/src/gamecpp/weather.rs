@@ -17,10 +17,10 @@ use ee_sim::world::game_hooks::SharedWorld;
 
 use ee_base::fs::{self, GameFile};
 use ee_render::effects::effect::{self, EffectLink, EffectRef};
-use ee_render::effects::live_effects::EeGfxEffectManager;
+use ee_render::effects::live_effects::EffectManager;
 use ee_render::effects::state::EffectState;
 use ee_render::effects::storm::ArchivedStorm;
-use ee_render::effects::storm::EeGfxEffectStorm;
+use ee_render::effects::storm::EffectStorm;
 
 /// The effect that shows a storm.
 fn storm_effect(rain: bool) -> EEGraphicEffectID {
@@ -67,7 +67,7 @@ impl StormVisual for StormEffect {
     }
 }
 
-fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EeGfxEffectStorm)) {
+fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EffectStorm)) {
     effect::with_record(e, |record| {
         if let EffectState::Storm(storm) = &mut record.own {
             edit(storm)
@@ -124,7 +124,7 @@ fn fallback(handle: u32, state: &StormState) -> ArchivedStorm {
 /// This also covers retained effects that are no longer indexed.
 pub(super) fn missing_storms(
     _world: &dyn GameWorld,
-    manager: &EeGfxEffectManager,
+    manager: &EffectManager,
     sim_world: &ee_sim::World,
 ) -> Vec<ArchivedStorm> {
     sim_world

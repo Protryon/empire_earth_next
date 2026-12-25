@@ -5,7 +5,7 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{of, own, own_mut, seen};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase};
+use crate::effects::state::{EffectBase, EffectRecord};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
@@ -14,7 +14,7 @@ use ee_sim::world::graphic_effects::GraphicKind;
 #[derive(Default)]
 struct Host {
     calls: Vec<String>,
-    unit: EeGfxBeamUnit,
+    unit: BeamUnit,
     hidden: bool,
     media: Option<Error>,
 }
@@ -40,7 +40,7 @@ impl BeamHost for Host {
         self.calls.push("start".into());
         Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 }
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
+    fn beam_unit(&mut self) -> BeamUnit {
         self.unit
     }
     fn beam_hidden(&mut self) -> bool {
@@ -52,8 +52,8 @@ impl BeamHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 2.0,
         param1: 3.0,
         alpha_ref: 0.5,
@@ -65,20 +65,20 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     let result = beam(op, of!(r, Beam), g, h);
     (result, x)
 }
 
-fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+fn draw(r: &EffectRecord, g: &GraphicFacts, pictures: &TestPictures) -> LogRaster {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     drawn_effect(&mut x, r, g, pictures);
     x
 }
 
-fn made(h: &mut Host) -> EeGfxEffectRecord {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::CITIZEN_BEAM);
+fn made(h: &mut Host) -> EffectRecord {
+    let mut r = EffectRecord::new(GraphicKind::CITIZEN_BEAM);
     own_mut!(r, Beam).active = true;
     let _ = run(EffectOp::Start(EffectStart::At(Ge3DPoint { x: 1.0, y: 5.0, z: -2.0 })), &mut r, &facts(), h);
     r
@@ -97,7 +97,7 @@ fn made_it_is_off_with_its_end_raised() {
 
 #[test]
 fn it_turns_on_in_the_animation_window_aiming_once() {
-    let mut h = Host { unit: EeGfxBeamUnit { complex: true, animation: 4, frame: 10 }, ..Default::default() };
+    let mut h = Host { unit: BeamUnit { complex: true, animation: 4, frame: 10 }, ..Default::default() };
     let mut r = made(&mut h);
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     // from (1, 1, 1) to (1, 5, 1): a quarter out at y 1.25, the middle at 1.5, the line unnormalized
@@ -115,9 +115,9 @@ fn it_turns_on_in_the_animation_window_aiming_once() {
     assert_eq!(h.calls, ["hidden?"]);
     // out of the window (frame 20, another animation, not complex) it goes off and keeps its scale
     for u in [
-        EeGfxBeamUnit { complex: true, animation: 4, frame: 20 },
-        EeGfxBeamUnit { complex: true, animation: 3, frame: 12 },
-        EeGfxBeamUnit { complex: false, animation: 4, frame: 12 },
+        BeamUnit { complex: true, animation: 4, frame: 20 },
+        BeamUnit { complex: true, animation: 3, frame: 12 },
+        BeamUnit { complex: false, animation: 4, frame: 12 },
     ] {
         h.unit = u;
         own_mut!(r, Beam).active = true;
@@ -125,7 +125,7 @@ fn it_turns_on_in_the_animation_window_aiming_once() {
         assert!(!own!(r, Beam).active);
     }
     // a hidden enemy's: off, not aimed
-    h.unit = EeGfxBeamUnit { complex: true, animation: 4, frame: 19 };
+    h.unit = BeamUnit { complex: true, animation: 4, frame: 19 };
     h.hidden = true;
     h.calls.clear();
     let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
@@ -165,7 +165,7 @@ fn queued_on_it_draws_additively() {
 
 #[test]
 fn it_saves_and_loads_its_end_line_middle_and_flag() {
-    let mut h = Host { unit: EeGfxBeamUnit { complex: true, animation: 4, frame: 10 }, ..Default::default() };
+    let mut h = Host { unit: BeamUnit { complex: true, animation: 4, frame: 10 }, ..Default::default() };
     let mut r = made(&mut h);
     let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
     let mut m = WordFile::default();
@@ -175,7 +175,7 @@ fn it_saves_and_loads_its_end_line_middle_and_flag() {
     let mut none = WordFile::default();
     assert_eq!(beam_file(false, Err(Error::NotOpen), of!(r, Beam), &mut none, &mut h), Err(Error::NotOpen));
     assert!(none.items.is_empty());
-    let mut back = EeGfxEffectRecord::new(GraphicKind::CITIZEN_BEAM);
+    let mut back = EffectRecord::new(GraphicKind::CITIZEN_BEAM);
     assert_eq!(load_beam(of!(back, Beam), &mut WordFile::new(m.items.clone())), Ok(()));
     let (s, t) = (*own!(back, Beam), *own!(r, Beam));
     assert_eq!((s.end, s.path, s.middle, s.active), (t.end, t.path, t.middle, true));

@@ -71,7 +71,7 @@ pub(crate) fn arrow_texture(
     library: &ee_render::renderer::textures::TextureLibrary,
 ) -> Option<ee_render::renderer::textures::AnimatedTextureId> {
     let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.texture_bit_depth as u32);
-    let load = ee_render::scene::draw_names::EeGfxTextureLoad {
+    let load = ee_render::scene::draw_names::TextureLoading {
         request: TextureRequest {
             pixel_depth,
             has_alpha: true,
@@ -150,7 +150,7 @@ pub(crate) fn gv_hot_key_mode() -> crate::hud::main_form::HotKeyMode {
 
 pub(crate) fn reference_arrow(
     graphics: &ee_render::renderer::system::Graphics,
-    model: ee_render::scene::draw_names::EeGfxModel,
+    model: ee_render::scene::draw_names::DrawnModel,
 ) {
     if !model.is_none() {
         graphics.access(|g| g.drawn(|x| x.model_reference(model)));
@@ -158,7 +158,7 @@ pub(crate) fn reference_arrow(
 }
 pub(crate) fn release_arrow(
     graphics: &ee_render::renderer::system::Graphics,
-    model: ee_render::scene::draw_names::EeGfxModel,
+    model: ee_render::scene::draw_names::DrawnModel,
 ) {
     if !model.is_none() {
         graphics.access(|g| g.drawn(|x| x.model_dereference(model)));

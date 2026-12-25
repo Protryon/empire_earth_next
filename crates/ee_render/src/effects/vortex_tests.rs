@@ -3,9 +3,9 @@
 use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
-use crate::effects::orbit::EeGfxOrbital;
+use crate::effects::orbit::Orbital;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase};
+use crate::effects::state::{EffectBase, EffectRecord};
 use crate::scene::draw_names::LogRaster;
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -40,8 +40,8 @@ impl OrbitalHost for Host {
     fn orbital_count(&mut self) -> u32 {
         2
     }
-    fn orbital(&mut self, i: u32) -> EeGfxOrbital {
-        EeGfxOrbital { speed: 1.0 + i as f32, angle: 0.5 }
+    fn orbital(&mut self, i: u32) -> Orbital {
+        Orbital { speed: 1.0 + i as f32, angle: 0.5 }
     }
 }
 
@@ -53,11 +53,11 @@ impl VortexHost for Host {
 
 #[test]
 fn vortex_spins_ages_and_fades() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::VORTEX);
+    let mut r = EffectRecord::new(GraphicKind::VORTEX);
     let create = EffectOp::Start(EffectStart::At(Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }));
     let mut h = Host::default();
     let mut x = LogRaster::default();
-    let g = EeGfxGraphicFacts {
+    let g = GraphicFacts {
         size: 2.0,
         duration: 1000,
         tick_time: 100.0,
@@ -89,7 +89,7 @@ fn vortex_spins_ages_and_fades() {
     // a load copies the graphic's orbitals; the draw poses them
     let mut m = WordFile::default();
     let _ = vortex_file(false, of!(r, Vortex), &mut m, &mut h);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::VORTEX);
+    let mut back = EffectRecord::new(GraphicKind::VORTEX);
     assert_eq!(vortex_file(true, of!(back, Vortex), &mut m, &mut h), Ok(()));
     assert_eq!(
         (own!(back, Vortex).orbit.count, own!(back, Vortex).sprite.age, own!(back, Vortex).sprite.angle),

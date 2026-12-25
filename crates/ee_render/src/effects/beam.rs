@@ -8,14 +8,14 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::effects::shot::{load_line, save_line, EeGfxEffectShot};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
+use crate::effects::shot::{load_line, save_line, EffectShot};
 use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult};
 use crate::scene::draw_list::DrawList;
 
 /// The beam's unit as its step reads it (`EEE3DCitizenBeam::Step`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGfxBeamUnit {
+pub struct BeamUnit {
     /// the unit is a complex unit
     pub complex: bool,
     /// `animation`, `GetFrame()`
@@ -26,7 +26,7 @@ pub struct EeGfxBeamUnit {
 /// What the citizen's beam asks.
 pub trait BeamHost: EffectHost {
     fn beam_start(&mut self) -> Ge3DPoint;
-    fn beam_unit(&mut self) -> EeGfxBeamUnit;
+    fn beam_unit(&mut self) -> BeamUnit;
     fn beam_hidden(&mut self) -> bool;
     fn place_linked(&mut self, point: &Ge3DPoint);
 }
@@ -34,13 +34,13 @@ pub trait BeamHost: EffectHost {
 /// The beam's virtuals.
 pub(crate) fn beam<H: BeamHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectShot>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectShot>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::At(_)) => {
-            let &EeGfxGraphicFacts { param1: raised, .. } = g;
+            let &GraphicFacts { param1: raised, .. } = g;
             // the line is the original member's default (`GE3DLine()`: from the origin along +x) until the beam aims,
             // and an unaimed beam saves it so
             let s = &mut *r.own;
@@ -69,7 +69,7 @@ pub(crate) fn beam<H: BeamHost>(
             Ok(())
         }
         EffectOp::Step => {
-            let &EeGfxGraphicFacts { int_param1: animation, int_param2: first_frame, int_param3: end_frame, .. } = g;
+            let &GraphicFacts { int_param1: animation, int_param2: first_frame, int_param3: end_frame, .. } = g;
             let mut active = false;
             let u = h.beam_unit();
             if u.complex && u.animation == animation && u.frame >= first_frame && u.frame < end_frame {
@@ -97,7 +97,7 @@ pub(crate) fn beam<H: BeamHost>(
 
 /// `Aim`: the line from the unit's first tag point to the end, the transformation a quarter unit out along it
 /// facing along it, the middle half a unit out.
-fn aim<H: BeamHost>(r: &mut EffectOf<'_, EeGfxEffectShot>, h: &mut H) {
+fn aim<H: BeamHost>(r: &mut EffectOf<'_, EffectShot>, h: &mut H) {
     let start = h.beam_start();
     let end = r.own.end;
     let mut d = ee_base::math::types::GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
@@ -118,7 +118,7 @@ fn aim<H: BeamHost>(r: &mut EffectOf<'_, EeGfxEffectShot>, h: &mut H) {
 
 /// The beam's own Load after the base's (ignored) and the media load (whose result stops it): the unused float,
 /// the end, the line, the middle and the active flag; the first error.
-pub fn load_beam<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+pub fn load_beam<F: FileIo>(r: &mut EffectOf<'_, EffectShot>, f: &mut F) -> Result<()> {
     let s = &mut *r.own;
     s.unused = f.read_f32()?;
     s.end = load_point(f)?;
@@ -129,7 +129,7 @@ pub fn load_beam<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectShot>, f: &mut F) ->
 }
 
 /// The beam's own Save after the base's (whose result stops it).
-pub fn save_beam<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+pub fn save_beam<F: FileIo>(r: &EffectOf<'_, EffectShot>, f: &mut F) -> Result<()> {
     let s = &*r.own;
     f.write_f32(s.unused)?;
     save_point(f, &s.end)?;
@@ -139,12 +139,7 @@ pub fn save_beam<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Res
 }
 
 /// The beam, additive and lit by the fog at its start.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectShot>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, EffectShot>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let (mut t, s) = (r.base.transformation, *r.own);
     let model = pictures.model();
     if !s.draw_active {
@@ -170,7 +165,7 @@ mod tests;
 pub(crate) fn beam_file<H: EffectHost, F: FileIo>(
     load: bool,
     before: Result<()>,
-    r: &mut EffectOf<'_, EeGfxEffectShot>,
+    r: &mut EffectOf<'_, EffectShot>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {

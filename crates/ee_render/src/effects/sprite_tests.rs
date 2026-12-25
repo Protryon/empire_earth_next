@@ -4,8 +4,8 @@ use super::*;
 use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::effects::mock_file::WordFile;
 use crate::effects::record::{own, own_mut, EffectState};
-use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::effects::vent::EeGfxFrames;
+use crate::effects::state::{EffectBase, EffectRandom, EffectRecord, Stop};
+use crate::effects::vent::Frames;
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 
@@ -18,7 +18,7 @@ struct Host {
     tags: u32,
     complex: bool,
     blocked: bool,
-    frames: EeGfxFrames,
+    frames: Frames,
 }
 
 impl EffectHost for Host {
@@ -55,7 +55,7 @@ impl PlaceHost for Host {
 }
 
 impl FramesHost for Host {
-    fn frames(&mut self, _index: u32) -> EeGfxFrames {
+    fn frames(&mut self, _index: u32) -> Frames {
         self.frames
     }
 }
@@ -100,8 +100,8 @@ impl RippleHost for Host {
     }
 }
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         size: 4.0,
         start_size: 1.0,
         duration: 1000,
@@ -118,11 +118,11 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn frames() -> EeGfxFrames {
-    EeGfxFrames { start: 2, time: 100, count: 4, last: 5 }
+fn frames() -> Frames {
+    Frames { start: 2, time: 100, count: 4, last: 5 }
 }
 
-fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> OpResult {
     effect(op, r, g, h)
 }
 
@@ -132,8 +132,8 @@ fn pictures(h: &Host) -> TestPictures {
 }
 
 /// One operation of the effect's family.
-fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
-    let EeGfxEffectRecord { base, own } = r;
+fn effect(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> OpResult {
+    let EffectRecord { base, own } = r;
     match own {
         EffectState::Sprite(own) => sprite(op, &mut EffectOf { base, own }, g, h),
         EffectState::Ripple(own) => ripple(op, &mut EffectOf { base, own }, g, h),
@@ -142,8 +142,8 @@ fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mu
 }
 
 /// Its `Load` or `Save`.
-fn file(load: bool, r: &mut EeGfxEffectRecord, f: &mut WordFile, version: SaveVersion, h: &mut Host) -> Result<()> {
-    let EeGfxEffectRecord { base, own } = r;
+fn file(load: bool, r: &mut EffectRecord, f: &mut WordFile, version: SaveVersion, h: &mut Host) -> Result<()> {
+    let EffectRecord { base, own } = r;
     match own {
         EffectState::Sprite(own) => sprite_file(load, &mut EffectOf { base, own }, f, version, h),
         EffectState::Ripple(own) => ripple_file(load, &mut EffectOf { base, own }, f, h),
@@ -153,7 +153,7 @@ fn file(load: bool, r: &mut EeGfxEffectRecord, f: &mut WordFile, version: SaveVe
 
 #[test]
 fn impact_set_up_picks_a_tag_point_by_game_time() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::IMPACT);
+    let mut r = EffectRecord::new(GraphicKind::IMPACT);
     let mut h = Host { tags: 3, complex: true, frames: frames(), media: Some(Error::NotOpen), ..Default::default() };
     let g = facts();
     assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h), Err(Stop::Failed(Error::NotOpen)));
@@ -162,14 +162,14 @@ fn impact_set_up_picks_a_tag_point_by_game_time() {
     assert_eq!(r.base.position, Ge3DPoint { x: 1.0, y: 1.0, z: 2.0 });
     assert_eq!(own!(r, Sprite).start, r.base.position);
     // a point's impact goes to its start
-    let mut p = EeGfxEffectRecord::new(GraphicKind::IMPACT);
+    let mut p = EffectRecord::new(GraphicKind::IMPACT);
     own_mut!(p, Sprite).start = Ge3DPoint { x: 3.0, y: 4.0, z: 5.0 };
     let mut h = Host { frames: frames(), ..Default::default() };
-    let g = EeGfxGraphicFacts { has_unit: false, ..facts() };
+    let g = GraphicFacts { has_unit: false, ..facts() };
     let _ = run(EffectOp::SetUp, &mut p, &g, &mut h);
     assert_eq!(p.base.position, own!(p, Sprite).start);
     // no tag list: unplaced
-    let mut q = EeGfxEffectRecord::new(GraphicKind::IMPACT);
+    let mut q = EffectRecord::new(GraphicKind::IMPACT);
     let mut h = Host { tags: 0, frames: frames(), ..Default::default() };
     let _ = run(EffectOp::SetUp, &mut q, &facts(), &mut h);
     assert_eq!(h.calls, ["media", "tags 6"]);
@@ -177,7 +177,7 @@ fn impact_set_up_picks_a_tag_point_by_game_time() {
 
 #[test]
 fn impact_steps_its_frames_and_sound() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::IMPACT);
+    let mut r = EffectRecord::new(GraphicKind::IMPACT);
     own_mut!(r, Sprite).frame = 2;
     r.base.position = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mut h = Host { frames: frames(), ..Default::default() };
@@ -187,23 +187,23 @@ fn impact_steps_its_frames_and_sound() {
     assert_eq!(h.calls, ["sound 1 2 3 4 true"]);
     // past the last frame: removed, unless looping
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
-    let looping = EeGfxGraphicFacts { flag1: true, ..facts() };
+    let looping = GraphicFacts { flag1: true, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &looping, &mut h), Ok(()));
     assert_eq!(own!(r, Sprite).frame, 2);
     // a timed impact ages and follows its tag point on a loop
-    let timed = EeGfxGraphicFacts { flag1: true, flag2: true, ..facts() };
+    let timed = GraphicFacts { flag1: true, flag2: true, ..facts() };
     own_mut!(r, Sprite).frame = 5;
     let mut h = Host { frames: frames(), complex: true, ..Default::default() };
     assert_eq!(run(EffectOp::Step, &mut r, &timed, &mut h), Ok(()));
     assert_eq!(own!(r, Sprite).life, 0.25);
     assert!(h.calls.contains(&"tag 6 0".to_string()));
-    let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..timed };
+    let dead = GraphicFacts { unit_hit_points: 0, ..timed };
     assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h), Err(Stop::Ended));
 }
 
 #[test]
 fn impact_queues_and_draws() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::IMPACT);
+    let mut r = EffectRecord::new(GraphicKind::IMPACT);
     own_mut!(r, Sprite).frame = 3;
     own_mut!(r, Sprite).start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mut h = Host::default();
@@ -231,7 +231,7 @@ fn impact_queues_and_draws() {
         ]
     );
     // Snapshot drawing has no access to the simulation random stream.
-    let spinning = EeGfxGraphicFacts { int_param1: 1, ..g };
+    let spinning = GraphicFacts { int_param1: 1, ..g };
     for _ in 0..2 {
         drawn_effect(&mut x, &r, &spinning, &pictures(&h));
     }
@@ -248,7 +248,7 @@ fn impact_queues_and_draws() {
 
 #[test]
 fn muzzle_flash_starts_at_the_weapon_point() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::MUZZLE_FLASH);
+    let mut r = EffectRecord::new(GraphicKind::MUZZLE_FLASH);
     let mut h = Host { frames: frames(), media: Some(Error::NotFound), ..Default::default() };
     assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h), Ok(()));
     assert_eq!(h.calls, ["weapon", "media", "move"]);
@@ -258,7 +258,7 @@ fn muzzle_flash_starts_at_the_weapon_point() {
 
 #[test]
 fn impact_files_keep_the_tag_from_0_245() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::IMPACT);
+    let mut r = EffectRecord::new(GraphicKind::IMPACT);
     own_mut!(r, Sprite).start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     own_mut!(r, Sprite).time = 4.0;
     own_mut!(r, Sprite).frame = 5;
@@ -268,10 +268,10 @@ fn impact_files_keep_the_tag_from_0_245() {
     let mut m = WordFile::default();
     assert_eq!(file(false, &mut r, &mut m, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!(m.items.len(), 7);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::IMPACT);
+    let mut back = EffectRecord::new(GraphicKind::IMPACT);
     assert_eq!(file(true, &mut back, &mut m, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!(own!(back, Sprite), own!(r, Sprite));
-    let mut old = EeGfxEffectRecord::new(GraphicKind::IMPACT);
+    let mut old = EffectRecord::new(GraphicKind::IMPACT);
     own_mut!(old, Sprite).tag_index = 9;
     m.at = 0;
     assert_eq!(file(true, &mut old, &mut m, SaveVersion::minor(0xf4), &mut h), Ok(()));
@@ -281,7 +281,7 @@ fn impact_files_keep_the_tag_from_0_245() {
 
 #[test]
 fn lightning_flickers_and_stops_on_a_failed_load() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::LIGHTNING);
+    let mut r = EffectRecord::new(GraphicKind::LIGHTNING);
     let mut h = Host { complex: true, frames: frames(), ..Default::default() };
     let mut x = LogRaster::default();
     let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
@@ -317,22 +317,22 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
 
 #[test]
 fn plasma_loops_its_frames_while_the_unit_lives() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::PLASMA_PULSE);
+    let mut r = EffectRecord::new(GraphicKind::PLASMA_PULSE);
     own_mut!(r, Sprite).frame = 3;
     let mut h = Host { frames: frames(), ..Default::default() };
     assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h), Ok(()));
     // (2 + 3) % 4
     assert_eq!((own!(r, Sprite).frame, own!(r, Sprite).time), (1, 50.0));
     assert_eq!(h.calls, ["move", "sound 5 6 7 1 true"]);
-    let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
+    let dead = GraphicFacts { unit_hit_points: 0, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h), Err(Stop::Ended));
-    let hurt = EeGfxGraphicFacts { unit_hit_points: -1, ..facts() };
+    let hurt = GraphicFacts { unit_hit_points: -1, ..facts() };
     assert_eq!(run(EffectOp::Step, &mut r, &hurt, &mut h), Ok(()));
 }
 
 #[test]
 fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::PULSE_WAVE);
+    let mut r = EffectRecord::new(GraphicKind::PULSE_WAVE);
     let mut h = Host::default();
     let g = facts();
     let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &g, &mut h);
@@ -344,14 +344,14 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
     let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     assert_eq!((own!(r, Sprite).radius, own!(r, Sprite).shrinking), (2.5, true));
     for _ in 0..2 {
-        let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
+        let _ = run(EffectOp::Step, &mut r, &GraphicFacts { tick_time: 1.0, ..g }, &mut h);
     }
     assert_eq!((own!(r, Sprite).radius, own!(r, Sprite).shrinking), (1.5, true));
-    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &GraphicFacts { tick_time: 1.0, ..g }, &mut h);
     assert_eq!((own!(r, Sprite).radius, own!(r, Sprite).shrinking), (1.0, false));
-    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &GraphicFacts { tick_time: 1.0, ..g }, &mut h);
     assert_eq!(own!(r, Sprite).radius, 1.5);
-    assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1000.0, ..g }, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &GraphicFacts { tick_time: 1000.0, ..g }, &mut h), Err(Stop::Ended));
     // drawn 0.2 above, its light fading over the last tenth
     own_mut!(r, Sprite).draw_age = 0.95;
     own_mut!(r, Sprite).draw_radius = 1.0;
@@ -361,7 +361,7 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
     assert!(x.calls.iter().any(|c| c.starts_with("ambient 0.49") || c.starts_with("ambient 0.50")));
     let mut m = WordFile::default();
     let _ = file(false, &mut r, &mut m, SaveVersion::default(), &mut h);
-    let mut back = EeGfxEffectRecord::new(GraphicKind::PULSE_WAVE);
+    let mut back = EffectRecord::new(GraphicKind::PULSE_WAVE);
     assert_eq!(file(true, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!(
         (own!(back, Sprite).age, own!(back, Sprite).radius, own!(back, Sprite).hit_points),
@@ -371,7 +371,7 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
 
 #[test]
 fn ripple_sits_at_water_level_while_its_tile_is_blocked() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::WATER_RIPPLE);
+    let mut r = EffectRecord::new(GraphicKind::WATER_RIPPLE);
     let at = Ge3DPoint { x: 3.5, y: 4.5, z: 9.0 };
     let mut h = Host::default();
     let mut x = LogRaster::default();
@@ -393,7 +393,7 @@ fn interleaved_fire_trails_draw_once_from_their_own_host() {
     let mut b = Host::default();
     let mut reference = ee_base::random::URandom::new(1);
     let create = |host: &mut Host| {
-        let mut r = EeGfxEffectRecord::new(GraphicKind::FIRE_TRAIL);
+        let mut r = EffectRecord::new(GraphicKind::FIRE_TRAIL);
         let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), host);
         own!(r, Sprite).rotation
     };
@@ -409,7 +409,7 @@ fn interleaved_fire_trails_draw_once_from_their_own_host() {
 
 #[test]
 fn fire_trail_drifts_rises_and_glows() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::FIRE_TRAIL);
+    let mut r = EffectRecord::new(GraphicKind::FIRE_TRAIL);
     let mut h = Host { complex: true, ..Default::default() };
     h.random.set_random_seed(1);
     let mut x = LogRaster::default();
@@ -425,5 +425,5 @@ fn fire_trail_drifts_rises_and_glows() {
     let _ = run(EffectOp::Queue, &mut r, &g, &mut h);
     drawn_effect(&mut x, &r, &g, &pictures(&h));
     assert!(x.calls[0].starts_with("sprite 0 5.5 5.5"));
-    assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1000.0, ..g }, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &GraphicFacts { tick_time: 1000.0, ..g }, &mut h), Err(Stop::Ended));
 }

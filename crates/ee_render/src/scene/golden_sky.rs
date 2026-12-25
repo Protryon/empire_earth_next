@@ -10,7 +10,7 @@
 
 use ee_base::math::types::Ge3DPoint;
 
-use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::quads::{GeColor, TexCoord};
 use crate::scene::sky_shapes::{cloud_layer, grid_mode_step, sky_frame};
 use crate::view::golden_mouse::{check, Log, Rng};
 
@@ -89,7 +89,7 @@ const TABLE: [[f32; 3]; 68] = [
 ];
 
 /// One vertex of a fake model's dump: its set flags (point 8, coordinate 4, colour 2, opacity 1) and values.
-fn vertex(log: &mut Log, i: usize, p: Option<Ge3DPoint>, t: Option<EeGfxTexCoord>, c: Option<EeGfxColor>) {
+fn vertex(log: &mut Log, i: usize, p: Option<Ge3DPoint>, t: Option<TexCoord>, c: Option<GeColor>) {
     log.t("v");
     log.i(i as i64);
     log.i(p.is_some() as i64 * 8 + t.is_some() as i64 * 4 + c.is_some() as i64 * 2);
@@ -103,9 +103,9 @@ fn vertex(log: &mut Log, i: usize, p: Option<Ge3DPoint>, t: Option<EeGfxTexCoord
 
 #[test]
 fn the_sky_matches_the_cpp_golden() {
-    let mut colors = [EeGfxColor::default(); 68];
+    let mut colors = [GeColor::default(); 68];
     for (c, t) in colors.iter_mut().zip(TABLE.iter()) {
-        *c = EeGfxColor { red: t[0], green: t[1], blue: t[2] };
+        *c = GeColor { red: t[0], green: t[1], blue: t[2] };
     }
     const SIZES: [i32; 8] = [16, 64, 100, 128, 200, 256, 1, 3];
     let mut golden = GOLDEN.lines();

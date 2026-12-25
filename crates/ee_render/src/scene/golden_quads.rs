@@ -47,7 +47,7 @@ fn flush(log: &mut Log, camera: bool, batch: &mut Batch, fog_state: u32, culling
     batch.reference = 1.0;
 }
 
-fn add(log: &mut Log, id: i64, batch: &mut Batch, quad: &EeGfxEffectQuad) {
+fn add(log: &mut Log, id: i64, batch: &mut Batch, quad: &EffectQuad) {
     for k in 0..4 {
         log.t("V");
         log.i(id);
@@ -82,7 +82,7 @@ fn quads_match_the_cpp_golden() {
             let start = g.f(-5.0, 40.0);
             let len = if g.b(10) { 0.0 } else { g.f(0.5, 80.0) };
             // the C++ faded only by the linear fog, 1
-            let fog = (state == 1).then(|| EeGfxEffectFog {
+            let fog = (state == 1).then(|| EffectFog {
                 start,
                 end: start + len,
                 scale: if len != 0.0 { 1.0 / len } else { 1.0 },
@@ -102,7 +102,7 @@ fn quads_match_the_cpp_golden() {
             let red = g.f(0.0, 1.0);
             let green = g.f(0.0, 1.0);
             let blue = g.f(0.0, 1.0);
-            let color = EeGfxColor { red, green, blue };
+            let color = GeColor { red, green, blue };
             let rotation = g.f(-7.0, 7.0);
             let size = if g.b(5) { 0.0 } else { g.f(0.01, 12.0) };
             let alpha = g.f(0.0, 1.0);
@@ -162,8 +162,8 @@ fn quads_match_the_cpp_golden() {
                         Ge3DPoint::new(tx, ty, tz),
                         height,
                         color,
-                        EeGfxTexCoord { u: ou, v: ov },
-                        EeGfxTexCoord { u: su, v: sv },
+                        TexCoord { u: ou, v: ov },
+                        TexCoord { u: su, v: sv },
                         alpha,
                         brightness,
                     );

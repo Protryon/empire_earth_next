@@ -5,8 +5,8 @@
 use crate::effects::draw::{EffectQueue, Shown};
 use crate::effects::host::{EffectHost, ParticleHost, RandomHost};
 use crate::effects::particle::{
-    load_particle, particle_set_up, particle_step, particle_update, save_particle, EeGfxParticleSetUp, Ground,
-    ParticleGround,
+    load_particle, particle_set_up, particle_step, particle_update, save_particle, Ground, ParticleGround,
+    ParticleSetUp,
 };
 use crate::effects::state::{
     identity, load_point, load_transformation, save_point, save_transformation, EffectOf, OpResult, SaveVersion, Stop,
@@ -17,16 +17,16 @@ use ee_base::math::um;
 use ee_sim::world::effect_store::lifetime;
 use ee_sim::world::effects::EffectRandom;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp};
+use crate::effects::op::{EffectOp, GraphicFacts};
 use crate::effects::record::ParticleState;
 use crate::scene::draw_list::{DrawList, SpriteKind};
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 /// The decal's and the particle's virtuals.
 pub fn decal<H: EffectHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectAmbient>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectAmbient>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -62,14 +62,13 @@ pub fn decal<H: EffectHost>(
 pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
     op: EffectOp,
     r: &mut EffectOf<'_, ParticleState>,
-    g: &EeGfxGraphicFacts,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // the size as the radius, age 0, a random turn (int param 1 of 0) and brightness, the media
         EffectOp::SetUp => {
-            let s =
-                EeGfxParticleSetUp { fixed_turn: g.int_param1 != 0, brightness: g.param2, brightness_spread: g.param3 };
+            let s = ParticleSetUp { fixed_turn: g.int_param1 != 0, brightness: g.param2, brightness_spread: g.param3 };
             {
                 r.base.bounding_radius = g.size;
                 particle_set_up(&h.effect_random(), r, &s);
@@ -100,7 +99,7 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
 /// `Load` or `Save` of the decal after `EEEffect2D`'s and the media's (their results ignored).
 pub fn decal_file<H: EffectHost, F: FileIo>(
     load: bool,
-    r: &mut EffectOf<'_, EeGfxEffectAmbient>,
+    r: &mut EffectOf<'_, EffectAmbient>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
@@ -134,8 +133,8 @@ pub(crate) fn particle_file<H: EffectHost + ParticleHost, F: FileIo>(
 }
 
 /// The decal: flat on the ground, fading over the last fifth of its life, nothing while hidden.
-pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    let &EeGfxGraphicFacts { param1: brightness, alpha: opacity, .. } = g;
+pub(crate) fn draw_decal(r: Shown<'_, EffectAmbient>, g: &GraphicFacts, x: &mut DrawList) {
+    let &GraphicFacts { param1: brightness, alpha: opacity, .. } = g;
     let a = *r.own;
     if a.hidden != 0.0 {
         return;
@@ -143,15 +142,15 @@ pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts
     let fade = if a.draw_age >= 0.8 { (1.0 - a.draw_age) * 5.0 } else { 1.0 };
     let t = a.transformation;
     let p = t.position();
-    let white = EeGfxColor::WHITE;
+    let white = GeColor::WHITE;
     x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, opacity * fade, brightness, g.alpha_ref);
 }
 
 /// The particle: in the effect's colour, from the start size to the size, fading with age, glowing with flag 1.
-pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    let &EeGfxGraphicFacts { param1: opacity, param5: red, param6: green, param7: blue, flag1: glows, .. } = g;
+pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &GraphicFacts, x: &mut DrawList) {
+    let &GraphicFacts { param1: opacity, param5: red, param6: green, param7: blue, flag1: glows, .. } = g;
     let p = r.own.display();
-    let color = EeGfxColor { red, green, blue };
+    let color = GeColor { red, green, blue };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
     let kind = if glows { SpriteKind::Glow } else { SpriteKind::Blended };
     x.sprite(kind, &p.draw_position, color, p.yaw, size, (1.0 - p.draw_age) * opacity, p.brightness, g.alpha_ref);
@@ -159,7 +158,7 @@ pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &EeGfxGraphicFacts, 
 
 /// `EEE2DBattlefieldAmbient`'s state (a ground decal: shell holes, blood stains).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxEffectAmbient {
+pub struct EffectAmbient {
     /// `kind`: the graphic effect's int param 1 (saved)
     pub kind: u32,
     /// the corners are not level (saved)
@@ -182,9 +181,9 @@ pub struct EeGfxEffectAmbient {
     pub draw_size: f32,
 }
 
-impl Default for EeGfxEffectAmbient {
-    fn default() -> EeGfxEffectAmbient {
-        EeGfxEffectAmbient {
+impl Default for EffectAmbient {
+    fn default() -> EffectAmbient {
+        EffectAmbient {
             kind: 0,
             on_slope: false,
             center: Ge3DPoint::default(),
@@ -202,7 +201,7 @@ impl Default for EeGfxEffectAmbient {
 
 /// What a decal's constructor reads from its graphic effect: `GetStartSize()`, `GetSize()`, `int_param1`, `flag1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxAmbientNew {
+pub struct AmbientNew {
     pub start_size: f32,
     pub size: f32,
     pub int_param1: i32,
@@ -215,9 +214,9 @@ pub struct EeGfxAmbientNew {
 /// kept.
 pub fn ambient_new<G: ParticleGround>(
     rng: &EffectRandom,
-    a: &mut EeGfxEffectAmbient,
+    a: &mut EffectAmbient,
     at: Ge3DPoint,
-    n: &EeGfxAmbientNew,
+    n: &AmbientNew,
     ground: &mut G,
 ) {
     a.age = 0.0;
@@ -272,7 +271,7 @@ pub fn ambient_new<G: ParticleGround>(
 }
 
 /// `EEE2DBattlefieldAmbient::Step`: the age by the tick over the duration; ends past 1.
-pub fn ambient_step(r: &mut EffectOf<'_, EeGfxEffectAmbient>, tick_seconds: f32, duration: u32) -> OpResult {
+pub fn ambient_step(r: &mut EffectOf<'_, EffectAmbient>, tick_seconds: f32, duration: u32) -> OpResult {
     if lifetime::expired(&mut r.own.age, tick_seconds * 1000.0, duration) {
         Err(Stop::Ended)
     } else {
@@ -283,7 +282,7 @@ pub fn ambient_step(r: &mut EffectOf<'_, EeGfxEffectAmbient>, tick_seconds: f32,
 /// `EEE2DBattlefieldAmbient::Load`'s own reads after the base's (ignored) and the media load: the transformation,
 /// age, centre, type, rotation, size, slope flag and corners, each after the last succeeded; hidden by the slope
 /// flag whatever was read.
-pub fn load_ambient<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectAmbient>, f: &mut F) -> Result<()> {
+pub fn load_ambient<F: FileIo>(r: &mut EffectOf<'_, EffectAmbient>, f: &mut F) -> Result<()> {
     let a = &mut *r.own;
     let mut read = || {
         load_transformation(f, &mut a.transformation)?;
@@ -304,7 +303,7 @@ pub fn load_ambient<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectAmbient>, f: &mut
 }
 
 /// `EEE2DBattlefieldAmbient::Save`'s own writes after the base's (ignored).
-pub fn save_ambient<F: FileIo>(r: &EffectOf<'_, EeGfxEffectAmbient>, f: &mut F) -> Result<()> {
+pub fn save_ambient<F: FileIo>(r: &EffectOf<'_, EffectAmbient>, f: &mut F) -> Result<()> {
     let a = &*r.own;
     save_transformation(f, &a.transformation)?;
     f.write_f32(a.age)?;

@@ -589,7 +589,7 @@ pub(crate) fn delete_unit(unit: UnitHandle, sim_world: &mut ee_sim::World) {
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
 pub(crate) fn arrow_mesh_model(
     graphics: &ee_render::renderer::system::Graphics,
-) -> ee_render::scene::draw_names::EeGfxModel {
+) -> ee_render::scene::draw_names::DrawnModel {
     use ee_render::renderer::built_models::ModelCounts;
     let build = |x: &mut ee_render::scene::draw_list::DrawList| {
         let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "Unit Direction Model", 1);

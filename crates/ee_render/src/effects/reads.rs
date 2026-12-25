@@ -15,26 +15,26 @@ use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
 use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
 use ee_sim::world::{PlayerView, UnitView, WorldView};
 
-use crate::effects::additive::EeGfxUnitFrame;
-use crate::effects::beam::EeGfxBeamUnit;
-use crate::effects::confirm::EeGfxConfirmUnit;
-use crate::effects::glow::{EeGfxGlowPlace, EeGfxGlowSetUp};
-use crate::effects::icons::EeGfxIconUnit;
-use crate::effects::orbit::{EeGfxAnimation, EeGfxOrbital};
+use crate::effects::additive::UnitFrame;
+use crate::effects::beam::BeamUnit;
+use crate::effects::confirm::ConfirmUnit;
+use crate::effects::glow::{GlowSetUp, GlowStand};
+use crate::effects::icons::IconUnit;
+use crate::effects::orbit::{Orbital, PlayedAnimation};
 use crate::effects::smoke::SmokeUnit;
 use crate::effects::state::EffectBase;
 use crate::effects::tags::{self, TagPoints};
-use crate::effects::tracer::EeGfxTracerEnds;
-use crate::effects::vent::{EeGfxFrames, EeGfxVentPoints};
+use crate::effects::tracer::TracerEnds;
+use crate::effects::vent::{Frames, VentPoints};
 use crate::effects::world::unit_object;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
-use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
+use crate::scene::draw_names::{DrawnModel, DrawnTexture};
 use crate::scene::gobj_media::{GraphicMedia, GraphicParts, LoadedGraphic};
 use ee_sim::geom::graphic_store::{GraphicRow, GraphicTable};
 use ee_sim::geom::model_handle::ModelHandle;
-use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
+use ee_sim::world::effect_store::emitter::EmitterUnit;
 
 /// A tag point list's kind (`GetTagPoints`' second argument): which of a model's tag point classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -162,14 +162,9 @@ impl Gobj {
         self.fields().alpha_reference
     }
     /// Animation `i`'s start, frame time, count and last frame
-    pub fn frames(&self, i: usize) -> EeGfxFrames {
+    pub fn frames(&self, i: usize) -> Frames {
         let f = self.fields();
-        EeGfxFrames {
-            start: f.start_frames[i],
-            time: f.frame_times[i],
-            count: f.frame_counts[i],
-            last: f.last_frames[i],
-        }
+        Frames { start: f.start_frames[i], time: f.frame_times[i], count: f.frame_counts[i], last: f.last_frames[i] }
     }
     /// `mTagPoints[part]` (the weapon mounts)
     pub fn weapon_tags(&self, part: usize) -> Option<TagPoints> {
@@ -321,7 +316,7 @@ impl<'a> EffectScope<'a> {
 pub struct Ask<'a> {
     /// the effect's head as the operation lent it (`graphic_effect`, `mGraphicObject`, `mUnitModel`, `target`,
     /// `mFromUnit`, `mToUnit`, `model`, `mVolcanoModel`), read as the call left it
-    pub head: &'a std::cell::RefCell<crate::effects::effect::EeGfxEffectHead>,
+    pub head: &'a std::cell::RefCell<crate::effects::effect::EffectHead>,
     pub unit: EffectUnit<'a>,
 }
 
@@ -370,7 +365,7 @@ impl<'w> EffectViews<'w> {
 }
 
 impl Ask<'_> {
-    fn head<R>(&self, f: impl FnOnce(&crate::effects::effect::EeGfxEffectHead) -> R) -> R {
+    fn head<R>(&self, f: impl FnOnce(&crate::effects::effect::EffectHead) -> R) -> R {
         f(&self.head.borrow())
     }
     fn graphic_effect(&self) -> GraphicEffect<'_> {
@@ -402,7 +397,7 @@ impl Ask<'_> {
     }
     // ---- the members, the graphic effect, the world
     /// `model`, `mVolcanoModel`
-    pub fn plane_model(&self) -> EeGfxModel {
+    pub fn plane_model(&self) -> DrawnModel {
         self.head(|h| h.model)
     }
     /// The tracer beam's target's id for a save
@@ -500,9 +495,9 @@ impl Ask<'_> {
     }
     /// The command confirmation's unit: its position; a tree's id, class tile size and tile; a unit without hit points
     /// with a complex unit and a shared model: its model's top point and scale (`EEE3DCommandConfirmation::Step`)
-    pub fn confirm_unit(&self, sim_world: &ee_sim::World) -> EeGfxConfirmUnit {
+    pub fn confirm_unit(&self, sim_world: &ee_sim::World) -> ConfirmUnit {
         let (mut facts, dead_scale) = self.unit.read(sim_world, |w, u| {
-            let mut facts = EeGfxConfirmUnit { position: unit_position_in(w, &u), ..Default::default() };
+            let mut facts = ConfirmUnit { position: unit_position_in(w, &u), ..Default::default() };
             let class = u.class_in(w).expect("the unit's class");
             if class.tree() {
                 let (x, y) = u.tile_or_far();
@@ -538,19 +533,19 @@ impl Ask<'_> {
         self.object().is_none_or(|g| g.is_loaded())
     }
     /// `mGraphicObject->mModel`
-    pub fn model(&self) -> EeGfxModel {
-        EeGfxModel::loaded(self.object().as_ref().and_then(|g| g.shared_model()))
+    pub fn model(&self) -> DrawnModel {
+        DrawnModel::loaded(self.object().as_ref().and_then(|g| g.shared_model()))
     }
     /// `mGraphicObject->mModels[i]`
-    pub fn model_at(&self, i: u32) -> EeGfxModel {
-        EeGfxModel::loaded(self.object().as_ref().and_then(|g| g.model(i as usize)))
+    pub fn model_at(&self, i: u32) -> DrawnModel {
+        DrawnModel::loaded(self.object().as_ref().and_then(|g| g.model(i as usize)))
     }
     /// `mGraphicObject->mTextures[i]`
-    pub fn texture_at(&self, i: u32) -> EeGfxTexture {
-        EeGfxTexture::loaded(self.object().as_ref().and_then(|g| g.texture(i as usize)))
+    pub fn texture_at(&self, i: u32) -> DrawnTexture {
+        DrawnTexture::loaded(self.object().as_ref().and_then(|g| g.texture(i as usize)))
     }
     /// `mGraphicObject`'s animation `i`
-    pub fn frames(&self, i: u32) -> EeGfxFrames {
+    pub fn frames(&self, i: u32) -> Frames {
         self.object().map(|g| g.frames(i as usize)).unwrap_or_default()
     }
     /// `mGraphicObject->mLoops[i]`
@@ -558,47 +553,47 @@ impl Ask<'_> {
         self.object().is_some_and(|g| g.fields().loops[i as usize])
     }
     /// `mGraphicObject`'s animation 13 (the disease's and the virus's)
-    pub fn animation13(&self) -> EeGfxAnimation {
+    pub fn animation13(&self) -> PlayedAnimation {
         let f = self.object().map(|g| g.frames(13)).unwrap_or_default();
-        EeGfxAnimation { start: f.start, frame_time: f.time, frame_count: f.count }
+        PlayedAnimation { start: f.start, frame_time: f.time, frame_count: f.count }
     }
     pub fn orbital_count(&self) -> u32 {
         self.object().and_then(|g| Some(g.row.models()?.orbitals.len() as u32)).unwrap_or(0)
     }
-    pub fn orbital(&self, i: u32) -> EeGfxOrbital {
+    pub fn orbital(&self, i: u32) -> Orbital {
         let object = self.object().expect("the orbital model");
         let part = object.row.models().expect("the orbital model's row").orbitals[i as usize];
-        EeGfxOrbital { speed: part.speed, angle: part.angle }
+        Orbital { speed: part.speed, angle: part.angle }
     }
     /// The model of orbiting part `i`, none until the graphic is loaded.
-    pub fn orbital_model(&self, i: u32) -> EeGfxModel {
-        EeGfxModel::loaded(self.object().and_then(|g| g.with_parts(|p| p.orbitals.get(i as usize).copied())))
+    pub fn orbital_model(&self, i: u32) -> DrawnModel {
+        DrawnModel::loaded(self.object().and_then(|g| g.with_parts(|p| p.orbitals.get(i as usize).copied())))
     }
     /// `mUnitModel->mModels[0]->GetBoundingRadius(0)`
     pub fn unit_model_radius(&self) -> f32 {
         self.unit_model().as_ref().and_then(|g| g.model_info(0)?.radius(0)).unwrap_or_default()
     }
     /// `mUnitModel->mModels[i]`
-    pub fn unit_model_at(&self, i: u32) -> EeGfxModel {
-        EeGfxModel::loaded(self.unit_model().as_ref().and_then(|g| g.model(i as usize)))
+    pub fn unit_model_at(&self, i: u32) -> DrawnModel {
+        DrawnModel::loaded(self.unit_model().as_ref().and_then(|g| g.model(i as usize)))
     }
 
     // ---- the unit's reads
 
     /// `mUnit->mComplexUnit`'s frame and animation
-    pub fn unit_frame(&self, sim_world: &ee_sim::World) -> EeGfxUnitFrame {
-        self.view_complex(|c| EeGfxUnitFrame { frame: physical(&c).frame, animation: animation(&c) as u32 }, sim_world)
+    pub fn unit_frame(&self, sim_world: &ee_sim::World) -> UnitFrame {
+        self.view_complex(|c| UnitFrame { frame: physical(&c).frame, animation: animation(&c) as u32 }, sim_world)
     }
     /// The citizen beam's unit (`dynamic_cast<EEComplexUnit*>(unit)`)
-    pub fn beam_unit(&self, sim_world: &ee_sim::World) -> EeGfxBeamUnit {
+    pub fn beam_unit(&self, sim_world: &ee_sim::World) -> BeamUnit {
         if self.unit.handle.is_none() {
-            return EeGfxBeamUnit::default();
+            return BeamUnit::default();
         }
         self.unit.read(sim_world, |_, u| {
             if !u.is_complex() {
-                return EeGfxBeamUnit::default();
+                return BeamUnit::default();
             }
-            EeGfxBeamUnit { complex: true, animation: animation(&u) as i32, frame: physical(&u).frame as i32 }
+            BeamUnit { complex: true, animation: animation(&u) as i32, frame: physical(&u).frame as i32 }
         })
     }
     /// `EEE3DBlastWave`'s and `EEE3DShield`'s `FollowUnit`: to the unit's first tag point of kind 0x12 in its
@@ -671,7 +666,7 @@ impl Ask<'_> {
     }
     /// Vent `tag` and its aim at frame 0 in the unit's location scaled by its stats, and the vent's offset from the
     /// model's centre turned by that location (`EEE3DDamageVent::Step`)
-    pub fn vent_points(&self, tag: i32, sim_world: &ee_sim::World) -> EeGfxVentPoints {
+    pub fn vent_points(&self, tag: i32, sim_world: &ee_sim::World) -> VentPoints {
         let graphic = self.graphic_of(self.unit.handle, sim_world);
         let (c, a, location, scale) = self.view_complex(
             |c| (Some(c.key()), animation(&c), physical(&c).location, c.stats().expect("the unit's stats").scale()),
@@ -689,7 +684,7 @@ impl Ask<'_> {
         let center = center.unwrap_or_default();
         let translation =
             t.apply_vector(GeVector { x: offset.x - center.x, y: offset.y - center.y, z: offset.z - center.z });
-        EeGfxVentPoints { from: p_from, to: p_to, translation }
+        VentPoints { from: p_from, to: p_to, translation }
     }
 
     /// `EEE3DTracerBeam::Aim`'s ends: from the shooter's weapon tag point (on its turret part when the tag
@@ -702,7 +697,7 @@ impl Ask<'_> {
         target_point: Ge3DPoint,
         impact: Option<ee_sim::world::effect_store::tracer::LinkedImpact>,
         sim_world: &ee_sim::World,
-    ) -> (EeGfxTracerEnds, Option<Ge3DPoint>) {
+    ) -> (TracerEnds, Option<Ge3DPoint>) {
         let graphic = self.graphic_of(self.unit.handle, sim_world);
         let target = self.target();
         let int1 = self.graphic_effect().fields().int_param1;
@@ -756,7 +751,7 @@ impl Ask<'_> {
             start = from.apply_point(default_point);
         }
         let end = if target.handle.is_some() { to.apply_point(target_point) } else { target_point };
-        (EeGfxTracerEnds { start, end, has_target: target.handle.is_some() }, impact_at)
+        (TracerEnds { start, end, has_target: target.handle.is_some() }, impact_at)
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`); the damage smoke's (kind 0x2c) whole unit
@@ -800,8 +795,8 @@ impl Ask<'_> {
 
     /// The emitter's unit for its step: its death and hit points; followed (the graphic effect's flag 1),
     /// the tag point at its frame in its scaled location (turned by its turret part), else its position
-    pub fn emitter_unit(&self, tag_point_idx: u32, sim_world: &ee_sim::World) -> EeGfxEmitterUnit {
-        let mut facts = EeGfxEmitterUnit::default();
+    pub fn emitter_unit(&self, tag_point_idx: u32, sim_world: &ee_sim::World) -> EmitterUnit {
+        let mut facts = EmitterUnit::default();
         if self.unit.handle.is_none() {
             return facts;
         }
@@ -898,11 +893,11 @@ impl Ask<'_> {
         self.graphic_of(self.unit.handle, sim_world).map(|g| g.default_point()).unwrap_or_default()
     }
     /// The marching icons' unit (`EEE2DMarchingIcons`)
-    pub fn icon_unit(&self, sim_world: &ee_sim::World) -> Option<EeGfxIconUnit> {
+    pub fn icon_unit(&self, sim_world: &ee_sim::World) -> Option<IconUnit> {
         self.unit.handle?;
         Some(self.unit.read(sim_world, |w, u| {
             let class = u.class_in(w).expect("the unit's class");
-            let mut facts = EeGfxIconUnit {
+            let mut facts = IconUnit {
                 land_building: class.land_building(),
                 tile_size: class.unit_class().fields.tile_size,
                 ..Default::default()
@@ -942,9 +937,9 @@ impl Ask<'_> {
         (list, place, complex)
     }
     /// `EEE2DLightGlow::SetUp`: the light tags' count and the unit's place
-    pub fn glow_set_up(&self, terrain_z: &dyn Fn(f32, f32) -> f32, sim_world: &ee_sim::World) -> EeGfxGlowSetUp {
+    pub fn glow_set_up(&self, terrain_z: &dyn Fn(f32, f32) -> f32, sim_world: &ee_sim::World) -> GlowSetUp {
         let (list, position, _) = self.glow_tags(terrain_z, sim_world);
-        EeGfxGlowSetUp { count: count(list.as_ref()) as u32, position }
+        GlowSetUp { count: count(list.as_ref()) as u32, position }
     }
     /// Light tag `i`'s name (its model's tag point name)
     pub fn glow_tag_name(&self, i: u32, terrain_z: &dyn Fn(f32, f32) -> f32, sim_world: &ee_sim::World) -> Vec<u8> {
@@ -953,12 +948,8 @@ impl Ask<'_> {
     }
     /// `PlaceGlows`' unit: hidden for another player's cloaked unit or an unfinished land building; its
     /// light tags, its frame and its scaled location for `glow_point`
-    pub fn glow_place(
-        &self,
-        terrain_z: &dyn Fn(f32, f32) -> f32,
-        sim_world: &ee_sim::World,
-    ) -> (EeGfxGlowPlace, GlowPlace) {
-        let mut place = EeGfxGlowPlace { show: true, has_tags: false, position: Ge3DPoint::default() };
+    pub fn glow_place(&self, terrain_z: &dyn Fn(f32, f32) -> f32, sim_world: &ee_sim::World) -> (GlowStand, GlowPlace) {
+        let mut place = GlowStand { show: true, has_tags: false, position: Ge3DPoint::default() };
         let (list, position, p) = self.glow_tags(terrain_z, sim_world);
         let (frame, mut location, scale);
         match p {

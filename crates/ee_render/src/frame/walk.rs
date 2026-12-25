@@ -2,12 +2,12 @@
 //! room, the dead, a footprint counted once, the view tests and the free camera's exceptions) and a map object's or
 //! unit's point for the view test, the owned-food test `FillUnit` shares, the waypoint markers' tint by their
 //! carrier's id and `FillRenderLists`' music intensity. The game owns the walk over the visible tiles, the render
-//! records and the world: it gathers a unit's facts (`EeGfxUnitFacts`) and answers the set and view tests
+//! records and the world: it gathers a unit's facts (`WalkedUnit`) and answers the set and view tests
 //! ([`DrawnHost`]).
 //!
 //! Drawn only (the renderer's thread). The C++'s `long` is 32 bits on Windows.
 
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 use ee_data::known;
 use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
@@ -18,7 +18,7 @@ pub const MAX_OBJECTS: u32 = 0x600;
 
 /// What `IsUnitDrawn` reads of a unit, its complex unit, its tile and the frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxUnitFacts {
+pub struct WalkedUnit {
     /// a food resource with some left
     pub food: bool,
     pub has_complex: bool,
@@ -73,7 +73,7 @@ pub fn owned_food(food: bool, has_complex: bool, category: EEUnitCategory, owner
 }
 
 /// `IsUnitDrawn`: whether the unit is drawn this frame.
-pub fn unit_drawn<H: DrawnHost>(f: &EeGfxUnitFacts, h: &mut H, sim_world: &ee_sim::World) -> bool {
+pub fn unit_drawn<H: DrawnHost>(f: &WalkedUnit, h: &mut H, sim_world: &ee_sim::World) -> bool {
     let owned = owned_food(f.food, f.has_complex, f.category, f.owner_id);
     if !((f.seen || owned || f.free_camera) && f.scale != 0.0) {
         return false;
@@ -119,13 +119,13 @@ pub fn unit_drawn<H: DrawnHost>(f: &EeGfxUnitFacts, h: &mut H, sim_world: &ee_si
 
 /// A waypoint marker's tint by its carrier's id: two channels from the id's low 24 bits plus 1 and 2, the third from
 /// that number modulo 6, by the number modulo 3; fifths.
-pub fn waypoint_tint(carrier_id: i32) -> EeGfxColor {
+pub fn waypoint_tint(carrier_id: i32) -> GeColor {
     let id = carrier_id as u32 & 0xffffff;
     let (low, one, two) = ((id % 6) as f32 / 5.0, (id + 1) as f32 / 5.0, (id + 2) as f32 / 5.0);
     match id % 3 {
-        0 => EeGfxColor { red: low, green: one, blue: two },
-        1 => EeGfxColor { red: one, green: low, blue: two },
-        _ => EeGfxColor { red: two, green: one, blue: low },
+        0 => GeColor { red: low, green: one, blue: two },
+        1 => GeColor { red: one, green: low, blue: two },
+        _ => GeColor { red: two, green: one, blue: low },
     }
 }
 
@@ -181,16 +181,8 @@ mod tests {
         }
     }
 
-    fn unit() -> EeGfxUnitFacts {
-        EeGfxUnitFacts {
-            seen: true,
-            scale: 1.0,
-            tile_size: 1,
-            owner_id: 2,
-            tile_x: 10,
-            tile_y: 20,
-            ..Default::default()
-        }
+    fn unit() -> WalkedUnit {
+        WalkedUnit { seen: true, scale: 1.0, tile_size: 1, owner_id: 2, tile_x: 10, tile_y: 20, ..Default::default() }
     }
 
     #[test]
@@ -283,8 +275,8 @@ mod tests {
 
     #[test]
     fn waypoint_tints_and_music() {
-        assert_eq!(waypoint_tint(0), EeGfxColor { red: 0.0, green: 0.2, blue: 0.4 });
-        assert_eq!(waypoint_tint(7), EeGfxColor { red: 8.0 / 5.0, green: 0.2, blue: 9.0 / 5.0 });
+        assert_eq!(waypoint_tint(0), GeColor { red: 0.0, green: 0.2, blue: 0.4 });
+        assert_eq!(waypoint_tint(7), GeColor { red: 8.0 / 5.0, green: 0.2, blue: 9.0 / 5.0 });
         assert_eq!(waypoint_tint(-1), waypoint_tint(0xffffff));
         assert_eq!(music_intensity(3, 0.0, 0.0), 1);
         assert_eq!(music_intensity(3, 1.0, 10.0), 3);

@@ -6,15 +6,13 @@ use crate::effects::state::{load_point, save_point, OpResult, SaveVersion, Stop}
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::lifetime::Motion;
-pub use ee_sim::world::effect_store::particle::{
-    Particle as EeGfxEffectParticle, ParticleSetUp as EeGfxParticleSetUp, ParticleTick as EeGfxParticleTick,
-};
+pub use ee_sim::world::effect_store::particle::{Particle, ParticleSetUp, ParticleTick};
 use ee_sim::world::effect_store::particle::{Surface, Update};
 use ee_sim::world::effects::EffectRandom;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 impl ParticleState {
-    pub(super) fn display(&self) -> EeGfxEffectParticle {
+    pub(super) fn display(&self) -> Particle {
         self.view.as_deref().copied().unwrap_or(self.particle)
     }
 }
@@ -22,7 +20,7 @@ impl ParticleState {
 /// `EEE2DParticle::SetUp`'s and `EEE3DParticle::SetUp`'s state (the C++ sets the radius and loads the graphic):
 /// age 0, the turn (2D: one draw for the rotation when int param 1 is 0; 3D: yaw, pitch and roll), then the
 /// brightness in param 2 +- param 3 clamped to 0..1 (the 3D particle spells the range differently: kept).
-pub fn particle_set_up(rng: &EffectRandom, r: &mut EffectOf<'_, ParticleState>, s: &EeGfxParticleSetUp) {
+pub fn particle_set_up(rng: &EffectRandom, r: &mut EffectOf<'_, ParticleState>, s: &ParticleSetUp) {
     r.own.particle.set_up(r.base.kind, rng, s);
 }
 
@@ -39,7 +37,7 @@ pub trait ParticleGround {
 /// 2D particle also off the map).
 pub fn particle_update<G: ParticleGround>(
     r: &mut EffectOf<'_, ParticleState>,
-    t: &EeGfxParticleTick,
+    t: &ParticleTick,
     ground: &mut G,
 ) -> OpResult {
     let particle = r.own.particle;
@@ -128,13 +126,13 @@ pub fn save_particle<F: FileIo>(r: &EffectOf<'_, ParticleState>, f: &mut F) -> R
 }
 
 /// The terrain a bouncing particle asks (`gWorld.mMap->mTerrainMesh`).
-pub enum EeGfxParticleGround<'a> {
+pub enum ParticleGroundFacts<'a> {
     Terrain(&'a ee_sim::terrain::TerrainField),
     Flat,
     Empty,
 }
 
-impl EeGfxParticleGround<'_> {
+impl ParticleGroundFacts<'_> {
     pub(crate) fn valid(&self, x: u32, y: u32) -> bool {
         match self {
             Self::Terrain(t) => t.is_valid_tile(x, y),
@@ -150,26 +148,26 @@ impl EeGfxParticleGround<'_> {
     }
 }
 
-pub(crate) struct Ground<'a>(pub(crate) &'a EeGfxParticleGround<'a>);
+pub(crate) struct Ground<'a>(pub(crate) &'a ParticleGroundFacts<'a>);
 
 impl ParticleGround for Ground<'_> {
     fn is_valid_tile(&mut self, x: u32, y: u32) -> bool {
         self.0.valid(x, y)
     }
     fn is_space_tile(&mut self, x: u32, y: u32) -> bool {
-        matches!(self.0, EeGfxParticleGround::Terrain(t) if t.is_space_tile(x, y))
+        matches!(self.0, ParticleGroundFacts::Terrain(t) if t.is_space_tile(x, y))
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         self.0.z(x, y)
     }
     fn mesh_normal(&mut self, x: f32, y: f32) -> Ge3DPoint {
         match self.0 {
-            EeGfxParticleGround::Terrain(t) => {
+            ParticleGroundFacts::Terrain(t) => {
                 let n = t.mesh_normal(x, y);
                 Ge3DPoint { x: n.x, y: n.y, z: n.z }
             }
-            EeGfxParticleGround::Flat => Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 },
-            EeGfxParticleGround::Empty => Ge3DPoint::default(),
+            ParticleGroundFacts::Flat => Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 },
+            ParticleGroundFacts::Empty => Ge3DPoint::default(),
         }
     }
 }

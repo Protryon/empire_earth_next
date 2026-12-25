@@ -1,7 +1,7 @@
 //! What every effect saves and how its operations end. A family's own state, steps and save are in its own file; the
 //! transitions that the simulation needs too are in `ee_sim::world::effect_store`.
 
-pub use crate::effects::record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState, Region};
+pub use crate::effects::record::{EffectBase, EffectOf, EffectRecord, EffectState, Region};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effects::EffectRandom;
@@ -108,7 +108,7 @@ pub(crate) fn save_transformation<F: FileIo>(f: &mut F, t: &GeTransformation) ->
 /// loads it) and the unit's saved id (when its read was made: the caller keeps it for `RepairPointers`, even after a
 /// failed read, as the original).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGfxEffectLoaded {
+pub struct EffectLoaded {
     pub graphic_effect: Option<u32>,
     pub unit: Option<u32>,
 }
@@ -131,7 +131,7 @@ pub(crate) fn unit_to_save(unit: Option<u32>) -> u32 {
 
 /// `EEEffect::Load`: the graphic effect id, the region, the unit's id, the handle, the keeps-unit flag; the first
 /// error.
-pub fn load_base<F: FileIo>(r: &mut EffectBase, f: &mut F, out: &mut EeGfxEffectLoaded) -> Result<()> {
+pub fn load_base<F: FileIo>(r: &mut EffectBase, f: &mut F, out: &mut EffectLoaded) -> Result<()> {
     let graphic_effect = f.read_u32()?;
     out.graphic_effect = Some(graphic_effect);
     let region = (f.read_i32()?, f.read_i32()?);
@@ -172,7 +172,7 @@ pub fn save_3d<F: FileIo>(r: &EffectBase, f: &mut F) -> Result<()> {
 
 /// A 2D effect's part as saved (`EEEffect2DPart` without its graphic object and draw frame).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectPart {
+pub struct EffectPart {
     pub position: Ge3DPoint,
     pub tag: u32,
     pub frame: u32,
@@ -184,9 +184,9 @@ pub struct EeGfxEffectPart {
 pub trait EffectParts {
     /// a loaded part: the caller gives it the effect's graphic object, loads its media and keeps it when that
     /// succeeded; the media's result
-    fn push(&mut self, part: &EeGfxEffectPart) -> Result<()>;
+    fn push(&mut self, part: &EffectPart) -> Result<()>;
     fn count(&mut self) -> u32;
-    fn get(&mut self, i: u32) -> EeGfxEffectPart;
+    fn get(&mut self, i: u32) -> EffectPart;
 }
 
 /// `EEEffect2D::Load` after the base's (result ignored): the position, the radius, the parts; the first error,
@@ -195,7 +195,7 @@ pub fn load_2d<F: FileIo, P: EffectParts>(r: &mut EffectBase, f: &mut F, parts: 
     r.position = load_point(f)?;
     r.bounding_radius = f.read_f32()?;
     for _ in 0..f.read_i32()? {
-        let part = EeGfxEffectPart {
+        let part = EffectPart {
             position: load_point(f)?,
             tag: f.read_u32()?,
             frame: f.read_u32()?,

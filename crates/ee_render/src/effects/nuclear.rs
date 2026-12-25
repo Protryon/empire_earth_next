@@ -18,10 +18,10 @@ use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::floor_unsigned;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::state::{identity, EffectOf, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 /// The graphic's parts: the cloud and the stem (their texture is the graphic's texture 9).
 const CLOUD: u32 = 11;
@@ -32,7 +32,7 @@ const CORNER_Y: [f32; 4] = [1.0, 1.0, -1.0, -1.0];
 
 /// The nuclear explosion's and the energy wave's state beyond the aged record's (the wave's age is `aged.age`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectBlast {
+pub struct EffectBlast {
     /// the explosion's `mFlash` (0..1 over the duration) and `mRise` (0..1 over param 1), both saved, and the draw's
     pub flash: f32,
     pub draw_flash: f32,
@@ -53,7 +53,7 @@ pub struct EeGfxEffectBlast {
 /// A unit's tile facts (the nuclear explosion's place off the map): on the map (`tile_node`), the class's tile size
 /// and the unit's tile, as floats.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxUnitTile {
+pub struct UnitTile {
     pub on_map: bool,
     pub size: f32,
     pub x: f32,
@@ -63,7 +63,7 @@ pub struct EeGfxUnitTile {
 /// What the nuclear explosion and the energy wave ask.
 pub trait BlastHost: EffectHost {
     fn complex_position(&mut self) -> Ge3DPoint;
-    fn unit_tile(&mut self) -> EeGfxUnitTile;
+    fn unit_tile(&mut self) -> UnitTile;
     fn terrain_z(&mut self, x: f32, y: f32) -> f32;
     fn unit_hidden(&mut self) -> bool;
     fn space_tile(&mut self, x: u32, y: u32) -> bool;
@@ -73,7 +73,7 @@ pub trait BlastHost: EffectHost {
 pub(crate) fn blast<H: BlastHost>(
     op: EffectOp,
     r: &mut EffectOf<'_, BlastState>,
-    g: &EeGfxGraphicFacts,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     if r.base.kind == GraphicKind::ENERGY_WAVE {
@@ -120,7 +120,7 @@ pub(crate) fn blast<H: BlastHost>(
             Ok(())
         }
         EffectOp::Step => {
-            let &EeGfxGraphicFacts { param1: rise_time, param2: scroll_time, .. } = g;
+            let &GraphicFacts { param1: rise_time, param2: scroll_time, .. } = g;
             let elapsed = g.tick_seconds * 1000.0;
             {
                 let b = &mut r.own.blast;
@@ -147,7 +147,7 @@ fn opacity(rise: f32) -> f32 {
 }
 
 /// The explosion's draw.
-fn draw_explosion(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+fn draw_explosion(r: Shown<'_, BlastState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let camera = x.camera();
     let flash = x.standing_plane();
     let (draw_rise, draw_scroll, draw_flash, t) =
@@ -190,7 +190,7 @@ fn draw_explosion(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dy
     x.light(light);
     x.depth_range(0.0, 0.0);
     x.set_zcompare(CompareFunction::Less);
-    x.model_color(flash, EeGfxColor::WHITE);
+    x.model_color(flash, GeColor::WHITE);
     x.model_material_opacity(flash, 1.0);
     let mut f = camera;
     f.place(&position);
@@ -202,7 +202,7 @@ fn draw_explosion(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dy
 }
 
 /// The energy wave's virtuals.
-fn wave<H: BlastHost>(op: EffectOp, r: &mut EffectOf<'_, BlastState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn wave<H: BlastHost>(op: EffectOp, r: &mut EffectOf<'_, BlastState>, g: &GraphicFacts, h: &mut H) -> OpResult {
     match op {
         EffectOp::Start(EffectStart::OnUnit(_)) => {
             {
@@ -242,7 +242,7 @@ fn wave<H: BlastHost>(op: EffectOp, r: &mut EffectOf<'_, BlastState>, g: &EeGfxG
             Ok(())
         }
         EffectOp::Step => {
-            let &EeGfxGraphicFacts { param1: wave_time, .. } = g;
+            let &GraphicFacts { param1: wave_time, .. } = g;
             let elapsed = g.tick_seconds * 1000.0;
             {
                 let b = &mut r.own.blast;
@@ -293,8 +293,8 @@ pub(crate) fn save_blast<F: FileIo>(r: &EffectOf<'_, BlastState>, f: &mut F) -> 
 }
 
 /// The energy wave: a square on the ground, nothing while its unit is hidden.
-fn draw_wave(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    let &EeGfxGraphicFacts { param4: brightness, param5: raised, .. } = g;
+fn draw_wave(r: Shown<'_, BlastState>, g: &GraphicFacts, x: &mut DrawList) {
+    let &GraphicFacts { param4: brightness, param5: raised, .. } = g;
     let (hidden, t, draw_phase, heights) =
         (r.own.blast.hidden, r.base.transformation, r.own.blast.draw_phase, r.own.blast.heights);
     if hidden {
@@ -302,12 +302,12 @@ fn draw_wave(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, x: &mut DrawList) 
     }
     let center = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: raised + t.m[2][3] };
     let reference = g.alpha_ref;
-    let white = EeGfxColor::WHITE;
+    let white = GeColor::WHITE;
     x.ground_quad(&center, white, 0.0, g.size * draw_phase * 2.0, &heights, brightness, reference);
 }
 
 /// The nuclear explosion or the energy wave.
-pub(crate) fn draw(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+pub(crate) fn draw(r: Shown<'_, BlastState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     if r.base.kind == GraphicKind::ENERGY_WAVE {
         draw_wave(r, g, x);
     } else {

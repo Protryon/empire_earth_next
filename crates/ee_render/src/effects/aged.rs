@@ -6,16 +6,16 @@
 
 use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::effects::host::EffectHost;
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::record::EffectBase;
 use crate::effects::state::{identity, load_transformation, save_transformation, EffectOf, OpResult, Stop};
 use crate::gestate::CompareFunction;
 use crate::scene::draw_list::DrawList;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::world::effect_store::lifetime;
-pub use ee_sim::world::effect_store::lifetime::TimedTick as EeGfxTimedTick;
+pub use ee_sim::world::effect_store::lifetime::TimedTick;
 use ee_sim::world::effect_store::lifetime::{AgeStep, Motion};
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -30,8 +30,8 @@ pub trait AgedHost: EffectHost {
 /// The water splash's and the screen flash's virtuals.
 pub(crate) fn aged<H: AgedHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectAged>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectAged>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     let flash = r.base.kind == GraphicKind::SCREEN_FLASH;
@@ -81,7 +81,7 @@ pub(crate) fn aged<H: AgedHost>(
 }
 
 /// The splash's draw.
-fn draw_splash(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+fn draw_splash(r: Shown<'_, EffectAged>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let (t, draw_age) = (r.base.transformation, r.own.draw_age);
     let flatness = 1.0 - draw_age * draw_age;
     let model = pictures.model();
@@ -98,7 +98,7 @@ fn draw_splash(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, pictures: &
 }
 
 /// The flash's draw.
-fn draw_flash(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+fn draw_flash(r: Shown<'_, EffectAged>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let mut camera = x.camera();
     let model = x.standing_plane();
     let (t, draw_age) = (r.base.transformation, r.own.draw_age);
@@ -109,7 +109,7 @@ fn draw_flash(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, pictures: &d
     x.light(value);
     x.depth_range(0.0, 0.0);
     x.set_zcompare(CompareFunction::Less);
-    x.model_color(model, EeGfxColor::WHITE);
+    x.model_color(model, GeColor::WHITE);
     x.model_material_opacity(model, 1.0);
     camera.place(&location);
     x.model_transform(model, &camera);
@@ -120,12 +120,7 @@ fn draw_flash(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, pictures: &d
 }
 
 /// The water splash or the screen flash.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectAged>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, EffectAged>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     if r.base.kind == GraphicKind::SCREEN_FLASH {
         draw_flash(r, g, pictures, x);
     } else {
@@ -136,7 +131,7 @@ pub(crate) fn draw(
 /// The aged effects' state (water splash, shock wave, screen flash, water ripple, blast wave; the teleport's and the
 /// time warp's age in milliseconds).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxEffectAged {
+pub struct EffectAged {
     /// `mAge`: 0..1 over the duration, the teleport's and time warp's in ms (saved)
     pub age: f32,
     /// the water ripple's own `transformation`, at water level (saved)
@@ -148,21 +143,15 @@ pub struct EeGfxEffectAged {
     pub location: Ge3DPoint,
 }
 
-impl Default for EeGfxEffectAged {
-    fn default() -> EeGfxEffectAged {
-        EeGfxEffectAged {
-            age: 0.0,
-            transformation: identity(),
-            aging: false,
-            draw_age: 0.0,
-            location: Ge3DPoint::default(),
-        }
+impl Default for EffectAged {
+    fn default() -> EffectAged {
+        EffectAged { age: 0.0, transformation: identity(), aging: false, draw_age: 0.0, location: Ge3DPoint::default() }
     }
 }
 
 /// The aged effects' `Step`: the age by the tick in ms over the duration; finished once past 1 (the screen flash
 /// at 1). The ripple, still young, sits at water level and asks whether its tile is blocked: it ends unless it is.
-pub fn aged_step(r: &mut EffectOf<'_, EeGfxEffectAged>, tick_seconds: f32, duration: u32) -> AgeStep {
+pub fn aged_step(r: &mut EffectOf<'_, EffectAged>, tick_seconds: f32, duration: u32) -> AgeStep {
     let a = &mut *r.own;
     lifetime::age_step(r.base.kind, &mut a.age, &mut a.transformation, tick_seconds, duration)
 }
@@ -173,11 +162,7 @@ pub fn aged_step(r: &mut EffectOf<'_, EeGfxEffectAged>, tick_seconds: f32, durat
 ///   speed times the tick in seconds; they end past the duration.
 ///
 /// True when it moved: the caller moves it to its new transformation's region.
-pub fn timed_step(
-    base: &mut EffectBase,
-    a: &mut EeGfxEffectAged,
-    t: &EeGfxTimedTick,
-) -> std::result::Result<bool, Stop> {
+pub fn timed_step(base: &mut EffectBase, a: &mut EffectAged, t: &TimedTick) -> std::result::Result<bool, Stop> {
     match t.step(base.kind, &mut a.age, a.aging, &mut base.transformation.m[2][3]) {
         Motion::Moved => Ok(true),
         Motion::Finished => Err(Stop::Ended),
@@ -187,7 +172,7 @@ pub fn timed_step(
 
 /// The aged effects' own Load after the base's and the media load: the ripple's transformation, then the age, then
 /// the blast wave's aging flag; the first error.
-pub fn load_aged<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectAged>, f: &mut F) -> Result<()> {
+pub fn load_aged<F: FileIo>(r: &mut EffectOf<'_, EffectAged>, f: &mut F) -> Result<()> {
     let a = &mut *r.own;
     if r.base.kind == GraphicKind::WATER_RIPPLE {
         // the original ignores its result
@@ -201,7 +186,7 @@ pub fn load_aged<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectAged>, f: &mut F) ->
 }
 
 /// The aged effects' own Save.
-pub fn save_aged<F: FileIo>(r: &EffectOf<'_, EeGfxEffectAged>, f: &mut F) -> Result<()> {
+pub fn save_aged<F: FileIo>(r: &EffectOf<'_, EffectAged>, f: &mut F) -> Result<()> {
     let a = &*r.own;
     if r.base.kind == GraphicKind::WATER_RIPPLE {
         let _ = save_transformation(f, &a.transformation);
@@ -220,7 +205,7 @@ mod tests;
 /// `Load` or `Save`; the base's and the media's results are ignored.
 pub(crate) fn aged_file<H: EffectHost, F: FileIo>(
     load: bool,
-    r: &mut EffectOf<'_, EeGfxEffectAged>,
+    r: &mut EffectOf<'_, EffectAged>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {

@@ -11,7 +11,7 @@ use ee_data::pixel;
 use ee_data::pixel::PixelFormatId::A8R8G8B8;
 
 use crate::scene::mesh::Mesh;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 /// The image's pixel scale (1 / 255).
 const PIXEL_SCALE: f32 = 1.0 / 255.0;
@@ -21,18 +21,18 @@ const COLOR_BIAS: f32 = 0.35;
 const SIXTH: f32 = 1.0 / 6.0;
 const THIRD: f32 = 1.0 / 3.0;
 /// The image's side (`textures\Volcano.png`, 19 x 19).
-pub const EE_GFX_VOLCANO_IMAGE_SIDE: usize = 19;
+pub const VOLCANO_IMAGE_SIDE: usize = 19;
 
 /// The terrain under a volcano.
 pub trait VolcanoTerrain {
     /// `mTerrainMesh.GetZ(x, y)`.
     fn z(&mut self, x: u32, y: u32) -> f32;
     /// `EETerrainTable::Get(mTerrainMesh.GetTextureSetID(x, y))->mColor`.
-    fn color(&mut self, x: u32, y: u32) -> EeGfxColor;
+    fn color(&mut self, x: u32, y: u32) -> GeColor;
     /// `mTerrainMesh.GetIsValidTile(x, y)`.
     fn valid_tile(&mut self, x: u32, y: u32) -> bool;
     /// `EEMap::GetVertexColor(x, y, corner)`.
-    fn light(&mut self, x: i32, y: i32, corner: Corner) -> EeGfxColor;
+    fn light(&mut self, x: i32, y: i32, corner: Corner) -> GeColor;
 }
 
 /// A tile's corner as `EEMap::GetVertexColor` numbers them (0 bottom-left, 1 bottom-right, 2 top-left, 3 top-right).
@@ -57,7 +57,7 @@ impl Corner {
 
 /// A volcano: its area (`area`) and centre (`center`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxVolcanoArea {
+pub struct VolcanoArea {
     pub left: f32,
     pub top: f32,
     pub right: f32,
@@ -67,7 +67,7 @@ pub struct EeGfxVolcanoArea {
 
 /// The mesh's sizes: the vertices a side, the vertices and the triangles.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGfxVolcanoSizes {
+pub struct VolcanoSizes {
     pub side: i32,
     pub vertices: i32,
     pub polygons: i32,
@@ -76,17 +76,17 @@ pub struct EeGfxVolcanoSizes {
 /// What a build leaves: the highest terrain height under the area, the centre's z after it and the writes dropped
 /// past the arrays.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxVolcanoBuilt {
+pub struct VolcanoBuilt {
     pub maximum: f32,
     pub center_z: f32,
     pub dropped: u32,
 }
 
 /// The sizes of a volcano `width` tiles wide (`area.GetWidth()`).
-pub fn sizes(width: f32) -> EeGfxVolcanoSizes {
+pub fn sizes(width: f32) -> VolcanoSizes {
     let tiles = um::floor(width);
     let side = tiles.wrapping_mul(3).wrapping_add(1);
-    EeGfxVolcanoSizes { side, vertices: side.wrapping_mul(side), polygons: tiles.wrapping_mul(tiles).wrapping_mul(18) }
+    VolcanoSizes { side, vertices: side.wrapping_mul(side), polygons: tiles.wrapping_mul(tiles).wrapping_mul(18) }
 }
 
 /// The original's clamp: a -0 comes out +0 (`f32::clamp` keeps it).
@@ -101,17 +101,17 @@ fn clamp01(v: f32) -> f32 {
     }
 }
 
-fn tinted(c: EeGfxColor, light: EeGfxColor) -> EeGfxColor {
-    EeGfxColor {
+fn tinted(c: GeColor, light: GeColor) -> GeColor {
+    GeColor {
         red: light.red * c.red * COLOR_SCALE + COLOR_BIAS,
         green: c.green * light.green * COLOR_SCALE + COLOR_BIAS,
         blue: c.blue * light.blue * COLOR_SCALE + COLOR_BIAS,
     }
 }
 
-fn blended(b: f32, image: EeGfxColor, cell: EeGfxColor) -> EeGfxColor {
+fn blended(b: f32, image: GeColor, cell: GeColor) -> GeColor {
     let rest = 1.0 - b;
-    EeGfxColor {
+    GeColor {
         red: b * image.red + cell.red * rest,
         green: b * image.green + cell.green * rest,
         blue: b * image.blue + cell.blue * rest,
@@ -126,22 +126,22 @@ pub fn image(
     side: i32,
     pixels: &[u32],
     row: usize,
-    colors: &mut [EeGfxColor],
+    colors: &mut [GeColor],
     heights: &mut [f32],
 ) -> u32 {
     let mut dropped = 0u32;
-    colors.fill(EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
+    colors.fill(GeColor { red: 1.0, green: 1.0, blue: 1.0 });
     let vertices = colors.len().min(heights.len());
     let side = side.max(0) as usize;
-    for i in 0..EE_GFX_VOLCANO_IMAGE_SIDE {
-        for j in 0..EE_GFX_VOLCANO_IMAGE_SIDE {
+    for i in 0..VOLCANO_IMAGE_SIDE {
+        for j in 0..VOLCANO_IMAGE_SIDE {
             let value = pixels.get(i + j * row).copied().unwrap_or(0);
             let index = i + j * side;
             if index >= vertices {
                 dropped += 1;
                 continue;
             }
-            colors[index] = EeGfxColor {
+            colors[index] = GeColor {
                 red: pixel::unpack_red(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
                 green: pixel::unpack_green(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
                 blue: pixel::unpack_blue(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
@@ -155,13 +155,13 @@ pub fn image(
 /// `BuildModel`'s mesh over the image's `colors` and `heights` (`image`); `points` and `heights` are the effect's
 /// `mPoints` and `heights` (one per vertex).
 pub fn build(
-    a: &EeGfxVolcanoArea,
-    colors: &[EeGfxColor],
+    a: &VolcanoArea,
+    colors: &[GeColor],
     terrain: &mut dyn VolcanoTerrain,
     points: &mut [Ge3DPoint],
     heights: &mut [f32],
     mesh: &mut Mesh,
-) -> EeGfxVolcanoBuilt {
+) -> VolcanoBuilt {
     let mut dropped = 0u32;
     let mut center = a.center;
     let mut maximum = 1.1754944e-38f32;
@@ -175,8 +175,8 @@ pub fn build(
     let fade = 1.0 / center.distance_to(top_point) * 4.0;
     let fade2 = 1.0 / center.distance_to(top_point) * 4.0;
     // a color past the array: dropped, white in its place
-    let color_at = |colors: &[EeGfxColor], i: i32| usize::try_from(i).ok().and_then(|i| colors.get(i)).copied();
-    let mut cell_colors = [[EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 }; 4]; 4];
+    let color_at = |colors: &[GeColor], i: i32| usize::try_from(i).ok().and_then(|i| colors.get(i)).copied();
+    let mut cell_colors = [[GeColor { red: 1.0, green: 1.0, blue: 1.0 }; 4]; 4];
     let mut cell_heights = [[0.0f32; 4]; 4];
     let mut y = um::floor(a.top);
     let mut row_base: i32 = 0;
@@ -214,12 +214,12 @@ pub fn build(
             for r in 0..=3usize {
                 let t = r as f32 * THIRD;
                 let s = 1.0 - t;
-                let left = EeGfxColor {
+                let left = GeColor {
                     red: c0.red * t + s * c1.red,
                     green: c1.green * s + c0.green * t,
                     blue: c1.blue * s + c0.blue * t,
                 };
-                let rc = EeGfxColor {
+                let rc = GeColor {
                     red: c3.red * t + s * c2.red,
                     green: c3.green * t + c2.green * s,
                     blue: c3.blue * t + c2.blue * s,
@@ -229,7 +229,7 @@ pub fn build(
                 for c in 0..=3usize {
                     let rw = c as f32 * THIRD;
                     let w = 1.0 - rw;
-                    cell_colors[c][r] = EeGfxColor {
+                    cell_colors[c][r] = GeColor {
                         red: rc.red * rw + left.red * w,
                         green: rc.green * rw + left.green * w,
                         blue: rc.blue * rw + left.blue * w,
@@ -301,7 +301,7 @@ pub fn build(
                     color_index = color_index.wrapping_add(1);
                     color_next = color_next.wrapping_add(1);
                     dropped += found.iter().filter(|c| c.is_none()).count() as u32;
-                    let [s0, s1, s2, s3] = found.map(|c| c.unwrap_or(EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 }));
+                    let [s0, s1, s2, s3] = found.map(|c| c.unwrap_or(GeColor { red: 1.0, green: 1.0, blue: 1.0 }));
                     let k0 = blended(b1, s0, cell_colors[prev][next]);
                     let k1 = blended(b2, s1, cell_colors[prev][r]);
                     let k2 = blended(b3, s2, cell_colors[c][r]);
@@ -344,7 +344,7 @@ pub fn build(
             heights[index] = blend * points[index].z + (1.0 - blend) * (maximum + heights[index]);
         }
     }
-    EeGfxVolcanoBuilt { maximum, center_z: center.z, dropped: dropped + mesh.dropped }
+    VolcanoBuilt { maximum, center_z: center.z, dropped: dropped + mesh.dropped }
 }
 
 #[cfg(test)]
@@ -357,22 +357,22 @@ mod tests {
         fn z(&mut self, x: u32, y: u32) -> f32 {
             x as f32 * 0.25 + y as f32 * 0.125
         }
-        fn color(&mut self, _: u32, _: u32) -> EeGfxColor {
-            EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 }
+        fn color(&mut self, _: u32, _: u32) -> GeColor {
+            GeColor { red: 0.5, green: 0.25, blue: 1.0 }
         }
         fn valid_tile(&mut self, x: u32, _: u32) -> bool {
             x.is_multiple_of(2)
         }
-        fn light(&mut self, _: i32, _: i32, corner: Corner) -> EeGfxColor {
-            EeGfxColor { red: 1.0, green: corner as i32 as f32 * 0.25, blue: 1.0 }
+        fn light(&mut self, _: i32, _: i32, corner: Corner) -> GeColor {
+            GeColor { red: 1.0, green: corner as i32 as f32 * 0.25, blue: 1.0 }
         }
     }
 
     #[test]
     fn a_six_tile_volcano_covers_its_grid() {
         let s = sizes(6.0);
-        assert_eq!(s, EeGfxVolcanoSizes { side: 19, vertices: 361, polygons: 648 });
-        let a = EeGfxVolcanoArea {
+        assert_eq!(s, VolcanoSizes { side: 19, vertices: 361, polygons: 648 });
+        let a = VolcanoArea {
             left: 37.0,
             top: 53.0,
             right: 43.0,
@@ -385,7 +385,7 @@ mod tests {
         let mut v = vec![MeshVertex::default(); 361];
         let mut t = vec![None; 648];
         let mut m = Mesh::new(&mut v, &mut t);
-        let mut colors = vec![EeGfxColor::default(); 361];
+        let mut colors = vec![GeColor::default(); 361];
         assert_eq!(image(4.0, s.side, &pixels, 20, &mut colors, &mut heights), 0);
         assert_eq!(colors[0].red, 0.0);
         let r = build(&a, &colors, &mut Slope, &mut points, &mut heights, &mut m);

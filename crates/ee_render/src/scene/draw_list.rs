@@ -19,7 +19,7 @@ use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::effects::draw::Look;
-use crate::effects::op::EeGfxGraphicFacts;
+use crate::effects::op::GraphicFacts;
 use crate::renderer::built_models::{BuiltModelId, EffectPlane, ModelCounts};
 use crate::renderer::model_store::ModelDrawState;
 use crate::renderer::posed_models::{Pose, PosedModel, PosedPart};
@@ -27,11 +27,11 @@ use crate::renderer::scene_state::{FogAttributes, SceneCamera, SceneState, Shadi
 use crate::renderer::system::System;
 use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
 use crate::renderer::Renderer;
-use crate::scene::draw_names::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont};
-use crate::scene::lighting::{EeGfxLighting, EeGfxLightingInputs};
+use crate::scene::draw_names::{DrawnLabel, DrawnLine, DrawnModel, DrawnTexture, LabelFont, TextureLoading};
+use crate::scene::lighting::{LightingInputs, SceneLighting};
 use crate::scene::mesh::{MeshTriangle, MeshVertex};
 use crate::scene::quad_batches::BatchRecorder;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 #[cfg(test)]
 use crate::scene::tables;
 use crate::scene::tables::RasterTables;
@@ -68,9 +68,9 @@ pub struct SceneReads {
     /// the main viewport's camera inverse
     pub camera_inverse: GeTransformation,
     /// the standing plane model (`GameScene::effect_plane`)
-    pub standing_plane: EeGfxModel,
+    pub standing_plane: DrawnModel,
     /// what the lighting set-ups read (the environment's colours and intensities, the light fade, the sun ...)
-    pub lighting: EeGfxLightingInputs,
+    pub lighting: LightingInputs,
     pub fog: FogAnswer,
     pub screen: ScreenAnswer,
 }
@@ -92,26 +92,26 @@ pub enum Resources {
 pub enum BuildOp {
     /// a model made (`model`, the made one)
     Create {
-        model: EeGfxModel,
+        model: DrawnModel,
         name: String,
         polygons: u32,
         vertices: u32,
         flags: u32,
     },
-    Reference(EeGfxModel),
-    Dereference(EeGfxModel),
+    Reference(DrawnModel),
+    Dereference(DrawnModel),
     Point {
-        model: EeGfxModel,
+        model: DrawnModel,
         index: u32,
         point: Ge3DPoint,
     },
     Store {
-        model: EeGfxModel,
+        model: DrawnModel,
         vertices: usize,
         triangles: usize,
     },
     Ranges {
-        model: EeGfxModel,
+        model: DrawnModel,
         polygons: u32,
         vertices: u32,
     },
@@ -119,7 +119,7 @@ pub enum BuildOp {
     Normals,
     LoadTexture {
         name: String,
-        load: EeGfxTextureLoad,
+        load: TextureLoading,
     },
 }
 
@@ -143,7 +143,7 @@ impl std::fmt::Display for BuildOp {
             BuildOp::Bounds => write!(f, "bounds"),
             BuildOp::Normals => write!(f, "normals"),
             BuildOp::Point { index, point: p, .. } => write!(f, "point {index} {} {} {}", p.x, p.y, p.z),
-            BuildOp::LoadTexture { name, load: EeGfxTextureLoad { request, stage } } => write!(
+            BuildOp::LoadTexture { name, load: TextureLoading { request, stage } } => write!(
                 f,
                 "texture {name} {} {} {} {} {:?} {:?} {:?}",
                 request.pixel_depth,
@@ -172,7 +172,7 @@ pub enum SpriteKind {
 pub struct Sprite {
     pub kind: SpriteKind,
     pub position: Ge3DPoint,
-    pub color: EeGfxColor,
+    pub color: GeColor,
     pub rotation: f32,
     pub size: f32,
     pub alpha: f32,
@@ -184,7 +184,7 @@ pub struct Sprite {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroundQuad {
     pub center: Ge3DPoint,
-    pub color: EeGfxColor,
+    pub color: GeColor,
     pub yaw: f32,
     pub size: f32,
     pub heights: [f32; 4],
@@ -198,7 +198,7 @@ pub struct GroundStrip {
     pub from: Ge3DPoint,
     pub to: Ge3DPoint,
     pub width: f32,
-    pub color: EeGfxColor,
+    pub color: GeColor,
     pub offset: (f32, f32),
     pub size: (f32, f32),
     pub alpha: f32,
@@ -210,7 +210,7 @@ pub struct GroundStrip {
 /// a screen-space line or text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawItem {
-    TextureWrap(EeGfxTexture),
+    TextureWrap(DrawnTexture),
     Sprite(Sprite),
     GroundQuad(GroundQuad),
     GroundStrip(GroundStrip),
@@ -227,11 +227,11 @@ pub enum DrawItem {
     /// a bar's rhombus with its corner colours
     Bar {
         rect: GeRectangle,
-        colors: [EeGfxColor; 4],
+        colors: [GeColor; 4],
     },
     /// screen lines in the line texture from u `start_u` to `end_u`, one batch
     ScreenLines {
-        lines: Vec<EeGfxScreenLine>,
+        lines: Vec<DrawnLine>,
         start_u: f32,
         end_u: f32,
     },
@@ -240,7 +240,7 @@ pub enum DrawItem {
         text: Vec<u8>,
         x: f32,
         y: f32,
-        color: EeGfxColor,
+        color: GeColor,
         font: LabelFont,
         view: GeRectangle,
         strip: GeRectangle,
@@ -262,8 +262,8 @@ impl SceneReads {
             state,
             camera: renderer.scene_view().camera,
             camera_inverse: viewport.camera_inverse,
-            standing_plane: EeGfxModel::built(media.built_counts.effect_plane(EffectPlane::Standing)),
-            lighting: EeGfxLightingInputs::of(renderer),
+            standing_plane: DrawnModel::built(media.built_counts.effect_plane(EffectPlane::Standing)),
+            lighting: LightingInputs::of(renderer),
             fog: FogAnswer::Computed,
             screen: ScreenAnswer::Viewport {
                 viewport: Box::new(viewport),
@@ -303,7 +303,7 @@ pub struct DrawList<'s> {
     pass_fog: bool,
     items: Vec<DrawItem>,
     /// the poses that the list has made so far, each by its model (a root or a built one)
-    poses: Vec<(EeGfxModel, ModelDrawState)>,
+    poses: Vec<(DrawnModel, ModelDrawState)>,
     /// The graphics system the list is made in, lent for each build or read.
     held: Option<Held<'s>>,
 }
@@ -363,69 +363,69 @@ impl DrawList<'_> {
     // ---- model building and texture loads (done at once: their answers are read)
 
     /// `CreateModel(polygons, vertices, 1, 0, 1, 0, name, flags)` as a model built in Rust.
-    pub fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
+    pub fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> DrawnModel {
         let ModelCounts { polygons, vertices } = counts;
         let model = self.tables(|t| t.create_model(counts, name, flags));
         self.build(BuildOp::Create { model, name: name.to_owned(), polygons, vertices, flags });
         model
     }
-    pub fn model_reference(&mut self, model: EeGfxModel) {
+    pub fn model_reference(&mut self, model: DrawnModel) {
         if self.live() {
             self.tables(|t| t.reference(model));
         }
         self.build(BuildOp::Reference(model));
     }
-    pub fn model_dereference(&mut self, model: EeGfxModel) {
+    pub fn model_dereference(&mut self, model: DrawnModel) {
         if self.live() {
             self.tables(|t| t.dereference(model));
         }
         self.build(BuildOp::Dereference(model));
     }
     /// A built model's mesh stored (`EEEffectMesh::Store`), at once: its bounds and readers follow.
-    pub fn store_mesh(&mut self, model: EeGfxModel, vertices: &[MeshVertex], triangles: &[MeshTriangle]) {
+    pub fn store_mesh(&mut self, model: DrawnModel, vertices: &[MeshVertex], triangles: &[MeshTriangle]) {
         self.tables(|t| t.store_mesh(model, vertices, triangles));
         self.build(BuildOp::Store { model, vertices: vertices.len(), triangles: triangles.len() });
     }
     /// Material 0 over `polygons` and `vertices`.
-    pub fn material_ranges(&mut self, model: EeGfxModel, polygons: u32, vertices: u32) {
+    pub fn material_ranges(&mut self, model: DrawnModel, polygons: u32, vertices: u32) {
         if self.live() {
             self.tables(|t| t.material_ranges(model, polygons, vertices));
         }
         self.build(BuildOp::Ranges { model, polygons, vertices });
     }
     /// The bounding volumes computed over the mesh as stored and moved.
-    pub fn model_bounds(&mut self, model: EeGfxModel) {
+    pub fn model_bounds(&mut self, model: DrawnModel) {
         if self.live() {
             self.tables(|t| t.bounds(model));
         }
         self.build(BuildOp::Bounds);
     }
     /// The normals computed.
-    pub fn model_normals(&mut self, model: EeGfxModel) {
+    pub fn model_normals(&mut self, model: DrawnModel) {
         if self.live() {
             self.tables(|t| t.normals(model));
         }
         self.build(BuildOp::Normals);
     }
     /// A built model's vertex count (0 for any other).
-    pub fn vertex_count(&mut self, model: EeGfxModel) -> u32 {
+    pub fn vertex_count(&mut self, model: DrawnModel) -> u32 {
         match (&self.resources, model) {
             #[cfg(test)]
-            (Resources::Log { vertices, .. }, EeGfxModel::None | EeGfxModel::Loaded(_)) => vertices.len() as u32,
+            (Resources::Log { vertices, .. }, DrawnModel::None | DrawnModel::Loaded(_)) => vertices.len() as u32,
             _ => self.tables(|t| t.vertex_count(model)),
         }
     }
-    pub fn vertex_point(&mut self, model: EeGfxModel, index: u32) -> Ge3DPoint {
+    pub fn vertex_point(&mut self, model: DrawnModel, index: u32) -> Ge3DPoint {
         match (&self.resources, model) {
             #[cfg(test)]
-            (Resources::Log { vertices, .. }, EeGfxModel::None | EeGfxModel::Loaded(_)) => vertices[index as usize],
+            (Resources::Log { vertices, .. }, DrawnModel::None | DrawnModel::Loaded(_)) => vertices[index as usize],
             _ => self.tables(|t| t.vertex_point(model, index)),
         }
     }
-    pub fn set_vertex_point(&mut self, model: EeGfxModel, index: u32, point: &Ge3DPoint) {
+    pub fn set_vertex_point(&mut self, model: DrawnModel, index: u32, point: &Ge3DPoint) {
         match (&mut self.resources, model) {
             #[cfg(test)]
-            (Resources::Log { vertices, .. }, EeGfxModel::None | EeGfxModel::Loaded(_)) => {
+            (Resources::Log { vertices, .. }, DrawnModel::None | DrawnModel::Loaded(_)) => {
                 vertices[index as usize] = *point
             }
             _ => self.tables(|t| t.set_vertex_point(model, index, point)),
@@ -433,16 +433,16 @@ impl DrawList<'_> {
         self.build(BuildOp::Point { model, index, point: *point });
     }
     /// The renderer's texture `name` loaded as `load` asks (none when its file is not found).
-    pub fn load_texture(&mut self, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture {
+    pub fn load_texture(&mut self, name: &str, load: &TextureLoading) -> DrawnTexture {
         self.build(BuildOp::LoadTexture { name: name.to_owned(), load: *load });
         match self.resources {
             Resources::Live => {
                 let Held(system) = self.held.as_ref().expect("live textures require a renderer");
                 let library = system.borrow_mut().renderer().media().textures.clone();
-                EeGfxTexture::new(library.load(name, load).map(MaterialTexture::current))
+                DrawnTexture::new(library.load(name, load).map(MaterialTexture::current))
             }
             #[cfg(test)]
-            Resources::Log { .. } => EeGfxTexture::for_test(0x7700),
+            Resources::Log { .. } => DrawnTexture::for_test(0x7700),
         }
     }
 
@@ -457,7 +457,7 @@ impl DrawList<'_> {
     }
 
     /// The scene's states as they are now, lit by the set-ups `kinds` in turn.
-    pub fn scene_lit(&self, kinds: &[EeGfxLighting]) -> SceneState {
+    pub fn scene_lit(&self, kinds: &[SceneLighting]) -> SceneState {
         let reads = self.reads();
         let mut state = reads.state.clone();
         kinds.iter().for_each(|&kind| state.set_lighting(kind, &reads.lighting));
@@ -521,7 +521,7 @@ impl DrawList<'_> {
         self.state().fog_on = on;
         self.note(|| format!("fog {}", on as u32));
     }
-    pub fn set_ambient(&mut self, color: EeGfxColor) {
+    pub fn set_ambient(&mut self, color: GeColor) {
         self.state().set_ambient_color([color.red, color.green, color.blue]);
         self.note(|| format!("ambient {} {} {}", color.red, color.green, color.blue));
     }
@@ -550,14 +550,14 @@ impl DrawList<'_> {
         self.note(|| format!("culling {}", mode as u32));
     }
     /// One of the capture's lighting set-ups: its changes of the scene's states made on the list's answers too.
-    pub fn lighting(&mut self, kind: EeGfxLighting) {
+    pub fn lighting(&mut self, kind: SceneLighting) {
         let reads = self.reads.as_mut().expect("a light set outside a draw");
         reads.state.set_lighting(kind, &reads.lighting);
         self.note(|| format!("lighting {kind:?}"));
     }
 
     /// The states of `look`, and the alpha reference of the graphic object of `g`.
-    pub fn look(&mut self, look: Look, g: &EeGfxGraphicFacts) {
+    pub fn look(&mut self, look: Look, g: &GraphicFacts) {
         self.set_alpha_ref(g.alpha_ref);
         self.set_zbuffer(look.depth);
         self.set_blending(look.blending.0, look.blending.1);
@@ -567,7 +567,7 @@ impl DrawList<'_> {
 
     /// White light of the strength `value`.
     pub fn light(&mut self, value: f32) {
-        self.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+        self.set_ambient(GeColor { red: value, green: value, blue: value });
     }
 
     /// The fade at `location` of the fog that the pass has (1 without one). What is drawn after it takes no fog: it is
@@ -595,11 +595,11 @@ impl DrawList<'_> {
     // ---- the units' scene
 
     /// A bar's rhombus in `rect` with these corner colours.
-    pub fn bar(&mut self, rect: GeRectangle, colors: [EeGfxColor; 4]) {
+    pub fn bar(&mut self, rect: GeRectangle, colors: [GeColor; 4]) {
         self.push(DrawItem::Bar { rect, colors });
     }
     /// Screen lines as one batch.
-    pub fn screen_lines(&mut self, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) {
+    pub fn screen_lines(&mut self, lines: &[DrawnLine], start_u: f32, end_u: f32) {
         self.push(DrawItem::ScreenLines { lines: lines.to_vec(), start_u, end_u });
     }
     #[allow(clippy::too_many_arguments)]
@@ -608,7 +608,7 @@ impl DrawList<'_> {
         text: &[u8],
         x: f32,
         y: f32,
-        color: EeGfxColor,
+        color: GeColor,
         font: LabelFont,
         view: &GeRectangle,
         strip: &GeRectangle,
@@ -651,7 +651,7 @@ impl DrawList<'_> {
     pub fn camera_pitch(&mut self) -> f32 {
         self.reads().camera.pitch
     }
-    pub fn standing_plane(&mut self) -> EeGfxModel {
+    pub fn standing_plane(&mut self) -> DrawnModel {
         self.reads().standing_plane
     }
     pub fn depth_range(&mut self, near: f32, far: f32) {
@@ -665,20 +665,20 @@ impl DrawList<'_> {
     // starts from nothing, a built model's from the look its maker gave it, and ends with the list: no other draw sees it.
 
     /// `f` on the pose of the model that the node `model` is in, at the node.
-    fn part(&mut self, model: EeGfxModel, f: impl FnOnce(PosedPart<'_>)) {
+    fn part(&mut self, model: DrawnModel, f: impl FnOnce(PosedPart<'_>)) {
         let mut poses = std::mem::take(&mut self.poses);
         self.tables(|t| {
             let (root, path) = match model {
-                EeGfxModel::None => return,
-                EeGfxModel::Loaded(h) => t
+                DrawnModel::None => return,
+                DrawnModel::Loaded(h) => t
                     .models
                     .root_and_path(h)
-                    .map_or((model, Vec::new()), |(root, path)| (EeGfxModel::Loaded(root), path)),
-                EeGfxModel::Built(_) => (model, Vec::new()),
+                    .map_or((model, Vec::new()), |(root, path)| (DrawnModel::Loaded(root), path)),
+                DrawnModel::Built(_) => (model, Vec::new()),
             };
             let at = poses.iter().position(|(of, _)| *of == root).unwrap_or_else(|| {
                 let start = match root {
-                    EeGfxModel::Built(id) => t.built.look(id).cloned(),
+                    DrawnModel::Built(id) => t.built.look(id).cloned(),
                     _ => None,
                 };
                 poses.push((root, start.unwrap_or_default()));
@@ -690,103 +690,103 @@ impl DrawList<'_> {
     }
     /// The pose that the node `model`'s root has in the list so far.
     #[cfg(test)]
-    pub fn pose_of(&mut self, model: EeGfxModel) -> ModelDrawState {
+    pub fn pose_of(&mut self, model: DrawnModel) -> ModelDrawState {
         let mut pose = None;
         self.part(model, |p| pose = Some(p.pose.clone()));
         pose.expect("a model")
     }
-    pub fn model_opacity(&mut self, model: EeGfxModel, opacity: f32) {
+    pub fn model_opacity(&mut self, model: DrawnModel, opacity: f32) {
         self.part(model, |p| p.pose.set_opacity(p.path, opacity));
         self.note(|| format!("opacity {opacity}"));
     }
-    pub fn model_transform(&mut self, model: EeGfxModel, t: &GeTransformation) {
+    pub fn model_transform(&mut self, model: DrawnModel, t: &GeTransformation) {
         self.part(model, |p| p.pose.set_post(p.path, t.m));
         self.note(|| format!("transform {} {} {}", t.m[0][3], t.m[1][3], t.m[2][3]));
     }
     /// The model at `t` scaled by (x, y, z).
-    pub fn model_transform_scaled(&mut self, model: EeGfxModel, t: &GeTransformation, x: f32, y: f32, z: f32) {
+    pub fn model_transform_scaled(&mut self, model: DrawnModel, t: &GeTransformation, x: f32, y: f32, z: f32) {
         let mut scaled = *t;
         scaled.scale(x, y, z);
         self.part(model, |p| p.pose.set_post(p.path, scaled.m));
         self.note(|| format!("transform {} {} {} scaled {x} {y} {z}", t.m[0][3], t.m[1][3], t.m[2][3]));
     }
     /// The node turned by `t` before its own place in the model.
-    pub fn model_pre_transform(&mut self, model: EeGfxModel, t: &GeTransformation) {
+    pub fn model_pre_transform(&mut self, model: DrawnModel, t: &GeTransformation) {
         self.part(model, |p| p.pose.set_pre(p.path, t.m));
         self.note(|| format!("pre {}", t.m[0][0]));
     }
-    pub fn model_scale(&mut self, model: EeGfxModel, scale: f32) {
+    pub fn model_scale(&mut self, model: DrawnModel, scale: f32) {
         self.part(model, |p| p.pose.set_scale(p.path, scale));
         self.note(|| format!("scale {scale}"));
     }
     /// `texture` on the node's first material.
-    pub fn model_texture(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
+    pub fn model_texture(&mut self, model: DrawnModel, texture: DrawnTexture) {
         self.part(model, |p| p.pose.set_material_texture(p.path, 0, texture.material()));
         self.note(|| "texture".into());
     }
     /// `texture` at its frame `frame` on the node's first material.
-    pub fn model_texture_at(&mut self, model: EeGfxModel, texture: EeGfxTexture, frame: u32) {
+    pub fn model_texture_at(&mut self, model: DrawnModel, texture: DrawnTexture, frame: u32) {
         self.note(|| format!("frame {frame}"));
         self.model_texture(model, texture.at(frame));
     }
     /// `texture` on every material of the node and its sub-models.
-    pub fn model_own_texture(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
+    pub fn model_own_texture(&mut self, model: DrawnModel, texture: DrawnTexture) {
         self.part(model, |mut p| p.texture(texture.material()));
         self.note(|| match texture.material().and_then(|t| t.frame) {
             Some(frame) => format!("own texture at {frame}"),
             None => "own texture".into(),
         });
     }
-    pub fn model_color(&mut self, model: EeGfxModel, c: EeGfxColor) {
+    pub fn model_color(&mut self, model: DrawnModel, c: GeColor) {
         self.part(model, |p| p.pose.set_material_color(p.path, 0, [c.red, c.green, c.blue]));
         self.note(|| format!("color {} {} {}", c.red, c.green, c.blue));
     }
-    pub fn model_material_opacity(&mut self, model: EeGfxModel, opacity: f32) {
+    pub fn model_material_opacity(&mut self, model: DrawnModel, opacity: f32) {
         self.part(model, |p| p.pose.set_material_opacity(p.path, 0, opacity));
         self.note(|| format!("material opacity {opacity}"));
     }
-    pub fn model_frame(&mut self, model: EeGfxModel, frame: u32) {
+    pub fn model_frame(&mut self, model: DrawnModel, frame: u32) {
         self.part(model, |p| p.pose.set_frame(p.path, frame));
         self.note(|| format!("frame {frame}"));
     }
     /// The model `fraction` of the way to the frame `next`.
-    pub fn model_tween(&mut self, model: EeGfxModel, next: u32, fraction: f32) {
+    pub fn model_tween(&mut self, model: DrawnModel, next: u32, fraction: f32) {
         self.part(model, |p| p.pose.set_tween(p.path, next, fraction));
         self.note(|| format!("tween {next} {fraction}"));
     }
     /// The texture of a loaded model moved over it by `delta` in u.
-    pub fn model_scroll_u(&mut self, model: EeGfxModel, delta: f32) {
+    pub fn model_scroll_u(&mut self, model: DrawnModel, delta: f32) {
         self.part(model, |mut p| p.scroll([delta, 0.0]));
         self.note(|| format!("scroll u {delta}"));
     }
     /// The texture of a loaded model moved over it by `delta` in v.
-    pub fn model_scroll_v(&mut self, model: EeGfxModel, delta: f32) {
+    pub fn model_scroll_v(&mut self, model: DrawnModel, delta: f32) {
         self.part(model, |mut p| p.scroll([0.0, delta]));
         self.note(|| format!("scroll {delta}"));
     }
     /// A tracer beam's model `length` long and `width` wide, its texture moved by `scroll`.
-    pub fn model_stretch(&mut self, model: EeGfxModel, length: f32, width: f32, scroll: f32) {
+    pub fn model_stretch(&mut self, model: DrawnModel, length: f32, width: f32, scroll: f32) {
         self.part(model, |mut p| p.stretch(length, width, scroll));
         self.note(|| format!("stretch {length} {width} {scroll}"));
     }
     /// The model starts from the pose it was last drawn in: a unit's own model, drawn over the unit once more.
-    pub fn model_as_drawn(&mut self, model: EeGfxModel) {
+    pub fn model_as_drawn(&mut self, model: DrawnModel) {
         self.part(model, |p| {
-            if let EeGfxModel::Loaded(h) = p.model {
+            if let DrawnModel::Loaded(h) = p.model {
                 *p.pose = p.models.last_drawn(h).unwrap_or_default();
             }
         });
     }
     /// The built `model` keeps its pose as its look: the lists after this one start from it.
-    pub fn keep_look(&mut self, model: EeGfxModel) {
+    pub fn keep_look(&mut self, model: DrawnModel) {
         let mut look = None;
         self.part(model, |p| look = Some(p.pose.clone()));
-        if let (EeGfxModel::Built(id), Some(look)) = (model, look) {
+        if let (DrawnModel::Built(id), Some(look)) = (model, look) {
             self.tables(|t| t.built.set_look(id, look));
         }
     }
     /// The model drawn in its pose, in the states as they are now.
-    pub fn model_draw(&mut self, model: EeGfxModel, detail: f32) {
+    pub fn model_draw(&mut self, model: DrawnModel, detail: f32) {
         self.note(|| format!("draw {detail}"));
         let state = self.scene().model_state();
         let mut pose = None;
@@ -816,7 +816,7 @@ impl DrawList<'_> {
     pub fn placed(
         &mut self,
         model: Option<BuiltModelId>,
-        texture: EeGfxTexture,
+        texture: DrawnTexture,
         place: &GeTransformation,
         scale: f32,
         opacity: f32,
@@ -827,13 +827,13 @@ impl DrawList<'_> {
         if !texture.is_none() {
             pose.set_material_texture(&[], 0, texture.material());
         }
-        let (model, state) = (EeGfxModel::Built(model), self.scene().model_state());
+        let (model, state) = (DrawnModel::Built(model), self.scene().model_state());
         self.push(DrawItem::Posed(Box::new(PosedModel { model, pose, detail: 1.0, state })));
     }
 
     // ---- the textures
 
-    pub fn texture_wrap(&mut self, texture: EeGfxTexture) {
+    pub fn texture_wrap(&mut self, texture: DrawnTexture) {
         self.push(DrawItem::TextureWrap(texture));
     }
 
@@ -844,7 +844,7 @@ impl DrawList<'_> {
         &mut self,
         kind: SpriteKind,
         position: &Ge3DPoint,
-        color: EeGfxColor,
+        color: GeColor,
         rotation: f32,
         size: f32,
         alpha: f32,
@@ -866,7 +866,7 @@ impl DrawList<'_> {
     pub fn ground_quad(
         &mut self,
         center: &Ge3DPoint,
-        color: EeGfxColor,
+        color: GeColor,
         yaw: f32,
         size: f32,
         heights: &[f32; 4],
@@ -889,7 +889,7 @@ impl DrawList<'_> {
         from: &Ge3DPoint,
         to: &Ge3DPoint,
         width: f32,
-        color: EeGfxColor,
+        color: GeColor,
         offset: (f32, f32),
         size: (f32, f32),
         alpha: f32,
@@ -946,7 +946,7 @@ fn replay_item(system: &mut System, item: DrawItem) {
         DrawItem::ScreenLines { lines, start_u, end_u } => system.draw_placement_lines(&lines, start_u, end_u),
         DrawItem::Label { text, x, y, color, font, view, strip, bottom } => {
             let text = visible_text(&text);
-            system.record_unit_label(&EeGfxLabel { text, x, y, color, font, view: &view, strip: &strip, bottom });
+            system.record_unit_label(&DrawnLabel { text, x, y, color, font, view: &view, strip: &strip, bottom });
         }
         DrawItem::Sprite(s) => BatchRecorder::new(system).sprite(&s),
         DrawItem::GroundQuad(q) => BatchRecorder::new(system).ground_quad(&q),
@@ -963,7 +963,7 @@ impl DrawList<'_> {
         for item in self.items {
             if let DrawItem::Built(op) = &item {
                 // a loaded model's vertex is the log's own (a built one's is in the shared table already)
-                if let BuildOp::Point { model: EeGfxModel::None | EeGfxModel::Loaded(_), index, point } = op {
+                if let BuildOp::Point { model: DrawnModel::None | DrawnModel::Loaded(_), index, point } = op {
                     x.vertices[*index as usize] = *point;
                 }
                 // the models made (only the ones made, as a sub-model of a built one)

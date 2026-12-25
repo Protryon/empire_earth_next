@@ -21,7 +21,7 @@ fn the_states_follow_the_lists_own_changes() {
     l.set_fog(true);
     l.set_zbuffer(ZBufferMode::TestAndWrite);
     l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    l.set_ambient(EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
+    l.set_ambient(GeColor { red: 0.5, green: 0.25, blue: 1.0 });
     let state = &l.reads().state;
     assert_eq!(
         (state.fog_on, state.z_buffer, state.blending),
@@ -35,7 +35,7 @@ fn the_states_follow_the_lists_own_changes() {
 fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
     let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, reads());
     l.set_fog(true);
-    l.lighting(EeGfxLighting::FogOff);
+    l.lighting(SceneLighting::FogOff);
     assert!(!l.reads().state.fog_on);
     assert_eq!(l.items().last(), Some(&DrawItem::Note("lighting FogOff".to_owned())));
 }
@@ -65,18 +65,18 @@ fn the_fog_factor_is_the_pickers_and_turns_the_fog_off() {
 
 #[test]
 fn a_replay_logs_what_direct_calls_logged() {
-    let m = EeGfxModel::test_loaded(3);
+    let m = DrawnModel::test_loaded(3);
     let t = GeTransformation::IDENTITY;
     let mut x = LogRaster { fog: true, fog_value: 0.75, ..LogRaster::default() };
     let mut l = DrawList::new(x.resources(), x.scene_reads());
     l.set_alpha_ref(0.5);
     l.set_zbuffer(ZBufferMode::TestOnly);
-    l.lighting(EeGfxLighting::White);
+    l.lighting(SceneLighting::White);
     let value = l.fog_factor(&Ge3DPoint::new(1.0, 2.0, 3.0));
     l.model_transform(m, &t);
     l.model_scale(m, value);
     l.model_draw(m, 1.0);
-    l.sprite(SpriteKind::Ground, &Ge3DPoint::new(1.0, 2.0, 3.0), EeGfxColor::default(), 0.5, 2.0, 1.0, 1.0, 0.0);
+    l.sprite(SpriteKind::Ground, &Ge3DPoint::new(1.0, 2.0, 3.0), GeColor::default(), 0.5, 2.0, 1.0, 1.0, 0.0);
     l.set_fog(true);
     // the lines the rasterizer trait logged for the same calls made directly
     assert_eq!(
@@ -99,7 +99,7 @@ fn a_replay_logs_what_direct_calls_logged() {
 fn an_operation_without_reads_replays_its_items() {
     let mut x = LogRaster::default();
     let result = x.drawn(false, |l| {
-        l.model_scale(EeGfxModel::None, 0.5);
+        l.model_scale(DrawnModel::None, 0.5);
         7
     });
     assert_eq!(result, 7);
@@ -136,7 +136,7 @@ fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
         });
         assert_eq!(culling, CullMode::Ccw, "the reads are the pass's states");
         assert_eq!(turned, (0.5, -0.25), "and the frame's camera");
-        assert!(matches!(model, EeGfxModel::Built(_)));
+        assert!(matches!(model, DrawnModel::Built(_)));
         assert_eq!(count, 4);
     });
 }
@@ -152,7 +152,7 @@ fn a_draw_takes_the_states_the_list_has_changed() {
     list.set_zcompare(CompareFunction::LessEqual);
     let state = &list.reads().state;
     assert_eq!((state.culling, state.z_compare), (CullMode::Cw, CompareFunction::LessEqual));
-    list.model_draw(EeGfxModel::test_loaded(3), 1.0);
+    list.model_draw(DrawnModel::test_loaded(3), 1.0);
     let Some(DrawItem::Posed(draw)) = list.items().last() else { panic!("{:?}", list.items()) };
     let state = &draw.state;
     assert_eq!(state.culling, CullMode::Cw);
@@ -167,7 +167,7 @@ fn a_list_s_pose_ends_with_it() {
     let x = LogRaster::default();
     let mut list = x.list(true);
     let made = list.create_model(ModelCounts { polygons: 1, vertices: 3 }, "made", 1);
-    let loaded = EeGfxModel::test_loaded(3);
+    let loaded = DrawnModel::test_loaded(3);
     list.model_scale(made, 2.0);
     list.keep_look(made);
     list.model_opacity(made, 0.5);
@@ -182,7 +182,7 @@ fn a_list_s_pose_ends_with_it() {
     let mut next = x.list(true);
     next.model_draw(loaded, 1.0);
     next.model_draw(made, 1.0);
-    next.model_draw(EeGfxModel::None, 1.0);
+    next.model_draw(DrawnModel::None, 1.0);
     assert_eq!(poses(&next), [(loaded, 1.0, 1.0), (made, 2.0, 1.0)]);
 }
 
@@ -207,7 +207,7 @@ fn a_frame_s_textures_are_loaded_into_the_held_library() {
     let textures = Arc::new(TextureLibrary::new(Box::new(Dot)));
     Graphics::new(GameMedia { textures: textures.clone(), ..GameMedia::default() }).access(|system| {
         let (dot, missing) = system.drawn(|list| {
-            let load = EeGfxTextureLoad::default();
+            let load = TextureLoading::default();
             (list.load_texture("dot", &load), list.load_texture("dash", &load))
         });
         assert!(missing.is_none());
@@ -224,7 +224,7 @@ fn frame_media_is_read_from_the_held_renderer() {
         let (cloud, star) = sky::sky_textures(system);
         assert!(cloud.is_none() && star.is_none());
         let quad = system.drawn(shadows::create_shadow_model);
-        assert!(matches!(quad, EeGfxModel::Built(_)));
+        assert!(matches!(quad, DrawnModel::Built(_)));
         let kept = |system: &mut System| system.renderer().raster_tables().media.shadow_model;
         assert_eq!(media::model(kept(system)), quad);
         system.drawn(shadows::release_shadow_model);
@@ -242,9 +242,9 @@ fn a_lock_inside_a_held_system_fails_the_test() {
 #[test]
 fn the_list_keeps_bars_line_batches_and_labels_for_the_replay() {
     let mut list = DrawList::unread(Resources::Live);
-    let color = EeGfxColor::default();
+    let color = GeColor::default();
     list.bar(GeRectangle { top: 5.0, ..GeRectangle::default() }, [color; 4]);
-    list.screen_lines(&[EeGfxScreenLine::default(); 2], 0.25, 0.75);
+    list.screen_lines(&[DrawnLine::default(); 2], 0.25, 0.75);
     let view = GeRectangle::default();
     let strip = GeRectangle { top: 20.0, ..view };
     list.label(b"unit\0tail", 0.0, 0.0, color, LabelFont::Tahoma10, &view, &strip, 0.0);

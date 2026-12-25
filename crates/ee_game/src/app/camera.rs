@@ -11,7 +11,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeQuaternion, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
 use ee_render::view::camera_math::{
-    self as math, CameraAction, EeGfxCameraPose, EeGfxCameraRays, EeGfxCameraStep, EeGfxEdgePlanes, Ground,
+    self as math, CameraAction, CameraPose, CameraRays, CameraStep, EdgePlanes, Ground,
 };
 use ee_sim::ids::SavedUnitId;
 
@@ -97,7 +97,7 @@ pub trait CameraHost {
     fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool;
     fn valid_point(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool;
     fn mesh_z(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> f32;
-    fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EeGfxEdgePlanes;
+    fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EdgePlanes;
     /// `EEMap::GetScreenLine` of a screen point
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine;
     /// `EEMap::GetLocationOnLine(line, point, true)`: the point when a tile was hit
@@ -213,7 +213,7 @@ pub(crate) fn reset_target(c: &mut EeAppCameraFields) {
 pub fn set_clipping_distances<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, sim_world: &ee_sim::World) {
     let switches = h.switches(sim_world);
     let perspective = !switches.orthographic;
-    let mut rays = EeGfxCameraRays::default();
+    let mut rays = CameraRays::default();
     let mut camera = Ge3DPoint::default();
     if perspective {
         let (x, y, half) = h.viewport();
@@ -324,7 +324,7 @@ pub fn build_view<H: CameraHost + ?Sized>(
     step: f32,
     sim_world: &ee_sim::World,
 ) -> GeTransformation {
-    let pose = EeGfxCameraPose {
+    let pose = CameraPose {
         view_start: c.start_view_turn,
         view_end: c.end_view_turn,
         offset_start: c.start_offset_turn,
@@ -859,7 +859,7 @@ pub fn update<H: CameraHost + ?Sized>(
     if !switches.has_map {
         return CameraUpdate::Same;
     }
-    let mut step = EeGfxCameraStep {
+    let mut step = CameraStep {
         fraction: c.fraction,
         rate: c.rate,
         wait: c.wait,

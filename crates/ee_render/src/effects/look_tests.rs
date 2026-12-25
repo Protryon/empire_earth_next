@@ -14,7 +14,7 @@ use crate::renderer::RecordTarget;
 use crate::scene::draw_list::{DrawItem, FogAnswer, SceneReads, ScreenAnswer};
 use crate::scene::draw_names::LogRaster;
 use crate::scene::gobj_media::LoadedGraphic;
-use crate::scene::lighting::EeGfxLightingInputs;
+use crate::scene::lighting::LightingInputs;
 use crate::scene::mesh::MeshVertex;
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::model_handle::ModelHandle;
@@ -86,8 +86,8 @@ fn object() -> Gobj {
 /// An effect of `kind` as the queue holds it: two parts, a model for each it can draw (a texture none is drawn all the
 /// same).
 fn queued(kind: GraphicKind) -> QueuedEffect {
-    let built = EeGfxModel::test_loaded(4);
-    let mut record = EeGfxEffectRecord::new(kind);
+    let built = DrawnModel::test_loaded(4);
+    let mut record = EffectRecord::new(kind);
     match &mut record.own {
         EffectState::Quake(own) => own.model = built,
         EffectState::Volcano(own) => own.model = built,
@@ -99,7 +99,7 @@ fn queued(kind: GraphicKind) -> QueuedEffect {
         unit_model: Some(object()),
         plane_model: built,
         record,
-        facts: EeGfxGraphicFacts {
+        facts: GraphicFacts {
             size: 1.5,
             start_size: 0.5,
             param1: 4.0,
@@ -127,8 +127,8 @@ fn draws(effect: &QueuedEffect, scene: SceneState) -> Vec<ModelState> {
         state: scene,
         camera: Default::default(),
         camera_inverse: GeTransformation::IDENTITY,
-        standing_plane: EeGfxModel::test_loaded(4),
-        lighting: EeGfxLightingInputs { light_fade: 1.0, unit_lighting: true, ..Default::default() },
+        standing_plane: DrawnModel::test_loaded(4),
+        lighting: LightingInputs { light_fade: 1.0, unit_lighting: true, ..Default::default() },
         fog: FogAnswer::Fixed(1.0),
         screen: ScreenAnswer::Scaled(10.0),
     };
@@ -175,7 +175,7 @@ fn drawn_together(kinds: &[GraphicKind]) -> Vec<ModelState> {
         built.material_ranges(id, 1, 3);
         built.compute_bounds(id);
         for &kind in kinds {
-            let effect = QueuedEffect { plane_model: EeGfxModel::Built(id), ..queued(kind) };
+            let effect = QueuedEffect { plane_model: DrawnModel::Built(id), ..queued(kind) };
             let effects = &g.renderer().media().effects;
             effects.queues.lock()[EffectQueue::Water as usize].push(None, Arc::new(effect));
         }

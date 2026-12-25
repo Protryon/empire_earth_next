@@ -1,32 +1,32 @@
 //! An effect's record: what every effect has ([`EffectBase`]) and what only its kind has ([`EffectState`]). An
 //! operation of a kind gets both as one [`EffectOf`] its own state, so no kind can reach another's.
 
-use crate::effects::additive::EeGfxEffectPass;
-use crate::effects::aged::EeGfxEffectAged;
-use crate::effects::confirm::EeGfxEffectConfirm;
-use crate::effects::damage::EeGfxEffectDamaged;
-use crate::effects::decal::EeGfxEffectAmbient;
-use crate::effects::farm::EeGfxEffectFarm;
-use crate::effects::follow::EeGfxEffectShield;
-use crate::effects::glow::EeGfxEffectGlow;
-use crate::effects::icon::EeGfxEffectIcon;
-use crate::effects::icons::EeGfxEffectMarching;
-use crate::effects::nuclear::EeGfxEffectBlast;
-use crate::effects::orbit::EeGfxEffectOrbit;
-use crate::effects::particle::EeGfxEffectParticle;
-use crate::effects::particles::{EeGfxEffectEmitter, EeGfxEffectMarch};
-use crate::effects::parts::{is_parts, EeGfxEffectPlume};
-use crate::effects::quake::EeGfxEffectQuake;
-use crate::effects::shot::{is_shot, EeGfxEffectShot};
-use crate::effects::smoke::{is_smoke, EeGfxEffectSmoke};
-use crate::effects::sprite::{is_sprite, EeGfxEffectSprite};
+use crate::effects::additive::AdditivePass;
+use crate::effects::aged::EffectAged;
+use crate::effects::confirm::EffectConfirm;
+use crate::effects::damage::EffectDamaged;
+use crate::effects::decal::EffectAmbient;
+use crate::effects::farm::EffectFarm;
+use crate::effects::follow::EffectShield;
+use crate::effects::glow::EffectGlow;
+use crate::effects::icon::EffectIcon;
+use crate::effects::icons::EffectMarching;
+use crate::effects::nuclear::EffectBlast;
+use crate::effects::orbit::EffectOrbit;
+use crate::effects::particle::Particle;
+use crate::effects::particles::{EffectMarch, Emitter};
+use crate::effects::parts::{is_parts, Plume};
+use crate::effects::quake::EffectQuake;
+use crate::effects::shot::{is_shot, EffectShot};
+use crate::effects::smoke::{is_smoke, Smoke};
+use crate::effects::sprite::{is_sprite, EffectSprite};
 use crate::effects::state::identity;
-use crate::effects::storm::EeGfxEffectStorm;
-use crate::effects::tracer::{EeGfxEffectTracer, TracerDraw};
+use crate::effects::storm::EffectStorm;
+use crate::effects::tracer::{Tracer, TracerDraw};
 use crate::effects::trail::is_trail;
-use crate::effects::vent::EeGfxEffectVent;
-use crate::effects::volcano::EeGfxEffectVolcano;
-use crate::effects::wall::EeGfxEffectWall;
+use crate::effects::vent::EffectVent;
+use crate::effects::volcano::EffectVolcano;
+use crate::effects::wall::EffectWall;
 use crate::effects::weather::is_weather;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -143,16 +143,16 @@ impl EffectBase {
 /// The blast wave's and the shield's.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FollowState {
-    pub aged: EeGfxEffectAged,
-    pub shield: EeGfxEffectShield,
+    pub aged: EffectAged,
+    pub shield: EffectShield,
 }
 
 /// The 3D projectile's, the disease's and the virus's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OrbitState {
-    pub aged: EeGfxEffectAged,
-    pub orbit: EeGfxEffectOrbit,
-    pub shot: EeGfxEffectShot,
+    pub aged: EffectAged,
+    pub orbit: EffectOrbit,
+    pub shot: EffectShot,
 }
 
 /// The hurricane's: `mAge` (saved), its place for the draw, its animation and orbitals.
@@ -160,27 +160,27 @@ pub struct OrbitState {
 pub struct HurricaneState {
     pub age: f32,
     pub location: Ge3DPoint,
-    pub orbit: EeGfxEffectOrbit,
+    pub orbit: EffectOrbit,
 }
 
 /// The nuclear explosion's and the energy wave's (its `mAge` saved).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BlastState {
     pub age: f32,
-    pub blast: EeGfxEffectBlast,
+    pub blast: EffectBlast,
 }
 
 /// The 3D icon's and the goal's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IconState {
-    pub icon: EeGfxEffectIcon,
-    pub orbit: EeGfxEffectOrbit,
+    pub icon: EffectIcon,
+    pub orbit: EffectOrbit,
 }
 
 /// The tracer beam's.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TracerState {
-    pub tracer: EeGfxEffectTracer,
+    pub tracer: Tracer,
     pub draw: TracerDraw,
 }
 
@@ -188,15 +188,15 @@ pub struct TracerState {
 /// shown follows it. The saved origin and velocity stay as they would in a session with no rendered frames.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParticleState {
-    pub particle: EeGfxEffectParticle,
+    pub particle: Particle,
     /// The motion shown. Created on first display: queue frequency cannot affect saves or expiration.
-    pub(super) view: Option<Box<EeGfxEffectParticle>>,
+    pub(super) view: Option<Box<Particle>>,
 }
 
 /// The smoke puff's and the velocity particle's, with the age and point the draw reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PlumeState {
-    pub plume: EeGfxEffectPlume,
+    pub plume: Plume,
     pub draw_age: f32,
     pub draw_position: Ge3DPoint,
 }
@@ -204,8 +204,8 @@ pub struct PlumeState {
 /// The vortex's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VortexState {
-    pub sprite: EeGfxEffectSprite,
-    pub orbit: EeGfxEffectOrbit,
+    pub sprite: EffectSprite,
+    pub orbit: EffectOrbit,
 }
 
 /// A kind's own state. The variant is the family that runs the kind (`live::effect`).
@@ -213,55 +213,55 @@ pub struct VortexState {
 pub enum EffectState {
     /// a kind no class runs
     None,
-    Volcano(EeGfxEffectVolcano),
+    Volcano(EffectVolcano),
     /// rain and snow
-    Storm(EeGfxEffectStorm),
+    Storm(EffectStorm),
     /// the teleport and the time warp
-    Rising(EeGfxEffectAged),
+    Rising(EffectAged),
     Follow(FollowState),
     /// the pulse cannon ball, the tracers and the shells
-    Shot(EeGfxEffectShot),
+    Shot(EffectShot),
     /// the citizen beam
-    Beam(EeGfxEffectShot),
+    Beam(EffectShot),
     /// the water splash and the screen flash
-    Aged(EeGfxEffectAged),
-    Additive(EeGfxEffectPass),
+    Aged(EffectAged),
+    Additive(AdditivePass),
     Orbit(OrbitState),
     Hurricane(HurricaneState),
     Blast(BlastState),
     /// the multi-effect: it only makes others
     Multi(()),
-    Wall(EeGfxEffectWall),
-    Vent(EeGfxEffectVent),
+    Wall(EffectWall),
+    Vent(EffectVent),
     Icon(IconState),
     Tracer(TracerState),
-    Farm(EeGfxEffectFarm),
-    Quake(EeGfxEffectQuake),
+    Farm(EffectFarm),
+    Quake(EffectQuake),
     /// the smoke generators
-    Smoke(EeGfxEffectSmoke),
+    Smoke(Smoke),
     Particle3d(ParticleState),
-    Emitter(EeGfxEffectEmitter),
-    March(EeGfxEffectMarch),
-    Confirm(EeGfxEffectConfirm),
-    Damaged(EeGfxEffectDamaged),
-    Shockwave(EeGfxEffectAged),
+    Emitter(Emitter),
+    March(EffectMarch),
+    Confirm(EffectConfirm),
+    Damaged(EffectDamaged),
+    Shockwave(EffectAged),
     /// the exhaust trail, the explosion, the fire and the smoke muzzle blast
-    Parts(EeGfxEffectSprite),
+    Parts(EffectSprite),
     /// the smoke puff and the velocity particle
     Plume(PlumeState),
     /// the winter breath and the 2D projectile
-    Trail(EeGfxEffectSprite),
+    Trail(EffectSprite),
     Vortex(VortexState),
     /// the marching icons
-    Marching(EeGfxEffectMarching),
-    Glow(EeGfxEffectGlow),
+    Marching(EffectMarching),
+    Glow(EffectGlow),
     /// the battlefield decal
-    Decal(EeGfxEffectAmbient),
+    Decal(EffectAmbient),
     Particle2d(ParticleState),
     /// the water ripple
-    Ripple(EeGfxEffectAged),
+    Ripple(EffectAged),
     /// the impacts, the muzzle flash, the lightning, the plasma pulse, the pulse wave and the fire trail
-    Sprite(EeGfxEffectSprite),
+    Sprite(EffectSprite),
 }
 
 impl EffectState {
@@ -319,15 +319,15 @@ pub struct EffectOf<'a, S> {
 
 /// An effect's plain state.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EeGfxEffectRecord {
+pub struct EffectRecord {
     pub base: EffectBase,
     pub own: EffectState,
 }
 
-impl EeGfxEffectRecord {
+impl EffectRecord {
     /// A new effect's record of `kind`.
-    pub fn new(kind: GraphicKind) -> EeGfxEffectRecord {
-        EeGfxEffectRecord { base: EffectBase::new(kind), own: EffectState::new(kind) }
+    pub fn new(kind: GraphicKind) -> EffectRecord {
+        EffectRecord { base: EffectBase::new(kind), own: EffectState::new(kind) }
     }
 
     /// The effect becomes one of `kind`, with a new effect's state of it.

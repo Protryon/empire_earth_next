@@ -75,7 +75,7 @@ fn parts_are_turned_and_coloured_in_their_own_model_only() {
     loaded.set_color(&mut pose, 2, [0.0; 3]);
     let color = Some([1.0, 0.5, 0.0]);
     let drawn = pose.drawn(0.5, ModelState::default());
-    assert_eq!((drawn.model, drawn.detail), (EeGfxModel::Loaded(root), 0.5));
+    assert_eq!((drawn.model, drawn.detail), (DrawnModel::Loaded(root), 0.5));
     assert_eq!(drawn.pose.materials.iter().map(|m| m.diffuse).collect::<Vec<_>>(), [None, color]);
     let [child] = &drawn.pose.node_overrides[..] else { panic!("{:?}", drawn.pose.node_overrides) };
     assert_eq!((&child.path[..], child.pre_transform, child.materials[0].diffuse), (&[0][..], Some(turn.m), color));
@@ -117,7 +117,7 @@ fn a_part_s_texture_is_scrolled_and_its_vertices_stretched_in_the_pose() {
     let (cache, root) = stored();
     let child = cache.sub_model(root, 0).unwrap();
     let mut pose = ModelDrawState::default();
-    let mut part = PosedPart { models: &cache, model: EeGfxModel::Loaded(child), path: &[0], pose: &mut pose };
+    let mut part = PosedPart { models: &cache, model: DrawnModel::Loaded(child), path: &[0], pose: &mut pose };
     let (points, uvs) = part.vertices().expect("a loaded model's");
     assert!(!uvs.is_empty());
     part.scroll([0.5, 0.0]);
@@ -129,6 +129,6 @@ fn a_part_s_texture_is_scrolled_and_its_vertices_stretched_in_the_pose() {
     assert!(pose.node(&[0, 0]).and_then(|o| o.internal_frame0).is_some(), "the sub-model moves along");
     // a model built in Rust has no part to edit
     let mut pose = ModelDrawState::default();
-    PosedPart { models: &cache, model: EeGfxModel::None, path: &[], pose: &mut pose }.scroll([1.0; 2]);
+    PosedPart { models: &cache, model: DrawnModel::None, path: &[], pose: &mut pose }.scroll([1.0; 2]);
     assert_eq!(pose, ModelDrawState::default());
 }

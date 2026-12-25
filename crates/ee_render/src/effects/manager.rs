@@ -536,15 +536,15 @@ mod tests {
             );
             file.items[6].0 = 'u';
             file.at = 6;
-            let mut record = state::EeGfxEffectRecord::new(kind);
-            let mut base = state::EeGfxEffectLoaded::default();
+            let mut record = state::EffectRecord::new(kind);
+            let mut base = state::EffectLoaded::default();
             assert_eq!(state::load_base(&mut record.base, &mut file, &mut base), Ok(()));
             assert_eq!(
                 (record.base.handle, base.graphic_effect, base.unit),
                 (2, Some(graphic_id as u32), Some(u32::MAX))
             );
             assert_eq!(state::load_3d(&mut record.base, &mut file), Ok(()));
-            let mut lists = storm::EeGfxStormLists::default();
+            let mut lists = storm::StormLists::default();
             assert_eq!(storm::load_storm(of!(record, Storm), &mut lists, &mut file), Ok(()));
             assert_eq!(lists.tiles, tiles);
             assert_eq!(

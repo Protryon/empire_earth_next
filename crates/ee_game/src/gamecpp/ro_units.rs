@@ -11,7 +11,7 @@ use ee_render::frame::render_lists::FrameLists;
 use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
 use ee_render::scene::rings::ModelDetail;
-use ee_render::scene::units::{self, EeGfxUnitsScene};
+use ee_render::scene::units::{self, UnitsScene};
 use ee_sim::ids::UnitId;
 
 use super::ro_views::Snapshot;
@@ -61,7 +61,7 @@ pub(super) fn unit_opacity(
     let cinematic = sim_world.world_record.in_cinematic;
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
-        |world, unit| Some(ee_render::frame::fill::EeGfxUnitOpacityFacts::of(world, unit, hidden_units, stats_scale)),
+        |world, unit| Some(ee_render::frame::fill::UnitOpacityFacts::of(world, unit, hidden_units, stats_scale)),
         sim_world,
     )
     .expect("a unit");
@@ -107,7 +107,7 @@ pub fn render_units_draw(
         let scene = g.renderer().game_scene();
         (scene.clocks.grid_phase, scene.environment.env.camera_yaw)
     };
-    let scene = EeGfxUnitsScene {
+    let scene = UnitsScene {
         viewport: &camera.frame,
         orthographic: camera.orthographic(),
         cinematic: frame.in_cinematic,

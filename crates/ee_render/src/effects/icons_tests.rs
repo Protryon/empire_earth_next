@@ -5,13 +5,13 @@ use crate::effects::draw::{drawn_effect, TestPictures};
 use crate::effects::mock_2d::Host;
 use crate::effects::mock_file::TypedFile;
 use crate::effects::record::{of, own, own_mut};
-use crate::effects::state::{EeGfxEffectRecord, Stop};
+use crate::effects::state::{EffectRecord, Stop};
 use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-fn facts() -> EeGfxGraphicFacts {
-    EeGfxGraphicFacts {
+fn facts() -> GraphicFacts {
+    GraphicFacts {
         int_param1: 4,
         int_param2: 90,
         int_param3: 7,
@@ -25,7 +25,7 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn owner() -> Host {
     let mut h = Host {
-        unit: Some(EeGfxIconUnit { player: PlayerId::new(3), x: 10.0, y: 20.0, ..Default::default() }),
+        unit: Some(IconUnit { player: PlayerId::new(3), x: 10.0, y: 20.0, ..Default::default() }),
         ..Default::default()
     };
     h.location.m[0][3] = 10.0;
@@ -37,7 +37,7 @@ fn owner() -> Host {
 #[test]
 fn create_takes_the_graphic_effects_values() {
     for (kind, radius) in [(GraphicKind::CIRCULAR_ICONS, 2.0), (GraphicKind::SQUARE_ICONS, square_radius(2.0))] {
-        let mut r = EeGfxEffectRecord::new(kind);
+        let mut r = EffectRecord::new(kind);
         let mut h = Host::default();
         // SAFETY: the record is live and only reached through this pointer during the call
         let _ = marching(EffectOp::Start(EffectStart::OnUnit(None)), of!(r, Marching), &facts(), &mut h);
@@ -49,7 +49,7 @@ fn create_takes_the_graphic_effects_values() {
 
 #[test]
 fn step_lays_out_the_uncovered_icons_and_turns() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::CIRCULAR_ICONS);
+    let mut r = EffectRecord::new(GraphicKind::CIRCULAR_ICONS);
     let mut h = owner();
     let mut g = facts();
     // the icon at angle 0 (offset (2, 0)) is under the owner's area effect
@@ -80,9 +80,9 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
     }
     assert!(h.calls.contains(&"queue Water".to_string()));
     // no type: every icon shows, with no area question
-    let mut r = EeGfxEffectRecord::new(GraphicKind::SQUARE_ICONS);
+    let mut r = EffectRecord::new(GraphicKind::SQUARE_ICONS);
     let mut h = owner();
-    let g = EeGfxGraphicFacts { int_param3: 0, ..facts() };
+    let g = GraphicFacts { int_param3: 0, ..facts() };
     // SAFETY: as above
     {
         let _ = marching(EffectOp::Start(EffectStart::OnUnit(None)), of!(r, Marching), &g, &mut h);
@@ -94,23 +94,23 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
 
 #[test]
 fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::CIRCULAR_ICONS);
+    let mut r = EffectRecord::new(GraphicKind::CIRCULAR_ICONS);
     let mut h = owner();
     let unit = h.unit.as_mut().unwrap();
     (unit.land_building, unit.tile_size) = (true, 3);
-    let g = EeGfxGraphicFacts { int_param1: 1, ..facts() };
+    let g = GraphicFacts { int_param1: 1, ..facts() };
     {
         let _ = marching(EffectOp::Start(EffectStart::OnUnit(None)), of!(r, Marching), &g, &mut h);
         let _ = marching(EffectOp::Step, of!(r, Marching), &g, &mut h);
         assert_eq!(h.calls.iter().find(|c| c.starts_with("area")).unwrap(), "area 7 13.5 21.5 3");
-        let g = EeGfxGraphicFacts { icon: IconFrame::Retire, ..g };
+        let g = GraphicFacts { icon: IconFrame::Retire, ..g };
         assert_eq!(marching(EffectOp::Step, of!(r, Marching), &g, &mut h), Err(Stop::Ended));
     }
     assert!(!own!(r, Marching).visible);
     // without a player nothing shows
     let mut h = owner();
     h.unit.as_mut().unwrap().player = None;
-    let mut r = EeGfxEffectRecord::new(GraphicKind::CIRCULAR_ICONS);
+    let mut r = EffectRecord::new(GraphicKind::CIRCULAR_ICONS);
     // SAFETY: as above
     {
         let _ = marching(EffectOp::Start(EffectStart::OnUnit(None)), of!(r, Marching), &facts(), &mut h);
@@ -121,11 +121,11 @@ fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
 
 #[test]
 fn draw_puts_each_icon_on_the_ground_fog_lit() {
-    let r = EeGfxEffectRecord::new(GraphicKind::CIRCULAR_ICONS);
+    let r = EffectRecord::new(GraphicKind::CIRCULAR_ICONS);
     let ground = |x, y, z| Some(Ge3DPoint { x, y, z });
     let grounds = vec![ground(2.0, 2.0, 2.0), None, ground(1.0, 2.0, 1.0)];
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let g = EeGfxGraphicFacts { alpha_ref: 0.25, ..facts() };
+    let g = GraphicFacts { alpha_ref: 0.25, ..facts() };
     drawn_effect(&mut x, &r, &g, &TestPictures { grounds, ..Default::default() });
     assert_eq!(&x.calls[..5], ["alpharef 0.25", "zbuffer 2", "blend One Zero", "shading 1", "lighting White"]);
     // the icon off the map is skipped; the size 0 draws at scale 1
@@ -137,13 +137,12 @@ fn draw_puts_each_icon_on_the_ground_fog_lit() {
 
 #[test]
 fn files_round_trip_and_a_failed_media_stops_the_load() {
-    let mut r = EeGfxEffectRecord::new(GraphicKind::SQUARE_ICONS);
-    *own_mut!(r, Marching) =
-        EeGfxEffectMarching { angle: 1.5, speed: -0.5, count: 6, area_type: 11, ..Default::default() };
+    let mut r = EffectRecord::new(GraphicKind::SQUARE_ICONS);
+    *own_mut!(r, Marching) = EffectMarching { angle: 1.5, speed: -0.5, count: 6, area_type: 11, ..Default::default() };
     let mut h = Host::default();
     let mut f = TypedFile::default();
     assert_eq!(marching_file(false, of!(r, Marching), &mut f, &mut h), Ok(()));
-    let mut back = EeGfxEffectRecord::new(GraphicKind::SQUARE_ICONS);
+    let mut back = EffectRecord::new(GraphicKind::SQUARE_ICONS);
     own_mut!(back, Marching).area_type = 5;
     lists(of!(back, Marching)).angle = 2.0;
     assert_eq!(marching_file(true, of!(back, Marching), &mut f, &mut h), Ok(()));
@@ -151,7 +150,7 @@ fn files_round_trip_and_a_failed_media_stops_the_load() {
     assert_eq!(lists(of!(back, Marching)).angle, 1.5);
     // a short file leaves no type
     let mut f = TypedFile { items: vec![('f', 0)], ..TypedFile::default() };
-    let mut back = EeGfxEffectRecord::new(GraphicKind::SQUARE_ICONS);
+    let mut back = EffectRecord::new(GraphicKind::SQUARE_ICONS);
     own_mut!(back, Marching).area_type = 5;
     assert_eq!(marching_file(true, of!(back, Marching), &mut f, &mut h), Err(Error::EndOfFile));
     assert_eq!(own!(back, Marching).area_type, 0);

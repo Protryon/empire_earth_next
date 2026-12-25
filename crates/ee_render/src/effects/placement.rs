@@ -13,12 +13,12 @@ use ee_sim::ids::ClassId;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arctan2, um_cos};
 
-use crate::effects::state::{EeGfxEffectRecord, EffectRandom, EffectState};
+use crate::effects::state::{EffectRandom, EffectRecord, EffectState};
 
 /// What the placement reads from a graphic effect: its chance to be made at all, the chance and the width of a step
 /// aside, how many decals an impact leaves and how far they spread, and its linked effects.
 #[derive(Clone, Copy, Debug)]
-pub struct EeGfxDecalEffect {
+pub struct DecalEffect {
     pub chance: f32,
     pub scatter_chance: f32,
     pub scatter_width: f32,
@@ -28,7 +28,7 @@ pub struct EeGfxDecalEffect {
 }
 
 /// The game's effects as the placement asks them.
-pub struct EeGfxDecalHost<'a> {
+pub struct DecalSpots<'a> {
     pub(super) token: EffectScope<'a>,
 }
 
@@ -36,25 +36,25 @@ pub struct EeGfxDecalHost<'a> {
 ///
 pub trait DecalHost {
     fn rng(&self) -> &EffectRandom;
-    fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect;
+    fn effect(&mut self, effect: Option<GraphicEffectId>) -> DecalEffect;
     /// the manager's list (newest first): the effect after `effect` (none: the head), none past the last
     fn next(&mut self, effect: Option<EffectId>, sim_world: &ee_sim::World) -> Option<EffectId>;
     /// whether the effect's record passes `test`
-    fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool;
+    fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EffectRecord) -> bool) -> bool;
     /// the decal's age back to 0
     fn renew(&mut self, effect: EffectId);
     fn height(&mut self, point: &Ge3DPoint, sim_world: &ee_sim::World) -> f32;
     fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, sim_world: &mut ee_sim::World);
 }
 
-impl DecalHost for &EeGfxDecalHost<'_> {
+impl DecalHost for &DecalSpots<'_> {
     fn rng(&self) -> &EffectRandom {
         &self.token.session.effect_random
     }
-    fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect {
+    fn effect(&mut self, effect: Option<GraphicEffectId>) -> DecalEffect {
         let ge = self.token.graphic(effect);
         let f = ge.fields();
-        EeGfxDecalEffect {
+        DecalEffect {
             chance: f.param2,
             scatter_chance: f.param3,
             scatter_width: f.param4,
@@ -66,7 +66,7 @@ impl DecalHost for &EeGfxDecalHost<'_> {
     fn next(&mut self, effect: Option<EffectId>, sim_world: &ee_sim::World) -> Option<EffectId> {
         crate::effects::effect::current_next(self.token, effect, sim_world)
     }
-    fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
+    fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EffectRecord) -> bool) -> bool {
         with_record(self.token.effects().at(effect), |r| test(r)).unwrap_or(false)
     }
     fn renew(&mut self, effect: EffectId) {
@@ -106,7 +106,7 @@ fn pick_variant<H: DecalHost>(h: &mut H, effect: GraphicEffectId) -> Option<Grap
 }
 
 /// The effect's chance; always without a draw at 1 or more.
-fn roll_chance(rng: &EffectRandom, e: &EeGfxDecalEffect) -> bool {
+fn roll_chance(rng: &EffectRandom, e: &DecalEffect) -> bool {
     if e.chance >= 1.0 {
         return true;
     }
@@ -114,7 +114,7 @@ fn roll_chance(rng: &EffectRandom, e: &EeGfxDecalEffect) -> bool {
 }
 
 /// With the scatter chance the point moved within the scatter width; whether it moved.
-fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool {
+fn scatter(rng: &EffectRandom, e: &DecalEffect, at: &mut Ge3DPoint) -> bool {
     if rng.random() >= e.scatter_chance {
         return false;
     }
@@ -126,7 +126,7 @@ fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool
 /// `AmbientFindNear`: the first battlefield decal (kind 0x32) of type `kind` within 0.05 of `at` in the
 /// manager's list (compared in double, as the original's literals were).
 fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_sim::World) -> Option<EffectId> {
-    let near = |d: &EeGfxEffectRecord| {
+    let near = |d: &EffectRecord| {
         let EffectState::Decal(d) = &d.own else { return false };
         if d.kind != kind {
             return false;
@@ -228,7 +228,7 @@ impl TrackAnimal {
     }
 }
 
-impl EeGfxDecalHost<'_> {
+impl DecalSpots<'_> {
     /// `impact` over a host table.
     pub fn impact(&self, effect: GraphicEffectId, location: &Ge3DPoint, sim_world: &mut ee_sim::World) {
         impact(&mut &*self, effect, location, sim_world)
@@ -255,17 +255,17 @@ mod tests {
 
     struct Log {
         rng: EffectRandom,
-        effects: Vec<EeGfxDecalEffect>,
-        decals: Vec<EeGfxEffectRecord>,
+        effects: Vec<DecalEffect>,
+        decals: Vec<EffectRecord>,
         placed: Vec<(usize, Ge3DPoint)>,
     }
 
-    fn fx(param2: f32, int_param2: i32, linked: usize) -> EeGfxDecalEffect {
+    fn fx(param2: f32, int_param2: i32, linked: usize) -> DecalEffect {
         let mut l = [None; 3];
         for (i, x) in l.iter_mut().enumerate().take(linked) {
             *x = Some(id(i + 2));
         }
-        EeGfxDecalEffect {
+        DecalEffect {
             chance: param2,
             scatter_chance: 0.0,
             scatter_width: 0.5,
@@ -279,14 +279,14 @@ mod tests {
         fn rng(&self) -> &EffectRandom {
             &self.rng
         }
-        fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect {
+        fn effect(&mut self, effect: Option<GraphicEffectId>) -> DecalEffect {
             self.effects[effect.unwrap().handle() - 1]
         }
         fn next(&mut self, effect: Option<EffectId>, _: &ee_sim::World) -> Option<EffectId> {
             let next = effect.map_or(0, |e| e.index() + 1);
             (next < self.decals.len()).then(|| EffectId::pack(next as u32, 0))
         }
-        fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
+        fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EffectRecord) -> bool) -> bool {
             test(&self.decals[effect.index()])
         }
         fn renew(&mut self, effect: EffectId) {
@@ -305,7 +305,7 @@ mod tests {
         GraphicEffectId::from_handle(n).expect("a 1-based index")
     }
 
-    fn log(effects: Vec<EeGfxDecalEffect>) -> Log {
+    fn log(effects: Vec<DecalEffect>) -> Log {
         Log { rng: EffectRandom::default(), effects, decals: Vec::new(), placed: Vec::new() }
     }
 
@@ -345,7 +345,7 @@ mod tests {
         let mut h = log(vec![effect]);
         let other = log(vec![effect]);
         let mut check = ee_base::random::URandom::new(1);
-        h.decals.push(EeGfxEffectRecord::new(GraphicKind::DECAL));
+        h.decals.push(EffectRecord::new(GraphicKind::DECAL));
         impact(&mut h, id(1), &Ge3DPoint::default(), sim_world);
         // The first placement skips both the variant and chance draws.
         // Its nearby decal triggers one scatter roll and two offsets.
@@ -369,10 +369,10 @@ mod tests {
     fn a_hole_on_a_hole_renews_it() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = log(vec![fx(1.0, 1, 0)]);
-        let mut r = EeGfxEffectRecord::new(GraphicKind::DECAL);
+        let mut r = EffectRecord::new(GraphicKind::DECAL);
         own_mut!(r, Decal).center = Ge3DPoint { x: 10.01, y: 20.0, z: 0.0 };
         own_mut!(r, Decal).age = 0.5;
-        h.decals.push(EeGfxEffectRecord::new(GraphicKind::EXHAUST_TRAIL));
+        h.decals.push(EffectRecord::new(GraphicKind::EXHAUST_TRAIL));
         h.decals.push(r);
         impact(&mut h, id(1), &Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 }, sim_world);
         assert!(h.placed.is_empty());

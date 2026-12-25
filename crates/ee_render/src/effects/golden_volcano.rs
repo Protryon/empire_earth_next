@@ -11,9 +11,9 @@
 use ee_base::math::types::Ge3DPoint;
 
 use crate::effects::golden_farm::dump_mesh;
-use crate::effects::volcano_mesh::{build, image, sizes, Corner, EeGfxVolcanoArea, VolcanoTerrain};
+use crate::effects::volcano_mesh::{build, image, sizes, Corner, VolcanoArea, VolcanoTerrain};
 use crate::scene::mesh::{Mesh, MeshVertex};
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_volcano.txt");
@@ -30,22 +30,18 @@ impl VolcanoTerrain for Terrain {
         (x.wrapping_mul(7).wrapping_add(y.wrapping_mul(13)).wrapping_add(self.salt) % 29) as f32 * 0.0625
             + y as f32 * 0.03125
     }
-    fn color(&mut self, x: u32, y: u32) -> EeGfxColor {
+    fn color(&mut self, x: u32, y: u32) -> GeColor {
         let i = self.ids[y as usize * MAP + x as usize] as f32;
-        EeGfxColor { red: 0.125 * i, green: 1.0 - 0.0625 * i, blue: 0.5 + 0.03125 * i }
+        GeColor { red: 0.125 * i, green: 1.0 - 0.0625 * i, blue: 0.5 + 0.03125 * i }
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         (y as usize) < MAP && x < self.counts[y as usize]
     }
-    fn light(&mut self, x: i32, y: i32, corner: Corner) -> EeGfxColor {
+    fn light(&mut self, x: i32, y: i32, corner: Corner) -> GeColor {
         let h = (x.wrapping_mul(31).wrapping_add(y.wrapping_mul(17)).wrapping_add((corner as i32).wrapping_mul(7))
             as u32)
             .wrapping_add(self.salt);
-        EeGfxColor {
-            red: (h % 11) as f32 * 0.09375,
-            green: (h % 7) as f32 * 0.125 + 0.125,
-            blue: (h % 5) as f32 * 0.25,
-        }
+        GeColor { red: (h % 11) as f32 * 0.09375, green: (h % 7) as f32 * 0.125 + 0.125, blue: (h % 5) as f32 * 0.25 }
     }
 }
 
@@ -90,7 +86,7 @@ fn the_volcano_matches_the_cpp_golden() {
         let _graphic = g.b(80);
         let (l, t, r, b) = (x - 3.0, y + 3.0, x + 3.0, y - 3.0);
         let center_z = if g.b(50) { g.f(0.0, 4.0) } else { 0.0 };
-        let area = EeGfxVolcanoArea {
+        let area = VolcanoArea {
             left: l,
             top: t,
             right: r,
@@ -101,7 +97,7 @@ fn the_volcano_matches_the_cpp_golden() {
         let count = s.vertices as usize;
         let mut points = vec![Ge3DPoint::default(); count];
         let mut heights = vec![0.0f32; count];
-        let mut colors = vec![EeGfxColor::default(); count];
+        let mut colors = vec![GeColor::default(); count];
         assert_eq!(image(height_scale, s.side, &pixels, row, &mut colors, &mut heights), 0);
         let mut v = vec![MeshVertex::default(); count];
         let mut tr = vec![None; s.polygons as usize];

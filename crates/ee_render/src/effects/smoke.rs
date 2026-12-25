@@ -11,13 +11,11 @@ use crate::effects::state::{identity, EffectOf, OpResult, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::smoke::Emission;
-pub use ee_sim::world::effect_store::smoke::{
-    Smoke as EeGfxEffectSmoke, SmokeSetUp as EeGfxSmokeSetUp, SmokeTick as EeGfxSmokeTick, SmokeUnit,
-};
+pub use ee_sim::world::effect_store::smoke::{Smoke, SmokeSetUp, SmokeTick, SmokeUnit};
 use ee_sim::world::effects::EffectRandom;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 
 /// What the smoke generators ask.
 pub trait SmokeGeneratorHost: EffectHost + RandomHost + SmokeHost {
@@ -33,8 +31,8 @@ pub fn is_smoke(kind: GraphicKind) -> bool {
 /// The smoke generators' virtuals.
 pub fn smoke<H: SmokeGeneratorHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectSmoke>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, Smoke>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -55,12 +53,12 @@ pub fn smoke<H: SmokeGeneratorHost>(
             if r.base.kind != GraphicKind::DESTRUCTION_SMOKE {
                 return Ok(());
             }
-            let s = EeGfxSmokeSetUp { radius_unit: g.param1, speed: g.param2, lines_per_unit: g.int_param1 };
+            let s = SmokeSetUp { radius_unit: g.param1, speed: g.param2, lines_per_unit: g.int_param1 };
             smoke_set_up(&h.effect_random(), &*r, &s, h)
         }
         // the puffs (the damage smoke's at its unit's tag points)
         EffectOp::Step => {
-            let t = EeGfxSmokeTick {
+            let t = SmokeTick {
                 tick_seconds: g.tick_seconds,
                 tick_time: g.tick_time,
                 unit: h.smoke_unit(r.base.kind),
@@ -79,7 +77,7 @@ pub fn smoke<H: SmokeGeneratorHost>(
 }
 
 /// `Load` or `Save`; the base's result is ignored.
-pub(crate) fn smoke_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) -> Result<()> {
+pub(crate) fn smoke_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, Smoke>, f: &mut F) -> Result<()> {
     if load {
         load_smoke(r, f)
     } else {
@@ -89,7 +87,7 @@ pub(crate) fn smoke_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffect
 
 /// `EEE3DSmokeGenerator::Load` after `EEEffect3D::Load` (result ignored): the times; kind 0x1e (the destruction
 /// smoke) then the radius, whose result it returns (the generator's ignored).
-pub fn load_smoke<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) -> Result<()> {
+pub fn load_smoke<F: FileIo>(r: &mut EffectOf<'_, Smoke>, f: &mut F) -> Result<()> {
     let s = &mut *r.own;
     let times = f.read_f32().and_then(|time| {
         s.time = time;
@@ -104,7 +102,7 @@ pub fn load_smoke<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) 
 }
 
 /// `EEE3DSmokeGenerator::Save` after `EEEffect3D::Save` (result ignored); kind 0x1e then the radius.
-pub fn save_smoke<F: FileIo>(r: &EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) -> Result<()> {
+pub fn save_smoke<F: FileIo>(r: &EffectOf<'_, Smoke>, f: &mut F) -> Result<()> {
     let times = f.write_f32(r.own.time).and_then(|()| f.write_f32(r.own.since_emit));
     if r.base.kind == GraphicKind::DESTRUCTION_SMOKE {
         return f.write_f32(r.own.radius);
@@ -126,8 +124,8 @@ pub trait SmokeHost {
 /// `EEE3DSmokeGenerator::Step` (and the damage smoke's): `Ended` at its end.
 pub fn smoke_step<H: SmokeHost>(
     rng: &EffectRandom,
-    r: &mut EffectOf<'_, EeGfxEffectSmoke>,
-    t: &EeGfxSmokeTick,
+    r: &mut EffectOf<'_, Smoke>,
+    t: &SmokeTick,
     host: &mut H,
 ) -> OpResult {
     let transform = r.base.transformation;
@@ -155,8 +153,8 @@ pub fn smoke_step<H: SmokeHost>(
 /// other smoke generators set up nothing. 0.
 pub fn smoke_set_up<H: SmokeHost>(
     rng: &EffectRandom,
-    r: &EffectOf<'_, EeGfxEffectSmoke>,
-    s: &EeGfxSmokeSetUp,
+    r: &EffectOf<'_, Smoke>,
+    s: &SmokeSetUp,
     host: &mut H,
 ) -> OpResult {
     let t = r.base.transformation;
@@ -172,7 +170,7 @@ mod tests {
     use super::*;
     use crate::effects::host::{EffectHost, RandomHost};
     use crate::effects::record::{of, own, own_mut};
-    use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom};
+    use crate::effects::state::{EffectBase, EffectRandom, EffectRecord};
     use ee_base::fs::Result;
 
     #[derive(Default)]
@@ -220,16 +218,16 @@ mod tests {
         }
     }
 
-    fn call(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+    fn call(op: EffectOp, r: &mut EffectRecord, g: &GraphicFacts, h: &mut Host) -> OpResult {
         smoke(op, of!(r, Smoke), g, h)
     }
 
     #[test]
     fn a_placed_smoke_stands_at_its_point_and_draws_nothing() {
-        let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
+        let mut r = EffectRecord::new(GraphicKind::SMOKE_GENERATOR);
         let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let mut h = Host::default();
-        let g = EeGfxGraphicFacts::default();
+        let g = GraphicFacts::default();
         assert_eq!(call(EffectOp::Start(EffectStart::At(at)), &mut r, &g, &mut h), Ok(()));
         assert_eq!((r.base.transformation.m[0][3], r.base.transformation.m[2][3]), (1.0, 3.0));
         assert_eq!(call(EffectOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
@@ -239,9 +237,9 @@ mod tests {
 
     #[test]
     fn a_smoke_on_a_dead_unit_ends() {
-        let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
+        let mut r = EffectRecord::new(GraphicKind::SMOKE_GENERATOR);
         let mut h = Host { unit: Some(SmokeUnit::default()), ..Default::default() };
-        let g = EeGfxGraphicFacts { tick_seconds: 0.125, duration: 10, ..Default::default() };
+        let g = GraphicFacts { tick_seconds: 0.125, duration: 10, ..Default::default() };
         assert_eq!(call(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
         assert_eq!(own!(r, Smoke).time, 125.0);
         h.unit = Some(SmokeUnit { dead: true, ..Default::default() });
@@ -250,10 +248,10 @@ mod tests {
 
     #[test]
     fn the_destruction_smoke_launches_lines() {
-        let mut r = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
+        let mut r = EffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
         own_mut!(r, Smoke).radius = 2.0;
         let mut h = Host::default();
-        let g = EeGfxGraphicFacts { param1: 1.0, param2: 0.5, int_param1: 2, ..Default::default() };
+        let g = GraphicFacts { param1: 1.0, param2: 0.5, int_param1: 2, ..Default::default() };
         assert_eq!(call(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
         assert_eq!(h.calls.iter().filter(|c| c.starts_with("line")).count(), 4);
     }

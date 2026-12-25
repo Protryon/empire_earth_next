@@ -27,9 +27,9 @@ const MAX_DROPS: usize = 0x578;
 
 /// A storm's state (`EEE3DStorm`'s, `EEE3DRain`'s and `EEE3DSnow`'s plain members).
 #[derive(Clone, Debug, PartialEq)]
-pub struct EeGfxEffectStorm {
+pub struct EffectStorm {
     /// the tiles and the drops (owned: made on first use, freed with the record)
-    pub lists: Option<Box<EeGfxStormLists>>,
+    pub lists: Option<Box<StormLists>>,
     /// `center`: the tiles' mean (saved)
     pub center_x: i32,
     pub center_y: i32,
@@ -54,16 +54,16 @@ pub struct EeGfxEffectStorm {
     /// the rain's `mRumbleDelay`: ms to the next thunder (saved)
     pub rumble_delay: f32,
     /// `model`: the drop or flake model the set-up builds (built in Rust; dereferenced with the effect)
-    pub model: crate::scene::draw_names::EeGfxModel,
+    pub model: crate::scene::draw_names::DrawnModel,
     /// the rain's `sound_id`, `mRumbleID1`, `mRumbleID2`: the graphic effect's int params 1-3 (sound object ids)
     pub sounds: [u32; 3],
     /// the drops `Queue` copied for this frame's draw (owned: made by the first queue, freed with the record)
-    pub draws: Option<Box<EeGfxStormDraws>>,
+    pub draws: Option<Box<StormDraws>>,
 }
 
-impl Default for EeGfxEffectStorm {
-    fn default() -> EeGfxEffectStorm {
-        EeGfxEffectStorm {
+impl Default for EffectStorm {
+    fn default() -> EffectStorm {
+        EffectStorm {
             lists: None,
             center_x: 0,
             center_y: 0,
@@ -78,7 +78,7 @@ impl Default for EeGfxEffectStorm {
             count: 0,
             loaded: 0,
             rumble_delay: 0.0,
-            model: crate::scene::draw_names::EeGfxModel::None,
+            model: crate::scene::draw_names::DrawnModel::None,
             sounds: [0; 3],
             draws: None,
         }
@@ -87,7 +87,7 @@ impl Default for EeGfxEffectStorm {
 
 /// A falling drop or flake (`EE3DRainDrop`, `EEE3DSnowFlake`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxStormDrop {
+pub struct StormDrop {
     pub position: Ge3DPoint,
     /// the ground it melts or splashes at (0 over water)
     pub ground_z: f32,
@@ -101,14 +101,14 @@ pub struct EeGfxStormDrop {
 
 /// A storm's tiles (`tiles`) and its drops or flakes (`mDrops`, `mFlakes`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct EeGfxStormLists {
+pub struct StormLists {
     pub tiles: Vec<[i32; 2]>,
-    pub drops: Vec<EeGfxStormDrop>,
+    pub drops: Vec<StormDrop>,
 }
 
 /// A drop to draw this frame (`EE3DRainDraw`, `EE3DSnowDraw`: `Queue` copies the drops).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxStormDraw {
+pub struct StormDraw {
     pub position: Ge3DPoint,
     pub angle: f32,
     pub water: bool,
@@ -117,8 +117,8 @@ pub struct EeGfxStormDraw {
 /// The drops to draw this frame (`mDraws`): written by `Queue` under the world's lock, read by the draw pass, apart
 /// from the drops the simulation steps.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct EeGfxStormDraws {
-    pub draws: Vec<EeGfxStormDraw>,
+pub struct StormDraws {
+    pub draws: Vec<StormDraw>,
 }
 
 /// The world a storm reads and calls into.
@@ -135,13 +135,13 @@ pub trait RainHost: StormHost {
 }
 
 /// The storm's tiles over the given ones (the constructor; the record holds the other defaults).
-pub fn storm_new(lists: &mut EeGfxStormLists, tiles: &[[i32; 2]]) {
+pub fn storm_new(lists: &mut StormLists, tiles: &[[i32; 2]]) {
     lists.tiles.clear();
     lists.tiles.extend_from_slice(tiles);
 }
 
 /// The rain's constructor: the first thunder within 2.25 s.
-pub fn rain_new(rng: &EffectRandom, r: &mut EffectOf<'_, EeGfxEffectStorm>) {
+pub fn rain_new(rng: &EffectRandom, r: &mut EffectOf<'_, EffectStorm>) {
     r.own.rumble_delay = rng.random_float(0.0, 0.25) * RAIN_RUMBLE_DELAY;
 }
 
@@ -153,8 +153,8 @@ fn mean(sum: i32, count: usize) -> i32 {
 /// `EEE3DStorm::GetCenter`: the centre becomes the tiles' mean; the point on the terrain there for the caller's
 /// `SetTransformation` (none without tiles).
 pub fn storm_center<H: StormHost>(
-    r: &mut EffectOf<'_, EeGfxEffectStorm>,
-    l: &EeGfxStormLists,
+    r: &mut EffectOf<'_, EffectStorm>,
+    l: &StormLists,
     host: &mut H,
 ) -> Option<Ge3DPoint> {
     if l.tiles.is_empty() {
@@ -175,11 +175,7 @@ pub fn storm_center<H: StormHost>(
 
 /// `SetUp` (the rain's and the snow's, one body): the tiles' mean as floats, the radius reaching the farthest tile
 /// in x or y; the point on the terrain there for the caller's `SetTransformation`.
-pub fn storm_set_up<H: StormHost>(
-    r: &mut EffectOf<'_, EeGfxEffectStorm>,
-    l: &EeGfxStormLists,
-    host: &mut H,
-) -> Ge3DPoint {
+pub fn storm_set_up<H: StormHost>(r: &mut EffectOf<'_, EffectStorm>, l: &StormLists, host: &mut H) -> Ge3DPoint {
     let mut sx = 0i32;
     let mut sy = 0i32;
     for t in &l.tiles {
@@ -207,12 +203,7 @@ pub fn storm_set_up<H: StormHost>(
 
 /// `AddDrop` / `AddFlake`: a drop at a random point of a random tile at the spawn height, falling to the ground (0
 /// over water); a flake also draws its drift.
-pub fn add_drop<H: StormHost>(
-    rng: &EffectRandom,
-    r: &EffectOf<'_, EeGfxEffectStorm>,
-    l: &mut EeGfxStormLists,
-    host: &mut H,
-) {
+pub fn add_drop<H: StormHost>(rng: &EffectRandom, r: &EffectOf<'_, EffectStorm>, l: &mut StormLists, host: &mut H) {
     if l.tiles.is_empty() {
         return;
     }
@@ -230,7 +221,7 @@ pub fn add_drop<H: StormHost>(
         drift.x = rng.random_float(-1.0, 1.0);
         drift.y = rng.random_float(-1.0, 1.0);
     }
-    l.drops.push(EeGfxStormDrop { position: Ge3DPoint { x, y, z: r.own.spawn_height }, ground_z, angle, water, drift });
+    l.drops.push(StormDrop { position: Ge3DPoint { x, y, z: r.own.spawn_height }, ground_z, angle, water, drift });
 }
 
 /// Which of the rain's two thunders rolls: its place in the storm's `sounds`.
@@ -242,7 +233,7 @@ pub enum Thunder {
 
 /// The rain's thunder timer (`StartSounds`' part): the delay counts down by the tick; when it runs out, the next
 /// is 5 to 14 s away.
-pub fn rain_rumble(rng: &EffectRandom, r: &mut EffectOf<'_, EeGfxEffectStorm>, tick_time: f32) -> Option<Thunder> {
+pub fn rain_rumble(rng: &EffectRandom, r: &mut EffectOf<'_, EffectStorm>, tick_time: f32) -> Option<Thunder> {
     r.own.rumble_delay -= tick_time;
     if r.own.rumble_delay > 0.0 {
         return None;
@@ -257,8 +248,8 @@ pub fn rain_rumble(rng: &EffectRandom, r: &mut EffectOf<'_, EeGfxEffectStorm>, t
 /// spinning and drifting), and those below the ground go (a rain drop over water ripples one time in 16).
 fn update_drops<H: RainHost>(
     rng: &EffectRandom,
-    r: &mut EffectOf<'_, EeGfxEffectStorm>,
-    l: &mut EeGfxStormLists,
+    r: &mut EffectOf<'_, EffectStorm>,
+    l: &mut StormLists,
     tick_time: f32,
     game_speed: f32,
     host: &mut H,
@@ -332,8 +323,8 @@ fn update_drops<H: RainHost>(
 /// (the snow also waits for its last flake).
 pub fn storm_step<H: RainHost>(
     rng: &EffectRandom,
-    r: &mut EffectOf<'_, EeGfxEffectStorm>,
-    l: &mut EeGfxStormLists,
+    r: &mut EffectOf<'_, EffectStorm>,
+    l: &mut StormLists,
     tick_time: f32,
     game_speed: f32,
     host: &mut H,
@@ -355,8 +346,8 @@ pub fn storm_step<H: RainHost>(
 /// random heights, the storm restored.
 pub fn storm_repair<H: StormHost>(
     rng: &EffectRandom,
-    r: &mut EffectOf<'_, EeGfxEffectStorm>,
-    l: &mut EeGfxStormLists,
+    r: &mut EffectOf<'_, EffectStorm>,
+    l: &mut StormLists,
     host: &mut H,
 ) {
     for _ in 0..r.own.loaded {
@@ -375,7 +366,7 @@ use ee_sim::app::storm::archive::{load_footprint, save_footprint};
 /// `EEE3DStorm::Load`'s and the leaf's own reads after `EEEffect3D::Load`'s: the age, the tiles, the centre, the
 /// intensity, the sustained flag; the count, the rain's thunder delay, a position (discarded), the radius and the
 /// number of drops to respawn; the first error.
-pub fn load_storm<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectStorm>, l: &mut EeGfxStormLists, f: &mut F) -> Result<()> {
+pub fn load_storm<F: FileIo>(r: &mut EffectOf<'_, EffectStorm>, l: &mut StormLists, f: &mut F) -> Result<()> {
     let s = &mut *r.own;
     s.elapsed = f.read_f32()?;
     load_footprint(f, &mut l.tiles, &mut s.center_x, &mut s.center_y)?;
@@ -397,7 +388,7 @@ pub fn load_storm<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectStorm>, l: &mut EeG
 
 /// `EEE3DStorm::Save`'s and the leaf's own writes after `EEEffect3D::Save`'s (the position from the
 /// transformation); the first error.
-pub fn save_storm<F: FileIo>(r: &EffectOf<'_, EeGfxEffectStorm>, l: &EeGfxStormLists, f: &mut F) -> Result<()> {
+pub fn save_storm<F: FileIo>(r: &EffectOf<'_, EffectStorm>, l: &StormLists, f: &mut F) -> Result<()> {
     let s = &*r.own;
     f.write_f32(s.elapsed)?;
     save_footprint(f, &l.tiles, [s.center_x, s.center_y])?;
@@ -414,9 +405,9 @@ pub fn save_storm<F: FileIo>(r: &EffectOf<'_, EeGfxEffectStorm>, l: &EeGfxStormL
 }
 
 /// `Queue`'s copy of the drops into the draw list (as many as fit in `out`).
-pub fn storm_draws(l: &EeGfxStormLists, out: &mut [EeGfxStormDraw]) {
+pub fn storm_draws(l: &StormLists, out: &mut [StormDraw]) {
     for (o, d) in out.iter_mut().zip(&l.drops) {
-        *o = EeGfxStormDraw { position: d.position, angle: d.angle, water: d.water };
+        *o = StormDraw { position: d.position, angle: d.angle, water: d.water };
     }
 }
 
@@ -443,26 +434,21 @@ impl ArchivedStorm {
         base.transformation.m[0][3] = x as f32;
         base.transformation.m[1][3] = y as f32;
         base.bounding_radius = self.radius;
-        let mut storm = EeGfxEffectStorm {
-            center_x: x,
-            center_y: y,
-            intensity: self.intensity,
-            sustained: true,
-            ..Default::default()
-        };
+        let mut storm =
+            EffectStorm { center_x: x, center_y: y, intensity: self.intensity, sustained: true, ..Default::default() };
         file.write_u32(kind.0 as u32)?;
         save_base(&base, file, self.graphic_id, None)?;
         save_3d(&base, file)?;
         let record = EffectOf { base: &mut base, own: &mut storm };
-        save_storm(&record, &EeGfxStormLists { tiles: self.tiles, drops: Vec::new() }, file)
+        save_storm(&record, &StormLists { tiles: self.tiles, drops: Vec::new() }, file)
     }
 }
 
 /// Runs `f` on the storm and its lists taken out of it (empty when it has none yet), then puts them back (made on
 /// first use).
 pub(crate) fn with_storm<T>(
-    r: &mut EffectOf<'_, EeGfxEffectStorm>,
-    f: impl FnOnce(&mut EffectOf<'_, EeGfxEffectStorm>, &mut EeGfxStormLists) -> T,
+    r: &mut EffectOf<'_, EffectStorm>,
+    f: impl FnOnce(&mut EffectOf<'_, EffectStorm>, &mut StormLists) -> T,
 ) -> T {
     let mut lists = r.own.lists.as_deref_mut().map(std::mem::take).unwrap_or_default();
     let res = f(r, &mut lists);
@@ -470,7 +456,7 @@ pub(crate) fn with_storm<T>(
     res
 }
 
-impl EeGfxEffectStorm {
+impl EffectStorm {
     /// `EEE3DStorm`'s constructor: the storm over `tiles`.
     pub fn set_tiles(&mut self, tiles: &[[i32; 2]]) {
         storm_new(self.lists.get_or_insert_with(Box::default), tiles)
@@ -488,7 +474,7 @@ mod tests {
     use super::*;
     use crate::effects::mock_file::TypedFile;
     use crate::effects::record::{of, own, own_mut, seen};
-    use crate::effects::state::EeGfxEffectRecord;
+    use crate::effects::state::EffectRecord;
     use ee_base::random::URandom;
 
     /// A map of land tiles at height x + y, water where x is 7, 0..20 square; the moves step one tile in x towards
@@ -515,9 +501,9 @@ mod tests {
         }
     }
 
-    fn storm(kind: GraphicKind, tiles: &[[i32; 2]]) -> (EeGfxEffectRecord, EeGfxStormLists) {
-        let r = EeGfxEffectRecord::new(kind);
-        let mut l = EeGfxStormLists::default();
+    fn storm(kind: GraphicKind, tiles: &[[i32; 2]]) -> (EffectRecord, StormLists) {
+        let r = EffectRecord::new(kind);
+        let mut l = StormLists::default();
         storm_new(&mut l, tiles);
         (r, l)
     }
@@ -537,7 +523,7 @@ mod tests {
         let p = storm_center(of!(r, Storm), &l, &mut w).unwrap();
         assert_eq!((own!(r, Storm).center_x, own!(r, Storm).center_y), (4, 7));
         assert_eq!(p, Ge3DPoint { x: 4.0, y: 7.0, z: 11.0 });
-        let empty = EeGfxStormLists::default();
+        let empty = StormLists::default();
         assert!(storm_center(of!(r, Storm), &empty, &mut w).is_none());
         assert_eq!((own!(r, Storm).center_x, own!(r, Storm).center_y), (4, 7));
     }
@@ -626,7 +612,7 @@ mod tests {
         let _ = storm_step(&rng, of!(r, Storm), &mut l, 0.0, 1.0, &mut w);
         assert_eq!(own!(r, Storm).count, 65);
         // none above 1400 drops
-        l.drops.resize(1401, EeGfxStormDrop::default());
+        l.drops.resize(1401, StormDrop::default());
         let _ = storm_step(&rng, of!(r, Storm), &mut l, 0.0, 1.0, &mut w);
         assert_eq!(own!(r, Storm).count, 65);
         // past its duration and not sustained: none
@@ -670,7 +656,7 @@ mod tests {
         assert!(l.drops.is_empty());
         assert_eq!(rng.random_seed(), g.seed);
         // a flake above the ground drifts and spins
-        l.drops.push(EeGfxStormDrop {
+        l.drops.push(StormDrop {
             position: Ge3DPoint { x: 1.0, y: 1.0, z: 9.0 },
             ground_z: 0.0,
             angle: 0.5,
@@ -691,7 +677,7 @@ mod tests {
     fn rumble_timer() {
         let rng = EffectRandom::default();
         rng.set_random_seed(9);
-        let mut r = EeGfxEffectRecord::new(GraphicKind::RAIN);
+        let mut r = EffectRecord::new(GraphicKind::RAIN);
         let mut g = URandom { seed: 9 };
         rain_new(&rng, of!(r, Storm));
         assert_eq!(own!(r, Storm).rumble_delay, g.generate_range(0.0, 0.25) * RAIN_RUMBLE_DELAY);
@@ -745,14 +731,14 @@ mod tests {
             r.base.transformation.m[1][3] = 3.0;
             r.base.transformation.m[2][3] = 1.5;
             r.base.bounding_radius = 1.25;
-            l.drops.resize(5, EeGfxStormDrop::default());
+            l.drops.resize(5, StormDrop::default());
             let mut m = TypedFile::default();
             assert_eq!(save_storm(seen!(r, Storm), &l, &mut m), Ok(()));
             let types: String = m.items.iter().map(|x| x.0).collect();
             let rain = if kind == GraphicKind::RAIN { "f" } else { "" };
             assert_eq!(types, format!("fuiiiiiifbu{rain}ffffu"));
-            let mut back = EeGfxEffectRecord::new(kind);
-            let mut bl = EeGfxStormLists::default();
+            let mut back = EffectRecord::new(kind);
+            let mut bl = StormLists::default();
             assert_eq!(load_storm(of!(back, Storm), &mut bl, &mut m), Ok(()));
             assert_eq!(bl.tiles, l.tiles);
             assert!(bl.drops.is_empty());
@@ -766,10 +752,10 @@ mod tests {
             assert_eq!(own!(back, Storm).loaded, 5);
             // the most drops that fall at a time, and one more
             for (drops, loaded) in [(1465, Ok(())), (1466, Err(Error::Failed))] {
-                l.drops.resize(drops, EeGfxStormDrop::default());
+                l.drops.resize(drops, StormDrop::default());
                 let mut m = TypedFile::default();
                 assert_eq!(save_storm(seen!(r, Storm), &l, &mut m), Ok(()));
-                assert_eq!(load_storm(of!(back, Storm), &mut EeGfxStormLists::default(), &mut m), loaded);
+                assert_eq!(load_storm(of!(back, Storm), &mut StormLists::default(), &mut m), loaded);
             }
             l.drops.truncate(5);
             // a failed write stops there; a failed read too, the tiles read so far kept
@@ -777,8 +763,8 @@ mod tests {
             assert_eq!(save_storm(seen!(r, Storm), &l, &mut f), Err(Error::Failed));
             assert_eq!(f.items.len(), 3);
             let mut g = TypedFile { items: m.items.clone(), fail_at: Some(4), ..TypedFile::default() };
-            let mut gl = EeGfxStormLists::default();
-            let mut short = EeGfxEffectRecord::new(kind);
+            let mut gl = StormLists::default();
+            let mut short = EffectRecord::new(kind);
             assert_eq!(load_storm(of!(short, Storm), &mut gl, &mut g), Err(Error::EndOfFile));
             assert_eq!(gl.tiles, vec![[1, 2]]);
         }
@@ -786,22 +772,22 @@ mod tests {
 
     #[test]
     fn draws_copy_the_drops() {
-        let mut l = EeGfxStormLists::default();
-        l.drops.push(EeGfxStormDrop {
+        let mut l = StormLists::default();
+        l.drops.push(StormDrop {
             position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
             ground_z: 0.0,
             angle: 0.5,
             water: true,
             drift: Ge3DPoint::default(),
         });
-        let mut out = [EeGfxStormDraw::default(); 1];
+        let mut out = [StormDraw::default(); 1];
         storm_draws(&l, &mut out);
-        assert_eq!(out[0], EeGfxStormDraw { position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, angle: 0.5, water: true });
+        assert_eq!(out[0], StormDraw { position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, angle: 0.5, water: true });
     }
 
     #[test]
     fn storms_own_their_tiles() {
-        let mut storm = EeGfxEffectStorm::default();
+        let mut storm = EffectStorm::default();
         assert!(storm.tiles().is_empty());
         let tiles = [[1, 2], [3, 4]];
         storm.set_tiles(&tiles);

@@ -150,7 +150,7 @@ pub struct RenderGhost {
 #[derive(Clone, Debug, Default)]
 pub struct ListLine {
     pub points: Vec<[f32; 4]>,
-    pub texture: crate::scene::draw_names::EeGfxTexture,
+    pub texture: crate::scene::draw_names::DrawnTexture,
     pub width: f32,
 }
 

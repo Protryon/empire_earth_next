@@ -8,20 +8,20 @@ use crate::effects::host::{EffectHost, PlaceHost};
 use ee_base::fs::Result;
 use ee_base::math::types::GeTransformation;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp};
+use crate::effects::op::{EffectOp, GraphicFacts};
 use crate::effects::state::{identity, EffectOf, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
 
 /// The unit's physical model's frame and its complex unit's animation (`animation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGfxUnitFrame {
+pub struct UnitFrame {
     pub frame: u32,
     pub animation: u32,
 }
 
 /// The additive pass's state (none of it saved).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxEffectPass {
+pub struct AdditivePass {
     /// `mDrawTransformation`: `Queue` copies the effect's transformation
     pub draw_transformation: GeTransformation,
     /// `frame`, `mModelIndex`: the unit's frame and animation (`Queue` takes them; the draw's model is the unit
@@ -33,9 +33,9 @@ pub struct EeGfxEffectPass {
     pub draw_scale: f32,
 }
 
-impl Default for EeGfxEffectPass {
-    fn default() -> EeGfxEffectPass {
-        EeGfxEffectPass { draw_transformation: identity(), frame: 0, model_index: 0, scale: 0.0, draw_scale: 0.0 }
+impl Default for AdditivePass {
+    fn default() -> AdditivePass {
+        AdditivePass { draw_transformation: identity(), frame: 0, model_index: 0, scale: 0.0, draw_scale: 0.0 }
     }
 }
 
@@ -44,11 +44,11 @@ pub trait AdditiveHost: EffectHost + PlaceHost {
     fn unit_model_media(&mut self) -> Result<()>;
     fn unit_scale(&mut self) -> f32;
     fn unit_model_radius(&mut self) -> f32;
-    fn unit_frame(&mut self) -> EeGfxUnitFrame;
+    fn unit_frame(&mut self) -> UnitFrame;
 }
 
 /// Follows the unit: its stats' scale, its location (`SetTransformation`) and the radius of the unit's model at it.
-fn follow_unit<H: AdditiveHost>(r: &mut EffectOf<'_, EeGfxEffectPass>, h: &mut H) {
+fn follow_unit<H: AdditiveHost>(r: &mut EffectOf<'_, AdditivePass>, h: &mut H) {
     let scale = h.unit_scale();
     let location = h.unit_location();
     {
@@ -63,8 +63,8 @@ fn follow_unit<H: AdditiveHost>(r: &mut EffectOf<'_, EeGfxEffectPass>, h: &mut H
 /// The additive pass's virtuals.
 pub(crate) fn additive<H: AdditiveHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectPass>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, AdditivePass>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -107,12 +107,7 @@ pub(crate) fn additive<H: AdditiveHost>(
 }
 
 /// The unit's model of its animation, additively.
-pub(crate) fn draw(
-    r: Shown<'_, EeGfxEffectPass>,
-    g: &EeGfxGraphicFacts,
-    pictures: &dyn EffectPictures,
-    x: &mut DrawList,
-) {
+pub(crate) fn draw(r: Shown<'_, AdditivePass>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let p = *r.own;
     let model = pictures.unit_model_at(p.model_index);
     x.look(Look::ADDED, g);

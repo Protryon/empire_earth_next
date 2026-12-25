@@ -13,9 +13,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor_unsigned;
 
-use crate::effects::quake_rows::{
-    build_rows, hold_time, queue_rows, segment_polygons, EeGfxQuakeRow, EE_GFX_QUAKE_ROW_U,
-};
+use crate::effects::quake_rows::{build_rows, hold_time, queue_rows, segment_polygons, QuakeRow, QUAKE_ROW_U};
 use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_quake.txt");
@@ -108,7 +106,7 @@ fn the_crack_matches_the_cpp_golden() {
             v.p = point;
         }
         for (i, v) in verts.iter_mut().take(5).enumerate() {
-            v.u = EE_GFX_QUAKE_ROW_U[i];
+            v.u = QUAKE_ROW_U[i];
             v.v = 0.0;
         }
         let mut polys = Vec::new();
@@ -117,7 +115,7 @@ fn the_crack_matches_the_cpp_golden() {
         for s in 0..segments as usize {
             polys.extend_from_slice(&segment_polygons(s as u32));
             for i in 0..5 {
-                verts[s * 5 + 5 + i].u = EE_GFX_QUAKE_ROW_U[i];
+                verts[s * 5 + 5 + i].u = QUAKE_ROW_U[i];
                 verts[s * 5 + 5 + i].v = rows[s];
             }
         }
@@ -150,7 +148,7 @@ fn the_crack_matches_the_cpp_golden() {
             let mut hold = -1.0f32;
             if base == 0 {
                 let mut over_space = false;
-                let mut qrows = vec![EeGfxQuakeRow::default(); segments as usize];
+                let mut qrows = vec![QuakeRow::default(); segments as usize];
                 queue_rows(d, &mut qrows);
                 for (s, row) in qrows.iter().enumerate() {
                     let mut point = Ge3DPoint { x: 0.0, y: row.y, z: 0.0 };
@@ -165,7 +163,7 @@ fn the_crack_matches_the_cpp_golden() {
                         }
                     }
                     for i in 0..5 {
-                        verts[s * 5 + 5 + i].u = EE_GFX_QUAKE_ROW_U[i];
+                        verts[s * 5 + 5 + i].u = QUAKE_ROW_U[i];
                         verts[s * 5 + 5 + i].v = row.front_v;
                     }
                 }

@@ -54,26 +54,26 @@ pub fn object_bar_point(location: Ge3DPoint, bar: Ge3DPoint, scale: f32) -> Ge3D
 
 /// The bars' size for a frame (`sBarWidth`, `sBarHeight`, `sBarStep`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGfxBarSizes {
+pub struct BarSizes {
     pub width: u32,
     pub height: f32,
     pub step: f32,
 }
 
-impl Default for EeGfxBarSizes {
+impl Default for BarSizes {
     /// The unit's initial values (.data).
     fn default() -> Self {
-        EeGfxBarSizes { width: 24, height: 2.0, step: 5.0 }
+        BarSizes { width: 24, height: 2.0, step: 5.0 }
     }
 }
 
 /// `DrawBars`' sizes from the window's size.
-pub fn bar_sizes(window_width: u32, window_height: u32) -> EeGfxBarSizes {
+pub fn bar_sizes(window_width: u32, window_height: u32) -> BarSizes {
     let width = floor(24.0 * (window_width as f32 / 1024.0)).max(24);
     let scale = window_height as f32 * 0.0013020834;
     let height = if 2.0 < scale * 2.0 { scale * 2.0 } else { 2.0 };
     let step = if 5.0 < scale * 5.0 { scale * 5.0 } else { 5.0 };
-    EeGfxBarSizes { width: width as u32, height, step }
+    BarSizes { width: width as u32, height, step }
 }
 
 /// A bar over a unit or an object, by what is left: all of it, a part, nothing. `T` is what is drawn for a stretch.
@@ -104,14 +104,14 @@ fn at_least_a_pixel(mut r: GeRectangle) -> GeRectangle {
 }
 
 /// `DrawBar`'s origin: the screen point of the bar tag moved left by half a bar and up by `row` steps, floored.
-pub fn bar_origin(screen: Ge2DPoint, row: i32, sizes: &EeGfxBarSizes) -> Ge2DPoint {
+pub fn bar_origin(screen: Ge2DPoint, row: i32, sizes: &BarSizes) -> Ge2DPoint {
     let x = screen.x - (sizes.width / 2) as f32;
     let y = screen.y - row as f32 * sizes.step;
     Ge2DPoint { x: floor(x) as f32, y: floor(y) as f32 }
 }
 
 /// `DrawBar`'s rectangles from its origin and fraction.
-pub fn unit_bar(origin: Ge2DPoint, fraction: f32, sizes: &EeGfxBarSizes) -> Bar<BarStretch> {
+pub fn unit_bar(origin: Ge2DPoint, fraction: f32, sizes: &BarSizes) -> Bar<BarStretch> {
     let w = sizes.width as f32;
     let (x, y) = (origin.x, origin.y);
     let whole = || {
@@ -133,7 +133,7 @@ pub fn unit_bar(origin: Ge2DPoint, fraction: f32, sizes: &EeGfxBarSizes) -> Bar<
 }
 
 /// `DrawObjectBars`' rectangles from the screen point of the object's bar tag (not floored) and its health.
-pub fn object_bar(screen: Ge2DPoint, health: f32, sizes: &EeGfxBarSizes) -> Bar<GeRectangle> {
+pub fn object_bar(screen: Ge2DPoint, health: f32, sizes: &BarSizes) -> Bar<GeRectangle> {
     let w = sizes.width as f32;
     let x = screen.x - (sizes.width / 2) as f32;
     let y = screen.y - sizes.step;
@@ -154,14 +154,14 @@ pub(crate) const SELECTION_GROW: f32 = 0.3;
 
 /// A ground unit's selection ring: which of the three models (`sSelectionModels`) and its scale.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxSelectionRing {
+pub struct SelectionRing {
     pub model: usize,
     pub scale: f32,
 }
 
 /// `DrawSelection`'s size choice: the first model whose size the unit's does not exceed (of the first two; else the
 /// third), grown by 0.3 of the size.
-pub fn selection_ring(size: f32) -> EeGfxSelectionRing {
+pub fn selection_ring(size: f32) -> SelectionRing {
     let mut model = 0;
     while model < 2 {
         if size <= SELECTION_SIZES[model] {
@@ -171,21 +171,21 @@ pub fn selection_ring(size: f32) -> EeGfxSelectionRing {
     }
     let mut scale = SELECTION_GROW * size;
     scale += size;
-    EeGfxSelectionRing { model, scale }
+    SelectionRing { model, scale }
 }
 
 /// The area-effect ring's segments: `ring` in the ring colour (one per strength point), then `highlight` in the
 /// highlight colour up to seven in all; three vertices each.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxRingSegments {
+pub struct RingSegments {
     pub ring: u32,
     pub highlight: u32,
 }
 
 /// `DrawRings`' colours. A strength past 7 colours more than the ring's seven segments, as the original did (its
 /// first loop runs to the strength).
-pub fn ring_segments(strength: u32) -> EeGfxRingSegments {
-    EeGfxRingSegments { ring: strength, highlight: 7_u32.saturating_sub(strength) }
+pub fn ring_segments(strength: u32) -> RingSegments {
+    RingSegments { ring: strength, highlight: 7_u32.saturating_sub(strength) }
 }
 
 /// `EERenderUnitRecord`'s footprint grid (`heights`, `mCells`: 12 x 12 corners and cells).
@@ -194,7 +194,7 @@ pub(crate) const PLACEMENT_GRID: usize = 12;
 /// One edge of a placed building's footprint, in window coordinates: of the outline, or (`blocked`) between a cell that
 /// can be built on and one that cannot.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxPlacementLine {
+pub struct PlacementLine {
     pub blocked: bool,
     pub start: Ge2DPoint,
     pub end: Ge2DPoint,
@@ -213,7 +213,7 @@ pub fn placement_lines(
     tile_y: i32,
     heights: &[[f32; PLACEMENT_GRID]; PLACEMENT_GRID],
     usable: &[[bool; PLACEMENT_GRID]; PLACEMENT_GRID],
-) -> Vec<EeGfxPlacementLine> {
+) -> Vec<PlacementLine> {
     let mut lines = Vec::new();
     if size >= PLACEMENT_GRID as i32 {
         return lines;
@@ -232,7 +232,7 @@ pub fn placement_lines(
         } else {
             screen_point(vp, orthographic, Ge3DPoint { x: line_x, y: line_y + 1.0, z: heights[ju][xu + 1] })
         };
-        lines.push(EeGfxPlacementLine { blocked, start, end });
+        lines.push(PlacementLine { blocked, start, end });
     };
     for x in 0..=size {
         for j in 0..=size {
@@ -282,7 +282,7 @@ pub(crate) const LABEL_MARGIN: f32 = 0.18066406;
 /// `DrawLabels`' clip rectangles: above the bottom strip (`view`) and the strip's part beside the panels
 /// (`strip`), the strip's top (`bottom`) and the font.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxLabelClip {
+pub struct LabelClip {
     pub view: GeRectangle,
     pub strip: GeRectangle,
     pub bottom: f32,
@@ -291,7 +291,7 @@ pub struct EeGfxLabelClip {
 
 /// `DrawLabels`' rectangles from the game view's rectangle and the window's size. With the free camera (the
 /// scenario editor) the view is the whole game view and the strip unused (all zero).
-pub fn label_clip(view: GeRectangle, width: u32, height: u32, free_camera: bool, panel_active: bool) -> EeGfxLabelClip {
+pub fn label_clip(view: GeRectangle, width: u32, height: u32, free_camera: bool, panel_active: bool) -> LabelClip {
     let window_width = width as f32;
     let mut view = view;
     let mut strip = GeRectangle::default();
@@ -315,7 +315,7 @@ pub fn label_clip(view: GeRectangle, width: u32, height: u32, free_camera: bool,
     } else {
         LabelFont::Tahoma10
     };
-    EeGfxLabelClip { view, strip, bottom, font }
+    LabelClip { view, strip, bottom, font }
 }
 
 /// The rectangles that a label is drawn in, clipped to each.
@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn bars_size_with_the_window() {
-        assert_eq!(bar_sizes(1024, 768), EeGfxBarSizes { width: 24, height: 2.0, step: 5.0 });
+        assert_eq!(bar_sizes(1024, 768), BarSizes { width: 24, height: 2.0, step: 5.0 });
         let big = bar_sizes(2048, 1536);
         assert_eq!(big.width, 48);
         assert!((big.height - 4.0).abs() < 1e-5 && (big.step - 10.0).abs() < 1e-5);
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn a_partial_bar_splits_in_four() {
-        let s = EeGfxBarSizes::default();
+        let s = BarSizes::default();
         let o = bar_origin(Ge2DPoint { x: 100.7, y: 50.2 }, 1, &s);
         assert_eq!(o, Ge2DPoint { x: 88.0, y: 45.0 });
         let Bar::Partial { filled, empty } = unit_bar(o, 0.5, &s) else { panic!("half a bar") };
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn object_bars_split_in_two() {
-        let s = EeGfxBarSizes::default();
+        let s = BarSizes::default();
         let b = object_bar(Ge2DPoint { x: 20.0, y: 20.0 }, 0.25, &s);
         assert_eq!(b, Bar::Partial { filled: rect(8.0, 15.0, 14.0, 17.0), empty: rect(14.0, 15.0, 32.0, 17.0) });
     }

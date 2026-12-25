@@ -7,7 +7,7 @@ use super::collision::{CollisionModel, ModelSource};
 use super::graphic::{orbital_speed, part_kind, row_models, wheel_radius, ModelFrame, ModelKey, PartKind, Tag};
 use super::model_info::ModelInfo;
 use super::model_tree::ModelTree;
-use super::tags::{EeGfxGraphicTags, ScanPoints, TagModels};
+use super::tags::{GraphicTags, ScanPoints, TagModels};
 use crate::units::uc_create::TagChain;
 use crate::world::unit_fields::{EeUnitsOrbital, EeUnitsWheel};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
@@ -46,7 +46,7 @@ pub struct CatalogRow {
     pub shared: Option<ModelId>,
     /// Each animation's model: its own, or the shared one without a name.
     pub models: [Option<ModelId>; PARTS],
-    pub tags: EeGfxGraphicTags<ModelId>,
+    pub tags: GraphicTags<ModelId>,
     pub points: ScanPoints,
     /// The shared model's moving parts, depth first.
     pub turrets: Vec<ModelId>,

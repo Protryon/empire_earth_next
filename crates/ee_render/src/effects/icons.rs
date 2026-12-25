@@ -15,7 +15,7 @@ use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::IconFrame;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::state::{EffectOf, OpResult, Stop};
 use crate::scene::draw_list::DrawList;
 
@@ -28,7 +28,7 @@ const MAX_ICONS: usize = 64;
 
 /// The icons' offsets and the frame's copy (owned by the record).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct EeGfxMarchingLists {
+pub struct MarchingLists {
     /// The angle shown: begins at the saved one and advances only while shown.
     pub(super) angle: f32,
     /// `mOffsets`: the shown icons' offsets from the unit (`LayOutIcons`)
@@ -39,9 +39,9 @@ pub struct EeGfxMarchingLists {
 
 /// The marching icons' state.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EeGfxEffectMarching {
+pub struct EffectMarching {
     /// the offsets (made on first use; owned by the record)
-    pub lists: Option<Box<EeGfxMarchingLists>>,
+    pub lists: Option<Box<MarchingLists>>,
     /// `mAreaEffectType` (saved)
     pub area_type: i32,
     /// `location`: the unit's position for the draw
@@ -55,9 +55,9 @@ pub struct EeGfxEffectMarching {
     pub visible: bool,
 }
 
-impl Default for EeGfxEffectMarching {
-    fn default() -> EeGfxEffectMarching {
-        EeGfxEffectMarching {
+impl Default for EffectMarching {
+    fn default() -> EffectMarching {
+        EffectMarching {
             lists: None,
             area_type: 0,
             location: Ge3DPoint::default(),
@@ -71,7 +71,7 @@ impl Default for EeGfxEffectMarching {
 
 /// What `IsIconShown` reads of the effect's unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxIconUnit {
+pub struct IconUnit {
     /// its class is a land building, and its tile size
     pub land_building: bool,
     pub tile_size: i32,
@@ -84,18 +84,18 @@ pub struct EeGfxIconUnit {
 /// What the marching icons ask.
 pub trait MarchingIconsHost: EffectHost + PlaceHost {
     /// None without a unit
-    fn icon_unit(&mut self) -> Option<EeGfxIconUnit>;
+    fn icon_unit(&mut self) -> Option<IconUnit>;
     /// whether `at` is under an area effect of `area_type` of `player` (the unit's own left out)
     fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool;
 }
 
 /// The record's lists.
-fn lists<'a>(r: &'a mut EffectOf<'_, EeGfxEffectMarching>) -> &'a mut EeGfxMarchingLists {
+fn lists<'a>(r: &'a mut EffectOf<'_, EffectMarching>) -> &'a mut MarchingLists {
     let EffectOf { base, own } = r;
     let angle = own.angle;
     own.lists.get_or_insert_with(|| {
         base.show_at(base.position);
-        Box::new(EeGfxMarchingLists { angle, ..Default::default() })
+        Box::new(MarchingLists { angle, ..Default::default() })
     })
 }
 
@@ -116,7 +116,7 @@ fn icon_shown<H: MarchingIconsHost>(area_type: i32, offset: Ge3DPoint, h: &mut H
 
 /// `LayOutIcons`: the shown offsets at the current angle, the angle advanced by the tick (kept within a
 /// turn either way), the effect on the unit.
-fn lay_out<H: MarchingIconsHost>(r: &mut EffectOf<'_, EeGfxEffectMarching>, g: &EeGfxGraphicFacts, h: &mut H) {
+fn lay_out<H: MarchingIconsHost>(r: &mut EffectOf<'_, EffectMarching>, g: &GraphicFacts, h: &mut H) {
     let (kind, count, area_type) = (r.base.kind, r.own.count, r.own.area_type);
     let layout = lists(r);
     layout.offsets.clear();
@@ -150,8 +150,8 @@ fn lay_out<H: MarchingIconsHost>(r: &mut EffectOf<'_, EeGfxEffectMarching>, g: &
 /// The marching icons' virtuals.
 pub fn marching<H: MarchingIconsHost>(
     op: EffectOp,
-    r: &mut EffectOf<'_, EeGfxEffectMarching>,
-    g: &EeGfxGraphicFacts,
+    r: &mut EffectOf<'_, EffectMarching>,
+    g: &GraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
@@ -211,7 +211,7 @@ pub fn marching<H: MarchingIconsHost>(
 }
 
 /// The icons' draw: one model an icon.
-pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+pub(crate) fn draw(g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.plane();
     let mut scale = g.size;
     if scale <= 0.0 {
@@ -240,7 +240,7 @@ pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut
 /// ignores the base's): the media (a load), the angle, speed, icon count and area effect type.
 pub fn marching_file<H: MarchingIconsHost, F: FileIo>(
     load: bool,
-    r: &mut EffectOf<'_, EeGfxEffectMarching>,
+    r: &mut EffectOf<'_, EffectMarching>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {

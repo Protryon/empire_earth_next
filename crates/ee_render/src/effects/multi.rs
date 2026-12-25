@@ -4,7 +4,7 @@
 //! this kind are not saved).
 
 use crate::effects::host::EffectHost;
-use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::state::{EffectOf, OpResult, Stop};
 
 /// What the multi-effect asks.
@@ -13,7 +13,7 @@ pub trait MultiHost: EffectHost {
 }
 
 /// The multi-effect's virtuals.
-pub fn multi<H: MultiHost>(op: EffectOp, _r: &mut EffectOf<'_, ()>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+pub fn multi<H: MultiHost>(op: EffectOp, _r: &mut EffectOf<'_, ()>, g: &GraphicFacts, h: &mut H) -> OpResult {
     match op {
         EffectOp::Start(EffectStart::OnUnit(_))
         | EffectOp::Start(EffectStart::At(_))

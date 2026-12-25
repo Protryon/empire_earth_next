@@ -3,24 +3,24 @@
 use crate::effects::state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_sim::world::effect_store::damage::{Action as DamageAction, Child};
-pub use ee_sim::world::effect_store::damage::{Children as EeGfxEffectLists, DamageTick as EeGfxDamagedTick};
+pub use ee_sim::world::effect_store::damage::{Children as EffectLists, DamageTick};
 
 /// `EEEDamagedEffect`'s state: its child effects' handles (owned: made on first use, freed with the record) and the
 /// finished flag (the fire functor sets it).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct EeGfxEffectDamaged {
-    pub lists: Option<Box<EeGfxEffectLists>>,
+pub struct EffectDamaged {
+    pub lists: Option<Box<EffectLists>>,
     pub finished: bool,
 }
 
-impl EeGfxEffectDamaged {
+impl EffectDamaged {
     /// The finished flag and the children's handles (made on first use).
-    fn parts(&mut self) -> (&mut bool, &mut EeGfxEffectLists) {
+    fn parts(&mut self) -> (&mut bool, &mut EffectLists) {
         (&mut self.finished, self.lists.get_or_insert_with(Box::default))
     }
 
     /// `EEEDamagedEffect::Step`: `Ended` at its end.
-    pub fn step(&mut self, tick: &EeGfxDamagedTick, host: &mut impl DamagedHost) -> OpResult {
+    pub fn step(&mut self, tick: &DamageTick, host: &mut impl DamagedHost) -> OpResult {
         let (finished, lists) = self.parts();
         damaged_step(finished, lists, tick, host)
     }
@@ -50,8 +50,8 @@ pub trait DamagedHost {
 /// none on a hidden unit; once finished, destroys them all and returns 7.
 pub fn damaged_step<H: DamagedHost>(
     finished: &mut bool,
-    lists: &mut EeGfxEffectLists,
-    t: &EeGfxDamagedTick,
+    lists: &mut EffectLists,
+    t: &DamageTick,
     host: &mut H,
 ) -> OpResult {
     let mut changes = t.step(finished, lists);
@@ -75,7 +75,7 @@ pub fn damaged_step<H: DamagedHost>(
 /// and from 0.249 the finished flag; the first error.
 pub fn load_damaged<F: FileIo>(
     finished: &mut bool,
-    lists: &mut EeGfxEffectLists,
+    lists: &mut EffectLists,
     f: &mut F,
     version: SaveVersion,
 ) -> Result<()> {
@@ -94,7 +94,7 @@ pub fn load_damaged<F: FileIo>(
 
 /// `EEEDamagedEffect::Save`'s own writes after the base's (ignored): whether linked effect 2 is set, the handles
 /// (each primary with its secondary), the finished flag; the first error.
-pub fn save_damaged<F: FileIo>(finished: bool, lists: &EeGfxEffectLists, f: &mut F, has_linked2: bool) -> Result<()> {
+pub fn save_damaged<F: FileIo>(finished: bool, lists: &EffectLists, f: &mut F, has_linked2: bool) -> Result<()> {
     f.write_bool(has_linked2)?;
     f.write_u32(lists.primary.len() as u32)?;
     for (i, &primary) in lists.primary.iter().enumerate() {

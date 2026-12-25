@@ -6,7 +6,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::GraphicObjectHandle;
 
 use crate::effects::effect::SoundNode;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 
 /// The player's settings on what effects show.
 #[derive(Clone, Copy, Debug)]
@@ -55,7 +55,7 @@ pub trait EffectGame: Send + Sync {
     /// The original's status when there is no such picture.
     fn volcano_picture(&self, side: usize) -> Result<Vec<u32>, i32>;
     /// The colour of the terrain with the texture set `texture_set`.
-    fn terrain_color(&self, texture_set: u32) -> EeGfxColor;
+    fn terrain_color(&self, texture_set: u32) -> GeColor;
     /// The terrain palette's colour `index` (white past the palette).
-    fn terrain_light(&self, index: u32) -> EeGfxColor;
+    fn terrain_light(&self, index: u32) -> GeColor;
 }

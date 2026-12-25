@@ -14,13 +14,13 @@ use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::UnitView;
 
-use crate::effects::decal::{ambient_new, EeGfxAmbientNew};
+use crate::effects::decal::{ambient_new, AmbientNew};
 use crate::effects::effect::{self as obj, EffectRef};
-use crate::effects::live_effects::EeGfxEffectArgs;
+use crate::effects::live_effects::EffectArgs;
 use crate::effects::op::{Breath, EffectOp, EffectStart};
 use crate::effects::particle::Ground;
 use crate::effects::record::{ParticleState, TracerState};
-use crate::effects::state::{EeGfxEffectRecord, EffectState};
+use crate::effects::state::{EffectRecord, EffectState};
 use crate::effects::{reads, world};
 use ee_sim::world::effect_store::{
     launch::{self, WeaponSite},
@@ -33,7 +33,7 @@ use ee_sim::world::effect_store::{
 const TARGET_LIFT: f32 = 15.0;
 
 /// `f` over the new effect's record.
-fn edit<R>(e: EffectRef<'_>, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
+fn edit<R>(e: EffectRef<'_>, f: impl FnOnce(&mut EffectRecord) -> R) -> R {
     obj::with_record(e, f).expect("a live effect")
 }
 
@@ -117,7 +117,7 @@ pub(crate) fn geometry(
 fn launch_projectile(
     token: EffectScope<'_>,
     e: EffectRef<'_>,
-    args: &EeGfxEffectArgs,
+    args: &EffectArgs,
     fields: &EeDataGraphicEffectFields,
     launch: ProjectileLaunch,
     sim_world: &mut ee_sim::World,
@@ -148,7 +148,7 @@ fn launch_projectile(
         (ProjectileView::Shot { path, flight, color }, EffectState::Shot(shot)) => {
             shot.path = path;
             shot.speed = flight.speed;
-            shot.color = crate::scene::quads::EeGfxColor { red: color[0], green: color[1], blue: color[2] };
+            shot.color = crate::scene::quads::GeColor { red: color[0], green: color[1], blue: color[2] };
         }
         (ProjectileView::Beam { tag, point }, EffectState::Tracer(TracerState { tracer, .. })) => {
             tracer.target_point = point;
@@ -203,8 +203,8 @@ fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: 
     }
     if kind == GraphicKind::DECAL {
         let f = token.graphic(obj::graphic_effect_of(e)).fields();
-        let n = EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1, flag1: f.flag1 };
-        let ground = crate::effects::particle::EeGfxParticleGround::Terrain(crate::effects::reads::terrain(sim_world));
+        let n = AmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1, flag1: f.flag1 };
+        let ground = crate::effects::particle::ParticleGroundFacts::Terrain(crate::effects::reads::terrain(sim_world));
         edit(e, |r| {
             if let EffectState::Decal(decal) = &mut r.own {
                 ambient_new(&token.session.effect_random, decal, at, &n, &mut Ground(&ground));
@@ -231,7 +231,7 @@ fn set_goal_index(e: EffectRef<'_>, goal: u32) {
 fn on_unit(
     token: EffectScope<'_>,
     e: EffectRef<'_>,
-    args: &EeGfxEffectArgs,
+    args: &EffectArgs,
     graphic: &EeDataGraphicEffectFields,
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
@@ -288,7 +288,7 @@ fn on_unit(
 fn unit_to_point(
     token: EffectScope<'_>,
     e: EffectRef<'_>,
-    args: &EeGfxEffectArgs,
+    args: &EffectArgs,
     graphic: &EeDataGraphicEffectFields,
     sim_world: &mut ee_sim::World,
 ) {
@@ -338,7 +338,7 @@ fn mouth_point(unit_type: ClassId, t: &GeTransformation) -> Ge3DPoint {
 fn between_units(
     token: EffectScope<'_>,
     e: EffectRef<'_>,
-    args: &EeGfxEffectArgs,
+    args: &EffectArgs,
     fields: &EeDataGraphicEffectFields,
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
@@ -385,7 +385,7 @@ fn between_units(
 pub(crate) fn construct<'a>(
     units: &'static obj::SharedOwner,
     token: EffectScope<'a>,
-    a: &EeGfxEffectArgs,
+    a: &EffectArgs,
     fields: &EeDataGraphicEffectFields,
     geometry: Geometry,
     sim_world: &mut ee_sim::World,

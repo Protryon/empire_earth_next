@@ -10,9 +10,9 @@ use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, Sk
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::{TextureId, TextureStage};
 use crate::scene::draw_list::DrawList;
-use crate::scene::draw_names::{EeGfxTexture, EeGfxTextureLoad};
+use crate::scene::draw_names::{DrawnTexture, TextureLoading};
 use crate::scene::media;
-use crate::scene::quads::EeGfxColor;
+use crate::scene::quads::GeColor;
 use crate::scene::sky_shapes::{cloud_layer, sky_frame};
 
 /// `kHighlightOpacity`: the editor brush's highlight.
@@ -34,12 +34,12 @@ const SKY_INDICES: [u32; 108] = [
     16, 18, 19, 0, 3, 2, 0, 2, 1,
 ];
 
-const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
-    EeGfxColor { red, green, blue }
+const fn c(red: f32, green: f32, blue: f32) -> GeColor {
+    GeColor { red, green, blue }
 }
 
 /// The sky colours: 17 times of day by 4 bands.
-pub(crate) const SKY_COLORS: [EeGfxColor; 68] = {
+pub(crate) const SKY_COLORS: [GeColor; 68] = {
     let dawn = c(0.773, 0.255, 0.051);
     let day = c(0.698, 0.894, 0.984);
     let dusk = c(0.047, 0.22, 0.373);
@@ -62,14 +62,14 @@ pub(crate) const SKY_COLORS: [EeGfxColor; 68] = {
 };
 
 /// The clouds' and the stars' textures (none before they are loaded and after their release).
-pub fn sky_textures(g: &mut crate::renderer::system::System) -> (EeGfxTexture, EeGfxTexture) {
+pub fn sky_textures(g: &mut crate::renderer::system::System) -> (DrawnTexture, DrawnTexture) {
     let m = g.renderer().raster_tables().media;
     (m.clouds, m.stars)
 }
 
 /// The settings the media's loads read (`gTextureMipLevelsToDrop`, `gTrilinearFilter`, `gDrawClouds`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxTerrainMedia {
+pub struct SkyMediaSettings {
     pub mip_levels_to_drop: u32,
     pub trilinear: bool,
     pub draw_clouds: bool,
@@ -77,8 +77,8 @@ pub struct EeGfxTerrainMedia {
 
 /// A sky texture's load: 32 bits, the settings' MIP levels dropped, alpha and MIP maps,
 /// modulated, wrapped.
-fn sky_texture(m: &EeGfxTerrainMedia) -> EeGfxTextureLoad {
-    EeGfxTextureLoad {
+fn sky_texture(m: &SkyMediaSettings) -> TextureLoading {
+    TextureLoading {
         request: TextureRequest {
             pixel_depth: 32,
             has_alpha: true,
@@ -91,21 +91,21 @@ fn sky_texture(m: &EeGfxTerrainMedia) -> EeGfxTextureLoad {
     }
 }
 
-fn load_star_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
+fn load_star_texture(x: &mut DrawList, m: &SkyMediaSettings) {
     let load = sky_texture(m);
     let texture = x.load_texture(STAR_TEXTURE_NAME, &load);
     x.media(|m| m.stars = texture);
 }
 
-fn load_cloud_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
+fn load_cloud_texture(x: &mut DrawList, m: &SkyMediaSettings) {
     let load = sky_texture(m);
     let texture = x.load_texture(CLOUD_TEXTURE_NAME, &load);
     x.media(|m| m.clouds = texture);
 }
 
 /// The load of the area effects' texture: 16 bits, no alpha, no MIP maps, wrapped, in its own colours.
-fn area_texture() -> EeGfxTextureLoad {
-    EeGfxTextureLoad {
+fn area_texture() -> TextureLoading {
+    TextureLoading {
         request: TextureRequest {
             pixel_depth: 16,
             has_alpha: false,
@@ -120,7 +120,7 @@ fn area_texture() -> EeGfxTextureLoad {
 
 /// The sky's textures loaded, the clouds' only when they are on (its meshes are made for each frame: [`sky_meshes`]).
 /// Returns the texture of the area effects on the ground.
-pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTexture {
+pub fn create_sky_model(x: &mut DrawList, m: &SkyMediaSettings) -> DrawnTexture {
     load_star_texture(x, m);
     if m.draw_clouds {
         load_cloud_texture(x, m);
@@ -139,7 +139,7 @@ fn forget_sky_textures(media: &mut media::SceneMedia) {
 
 /// The frame's facts for the sky and clouds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxTerrainFrame {
+pub struct TerrainFrame {
     /// `gRenderEnvironment.time_of_day`
     pub time_of_day: f32,
     /// the map's `size`, `l195614`
@@ -149,21 +149,21 @@ pub struct EeGfxTerrainFrame {
     pub space_map: bool,
     /// `gRenderEnvironment.mCloudOffset`
     pub cloud_offset: f32,
-    pub media: EeGfxTerrainMedia,
+    pub media: SkyMediaSettings,
 }
 
 /// What the frame changes: the fog colour (`gU4E9220`) and the cloud offset.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxTerrainFrameOut {
-    pub fog: EeGfxColor,
+pub struct TerrainFrameOut {
+    pub fog: GeColor,
     pub cloud_offset: f32,
 }
 
 /// `FrameStarting`'s sky (`UpdateSkyColors`: the fog colour) and then a space map's black fog or the cloud layer's
 /// offset (`UpdateCloudLayer`, when the clouds are on; their texture loaded when the clouds were turned on since).
-pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
+pub fn frame(x: &mut DrawList, f: &TerrainFrame) -> TerrainFrameOut {
     let sky = sky_frame(f.time_of_day, &SKY_COLORS, f.size, f.width);
-    let mut out = EeGfxTerrainFrameOut { fog: sky.fog, cloud_offset: f.cloud_offset };
+    let mut out = TerrainFrameOut { fog: sky.fog, cloud_offset: f.cloud_offset };
     if f.space_map {
         out.fog = c(0.0, 0.0, 0.0);
     } else if f.media.draw_clouds {
@@ -185,7 +185,7 @@ pub const CLOUD_TEXTURE_NAME: &str = r"textures\fx_cloudtexture";
 pub const STAR_TEXTURE_NAME: &str = r"textures\stars";
 
 /// A vertex colour's bytes as the classic model stored them (`SetColor`, `SetOpacity`: `lrintf(c * 255)`).
-fn color_bytes(c: EeGfxColor, opacity: f32) -> [u8; 4] {
+fn color_bytes(c: GeColor, opacity: f32) -> [u8; 4] {
     let byte = |v: f32| ee_base::math::um::rint(v * 255.0).clamp(0.0, 255.0) as u8;
     [byte(c.red), byte(c.green), byte(c.blue), byte(opacity)]
 }
@@ -221,11 +221,7 @@ fn star_mesh(points: &[Ge3DPoint; 24], inner: bool, texture: Option<TextureId>, 
 /// The frame's sky for the new renderer, as the classic `FrameStarting` stores it into the sky models and
 /// `RenderScene` draws them: on a space map the outer star box (and the inner one, blended, when the clouds are
 /// on); else the dome in the time of day's colours (and the cloud layer, blended, when the clouds are on).
-pub fn sky_meshes(
-    f: &EeGfxTerrainFrame,
-    cloud_texture: Option<TextureId>,
-    star_texture: Option<TextureId>,
-) -> Vec<SkyMesh> {
+pub fn sky_meshes(f: &TerrainFrame, cloud_texture: Option<TextureId>, star_texture: Option<TextureId>) -> Vec<SkyMesh> {
     let sky = sky_frame(f.time_of_day, &SKY_COLORS, f.size, f.width);
     if f.space_map {
         let mut out = vec![star_mesh(&sky.outer_stars, false, star_texture, SkyBlend::Opaque)];
@@ -300,7 +296,7 @@ pub fn place_sky(
     viewport: &ee_sim::geom::viewport::GeViewport,
     orthographic: bool,
     light_fade: f32,
-    cloud: EeGfxColor,
+    cloud: GeColor,
 ) {
     let r = viewport.view_rectangle;
     sky.world_to_clip = sky_world_to_clip(viewport, orthographic);
@@ -329,7 +325,7 @@ mod tests {
     #[test]
     fn the_textures_are_loaded_and_released() {
         let mut x = LogRaster::default();
-        let m = EeGfxTerrainMedia { mip_levels_to_drop: 1, trilinear: true, draw_clouds: true };
+        let m = SkyMediaSettings { mip_levels_to_drop: 1, trilinear: true, draw_clouds: true };
         let _ = {
             let mut l = DrawList::unread(x.resources());
             let o = create_sky_model(&mut l, &m);
@@ -355,15 +351,8 @@ mod tests {
     #[test]
     fn a_frame_has_the_sky_s_fog_a_space_map_black_fog_and_the_clouds_their_offset() {
         let mut x = LogRaster::default();
-        let m = EeGfxTerrainMedia { mip_levels_to_drop: 0, trilinear: false, draw_clouds: true };
-        let f = EeGfxTerrainFrame {
-            time_of_day: 0.3,
-            size: 100,
-            width: 50,
-            space_map: false,
-            cloud_offset: 1.25,
-            media: m,
-        };
+        let m = SkyMediaSettings { mip_levels_to_drop: 0, trilinear: false, draw_clouds: true };
+        let f = TerrainFrame { time_of_day: 0.3, size: 100, width: 50, space_map: false, cloud_offset: 1.25, media: m };
         let out = {
             let mut l = DrawList::unread(x.resources());
             let o = frame(&mut l, &f);
@@ -386,7 +375,7 @@ mod tests {
         assert_eq!(loads(&x), 1, "once");
         let space = {
             let mut l = DrawList::unread(x.resources());
-            let o = frame(&mut l, &EeGfxTerrainFrame { space_map: true, ..f });
+            let o = frame(&mut l, &TerrainFrame { space_map: true, ..f });
             l.log_lines(&mut x);
             o
         };
@@ -400,15 +389,8 @@ mod tests {
 
     #[test]
     fn the_sky_s_meshes_are_the_frame_s_dome_clouds_and_stars() {
-        let m = EeGfxTerrainMedia { mip_levels_to_drop: 0, trilinear: false, draw_clouds: true };
-        let f = EeGfxTerrainFrame {
-            time_of_day: 0.3,
-            size: 100,
-            width: 50,
-            space_map: false,
-            cloud_offset: 1.25,
-            media: m,
-        };
+        let m = SkyMediaSettings { mip_levels_to_drop: 0, trilinear: false, draw_clouds: true };
+        let f = TerrainFrame { time_of_day: 0.3, size: 100, width: 50, space_map: false, cloud_offset: 1.25, media: m };
         let image = crate::renderer::textures::Image { width: 1, height: 1, rgba: vec![255; 4] };
         let cloud_texture = Some(crate::renderer::textures::Textures::default().insert(image, Default::default()));
         let meshes = sky_meshes(&f, cloud_texture, None);
@@ -432,10 +414,10 @@ mod tests {
         let alphas: Vec<u8> = clouds.vertices.iter().map(|v| v.color[3]).collect();
         assert_eq!(alphas, [0, 0, 0, 0, 255, 255, 255, 255], "the outer square transparent, the inner opaque");
 
-        let no_clouds = EeGfxTerrainFrame { media: EeGfxTerrainMedia { draw_clouds: false, ..m }, ..f };
+        let no_clouds = TerrainFrame { media: SkyMediaSettings { draw_clouds: false, ..m }, ..f };
         assert_eq!(sky_meshes(&no_clouds, cloud_texture, None).len(), 1);
 
-        let space = EeGfxTerrainFrame { space_map: true, ..f };
+        let space = TerrainFrame { space_map: true, ..f };
         let stars = sky_meshes(&space, None, cloud_texture);
         assert_eq!(stars.len(), 2, "the outer star box, then the inner one");
         assert_eq!(points(&stars[0]), sky.outer_stars.to_vec());
@@ -444,7 +426,7 @@ mod tests {
         assert_eq!((stars[0].blend, stars[1].blend), (SkyBlend::Opaque, SkyBlend::Alpha));
         assert_eq!((stars[0].vertices[1].uv, stars[1].vertices[1].uv), ([STAR_U, 0.0], [0.0, STAR_U]));
         assert!(stars.iter().all(|s| s.texture == cloud_texture && s.light == SkyLight::White));
-        let space_no_clouds = EeGfxTerrainFrame { media: no_clouds.media, ..space };
+        let space_no_clouds = TerrainFrame { media: no_clouds.media, ..space };
         assert_eq!(sky_meshes(&space_no_clouds, None, None).len(), 1);
     }
 

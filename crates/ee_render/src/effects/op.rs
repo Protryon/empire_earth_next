@@ -64,7 +64,7 @@ pub struct Breath {
 
 /// What the effects read of their graphic effect and the tick, gathered by the caller for each call.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxGraphicFacts {
+pub struct GraphicFacts {
     pub icon: ee_sim::world::effect_store::IconFrame,
     pub projectile: Option<ee_sim::world::effect_store::tracer::ProjectileFrame>,
     /// `size`

@@ -6,26 +6,26 @@ use super::*;
 use crate::effects::record::own;
 
 /// The fixtures' loaded model `n` (its index the fixture's number).
-fn ge(n: u32) -> EeGfxModel {
-    EeGfxModel::test_loaded(n)
+fn ge(n: u32) -> DrawnModel {
+    DrawnModel::test_loaded(n)
 }
 
 /// The handle of the fixtures' loaded model `n`.
 fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
     match ge(n) {
-        EeGfxModel::Loaded(h) => Some(h),
+        DrawnModel::Loaded(h) => Some(h),
         _ => None,
     }
 }
-use crate::effects::effect::EeGfxEffectHead;
-use crate::effects::state::EeGfxEffectRecord;
+use crate::effects::effect::EffectHead;
+use crate::effects::state::EffectRecord;
 use ee_sim::ids::PlayerId;
 use ee_sim::world::unit::Unit;
 use ee_sim::world::{UnitClass as FClass, UnitClassUpgrade as FStats};
 
 use crate::scene::gobj_media::EeTurretPart;
 use ee_sim::geom::graphic_store::GraphicDefinition;
-use ee_sim::geom::tags::EeGfxTagList;
+use ee_sim::geom::tags::TagList;
 
 use crate::effects::graphic_effect_table::TestEffect;
 
@@ -226,8 +226,8 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: GraphicKind) -
     }
 }
 
-fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
-    std::cell::RefCell::new(EeGfxEffectHead {
+fn refs(w: &World) -> std::cell::RefCell<EffectHead> {
+    std::cell::RefCell::new(EffectHead {
         graphic_effect: w.effect.id(),
         graphic_object: w.kept,
         unit_model: w.unit_model,
@@ -235,11 +235,11 @@ fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
         from_unit: crate::effects::effect::EffectUnitSlot::held(w.none, None),
         to_unit: crate::effects::effect::EffectUnitSlot::held(w.none, None),
         model: ge(w.plane as u32),
-        ..EeGfxEffectHead::default()
+        ..EffectHead::default()
     })
 }
 
-fn ask<'a>(w: &'a World, r: &'a std::cell::RefCell<EeGfxEffectHead>, unit: usize) -> Ask<'a> {
+fn ask<'a>(w: &'a World, r: &'a std::cell::RefCell<EffectHead>, unit: usize) -> Ask<'a> {
     Ask {
         head: r,
         unit: EffectUnit {
@@ -256,26 +256,26 @@ fn the_kept_objects_members_and_records() {
     let w = world(&owner, GraphicKind::EARTHQUAKE);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
-    assert_eq!(a.texture_at(1), EeGfxTexture::loaded(crate::renderer::textures::AnimatedTextureId::from_raw(0x7100)));
+    assert_eq!(a.texture_at(1), DrawnTexture::loaded(crate::renderer::textures::AnimatedTextureId::from_raw(0x7100)));
     assert_eq!(a.model_at(2), ge(0x7200));
     assert_eq!(a.model(), ge(0x7300));
     assert_eq!(a.unit_model_at(2), ge(0x7200));
-    assert_eq!(a.animation13(), EeGfxAnimation { start: 4, frame_time: 50, frame_count: 6 });
+    assert_eq!(a.animation13(), PlayedAnimation { start: 4, frame_time: 50, frame_count: 6 });
     assert_eq!(a.frames(2).last, 9);
     assert!(a.loops(3) && !a.loops(2));
     assert_eq!(a.orbital_count(), 1);
-    assert_eq!(a.orbital(0), EeGfxOrbital { speed: std::f32::consts::FRAC_PI_2, angle: 0.0 });
+    assert_eq!(a.orbital(0), Orbital { speed: std::f32::consts::FRAC_PI_2, angle: 0.0 });
     assert_eq!(a.orbital_model(0), ge(0x9100));
     // An effect copies the orbiting parts when it is made, which can be before the graphic is loaded.
     let graphics = w.session.graphics.active();
     let media = GraphicMedia::of(graphics.lookup(w.graphic).unwrap()).unwrap();
     let loaded = media.loaded().take();
-    assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::None));
+    assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, DrawnModel::None));
     *media.loaded() = loaded;
     let graphic = Gobj::of(graphics, w.graphic).unwrap();
     let (catalog, models) = (graphic.row().catalog(), graphic.row().models().unwrap());
     let on = |model| {
-        let mut list = EeGfxTagList::default();
+        let mut list = TagList::default();
         list.push(model, 0);
         TagPoints::new(catalog, &list)
     };
@@ -347,9 +347,9 @@ fn the_unit_reads_its_physical_model() {
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     let sim_world = &mut *owner.0.lock().unwrap();
-    assert_eq!(a.unit_frame(sim_world), EeGfxUnitFrame { frame: 7, animation: 2 });
-    assert_eq!(a.beam_unit(sim_world), EeGfxBeamUnit { complex: true, animation: 2, frame: 7 });
-    assert_eq!(ask(&w, &r, 1).beam_unit(sim_world), EeGfxBeamUnit::default());
+    assert_eq!(a.unit_frame(sim_world), UnitFrame { frame: 7, animation: 2 });
+    assert_eq!(a.beam_unit(sim_world), BeamUnit { complex: true, animation: 2, frame: 7 });
+    assert_eq!(ask(&w, &r, 1).beam_unit(sim_world), BeamUnit::default());
     let s = a.smoke_unit(GraphicKind::DAMAGE_SMOKE, sim_world).unwrap();
     assert_eq!(s.tag_points, None);
     assert_eq!(s.position, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
@@ -363,7 +363,7 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     let mut moved_to = false;
-    let mut rec = EeGfxEffectRecord::new(GraphicKind::EARTHQUAKE);
+    let mut rec = EffectRecord::new(GraphicKind::EARTHQUAKE);
     let sim_world = &mut *owner.0.lock().unwrap();
     a.follow(&mut rec.base, |_, _| moved_to = true, sim_world);
     assert!(moved_to);
@@ -412,7 +412,7 @@ fn the_icons_and_glows_read_the_owner_and_the_tile() {
     let z = |x: f32, y: f32| x + y;
     let set_up = ask(&w, &r, 1).glow_set_up(&z, sim_world);
     // the plain unit's tile centre (4 + 1, 6 + 1) on the "terrain"
-    assert_eq!(set_up, EeGfxGlowSetUp { count: 0, position: Ge3DPoint { x: 5.0, y: 7.0, z: 12.0 } });
+    assert_eq!(set_up, GlowSetUp { count: 0, position: Ge3DPoint { x: 5.0, y: 7.0, z: 12.0 } });
     let (place, kept) = ask(&w, &r, 0).glow_place(&z, sim_world);
     // an unfinished land building's glows are hidden
     assert!(!place.show && !place.has_tags);
@@ -503,7 +503,7 @@ fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
 fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     use crate::effects::ctor::{construct, Geometry};
     use crate::effects::effect::{self, tests::MockUnits};
-    use crate::effects::live_effects::EeGfxEffectArgs;
+    use crate::effects::live_effects::EffectArgs;
     use ee_sim::world::effect_store::EffectEntry;
 
     let (_guard, _effect, _object) = effect::tests::setup();
@@ -523,7 +523,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     // Picking a point on a nonzero target consults the effect's unit owner.
     // Doing that inside the record edit would borrow the same arena slot twice.
     let token = EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session };
-    let args = EeGfxEffectArgs {
+    let args = EffectArgs {
         entry: EffectEntry::BetweenUnits,
         graphic_effect: w.effect.id(),
         unit: w.unit_handles[0],
