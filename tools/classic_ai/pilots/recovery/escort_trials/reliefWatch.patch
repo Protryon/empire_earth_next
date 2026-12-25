@@ -1,0 +1,23 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -672,6 +672,20 @@
+         end
+         -- Count only the accepted new order as sent. The whole selection
+         -- (including its cavalry count) can include troops already on target.
++        local function report(kind, i, a)
++            print(string.format("classic_lua dispatch.%s target=%d rank=%d unit=%d name=%s at=%d,%d"
++                .. " task=%s aim=%d hp=%d speed=%d ranged=%d", kind, target.id, i, a.id,
++                a.type, a.x, a.y, a.action or "-", a.target or -1, a.hp, a.speed or 0, a.range or 0))
++        end
++        print(string.format("classic_lua dispatch.order target=%d roster=%s at=%d,%d hp=%d ranged=%d troops=%d",
++            target.id, table.concat(orders, ","), target.x, target.y, target.hp, ranged and 1 or 0, #troops))
++        for i, a in ipairs(available) do
++            report("candidate", i, a.unit)
++        end
++        for i, id in ipairs(visible) do
++            local u = R.unit(id)
++            if u then report("enemy", i, u) end
++        end
+         print(string.format("classic_lua siege.respond target=%d type=%s sent=%d cavalry=%d"
+             .. " selected=%d continuing=%d eligible=%d", target.id, target.type,
+             n, riders, selected, selected - #orders, #available))

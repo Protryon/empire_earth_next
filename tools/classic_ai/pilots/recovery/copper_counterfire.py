@@ -28,6 +28,10 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "clearHire": ("units.lua",), "oreSingle": ("units.lua",), "visibleSingle": ("units.lua",),
              "lineTwo": ("units.lua",), "visibleFree": ("units.lua",), "freeFoot": ("units.lua",),
              "steadyIron": ("econ.lua",), "fieldLine": ("army.lua", "units.lua"),
+             "escortRatio": ("army.lua", "units.lua"),
+             "swapCrew": ("army.lua", "units.lua"), "shipPair": ("army.lua", "units.lua"),
+             "swapEarly": ("army.lua", "units.lua", "siege.lua"),
+             "swapCover": ("army.lua", "units.lua", "siege.lua"),
              "stockField": ("units.lua",), "stockWave": ("units.lua",),
              "stoneField": ("econ.lua", "units.lua"), "stoneWave": ("econ.lua", "units.lua"),
              "stockWaveMeet": ("units.lua", "militia.lua"),
@@ -275,7 +279,8 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
         if baseline == "oreSlot" and trial == "guardHire":
             original = ("units.lua",)
         # The post-Copper planner trials use the typed departure log on both sides.
-        orders = replace_after == "army.lua" and baseline in ("receipt", "crewGuns", "crewLate", "fieldLine")
+        orders = replace_after == "army.lua" and baseline in (
+            "receipt", "crewGuns", "crewLate", "fieldLine", "escortRatio", "shipPair")
         opening = (baseline in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower", "stockWaveMeet")
                    and replace_after == "militia.lua")
         if (trial == baseline or replace_siege or replace_army or from_start != opening or (opening and offset) or
@@ -518,7 +523,7 @@ def main():
     p.add_argument("--baseline", choices=tuple(BASELINES), default="livegun")
     p.add_argument("--modules", nargs="+", required=True,
                    choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua",
-                            "spears.lua", "resource.lua", "econ.lua", "lib/groups.lua"))
+                            "spears.lua", "resource.lua", "econ.lua", "civ.lua", "lib/groups.lua"))
     p.add_argument("--require-contact", action="store_true")
     p.add_argument("--from-start", action="store_true", help="test groups, militia or army planning from Prehistoric without extra draws")
     p.add_argument("--replace-army", action="store_true", help="compare two private army.lua planners from the start")

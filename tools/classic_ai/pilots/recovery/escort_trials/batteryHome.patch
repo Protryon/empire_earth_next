@@ -1,0 +1,93 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1647,6 +1647,66 @@
+     end
+ end
+
++function M.battery_report(view, memory, g, reason, list, used)
++    if g.air or g.sea or g.role ~= "army" or g.mission ~= 2 or view.era < ERA.copper then return end
++    local guns, deployed, open, asked, paid, waiting, obsolete = 0, 0, 0, 0, 0, 0, 0
++    if #g.units > 0 then
++        local own = ai.get(g.units, {"type", "player", "inside", "id"})
++        local counted = {}
++        for i = 1, #g.units do
++            local id = own.id[i]
++            if id and not counted[id] and own.player[i] == view.player and TAC.SIEGE[own.type[i]] then
++                counted[id], guns = true, guns + 1
++                if not own.inside[i] then deployed = deployed + 1 end
++            end
++        end
++    end
++    local missing, shops = {}, {}
++    for _, sl in ipairs(g.slots) do
++        if TAC.SIEGE[sl.c] then
++            open = open + 1
++            if sl.asked then asked = asked + 1 end
++            missing[sl.c] = (missing[sl.c] or 0) + 1
++        end
++    end
++    local buildings, idle, processing = 0, 0, {}
++    if list then
++        for _, name in ipairs(ai.keys(missing)) do
++            local t = U.class_tech(view, name)
++            waiting = waiting + (memory.um and memory.um.waiting[name] or 0)
++            if t then
++                if t.obsolete then obsolete = obsolete + missing[name] end
++                processing[t.id] = true
++                for _, u in ipairs(U.producers(view, name, true)) do shops[u.id] = u end
++            end
++        end
++        for _, id in ipairs(ai.keys(shops)) do
++            local u = shops[id]
++            buildings = buildings + 1
++            if u.queue == 0 then idle = idle + 1 end
++            if processing[u.producing] then paid = paid + 1 end
++            for _, item in ipairs(u.queued or {}) do
++                if processing[item] then paid = paid + 1 end
++            end
++        end
++    end
++    local free, match, taken = 0, 0, 0
++    for _, u in ipairs(list or {}) do
++        if TAC.SIEGE[u.type] then
++            if used[u.id] then taken = taken + 1
++            else
++                free = free + 1
++                if (missing[u.type] or 0) > 0 then
++                    match = match + 1
++                    missing[u.type] = missing[u.type] - 1
++                end
++            end
++        end
++    end
++    print(string.format("classic_lua battery.%s id=%d epoch=%d filled=%d slots=%d guns=%d outside=%d open=%d asked=%d free=%d match=%d taken=%d paid=%d waiting=%d obsolete=%d shops=%d idle=%d",
++        reason, g.id, view.epoch, #g.units, #g.slots, guns, deployed, open, asked, free, match, taken, paid, waiting, obsolete, buildings, idle))
++end
++
+ local function create_group(view, memory, kind, mission, target, why, naval, domain, preset)
+     local mem = army(memory)
+     -- EECPACPrehistoricPeace (CreateGroup / CreateGroupFromStrategy): with the personality's Prehistoric or Stone
+@@ -1734,6 +1794,7 @@
+                     ncarrier = ncarrier + 1
+                 end
+             end
++            M.battery_report(view, memory, g, "request")
+             -- 'size' belongs to this subgroup. The original goal may span several groups or go unfilled.
+             print(string.format("classic_lua army.%s id=%d kind=%d mission=%d target=%d size=%d held=%d slots=%d str=%d sea=%d air=%d airslots=%d goal=%d carriers=%d%s",
+                 why, g.id, kind, mission, target or 0, #g.units + #g.slots, #g.units, #g.slots, sel.strength, sel.sea_k,
+@@ -1789,6 +1850,7 @@
+                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
+             end
+             if expired or release then
++                M.battery_report(view, memory, g, expired and "expire" or "release", list, used)
+                 -- Cancel: the open slots go, and one production order each with them
+                 for _, sl in ipairs(g.slots) do
+                     if sl.asked then
+@@ -2790,6 +2852,7 @@
+         elseif g.role == "army" then
+             if g.phase == "wait" then
+                 if #g.slots == 0 then
++                    M.battery_report(view, memory, g, "gather")
+                     g.phase, g.phase_t = "gather", view.time
+                 elseif g.sea and not g.dock_checked and g.state == "arrived" and #g.units > 0 then
+                     clear_dock(g)

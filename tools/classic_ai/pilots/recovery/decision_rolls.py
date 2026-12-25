@@ -23,14 +23,40 @@ HOOKS = {"train": ("units.lua", recruit.LINE),
 TAG = "decision.roll"
 
 
+def formation(original, changed):
+    """Keep the lead engine and destination fixed while adding escorts."""
+    old, new = original.split(), changed.split()
+    if any(x[:1] != ["move"] or "result=ok" not in x for x in (old, new)):
+        raise ValueError("expected two accepted moves at a breach")
+    a, b = (dict(v.split("=", 1) for v in x[1:]) for x in (old, new))
+    if (not {"a", "b", "first", "n"} <= a.keys() & b.keys() or
+            not 2 <= int(a["n"]) < int(b["n"]) or
+            any(a[k] != b[k] for k in ("a", "b", "first"))):
+        raise ValueError("expected a larger formation moving to the same tile")
+
+
 def event(row):
     policy = row.get("policy", "")
-    if policy in ("coastShelter", "coastTimber", "coastStaff"):
+    if policy in ("coastShelter", "coastTimber", "coastStaff", "treeLocal", "treePath"):
         original = row["original"].split()
         if not original or original[0] != "gather" or "result=ok" not in original:
             raise ValueError("expected a gathering order to the original tree")
         return HOOKS["forest"]
-    if policy in ("newerEngine", "paidEngine", "paidField"):
+    if policy in ("gunRecall", "shipCrew"):
+        sent = row["changed"].split()
+        if sent[:2] != ["move", "n=1"] or "result=ok" not in sent:
+            raise ValueError("expected an accepted move by one engine")
+        return HOOKS["march"]
+    if policy in ("wallEarly", "wallCover", "wallArchers"):
+        sent = row["changed"].split()
+        if sent[:1] != ["attack"] or "result=ok" not in sent:
+            raise ValueError("expected an attack on a worker at the wall")
+        return HOOKS["march"]
+    if policy in ("passForm", "passAxis", "passLine", "passCover", "passStop", "passStage", "shipPass"):
+        formation(row["original"], row["changed"])
+        return HOOKS["march"]
+    if policy in ("newerEngine", "paidEngine", "paidField", "groupBattery", "escortRatio",
+                  "marchPair", "pairDirect"):
         # Draw after the groups have issued their orders. Preserve both
         # the exact move and the rival command which replaces it.
         original = row["original"].split()

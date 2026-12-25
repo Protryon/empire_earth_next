@@ -1,5 +1,9 @@
 # Should Classic wait for reinforcements under fire?
 
+The [study of heavily escorted siege](CLASSIC_SCREENED_SIEGE.md)
+separates a one-fighter selection from one new order to join a
+teammate already on the target.
+
 **Gather the riders while the town still has a screen.** With two or
 more riders close to home, a short rally often put more weapons on
 the guns at once. A single rider waiting for a reinforcement that

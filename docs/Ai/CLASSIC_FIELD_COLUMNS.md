@@ -3,6 +3,8 @@
 An attack with a small escort usually needed more infantry first. Once
 it had 15 other troops, adding one more gun and infantry together gave
 the best exchange and cleared the most positions in our trial.
+The [follow-up with ranged recruits](CLASSIC_RANGED_ESCORTS.md)
+compares seven options for groups that targeted a tower.
 
 ## Try the forces that actually marched
 

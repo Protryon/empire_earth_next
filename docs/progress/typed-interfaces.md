@@ -198,3 +198,24 @@ The binding comparison used to undercount by one event per game. It now skips
 only the engine header, requires a binding trace from each game and keeps a failed
 rerun from leaving an old trace in place. The six comparison tests are part of
 the 78 harness tests on Linux.
+
+## Search coordinates and recorded answers (batches 136 through 140)
+
+Hull and path goals now share the signed [TilePoint](../../crates/ee_base/src/sparse/mod.rs)
+used by sparse grids. The continent ring takes a tile and visits neighbours
+in its original order without building a temporary ring. The same inclusive
+[AStarRect](../../crates/ee_sim/src/astar/storage.rs) describes hulls, flood
+bounds and sectors. The sub-sector repair walk takes half-open row and
+column ranges. It can still consult the preceding row and column.
+
+The [ASRN writer](../../crates/ee_sim/src/astar/world_view_capture.rs)
+encodes 33 kinds of world answers. It writes consecutive rows for path
+areas, blockers and modifier costs. An absent walker uses zero, while an
+absent blocker or gate uses minus one. Quiet queries return the same typed
+results and skip recording.
+
+The two seeds in each of the oracle, late, calamity, scenario and units
+profiles produced identical ordered captures on batches 125 and 140
+with the same scripts. The 1,083 per-tag digests include 119,415
+tile searches, 21,947 graph searches, 6,687,580 continent
+queries and changes, and 23,358 neighbour lists.

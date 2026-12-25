@@ -110,7 +110,33 @@ def observe(original, trial, seat, group, start, dispatch, roster):
     return i, {uid:name for uid, name in members.items() if name != "-"}
 
 
-def fight(lines, seat, team, start, end, prices, opponents=None):
+def members_after_upgrades(lines, seat, group, start, team):
+    """Map a soldier's successive IDs back to the member who left town.
+
+    The owner learns the new ID at the next roster refresh. Shots can land
+    under the new ID before the refresh and under the old ID after it.
+    """
+    classes = dict(team)
+    members = {uid: uid for uid in team}
+    active = set(members)
+    swaps = (line for line in lines if " army.swap " in line)
+    for ms, body, data in decisions(swaps, seat):
+        if ms < start or not body.startswith("army.swap ") or data["id"] != str(group):
+            continue
+        old, new = data["old"], data["new"]
+        if old not in members:
+            continue  # Joined the group after it marched.
+        if (old not in active or new in members or not new.isdecimal() or int(new) < 1
+                or data["type"] in ("", "-")):
+            raise ValueError("inconsistent upgrade in the departure roster")
+        active.remove(old)
+        active.add(new)
+        classes[new] = data["type"]
+        members[new] = members[old]
+    return classes, members
+
+
+def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None):
     """Honor actual kill credit. Do not attribute other fights to this group."""
     if opponents is None:
         if seat not in (1, 2):
@@ -118,6 +144,12 @@ def fight(lines, seat, team, start, end, prices, opponents=None):
         opponents = {3-seat}
     if not team or seat < 1 or not opponents or min(opponents) < 1 or seat in opponents or end <= start:
         raise ValueError("empty dispatch or time window")
+    if group is not None:
+        if iter(lines) is lines:
+            lines = list(lines)
+        team, member = members_after_upgrades(lines, seat, group, start, team)
+    else:
+        member = {uid: uid for uid in team}
     totals, own, foe, fired, fallen = Counter(), Counter(), Counter(), set(), set()
     first_hit = None
     for ms, player, verb, body, d in escort.events(lines, end):
@@ -127,7 +159,7 @@ def fight(lines, seat, team, start, end, prices, opponents=None):
             if player == seat and int(d["owner"]) in opponents and d["source"] in team:
                 if first_hit is None:
                     first_hit = ms-start
-                fired.add(d["source"])
+                fired.add(member[d["source"]])
                 totals["dealt"] += int(d["hp"])
                 if team[d["source"]] in GUNS:
                     totals["gun_damage"] += int(d["hp"])
@@ -138,9 +170,9 @@ def fight(lines, seat, team, start, end, prices, opponents=None):
             totals["towers"] += d["unit"].startswith("b_guard_tower_")
         elif verb in ("unit.death", "next.death") and d["unit"] != "pathpoint":
             if player == seat and d["id"] in team:
-                if d["id"] in fallen:
+                if member[d["id"]] in fallen:
                     raise ValueError("duplicate member death")
-                fallen.add(d["id"])
+                fallen.add(member[d["id"]])
                 escort.exchange.charge(own, d["unit"], prices)
                 totals["guns_lost"] += team[d["id"]] in GUNS
                 totals["by_tower"] += any(d["killer"].startswith(f"{p}:b_guard_tower_") for p in opponents)
@@ -197,7 +229,7 @@ def score(banks, rows, observers, seconds=300):
                            members="/".join(f"{uid}:{name}" for uid, name in team.items()))
             if team:
                 stop = min(at+seconds*1000, int(row["end_ms"])+1)
-                row_out.update(observed_ms=stop-at, **fight(lines, seat, team, at, stop, prices))
+                row_out.update(observed_ms=stop-at, **fight(lines, seat, team, at, stop, prices, group=group))
             yield row_out
 
 
