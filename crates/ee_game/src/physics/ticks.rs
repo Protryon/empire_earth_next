@@ -200,7 +200,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                 match request {
                     Request::StartProfile => profile = Some(std::time::Instant::now()),
                     Request::Civilization { player, path } => {
-                        frame.owner.update(std::panic::Location::caller(), |sim_world| {
+                        let _ = frame.owner.update(std::panic::Location::caller(), |sim_world| {
                             crate::civilization::civ_whole_ffi::apply_civilization_file(
                                 p.owner,
                                 &path,

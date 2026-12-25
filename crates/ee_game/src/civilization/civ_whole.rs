@@ -179,7 +179,7 @@ pub trait CivGame: CivCatalog {
     fn reload_players(&mut self, file: &[u8], sim_world: &mut ee_sim::World);
     /// `EELoadCivilization` from the game's directory, else (into the same name and upgrades) the user's; the
     /// error of the second.
-    fn load_civilization_file(&mut self, name: &[u8], sim_world: &ee_sim::World) -> Result<Civilization, i32>;
+    fn load_civilization_file(&mut self, name: &[u8], sim_world: &ee_sim::World) -> ee_base::fs::Result<Civilization>;
 }
 
 /// The builder's screens: their model and the screen stack they are on.
@@ -595,7 +595,7 @@ fn keyed_text<H: CivGame>(
 fn load_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &ee_sim::World) -> i32 {
     let civilization = match h.load_civilization_file(name, sim_world) {
         Ok(civilization) => civilization,
-        Err(error) => return error,
+        Err(error) => return error.code(),
     };
     if let Some(e) = h.edited() {
         e.reset_to_start(h, sim_world);

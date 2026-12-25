@@ -53,9 +53,9 @@ impl ChoiceCalls<Host> for Ffi {
         let entry = catalog.catalog_tables().civilizations.get(i as usize)?;
         Some(entry.file_name.iter().copied().take_while(|&c| c != 0).map(|c| c as u8).collect())
     }
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32> {
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> ee_base::fs::Result<Civilization> {
         let files = CivilizationFiles::from_world(sim_world);
-        crate::civilization::civ_load::load_premade(self, &files, file).map_err(|error| error as u32)
+        crate::civilization::civ_load::load_premade(self, &files, file)
     }
     fn request(&mut self, civilization: &Civilization, sim_world: &mut ee_sim::World) {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;

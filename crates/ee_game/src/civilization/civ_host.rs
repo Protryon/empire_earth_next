@@ -9,7 +9,7 @@ use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
 use ee_sim::tech::civ_file::Civilization;
 
-use crate::civilization::civ_load::load_civilization;
+use crate::civilization::civ_load::load_with_fallback;
 use crate::civilization::civ_whole::*;
 use crate::civilization::saved_file::{self, SaveError};
 use crate::civilization::CivSource;
@@ -249,19 +249,9 @@ impl<C: Cpp> CivGame for Host<C> {
             c.cbh_reset_players(&players);
         }
     }
-    // the game's file, else (into the same name and upgrades) the user's
-    fn load_civilization_file(&mut self, name: &[u8], sim_world: &ee_sim::World) -> Result<Civilization, i32> {
-        let (mut civ_name, mut upgrades) = (Vec::new(), Vec::new());
+    fn load_civilization_file(&mut self, name: &[u8], sim_world: &ee_sim::World) -> ee_base::fs::Result<Civilization> {
         let files = self.files.get_or_init(|| CivilizationFiles::from_world(sim_world));
-        let mut result = load_civilization(&mut self.io, files, name, false, &mut civ_name, &mut upgrades);
-        if result != 0 {
-            result = load_civilization(&mut self.io, files, name, true, &mut civ_name, &mut upgrades);
-        }
-        if result == 0 {
-            Ok(Civilization { name: civ_name, upgrades })
-        } else {
-            Err(result)
-        }
+        load_with_fallback(&mut self.io, files, name).map(|(choice, _)| choice)
     }
 }
 
@@ -319,7 +309,7 @@ mod tests {
         // the game's file does not open; the user's is read into the same name
         fake.answer("civl_file", &[3, 4]);
         let mut h = host(fake);
-        assert_eq!(h.load_civilization_file(b"x", sim_world), Err(4));
+        assert_eq!(h.load_civilization_file(b"x", sim_world), Err(ee_base::fs::Error::NotOpen));
         let calls = h.io.calls();
         let (game, user) = (calls.find("civl_directory(false, out)").unwrap(), calls.find("civl_directory(true, out)"));
         assert!(user.is_some_and(|u| u > game), "{calls}");

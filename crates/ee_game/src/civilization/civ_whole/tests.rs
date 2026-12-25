@@ -250,8 +250,12 @@ impl CivGame for Fake {
     }
     fn reload_players(&mut self, _: &[u8], _: &mut ee_sim::World) {}
     /// A legacy file's name and upgrades.
-    fn load_civilization_file(&mut self, name: &[u8], _: &ee_sim::World) -> Result<Civilization, i32> {
-        let bytes = self.files.get(&[name, b".civ"].concat()).filter(|bytes| bytes.len() >= 8).ok_or(3)?;
+    fn load_civilization_file(&mut self, name: &[u8], _: &ee_sim::World) -> ee_base::fs::Result<Civilization> {
+        let bytes = self
+            .files
+            .get(&[name, b".civ"].concat())
+            .filter(|bytes| bytes.len() >= 8)
+            .ok_or(ee_base::fs::Error::NotFound)?;
         let number = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
         let n = number(0) as usize;
         let upgrade = |i: u32| CivUpgrade::from_file(number(8 + n + 4 * i as usize));

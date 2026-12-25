@@ -5,6 +5,7 @@ use crate::civilization::civ_host::civilizations_directory;
 use crate::civilization::civ_whole::{self, CbHost, CivQuestion};
 use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
+use ee_base::fs::{self, ResultCode as _};
 use ee_sim::ids::PlayerHandle;
 
 /// The builder's host in the game.
@@ -78,24 +79,20 @@ pub(crate) fn apply_civilization_file(
     name: &[u8],
     player: Option<PlayerHandle>,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> fs::Result<()> {
     let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(sim_world);
     let mut io = Ffi;
-    let result = match crate::civilization::civ_load::resolve(&mut io, &files, name) {
-        Ok(choice) => {
-            let purchase = choice.begin(owner, player, Some(crate::civilization::allow_custom(sim_world)), sim_world);
-            if let Some(capture) = purchase.capture() {
-                crate::civilization::civ_capture::manager(&mut io, capture);
-            }
-            let purchase =
-                if crate::ui_runtime::ui_objects::in_scenario_editor() { purchase.without_traits() } else { purchase };
-            purchase.finish(sim_world);
-            0
+    let result = crate::civilization::civ_load::resolve(&mut io, &files, name).map(|choice| {
+        let purchase = choice.begin(owner, player, Some(crate::civilization::allow_custom(sim_world)), sim_world);
+        if let Some(capture) = purchase.capture() {
+            crate::civilization::civ_capture::manager(&mut io, capture);
         }
-        Err(result) => result,
-    };
+        let purchase =
+            if crate::ui_runtime::ui_objects::in_scenario_editor() { purchase.without_traits() } else { purchase };
+        purchase.finish(sim_world);
+    });
     if files.recording().active() {
-        files.commit(b"CVAF", &crate::civilization::civ_capture::apply_file(sim_world, name, player, result));
+        files.commit(b"CVAF", &crate::civilization::civ_capture::apply_file(sim_world, name, player, result.code()));
     }
     result
 }
@@ -110,7 +107,7 @@ pub(crate) fn apply_player_civilization(
         return;
     }
     let name = crate::gamecpp::records::with_player(player, |p| p.names.civilization_file.bytes_vec(), sim_world);
-    apply_civilization_file(owner, &name, player, sim_world);
+    let _ = apply_civilization_file(owner, &name, player, sim_world);
 }
 
 // ---- the builder's entry points
