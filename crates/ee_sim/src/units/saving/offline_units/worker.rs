@@ -258,11 +258,15 @@ impl Worker {
         use EEUnitActionID::*;
         match category {
             EEUnitCategory::kUnitCategoryLandCitizen => self.command.is_none_or(|(kind, _)| {
+                // A worker can die or consider pursuit during an attack.
+                // Both preserve the citizen bit and the ongoing animation.
+                if matches!(kind, kActionDying | kActionShouldIFollowEnemyUnit) {
+                    return self.citizen;
+                }
                 ![
                     kActionUnloadTransport,
                     kActionTrackEnemyUnit,
                     kActionDead,
-                    kActionDying,
                     kActionFly,
                     kActionContinueToFly,
                     kActionCircle,
@@ -334,6 +338,7 @@ impl Worker {
                                 kActionCheckRange,
                                 kActionWaitForReload,
                                 kActionFaceEnemyUnit,
+                                kActionShouldIFollowEnemyUnit,
                                 kActionLookForEnemies,
                                 kActionTurnToUnitFacing,
                             ]
@@ -384,7 +389,10 @@ impl Worker {
         if kind == kActionAttackLocation {
             return goal == Some(EEUnitGoalKind::kGoalAttackGround);
         }
-        if matches!(kind, kActionAttackEnemyUnit | kActionFaceEnemyUnit | kActionTrackEnemyUnit) {
+        if matches!(
+            kind,
+            kActionAttackEnemyUnit | kActionFaceEnemyUnit | kActionTrackEnemyUnit | kActionShouldIFollowEnemyUnit
+        ) {
             return goal == Some(EEUnitGoalKind::kGoalAttackUnit);
         }
         if [kActionInitialAttackState, kActionCheckRange, kActionWaitForReload].contains(&kind) {
@@ -437,6 +445,7 @@ impl Worker {
             // The original contact is in the movement row, independent of a goal.
             kActionShouldIReturnToInitialContactLocation,
             kActionFaceEnemyUnit,
+            kActionShouldIFollowEnemyUnit,
             kActionLookForEnemies,
             kActionWaitForReload,
             kActionTrackEnemyUnit,
@@ -842,6 +851,32 @@ fn list_count(file: &mut MemoryBuffer, stride: usize) -> Result<usize> {
 }
 
 #[test]
+fn following_an_enemy_needs_a_live_attack_order() {
+    use EEUnitCategory::*;
+    use EEUnitGoalKind::*;
+    let worker = Worker {
+        command: Some((EEUnitActionID::kActionShouldIFollowEnemyUnit, 1)),
+        citizen: true,
+        ..Default::default()
+    };
+    assert!(worker.validate().is_ok());
+    assert!(worker.accepts_class(known::unit::CITIZEN, kUnitCategoryLandCitizen));
+    assert!(!worker.accepts_class(known::unit::CITIZEN, kUnitCategoryBuilding));
+    assert!(worker.accepts_goal(Some(kGoalAttackUnit)));
+    assert!(!worker.accepts_goal(Some(kGoalAttackGround)));
+    assert!(!worker.accepts_goal(Some(kGoalGather)));
+    assert!(!worker.accepts_goal(None));
+
+    let land = Worker { citizen: false, ..worker };
+    assert!(!land.accepts_class(known::unit::CITIZEN, kUnitCategoryLandCitizen));
+    assert!(land.accepts_class(ClassId::new(31), kUnitCategoryLand));
+    assert!(!land.accepts_class(ClassId::new(31), kUnitCategoryLandTransport));
+    let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..land };
+    assert!(ship.accepts_class(ClassId::new(123), kUnitCategoryNaval));
+    assert!(!ship.accepts_class(ClassId::new(123), kUnitCategoryNavalCitizen));
+}
+
+#[test]
 fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     use EEUnitActionID::kActionGetNextPatrolPoint;
     let worker = Worker { command: Some((kActionGetNextPatrolPoint, 1)), ..Default::default() };
@@ -877,6 +912,13 @@ fn land_death_retains_the_action_before_rotting() {
     assert!(worker.accepts_class(class, kUnitCategoryLand));
     assert!(!worker.accepts_class(class, kUnitCategoryLandTransport));
     assert!(!worker.accepts_class(class, kUnitCategoryLandCitizen));
+    let citizen = Worker { citizen: true, ..worker.clone() };
+    assert!(citizen.accepts_class(known::unit::FEMALE_CITIZEN, kUnitCategoryLandCitizen));
+    assert!(!citizen.accepts_class(known::unit::FEMALE_CITIZEN, kUnitCategoryLand));
+    let mut file = MemoryBuffer::new(256, true, 1);
+    citizen.write(&mut file).unwrap();
+    let mut bytes = MemoryBuffer::over(file.contents().into(), 256, true);
+    assert_eq!(Worker::read(&mut bytes).unwrap(), citizen);
     assert!(!worker.accepts_class(class, kUnitCategoryProjectile));
     assert!(!worker.accepts_class(class, kUnitCategoryNaval));
     let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker.clone() };

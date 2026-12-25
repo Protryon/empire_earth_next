@@ -442,7 +442,7 @@ impl<'a> TerrainArchive<'a> {
 
     /// Capture both sides of the placement and image links in a single borrow.
     pub fn capture_with_units(world: &World) -> Result<(Vec<u8>, UnitArchive)> {
-        let units = UnitArchive::capture_for_terrain(world, images::holders(world)?)?;
+        let units = UnitArchive::capture_for_terrain(world, &images::holders(world)?)?;
         Ok((Self::save_grid(world, Some(&units))?, units))
     }
 
@@ -457,8 +457,9 @@ impl<'a> TerrainArchive<'a> {
     pub fn save_with_units(world: &World, units: &UnitArchive) -> Result<Vec<u8>> {
         let occupied = units.placement_dimensions().is_some();
         let images = images::holders(world)?;
+        units.validate_ghosts(images.iter().copied())?;
         if (occupied || world.areas().herd_count() != 0 || !images.is_empty())
-            && units.recapture_with_holders(world, images)? != *units
+            && units.recapture_with_images(world, &images)? != *units
         {
             return Err("occupied terrain requires a matching full unit archive");
         }
@@ -614,6 +615,14 @@ impl<'a> TerrainArchive<'a> {
         Self::decode_grid(bytes, None)
     }
 
+    /// Decode terrain and its unit rows together. An image can be the
+    /// last holder of a removed unit. Check both directions before use.
+    pub fn decode_pair(bytes: &'a [u8], unit_bytes: &[u8]) -> Result<(Self, UnitArchive)> {
+        let units = UnitArchive::decode_for_terrain(unit_bytes)?;
+        let terrain = Self::decode_with_units(bytes, &units)?;
+        Ok((terrain, units))
+    }
+
     /// Check the saved map dimensions before allocating empty spatial lists.
     /// Use `install_with_units` or `restore_with_units` for image-bearing maps.
     pub fn decode_with_units(bytes: &'a [u8], units: &UnitArchive) -> Result<Self> {
@@ -621,7 +630,9 @@ impl<'a> TerrainArchive<'a> {
         if dimensions.is_some() && units.player().is_some() {
             return Err("partial placement cannot populate saved terrain");
         }
-        Self::decode_grid(bytes, Some(units))
+        let grid = Self::decode_grid(bytes, Some(units))?;
+        units.validate_ghosts(grid.images.sources())?;
+        Ok(grid)
     }
 
     fn decode_grid(bytes: &'a [u8], units: Option<&UnitArchive>) -> Result<Self> {
@@ -771,14 +782,14 @@ impl<'a> TerrainArchive<'a> {
     /// Discard the destination if any of these steps fails.
     pub fn install_with_units(self, world: &mut World, units: &UnitArchive) -> Result<()> {
         let (_, images) = self.install_grid(world)?;
-        units.install(world)?;
+        units.install_with_images(world, images.sources())?;
         images.install(world)
     }
 
     /// Rebind a prebuilt roster after installing its terrain.
     pub fn restore_with_units(self, world: &mut World, units: &UnitArchive) -> Result<()> {
         let (_, images) = self.install_grid(world)?;
-        units.restore(world)?;
+        units.restore_with_images(world, &images.sources().collect::<Vec<_>>())?;
         images.install(world)
     }
 

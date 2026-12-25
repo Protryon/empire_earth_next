@@ -14,6 +14,15 @@ impl UnitArchive {
     /// ledger and next ID, so insertion must not charge or advance them.
     /// For externally constructed identities use [Self::restore] instead.
     pub fn install(&self, world: &mut World) -> Result<(), &'static str> {
+        self.install_with_images(world, [])
+    }
+
+    pub(in super::super) fn install_with_images(
+        &self,
+        world: &mut World,
+        image_sources: impl IntoIterator<Item = SavedUnitId>,
+    ) -> Result<(), &'static str> {
+        self.validate_ghosts(image_sources)?;
         if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
