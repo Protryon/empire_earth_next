@@ -54,6 +54,37 @@ class Decisions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.event(dict(changed=change))
 
+    def test_same_hires_before_an_unrelated_move_on_both_sides(self):
+        food = "train n=1 a=3018 result=ok"
+        hire = "train n=1 a=4029 first=33554459 result=ok"
+        second = "train n=1 a=4029 first=33554669 result=ok"
+        move = "move n=25 result=ok"
+        entry = dict(policy="fieldLine", original="stop n=1 result=ok", changed=hire)
+        original = ([food], [food, hire, second])
+        repeat = ([food, move], [food, hire, second, move])
+        observed = entry | dict(order_ms=211, original=move)
+        with patch.object(d, "turn_orders", side_effect=lambda orders, start: orders):
+            d.first_change(observed, entry, 211, original=original, runs=repeat)
+            for extra in ([food, hire, move], [food, hire, second], [food, hire, second, move, move],
+                          [food, second, hire, move], [food, hire, second.replace("ok", "denied"), move]):
+                with self.assertRaises(ValueError):
+                    d.first_change(observed, entry, 211, original=original, runs=([food, move], extra))
+            for change in (dict(order_ms=210), dict(changed=second)):
+                with self.assertRaises(ValueError):
+                    d.first_change(observed | change, entry, 211, original=original, runs=repeat)
+            with self.assertRaises(ValueError):
+                d.first_change(observed, entry | dict(policy="other"), 211, original=original, runs=repeat)
+
+    def test_replay_unaffordable_infantry_without_counting_a_purchase(self):
+        cmd = "train n=0 a=4029 result=refused reason=cannot_afford"
+        row = dict(policy="fieldLine", changed=cmd)
+        self.assertEqual(d.event(row), d.HOOKS["train"])
+        self.assertIsNone(d.purchase_insert([], [cmd]))
+        for edit in (dict(policy="other"), dict(changed=cmd.replace("4029", "1074")),
+                     dict(changed=cmd.replace("cannot_afford", "busy"))):
+            with self.assertRaises(ValueError):
+                d.event(row | edit)
+
     def test_forest_draw_precedes_any_fallback(self):
         row = self.b | dict(policy="coastTimber", original="gather a=528 result=ok", changed="move n=1")
         self.assertEqual(d.event(row), d.HOOKS["forest"])

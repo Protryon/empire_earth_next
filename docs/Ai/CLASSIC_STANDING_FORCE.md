@@ -10,6 +10,10 @@ decision. The original 2v1 has not been replayed.
 
 ## The standing order
 
+From Bronze through Industrial, the [land recruit rule](CLASSIC_LAND_RECRUITS.md)
+lets a trainable escort take the place of a field weapon in the
+preferred land slot. The separate ranged engine target remains in place.
+
 Classic checks every five seconds from Bronze through Industrial
 in land games using job-based hiring. It needs 12 workers and
 three free slots and leaves food for two citizens. At full income
