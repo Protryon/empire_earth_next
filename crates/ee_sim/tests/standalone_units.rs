@@ -1362,3 +1362,86 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         assert!(UnitLookup::Live.resolve_in(world, tree.raw()).is_some());
     });
 }
+
+#[test]
+fn a_victim_can_retain_its_dead_attacker_after_removal() {
+    use ee_sim::{
+        unit_ids::EEUnitActionID::kActionDead,
+        units::{ffi::UnitLookup, pm, script},
+    };
+
+    const SOLDIER: ClassId = ClassId::new(24);
+    fn soldier_class(world: &mut World) {
+        let mut class = UnitClass::new();
+        class.fields.category = EEUnitCategory::kUnitCategoryLand;
+        class.fields.unit_type = SOLDIER;
+        class.fields.domains = Domains::LAND;
+        class.fields.is_complex = 1;
+        let mut commands = Box::<script::Script>::default();
+        commands.actions.insert(kActionDead, Box::new(script::Action::new(kActionDead)));
+        class.links.ai_script = Some(commands.install(world, b"dead soldier"));
+        class.links.physics_model = Some(pm::Kind::Land);
+        world.unit_classes_mut().insert(SOLDIER, class);
+    }
+
+    let (mut source, [_, victim]) = roster(false, true);
+    soldier_class(&mut source);
+    let saved = SavedUnitId::from_parts(seat(), 8);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.unit_id = saved.raw();
+    unit.rts.player = Some(seat());
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
+    unit.rts.tile_xy = Some([2, 1]);
+    unit.unit.unit_class = Some(SOLDIER);
+    unit.complex.command = script::class_action(&source, source.class(SOLDIER).unwrap(), kActionDead);
+    unit.complex.is_detached_from_ai = true;
+    unit.complex.is_deletable = true;
+    let (soldier, _) = source.units_mut().insert(unit, false);
+    source.units_mut().get_mut(soldier).unwrap().unit.complex_unit = Some(soldier);
+
+    // A fresh arena cannot register a lookup-only ID. Mark the saved
+    // row retired as the native loader would after removing the unit.
+    let retired = |world: &World| {
+        let mut bytes = b"EEUX".to_vec();
+        bytes.extend(UnitArchive::capture(world).unwrap().encode().unwrap());
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(saved.raw().to_le_bytes());
+        bytes
+    };
+    assert_eq!(UnitArchive::decode(&retired(&source)).err(), Some("unretained retired attacker"));
+    source.units_mut().get_mut(victim).unwrap().complex.last_attacker = Some(soldier);
+    source.units_mut().add_holder(soldier);
+    source.units_mut().get_mut(soldier).unwrap().complex.is_commandable = true;
+    assert_eq!(UnitArchive::decode(&retired(&source)).err(), Some("invalid retired unit class"));
+    source.units_mut().get_mut(soldier).unwrap().complex.is_commandable = false;
+    let bytes = retired(&source);
+    let archive = UnitArchive::decode(&bytes).unwrap();
+
+    let (mut target, mut owner, _, upgrade) = content(true);
+    soldier_class(&mut target);
+    owner.objects.upgrades.resize(92, None);
+    owner.objects.upgrades[91] = Some(upgrade.unwrap());
+    target.set_player(seat(), owner);
+    terrain(&mut target);
+    archive.install(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let victim = SavedUnitId::from_parts(seat(), 2);
+    let dead = target.units().get_by_saved(victim).unwrap().complex.last_attacker.unwrap();
+    let unit = target.units().get(dead).unwrap();
+    assert_eq!(unit.rts.unit_id, saved.raw());
+    assert!(unit.rts.is_queued_for_delete && !unit.rts.is_valid);
+    assert_eq!(script::registered_command(&target, unit.complex.command), Some(kActionDead));
+    assert_eq!(unit.reference_count, 1);
+    assert!(target.units().id_by_saved(saved).is_none());
+    assert!(target.map().unwrap().tile(2, 1).unwrap().is_units_empty());
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let handle = UnitLookup::Live.resolve_in(&target, saved.raw()).unwrap();
+    let victim = target.units().id_by_saved(victim).unwrap();
+    target.units_mut().get_mut(victim).unwrap().complex.last_attacker = None;
+    let store = ee_sim::world::game_hooks::WorldStore::new(target);
+    store.update(|world| {
+        ee_sim::units::cu_fwd_view::release_unit_ref_in(&store, Some(handle), world);
+        assert!(UnitLookup::Live.resolve_in(world, saved.raw()).is_none());
+        assert!(world.units().get(dead).is_none());
+    });
+}
