@@ -5,8 +5,8 @@
 //! record (its members by wire index, ee_netmsg records.rs) and the units through the world views; it changes
 //! nothing. Names come from the player's own database. Only the completed line goes to the game.
 
-use crate::ids::ClassId;
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, PlayerId, TechnologyId};
+use crate::netmsg::batch::Framing;
 use std::collections::BTreeMap;
 
 use crate::message_ids::{GameMessageKind as Kind, MessageKind};
@@ -120,7 +120,13 @@ pub fn units(w: &mut dyn OrderWorld) -> String {
 }
 
 /// `EEPhysicsLogOrder`'s line for a message of type `kind` (None: not an order the log names).
-pub fn order_line(kind: Kind, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64, player: u64) -> Option<String> {
+pub fn order_line(
+    kind: Kind,
+    m: &dyn OrderRecord,
+    w: &mut dyn OrderWorld,
+    time: u32,
+    player: PlayerId,
+) -> Option<String> {
     let mut verb: &'static str;
     let mut rest = String::new();
     let mut group = true; // the order is for the player's active group
@@ -275,7 +281,7 @@ pub fn order_line(kind: Kind, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time:
         Kind::CastCalamity => verb = "calamity",
         _ => return None,
     }
-    let mut line = format!("EE-GAME {time} p{player} order verb={verb}");
+    let mut line = format!("EE-GAME {time} p{} order verb={verb}", player.raw());
     if group {
         line.push_str(&units(w));
     }
@@ -286,18 +292,16 @@ pub fn order_line(kind: Kind, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time:
 
 /// `EEPhysicsLogSelection`'s line, when player `id`'s selection changed since its last one.
 /// Read the unit list before borrowing history, since class lookups may access the world.
-fn select_line(last: &mut Vec<String>, id: u64, units: &str, time: u64) -> Option<String> {
-    if id >= 64 {
+fn select_line(last: &mut Vec<String>, id: PlayerId, units: &str, time: u32) -> Option<String> {
+    if last.len() < PlayerId::MAX_SLOTS {
+        last.resize_with(PlayerId::MAX_SLOTS, String::new);
+    }
+    let previous = &mut last[id.index()];
+    if previous == units {
         return None;
     }
-    if last.len() < 64 {
-        last.resize(64, String::new());
-    }
-    if last[id as usize] == units {
-        return None;
-    }
-    units.clone_into(&mut last[id as usize]);
-    Some(format!("EE-GAME {time} p{id} select{units}\n"))
+    units.clone_into(previous);
+    Some(format!("EE-GAME {time} p{} select{units}\n", id.raw()))
 }
 
 // ------------------------------------------------------------------------------------------------ the game's world
@@ -355,7 +359,7 @@ impl OrderWorld for Game<'_> {
 /// The line for one order, or a selection still to be compared with the player's last one.
 pub enum LogEntry {
     Order(String),
-    Selection { player: u64, units: String, time: u64 },
+    Selection { player: PlayerId, units: String, time: u32 },
 }
 
 impl LogEntry {
@@ -367,28 +371,27 @@ impl LogEntry {
     }
 }
 
-/// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
-/// for a human `player`'s message of type `kind` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
-/// The physics frame supplies the player selected by the message's originating
-/// slot. Resolve its group at the point of logging (after a selection executes).
+/// Record a human order or selection in the game log. The originating network slot
+/// picks the player. A selection reads the active group after the message executes.
 pub fn order_log(
     world: &crate::World,
     player: PlayerView<'_>,
     kind: MessageKind,
     bytes: &[u8],
     time: u32,
-    select: u8,
+    framing: Framing,
 ) -> Option<LogEntry> {
     if !player.player().is_human() {
         return None;
     }
     let mut w = Game { world, player };
-    let id = u64::from(player.id());
-    if select != 0 {
-        Some(LogEntry::Selection { player: id, units: units(&mut w), time: u64::from(time) })
-    } else {
-        let MessageKind::Game(kind) = kind else { return None };
-        order_line(kind, &Wire { kind, record: bytes }, &mut w, u64::from(time), id).map(LogEntry::Order)
+    let id = player.player_id();
+    match framing {
+        Framing::Selection => Some(LogEntry::Selection { player: id, units: units(&mut w), time }),
+        Framing::Command | Framing::Raw => {
+            let MessageKind::Game(kind) = kind else { return None };
+            order_line(kind, &Wire { kind, record: bytes }, &mut w, time, id).map(LogEntry::Order)
+        }
     }
 }
 

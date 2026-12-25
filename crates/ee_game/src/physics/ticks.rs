@@ -284,7 +284,7 @@ pub(super) fn physics_log(
     frame: PhysicsFrame<'_>,
     message: &NetMessage,
     time: i32,
-    select: u8,
+    framing: ee_sim::netmsg::batch::Framing,
     sim_world: &mut ee_sim::World,
 ) {
     if !log.is_open() {
@@ -299,7 +299,7 @@ pub(super) fn physics_log(
     let kind = nemsg::message_type(message);
     let record = nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-    let entry = ee_sim::units::order_log::order_log(sim_world, player, kind, bytes, time as u32, select);
+    let entry = ee_sim::units::order_log::order_log(sim_world, player, kind, bytes, time as u32, framing);
     if let Some(line) = entry.and_then(|entry| entry.finish(sim_world)) {
         log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }

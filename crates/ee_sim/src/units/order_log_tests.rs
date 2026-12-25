@@ -6,6 +6,10 @@ use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 
+fn player(id: u8) -> PlayerId {
+    PlayerId::new(id).unwrap()
+}
+
 /// a record by member index
 struct Fake(Vec<(u32, Vec<u8>)>);
 
@@ -58,16 +62,17 @@ impl OrderWorld for World {
 fn a_move_names_its_group_and_point() {
     let mut w = World { group: vec![Some((5, 100)), None, Some((3, 101)), Some((5, 102))], makes: None };
     let m = Fake(vec![f(2, 12.9), f(3, -3.5), b(4, true), b(6, false)]);
-    let line = order_line(Kind::PathTo, &m, &mut w, 5000, 1).unwrap();
+    let line = order_line(Kind::PathTo, &m, &mut w, 5000, player(1)).unwrap();
     assert_eq!(line, "EE-GAME 5000 p1 order verb=move units=4 classes=c3:1,c5:2 ids=100,101,102 at=12,-3 forced=1\n");
 }
 
 #[test]
 fn an_attack_on_a_known_and_an_unknown_target() {
     let mut w = World::default();
-    let line = order_line(Kind::AttackUnit, &Fake(vec![i(1, 7), b(2, true), b(3, true)]), &mut w, 1, 3).unwrap();
+    let line =
+        order_line(Kind::AttackUnit, &Fake(vec![i(1, 7), b(2, true), b(3, true)]), &mut w, 1, player(3)).unwrap();
     assert_eq!(line, "EE-GAME 1 p3 order verb=convert units=0 classes=- ids=- target=7:c12:p2@30,40 queued=1\n");
-    let line = order_line(Kind::RepairUnit, &Fake(vec![i(1, 0)]), &mut w, 1, 3).unwrap();
+    let line = order_line(Kind::RepairUnit, &Fake(vec![i(1, 0)]), &mut w, 1, player(3)).unwrap();
     assert!(line.ends_with(" target=0:-\n"), "{line}");
 }
 
@@ -75,11 +80,12 @@ fn an_attack_on_a_known_and_an_unknown_target() {
 fn research_of_a_unit_is_training_and_not_the_group() {
     let mut w = World { group: vec![Some((1, 9))], makes: Some(44) };
     let m = Fake(vec![i(1, 7), i(2, 600), b(3, true)]);
-    let line = order_line(Kind::ResearchTechnology, &m, &mut w, 2, 1).unwrap();
+    let line = order_line(Kind::ResearchTechnology, &m, &mut w, 2, player(1)).unwrap();
     assert_eq!(line, "EE-GAME 2 p1 order verb=train target=7:c12:p2@30,40 class=c44 times=5\n");
     w.makes = None;
     let line =
-        order_line(Kind::BuildWall, &Fake(vec![pt(1, 1.0, 2.0), pt(2, 3.0, 4.0), i(3, 9)]), &mut w, 2, 1).unwrap();
+        order_line(Kind::BuildWall, &Fake(vec![pt(1, 1.0, 2.0), pt(2, 3.0, 4.0), i(3, 9)]), &mut w, 2, player(1))
+            .unwrap();
     assert_eq!(line, "EE-GAME 2 p1 order verb=wall units=1 classes=c1:1 ids=9 tech=t9 at=1,2 at=3,4\n");
 }
 
@@ -88,7 +94,7 @@ fn improvement_orders_name_the_stat_and_preserve_the_wire_index() {
     let mut w = World::default();
     for (kind, name) in [(11, "range"), (9, "hit_points"), (13, "unknown")] {
         let m = Fake(vec![i(1, 7), i(2, kind)]);
-        let line = order_line(Kind::ImproveUnit, &m, &mut w, 5000, 2).unwrap();
+        let line = order_line(Kind::ImproveUnit, &m, &mut w, 5000, player(2)).unwrap();
         assert_eq!(
             line,
             format!("EE-GAME 5000 p2 order verb=improve target=7:c12:p2@30,40 improvement={kind} stat={name}\n")
@@ -98,7 +104,7 @@ fn improvement_orders_name_the_stat_and_preserve_the_wire_index() {
 
 #[test]
 fn other_messages_are_not_logged() {
-    assert!(order_line(Kind::Chat, &Fake(vec![]), &mut World::default(), 0, 1).is_none());
+    assert!(order_line(Kind::Chat, &Fake(vec![]), &mut World::default(), 0, player(1)).is_none());
 }
 
 #[test]
@@ -114,13 +120,23 @@ fn a_selection_is_logged_when_it_changes() {
     let mut last = Vec::new();
     let mut w = World { group: vec![Some((2, 5))], makes: None };
     assert_eq!(
-        select_line(&mut last, 1, &units(&mut w), 9).unwrap(),
+        select_line(&mut last, player(1), &units(&mut w), 9).unwrap(),
         "EE-GAME 9 p1 select units=1 classes=c2:1 ids=5\n"
     );
-    assert!(select_line(&mut last, 1, &units(&mut w), 10).is_none());
+    assert!(select_line(&mut last, player(1), &units(&mut w), 10).is_none());
     w.group.clear();
-    assert!(select_line(&mut last, 1, &units(&mut w), 11).is_some());
-    assert!(select_line(&mut last, 64, &units(&mut w), 11).is_none());
+    assert!(select_line(&mut last, player(1), &units(&mut w), 11).is_some());
+}
+
+#[test]
+fn a_selection_is_remembered_per_player_up_to_the_last_slot() {
+    let mut last = Vec::new();
+    assert!(select_line(&mut last, player(16), "", 1).is_none());
+    let units = " units=0";
+    assert!(select_line(&mut last, player(1), units, 1).is_some());
+    assert_eq!(select_line(&mut last, player(16), units, u32::MAX).unwrap(), "EE-GAME 4294967295 p16 select units=0\n");
+    assert!(select_line(&mut last, player(1), units, 3).is_none());
+    assert!(PlayerId::new(64).is_none());
 }
 
 #[test]
@@ -160,4 +176,31 @@ fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
     assert_eq!(game.target(91), Some((44, 0, 5, 8)));
     world.groups_mut().remove(group);
     assert!(Game { world: &world, player: PlayerView::from_player(&player) }.group_units().is_empty());
+}
+
+#[test]
+fn the_physics_log_keeps_selection_and_order_framing_separate() {
+    use crate::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+
+    let mut world = crate::World::new();
+    let mut human = crate::world::Player::new();
+    human.rts.player_id = player(16);
+    human.kind.kind = Human;
+    let kind = MessageKind::Game(Kind::GoFanatic);
+    let render = |world: &mut crate::World, person: &crate::world::Player, framing| {
+        order_log(world, PlayerView::from_player(person), kind, &[], 27, framing).and_then(|entry| entry.finish(world))
+    };
+    assert_eq!(
+        render(&mut world, &human, Framing::Selection).unwrap(),
+        "EE-GAME 27 p16 select units=0 classes=- ids=-\n"
+    );
+    for framing in [Framing::Command, Framing::Raw] {
+        assert_eq!(
+            render(&mut world, &human, framing).unwrap(),
+            "EE-GAME 27 p16 order verb=fanatic units=0 classes=- ids=-\n"
+        );
+    }
+    assert!(render(&mut world, &human, Framing::Selection).is_none());
+    human.kind.kind = Computer;
+    assert!(render(&mut world, &human, Framing::Command).is_none());
 }
