@@ -783,13 +783,32 @@ impl ShimRet for Ge3DLine {
     }
 }
 #[cfg(test)]
+impl ShimRet for [i32; 2] {
+    fn from_fake(_: i64) -> Self {
+        unreachable!("a tile has two coordinates")
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        [i32::take(fake, name), i32::take(fake, name)]
+    }
+}
+/// The presence flag is separate because zero is a valid wall direction.
+#[cfg(test)]
+impl ShimRet for Option<i64> {
+    fn from_fake(_: i64) -> Self {
+        unreachable!("a presence flag precedes the value")
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        bool::take(fake, name).then(|| i64::take(fake, name))
+    }
+}
+#[cfg(test)]
 impl ShimRet for PointedTile {
     fn from_fake(_: i64) -> Self {
         unreachable!("a tile pick has several answers")
     }
     fn take(fake: &mut Fake, name: &'static str) -> Self {
         let hit = bool::take(fake, name);
-        let at = [i32::take(fake, name), i32::take(fake, name)];
+        let at = <[i32; 2]>::take(fake, name);
         Self { hit, tile: None, at }
     }
 }
@@ -1261,8 +1280,7 @@ shims! {
     @sim_world: &ee_sim::World; fn ghost_count(rec: &FormCallHead) -> u32 = uit_globals::ghost_count;
     @sim_world: &ee_sim::World; fn ghost_can_place(rec: &FormCallHead, ghost: u32) -> bool = uit_direct::ghost_can_place;
     @sim_world: &ee_sim::World; fn ghost_is_farm(rec: &FormCallHead, ghost: u32) -> bool = uit_direct::ghost_is_farm;
-    @sim_world: &ee_sim::World; fn ghost_tile_x(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_x;
-    @sim_world: &ee_sim::World; fn ghost_tile_y(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_y;
+    @sim_world: &ee_sim::World; fn ghost_tile(rec: &FormCallHead, ghost: u32) -> [i32; 2] = uit_direct::ghost_tile;
     fn build_set_queued(rec: &FormCallHead, queued: bool) = uit_direct::build_set_queued;
     @sim_world: &mut ee_sim::World; fn build_at(rec: &FormCallHead, x: f32, y: f32) = hud_controls::build_at;
     @sim_world: &ee_sim::World; fn hack_update(rec: &FormCallHead, x: f32, y: f32) = hud_controls::hack_update;
@@ -1288,9 +1306,8 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mf_group_wants_refresh(rec: &FormCallHead) -> bool = hud_controls::mf_group_wants_refresh;
     @sim_world: &mut ee_sim::World; fn mf_pick(rec: &mut FormCallHead) -> bool = tk_direct::mf_pick;
     @sim_world: &ee_sim::World; fn mf_picked_is_wall(rec: &FormCallHead) -> bool = uit_direct::mf_picked_is_wall;
-    @sim_world: &ee_sim::World; fn mf_picked_tile_x(rec: &FormCallHead) -> i64 = uit_direct::mf_picked_tile_x;
-    @sim_world: &ee_sim::World; fn mf_picked_tile_y(rec: &FormCallHead) -> i64 = uit_direct::mf_picked_tile_y;
-    @sim_world: &ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) = screen_actions::mouse_tile;
+    @sim_world: &ee_sim::World; fn mf_picked_tile(rec: &FormCallHead) -> [i32; 2] = uit_direct::mf_picked_tile;
+    @sim_world: &ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn mouse_tile() -> [i32; 2] = screen_actions::mouse_tile;
     @sim_world: &mut ee_sim::World; fn mf_picked_dereference(rec: &FormCallHead) = obj_direct::mf_picked_dereference;
     fn mf_picked_clear(rec: &mut FormCallHead) = uit_direct::mf_picked_clear;
     @sim_world: &mut ee_sim::World; fn mf_form_gate_create_ghost(rec: &FormCallHead) = hud_controls::mf_form_gate_create_ghost;
@@ -1692,7 +1709,7 @@ shims! {
     fn mf_set_build_tech(rec: &FormCallHead, technology: TechnologyId) = hud_controls::mf_set_build_tech;
     fn mf_poll(rec: &FormCallHead) -> i64 = hud_controls::mf_poll;
     @sim_world: &mut ee_sim::World; fn mf_scroll(rec: &FormCallHead) = hud_controls::mf_scroll;
-    @sim_world: &ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn mf_find_gate_wall(tile: [i32; 2], direction: EeScreensShimLongOut) -> bool = screen_actions::mf_find_gate_wall;
+    @sim_world: &ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn mf_find_gate_wall(tile: [i32; 2]) -> Option<i64> = screen_actions::mf_find_gate_wall;
     @sim_world: &mut ee_sim::World; fn mf_clear_ghosts(rec: &FormCallHead) = cpp_direct::world_clear_ghosts;
     @sim_world: &mut ee_sim::World; fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]]) = screen_actions::mf_preview_wall_call;
     @sim_world: &mut ee_sim::World; fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]]) = screen_actions::mf_preview_wall_form;

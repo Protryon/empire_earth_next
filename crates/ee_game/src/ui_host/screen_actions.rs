@@ -861,14 +861,8 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     );
 }
 
-pub(crate) fn mouse_tile(
-    x: EeScreensShimLongOut,
-    y: EeScreensShimLongOut,
-    sim_world: &ee_sim::World,
-    owner: &crate::sim_world::WorldCell,
-) {
-    [*x.0, *y.0] =
-        crate::gamecpp::utilities::point_tile_xy(&game_camera(), owner.mouse.position(), true, sim_world).position;
+pub(crate) fn mouse_tile(sim_world: &ee_sim::World, owner: &crate::sim_world::WorldCell) -> [i32; 2] {
+    crate::gamecpp::utilities::point_tile_xy(&game_camera(), owner.mouse.position(), true, sim_world).position
 }
 
 pub(crate) fn gate_preview_at_mouse(
@@ -946,16 +940,11 @@ pub(crate) fn mf_fps(call: &FormCallHead) -> f32 {
 
 pub(crate) fn mf_find_gate_wall(
     tile: [i32; 2],
-    direction: EeScreensShimLongOut,
     sim_world: &ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
-) -> bool {
+) -> Option<i64> {
     use ee_sim::units::ucb_gate::{self, game::OwnedGate};
-    let Some(dir) = ucb_gate::find_gate_wall(&mut OwnedGate(world_cell), tile, sim_world).filter(|d| *d >= 0) else {
-        return false;
-    };
-    *direction.0 = dir as i32;
-    true
+    ucb_gate::find_gate_wall(&mut OwnedGate(world_cell), tile, sim_world).filter(|d| *d >= 0)
 }
 
 pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead, sim_world: &mut ee_sim::World) {

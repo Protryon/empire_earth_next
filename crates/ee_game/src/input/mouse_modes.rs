@@ -136,7 +136,7 @@ pub(crate) trait MouseHost: FormHost {
     fn picked_family(&mut self, world: &mut World) -> FamilyId;
     fn picked_can_be_attacked(&mut self, world: &mut World) -> bool;
     fn picked_is_wall(&mut self, world: &mut World) -> bool;
-    fn picked_position(&mut self, world: &mut World) -> [i64; 2];
+    fn picked_position(&mut self, world: &mut World) -> [i32; 2];
     fn picked_has_complex(&mut self, world: &mut World) -> bool;
     /// Its complex unit's `is_built`.
     fn picked_built(&mut self, world: &mut World) -> bool;
@@ -198,7 +198,7 @@ pub(crate) trait MouseHost: FormHost {
     fn ghost_count(&mut self, world: &mut World) -> u32;
     fn ghost_can_place(&mut self, ghost: u32, world: &mut World) -> bool;
     fn ghost_is_farm(&mut self, ghost: u32, world: &mut World) -> bool;
-    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i64; 2];
+    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i32; 2];
     /// `mBuild->mIsQueued = queued`, then `mBuild->Build(at)`.
     fn build(&mut self, queued: bool, at: [f32; 2], world: &mut World);
     /// `mCalamity->Check(at)`: 0 it can be cast, 1 and 2 why not.
@@ -642,7 +642,7 @@ impl Modes {
             if !blocked {
                 let shift = h.shift();
                 let [x, y] = h.ghost_tile(0, world);
-                h.build(shift > 0, [x as i32 as f32, y as i32 as f32], world);
+                h.build(shift > 0, [x as f32, y as f32], world);
                 if shift == 0 {
                     h.clear_ghosts(world);
                     h.switch_ui_state(MouseMode::Normal, world);
@@ -1025,11 +1025,7 @@ pub(crate) fn gate_update(
     world: &mut World,
 ) {
     let picked = h.pick(at, world);
-    let tile = if picked && h.picked_is_wall(world) {
-        h.picked_position(world)
-    } else {
-        h.point_tile(at, world).at.map(i64::from)
-    };
+    let tile = if picked && h.picked_is_wall(world) { h.picked_position(world) } else { h.point_tile(at, world).at };
     if picked {
         h.release_picked(world);
     }
@@ -1041,10 +1037,10 @@ pub(crate) fn gate_update(
     if b.left.released {
         if let Some(direction) = h.find_gate_wall(tile, direction, world) {
             gate.set(|g| {
-                g.tile_x = tile[0] as i32;
-                g.tile_y = tile[1] as i32;
+                g.tile_x = tile[0];
+                g.tile_y = tile[1];
             });
-            h.build_gate([tile[0] as i32 as f32, tile[1] as i32 as f32], direction, world);
+            h.build_gate(tile.map(|value| value as f32), direction, world);
         }
         h.clear_gate_ghosts(world);
         h.cancel_placement(world);
@@ -1052,7 +1048,7 @@ pub(crate) fn gate_update(
         if b.right.released {
             h.clear_gate_ghosts(world);
             h.cancel_placement(world);
-        } else if gate.get(|g| tile[0] as i32 == g.tile_x && tile[1] as i32 == g.tile_y) {
+        } else if gate.get(|g| tile[0] == g.tile_x && tile[1] == g.tile_y) {
             // (the original stores the same tile back)
         } else if let Some(direction) = h.find_gate_wall(tile, direction, world) {
             let direction = h.preview_gate(at, direction, world);

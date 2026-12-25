@@ -289,19 +289,15 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
             Picked::Unit
         }
     }
-    fn picked_tile(&mut self, world: &mut World) -> [i64; 2] {
-        [self.c.mf_picked_tile_x(self.rec, world), self.c.mf_picked_tile_y(self.rec, world)]
+    fn picked_tile(&mut self, world: &mut World) -> [i32; 2] {
+        self.c.mf_picked_tile(self.rec, world)
     }
     fn release_picked(&mut self, world: &mut World) {
         self.c.mf_picked_dereference(self.rec, world);
         self.c.mf_picked_clear(self.rec);
     }
-    fn mouse_tile(&mut self, world: &mut World) -> [i64; 2] {
-        let (mut x, mut y) = (0, 0);
-        if let Some(owner) = self.rec.owner {
-            self.c.mouse_tile(OutL::of(&mut x), OutL::of(&mut y), world, owner);
-        }
-        [x.into(), y.into()]
+    fn mouse_tile(&mut self, world: &mut World) -> [i32; 2] {
+        self.rec.owner.map_or([0, 0], |owner| self.c.mouse_tile(world, owner))
     }
     fn gate_direction(&mut self) -> i64 {
         self.c.mf_gate_direction(self.rec)
@@ -309,12 +305,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_gate_direction(&mut self, direction: i64) {
         self.c.mf_set_gate_direction(self.rec, direction);
     }
-    fn find_gate_wall(&mut self, tile: [i64; 2], direction: i64, world: &mut World) -> Option<i64> {
-        let mut direction = direction as i32;
-        let owner = self.rec.owner.expect("main form session");
-        self.c
-            .mf_find_gate_wall(tile.map(|t| t as i32), OutL::of(&mut direction), world, owner)
-            .then_some(direction.into())
+    fn find_gate_wall(&mut self, tile: [i32; 2], _: i64, world: &mut World) -> Option<i64> {
+        self.c.mf_find_gate_wall(tile, world, self.rec.owner.expect("main form session"))
     }
     fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64 {
         if !self.has_session() {
@@ -777,7 +769,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn picked_is_wall(&mut self, world: &mut World) -> bool {
         self.targets(world).picked_is_wall()
     }
-    fn picked_position(&mut self, world: &mut World) -> [i64; 2] {
+    fn picked_position(&mut self, world: &mut World) -> [i32; 2] {
         self.targets(world).picked_tile()
     }
     fn picked_has_complex(&mut self, world: &mut World) -> bool {
@@ -889,8 +881,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn ghost_is_farm(&mut self, ghost: u32, world: &mut World) -> bool {
         self.c.ghost_is_farm(self.rec, ghost, world)
     }
-    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i64; 2] {
-        [self.c.ghost_tile_x(self.rec, ghost, world), self.c.ghost_tile_y(self.rec, ghost, world)]
+    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i32; 2] {
+        self.c.ghost_tile(self.rec, ghost, world)
     }
     fn build(&mut self, queued: bool, [x, y]: [f32; 2], world: &mut World) {
         self.c.build_set_queued(self.rec, queued);

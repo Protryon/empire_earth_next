@@ -84,9 +84,10 @@ fn the_mouse_modes_reads() {
     assert!(run(&mut f, |h, world| h.first_in_range([1.0, 2.0, 3.0], world)));
     assert_eq!(f.log[0], "first_distance_squared(form, 1.0, 2.0, 3.0)");
     let mut f = Fake::default();
-    f.answer("ghost_count", &[3]).answer("ghost_tile_x", &[9]).answer("ghost_tile_y", &[-2]);
+    f.answer("ghost_count", &[3]).answer("ghost_tile", &[9, -2]);
     assert_eq!(run(&mut f, |h, world| h.ghost_count(world)), 3);
     assert_eq!(run(&mut f, |h, world| h.ghost_tile(1, world)), [9, -2]);
+    assert_eq!(f.calls(), "ghost_count(form)\nghost_tile(form, 1)");
     // The map point and the closest tile returned on a miss.
     let mut f = Fake::default();
     f.answer("md_point", &[1, 5, 0, 2]);
@@ -229,10 +230,16 @@ fn the_held_units_nodes_and_media() {
 fn the_gate_and_the_wall() {
     // the gate's wall search answers the wall's direction
     let mut f = Fake::default();
-    f.answer("mf_find_gate_wall", &[1, 0]).out("mf_find_gate_wall", 3);
+    f.answer("mf_picked_tile", &[-5, 9]).answer("mouse_tile", &[8, -4]);
+    assert_eq!(run(&mut f, |h, world| h.picked_tile(world)), [-5, 9]);
+    assert_eq!(run(&mut f, |h, world| h.mouse_tile(world)), [8, -4]);
+    assert_eq!(f.calls(), "mf_picked_tile(form)\nmouse_tile()");
+    let mut f = Fake::default();
+    f.answer("mf_find_gate_wall", &[1, 3, 0, 1, 0]);
     assert_eq!(run(&mut f, |h, world| h.find_gate_wall([10, 11], 2, world)), Some(3));
-    assert_eq!(f.calls(), "mf_find_gate_wall([10, 11], out)");
+    assert_eq!(f.calls(), "mf_find_gate_wall([10, 11])");
     assert_eq!(run(&mut f, |h, world| h.find_gate_wall([10, 11], 2, world)), None);
+    assert_eq!(run(&mut f, |h, world| h.find_gate_wall([-4, 11], 2, world)), Some(0));
     // the wall's preview: each tile, then the running placement's wall or the form's
     assert_eq!(
         calls(|h, world| h.preview_wall(&[[1, 2], [3, 4]], world)),
