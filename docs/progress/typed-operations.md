@@ -869,3 +869,15 @@ and a rejected entry stay distinct. The editor replay converts the result to 0 o
 
 The 18 simulation tests and 19 game tests passed, including the two import formats, a retry
 without validation and a transfer with multiple validation messages.
+
+## Scenario player references and media (batches 130 through 132)
+
+[PlayerOperand](../../crates/ee_sim/src/scenario/condition.rs) keeps a
+player reference with its decoded attribute. Resolve the seat before
+evaluating its value. An unknown attribute still selects players and
+checks existence, then contributes zero. Random values draw at evaluation.
+The caller asks for candidates, effect targets or the new owner, and the
+selection capture borrows the same results.
+
+Campaign lookups use [ScenarioMedia](../../crates/ee_sim/src/scenario/entry.rs)
+to choose the search directory. The scenario keeps its original file name.

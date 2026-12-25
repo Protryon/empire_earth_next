@@ -49479,3 +49479,15 @@ The computer player has two supported layouts separated by a gap. Read the
 older one for 0.229 through 0.250 and the Lua placement record from 0.281.
 Reject the gap before reading any fields. Several earlier fields test only
 the minor word, so keep that rule beside the relevant record.
+
+## Trace who removes temporary sight (2026-12-25)
+
+In a three-computer plains match, the restored session and its source
+agreed on visibility at PT 30,632. At PT 30,690 one of the source players
+lost sight of tile (69, 66). The restored player kept seeing it. The AI
+checksum only exposed the difference much later.
+
+An attack alert grants sight and schedules its removal. Saving just the
+terrain counts loses the removal. Keep the pending alerts and their
+remaining lifetimes. Replaying the notification on load would add sight
+a second time. Check two overlapping alerts that expire on different ticks.

@@ -221,3 +221,50 @@ before extending the comparison to a full match.
 For release evidence, retain the source revision, archive profile, seed,
 save time, data revision and the first mismatching tick. Never refresh a
 golden to accommodate a reconstruction error.
+
+## Restoring a running turn (batches 126 through 129, 133 through 135)
+
+For a moving unit, a valid saved order alone cannot reproduce the next
+turn. Restore the graph search frontier, its costs and the unit it retains.
+A path repair can move a sub-sector centre to a smaller patch of the same
+region. Check the saved membership across the path before rejecting it.
+An old image that has lost its tile must stay out of the influence scan.
+
+Two portable records now preserve information needed after the first tick.
+
+- [PRJ3](../../crates/ee_sim/src/world/effect_store/projectile_checkpoint.rs)
+  carries the generated farm fields. Recreate ground and crop geometry with
+  the original heights, construction state and sway after resolving the unit
+  links. A field affects collisions even with the renderer absent.
+- [EERS 8](../../crates/ee_sim/src/units/driver/offline_roster.rs) carries
+  pending player alerts, their remaining times, the selected row and the ping.
+  Restore these without announcing the alerts again. The terrain already
+  accounts for the sight they grant. Each alert still has to release its
+  share on expiry.
+
+Direct replay and a portable reload after 16 advancing batches at
+`f9ea022b1d` used batch 125 saves. Both matched seed 2 at 1,000 and 1,900 seconds
+in all six settings through PT 43,204. Each check covered 17,142
+communications ticks with the scripts from `147a6bf9e0`.
+
+Repeating the portable reload after 64 batches with batch 140 saves
+exposed three rejected checkpoints. Two were on the three-computer
+plains map and one was in the `next` setting.
+
+- At 1,000 seconds the last holder of a depleted tree was an image in
+  the fog. [Decode the grid with its unit rows](../../crates/ee_sim/src/units/driver/offline_terrain.rs)
+  so that a specific recorded image can justify a detached unit. An
+  unrelated image or the unit list alone still fails validation.
+- At 1,900 seconds a citizen was deciding whether to pursue its attack
+  target. Another was dying. The [worker checks](../../crates/ee_sim/src/units/saving/offline_units/worker.rs)
+  now admit these states with the correct class, citizen flag and order.
+  Pursuit still requires an attack on a unit.
+- In `next` at 1,900 seconds a victim still remembered its last attacker.
+  The attacker was dead, detached from the AI and no longer indexed.
+  Retain its identity only when that specific link exists. An empty tile,
+  a resource link or an unrelated image cannot replace the victim.
+
+At `ceab87d6f8` all 12 portable reloads after 64 batches matched the same
+17,142 ticks with the same scripts. These fixes kept the checkpoint encoding.
+These checkpoints sample two positions in the tape. An earlier portable
+reader can lack state needed for this test, even if it reads a native save.
