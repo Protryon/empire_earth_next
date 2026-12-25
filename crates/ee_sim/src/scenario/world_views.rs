@@ -1101,7 +1101,7 @@ impl<'a> ScenarioRecords<'a> {
     #[cfg(not(test))]
     pub(super) fn supports_population(
         &self,
-        choice: u32,
+        choice: super::condition::PlayerReference,
         rules: Option<crate::units::player_econ::PopulationRules>,
     ) -> bool {
         rules.is_some_and(|rules| super::condition::PlayerChoice::supports_population(self.world, choice, rules))

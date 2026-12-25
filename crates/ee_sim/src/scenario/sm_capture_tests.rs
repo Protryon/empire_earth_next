@@ -4,10 +4,15 @@ use super::*;
 use crate::app::capture_record::Record;
 use crate::game_ids::ResourceType;
 use crate::ids::PlayerId;
+use crate::scenario::condition::PlayerReference;
 use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
 use crate::scenario::world_views::{read_world, write_world};
+
+fn draw(single: bool, players: Option<&[PlayerId]>, seed: u32) -> PlayerCapture<'_> {
+    PlayerCapture { reference: PlayerReference(1), single, chosen: PlayerId::new(2), players, seed }
+}
 
 /// Saves write their element ID into the file.
 #[derive(Default)]
@@ -188,9 +193,9 @@ fn interleaved_worlds_keep_separate_record_streams() {
     let sim_world = &mut crate::World::new();
     let mut first = Table::default();
     let mut second = Table::default();
-    players(&mut first, CaptureScope::Scenario, 1, false, PlayerId::new(2), None, 11, sim_world);
-    players(&mut second, CaptureScope::Scenario, 1, false, PlayerId::new(2), None, 22, sim_world);
-    players(&mut first, CaptureScope::Scenario, 1, false, PlayerId::new(2), None, 33, sim_world);
+    players(&mut first, CaptureScope::Scenario, draw(false, None, 11), sim_world);
+    players(&mut second, CaptureScope::Scenario, draw(false, None, 22), sim_world);
+    players(&mut first, CaptureScope::Scenario, draw(false, None, 33), sim_world);
     assert_eq!(first.committed.len(), 2);
     assert_eq!(second.committed.len(), 1);
     assert_eq!(words(&first.committed[0]), [1, 0, 2, u32::MAX, 0, 11, 0]);
@@ -215,9 +220,9 @@ fn placement_retry_records_the_inner_attempt_before_the_outer_seed() {
 fn player_capture_preserves_missing_empty_and_ordered_lists() {
     let sim_world = &mut crate::World::new();
     let mut w = Table { players: 8, seed: 23, ..Default::default() };
-    players(&mut w, CaptureScope::Scenario, 1, false, PlayerId::new(2), None, 17, sim_world);
-    players(&mut w, CaptureScope::Scenario, 1, false, PlayerId::new(2), Some(&[]), 17, sim_world);
-    players(&mut w, CaptureScope::Scenario, 1, false, PlayerId::new(2), Some(&[p(3), p(0), p(2)]), 17, sim_world);
+    players(&mut w, CaptureScope::Scenario, draw(false, None, 17), sim_world);
+    players(&mut w, CaptureScope::Scenario, draw(false, Some(&[]), 17), sim_world);
+    players(&mut w, CaptureScope::Scenario, draw(false, Some(&[p(3), p(0), p(2)]), 17), sim_world);
     let records = &w.committed;
     assert_eq!(records.len(), 3);
     assert_eq!(words(&records[0]), [1, 0, 2, u32::MAX, 8, 17, 23]);
@@ -259,10 +264,10 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     assert_eq!(before, EeScenarioCapObjectBefore { count: 2, hash, seed: 0 });
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| players(&mut w, nested.capture_scope, 1, true, PlayerId::new(2), None, 0, sim_world));
+        .update(|sim_world| players(&mut w, nested.capture_scope, draw(true, None, 0), sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| players(&mut w, parent.capture_scope, 1, true, PlayerId::new(2), None, 0, sim_world));
+        .update(|sim_world| players(&mut w, parent.capture_scope, draw(true, None, 0), sim_world));
     owner.inspect(|world| {
         let lists = ScenarioLists::new(world.scenario(), Some(mid));
         assert!(area(parent.capture_scope, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
@@ -278,7 +283,7 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     write_world(|world| world.scenario_mut().remove_manager(mid));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| players(&mut w, scene.capture_scope, 1, true, PlayerId::new(2), None, 0, sim_world));
+        .update(|sim_world| players(&mut w, scene.capture_scope, draw(true, None, 0), sim_world));
     let r = &w.committed;
     assert_eq!(r.len(), 2);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMOB"));

@@ -10,7 +10,7 @@ use crate::ids::PlayerId;
 use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
-use crate::scenario::condition::{choose_player_recorded, shuffle};
+use crate::scenario::condition::{shuffle, PlayerReference};
 use crate::scenario::effect_types::{Favorite, TriggerChange};
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
@@ -229,11 +229,6 @@ pub(crate) fn evaluate<H: EffectHost>(h: &mut H, object: u32, sim_world: &mut cr
     h.evaluate_object(object, sim_world).unwrap_or(false)
 }
 
-/// The chosen players of a choice that takes them (`ChoosePlayer(kind, &players, true)`).
-pub(crate) fn players<H: EffectHost>(h: &mut H, kind: u32, sim_world: &mut crate::World) -> Vec<PlayerId> {
-    choose_player_recorded(h, kind as i32, true, true, sim_world).1
-}
-
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
     Trigger { index: u32, changes: &'static [TriggerChange] },
@@ -310,7 +305,7 @@ fn player_effect<H: EffectHost>(
     sim_world: &mut crate::World,
 ) {
     use super::player_effects::RosterChange;
-    let list = players(h, e.player, sim_world);
+    let list = PlayerReference(e.player).targets(h, sim_world);
     let Some(action) = action else { return };
     match action {
         PlayerAction::AwardCivPoints => {
@@ -344,7 +339,7 @@ fn player_effect<H: EffectHost>(
             }
             PlayerAction::Diplomacy => {
                 if exists(h) {
-                    let others = players(h, e.diplomacy_player, sim_world);
+                    let others = PlayerReference(e.diplomacy_player).targets(h, sim_world);
                     for &o in &others {
                         if o == p {
                             continue;
@@ -419,7 +414,7 @@ fn media_effect<H: EffectHost>(
         }
         MediaAction::Dialogue { recipients, message } => {
             h.expand_message(message, sim_world);
-            let list = players(h, *recipients, sim_world);
+            let list = PlayerReference(*recipients).targets(h, sim_world);
             if sim_world.scenario().shares_messages() {
                 if !list.is_empty() {
                     let recipients = Some(super::shared_messages::recipients(&list));
@@ -437,7 +432,7 @@ fn media_effect<H: EffectHost>(
         }
         MediaAction::Chat { recipients, log, message } => {
             h.expand_message(message, sim_world);
-            let list = players(h, *recipients, sim_world);
+            let list = PlayerReference(*recipients).targets(h, sim_world);
             for &p in &list {
                 if Some(p) != h.current_player(sim_world) {
                     continue;
@@ -593,7 +588,7 @@ fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wor
         if unit(h, id, sim_world).hit_points <= 0 {
             continue;
         }
-        let player = choose_player_recorded(h, e.new_owner as i32, true, false, sim_world).0;
+        let player = PlayerReference(e.new_owner).owner(h, sim_world);
         if let Some(player) = player.filter(|&player| player != PlayerId::GAIA) {
             h.convert_unit(id as u32, player, sim_world);
         }
@@ -628,7 +623,7 @@ fn set_class_name<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_worl
     let Some(f) = h.prepare_object(e.object, ObjectUse::Class, sim_world) else { return };
     use super::unit_effects::{RenameResult, RenameTarget};
     if h.rename(RenameTarget::Members(e.object), sim_world) == RenameResult::EmptySelection {
-        let list = players(h, f.owner, sim_world);
+        let list = PlayerReference(f.owner).targets(h, sim_world);
         for &p in &list {
             if let Some(class) = h.pick_object_class(e.object, sim_world) {
                 h.rename(RenameTarget::Class { slot: p, class }, sim_world);
@@ -707,7 +702,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
             }
             let mut targets: Vec<(ClassId, Option<PlayerId>)> = Vec::new();
             if !selects(&f) {
-                let list = players(h, f.owner, sim_world);
+                let list = PlayerReference(f.owner).targets(h, sim_world);
                 for &p in &list {
                     let Some(class) = h.pick_object_class(e.object, sim_world) else { continue };
                     if !targets.contains(&(class, Some(p))) {
@@ -748,7 +743,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
 }
 
 fn set_ai_toggle<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    let list = players(h, e.player, sim_world);
+    let list = PlayerReference(e.player).targets(h, sim_world);
     let Some(toggle) = AiToggle::from_code(e.ai_toggle) else { return };
     h.computer_effect(&list, ComputerEffect::Toggle(toggle, e.is_on), sim_world);
 }
@@ -756,12 +751,12 @@ fn set_ai_toggle<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world
 fn set_ai_variable<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
     let mut writes = Vec::new();
     let deferred = ai_variable(e, &mut writes);
-    let list = players(h, e.player, sim_world);
+    let list = PlayerReference(e.player).targets(h, sim_world);
     h.computer_effect(&list, ComputerEffect::Variables { writes: &writes, deferred }, sim_world);
 }
 
 fn set_favorite_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    let list = players(h, e.player, sim_world);
+    let list = PlayerReference(e.player).targets(h, sim_world);
     let choices = [(Favorite::Air, e.object as i32), (Favorite::Land, e.int_value1), (Favorite::Sea, e.int_value2)]
         .map(|(slot, number)| (slot, ClassId::from_record(number)));
     h.computer_effect(&list, ComputerEffect::Favorites(choices), sim_world);

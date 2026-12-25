@@ -447,12 +447,11 @@ impl TriggerCheck {
                     let unsupported = match &check {
                         // The base population limit comes from the game options header.
                         Condition::Players(c) if c.kind == Some(ConditionKind::PlayerAttribute) => {
-                            let limit =
-                                |attribute| PlayerValue::from_number(attribute) == Some(PlayerValue::PopulationLimit);
-                            (limit(c.attribute) && !records.supports_population(c.player, scene.inputs.population))
-                                || (c.uses_player_attribute
-                                    && limit(c.other_attribute)
-                                    && !records.supports_population(c.other_player, scene.inputs.population))
+                            let missing = |side: super::condition::PlayerOperand| {
+                                side.attribute == Some(PlayerValue::PopulationLimit)
+                                    && !records.supports_population(side.player, scene.inputs.population)
+                            };
+                            missing(c.subject) || (c.uses_player_attribute && missing(c.other))
                         }
                         Condition::Object(object) => {
                             let mut geography = records.geography();

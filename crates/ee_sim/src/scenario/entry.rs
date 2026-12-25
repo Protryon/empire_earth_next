@@ -15,9 +15,23 @@ pub struct ScenarioPhysics {
     pub processed: u32,
 }
 
-/// A media kind's folder and its two extensions (`GetMediaFile`: 0 movie, 1 sound, 2 map picture).
-pub fn media_folder(kind: usize) -> (&'static str, [&'static str; 2]) {
-    [("Movies\\", [".bik", ".bik"]), ("Sounds\\", [".wav", ".mp3"]), ("Scenarios\\", [".jpg", ".jpg"])][kind]
+/// The scenario stores media by name. The field that names a file
+/// determines its folder and the order in which extensions are tried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScenarioMedia {
+    Movie,
+    Sound,
+    MapPicture,
+}
+
+impl ScenarioMedia {
+    fn search(self) -> (&'static str, [&'static str; 2]) {
+        match self {
+            Self::Movie => ("Movies\\", [".bik", ".bik"]),
+            Self::Sound => ("Sounds\\", [".wav", ".mp3"]),
+            Self::MapPicture => ("Scenarios\\", [".jpg", ".jpg"]),
+        }
+    }
 }
 
 /// `GetMediaFile`'s search: no file for a name of `none` or empty; else the first of the two names found in the
@@ -26,14 +40,14 @@ pub fn media_folder(kind: usize) -> (&'static str, [&'static str; 2]) {
 pub fn media_file(
     name: &str,
     none: &str,
-    kind: usize,
+    media: ScenarioMedia,
     prefix: Option<&str>,
     find: &mut dyn FnMut(&str) -> bool,
 ) -> Result<Option<String>, String> {
     if name == none || name.is_empty() {
         return Ok(None);
     }
-    let (folder, extensions) = media_folder(kind);
+    let (folder, extensions) = media.search();
     let files = [format!("{name}{}", extensions[0]), format!("{name}{}", extensions[1])];
     for f in &files {
         let path = format!("{folder}{f}");
@@ -938,18 +952,31 @@ mod tests {
 
     #[test]
     fn media_files_are_searched_in_order() {
+        let mut tried = Vec::new();
+        assert_eq!(
+            media_file("opening", "<NONE>", ScenarioMedia::Movie, None, &mut |path| {
+                tried.push(path.to_owned());
+                false
+            }),
+            Err("opening.bik".to_owned())
+        );
+        assert_eq!(tried, ["Movies\\opening.bik"; 2]);
+        // The sound's second extension exists. Apply the campaign prefix
+        // after looking up the unprefixed path.
         let mut asked = Vec::new();
-        // the second extension found, with the campaign prefix
-        let r = media_file("intro", "<NONE>", 1, Some("pre_"), &mut |p| {
+        let r = media_file("intro", "<NONE>", ScenarioMedia::Sound, Some("pre_"), &mut |p| {
             asked.push(p.to_string());
             p.ends_with(".mp3")
         });
         assert_eq!(r, Ok(Some("Sounds\\pre_intro.mp3".to_string())));
         assert_eq!(asked, vec!["Sounds\\intro.wav", "Sounds\\intro.mp3"]);
-        assert_eq!(media_file("map", "<NONE>", 2, None, &mut |_| true), Ok(Some("Scenarios\\map.jpg".into())));
-        assert_eq!(media_file("<NONE>", "<NONE>", 2, None, &mut |_| true), Ok(None));
-        assert_eq!(media_file("", "<NONE>", 1, None, &mut |_| true), Ok(None));
-        assert_eq!(media_file("x", "<NONE>", 1, None, &mut |_| false), Err("x.wav".to_string()));
+        assert_eq!(
+            media_file("map", "<NONE>", ScenarioMedia::MapPicture, None, &mut |_| true),
+            Ok(Some("Scenarios\\map.jpg".into()))
+        );
+        assert_eq!(media_file("<NONE>", "<NONE>", ScenarioMedia::MapPicture, None, &mut |_| true), Ok(None));
+        assert_eq!(media_file("", "<NONE>", ScenarioMedia::Sound, None, &mut |_| true), Ok(None));
+        assert_eq!(media_file("x", "<NONE>", ScenarioMedia::Sound, None, &mut |_| false), Err("x.wav".to_string()));
     }
 
     #[test]

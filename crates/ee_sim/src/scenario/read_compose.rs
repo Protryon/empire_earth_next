@@ -1,6 +1,7 @@
 //! Resolve indexed scenario elements and text tokens. A token uses a saved
 //! element ID, not its position in a list. Release the store before evaluation.
 
+use super::condition::PlayerOperand;
 use super::{
     kinds::ConditionKind,
     lists::ScenarioElementKind as Kind,
@@ -37,10 +38,12 @@ fn token_value(lists: &ScenarioLists<'_>, number: i32) -> (u32, bool, u32) {
     (object.fields.attribute, object.fields.is_attribute_percent, object.units.as_slice()[0])
 }
 
-fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)> {
+fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<PlayerOperand> {
     let id = find(lists, Kind::Conditions, number)?;
     let condition = &lists.by_id(id)?.as_condition()?.fields;
-    condition.is(ConditionKind::PlayerAttribute).then_some((condition.player, condition.attribute))
+    condition
+        .is(ConditionKind::PlayerAttribute)
+        .then_some(PlayerOperand::from_fields(condition.player, condition.attribute))
 }
 
 #[cfg(not(test))]
@@ -72,7 +75,7 @@ impl super::tokens::TokenHost for super::host::EeScenarioHost<'_> {
         value
     }
 
-    fn player_token(&mut self, number: i32, sim_world: &crate::World) -> Option<(u32, u32)> {
+    fn player_token(&mut self, number: i32, sim_world: &crate::World) -> Option<PlayerOperand> {
         self.scene.records(|records| token_condition(&records.live_lists(), number), sim_world)
     }
 }
@@ -144,11 +147,14 @@ mod tests {
         let (source, test) = lists.condition_test(0).unwrap();
         assert_eq!(source, id);
         assert!(lists.condition_test(5).is_none());
-        assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 5), Some((4, 9)));
+        assert_eq!(
+            token_condition(&ScenarioLists::new(&store, Some(manager)), 5),
+            Some(PlayerOperand::from_fields(4, 9))
+        );
         assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 0), None);
         store.element_mut(id).unwrap().as_condition_mut().unwrap().fields.kind = 1;
         assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 5), None);
-        assert_eq!((test.kind, test.player, test.attribute), (Some(ConditionKind::PlayerAttribute), 4, 9));
+        assert_eq!((test.kind, test.subject), (Some(ConditionKind::PlayerAttribute), PlayerOperand::from_fields(4, 9)));
     }
 
     #[test]

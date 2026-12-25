@@ -2,7 +2,7 @@
 //! not in them.
 
 use crate::ids::{ClassId, TechnologyId};
-use crate::scenario::condition::EeScenarioCondition;
+use crate::scenario::condition::{EeScenarioCondition, PlayerOperand};
 use crate::scenario::kinds::{Comparison, ConditionKind, EffectKind, Join};
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::object::EeScenarioObjectFilter;
@@ -15,13 +15,11 @@ impl From<&EeScenarioConditionFields> for EeScenarioCondition {
             op: Comparison::from_code(c.operator),
             difficulty: c.difficulty,
             diplomacy: c.diplomacy,
-            attribute: c.attribute,
-            other_attribute: c.other_attribute,
             technology: TechnologyId::new(c.technology),
             amount: c.amount,
             object_index: c.object_index,
-            player: c.player,
-            other_player: c.other_player,
+            subject: PlayerOperand::from_fields(c.player, c.attribute),
+            other: PlayerOperand::from_fields(c.other_player, c.other_attribute),
             min_time: c.min_time,
             max_time: c.max_time,
             hour: c.hour,
