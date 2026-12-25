@@ -18,13 +18,42 @@ The physics never runs and the UI thread's clock is pinned while a step runs, so
 crates/ee_game/src/civilization/civ_builder_model.rs, and its decisions are the Rust tests'.)
 """
 import argparse
+import contextlib
 import difflib
+import os
 import pathlib
 import subprocess
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HERE = ROOT / "tools" / "sim_editor"
+RUN_SECONDS = 900   # no run takes longer
+
+
+@contextlib.contextmanager
+def stage_lock(slot):
+    """Hold the slot's stage: a second run would list the files this one saves, and delete the stage under it."""
+    lock = ROOT / "build" / "sim_editor" / f"{slot}.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    told = False
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            with contextlib.suppress(FileNotFoundError):
+                if time.time() - lock.stat().st_mtime > RUN_SECONDS + 60:
+                    lock.unlink()   # its run was killed
+                    continue
+            if not told:
+                print(f"sim_editor: waiting for the run that holds {lock} (--slot NAME for a stage of its own)", flush=True)
+                told = True
+            time.sleep(1)
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
 
 
 def digest_lines(output):
@@ -52,23 +81,25 @@ def main():
     ap.add_argument("--update", action="store_true", help="write the output to expected.txt")
     ap.add_argument("--script", type=pathlib.Path, default=HERE / "script.txt")
     ap.add_argument("--expected", type=pathlib.Path, default=HERE / "expected.txt")
-    ap.add_argument("--out", type=pathlib.Path, default=ROOT / "build" / "sim_editor" / "out.txt")
+    ap.add_argument("--out", type=pathlib.Path, help="default build/sim_editor/out.txt, out-SLOT.txt with --slot")
     ap.add_argument("--exe", help="EE-SIM.exe (tools/sim.py's default)")
     ap.add_argument("--data", default="open", help="the data tree (tools/sim.py --data)")
     ap.add_argument("--slot", help="the stage's name (one per concurrent run; default sim-editor)")
     a = ap.parse_args()
+    a.out = a.out or ROOT / "build" / "sim_editor" / (f"out-{a.slot}.txt" if a.slot else "out.txt")
     a.slot = a.slot or "sim-editor"   # (a run deletes its stage at the end)
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.unlink(missing_ok=True)
     cmd = [sys.executable, "-I", str(ROOT / "tools" / "sim.py"), "--data", a.data, "--slot", a.slot]
     if a.exe:
         cmd += ["--exe", a.exe]
     cmd += ["--", "--editor-script", str(a.script.resolve()), "--editor-out", str(a.out.resolve()),
             "--report", str(a.out.with_suffix(".json").resolve()), "--wall-timeout", "600"]
-    code = subprocess.run(cmd, timeout=900).returncode
-    if code != 0 or not a.out.exists():
-        sys.exit(f"sim_editor: EE-SIM exited {code} (report {a.out.with_suffix('.json')})")
-    got = digest_lines(a.out.read_text(encoding="utf-8"))
+    with stage_lock(a.slot):
+        a.out.unlink(missing_ok=True)
+        code = subprocess.run(cmd, timeout=RUN_SECONDS).returncode
+        if code != 0 or not a.out.exists():
+            sys.exit(f"sim_editor: EE-SIM exited {code} (report {a.out.with_suffix('.json')})")
+        got = digest_lines(a.out.read_text(encoding="utf-8"))
     if a.update:
         a.expected.write_text("\n".join(got) + "\n", encoding="utf-8", newline="\n")
         print(f"sim_editor: wrote {a.expected} ({len(got)} lines)")

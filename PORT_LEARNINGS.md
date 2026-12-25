@@ -49187,6 +49187,17 @@ what: run the script on an old and a new image, each with the `data/` and `tools
 
 A single run says little about a race. Thirty rounds of the same few steps in one script gave a rate for each image.
 
+## The editor gate failed after a change of the saves (2026-12-24)
+
+- **Seen:** five of `sim_editor.py`'s 9,358 lines differed, all of chunk 7 (the World): 148 or 149 bytes more in each save.
+- **Cause:** 1f6b6110b3, on purpose. A save also keeps the exact statistics of a class whose speed differs from its base
+  class, and the script's maps have such classes. An `ee-sim` of the commit before it (f615dd6f3a) passes; one of
+  1f6b6110b3 gives exactly the five new digests.
+- **Fix:** the five lines of `tools/sim_editor/expected.txt` are renewed. Whoever changes what a save holds runs
+  `sim_editor.py` and renews the reference in the same commit.
+- **Also:** two runs in one stage disturbed each other (saved files in a list, the stage deleted under the second run).
+  A run holds a lock on its slot now.
+
 ## A square without ground under every rally flag (2026-12-24)
 
 - **Seen:** the tile under a building's rally flag looked as if its ground were not drawn. The ground was there: an
