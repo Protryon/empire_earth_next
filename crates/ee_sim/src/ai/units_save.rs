@@ -13,8 +13,11 @@
 //!
 //! The lists are in the C++ containers' order on both sides: the encoder writes them as given, the decoder returns them
 //! as read, and the caller puts them back into its sets and maps (a repeated key: the last wins, as before). The limits
-//! of the counts the caller owns (`kMaxEvents`, `kMaxRemembered`, `kMaxTrades`, the event kinds) come with each decode;
+//! of the counts the caller owns (`kMaxEvents`, `kMaxRemembered`, `kMaxTrades`) come with each decode;
 //! the format's own are 2^20 held units and forwards, 256 hurt spots, 64 marks.
+
+use crate::numbered::with_from_id;
+use std::ffi::CStr;
 
 /// The version the encoder writes.
 pub(crate) const VERSION: i32 = 4;
@@ -23,10 +26,45 @@ const MAX_FORWARD: i32 = 1 << 20;
 const MAX_HURT: i32 = 256;
 const MAX_MARKS: i32 = 64;
 
+with_from_id! {
+/// What a pending event reports. The blocks hold the numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitEventKind {
+    Attacked = 1,
+    Died = 2,
+    Created = 3,
+    Built = 4,
+    Idle = 5,
+    Swapped = 6,
+    Converted = 7,
+    AttackPlayer = 8,
+    DefendPlayer = 9,
+    Flare = 10,
+}
+}
+
+impl UnitEventKind {
+    /// The scripts' name.
+    pub(crate) const fn name(self) -> &'static CStr {
+        match self {
+            Self::Attacked => c"attacked",
+            Self::Died => c"died",
+            Self::Created => c"created",
+            Self::Built => c"built",
+            Self::Idle => c"idle",
+            Self::Swapped => c"swapped",
+            Self::Converted => c"converted",
+            Self::AttackPlayer => c"attack_player",
+            Self::DefendPlayer => c"defend_player",
+            Self::Flare => c"flare",
+        }
+    }
+}
+
 /// A pending event.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeAiUnitsEvent {
-    pub kind: i32,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitsEvent {
+    pub kind: UnitEventKind,
     pub unit: i32,
     pub other: i32,
     pub unit_type: i32,
@@ -62,7 +100,7 @@ pub struct EeAiUnitsMark {
 pub struct UnitsSave {
     pub version: i32,
     pub held: Vec<i32>,
-    pub events: Vec<EeAiUnitsEvent>,
+    pub events: Vec<UnitsEvent>,
     /// old id, new id, game ms
     pub forward: Vec<[i32; 3]>,
     pub memory: Vec<EeAiUnitsRemembered>,
@@ -88,9 +126,6 @@ pub struct EeAiUnitsLimits {
     pub max_events: i32,
     pub max_remembered: i32,
     pub max_trades: i32,
-    /// the event kinds a block may hold (EV_ATTACKED .. EV_FLARE)
-    pub event_kind_min: i32,
-    pub event_kind_max: i32,
 }
 
 fn put(out: &mut Vec<u8>, v: i32) {
@@ -108,7 +143,7 @@ pub fn encode(s: &UnitsSave) -> Vec<u8> {
     }
     put(&mut out, s.events.len() as i32);
     for e in &s.events {
-        for v in [e.kind, e.unit, e.other, e.unit_type, e.amount, e.time] {
+        for v in [e.kind as i32, e.unit, e.other, e.unit_type, e.amount, e.time] {
             put(&mut out, v);
         }
     }
@@ -183,7 +218,7 @@ impl Reader<'_> {
 }
 
 /// The state of a block, None when it is not one (no "EENU", a version not 1-4, a count past its limit, an event of
-/// another kind, a field past the end, bytes left over).
+/// no kind, a field past the end, bytes left over).
 pub fn decode(bytes: &[u8], limits: &EeAiUnitsLimits) -> Option<UnitsSave> {
     if bytes.len() < 8 || &bytes[0..4] != b"EENU" {
         return None;
@@ -203,15 +238,16 @@ pub fn decode(bytes: &[u8], limits: &EeAiUnitsLimits) -> Option<UnitsSave> {
     let n = g.count(limits.max_events);
     let mut k = 0;
     while k < n && g.ok {
-        let e = EeAiUnitsEvent {
-            kind: g.get(),
+        let kind = UnitEventKind::from_id(g.get() as u32);
+        let e = UnitsEvent {
+            kind: kind.unwrap_or(UnitEventKind::Attacked),
             unit: g.get(),
             other: g.get(),
             unit_type: g.get(),
             amount: g.get(),
             time: g.get(),
         };
-        if e.kind < limits.event_kind_min || e.kind > limits.event_kind_max {
+        if kind.is_none() {
             g.ok = false;
         } else {
             s.events.push(e);
@@ -280,19 +316,20 @@ pub fn decode(bytes: &[u8], limits: &EeAiUnitsLimits) -> Option<UnitsSave> {
 mod tests {
     use super::*;
 
-    const LIMITS: EeAiUnitsLimits = EeAiUnitsLimits {
-        max_events: 512,
-        max_remembered: 4000,
-        max_trades: 1024,
-        event_kind_min: 1,
-        event_kind_max: 7,
-    };
+    const LIMITS: EeAiUnitsLimits = EeAiUnitsLimits { max_events: 512, max_remembered: 4000, max_trades: 1024 };
 
     fn sample() -> UnitsSave {
         UnitsSave {
             version: VERSION,
             held: vec![3, 9, 12],
-            events: vec![EeAiUnitsEvent { kind: 2, unit: 5, other: 6, unit_type: 7, amount: -1, time: 1000 }],
+            events: vec![UnitsEvent {
+                kind: UnitEventKind::Died,
+                unit: 5,
+                other: 6,
+                unit_type: 7,
+                amount: -1,
+                time: 1000,
+            }],
             forward: vec![[4, 8, 600]],
             memory: vec![EeAiUnitsRemembered {
                 id: 40,
@@ -332,9 +369,14 @@ mod tests {
         let b = encode(&s);
         assert!(decode(&b[..b.len() - 1], &LIMITS).is_none());
         assert!(decode(&[b.as_slice(), &[0]].concat(), &LIMITS).is_none());
-        let mut bad = s.clone();
-        bad.events[0].kind = 8;
-        assert!(decode(&encode(&bad), &LIMITS).is_none());
+        // the first event's kind: after the header, the held units and the count
+        let at = 16 + 4 * s.held.len();
+        assert_eq!(b[at], 2);
+        for kind in [0i32, 11, -1] {
+            let mut bad = b.clone();
+            bad[at..at + 4].copy_from_slice(&kind.to_le_bytes());
+            assert!(decode(&bad, &LIMITS).is_none());
+        }
         let mut bad = s.clone();
         bad.marks = vec![EeAiUnitsMark::default(); 65];
         assert!(decode(&encode(&bad), &LIMITS).is_none());

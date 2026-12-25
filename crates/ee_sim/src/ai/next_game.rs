@@ -829,26 +829,24 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
             let Some(k) = u.class_in(world) else { continue };
             let kind = if is_building(&k) {
                 if is_tower(&k) {
-                    SEEN_TOWER
+                    Some(SeenKind::Tower)
                 } else if !k.wall() {
-                    SEEN_BUILDING
+                    Some(SeenKind::Building)
                 } else {
-                    -1
+                    None
                 }
             } else if k.category() == EEUnitCategory::kUnitCategoryLandCitizen {
-                SEEN_CITIZEN
+                Some(SeenKind::Citizen)
             } else if k.category() == EEUnitCategory::kUnitCategoryNavalCitizen {
-                SEEN_BOAT
+                Some(SeenKind::Boat)
             } else if soldier_class(&u, &k) {
-                SEEN_SOLDIER
+                Some(SeenKind::Soldier)
             } else if domains(&k).has(Domains::SEA) && armed(&u) {
-                SEEN_SHIP
+                Some(SeenKind::Ship)
             } else {
-                -1
+                None
             };
-            if kind < 0 {
-                continue;
-            }
+            let Some(kind) = kind else { continue };
             let (x, y) = xy(&u);
             let seen = Seen {
                 unit: u.id() as i32,
@@ -857,8 +855,12 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                 y,
                 kind,
                 hit_points: hp(&u),
-                strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
-                continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
+                strength: if matches!(kind, SeenKind::Soldier | SeenKind::Tower | SeenKind::Ship) {
+                    strength(&u)
+                } else {
+                    0
+                },
+                continent: if matches!(kind, SeenKind::Soldier | SeenKind::Citizen) {
                     crate::astar::world_view::search_terrain(world)
                         .map_or(0, |cm| cm.unit_region_id_in(world, Some(u.key()), PathRegion::LandMass))
                 } else {
@@ -867,15 +869,15 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
             };
             s.seen.push(seen);
             match kind {
-                SEEN_SOLDIER => {
+                SeenKind::Soldier => {
                     let a = &mut army[p as usize];
                     a.0 += x as i64;
                     a.1 += y as i64;
                     a.2 += 1;
                 }
-                SEEN_CITIZEN | SEEN_BOAT => s.note_gatherer(p as i32, x, y, now),
-                SEEN_TOWER => s.note_tower(p as i32, x, y, now, seen.unit),
-                _ => {}
+                SeenKind::Citizen | SeenKind::Boat => s.note_gatherer(p as i32, x, y, now),
+                SeenKind::Tower => s.note_tower(p as i32, x, y, now, seen.unit),
+                SeenKind::Building | SeenKind::Ship => {}
             }
         }
     }

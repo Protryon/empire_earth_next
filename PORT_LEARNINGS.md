@@ -49187,6 +49187,17 @@ what: run the script on an old and a new image, each with the `data/` and `tools
 
 A single run says little about a race. Thirty rounds of the same few steps in one script gave a rate for each image.
 
+## The editor gate failed after a change of the saves (2026-12-24)
+
+- **Seen:** five of `sim_editor.py`'s 9,358 lines differed, all of chunk 7 (the World): 148 or 149 bytes more in each save.
+- **Cause:** 1f6b6110b3, on purpose. A save also keeps the exact statistics of a class whose speed differs from its base
+  class, and the script's maps have such classes. An `ee-sim` of the commit before it (f615dd6f3a) passes; one of
+  1f6b6110b3 gives exactly the five new digests.
+- **Fix:** the five lines of `tools/sim_editor/expected.txt` are renewed. Whoever changes what a save holds runs
+  `sim_editor.py` and renews the reference in the same commit.
+- **Also:** two runs in one stage disturbed each other (saved files in a list, the stage deleted under the second run).
+  A run holds a lock on its slot now.
+
 ## A square without ground under every rally flag (2026-12-24)
 
 - **Seen:** the tile under a building's rally flag looked as if its ground were not drawn. The ground was there: an
@@ -49258,3 +49269,16 @@ A single run says little about a race. Thirty rounds of the same few steps in on
 - **How it was found:** the live editor run, once it looked at whether a unit moves and not only at its goal. The same
   scenario made by the editor's script and played as a game had been right, because nothing was loaded before it.
 - **Where else:** whatever waits for "the first tick" must say what happens when none comes.
+
+## EE-SIM turned on the spot for an hour after loading a map from the editor (branch rust-sim-civ-choice-stop, 2026-12-24)
+
+- **Symptom:** a game loaded with `--load-save` ran to 300 s of game time and then stood there at full processor load,
+  until the run's limit of one hour.
+- **Cause:** the local player of a map saved in the scenario editor has no civilization yet. After five minutes the choice
+  opens and pauses the game, as it should. EE-SIM has nobody to choose. In a new game its driver marks the human's
+  civilization as chosen (`prepare_human`); a loaded game keeps what the save says.
+- **Fix:** the driver looks once a second whether the choice or the builder is open over the running game, and ends the
+  run with the outcome `waits-for-player` and exit code 3.
+- **Read the game's log first.** `--checksum-trace` is written through a buffer: its last line was 40 s of game time
+  behind the place where the game really stood. Three stacks from different places of the main loop mean a paused game,
+  not an endless loop.
