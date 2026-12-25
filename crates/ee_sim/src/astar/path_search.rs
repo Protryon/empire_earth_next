@@ -2565,7 +2565,10 @@ mod tests {
         let mut rec = EePathSavedMachine::default();
         let mut lists = EePathSavedLists::default();
         assert!(s.save(&mut rec, &mut lists));
-        assert_eq!(rec.tile, [7, 5]);
+        // At the three-step limit the machine restarts on the nearest
+        // accepted tile. The request still points at the original goal.
+        assert_eq!(rec.goal, [7, 5]);
+        assert_eq!(rec.tile, [3, 3]);
         let spec = TileSpec { map: Some(MapHandle::fixture(0x5000)), kind: MachineType::LAND };
         let bad = TileLoad { unit: Some(UnitHandle::fixture(0x901)), saved: &rec, lists: &EePathSavedLists::default() };
         let ClaimedSearch { machine: failed, ready: loaded, .. } = (fake.owner.clone().as_ref()
@@ -2583,7 +2586,8 @@ mod tests {
         let (_, t, _) = fake.session().update(|sim_world| take_search(fake.session(), h, sim_world)).unwrap();
         let mut rec2 = EePathSavedMachine::default();
         let mut lists2 = EePathSavedLists::default();
-        assert_eq!(t.m.tile, TilePoint { x: 7, y: 5 });
+        assert_eq!(t.goal().goal, TilePoint { x: 7, y: 5 });
+        assert_eq!(t.m.tile, TilePoint { x: 3, y: 3 });
         assert!(t.save(&mut rec2, &mut lists2));
         assert_eq!(rec, rec2);
         assert_eq!(lists, lists2);
