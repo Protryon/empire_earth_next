@@ -7,6 +7,10 @@ first workers died soon after receiving repair orders instead. The
 economy lost ground in 12 of 16 comparisons.
 The trial stays off.
 
+The [later shoreline test](CLASSIC_SHORELINE.md) isolates ships that
+can fire on the tree and tries a longer walk to a working drop site.
+That narrower change is enabled.
+
 ## Which jobs changed
 
 Start with [the long mining games](CLASSIC_LATE_WINNERS.md) where both

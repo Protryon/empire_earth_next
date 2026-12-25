@@ -888,17 +888,77 @@ function M.cutter_lost(rm, id, killer, now)
     local danger = rm.tree_losses or {}
     rm.tree_losses = danger
     for _, tree in ipairs(ai.keys(danger)) do
-        if now - danger[tree].last > TREE_REST_MS then danger[tree] = nil end
+        if now - danger[tree].last > TREE_REST_MS and now >= danger[tree].avoid then
+            danger[tree] = nil
+        end
     end
     local old = danger[trip.tree]
     local repeated = old and now - old.last <= CUTTER_WINDOW_MS
-    danger[trip.tree] = {last = now, avoid = repeated and now + TREE_REST_MS or (old and old.avoid or 0)}
+    local avoid = old and old.avoid or 0
+    if repeated then avoid = math.max(avoid, now + TREE_REST_MS) end
+    danger[trip.tree] = {last = now, avoid = avoid,
+        ship = old and now < old.avoid and old.ship or nil}
     print(string.format("classic_lua cutters.loss worker=%d tree=%d order=%d until_ms=%d",
         id, trip.tree, trip.time, danger[trip.tree].avoid))
 end
 
+local function nearby_trees(memory, tx, ty, losses, now, first)
+    -- Normally use a stand close to a drop site. When a ship has
+    -- closed the only nearby stand, allow the longer inland walk.
+    local radius, count, haul, clear = 30, 60, 8, 8
+    if first then radius, count, haul, clear = 60, 100, 18, 16 end
+    local sites, drops = {}, {}
+    for _, d in ipairs(M.drops(false)) do
+        if d.built and not M.danger_at(memory, d.x, d.y) then drops[#drops + 1] = d end
+    end
+    if #drops == 0 then return sites end
+    for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, radius}, limit = count}) do
+        local t = M.unit(id)
+        if t and (not losses[id] or now >= losses[id].avoid)
+                and (not first or d2(t.x, t.y, first.x, first.y) > clear^2)
+                and not M.danger_at(memory, t.x, t.y) then
+            for _, d in ipairs(drops) do
+                if d2(t.x, t.y, d.x, d.y) <= haul^2 then
+                    if #ai.seen{enemy = true, armed = true, near = {t.x, t.y, clear}, limit = 1} == 0 then
+                        sites[#sites + 1] = t
+                    end
+                    break
+                end
+            end
+        end
+        if first and #sites == 6 then break end
+    end
+    return sites
+end
+
+-- Two recent deaths can mark the last stand of timber near a town.
+-- A ship can keep covering it after the survivors lose sight of it.
+local function under_fire(first, risk, now)
+    return M.memo("bombarded_" .. first.id, function()
+        for _, id in ipairs(ai.seen{enemy = true, armed = true, category = "ship", near = {first.x, first.y, 30}}) do
+            local ship = M.unit(id)
+            if ship and (ship.range or 0) > 0
+                    and d2(ship.x, ship.y, first.x, first.y) * 10000 <= (ship.range + 100)^2 then
+                risk.ship, risk.avoid = id, math.max(risk.avoid, now + 180000)
+                break
+            end
+        end
+        return risk.ship or false
+    end)
+end
+
+local function inland_tree(memory, unit, first, tx, ty, losses, now)
+    local choices = M.memo("inland_" .. first.id, function()
+        if require("lib.groups").over_share(650) then return {} end
+        return nearby_trees(memory, tx, ty, losses, now, first)
+    end)
+    for _, t in ipairs(choices) do
+        if ai.reach(unit.x, unit.y, t.x, t.y) and not M.tower_risk(memory, unit, t, true) then return t end
+    end
+end
+
 -- Try another stand with a working drop point. Leave current crews
--- at work and keep the usual tree when there is no good alternative.
+-- at work. Decline an exposed trip only if the town has spare wood.
 local function safer_tree(view, memory, unit, first, tx, ty)
     local losses = memory.rm and memory.rm.tree_losses
     if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
@@ -906,20 +966,7 @@ local function safer_tree(view, memory, unit, first, tx, ty)
     local risk = losses[first.id]
     if not risk or now >= risk.avoid then return first end
     local choices = M.memo("quiet_trees", function()
-        local result, drops = {}, M.drops(false)
-        for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 30}, limit = 60}) do
-            local t = M.unit(id)
-            if t and (not losses[id] or now >= losses[id].avoid) and not M.danger_at(memory, t.x, t.y) then
-                for _, d in ipairs(drops) do
-                    if d.built and d2(t.x, t.y, d.x, d.y) <= 8^2 and not M.danger_at(memory, d.x, d.y)
-                            and #ai.seen{enemy = true, armed = true, near = {t.x, t.y, 8}, limit = 1} == 0 then
-                        result[#result + 1] = t
-                        break
-                    end
-                end
-            end
-        end
-        return result
+        return nearby_trees(memory, tx, ty, losses, now)
     end)
     local best, distance
     for _, t in ipairs(choices) do
@@ -928,6 +975,15 @@ local function safer_tree(view, memory, unit, first, tx, ty)
                 and ai.reach(unit.x, unit.y, t.x, t.y) and not M.tower_risk(memory, unit, t, true) then
             best, distance = t, dist
         end
+    end
+    if not best and view.stock.wood > memory.t.personality.surplus and under_fire(first, risk, now) then
+        local inland = inland_tree(memory, unit, first, tx, ty, losses, now)
+        M.memo("cutters_report_" .. first.id, function()
+            print(string.format("classic_lua cutters.coast worker=%d tree=%d dest=%d until_ms=%d ship=%d",
+                unit.id, first.id, inland and inland.id or 0, risk.avoid, risk.ship))
+            return true
+        end)
+        return inland, not inland
     end
     print(string.format("classic_lua cutters.offer worker=%d tree=%d dest=%d start=%d,%d site=%d,%d",
         unit.id, first.id, best and best.id or 0, unit.x, unit.y, first.x, first.y))

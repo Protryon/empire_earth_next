@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+The [shoreline study](CLASSIC_SHORELINE.md) tracks a town that kept
+replacing woodcutters within range of a ship. When nearby trees run
+out and wood is plentiful, Classic now looks farther inland or skips
+that assignment. In the two games where it mattered, both towns lost
+fewer citizens and delivered more across four variations of each fight.
+
 The [barracks study](CLASSIC_BARRACKS_RECOVERY.md) follows a
 spearman request through the loss of the last training site.
 From Copper onward Classic puts a missing barracks back in the

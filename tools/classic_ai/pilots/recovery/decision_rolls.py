@@ -13,6 +13,10 @@ rolls = recruit.m
 cf = rolls.cf
 HOOKS = {"train": ("units.lua", recruit.LINE),
          "build": ("build.lua", "function M.update(view, memory)\n"),
+         "siege": ("militia.lua", "function M.counter_siege(view, memory)\n"),
+         "forest": ("resource.lua", "local function safer_tree(view, memory, unit, first, tx, ty)\n"),
+         "march": ("army.lua", "    G.step(view, a, U.tree_work(view), classic_land, "
+                   "classic_land and not TAC.opts.siege and SIEGE)\n"),
          "screen": ("militia.lua", "local function militia(memory, victim, attacker_player, time)\n"),
          "gather": ("resource.lua",
                     "function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)\n")}
@@ -21,6 +25,26 @@ TAG = "decision.roll"
 
 def event(row):
     policy = row.get("policy", "")
+    if policy in ("coastShelter", "coastTimber", "coastStaff"):
+        original = row["original"].split()
+        if not original or original[0] != "gather" or "result=ok" not in original:
+            raise ValueError("expected a gathering order to the original tree")
+        return HOOKS["forest"]
+    if policy in ("newerEngine", "paidEngine", "paidField"):
+        # Draw after the groups have issued their orders. Preserve both
+        # the exact move and the rival command which replaces it.
+        original = row["original"].split()
+        if not original or original[0] != "move" or "result=ok" not in original:
+            raise ValueError("expected a move by the original group")
+        return HOOKS["march"]
+    if policy == "lineTwo":
+        # The trial leaves this order unpaid. The next command on the
+        # same turn can be an unrelated gather, attack or purchase.
+        cmd = row["original"].split()
+        if (not cmd or cmd[0] != "train" or "result=ok" not in cmd or
+                not {"a=4038", "a=4094", "a=6037", "a=7024", "a=9013"}.intersection(cmd)):
+            raise ValueError("expected a paid field weapon in the reference")
+        return HOOKS["train"]
     if policy.endswith("Meet") and cf.stone_screen(policy[:-4], policy, ("militia.lua",)):
         if not row["original"].startswith("attack ") or "result=ok" not in row["original"].split():
             raise ValueError("expected a worker defense order")
@@ -68,13 +92,13 @@ def alter(body, hook, time, n):
     return body.replace(hook.encode(), (hook+text).encode())
 
 
-def template(root, seed, seat, policy):
+def template(root, seed, seat, policy, seconds=9000):
     if not policy.isascii() or not policy.isalnum():
         raise ValueError("unexpected name")
     original = root/f"rng{policy}00"/str(seed)
     cfg = json.loads((original/"config.json").read_text())
     mods = cf.audit.verified_modules(original/"scripts", seat)
-    if (cfg.get("candidate_seat", 1) != seat or cfg["seeds"] != [seed] or cfg["seconds"] != 9000
+    if (cfg.get("candidate_seat", 1) != seat or cfg["seeds"] != [seed] or cfg["seconds"] != seconds
             or not cfg["candidate"] or "main.lua" not in cfg["candidate"]
             or any(mods.get(k) != v for k, v in cfg["candidate"].items())):
         raise ValueError(f"unexpected source game in {original}")
@@ -86,11 +110,11 @@ def source(original, seat, name):
     return (original/"scripts"/module/name).read_bytes().replace(module.encode()+b".", b"classic_lua.")
 
 
-def plan(root, seed, seat, time, a, b, counts):
+def plan(root, seed, seat, time, a, b, counts, seconds=9000):
     filename, hook = event(b)
     for row in (a, b):
         policy = row["policy"]
-        original, files, hashes = template(root, seed, seat, policy)
+        original, files, hashes = template(root, seed, seat, policy, seconds)
         plain = {name: source(original, seat, name) for name in sorted(files | {filename})}
         for n in counts:
             arm, modules = policy, dict(hashes)
@@ -129,16 +153,16 @@ def first_change(actual, template, start):
         raise ValueError("did not repeat the same first order")
 
 
-def measure(root, seed, seat, time, a, b, counts):
+def measure(root, seed, seat, time, a, b, counts, seconds=9000):
     seen, history = {}, {}
     screen = event(b) == HOOKS["screen"]
     phase = "-" if screen else "next"
     marker = f"EE-AI {time} p{seat} {phase} next.print classic_lua {TAG} draws="
     records = {n: [] for n in counts}
-    for policy, original, arm, n, data, modules in plan(root, seed, seat, time, a, b, counts):
+    for policy, original, arm, n, data, modules in plan(root, seed, seat, time, a, b, counts, seconds):
         run = cf.audit.load(root, seed, arm, tuple(k for k in data if k != "main.lua"),
                             0, seen, keep_openings=True, from_start=True)
-        if run.seat != seat or cf.audit.verified_modules(run.path/"scripts", seat) != modules:
+        if run.seat != seat or run.seconds != seconds or cf.audit.verified_modules(run.path/"scripts", seat) != modules:
             raise ValueError(f"incorrect pilot in {run.path}")
         values = rolls.check_prefix(run.path, original, time, n, history, TAG, marker)
         records[n].append((policy, run, values))
@@ -171,6 +195,7 @@ def main():
     mode.add_argument("--score", type=Path)
     parser.add_argument("--only", type=int, nargs=2, metavar=("SEED", "SEAT"), action="append", default=[])
     parser.add_argument("--counts", type=int, nargs="+", default=[0, 1, 5, 10])
+    parser.add_argument("--seconds", type=int, choices=(9000, 18000), default=9000)
     args = parser.parse_args()
     ns = args.counts
     if 0 not in ns or len(set(ns)) != len(ns) or not all(0 <= i <= 10 for i in ns):
@@ -183,9 +208,9 @@ def main():
     for seed, seat, start, a, b in jobs:
         root = args.roots[seat-1]
         if args.prepare:
-            prepare(args.prepare, plan(root, seed, seat, start, a, b, ns))
+            prepare(args.prepare, plan(root, seed, seat, start, a, b, ns, args.seconds))
         else:
-            rows.extend(measure(root, seed, seat, start, a, b, ns))
+            rows.extend(measure(root, seed, seat, start, a, b, ns, args.seconds))
     if args.score:
         cf.panel.write(args.score, rows)
     print(len(jobs), "decisions", len(ns), "draw counts")

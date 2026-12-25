@@ -54,6 +54,30 @@ class Decisions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.event(dict(changed=change))
 
+    def test_forest_draw_precedes_any_fallback(self):
+        row = self.b | dict(policy="coastTimber", original="gather a=528 result=ok", changed="move n=1")
+        self.assertEqual(d.event(row), d.HOOKS["forest"])
+        name, hook = d.event(row)
+        src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()
+        self.assertIn(b"if view.time == 16288208", d.alter(src, hook, 16288208, 5))
+        with self.assertRaises(ValueError):
+            d.event(row | dict(original="gather a=528 result=denied"))
+
+    def test_march_replays_the_actual_move(self):
+        row = self.b | dict(policy="paidField", original="move n=3 result=ok", changed="move n=2 result=ok")
+        name, hook = d.event(row)
+        src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()
+        self.assertIn(hook.encode()+b"    if view.time == 211", d.alter(src, hook, 211, 1))
+        with self.assertRaises(ValueError):
+            d.event(row | dict(original="move n=3 result=refused"))
+
+    def test_factory_limit_repeats_the_skipped_order(self):
+        row = self.b | dict(policy="lineTwo", original="train n=1 a=7024 result=ok", changed="attack n=1")
+        self.assertEqual(d.event(row), d.HOOKS["train"])
+        for purchase in ("train n=1 a=4028 result=ok", "train a=7024 result=denied", "attack a=7024 result=ok"):
+            with self.assertRaisesRegex(ValueError, "field weapon"):
+                d.event(row | dict(original=purchase))
+
     def test_replay_a_build_purchase_before_the_builder_is_selected(self):
         row = self.b | dict(changed="build n=1 a=34 first=5 result=ok")
         filename, hook = d.event(row)
@@ -104,6 +128,8 @@ class Decisions(unittest.TestCase):
                 for changes in ({}, {"seeds":[102]}, {"candidate_seat":1}, {"candidate":{"main.lua":"invalid"}},
                                 {"seconds":18000}):
                     (game/"config.json").write_text(json.dumps(cfg | changes))
+                    if changes.get("seconds") == 18000:
+                        self.assertEqual(d.template(root, 101, 2, "pilot", 18000), (game, {"main.lua"}, hashes))
                     if changes:
                         with self.assertRaises(ValueError):
                             d.template(root, 101, 2, "pilot")
