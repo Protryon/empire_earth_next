@@ -7,7 +7,6 @@
 //! ids, hit points, resource amounts and (a complex unit's) flight time, power and commandable flag, one of its
 //! upgrades' improvement levels, and the camera's location. Last, a code applied with the cheats off (it does
 //! nothing). Each CHEF player section uses a single borrowed world after all command callbacks return.
-#![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use ee_sim::game_ids::ResourceType;
 use ee_sim::world::{Header, PlayerView, WorldView};

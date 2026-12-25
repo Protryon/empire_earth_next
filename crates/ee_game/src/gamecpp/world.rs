@@ -5,10 +5,8 @@
 //!
 //! The order of every call is the C++'s: the sight scope of the revealed map (TSGT), the load progress, the locks.
 
-// the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
-// loops, kept as written
+// Keep the original literals, products and loops.
 #![allow(
-    clippy::unnecessary_cast,
     clippy::excessive_precision,
     clippy::approx_constant,
     clippy::neg_multiply,
@@ -524,7 +522,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
     let mut i: u32 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
         for c in 0..=16usize {
-            let col = crate::gamecpp::database::data().player_color(c as usize, 0);
+            let col = crate::gamecpp::database::data().player_color(c, 0);
             let pl_c = super::records::with_player(player(i, sim_world), |p| p.objects.color, sim_world);
             if col[0] == pl_c.red && col[1] == pl_c.green && col[2] == pl_c.blue {
                 used[c] = true;
@@ -545,7 +543,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
             if used[c] {
                 continue;
             }
-            super::set_player_color(pl, c as usize, sim_world);
+            super::set_player_color(pl, c, sim_world);
             used[c] = true;
             break;
         }
@@ -673,8 +671,8 @@ pub(crate) fn start_game(
         local = sim_world.staged_game.fields.local_player as u32;
     }
     sim_world.world_record.current_player = local as i32;
-    crate::gamecpp::net::global().set_player_number(local as u32);
-    set_population_limit(owner, sim_world.staged_game.options.fields.unit_limit as u32, sim_world);
+    crate::gamecpp::net::global().set_player_number(local);
+    set_population_limit(owner, sim_world.staged_game.options.fields.unit_limit, sim_world);
     progress(18);
     super::app_direct::continents_clear(owner, map(sim_world), sim_world);
     progress(19);
@@ -745,11 +743,7 @@ pub(crate) fn start_game(
         super::utilities::report_load_failure(c"Game initialized.", None, sim_world);
     }
     if num_players(sim_world) as i64 != map_players(map(sim_world), sim_world) {
-        super::map::map_set_player_count(
-            map(sim_world).expect("installed map"),
-            num_players(sim_world) as u32,
-            sim_world,
-        );
+        super::map::map_set_player_count(map(sim_world).expect("installed map"), num_players(sim_world), sim_world);
     }
     if sim_world.staged_game.fields.reveal_map == true {
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {

@@ -99,13 +99,11 @@ impl Driver {
         code
     }
 
-    // (c_long and c_ulong are 64-bit off Windows)
-    #[allow(clippy::unnecessary_cast)]
     pub(super) fn switches(&self) -> EeSimDriverSwitches {
         let o = self.opt();
         EeSimDriverSwitches {
-            seed: o.load_save.is_empty().then_some(o.seed as u32),
-            port_offset: if o.port_offset >= 0 { o.port_offset as i32 } else { -1 },
+            seed: o.load_save.is_empty().then_some(o.seed),
+            port_offset: if o.port_offset >= 0 { o.port_offset } else { -1 },
             scenario_dialogs: o.answers_dialogs(),
         }
     }

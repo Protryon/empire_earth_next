@@ -55,8 +55,7 @@ fn civ_builder_event_for(id: u32) -> u32 {
 /// settings' again, then, after WON's server select (C++), the debug sound panel's): the first answer that is not 0.
 pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
     // (the database's ids are small; the tables of the original's 32-bit ids take them as u32)
-    #[allow(clippy::unnecessary_cast)] // (c_ulong is u64 on LP64)
-    let small = id as u32;
+    let small = id;
     let tables: [&dyn Fn() -> u32; 12] = [
         &|| CampaignEditorEvent::of_control(id).map_or(0, CampaignEditorEvent::number),
         &|| chat_log_event_for(small),

@@ -448,11 +448,10 @@ pub(crate) fn post_click(kind: ActionKind, message: NetMessage) {
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
-#[allow(clippy::unnecessary_cast)] // (c_ulong is 64-bit on LP64)
 pub fn record(kind: ee_sim::message_ids::GameMessageKind, id: Option<u32>) -> NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     match id {
-        Some(id) => new_record(kind, &[V::integer(id as u32 as i64)]),
+        Some(id) => new_record(kind, &[V::integer(id as i64)]),
         None => new_record(kind, &[]),
     }
 }

@@ -116,7 +116,7 @@ impl RmapWorld<'_> {
         }
         progress(0.38);
         map.smooth(world, sim_world);
-        self.set_cliff_texture(map.sc.cliff_texture as i32, sim_world);
+        self.set_cliff_texture(map.sc.cliff_texture, sim_world);
         let mut scan = map.heights(world.map);
         while let Some((tile, texture)) = {
             let w = &mut *sim_world;
@@ -200,8 +200,8 @@ impl RmapWorld<'_> {
             .map_sizes
             .iter()
             .filter(|size| size.tiles as u32 >= height)
-            .min_by_key(|size| size.tiles as i32)
-            .map(|size| size.script_size as i32)
+            .min_by_key(|size| size.tiles)
+            .map(|size| size.script_size)
     }
     fn terrain_names(&self) -> Vec<(Vec<u8>, i32)> {
         (0..db_media::terrains_len())

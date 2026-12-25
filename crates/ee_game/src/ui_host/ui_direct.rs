@@ -2,9 +2,6 @@
 //! calls on the main form's record and the toolkit's objects. An op that is not here is answered elsewhere (`None`).
 //! Only the hosts' adapters call this module.
 
-// (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::hud::hud_direct::resource_string;
 
 /// `ShowEpochName` (0x2769da): the local player's epoch name in the main game form's title label.

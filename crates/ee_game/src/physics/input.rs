@@ -28,13 +28,13 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                     // new NEMRecord(MSG_WORLD_DATABASE_CHECKSUM_RESPONSE, {tick, checksum})
                     let mut response = nemsg::make_fixed(
                         ee_sim::message_ids::EngineMessageKind::WorldDatabaseChecksumResponse,
-                        &[tick as u32, checksum as u32],
+                        &[tick as u32, checksum],
                     );
                     nemsg::set_originating_slot(&mut response, slot);
                     gc::net::global().local_input(response, None).ok();
                 } else if let (Some(s), Some(slot)) = (gc::net::global().server, slot) {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
-                    s.log_checksum_response(tick as u32, checksum as u32, slot).ok();
+                    s.log_checksum_response(tick as u32, checksum, slot).ok();
                 }
             }
         }
@@ -163,9 +163,6 @@ pub(super) fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, si
         return;
     }
     let [first, second] = values;
-    let message = int_record(
-        ee_sim::message_ids::GameMessageKind::ReportStatistics,
-        &[first as u32 as i64, second as u32 as i64],
-    );
+    let message = int_record(ee_sim::message_ids::GameMessageKind::ReportStatistics, &[first as i64, second as i64]);
     gc::net::global().local_input(message, None).ok();
 }

@@ -7,9 +7,6 @@
 //! was opened from the game, the output devices once listed, the port's display change and quality guard, the last
 //! rasterizer and screen names) is a record locked only around its own reads and writes, never across a host call.
 
-// `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
-#![allow(clippy::unnecessary_cast)]
-
 use ee_base::string_ids;
 use std::cell::RefCell;
 
@@ -580,7 +577,7 @@ fn show_rasterizers<H: SettingsActions>(host: &mut H, defaults: bool, sim_world:
         let line = host.display_rasterizer(i);
         host.list_append(Id::RenderingList, &line);
         if line == name {
-            host.list_select(Id::RenderingList, i as u32);
+            host.list_select(Id::RenderingList, i);
         }
     }
 }
@@ -590,12 +587,12 @@ fn show_screens<H: SettingsActions>(host: &mut H, s: &EeScreensSettingsRecord) {
     host.combo_clear(Id::VideoCard);
     let rasterizer = host.list_line(Id::RenderingList);
     let count = host.screen_count(rasterizer);
-    let line = screen_line(count as u32, s.screen_id as u32);
+    let line = screen_line(count, s.screen_id as u32);
     for i in 0..count {
         let name = host.display_screen(rasterizer, i);
         host.combo_append(Id::VideoCard, &name);
-        if line == i as u32 {
-            host.combo_select(Id::VideoCard, i as u32);
+        if line == i {
+            host.combo_select(Id::VideoCard, i);
         }
     }
 }

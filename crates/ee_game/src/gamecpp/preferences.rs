@@ -127,7 +127,7 @@ pub fn load_g_prefs(
     effects.set_detail(loaded.effect_detail as u32);
     let changed = rewrite.then_some(loaded.texture_resolution);
     if let Some(resolution) = changed {
-        ee_base::plat_core::config::set_int(b"graphics", b"texture_resolution", resolution as i32);
+        ee_base::plat_core::config::set_int(b"graphics", b"texture_resolution", resolution);
     }
     apply_port(&owner.graphics());
     log_texture_resolution(gobj::with_settings(|live| live.texture_resolution));

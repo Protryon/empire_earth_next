@@ -1,8 +1,5 @@
 //! Device polling and dispatch for the active world, under the game frame guard.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::iced_ui::ScreenId;
 use ee_base::input::bindings::MouseButton;
 use ee_base::input::entity::Entity;

@@ -4,8 +4,8 @@
 //!
 //! The state is the World's [`StagedGame`](ee_sim::world::state::StagedGame).
 
-// the C++'s own casts and loops, kept as written
-#![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
+// Preserve the order of the original loops and comparisons.
+#![allow(clippy::needless_range_loop, clippy::bool_comparison)]
 
 use ee_base::fs::spec::TempSpec;
 use ee_base::math::types::Ge3DPoint;

@@ -1,5 +1,4 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
-#![allow(clippy::unnecessary_cast)]
 
 use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
@@ -151,7 +150,7 @@ pub(crate) fn present_cinematic(owner: &crate::sim_world::WorldCell, cue: Cinema
         }
         CinematicCue::Letterbox { enabled, duration_ms } => {
             use ee_render::frame::game_scene::SceneChange;
-            let bars = SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 };
+            let bars = SceneChange::Letterbox { out: !enabled, frames: duration_ms };
             owner.graphics_thread.post(crate::rts::graphics::Request::Scene(bars));
         }
         CinematicCue::CloseMainForm => {

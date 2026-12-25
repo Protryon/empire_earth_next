@@ -134,12 +134,6 @@ impl<H: CameraHost + ?Sized> Ground for HostGround<'_, H> {
     }
 }
 
-/// The mode as ee_gfx camera.rs takes it (`long` is 64 bits on LP64).
-#[allow(clippy::unnecessary_cast)]
-fn mode_of(mode: i32) -> i32 {
-    mode as i32
-}
-
 fn no_location() -> Ge3DPoint {
     Ge3DPoint::new(NO_X, 0.0, 0.0)
 }
@@ -154,7 +148,7 @@ fn ypr(yaw: f32, pitch: f32, roll: f32) -> GeTransformation {
 /// `GetPitch(zoom, mode)` (the world's transformation for mode 2).
 pub fn pitch<H: CameraHost + ?Sized>(h: &mut H, zoom: f32, mode: i32, sim_world: &ee_sim::World) -> f32 {
     let world = h.world_transformation(sim_world);
-    let pitch = math::pitch(zoom, mode_of(mode), &world);
+    let pitch = math::pitch(zoom, mode, &world);
     h.shown_pitch(zoom, mode, pitch, sim_world)
 }
 
@@ -225,7 +219,7 @@ pub fn set_clipping_distances<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: 
     let clipping = math::clipping_distances(
         if perspective { Some(&rays) } else { None },
         camera,
-        mode_of(c.mode),
+        c.mode,
         c.zoom,
         switches.free,
         switches.far_rear,
@@ -339,7 +333,7 @@ pub fn build_view<H: CameraHost + ?Sized>(
         && !h.switches(sim_world).free
         && !c.locked;
     let front = h.front_clipping();
-    math::build_view(&pose, step, mode_of(c.mode), front, plain, &mut HostGround(h, sim_world))
+    math::build_view(&pose, step, c.mode, front, plain, &mut HostGround(h, sim_world))
 }
 
 /// `GetGroundPoint(line)`: a scroll line's end clipped to the map edges, on the ground when close or below 0.
@@ -351,7 +345,7 @@ pub fn ground_point<H: CameraHost + ?Sized>(
 ) -> Ge3DPoint {
     let planes = h.edge_planes(sim_world);
     let start = offset(c, c.fraction);
-    math::ground_point(line, &planes, start, mode_of(c.mode), &mut HostGround(h, sim_world))
+    math::ground_point(line, &planes, start, c.mode, &mut HostGround(h, sim_world))
 }
 
 /// `GetUnitTurn(unit)`: the unit's heading plus the follow turn and the zoom's pitch, else the current offset turn.
@@ -652,7 +646,7 @@ pub fn scroll<H: CameraHost + ?Sized>(
     let (x, y, half) = h.viewport();
     let scale = c.zoom + 0.5; // the zoom before a mode switch below resets it
     let switches = h.switches(sim_world);
-    let minimum = math::minimum_height(mode_of(c.mode));
+    let minimum = math::minimum_height(c.mode);
     let p = pitch(h, c.zoom, c.mode, sim_world);
     if c.locked {
         return;
@@ -768,7 +762,7 @@ pub fn set_location<H: CameraHost + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) {
     let mut location = location;
-    let minimum = math::minimum_height(mode_of(c.mode));
+    let minimum = math::minimum_height(c.mode);
     if c.locked {
         return;
     }

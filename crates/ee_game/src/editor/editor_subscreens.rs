@@ -2,9 +2,6 @@
 //! carries the requested type while the previous type hides, so a callback can still
 //! access its old fields. Release the model lock before calling the host.
 
-// the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use ee_sim::scenario::kinds::{ConditionKind, EffectKind};
 
 use crate::editor::editor_conditions::{ConditionTypes, Cx};

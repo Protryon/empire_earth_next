@@ -10,9 +10,6 @@
 //! the effect): the types are used through `&self`, with selections and ID lists read before each
 //! host call.
 
-// the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use ee_sim::unit_ids::Domains;
 use std::cell::{Cell, RefCell, RefMut};
 
@@ -675,10 +672,10 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
         }
         DetailEvent::Store => {
             if let Some(s) = c.target(0).selected {
-                c.fields.trigger = s as u32;
+                c.fields.trigger = s;
             }
             if let Some(s) = c.choice(5).selected {
-                c.fields.trigger_state = s as u32;
+                c.fields.trigger_state = s;
             }
         }
         DetailEvent::Hide => {
@@ -690,8 +687,8 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
         }
         DetailEvent::Load => {
             let (t, s) = (c.fields.trigger, c.fields.trigger_state);
-            c.select_target(0, t as u32);
-            c.select_choice(5, s as u32);
+            c.select_target(0, t);
+            c.select_choice(5, s);
         }
         DetailEvent::Show => {
             label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0, sim_world);
@@ -703,7 +700,7 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
         }
         DetailEvent::UpdateName if default_named(c, sim_world) => {
             let t = c.fields.trigger;
-            let name = match c.trigger_name(t as u32, sim_world) {
+            let name = match c.trigger_name(t, sim_world) {
                 Some(n) => n,
                 None => c.string(IDS_NONE, sim_world),
             };

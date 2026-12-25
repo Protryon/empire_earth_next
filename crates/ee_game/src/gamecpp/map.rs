@@ -223,11 +223,11 @@ fn make_regions(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world: &m
     let size = rts(m, sim_world).size;
     free_unit_regions(m, sim_world);
     free_effect_regions(owner, m, sim_world);
-    let effect_reg = owner.graphics().media().effects.create_regions(ceil_unsigned(size as f32 / 10.0) as u32, 10);
+    let effect_reg = owner.graphics().media().effects.create_regions(ceil_unsigned(size as f32 / 10.0), 10);
     edit_map(
         m,
         |map| {
-            map.init_unit_regions(ceil_unsigned(size as f32 / 3.0) as u32, 3);
+            map.init_unit_regions(ceil_unsigned(size as f32 / 3.0), 3);
             map.set_effect_regions(Some(effect_reg));
         },
         sim_world,
@@ -277,7 +277,7 @@ pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world:
 
 /// EEMap::SetPlayerCount: every tile's visibility words resized, the visibility kept.
 pub fn map_set_player_count(m: MapHandle, players: u32, sim_world: &mut ee_sim::World) {
-    edit_map(m, |map| map.set_player_count(players as u32), sim_world);
+    edit_map(m, |map| map.set_player_count(players), sim_world);
 }
 
 /// EEMap::GetTileCount (ee_app map.rs).
@@ -444,7 +444,7 @@ pub fn map_dump(
             let Some(tile) = super::map::map_tile(m, x as i64, y as i64, sim_world) else { continue };
             let title = format!("Tile X({}), Y({})\n", x, y);
             file.write_stream(title.as_bytes());
-            let players = rts(m, sim_world).u19561c as u32;
+            let players = rts(m, sim_world).u19561c;
             file.write_stream(super::tile::tile_dump(owner, tile, players, sim_world).as_bytes());
             file.write_stream(b"\n");
         }

@@ -4,10 +4,8 @@
 //! `gameops_direct` use typed arguments and return positions by value. Capture and
 //! replay rely on preserving the order of observable calls.
 
-// the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
-// loops, kept as written
+// Keep the original literals, products and loops.
 #![allow(
-    clippy::unnecessary_cast,
     clippy::excessive_precision,
     clippy::approx_constant,
     clippy::neg_multiply,

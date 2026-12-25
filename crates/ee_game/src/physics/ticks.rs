@@ -50,7 +50,7 @@ pub(super) fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
     let step = frame.owner.update(std::panic::Location::caller(), |sim_world| {
         if session.recording.active() {
             // TEST ONLY: the unit store equals the objects; the world views' check
-            let ticks = sim_world.saved_physics().num_ticks_done as u32;
+            let ticks = sim_world.saved_physics().num_ticks_done;
             sys::check_store(frame.owner, 0, Some(ticks), sim_world);
         }
         finish_load(frame.owner, sim_world);

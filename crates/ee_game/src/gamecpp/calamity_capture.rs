@@ -3,10 +3,8 @@
 //! contagion manager's save, load and checksums. Reads the world (through EEGameOps.cpp's cases); writes nothing to
 //! it but the copies it loads and deletes.
 
-// the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
-// loops, kept as written
+// Keep the original literals, products and loops.
 #![allow(
-    clippy::unnecessary_cast,
     clippy::excessive_precision,
     clippy::approx_constant,
     clippy::neg_multiply,
@@ -59,9 +57,9 @@ fn effect(table: &GraphicEffects, r: &mut Record, e: Option<GraphicEffectId>) {
         return;
     }
     let fields = table.read(e, |r| r.fields).unwrap_or_default();
-    r.u32(fields.duration as u32);
+    r.u32(fields.duration);
     r.f32(fields.size);
-    r.u32(fields.time1 as u32);
+    r.u32(fields.time1);
 }
 
 fn sound(r: &mut Record, s: Option<ee_sim::ids::SoundObjectHandle>) {
@@ -90,34 +88,34 @@ fn functor(table: &GraphicEffects, r: &mut Record, functor: Option<&ContagionFun
             r.i32(effect_index(table, effects[0]));
             r.f32(f.radius);
             r.f32(f.chance);
-            r.i32(f.burn as i32);
-            r.i32(f.damage as i32);
-            r.u32(f.spread_time as u32);
-            r.u32(f.unit_set as u32);
-            r.i32(f.mode as i32);
+            r.i32(f.burn);
+            r.i32(f.damage);
+            r.u32(f.spread_time);
+            r.u32(f.unit_set);
+            r.i32(f.mode);
         }
         cc::FunctorKind::Leprosy => {
-            r.i32(f.damage as i32);
-            r.u32(f.spread_time as u32);
-            r.u32(f.unit_set as u32);
-            r.i32(f.mode as i32);
+            r.i32(f.damage);
+            r.u32(f.spread_time);
+            r.u32(f.unit_set);
+            r.i32(f.mode);
         }
         cc::FunctorKind::Plague => {
             r.f32(f.radius);
             r.f32(f.chance);
-            r.i32(f.damage as i32);
-            r.u32(f.spread_time as u32);
-            r.u32(f.unit_set as u32);
-            r.i32(f.mode as i32);
+            r.i32(f.damage);
+            r.u32(f.spread_time);
+            r.u32(f.unit_set);
+            r.i32(f.mode);
         }
         _ => {
             // the area effects' base
             r.i32(effect_index(table, effects[1]));
             r.i32(effect_index(table, effects[2]));
-            r.i32(f.damage as i32);
-            r.i32(f.spread_time as i32 as i32);
-            r.u32(f.unit_set as u32);
-            r.i32(f.mode as i32);
+            r.i32(f.damage);
+            r.i32(f.spread_time as i32);
+            r.u32(f.unit_set);
+            r.i32(f.mode);
         }
     }
 }
@@ -145,10 +143,10 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
         Some(Calamity::kCalamityEarthquake) => {
             // the earthquake
             media(table, r, class, [T, T, F, F, T, F, F]);
-            r.i32(p.damage as i32);
-            r.i32(p.tick_time as i32);
-            r.i32(p.shake as i32);
-            r.i32(p.crack_count as i32);
+            r.i32(p.damage);
+            r.i32(p.tick_time);
+            r.i32(p.shake);
+            r.i32(p.crack_count);
             for v in [p.duration, p.radius, p.shake_interval, p.volume, p.quake_volume] {
                 r.f32(v);
             }
@@ -159,9 +157,9 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
         Some(Calamity::kCalamityHurricane) => {
             // the hurricane
             media(table, r, class, [T, T, T, F, T, F, F]);
-            r.i32(p.damage as i32);
+            r.i32(p.damage);
             r.u32(p.tick_time as u32);
-            r.i32(p.area as i32);
+            r.i32(p.area);
             r.i32(ee_sim::ids::ClassId::to_record(p.unit_class_index));
             r.f32(p.radius);
             r.u32(p.over_water as u32);
@@ -169,66 +167,66 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
         Some(Calamity::kCalamityPlague) => {
             // the plague
             media(table, r, class, [T, F, F, F, T, T, T]);
-            r.i32(p.damage as i32);
+            r.i32(p.damage);
         }
         Some(Calamity::kCalamityLeprosy) => {
             // the leprosy
             media(table, r, class, [T, F, F, F, T, F, T]);
-            r.i32(p.damage as i32);
-            r.u32(p.effect1_duration as u32);
-            r.u32(p.radius_tiles as u32);
+            r.i32(p.damage);
+            r.u32(p.effect1_duration);
+            r.u32(p.radius_tiles);
         }
         Some(Calamity::kCalamityVolcano) => {
             // the volcano
             media(table, r, class, [T, T, T, T, T, F, F]);
-            r.i32(p.l3c as i32);
-            r.i32(p.l40 as i32);
+            r.i32(p.l3c);
+            r.i32(p.l40);
             r.i32(ee_sim::ids::ClassId::to_record(p.unit_class_index));
-            r.i32(p.l48 as i32);
+            r.i32(p.l48);
             r.f32(p.maximum_radius);
             r.f32(p.minimum_radius);
         }
         Some(Calamity::kCalamityFire) => {
             // the fire
             media(table, r, class, [T, T, F, F, T, F, T]);
-            r.i32(p.burn as i32);
-            r.i32(p.damage as i32);
+            r.i32(p.burn);
+            r.i32(p.damage);
             r.f32(p.radius);
             r.f32(p.chance);
         }
         Some(Calamity::kCalamityMorale) => {
             // the morale
             media(table, r, class, [T, F, F, F, T, T, F]);
-            r.i32(p.effect_duration as i32);
+            r.i32(p.effect_duration);
             r.u32(p.positive as u32);
         }
         Some(Calamity::kCalamityTimeWarp) => {
             // the time warp
             media(table, r, class, [T, T, T, T, T, T, F]);
-            r.i32(p.placement_range as i32);
-            r.i32(if p.graphic_effect1.is_some() { p.depart_time as i32 } else { 0 }); // (not set without the first effect)
-            r.i32(p.away_time as i32);
+            r.i32(p.placement_range);
+            r.i32(if p.graphic_effect1.is_some() { p.depart_time } else { 0 }); // (not set without the first effect)
+            r.i32(p.away_time);
         }
         Some(Calamity::kCalamityTeleport) => {
             // the teleport
             media(table, r, class, [T, T, F, F, T, T, F]);
             r.f32(p.damage_share);
-            r.i32(p.placement_range as i32);
-            r.i32(p.hold_time as i32);
+            r.i32(p.placement_range);
+            r.i32(p.hold_time);
         }
         Some(Calamity::kCalamityAreaEffect | Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl) => {
             // the area effects (the extra damage's and the mind control's second effect time)
             media(table, r, class, [T, T, T, F, T, F, T]);
-            r.i32(p.damage_factor as i32);
-            r.u32(p.effect1_duration as u32);
-            r.u32(p.radius_tiles as u32);
-            r.i32(if p.class_enum == Some(Calamity::kCalamityAreaEffect) { 0 } else { p.effect2_time as i32 });
+            r.i32(p.damage_factor);
+            r.u32(p.effect1_duration);
+            r.u32(p.radius_tiles);
+            r.i32(if p.class_enum == Some(Calamity::kCalamityAreaEffect) { 0 } else { p.effect2_time });
         }
         Some(Calamity::kCalamityLogicBomb) => {
             // the logic bomb
             media(table, r, class, [T, T, T, F, T, F, F]);
-            r.u32(p.effect_time2 as u32);
-            r.u32(p.effect_time3 as u32);
+            r.u32(p.effect_time2);
+            r.u32(p.effect_time3);
         }
         Some(Calamity::kCalamityDropObject) => {
             // the drop object
@@ -266,18 +264,18 @@ pub fn capture_calamity_classes(env: &ee_sim::world::environment::Environment, s
     for i in 0..n {
         let kl = super::calamity_objects::calamity_class_of(db, CalamityId::new(i as u16));
         let mut r = Record::default();
-        r.u32(i as u32);
+        r.u32(i);
         r.u32(kl.is_some() as u32);
         if let Some(class) = kl.and_then(|kl| sim_world.calamity_class_records.get(kl)) {
             let c = &class.fields;
             r.f32(c.life_time);
             r.i32(cc::kind_number(c.class_enum));
-            r.u32(c.class_flags as u32);
-            r.u32(c.unit_set as u32);
-            r.i32(c.name_id as i32);
-            r.i32(c.id as i32);
-            r.i32(c.range as i32);
-            r.i32(c.cost as i32);
+            r.u32(c.class_flags);
+            r.u32(c.unit_set);
+            r.i32(c.name_id);
+            r.i32(c.id);
+            r.i32(c.range);
+            r.i32(c.cost);
             r.u32(c.b24 as u32 | (c.is_blocked_by_immunity as u32) << 1 | (c.is_cast_by_all_selected as u32) << 2);
             r.i32(c.class_enum.map_or(0, |kind| cc::target_kind(kind) as i32));
             r.i32(c.cost);
@@ -319,18 +317,18 @@ fn loaded_state(r: &mut Record, head: &CalamityHead, sim_world: &ee_sim::World) 
     let generations = &head.tail.effect_generation;
     r.u32(generations.len() as u32);
     for &g in generations {
-        r.i32(g as i32);
+        r.i32(g);
     }
-    r.u32(f.target_unit_id as u32);
+    r.u32(f.target_unit_id);
     r.i32(links.class.map_or(-1, |class| class_enum(Some(class), sim_world)));
     for v in [f.epicenter_factor, f.float_place_holder1, f.float_place_holder2, f.height] {
         r.f32(v);
     }
-    r.i32(f.int_place_holder1 as i32);
-    r.i32(f.int_place_holder2 as i32);
+    r.i32(f.int_place_holder1);
+    r.i32(f.int_place_holder2);
     r.f32(f.time_alive);
-    r.u32(f.originating_unit_id as u32);
-    r.u32(f.player_number as u32);
+    r.u32(f.originating_unit_id);
+    r.u32(f.player_number);
     r.f32(f.discrete_update_time);
     r.f32(f.time_elapsed_since_last_update);
     let (tile, handle) = (head.tail.tile_place_holder1, links.effect_handle.value);
@@ -364,7 +362,7 @@ pub fn capture_calamity_save(
     }
     let mut r = Record::default();
     r.u32(0);
-    r.u32(index as u32);
+    r.u32(index);
     r.i32(class_kind(k, sim_world));
     r.u32(super::calamity_objects::calamity_head_checksum(super::records::calamity(k, sim_world)) as u32);
     let mut memory = super::persistent::MemFile::new(1000, 1);
@@ -401,22 +399,22 @@ pub fn capture_contagion_save(
     }
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.file();
-    r.i32(m.save(&mut io, file, true, &casts) as i32);
+    r.i32(m.save(&mut io, file, true, &casts));
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
-    r.i32(copy.load(&mut contagion(owner), file, 0, minor, true, sim_world) as i32);
-    r.i32(copy.next_id as i32);
+    r.i32(copy.load(&mut contagion(owner), file, 0, minor, true, sim_world));
+    r.i32(copy.next_id);
     r.u32(copy.helpers().len() as u32);
     for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
         let f = helper.fields;
-        r.u32(index as u32);
-        r.i32(f.helper_id as i32);
+        r.u32(index);
+        r.i32(f.helper_id);
         r.f32(f.time_since_last_spread);
         r.f32(f.time_since_last_update);
         r.u32(helper.unit_ids.len() as u32);
         for &id in &helper.unit_ids {
-            r.u32(id as u32);
+            r.u32(id);
         }
         r.u32(helper.units.len() as u32);
     }
@@ -424,11 +422,11 @@ pub fn capture_contagion_save(
     if let Some(first) = m.helpers().next() {
         let mut helper_memory = super::persistent::MemFile::new(1000, 1);
         let helper_file = helper_memory.file();
-        r.i32(first.save(&mut io, helper_file) as i32);
+        r.i32(first.save(&mut io, helper_file));
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
-        r.i32(old.load(&mut contagion(owner), helper_file, 0, 0xe6) as i32);
-        r.i32(old.fields.helper_id as i32);
+        r.i32(old.load(&mut contagion(owner), helper_file, 0, 0xe6));
+        r.i32(old.fields.helper_id);
         r.f32(old.fields.time_since_last_spread);
         r.f32(old.fields.time_since_last_update);
         r.u32(old.unit_ids.len() as u32);
@@ -526,8 +524,8 @@ fn calamity_state(r: &mut Record, k: CastHandle, sim_world: &ee_sim::World) {
     r.f32(f.time_alive);
     r.f32(f.float_place_holder1);
     r.f32(f.float_place_holder2);
-    r.i32(f.int_place_holder1 as i32);
-    r.i32(f.int_place_holder2 as i32);
+    r.i32(f.int_place_holder1);
+    r.i32(f.int_place_holder2);
     r.u32(
         f.bool_place_holder1 as u32
             | (f.bool_place_holder2 as u32) << 1
@@ -548,7 +546,7 @@ fn calamity_state(r: &mut Record, k: CastHandle, sim_world: &ee_sim::World) {
     r.i32(tile.y as i32);
     r.u32(unit_id(target, sim_world));
     r.u32(unit_id(caster, sim_world));
-    r.u32(f.player_number as u32);
+    r.u32(f.player_number);
 }
 
 fn begin_update(
@@ -585,7 +583,7 @@ fn finish_update(
 fn unit_state(r: &mut Record, unit: Option<UnitHandle>, sim_world: &ee_sim::World) {
     r.u32(unit_id(unit, sim_world));
     let Some(unit) = unit else { return };
-    r.i32(crate::gamecpp::records::with_unit(unit, |rec| rec.unit.hit_points, sim_world) as i32);
+    r.i32(crate::gamecpp::records::with_unit(unit, |rec| rec.unit.hit_points, sim_world));
     let cx = crate::gamecpp::records::complex_unit(unit, sim_world);
     r.u32(cx.is_some() as u32);
     let Some(cx) = cx else { return };
@@ -593,12 +591,12 @@ fn unit_state(r: &mut Record, unit: Option<UnitHandle>, sim_world: &ee_sim::Worl
     r.u32(f.is_disabled as u32 | (f.is_tinted as u32) << 1 | (f.is_deletable as u32) << 2);
     r.u32(CalamityId::to_record(f.disabled_reason).into());
     r.f32(f.sight);
-    r.i32(f.positive_morale as i32);
-    r.i32(f.negative_morale as i32);
-    r.u32(f.cloaked as u32);
-    r.u32(f.calamity_flags as u32);
+    r.i32(f.positive_morale);
+    r.i32(f.negative_morale);
+    r.u32(f.cloaked);
+    r.u32(f.calamity_flags);
     r.u32(f.fire_effect.value);
-    r.u32(f.num_area_effects as u32);
+    r.u32(f.num_area_effects);
 }
 
 fn start_state(owner: &crate::sim_world::WorldCell, r: &mut Record, k: CastHandle, sim_world: &ee_sim::World) {

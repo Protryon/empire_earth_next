@@ -8,9 +8,6 @@
 //! Threads: the HUD runs on the UI thread, under the world's read lock (`UpdateUI`, the forms' updates) or its write
 //! lock (an action); the token takes no lock, so it is right in both.
 
-// (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::hud::resource::Resource;
 use ee_data::known;
 use ee_sim::game_ids::EEImprovementKind;
@@ -247,7 +244,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn id(self, world: &ee_sim::World) -> u32 {
-        self.view(world).map_or(0, |unit| unit.id() as u32)
+        self.view(world).map_or(0, |unit| unit.id())
     }
 
     pub(crate) fn traits(self, world: &ee_sim::World) -> UnitTraits {
@@ -270,7 +267,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn class_value(self, world: &ee_sim::World) -> i32 {
-        self.view(world).and_then(|unit| unit.class()).map_or(0, |class| class.unit_class().fields.l294 as i32)
+        self.view(world).and_then(|unit| unit.class()).map_or(0, |class| class.unit_class().fields.l294)
     }
 
     pub(crate) fn on_map_and_local(self, world: &ee_sim::World) -> bool {
@@ -298,7 +295,7 @@ impl PanelUnit {
     pub(crate) fn class_command(self, index: usize, world: &ee_sim::World) -> u32 {
         self.complex_view(world)
             .and_then(|unit| unit.class())
-            .and_then(|class| class.unit_class().fields.commands.get(index).map(|&command| command as u32))
+            .and_then(|class| class.unit_class().fields.commands.get(index).copied())
             .unwrap_or(0)
     }
 
@@ -373,7 +370,7 @@ pub(crate) fn portrait_local(handle: UnitHandle, world: &ee_sim::World) -> bool 
 }
 
 pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> i32 {
-    UnitView::from_world_handle(world, handle).map_or(0, |u| u.complex_fields().production_time as i32)
+    UnitView::from_world_handle(world, handle).map_or(0, |u| u.complex_fields().production_time)
 }
 
 /// The technology the unit researches.
@@ -550,11 +547,8 @@ pub(crate) fn hot_key_units(
                     r.c_family = cc.map(|k| k.family()).unwrap_or_default();
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
                     r.c_type = cc.map(|k| k.unit_type()).unwrap_or_default();
-                    r.c_max_hit_points = c
-                        .unit_fields()
-                        .stats
-                        .and_then(|id| world.upgrade(id))
-                        .map_or(0, |s| s.fields.max_hit_points as i32);
+                    r.c_max_hit_points =
+                        c.unit_fields().stats.and_then(|id| world.upgrade(id)).map_or(0, |s| s.fields.max_hit_points);
                     if aircraft {
                         let at = c.container().unwrap_or(c).location();
                         r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target);

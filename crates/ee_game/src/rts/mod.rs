@@ -1,8 +1,5 @@
 //! Runtime systems for the RTS engine.
 
-// `c_long`/`c_ulong` are the build's `long`: 32 bits on Windows, 64 on LP64, so their casts are needed on one of them
-#![allow(clippy::unnecessary_cast)]
-
 pub mod frame;
 #[cfg(not(test))]
 pub(crate) mod ge_direct;

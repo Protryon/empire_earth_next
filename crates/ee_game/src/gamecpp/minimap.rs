@@ -128,7 +128,7 @@ pub fn minimap_set_map(
     sim_world: &mut ee_sim::World,
 ) {
     let r = super::map::rts(map, sim_world);
-    sim_world.minimap.push(Change::Extent { height: r.l195610, width: r.l195614, size: r.size as i32 });
+    sim_world.minimap.push(Change::Extent { height: r.l195610, width: r.l195614, size: r.size });
     #[cfg(not(test))]
     crate::hud::mini_map_calls::ffi::minimap_update(minimap, sim_world);
     #[cfg(test)]

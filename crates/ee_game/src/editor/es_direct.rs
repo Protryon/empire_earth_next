@@ -1,8 +1,6 @@
 //! The screens' short calls into the rest of the game: the calls of [`Cpp`](crate::ui_host::game_cpp::Cpp) marked
 //! `= es_direct::name` in game_cpp.rs. Each makes one call (a post to the UI thread or the physics, the clock, the
 //! window) or reads or writes one value.
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
-#![allow(clippy::unnecessary_cast)]
 
 use crate::app::settings::SettingsTexts;
 use crate::iced_ui::ScreenId;
@@ -159,8 +157,8 @@ pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
     let s = records::settings_snapshot();
     let width = crate::gamecpp::posix_main::menu_width_for(s.game_window_width, s.game_window_height);
     crate::ui_host::ui_calls_ffi::ui_resize_game_screen(
-        width as u32,
-        crate::gamecpp::posix_main::menu_height() as u32,
+        width,
+        crate::gamecpp::posix_main::menu_height(),
         true,
         false,
         sim_world,
@@ -366,7 +364,7 @@ pub fn sound_set_latency(milliseconds: u32) {
 
 /// `gGamePreferences.GetSettings().last_open_post_game_stats_page`.
 pub fn gv_pgs_page() -> i32 {
-    records::with_settings(|s| s.last_open_post_game_stats_page) as i32
+    records::with_settings(|s| s.last_open_post_game_stats_page)
 }
 
 /// `gGamePreferences.settings.GetGrabScrollSpeed()`.
@@ -689,7 +687,7 @@ pub fn player_is_human(player: PlayerId, sim_world: &ee_sim::World) -> bool {
 
 /// `EEGetPlayerColor(player)`'s channel `k`.
 fn player_colour_channel(player: u32, k: usize) -> f32 {
-    let rgb = crate::gamecpp::database::data().player_color(player as u32 as usize, 0);
+    let rgb = crate::gamecpp::database::data().player_color(player as usize, 0);
     rgb[k]
 }
 

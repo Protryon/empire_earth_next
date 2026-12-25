@@ -228,7 +228,7 @@ pub(crate) mod rust {
         crate::gamecpp::net::global().cts_processed()
     }
     pub fn current_ct() -> u32 {
-        crate::gamecpp::net::global().current_ct() as u32
+        crate::gamecpp::net::global().current_ct()
     }
 }
 

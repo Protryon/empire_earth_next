@@ -1,5 +1,4 @@
 //! Trigger editor operations over the shared form and world.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::editor::editor_calls as calls;
 

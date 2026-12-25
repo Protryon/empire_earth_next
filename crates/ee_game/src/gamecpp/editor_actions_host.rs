@@ -1,5 +1,4 @@
 //! Make the editor's whole actions, and the world calls they share.
-#![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use crate::editor::editor_whole::{SewActionRef, SewKind};

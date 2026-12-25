@@ -188,8 +188,8 @@ fn camera_pose(session: &SharedWorld, c: &EeAppCameraFields, phase: u32, elapsed
     for f in [c.fraction, c.rate, c.zoom, c.wait, c.waited, c.turn_yaw, c.turn_pitch] {
         r.f32(f);
     }
-    r.i32(c.mode as i32);
-    r.i32(c.path_index as i32);
+    r.i32(c.mode);
+    r.i32(c.path_index);
     r.u32(camera_flags(c));
     r
 }

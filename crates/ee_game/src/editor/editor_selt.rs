@@ -2,9 +2,6 @@
 //! Localization requests carry the filename captured from the instructions model.
 //! Each probe and queued action opens a separate file in the scenario directory.
 
-// (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
 use crate::gamecpp::db_media::TerrainIndex;
