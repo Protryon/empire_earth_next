@@ -4,7 +4,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the 32-bit records are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, TechnologyId};
 use crate::scenario::condition::EeScenarioCondition;
 use crate::scenario::kinds::{Comparison, ConditionKind, EffectKind, Join};
 use crate::scenario::lists::ScenarioElementKind;
@@ -40,9 +40,10 @@ impl From<&EeScenarioConditionFields> for EeScenarioCondition {
 }
 
 impl From<&EeScenarioObjectFields> for EeScenarioObjectFilter {
-    /// The object's class filter (class, family, parent as the C++'s 32-bit casts).
+    /// The object's class filter. The class 0 asks for no particular unit type.
     fn from(o: &EeScenarioObjectFields) -> Self {
-        EeScenarioObjectFilter { class: o.class as u32, family: o.family as u32, parent: o.parent as u32 }
+        let class = (o.class != 0).then(|| ClassId::from_saved(o.class.cast_signed()));
+        EeScenarioObjectFilter { class, family: o.family, parent: o.parent }
     }
 }
 
@@ -197,7 +198,7 @@ pub struct EeScenarioAreaSave {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScenarioMessageFields {
     pub scroll_speed: i32,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub duration: u32,
     pub unit_id: u32,
     pub is_cinematic: bool,
@@ -206,7 +207,13 @@ pub struct EeScenarioMessageFields {
 impl Default for EeScenarioMessageFields {
     /// The constructor's: no scroll speed (-1), the rest 0.
     fn default() -> Self {
-        EeScenarioMessageFields { scroll_speed: -1, unit_type: 0, duration: 0, unit_id: 0, is_cinematic: false }
+        EeScenarioMessageFields {
+            scroll_speed: -1,
+            unit_type: ClassId::default(),
+            duration: 0,
+            unit_id: 0,
+            is_cinematic: false,
+        }
     }
 }
 
@@ -372,7 +379,7 @@ mod tests {
     #[test]
     fn message_defaults_are_the_constructors() {
         let m = EeScenarioMessageFields::default();
-        assert_eq!((m.scroll_speed, m.unit_type, m.duration, m.unit_id, m.is_cinematic), (-1, 0, 0, 0, false));
+        assert_eq!((m.scroll_speed, m.unit_type.raw(), m.duration, m.unit_id, m.is_cinematic), (-1, 0, 0, 0, false));
     }
 
     #[test]

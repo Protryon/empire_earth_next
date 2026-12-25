@@ -18,7 +18,7 @@ pub(crate) const MR_RECORD_BYTES: usize = 64;
 #[derive(Clone, Copy, Debug)]
 pub enum Ids<'a> {
     Units(&'a [i32]),
-    Upgrades(&'a [u32]),
+    Upgrades(&'a [ee_sim::ids::CivUpgrade]),
 }
 
 impl Ids<'_> {
@@ -30,7 +30,7 @@ impl Ids<'_> {
         let mut push = |bytes: [u8; 4]| out.extend_from_slice(&bytes[..width]);
         match self {
             Self::Units(ids) => ids.iter().for_each(|id| push(id.to_le_bytes())),
-            Self::Upgrades(ids) => ids.iter().for_each(|id| push(id.to_le_bytes())),
+            Self::Upgrades(ids) => ids.iter().for_each(|id| push(id.to_record().to_le_bytes())),
         }
     }
 }
@@ -673,7 +673,7 @@ mod tests {
     fn list_ids_keep_their_low_bytes_in_order() {
         let mut bytes = Vec::new();
         Ids::Units(&[-1, 0x12345678]).append(3, &mut bytes);
-        Ids::Upgrades(&[0x11223344]).append(2, &mut bytes);
+        Ids::Upgrades(&[ee_sim::ids::CivUpgrade::from_record(0x11223344)]).append(2, &mut bytes);
         assert_eq!(bytes, [255, 255, 255, 0x78, 0x56, 0x34, 0x44, 0x33]);
     }
 

@@ -274,7 +274,7 @@ impl<'a> ResourceCheck<'a> {
 
 impl<'a> WeatherStep<'a> {
     pub fn manufacturing_notice(&self, resources: u32, local: Option<&Player>) -> bool {
-        let power = crate::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
+        let power = ee_data::known::civ_power::JUST_IN_TIME_MANUFACTURING;
         self.resources_due
             && resources == 4
             && local.is_some_and(|p| super::player_civ::has_power(&self.tick.data, p, power))

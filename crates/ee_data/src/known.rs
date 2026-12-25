@@ -1,4 +1,4 @@
-//! The rows of dbobjects, dbtechtree, dbcalamity, dbareaeffect and dbfamily that the code itself names: each by its id in the
+//! The rows of dbobjects, dbtechtree, dbcalamity, dbareaeffect, dbfamily and dbcivpowers that the code itself names: each by its id in the
 //! data, with the number the game knows it by. A technology's number is its `id`, any other row's its place; neither
 //! moves when a mod adds rows.
 //!
@@ -6,7 +6,7 @@
 //! and `check` compares the list with the data when the game loads it.
 
 use crate::content::Index;
-use crate::ids::{CalamityId, ClassId, FamilyId, TechnologyId};
+use crate::ids::{CalamityId, CivPower, ClassId, FamilyId, TechnologyId};
 
 /// A row's number that has no type of its own yet.
 const fn number(number: i32) -> i32 {
@@ -309,6 +309,29 @@ known! {
     TOWER_SPACE_TURRET = 59, "tower_space_turret";
 }
 
+known! {
+    /// The special powers of civilizations, by their row in dbcivpowers.
+    civ_power: CivPower, CivPower::of_row, CivPower::row;
+    FLAMING_ARROWS = 0, "flaming_arrows";
+    SLAVERY = 1, "slavery";
+    PRIEST_TOWER = 2, "priest_tower";
+    CRUSADERS = 3, "crusaders";
+    FANATICISM = 4, "fanaticism";
+    EMISSARIES = 5, "emissaries";
+    EXPLORATION = 6, "exploration";
+    INSURANCE = 7, "insurance";
+    METALLURGY = 8, "metallurgy";
+    ADVANCED_MINING = 9, "advanced_mining";
+    PATHFINDING = 10, "pathfinding";
+    CAMOUFLAGE = 11, "camouflage";
+    BUNDESWEHR = 12, "bundeswehr";
+    PARATROOPERS = 14, "paratroopers";
+    ADAPTATION = 19, "adaptation";
+    EXPANSIONISM = 20, "expansionism";
+    CONQUISTADORS = 21, "conquistadors";
+    JUST_IN_TIME_MANUFACTURING = 22, "just_in_time_manufacturing";
+}
+
 /// Whether the rows the code names are where it takes them to be. A row that the data does not have is no fault: what
 /// the code does with it then never happens.
 pub fn check(table: &str, index: &Index) -> Result<(), String> {
@@ -318,6 +341,7 @@ pub fn check(table: &str, index: &Index) -> Result<(), String> {
         "dbcalamity" => calamity::ALL,
         "dbareaeffect" => area_effect::ALL,
         "dbfamily" => family::ALL,
+        "dbcivpowers" => civ_power::ALL,
         _ => return Ok(()),
     };
     for (number, id) in known {
@@ -340,6 +364,7 @@ pub fn number_of_path(path: &str) -> Option<i64> {
         ("calamity", name) => (calamity::ALL, calamity::NAMES, name),
         ("area_effect", name) => (area_effect::ALL, area_effect::NAMES, name),
         ("family", name) => (family::ALL, family::NAMES, name),
+        ("civ_power", name) => (civ_power::ALL, civ_power::NAMES, name),
         _ => return None,
     };
     names.iter().position(|known| *known == name).map(|at| i64::from(rows[at].0))
@@ -365,6 +390,7 @@ mod tests {
             ("dbcalamity", calamity::ALL),
             ("dbareaeffect", area_effect::ALL),
             ("dbfamily", family::ALL),
+            ("dbcivpowers", civ_power::ALL),
         ] {
             let index = index(table);
             check(table, &index).unwrap();

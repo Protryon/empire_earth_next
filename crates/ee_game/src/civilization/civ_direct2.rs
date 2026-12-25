@@ -9,7 +9,7 @@ use crate::civilization::civ_whole::CivQuestion;
 use crate::civilization::CivSource;
 use crate::lle::nemsg::NetMessage;
 use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimOut, EeScreensShimText, Ffi};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{CivUpgrade, PlayerId};
 use ee_sim::world::WorldView;
 
 /// A shim's text as a C string, stopping at the first NUL.
@@ -109,7 +109,7 @@ pub(crate) fn civl_capture(
     user: bool,
     result: i32,
     civ_name: EeScreensShimText,
-    upgrades: &[u32],
+    upgrades: &[CivUpgrade],
     owner: &ee_sim::app::capture::Recording,
 ) {
     if !owner.active() {
@@ -137,7 +137,7 @@ pub(crate) fn civ_upgrades_message(
     kind: ee_sim::message_ids::GameMessageKind,
     player: PlayerId,
     points: i32,
-    upgrades: &[u32],
+    upgrades: &[CivUpgrade],
     name: &[u8],
 ) -> NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
@@ -145,13 +145,13 @@ pub(crate) fn civ_upgrades_message(
     new_record(kind, &[V::integer(player.raw().into()), V::integer(points as i64), list, V::string(name)])
 }
 
-fn civ_request(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) -> NetMessage {
+fn civ_request(player: PlayerId, name: EeScreensShimText, upgrades: &[CivUpgrade]) -> NetMessage {
     let kind = ee_sim::message_ids::GameMessageKind::CivUpgradesRequested;
     civ_upgrades_message(kind, player, 0, upgrades, name.bytes())
 }
 
 /// Asks the server for a civilization's upgrades for `player`.
-pub(crate) fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) {
+pub(crate) fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrades: &[CivUpgrade]) {
     crate::editor::es_direct::send_to_server(civ_request(player, name, upgrades));
 }
 
@@ -159,7 +159,7 @@ pub(crate) fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrad
 pub(crate) fn civ_request_run(
     player: PlayerId,
     name: EeScreensShimText,
-    upgrades: &[u32],
+    upgrades: &[CivUpgrade],
     sim_world: &mut ee_sim::World,
     owner: &crate::sim_world::WorldCell,
 ) {

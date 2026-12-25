@@ -1434,8 +1434,8 @@
    },
    {
     "mID": "flaming_arrows",
-    "mLevel": "kCivPowerFlamingArrows+0",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+0",
+    "mLevel": "civ_power.FIRST+0",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+0",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1445,8 +1445,8 @@
    },
    {
     "mID": "slavery",
-    "mLevel": "kCivPowerFlamingArrows+1",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+1",
+    "mLevel": "civ_power.FIRST+1",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+1",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1456,8 +1456,8 @@
    },
    {
     "mID": "priest_tower",
-    "mLevel": "kCivPowerFlamingArrows+2",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+2",
+    "mLevel": "civ_power.FIRST+2",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+2",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1467,8 +1467,8 @@
    },
    {
     "mID": "crusaders",
-    "mLevel": "kCivPowerFlamingArrows+3",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+3",
+    "mLevel": "civ_power.FIRST+3",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+3",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1478,8 +1478,8 @@
    },
    {
     "mID": "fanaticism",
-    "mLevel": "kCivPowerFlamingArrows+4",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+4",
+    "mLevel": "civ_power.FIRST+4",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+4",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1489,8 +1489,8 @@
    },
    {
     "mID": "emissaries",
-    "mLevel": "kCivPowerFlamingArrows+5",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+5",
+    "mLevel": "civ_power.FIRST+5",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+5",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1500,8 +1500,8 @@
    },
    {
     "mID": "exploration",
-    "mLevel": "kCivPowerFlamingArrows+6",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+6",
+    "mLevel": "civ_power.FIRST+6",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+6",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1511,8 +1511,8 @@
    },
    {
     "mID": "insurance",
-    "mLevel": "kCivPowerFlamingArrows+7",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+7",
+    "mLevel": "civ_power.FIRST+7",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+7",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1522,8 +1522,8 @@
    },
    {
     "mID": "metallurgy",
-    "mLevel": "kCivPowerFlamingArrows+8",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+8",
+    "mLevel": "civ_power.FIRST+8",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+8",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1533,8 +1533,8 @@
    },
    {
     "mID": "advanced_mining",
-    "mLevel": "kCivPowerFlamingArrows+9",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+9",
+    "mLevel": "civ_power.FIRST+9",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+9",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1544,8 +1544,8 @@
    },
    {
     "mID": "pathfinding",
-    "mLevel": "kCivPowerFlamingArrows+10",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+10",
+    "mLevel": "civ_power.FIRST+10",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+10",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1555,8 +1555,8 @@
    },
    {
     "mID": "camouflage",
-    "mLevel": "kCivPowerFlamingArrows+11",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+11",
+    "mLevel": "civ_power.FIRST+11",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+11",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1566,8 +1566,8 @@
    },
    {
     "mID": "bundeswehr",
-    "mLevel": "kCivPowerFlamingArrows+12",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+12",
+    "mLevel": "civ_power.FIRST+12",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+12",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1577,8 +1577,8 @@
    },
    {
     "mID": "sas",
-    "mLevel": "kCivPowerFlamingArrows+13",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+13",
+    "mLevel": "civ_power.FIRST+13",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+13",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1588,8 +1588,8 @@
    },
    {
     "mID": "paratroopers",
-    "mLevel": "kCivPowerFlamingArrows+14",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+14",
+    "mLevel": "civ_power.FIRST+14",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+14",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1599,8 +1599,8 @@
    },
    {
     "mID": "market",
-    "mLevel": "kCivPowerFlamingArrows+15",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+15",
+    "mLevel": "civ_power.FIRST+15",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+15",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1610,8 +1610,8 @@
    },
    {
     "mID": "cyber_ninja",
-    "mLevel": "kCivPowerFlamingArrows+16",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+16",
+    "mLevel": "civ_power.FIRST+16",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+16",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1621,8 +1621,8 @@
    },
    {
     "mID": "missile_base",
-    "mLevel": "kCivPowerFlamingArrows+17",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+17",
+    "mLevel": "civ_power.FIRST+17",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+17",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1632,8 +1632,8 @@
    },
    {
     "mID": "cloaking",
-    "mLevel": "kCivPowerFlamingArrows+18",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+18",
+    "mLevel": "civ_power.FIRST+18",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+18",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1643,8 +1643,8 @@
    },
    {
     "mID": "adaptation",
-    "mLevel": "kCivPowerFlamingArrows+19",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+19",
+    "mLevel": "civ_power.FIRST+19",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+19",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1654,8 +1654,8 @@
    },
    {
     "mID": "expansionism",
-    "mLevel": "kCivPowerFlamingArrows+20",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+20",
+    "mLevel": "civ_power.FIRST+20",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+20",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1665,8 +1665,8 @@
    },
    {
     "mID": "conquistadors",
-    "mLevel": "kCivPowerFlamingArrows+21",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+21",
+    "mLevel": "civ_power.FIRST+21",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+21",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1676,8 +1676,8 @@
    },
    {
     "mID": "just_in_time_manufacturing",
-    "mLevel": "kCivPowerFlamingArrows+22",
-    "mNameID": "IDS_CIV_POWER_BASE+kCivPowerFlamingArrows+22",
+    "mLevel": "civ_power.FIRST+22",
+    "mNameID": "IDS_CIV_POWER_BASE+civ_power.FIRST+22",
     "mApplies": [
      {
       "mStat": "kCivStatPower",
@@ -1688,7 +1688,7 @@
   ],
   "powers": [
    {
-    "mPower": "kCivPowerFlamingArrows-kCivPowerFlamingArrows",
+    "mPower": "civ_power.FIRST-civ_power.FIRST",
     "mEffects": [
      {
       "mAction": "kPowerResearchIfResearched",
@@ -1708,7 +1708,7 @@
     ]
    },
    {
-    "mPower": "kCivPowerSlavery-kCivPowerFlamingArrows",
+    "mPower": "civ_power.SLAVERY",
     "mEffects": [
      {
       "mAction": "kPowerLoadSound",
@@ -1717,7 +1717,7 @@
     ]
    },
    {
-    "mPower": "kCivPowerPriestTower-kCivPowerFlamingArrows",
+    "mPower": "civ_power.PRIEST_TOWER",
     "mEffects": [
      {
       "mAction": "kPowerLoadSound",
@@ -1734,7 +1734,7 @@
     ]
    },
    {
-    "mPower": "kCivPowerCrusaders-kCivPowerFlamingArrows",
+    "mPower": "civ_power.CRUSADERS",
     "mEffects": [
      {
       "mAction": "kPowerResearchIfResearched",
@@ -1754,7 +1754,7 @@
     ]
    },
    {
-    "mPower": "kCivPowerExploration-kCivPowerFlamingArrows",
+    "mPower": "civ_power.EXPLORATION",
     "mEffects": [
      {
       "mAction": "kPowerPulseSight",
@@ -1767,7 +1767,7 @@
     ]
    },
    {
-    "mPower": "kCivPowerAdvancedMining-kCivPowerFlamingArrows",
+    "mPower": "civ_power.ADVANCED_MINING",
     "mEffects": [
      {
       "mAction": "kPowerSetMiningLimit"
@@ -1775,7 +1775,7 @@
     ]
    },
    {
-    "mPower": "kCivPowerCamouflage-kCivPowerFlamingArrows",
+    "mPower": "civ_power.CAMOUFLAGE",
     "mEffects": [
      {
       "mAction": "kPowerEnableCamouflage"
@@ -1783,7 +1783,7 @@
     ]
    },
    {
-    "mPower": "kCivPowerBundeswehr-kCivPowerFlamingArrows",
+    "mPower": "civ_power.BUNDESWEHR",
     "mEffects": [
      {
       "mAction": "kPowerLoadSound",
@@ -1808,7 +1808,7 @@
     ]
    },
    {
-    "mPower": "kCivPowerExpansionism-kCivPowerFlamingArrows",
+    "mPower": "civ_power.EXPANSIONISM",
     "mEffects": [
      {
       "mAction": "kPowerDisallowTech",

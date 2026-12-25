@@ -15,8 +15,7 @@ ROOT = HERE.parent.parent
 SCHEMA = HERE / 'rules_schema.json'
 RUST_OUT = ROOT / 'crates' / 'ee_data' / 'src' / 'generated' / 'rules_gen.rs'
 HEADERS = [('crates/ee_data/src/unit_category.rs', 'kUnitCategory'),
-           ('crates/ee_base/src/string_ids.rs', 'IDS_'),
-           ('crates/ee_sim/src/tech_consts.rs', 'kCivPower')]
+           ('crates/ee_base/src/string_ids.rs', 'IDS_')]
 
 
 def load():
@@ -33,6 +32,9 @@ def _symbols(schema):
         elif m := re.fullmatch(r'    (\w+) = (\d+), "\w+";', line):
             known[kind, m[1]] = int(m[2])
     out = {f'{kind}.{name}': number for (kind, name), number in known.items()}
+    # the number of the power in the first row of dbcivpowers (CivPower::FIRST)
+    ids = (ROOT / 'crates/ee_data/src/ids.rs').read_text(encoding='utf-8')
+    out['civ_power.FIRST'] = int(re.search(r'impl CivPower \{.*?const FIRST: i32 = (\w+);', ids, re.S)[1], 0)
     for header, prefix in HEADERS:
         text = (ROOT / header).read_text(encoding='latin-1')
         out.update({n: int(v, 0) for n, v in re.findall(r'\b(' + prefix + r'\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)', text)})

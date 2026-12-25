@@ -170,7 +170,7 @@ pub struct EeCpLists {
     /// `mResourceCenters`
     pub centers: Centers,
     /// `mFavoriteTypeHistory`: (unit type, epoch)
-    pub history: Vec<(u32, i32)>,
+    pub history: Vec<(ClassId, i32)>,
     /// `mUnitsToKill` (handles; referenced)
     pub kill: Vec<u32>,
     /// `mDangerZones`
@@ -412,9 +412,9 @@ pub fn centers_digest(l: &EeCpLists) -> [u32; 3] {
 /// counts, the centres' count and FNV-1a (low) of their units, main units and active flags.
 pub fn lists_digest(l: &EeCpLists) -> [u32; 6] {
     let mut h = FNV_BASIS;
-    for &(first, second) in &l.history {
-        fnv(&mut h, first as i64);
-        fnv(&mut h, second as i64);
+    for &(unit_type, epoch) in &l.history {
+        fnv(&mut h, unit_type.raw().into());
+        fnv(&mut h, epoch.into());
     }
     let history = h as u32;
     let mut h = FNV_BASIS;
