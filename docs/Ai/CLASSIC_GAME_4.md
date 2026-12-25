@@ -59,6 +59,16 @@ nearby threat and a resource still over three income samples
 short. It cannot help while 22 troops are holding at home.
 The stock log alone cannot identify every missed purchase.
 
+**Receipt check.** A successful training command can put only part
+of its requested batch in the queue. The engine [records queue
+growth](../../crates/ee_sim/src/ai/units_bind/orders.rs) as `n`
+and the requested quantity as `b`. In the long replay of map 1889
+at 12,626,927 ms, player two requested two Longswords and paid
+for one. The [reports](../../tools/classic_ai/pilots/recovery/training_receipt.py)
+count the one paid unit. Red and Yellow had no partial batches in
+game four. The 54 citizen orders in the military gap still account
+for exactly 54 citizens.
+
 The previous saving period had an 8:20 pause in nonworker
 training. The armed count went from 100 to 22 in the samples
 inside that gap. Yellow rebuilt after paying. It was much harder

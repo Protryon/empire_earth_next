@@ -1572,6 +1572,36 @@ def add_computers(host, joiner, count):
     host.capture('staging-computers')
 
 
+# Edit both human slots and the first computer. The second computer keeps the default.
+STARTING_CITIZENS = (12, 7, 8, 5)
+
+
+def choose_starting_citizens(host):
+    for slot, count in enumerate(STARTING_CITIZENS[:-1]):
+        key = f'slot_citizens_{slot}'
+        if choose_mp_row(host, key, 20, 4, count - 1) != count - 1:
+            raise RuntimeError(f'cannot select {count} citizens in slot {slot + 1}')
+        fixture_game.wait_iced_synced(host, f'citizens for slot {slot + 1} drawn')
+
+
+def check_starting_citizens(out, summary):
+    """Check the units actually spawned on both machines, before training can change the counts."""
+    starts = summary['starting_citizens'] = {}
+    for path in sorted(out.rglob('game-*.log')):
+        lines = path.read_text(errors='replace').splitlines()
+        local = next((m[1] for line in lines if (m := re.match(r'EE-GAME \d+ p0 start .*\blocal=(\d+)\b', line))), None)
+        if local not in ('1', '2') or local in starts:
+            raise RuntimeError(f'{path.name} has unexpected local player {local}')
+        samples = {}
+        for line in lines:
+            m = re.match(r'EE-GAME (\d+) p(\d+) sample .*\bcitizens=(\d+)\b', line)
+            if m and int(m[1]) < 1000:
+                samples.setdefault(int(m[2]), int(m[3]))
+        starts[local] = tuple(samples.get(i + 1) for i in range(len(STARTING_CITIZENS)))
+    if starts != {'1': STARTING_CITIZENS, '2': STARTING_CITIZENS}:
+        raise RuntimeError(f'expected {STARTING_CITIZENS} starting citizens at both ends, got {starts}')
+
+
 def wound_joiner(joiner):
     """--desync-check and --lost-client desync: the joiner alone changes a unit of the host -> the ticks between which it did."""
     before = joiner.state()['telemetry']['ticks']
@@ -1905,6 +1935,8 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         summary['chat_smoke'] = True
     if a.ai_players:
         add_computers(host, joiner, a.ai_players)
+    if a.check_citizens:
+        choose_starting_citizens(host)
     if a.mod_map:
         choose_mod_map(host)
         st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner still there', 30)
@@ -1921,6 +1953,9 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
     if a.launch_holds:
         wait_mp_settings(host)
+    if a.check_citizens:
+        fixture_game.wait_iced_synced(joiner, 'starting citizens drawn')
+        joiner.capture('staging-citizens')
     host.capture('staging-ready')
     capture_staging_team_chat(host, joiner)
     if a.lobby_only:
@@ -2110,6 +2145,8 @@ def exercise_lan(a, info=None):
                 fixture_driver.copy_game_logs(joiner_stage, out / 'joiner')   # (both name a log by the second)
             if summary['result'] == 'PASS':
                 check_refusals(out)
+                if a.check_citizens:
+                    check_starting_citizens(out, summary)
             if (a.joiner_orders or a.lost_host) and summary['result'] == 'PASS':
                 check_joiner_orders(out, summary)
             if a.computer and summary['result'] == 'PASS':
@@ -2117,9 +2154,9 @@ def exercise_lan(a, info=None):
         except RuntimeError as error:
             summary.update(result='FAIL', error=str(error))
         except OSError as error:
+            if a.check_citizens and summary['result'] == 'PASS':
+                summary.update(result='FAIL', error=str(error))
             summary['game_log_error'] = str(error)
-        except RuntimeError as error:
-            summary.update(result='FAIL', error=str(error))
         summary['log'] = sum((g.log_lines for g in ends), [])
         summary['milestones'] = sum((g.rows for g in ends), [])
         summary['gx_errors'] = {g.label: fixture_game.gx_errors(g) for g in ends}
@@ -2218,6 +2255,8 @@ def main():
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
+    ap.add_argument('--check-citizens', action='store_true',
+                    help='set starting citizens for each human and one of two computers and check both game logs')
     ap.add_argument('--ai-players', type=int, default=0, choices=range(7), metavar='N',
                     help='the host adds N computers in the staging room')
     ap.add_argument('--time-factor', help='the harness clock at both ends: the game runs F x real time')
@@ -2246,6 +2285,12 @@ def main():
     a.no_render = False
     a.render_key_ms = 1000
     a.exe = a.exe.resolve()
+    if a.check_citizens:
+        if (a.ai_players not in (0, 2) or a.lobby_only or a.leave_launch or a.leave_room or a.lost_client or a.lost_host
+                or a.close_window or a.share_file or a.scenario or a.mod_map or a.computer or a.joiner_without_mods):
+            ap.error('--check-citizens needs a played random map with two humans and two computers')
+        a.ai_players = 2
+        a.checksums = a.checksums or 1
     if a.return_via_summary and a.lobby_only:
         ap.error('--return-via-summary requires a played LAN match')
     if a.leave_launch and (a.lobby_only or a.share_file or a.return_via_summary):

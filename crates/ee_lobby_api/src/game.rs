@@ -250,6 +250,10 @@ pub struct Slot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub reserved_name: Option<String>,
+    /// port: the player's starting citizens (the original's per-slot citizens, 1 to 20; none: the default 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, minimum = 1, maximum = 20)]
+    pub starting_citizens: Option<u8>,
 }
 
 /// A change to a slot (the host: any slot; a player: their own team and colour), as a JSON merge patch.
@@ -281,6 +285,10 @@ pub struct SlotPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_length = 32)]
     pub reserved_name: Option<String>,
+    /// port: the player's starting citizens (the host's, 1 to 20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, minimum = 1, maximum = 20)]
+    pub starting_citizens: Option<u8>,
 }
 
 impl SlotPatch {
@@ -307,6 +315,9 @@ impl SlotPatch {
         if let Some(name) = &self.reserved_name {
             slot.reserved_name = Some(name.clone());
         }
+        if let Some(citizens) = self.starting_citizens {
+            slot.starting_citizens = Some(citizens);
+        }
     }
 
     /// Whether the patch touches only what a player may change on their own slot (team and colour).
@@ -316,6 +327,7 @@ impl SlotPatch {
             && self.computer_engine.is_none()
             && self.civilization.is_none()
             && self.reserved_name.is_none()
+            && self.starting_citizens.is_none()
     }
 }
 
@@ -552,6 +564,14 @@ mod tests {
     }
 
     #[test]
+    fn starting_citizens_are_the_host_s_change() {
+        let patch: SlotPatch = serde_json::from_value(json!({"startingCitizens": 12})).unwrap();
+        assert_eq!(patch.starting_citizens, Some(12));
+        assert!(!patch.is_players_own());
+        assert_eq!(serde_json::to_value(&patch).unwrap(), json!({"startingCitizens": 12}));
+    }
+
+    #[test]
     fn slot_patches() {
         let mut slot = Slot {
             index: 1,
@@ -565,6 +585,7 @@ mod tests {
             ready: true,
             has_files: true,
             reserved_name: None,
+            starting_citizens: None,
         };
         let patch: SlotPatch = serde_json::from_value(json!({"team": 2, "color": 4})).unwrap();
         assert!(patch.is_players_own());

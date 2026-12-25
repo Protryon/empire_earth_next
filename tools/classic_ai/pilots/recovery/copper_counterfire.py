@@ -24,6 +24,9 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "pikeLine": ("army.lua",), "saveTown": ("militia.lua",),
              "buyPair": ("army.lua", "build.lua", "units.lua"),
              "battery": ("army.lua", "build.lua", "units.lua"),
+             "receipt": ("army.lua", "build.lua", "units.lua"),
+             "crewGuns": ("army.lua", "build.lua", "units.lua"),
+             "crewLate": ("army.lua", "build.lua", "units.lua"),
              "standoff": ("units.lua", "siege.lua", "lib/groups.lua"),
              "stockCount": ("units.lua", "siege.lua", "lib/groups.lua", "army.lua"),
              "bothorders": ("units.lua", "siege.lua", "lib/groups.lua")}
@@ -225,10 +228,12 @@ def check_reference(original, anchor, pilot):
 def policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army=False, replace_after=None):
     original = BASELINES[baseline]
     if replace_after:
+        # The post-Copper planner trials use the typed departure log on both sides.
+        orders = replace_after == "army.lua" and baseline in ("receipt", "crewGuns", "crewLate")
         if (trial == baseline or replace_siege or replace_army or from_start or
-                replace_after not in ("units.lua", "militia.lua") or
+                (not orders and replace_after not in ("units.lua", "militia.lua")) or
                 replace_after not in original or tuple(modules) != (replace_after,)):
-            raise ValueError("only replace a single existing units or militia module after Copper")
+            raise ValueError("only replace a single existing orders, units or militia module after Copper")
         return original, original
     if replace_army:
         if (trial == baseline or replace_siege or not from_start or offset or
@@ -253,11 +258,11 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
 
 
 def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_contact, from_start=False,
-            replace_siege=False, replace_army=False, replace_after=None):
+            replace_siege=False, replace_army=False, replace_after=None, seconds=9000):
     original, changed = policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army, replace_after)
     runs = [audit.load(root, seed, arm, files, offset, seen, keep_openings=True, from_start=from_start)
             for arm, files in ((baseline, original), (trial, changed))]
-    if any(g.seat != seat or g.seconds != 9000 for g in runs):
+    if seconds not in (9000, 18000) or any(g.seat != seat or g.seconds != seconds for g in runs):
         raise ValueError("wrong seat or game duration")
     logs = [list(audit.LOG.path_lines(g.path/"game.log")) for g in runs]
     activity = plan(logs[0], seat)
@@ -351,6 +356,8 @@ def main():
     p.add_argument("pairs", type=Path, help="CSV with seed, seat, offset")
     p.add_argument("output", type=Path)
     p.add_argument("--trial", required=True)
+    p.add_argument("--seconds", type=int, choices=(9000, 18000), default=9000,
+                   help="require the same configured horizon for both policies")
     p.add_argument("--baseline", choices=tuple(BASELINES), default="livegun")
     p.add_argument("--modules", nargs="+", required=True,
                    choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua", "lib/groups.lua"))
@@ -360,6 +367,8 @@ def main():
     after = p.add_mutually_exclusive_group()
     after.add_argument("--replace-militia", action="store_const", const="militia.lua", dest="replace_after",
                        help="compare two private militia.lua defenses after Copper")
+    after.add_argument("--replace-orders", action="store_const", const="army.lua", dest="replace_after",
+                       help="change land orders after Copper with departure rosters on both sides")
     after.add_argument("--replace-units", action="store_const", const="units.lua", dest="replace_after",
                        help="compare two private units.lua production rules after Copper")
     p.add_argument("--replace-siege", action="store_true", help="replace siege.lua, optionally adding lib/groups.lua")
@@ -369,11 +378,13 @@ def main():
     a = p.parse_args()
     if a.all_caps and not a.longer:
         p.error("--all-caps needs --longer")
+    if a.longer and a.seconds != 9000:
+        p.error("--longer needs the 9,000 second panel")
     seen = {1:{}, 2:{}}
     with a.pairs.open(newline="") as source:
         rows = [r for n, s, i in cases(csv.DictReader(source))
                 for r in compare(a.root[s-1], n, s, i, a.trial, a.baseline, a.modules, seen[s],
-                                 a.require_contact, a.from_start, a.replace_siege, a.replace_army, a.replace_after)]
+                                 a.require_contact, a.from_start, a.replace_siege, a.replace_army, a.replace_after, a.seconds)]
     panel.write(a.output, rows)
     if a.longer:
         later = list(finishes(rows, a.root, a.longer, all_caps=a.all_caps))

@@ -1,0 +1,65 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -375,13 +375,23 @@
+     end
+ end
+
++-- No source ID was visible at impact. A remembered tower can explain
++-- the hit but is never a legal attack target just from this estimate.
++local function possible_tower(u, owner)
++    for _, m in ipairs(ai.memory{player=owner, buildings=true, near={u.x,u.y,12}}) do
++        if m.type:find("^b_guard_tower_") then
++            local c = ai.class(m.type)
++            local range = c and c.range or 0
++            if range > 100 and near(u.x,u.y,m.x,m.y,range/100+2) then
++                return {id=m.id, type=m.type, armed=true, x=m.x, y=m.y, player=owner, range=range}
++            end
++        end
++    end
++end
++
+ -- A detachment can take fire while the guns are still coming up.
+ -- Take just the soldier hit clear of the tower, on the near side.
+-local function support_for(group, t)
+-    for _, v in ipairs(group) do
+-        if weapon[v.type] and not G.committed[v.id] and (v.range or 0)>t.range+50
+-                and near(v.x, v.y, t.x, t.y, 15) then return end
+-    end
++local function support_for(t)
+     local best, shortest
+     for _, kind in ipairs({"siege", "soldier"}) do
+         for _, id in ipairs(ai.units{category=kind, near={t.x, t.y, 30}}) do
+@@ -397,18 +407,18 @@
+ end
+
+ local function stand_clear(g, recs, view)
+-    local now, hits, h = view.time, view.guard_hits, g.safety
++    local now, hits, h = view.time, view.unseen_hits, g.safety
+     if h and (not same_goal(g,h) or now >= h.expires) then g.safety, h = nil, nil end
+     if not hits and not h then return end
+     for _, u in ipairs(recs) do
+         if not G.committed[u.id] and u.category == "soldier" and not weapon[u.type]
+                 and not u.type:find("^siege") and (u.attack or 0)>0 then
+             local shot = hits and hits[u.id]
+-            local t = shot and ai.unit(shot)
++            local t = shot and not (view.guard_hits and view.guard_hits[u.id]) and possible_tower(u, shot.owner)
+             local p = h and h.wait[u.id]
+             if t and t.armed and t.type:find("^b_guard_tower_") and t.player ~= ai.me()
+                     and (g.target == 0 or t.player == g.target) and (not p or p.tower ~= t.id or now >= p.expires) then
+-                local gun = support_for(recs, t)
++                local gun = support_for(t)
+                 if gun then
+                     local dx, dy = u.x-t.x, u.y-t.y
+                     if dx == 0 and dy == 0 then dx, dy = gun.x-t.x, gun.y-t.y end
+@@ -422,9 +432,9 @@
+                         p = {x=x, y=y, tower=t.id, expires=h.expires}
+                         h.wait[u.id] = p
+                         G.committed[u.id], g.aims[u.id] = true, nil
+-                        print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=1 at=%d,%d"
++                        print(string.format("classic_lua fort.estimate hit_ms=%d group=%d gun=%d hit=%d target=%d n=1 at=%d,%d"
+                             .. " from=%d,%d origin=%d,%d tower=%d,%d",
+-                            g.id, gun.id, u.id, t.id, x, y, u.x, u.y, gun.x, gun.y, t.x, t.y))
++                            shot.at, g.id, gun.id, u.id, t.id, x, y, u.x, u.y, gun.x, gun.y, t.x, t.y))
+                     end
+                 end
+             end

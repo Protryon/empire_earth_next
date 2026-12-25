@@ -74,8 +74,10 @@ class Spending(unittest.TestCase):
         lines = [log(1, TRAIN), log(4, TRAIN), log(4, TRAIN, seat=2), log(5, TRAIN.replace("123", "124")),
                  log(6, TRAIN.replace("ok", "fail")), log(7, TRAIN)]
         self.assertEqual(check.training(lines, 1, 4, 7, names), dict(hired=1, other_orders=1))
+        partial = log(4, TRAIN.replace("b=1", "b=2"))
+        self.assertEqual(check.training([partial], 1, 4, 7, names), dict(hired=1, other_orders=0))
         with self.assertRaises(ValueError):
-            check.training([log(4, TRAIN.replace("b=1", "b=2"))], 1, 4, 7, names)
+            check.training([log(4, TRAIN.replace("n=1", "n=2"))], 1, 4, 7, names)
 
     def test_common_sample_before_the_earlier_of_ten_minutes_or_payment(self):
         def clock(times):

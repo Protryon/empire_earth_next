@@ -62,7 +62,10 @@ class TestGrowth(unittest.TestCase):
         self.assertEqual((summary["pushes"], summary["flights"]), (1, 1))
 
     def test_malformed_order_and_unordered_history(self):
-        for lines in [[buy(1, 2009, 10).replace("b=1", "b=5")], [buy(2, 3011, 0), buy(1, 3011, 0)]]:
+        order = buy(1, 2009, 10)
+        partial = order.replace("b=1", "b=5")
+        self.assertEqual(growth.history([partial], 2, 0, 3), growth.history([order], 2, 0, 3))
+        for lines in [[order.replace("n=1", "n=2")], [buy(2, 3011, 0), buy(1, 3011, 0)]]:
             with self.assertRaises(ValueError):
                 growth.history(lines, 2, 0, 3)
 

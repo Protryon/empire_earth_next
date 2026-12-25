@@ -75,6 +75,30 @@ impl ToolkitFont {
         text.chars().map(|ch| self.advance(ch)).sum()
     }
 
+    /// Keep a name inside its column. Cut only between graphemes, so an
+    /// accent or a joined emoji stays with the character it belongs to.
+    pub(crate) fn fit_name(&self, name: &str, width: f32) -> String {
+        use unicode_segmentation::UnicodeSegmentation as _;
+        if self.measure(name) as f32 <= width {
+            return name.to_owned();
+        }
+        let mut remaining = width - self.measure("...") as f32;
+        if remaining < 0.0 {
+            return String::new();
+        }
+        let mut short = String::new();
+        for cluster in name.graphemes(true) {
+            remaining -= self.measure(cluster) as f32;
+            if remaining < 0.0 {
+                break;
+            }
+            short.push_str(cluster);
+        }
+        short.truncate(short.trim_end().len());
+        short.push_str("...");
+        short
+    }
+
     /// A character's whole-pixel advance: the toolkit font's, or a full em for the CJK text the built-in faces lack
     /// (the CJK fallback font draws it a full em wide; the built-in face would answer its `?`).
     pub fn advance(&self, ch: char) -> i32 {
@@ -531,6 +555,41 @@ impl TextLayout<'_> {
         } else {
             placed
         }
+    }
+
+    /// The largest common name size that fits the computer choices,
+    /// down to 10 px. Longer labels at the minimum size get an ellipsis.
+    pub(crate) fn table_name_font<'b>(
+        &self,
+        names: impl Iterator<Item = &'b str> + Clone,
+        rect: Rectangle,
+        mut font: ControlFont,
+    ) -> ControlFont {
+        let width = (rect.width - 4.0).max(0.0);
+        let fits = |font| {
+            self.font(font, rect, 0.0).is_none_or(|face| names.clone().all(|name| face.measure(name) as f32 <= width))
+        };
+        if fits(font) {
+            return font;
+        }
+        let Some(px) = self.fonts.control_px(font, rect, 0.0, self.window_height, self.designed_height) else {
+            return font;
+        };
+        font.scale = FontScale::Table;
+        font.px = px;
+        while font.px > 10 {
+            font.px -= 1;
+            if fits(font) {
+                break;
+            }
+        }
+        font
+    }
+
+    /// port: `name` as it fits `rect` in `font`: whole, or cut where "..." after it still fits.
+    pub(crate) fn ellipsized_name(&self, name: &str, rect: Rectangle, font: ControlFont) -> String {
+        let Some(face) = self.font(font, rect, 0.0) else { return name.to_owned() };
+        face.fit_name(name, (rect.width - 4.0).max(0.0))
     }
 
     /// A one-line text label ([`label_line`]).

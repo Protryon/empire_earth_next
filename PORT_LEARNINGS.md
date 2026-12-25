@@ -49398,3 +49398,10 @@ manager can still have the host's timing table for a later line.
 
 The ordinary editor replay then matched all 9,358 lines. The two LAN clients resumed a shared queue
 with a private line playing and a public one waiting. All 2,077 checksums after the load matched.
+
+## The controls exercise clicked a barracks button with the capitol selected (2026-12-25)
+
+The house cost wood and stone as expected. The second lasso then selected the capitol alone, as recorded
+by `boxselect` in `ui-state.txt`. All four citizens had still been selected before that lasso. The test
+now keeps them for both buildings and checks the selection before using either command. The hot key, the
+button, the ground clicks and the proof of each purchase are unchanged.

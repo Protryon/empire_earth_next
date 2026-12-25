@@ -514,13 +514,156 @@ end
 local MOUNTED = {[14] = true, [15] = true, [19] = true, [41] = true}
 local SWORD_LINE = 4
 
--- After repeated failed approaches, give other visible guns priority.
--- If only the blocked one remains, try a shot from at least three tiles.
 local RANGED_REACH = 300
 
-local function siege_target(x, y, previous, blocked)
+-- Do not empty a patrol or turn around an outgoing raid. A rider
+-- already in contact or responding to another alarm stays put.
+local function screen_force(memory, x, y, dx, dy, now)
+    local busy = {}
+    local groups = memory.army and memory.army.groups or {}
+    for _, key in ipairs(ai.keys(groups)) do
+        local g = groups[key]
+        if g.manual or g.sea or g.air or g.role == "raid" or g.role == "push" or g.mission == 2
+            or (g.mission == 1 and g.x and g.x >= 0 and not near(g, x, y, 14)) then
+            for _, id in ipairs(g.units) do busy[id] = true end
+        end
+    end
+    local guard, riders = 0, {}
+    local fight = memory.militia and memory.militia.fight or {}
+    for _, id in ipairs(ai.units{category = "soldier", near = {x, y, 14}}) do
+        local u = R.unit(id)
+        if u and not u.inside and not busy[id] and (u.speed or 0) > 0 and (u.attack or 0) > 0
+            and R.class_of(u.type).domain == "land" and not siege_weapon(u) then
+            guard = guard + 1
+            if MOUNTED[R.class_of(u.type).family] and (u.range or 0) < RANGED_REACH and now >= (fight[id] or 0) then
+                local foe = u.action == "attack" and u.target and R.unit(u.target)
+                if not foe or not near(foe, u.x, u.y, 2) then
+                    riders[#riders+1] = {id = id, side = dx*(u.y-y) - dy*(u.x-x)}
+                end
+            end
+        end
+    end
+    if guard < 10 or #riders < 3 then return end
+    table.sort(riders, function(a, b)
+        local i, j = math.abs(a.side), math.abs(b.side)
+        if i ~= j then return i > j end
+        return a.id < b.id
+    end)
+    return riders, guard
+end
+
+-- Observe a slow column twice while still outside the town. Stage
+-- at the side nearest the outer rider, leaving four guards in place.
+local function stage_flank(memory, now, x, y, dx, dy, count)
+    local last = memory.siege_column
+    memory.siege_column = {time = now, dx = dx, dy = dy}
+    if not last or now - last.time > 4500 or dx*last.dx + dy*last.dy <= 0 then return end
+    local length = math.sqrt(dx*dx + dy*dy)
+    if length < 6 then return end
+    local riders, guard = screen_force(memory, x, y, dx, dy, now)
+    if not riders then return end
+    local side = riders[1].side >= 0 and 1 or -1
+    local ids = {}
+    for width = 7, 4, -1 do
+        local a = x + math.floor(0.5 + (dx*3 - dy*width*side) / length)
+        local b = y + math.floor(0.5 + (dy*3 + dx*width*side) / length)
+        local tile = ai.tile(a, b)
+        if tile and tile.explored then
+            local ready = {}
+            for i = 1, math.min(6, #riders, guard-4) do
+                local u = R.unit(riders[i].id)
+                if ai.reach(u.x, u.y, a, b) then ready[#ready+1] = u.id end
+            end
+            if #ready >= 3 then
+                for _, id in ipairs(ready) do
+                    if ai.move({id}, a, b, {forced = true}) == "ok" then ids[#ids+1] = id end
+                end
+                if #ids > 0 then break end
+            end
+        end
+    end
+    if #ids == 0 then return end
+    memory.siege_flank = {ids = ids, wait = now + 20000, deadline = now + 62000}
+    memory.next_flank = now + 90000
+    print(string.format("classic_lua siege.form enemy=%d guard=%d sent=%d", count, guard, #ids))
+    return memory.siege_flank
+end
+
+local function attack_gun(u, guns)
+    local target, best
+    for _, gun in ipairs(guns) do
+        local d = R.d2(u.x, u.y, gun.x, gun.y)
+        if (not best or d < best or d == best and gun.id < target.id)
+            and ai.can_hurt(u.type, gun.type) and ai.reach(u.x, u.y, gun.x, gun.y) then
+            target, best = gun, d
+        end
+    end
+    return target and (u.action == "attack" and u.target == target.id or ai.attack({u.id}, target.id) == "ok")
+end
+
+local function flank_column(view, memory, x, y, visible)
+    local now, flank = view.time, memory.siege_flank
+    if not flank and (view.era < ERA.bronze or #visible < 3 or now < (memory.next_flank or 0)) then
+        memory.siege_column = nil
+        return
+    end
+    local sx, sy, count, guns, engine = 0, 0, 0, {}, false
+    for _, id in ipairs(visible) do
+        local u = R.unit(id)
+        if u and not u.inside and (u.category == "soldier" or u.category == "siege")
+            and R.class_of(u.type).domain == "land" and ai.reach(x, y, u.x, u.y) then
+            -- If an engine is already visible, keep the ordinary response.
+            if siege_weapon(u) then
+                if not flank then
+                    memory.siege_column = nil
+                    return
+                end
+                engine = true
+            end
+            if near(u, x, y, 17) then
+                sx, sy, count = sx + u.x, sy + u.y, count + 1
+                if siege_weapon(u) and (u.range or 0) >= RANGED_REACH then guns[#guns+1] = u end
+            end
+        end
+    end
+    if not flank then
+        if count < 3 then memory.siege_column = nil; return end
+        flank = stage_flank(memory, now, x, y, sx//count-x, sy//count-y, count)
+        if not flank then return end
+    end
+    -- Turn only on visible artillery. If no gun appears, release
+    -- back to the ordinary guard. Keep a hard limit on any pursuit.
+    if #guns > 0 then flank.engaged = true end
+    -- Hand distant artillery and rams back to the ordinary response
+    -- as soon as they appear. The wing only chases nearby guns.
+    local done = count == 0 or now >= flank.deadline
+        or (#guns == 0 and (engine or flank.engaged or now >= flank.wait))
+    local assigned = {}
+    local mi = memory.militia or {}
+    memory.militia = mi
+    mi.fight = mi.fight or {}
+    for _, id in ipairs(flank.ids) do
+        local u = R.unit(id)
+        if u and not u.inside and u.player == memory.me then
+            local far = not near(u, x, y, 18)
+            if done or far then
+                if flank.engaged or far then ai.move({id}, x, y, {forced = true}) end
+            elseif not flank.engaged or attack_gun(u, guns) then
+                assigned[#assigned+1] = id
+                mi.fight[id] = math.max(mi.fight[id] or 0, now + 4000)
+            end
+        end
+    end
+    flank.ids = assigned
+    if #assigned == 0 then memory.siege_flank = nil end
+    return #assigned > 0
+end
+
+-- After repeated failed approaches, give other visible guns priority.
+-- If only the blocked one remains, try a shot from at least three tiles.
+local function siege_target(x, y, previous, blocked, visible)
     local target, best, screened
-    for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, SIEGE_RANGE}}) do
+    for _, id in ipairs(visible) do
         local u = R.unit(id)
         if u and not u.inside and siege_weapon(u) and ai.reach(x, y, u.x, u.y) then
             if blocked and blocked.id == id and blocked.hp == u.hp then
@@ -612,7 +755,9 @@ function M.counter_siege(view, memory)
     memory.next_siege_check = view.time + 3000
     local blocked = memory.siege_blocked
     if blocked and view.time >= blocked.retry then memory.siege_blocked = nil end
-    local target, ranged = siege_target(x, y, memory.siege_target, memory.siege_blocked)
+    local visible = ai.seen{enemy = true, armed = true, near = {x, y, SIEGE_RANGE}}
+    if flank_column(view, memory, x, y, visible) then return end
+    local target, ranged = siege_target(x, y, memory.siege_target, memory.siege_blocked, visible)
     memory.siege_target = target and target.id or nil
     if not target then return end
 

@@ -7,7 +7,7 @@ import sys
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (2, 3)]
 import game_log
-from pilots.recovery import priority
+from pilots.recovery import priority, training_receipt
 import sim_oracle
 
 
@@ -20,11 +20,7 @@ def batches(lines, player):
         fields = game_log.kv(line)
         if fields["result"] != "ok":
             continue
-        # Classic selects a single producer. The engine logs how many
-        # items it queued in n, including partial acceptance of a batch.
-        count = int(fields["n"])
-        if not 0 < count <= int(fields["b"]) <= 5:
-            raise ValueError("invalid training receipt for a single producer")
+        count = training_receipt.accepted(fields["n"], fields["b"])
         time = int(line.split()[1])
         if ms is not None and time != ms:
             if time < ms:

@@ -27,10 +27,17 @@ to its own [result tables](results/).
 * [Follow the original assault party through a retreat and a second attempt](CLASSIC_SIEGE_SORTIES.md).
 * [Replay the cavalry sortie that caught a Trebuchet after a breach](CLASSIC_GUN_ESCAPE.md).
 * [Follow infantry out of tower fire and measure what happens to the siege gun](CLASSIC_ESCORT_COVER.md).
+* [Track who takes the next shot when one soldier retreats](CLASSIC_ESCORT_REACH.md).
+* [Trace the requests behind an attack with twelve Catapults and no escort](CLASSIC_BATTERY_ESCORTS.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).
+* [How many guns should leave with an attack on a town?](CLASSIC_TOWN_BATTERIES.md)
+* [Replay real attack groups with extra infantry or siege](CLASSIC_FIELD_COLUMNS.md).
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
+* [Check the home guard and the roster actually sent on a raid](CLASSIC_RAID_MUSTER.md).
+* [Refill infantry, cavalry and gun targets after losses](CLASSIC_STANDING_FORCE.md).
+* [Send home cavalry around an approaching escort](CLASSIC_CAVALRY_FLANK.md).
 * [Follow a requested battery from the factory to the first five minutes of fighting](CLASSIC_ARMY_MARCH.md).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).
 * [Price the first Catapult range upgrade and follow the gun that paid](CLASSIC_CATAPULT_RANGE.md).

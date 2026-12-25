@@ -122,6 +122,9 @@ U.ledger_cost = U.cost
 function U.can_afford() return false end
 function U.workers() return 57 end
 function U.wanted_citizens() return 62 end
+-- The center has one paid soldier between the two citizens.
+function U.military_in_production_now() return 1 end
+view.income = {}
 local um = U.state(memory)
 um.enabled = true
 view.population_cap, view.population = 540, 61

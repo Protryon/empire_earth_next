@@ -13,6 +13,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import training_receipt
 import priority
 
 game_log = priority.game_log
@@ -52,7 +53,7 @@ def training_gaps(lines, seat, names):
                     refusals.append(ms)
                 continue
             into = hires if name in CITIZENS else (boats if "fishing_boat" in name else troops)
-            into.extend([ms]*int(d["b"]))
+            into.extend([ms]*training_receipt.accepted(d["n"], d["b"]))
         elif pending and verb == "next.cmd" and msg.startswith("research "):
             d = game_log.kv(msg)
             if int(d["a"]) == pending["epoch"] and d["result"] == "ok":

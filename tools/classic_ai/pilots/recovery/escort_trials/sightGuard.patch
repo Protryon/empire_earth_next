@@ -1,0 +1,36 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -260,6 +260,25 @@
+     return x+round(dx*back/dist), y+round(dy*back/dist)
+ end
+
++-- One class-wide level can give a Bronze battery room to outrange
++-- improved towers. Start when the attack party has an escort.
++local function range_order(g, u, now)
++    if u.type ~= "gun_siege04_catapult" or u.range > 700 or now < (g.check_range or 0) then return end
++    g.check_range = now + 15000
++    local q = ai.improve_cost(u.type, "range")
++    if not q or q.level ~= 1 or q.max < 1 then return end
++    local stock = ai.stock()
++    for _, res in ipairs({"food","wood","stone","gold","iron"}) do
++        if stock[res] < q[res] then return end
++    end
++    if ai.improve(u.id, 11) == "ok" then
++        print(string.format("classic_lua fort.range group=%d gun=%d type=%s range=%d level=%d price=%d/%d/%d/%d/%d"
++            .. " stock=%d/%d/%d/%d/%d",
++            g.id, u.id, u.type, u.range, q.level, q.food, q.wood, q.stone, q.gold, q.iron,
++            stock.food, stock.wood, stock.stone, stock.gold, stock.iron))
++    end
++end
++
+ -- Called before the ordinary raid strength check. Towers the
+ -- battery can shell safely need not send the whole force home.
+ function M.battery(g, recs, view)
+@@ -290,6 +309,7 @@
+         end
+     end
+     if escorts < 3 then return end
++    range_order(g, guns[1], now)
+     local ok, tower, wall, blocked = choose(g, recs, view, sx, sy, range)
+     if not ok then return end
+     if line and not blocked and not ai.unit(line.id) then

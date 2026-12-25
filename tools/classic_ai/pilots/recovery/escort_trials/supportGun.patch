@@ -1,0 +1,51 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1557,20 +1557,42 @@
+         end
+     end
+     local keep = math.min(3, math.max(1, #sel.slots//12))
+-    local take = math.min(12, guns-keep, #free-6)
+-    if take < 1 then return end
++    local take = math.min(12, guns-keep, math.max(0, #free-6))
++    local sponsor, funded, price = nil, 0
++    if take < 6 then
++        local by = candidate_classes(view, 0, "land")
++        for _, k in ipairs(ai.keys(by)) do
++            for _, c in ipairs(by[k]) do
++                if favorite_land_ok(c) and not TAC.SIEGE[c] and #U.producers(view,c,true)>0 then
++                    local goal = math.min(8-take, guns-keep-take)
++                    local cost, total = U.cost(c), 0
++                    for _, r in ipairs(R.RES) do total = total + (cost[r] or 0) end
++                    while goal > 0 and not U.can_afford(view, memory, cost, goal, c) do goal = goal-1 end
++                    if goal > 0 and (goal > funded or goal == funded and total < price) then
++                        sponsor, funded, price = c,goal,total
++                    end
++                end
++            end
++        end
++    end
++    if take+funded < 1 then return end
+     local slots = {}
+     for _, name in ipairs(sel.slots) do
+-        if TAC.SIEGE[name] and soldiers < take then
++        if TAC.SIEGE[name] and soldiers < take + funded then
+             soldiers = soldiers+1
+-            local u = free[soldiers]
+-            sel.held[#sel.held+1] = {id=u.id, type=u.type}
++            if soldiers <= take then
++                local u = free[soldiers]
++                sel.held[#sel.held+1] = {id=u.id, type=u.type}
++            else
++                slots[#slots+1] = sponsor
++            end
+         else
+             slots[#slots+1] = name
+         end
+     end
+     sel.slots = slots
+-    print(string.format("classic_lua fort.ready guns=%d free=%d join=%d first=%s", guns,#free,soldiers,free[1].type))
++    print(string.format("classic_lua fort.pick guns=%d free=%d join=%d order=%d class=%s",
++        guns,#free,take,funded,sponsor or "-"))
+ end
+
+ local function create_group(view, memory, kind, mission, target, why, naval, domain, preset)
