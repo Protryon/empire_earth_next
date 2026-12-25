@@ -1,5 +1,7 @@
 # The renderer on a real GPU: handoff to an agent on a Mac
 
+**Merged into `rust` on 2026-12-24** (see "Status"); new work starts from there. This is the record of the round.
+
 Branch `rust-gpu`, from `rust` at `553a8ea76d`. Written 2026-12-23 on a Windows machine without a GPU: everything here
 was drawn by DX12's software adapter (WARP) or by no adapter at all. The pictures are proven; **no speed is**, and
 nothing has run on Metal. Your work: run it on Metal, measure commit by commit, fix what Metal does differently, drop
@@ -324,4 +326,14 @@ to the base, and 12 differ by one level in the same 213 pixels of the interface.
   `af34295bc6`, with the processor's round: at `ca75ceda0b` 3,289 tests of `ee_render`, `ee_game` and `ee_iced`, the pictures of
   the core and procmodels sets and `tools/gates.sh` pass. `tools/gates.sh --iced` fails, in the same 22 screens and the
   same lobby timeout before the round (`39e365a3cb`) and after it. The BC7 pack itself was not run on Windows.
-- The branch is not merged into `rust`.
+- Merged into `rust` on 2026-12-24. `rust` had meanwhile made every model's draw one value with its own pose, state and
+  pass (`PosedModel`, `ScenePass`). Its design stands; the savings that still apply were put into it, and those for the
+  raster table's locks and the area rings' recolouring went with the code they were for.
+  - At `7050432d65` (`rust` at `3813d438a8` merged in): 10,600 tests of the workspace, `tools/gates.sh`, and 150 shots of
+    `tools/render_compare.py`'s sets (without `ui-world2d`, `two-games` and the surveys) against `rust`'s own build. They
+    differ in the main menu's version number and in up to 213 pixels of the interface by one level.
+  - `tools/gates.sh --iced` fails there, and in `rust`'s own build in the same screens: 4 of 8 of the tour, 18 of
+    70 of the interface, and the lobby's run, which waits for a unit limit of 500 that its click does not set.
+  - Later commits of `rust` were merged with a build and the tests of `ee_render`, `ee_iced` and `ee_game`, without the
+    live gates.
+- The compressed 4x pack must not be released before this is in `main`: older builds can't read it.
