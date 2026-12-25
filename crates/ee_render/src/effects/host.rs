@@ -1,15 +1,15 @@
 //! What the effects ask of the game. An effect's own state steps and is drawn without the World; whatever it needs
 //! from it goes through a trait: [`EffectHost`] for what every effect does, one trait for each question that several
 //! families have (here), and one beside each family's code for its own. No question has a default answer, so a host
-//! that forgets one does not compile. The game's answers are `effect_live.rs`; the tests script theirs.
+//! that forgets one does not compile. The game's answers are `live.rs`; the tests script theirs.
 
-use crate::gfx::effect_draw::EffectQueue;
-use crate::gfx::effect_orbit::EeGfxOrbital;
-use crate::gfx::effect_particle::{EeGfxParticleGround, EeGfxParticleTick};
-use crate::gfx::effect_record::EffectBase;
-use crate::gfx::effect_state::OpResult;
-use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::EeGfxTexture;
+use crate::effects::draw::EffectQueue;
+use crate::effects::orbit::EeGfxOrbital;
+use crate::effects::particle::{EeGfxParticleGround, EeGfxParticleTick};
+use crate::effects::record::EffectBase;
+use crate::effects::state::OpResult;
+use crate::effects::vent::EeGfxFrames;
+use crate::scene::draw_names::EeGfxTexture;
 use ee_base::fs::Result;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -42,7 +42,7 @@ pub trait EffectHost {
 
 /// The effects' own random sequence.
 pub trait RandomHost {
-    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
+    fn effect_random(&self) -> std::sync::Arc<crate::effects::state::EffectRandom>;
 }
 
 /// Where the effect's unit stands.

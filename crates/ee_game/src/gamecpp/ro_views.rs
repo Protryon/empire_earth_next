@@ -9,11 +9,11 @@ use ee_sim::unit_ids::EEUnitCategory;
 
 use ee_base::math::types::GeRectangle;
 use ee_render::frame::render_lists::{FrameLists, Layer};
-use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia};
-use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowGround, EeGfxUnitShadow};
 use ee_render::renderer::scene_pass::ScenePass;
 use ee_render::renderer::scene_state::SceneCamera;
 use ee_render::renderer::terrain_state::TerrainRender;
+use ee_render::scene::shadows::{EeGfxShadow, EeGfxShadowGround, EeGfxUnitShadow};
+use ee_render::scene::sky::{self, EeGfxTerrainFrame, EeGfxTerrainMedia};
 #[cfg(not(test))]
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
@@ -83,7 +83,7 @@ pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world
     if let Some(map) = s.map {
         draw_water(g, &owner.terrain_views.read(map));
     }
-    super::effect_queues_draw_in(g, ee_render::gfx::effect_draw::EffectQueue::Water);
+    super::effect_queues_draw_in(g, ee_render::effects::draw::EffectQueue::Water);
 }
 
 /// Draws the water through the wgpu terrain pass, from the frame's terrain.
@@ -138,7 +138,7 @@ fn gs_lists(lists: &FrameLists, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<
     for o in lists.objects_in(Layer::Shadow) {
         let Some(graphic) = &o.graphic else { continue };
         shadows.push(EeGfxShadow {
-            texture: ee_render::gfx::raster::EeGfxTexture::loaded(graphic.shadow_texture()),
+            texture: ee_render::scene::draw_names::EeGfxTexture::loaded(graphic.shadow_texture()),
             location: o.place(),
             scale: o.shadow_scale,
             opacity: o.opacity,
@@ -152,7 +152,7 @@ fn gs_lists(lists: &FrameLists, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<
         units.push(EeGfxUnitShadow {
             transformation: u.transformation,
             model: graphic.shadow_model(),
-            texture: ee_render::gfx::raster::EeGfxTexture::loaded(graphic.shadow_texture()),
+            texture: ee_render::scene::draw_names::EeGfxTexture::loaded(graphic.shadow_texture()),
             category: u.category,
             shadow_scale: u.shadow_scale,
             ground_z: u.ground_z,
@@ -172,11 +172,11 @@ pub fn ground_shadows_render_scene(g: &mut System, lists: &FrameLists, s: &Snaps
         gs_lists(lists, &mut shadows, &mut units);
         let ground = EeGfxShadowGround { space_map: s.space_map, tile_water: &|x, y| gs_tile_water(s, x, y) };
         let scene = g.renderer().pass_state(ScenePass::Ground);
-        g.drawn_in(scene, |l| ee_render::gfx::shadows::draw(l, &shadows, &units, &ground));
+        g.drawn_in(scene, |l| ee_render::scene::shadows::draw(l, &shadows, &units, &ground));
     }
     // the shadows are drawn, then the effects on the ground
     g.end_block(ee_render::renderer::RecordTarget::Shadows);
-    super::effect_queues_draw_in(g, ee_render::gfx::effect_draw::EffectQueue::Ground);
+    super::effect_queues_draw_in(g, ee_render::effects::draw::EffectQueue::Ground);
 }
 // ---- EEROTerrain
 
@@ -215,7 +215,7 @@ pub fn terrain_frame_starting(
     };
     #[cfg(not(test))]
     te_sky_meshes(g, &frame);
-    let out = g.drawn(|l| ro_terrain::frame(l, &frame));
+    let out = g.drawn(|l| sky::frame(l, &frame));
     let current = published.current();
     s.grid_runs = {
         // the terrain frame's fog and clouds, before its lighting pass
@@ -276,10 +276,10 @@ pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
 /// meshes built from the sky facts, and their textures, into the frame's description.
 #[cfg(not(test))]
 fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
-    use ee_render::gfx::ro_terrain::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
     use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad};
+    use ee_render::scene::sky::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
     // the sky's textures (the renderer's media: read before the renderer is borrowed)
-    let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures(g);
+    let (cloud_texture, star_texture) = ee_render::scene::sky::sky_textures(g);
     {
         let r = g.renderer();
         if r.frame_mut().is_none() {
@@ -289,7 +289,7 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
             TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear, opaque: false };
         let (mut cloud, mut stars) = (None, None);
         // the sky's own files and load, or the pack's file its load decoded
-        let mut sky = |name: &str, texture: ee_render::gfx::raster::EeGfxTexture| match decoded_as(
+        let mut sky = |name: &str, texture: ee_render::scene::draw_names::EeGfxTexture| match decoded_as(
             r,
             texture.material().map(|m| m.texture),
         ) {
@@ -338,7 +338,7 @@ fn te_terrain_frame(
         .map(|(texture, index)| (te_texture_named(g.renderer(), texture), index))
         .collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
-    let brush = s.brush.map(|tiles| (tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
+    let brush = s.brush.map(|tiles| (tiles, TE_BRUSH_COLOR, ee_render::scene::sky::HIGHLIGHT_OPACITY));
     let highlights: Vec<_> = brush.into_iter().chain(s.colored.iter().map(|c| (c.rect, c.color, c.opacity))).collect();
     let grid_runs = &s.grid_runs;
     let grid_phase = g.renderer().game_scene().clocks.grid_phase;
@@ -527,13 +527,13 @@ pub fn te_place_sky(g: &mut System) {
     let viewport = super::rast::frame_viewport(g);
     let orthographic = g.renderer().media().camera.orthographic();
     if let Some(sky) = g.renderer().frame_mut().and_then(|f| f.sky.as_mut()) {
-        ee_render::gfx::ro_terrain::place_sky(sky, &viewport, orthographic, fade, cloud);
+        ee_render::scene::sky::place_sky(sky, &viewport, orthographic, fade, cloud);
     }
 }
 
 /// The textures of the stars, the clouds (when on) and the area effects on the ground (returned).
-pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) -> ee_render::gfx::raster::EeGfxTexture {
-    ro_terrain::create_sky_model(l, &te_media())
+pub fn create_sky_model(l: &mut ee_render::scene::draw_list::DrawList) -> ee_render::scene::draw_names::EeGfxTexture {
+    sky::create_sky_model(l, &te_media())
 }
 
 /// The brush highlight's colour (`gBrushHighlightColor` 0x5293e8: GEColor's default white).
@@ -544,7 +544,7 @@ const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 /// effects, from the frame's snapshot; the sky is the wgpu sky pass's.
 pub fn terrain_render_scene(g: &mut System) {
     g.run_pass(ee_render::renderer::Pass::Terrain);
-    super::effect_queues_draw_in(g, ee_render::gfx::effect_draw::EffectQueue::Terrain);
+    super::effect_queues_draw_in(g, ee_render::effects::draw::EffectQueue::Terrain);
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)
@@ -580,7 +580,7 @@ pub struct Snapshot {
 impl Snapshot {
     /// The grid's mode one step forwards or backwards through 0..17, wrapping around.
     pub(crate) fn step_grid(&mut self, backwards: bool) {
-        self.grid_mode = ee_render::gfx::terrain::grid_mode_step(self.grid_mode, backwards);
+        self.grid_mode = ee_render::scene::sky_shapes::grid_mode_step(self.grid_mode, backwards);
     }
 }
 

@@ -1,7 +1,7 @@
 //! What every effect saves and how its operations end. A family's own state, steps and save are in its own file; the
 //! transitions that the simulation needs too are in `ee_sim::world::effect_store`.
 
-pub use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState, Region};
+pub use crate::effects::record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState, Region};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effects::EffectRandom;
@@ -224,5 +224,5 @@ pub fn save_2d<F: FileIo, P: EffectParts>(r: &EffectBase, f: &mut F, parts: &mut
 }
 
 #[cfg(test)]
-#[path = "effect_state_tests.rs"]
+#[path = "state_tests.rs"]
 mod tests;

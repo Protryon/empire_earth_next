@@ -10,7 +10,7 @@
 //!   5 between points from the point to one three tiles east;
 //!   6 line           along that line.
 //! `kind` makes an effect of another kind from the row, for the kinds that no row has (as the headless sweep does,
-//! `ee_render::gfx::effect_sweep`). It prints "TEST UI effect <row> site <site> handle <h>", handle 0 when none was
+//! `ee_render::effects::sweep`). It prints "TEST UI effect <row> site <site> handle <h>", handle 0 when none was
 //! made.
 //!
 //! "<seq> unit <form> <object> <x> <y> [<player> [<percent>]]" gives the local player (or the one of that number, 0: the
@@ -21,7 +21,7 @@
 //! it saw is remembered.
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
-use ee_render::gfx::sim_effects::args_of;
+use ee_render::effects::sim_effects::args_of;
 use ee_sim::ids::PlayerId;
 use ee_sim::world::effects::{EffectPlace, EffectRequest};
 use ee_sim::world::graphic_effects::GraphicKind;

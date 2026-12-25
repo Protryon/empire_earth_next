@@ -1,4 +1,4 @@
-//! effect_world.rs' tests: a missing map, a gate's posts, the clock an effect is stepped with.
+//! world.rs' tests: a missing map, a gate's posts, the clock an effect is stepped with.
 
 use super::*;
 use ee_base::math::types::{GeTransformation, GeVector};

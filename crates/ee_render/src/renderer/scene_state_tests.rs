@@ -64,7 +64,7 @@ fn a_set_up_lights_until_the_next_one_clears_the_light() {
         light_fade: 1.0,
         unit_lighting: true,
         unit_ambient_intensity: 0.5,
-        unit_light: crate::gfx::effects::EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 },
+        unit_light: crate::scene::quads::EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 },
         unit_light_intensity: 0.75,
         sun: ee_base::math::types::GeVector { x: 0.0, y: 0.0, z: -1.0 },
         ..Default::default()

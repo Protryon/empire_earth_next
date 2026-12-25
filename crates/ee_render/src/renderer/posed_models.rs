@@ -10,11 +10,11 @@ use ee_sim::geom::model_handle::ModelHandle;
 use super::model_store::ModelDrawState;
 use super::models::ModelState;
 use super::textures::MaterialTexture;
-use crate::gfx::beam::{self, EeGfxBeamVertex};
-use crate::gfx::effects::EeGfxTexCoord;
-use crate::gfx::raster::EeGfxModel;
+use crate::effects::beam_stretch::{self, EeGfxBeamVertex};
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
+use crate::scene::draw_names::EeGfxModel;
+use crate::scene::quads::EeGfxTexCoord;
 
 /// One draw of a model.
 #[derive(Clone, Debug, PartialEq)]
@@ -184,14 +184,14 @@ impl PosedPart<'_> {
                 coord: EeGfxTexCoord { u, v },
             })
             .collect();
-        beam::stretch(&mut stretched, length, width, scroll);
+        beam_stretch::stretch(&mut stretched, length, width, scroll);
         let points = stretched.iter().map(|v| [v.point.x, v.point.y, v.point.z]).collect();
         let uvs = stretched.iter().map(|v| [v.coord.u, v.coord.v]).collect();
         self.pose.edit_vertices(self.path, Some(points), uvs);
         let info = self.info(h);
         for j in 0..info.sub_models.len() {
             let mut t = info.sub_model(j).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
-            t.m[1][3] = beam::stretch_y(t.y(), length);
+            t.m[1][3] = beam_stretch::stretch_y(t.y(), length);
             let path = [self.path, &[j as u32]].concat();
             self.pose.set_internal_frame0(&path, t.m);
         }

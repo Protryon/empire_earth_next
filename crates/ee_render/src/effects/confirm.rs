@@ -13,20 +13,20 @@
 //!   restored.
 //! - Not saved, not even what all effects have.
 
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, FramesHost, PlaceHost};
+use crate::effects::record::EffectBase;
 use crate::gestate::CompareFunction;
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost};
-use crate::gfx::effect_record::EffectBase;
 use ee_base::fs::Result;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+use crate::scene::lighting::EeGfxLighting;
+use crate::scene::quads::EeGfxColor;
 
 const GREEN: EeGfxColor = EeGfxColor { red: 0.37, green: 1.0, blue: 0.37 };
 const ORANGE: EeGfxColor = EeGfxColor { red: 0.94, green: 0.61, blue: 0.26 };
@@ -341,5 +341,5 @@ pub fn confirm<H: ConfirmHost>(
 }
 
 #[cfg(test)]
-#[path = "effect_confirm_tests.rs"]
+#[path = "confirm_tests.rs"]
 mod tests;

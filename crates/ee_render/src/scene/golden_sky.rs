@@ -10,8 +10,8 @@
 
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::terrain::{cloud_layer, grid_mode_step, sky_frame};
+use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::sky_shapes::{cloud_layer, grid_mode_step, sky_frame};
 use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_sky.txt");

@@ -1,14 +1,14 @@
 //! The battlefield decal (shell holes and blood stains on level ground, fading over the last fifth of their time) and
 //! the 2D particle (a glow or a blended sprite, growing and fading): their set-up, steps, draws and saves. Where a
-//! decal goes (an impact, an animal's track) is in `effect_placement.rs`, how a particle flies in `effect_particle.rs`.
+//! decal goes (an impact, an animal's track) is in `placement.rs`, how a particle flies in `particle.rs`.
 
-use crate::gfx::effect_draw::{EffectQueue, Shown};
-use crate::gfx::effect_host::{EffectHost, ParticleHost, RandomHost};
-use crate::gfx::effect_particle::{
+use crate::effects::draw::{EffectQueue, Shown};
+use crate::effects::host::{EffectHost, ParticleHost, RandomHost};
+use crate::effects::particle::{
     load_particle, particle_set_up, particle_step, particle_update, save_particle, EeGfxParticleSetUp, Ground,
     ParticleGround,
 };
-use crate::gfx::effect_state::{
+use crate::effects::state::{
     identity, load_point, load_transformation, save_point, save_transformation, EffectOf, OpResult, SaveVersion, Stop,
 };
 use ee_base::fs::{FileIo, Result};
@@ -17,10 +17,10 @@ use ee_base::math::um;
 use ee_sim::world::effect_store::lifetime;
 use ee_sim::world::effects::EffectRandom;
 
-use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
-use crate::gfx::effect_record::ParticleState;
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp};
+use crate::effects::record::ParticleState;
+use crate::scene::draw_list::{DrawList, SpriteKind};
+use crate::scene::quads::EeGfxColor;
 
 /// The decal's and the particle's virtuals.
 pub fn decal<H: EffectHost>(
@@ -317,5 +317,5 @@ pub fn save_ambient<F: FileIo>(r: &EffectOf<'_, EeGfxEffectAmbient>, f: &mut F) 
 }
 
 #[cfg(test)]
-#[path = "effect_decal_tests.rs"]
+#[path = "decal_tests.rs"]
 mod tests;

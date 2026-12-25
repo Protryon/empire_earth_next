@@ -1,12 +1,12 @@
-//! `effect_weather.rs`'s virtuals: a rain and a snow over a mock map and the logging rasterizer.
+//! `weather.rs`'s virtuals: a rain and a snow over a mock map and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::gfx::effect_storm::{with_storm, EeGfxStormDrop, StormHost, Thunder};
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::mock_file::WordFile;
+use crate::effects::record::{of, own, own_mut};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
+use crate::effects::storm::{with_storm, EeGfxStormDrop, StormHost, Thunder};
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use std::sync::Arc;
 
@@ -131,7 +131,7 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     assert_eq!(r.base.bounding_radius, 1.5);
     assert_eq!(h.calls, vec!["move"]);
     assert_eq!(call(EffectOp::Queue, &mut r, &facts(), &mut h, &mut x), Ok(()));
-    assert_eq!(crate::gfx::raster::log_id(own!(r, Storm).model), 1);
+    assert_eq!(crate::scene::draw_names::log_id(own!(r, Storm).model), 1);
     assert_eq!(
         x.calls,
         vec![

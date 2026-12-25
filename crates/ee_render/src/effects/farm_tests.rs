@@ -1,11 +1,11 @@
-//! `effect_farm.rs`'s virtuals: a farm over a mock host and the logging rasterizer.
+//! `farm.rs`'s virtuals: a farm over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, SaveVersion, Stop};
-use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::mock_file::WordFile;
+use crate::effects::record::{of, own, own_mut};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, SaveVersion, Stop};
+use crate::scene::draw_names::{EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -473,8 +473,8 @@ fn farm_archive_keeps_legacy_boundaries_and_rejects_bad_motion_records() {
 fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
     fn saved(r: &mut EeGfxEffectRecord, h: &mut Host) -> Vec<u32> {
         let mut file = WordFile::default();
-        assert_eq!(crate::gfx::effect_state::save_base(&r.base, &mut file, 3, Some(4)), Ok(()));
-        assert_eq!(crate::gfx::effect_state::save_3d(&r.base, &mut file), Ok(()));
+        assert_eq!(crate::effects::state::save_base(&r.base, &mut file, 3, Some(4)), Ok(()));
+        assert_eq!(crate::effects::state::save_3d(&r.base, &mut file), Ok(()));
         assert_eq!(farm_file(false, of!(r, Farm), &mut file, SaveVersion::new(1, 0), h), Ok(()));
         file.items
     }

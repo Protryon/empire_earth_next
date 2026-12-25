@@ -13,16 +13,16 @@
 //! The jets are a list the record owns (`vent.parts`, made on first use, freed with the record). The host answers the
 //! tag points (`vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost, RandomHost};
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, FramesHost, PlaceHost, RandomHost};
 use ee_base::fs::Result;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
-use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
-use crate::gfx::lighting::EeGfxLighting;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp};
+use crate::effects::state::{identity, EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+use crate::scene::lighting::EeGfxLighting;
 
 /// ms between two matches of the jets to the damage.
 const COUNT_CHECK_TIME: f32 = 2000.0;
@@ -357,7 +357,7 @@ pub(crate) fn draw(
 }
 
 #[cfg(test)]
-#[path = "effect_vent_tests.rs"]
+#[path = "vent_tests.rs"]
 mod tests;
 
 /// `Load` or `Save`, which keep nothing of their own: the media's result on loading, else the base's.

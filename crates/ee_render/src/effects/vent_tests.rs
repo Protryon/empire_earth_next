@@ -1,10 +1,10 @@
-//! `effect_vent.rs`'s tests: the damage vent's virtuals over a mock host and the logging rasterizer.
+//! `vent.rs`'s tests: the damage vent's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_record::{of, own};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::record::{of, own};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
+use crate::scene::draw_names::{EeGfxTexture, LogRaster};
 use ee_base::fs::{Error, Result};
 use ee_sim::world::graphic_effects::GraphicKind;
 

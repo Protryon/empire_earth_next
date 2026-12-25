@@ -2,7 +2,7 @@
 //!
 //! - The particle (kind 0x39): placed at a point or a line's start (moving along its direction), set up with a random
 //!   turn and brightness, moved by the render queue (drag, gravity, wind, rise, a bounce off the terrain), drawn
-//!   after the water growing and fading (or additive), its position applied by the step (`effect_particle.rs` has how it
+//!   after the water growing and fading (or additive), its position applied by the step (`particle.rs` has how it
 //!   flies).
 //! - The emitter (kind 0x3a): at a point, along a line, or on a unit's tag point; each step it follows its unit's tag
 //!   point (the host's `emitter_unit`) or moves itself, ends with its unit or duration, plays its animation sound and
@@ -14,14 +14,14 @@
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
-use crate::gestate::CompareFunction;
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, ParticleHost, RandomHost};
-use crate::gfx::effect_particle::{
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, ParticleHost, RandomHost};
+use crate::effects::particle::{
     load_particle, particle_set_up, particle_step, particle_update, save_particle, EeGfxParticleSetUp, Ground,
     ParticleGround,
 };
-use crate::gfx::effect_state::{identity, load_point, save_point, EffectBase, EffectOf, OpResult, SaveVersion, Stop};
+use crate::effects::state::{identity, load_point, save_point, EffectBase, EffectOf, OpResult, SaveVersion, Stop};
+use crate::gestate::CompareFunction;
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -32,11 +32,11 @@ use ee_sim::world::effect_store::particle;
 pub use ee_sim::world::effect_store::particle::ParticleMotion as EeGfxEmitterMove;
 use ee_sim::world::effects::EffectRandom;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_record::ParticleState;
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::record::ParticleState;
+use crate::scene::draw_list::DrawList;
+use crate::scene::lighting::EeGfxLighting;
+use crate::scene::quads::EeGfxColor;
 
 /// A marching line's end: the unit it starts at or the one it goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +81,7 @@ pub trait MarchingLineHost: EffectHost {
 }
 
 /// The particles' and the emitter's ground through the host.
-fn ground<H: ParticleHost>(h: &mut H) -> crate::gfx::effect_particle::EeGfxParticleGround<'_> {
+fn ground<H: ParticleHost>(h: &mut H) -> crate::effects::particle::EeGfxParticleGround<'_> {
     h.particle_ground()
 }
 
@@ -529,7 +529,7 @@ pub fn save_emitter<F: FileIo>(r: &EffectOf<'_, EeGfxEffectEmitter>, f: &mut F) 
 }
 
 #[cfg(test)]
-#[path = "effect_particles_tests.rs"]
+#[path = "particles_tests.rs"]
 mod tests;
 
 /// The emitter's `Load` or `Save`; the base's result is ignored.

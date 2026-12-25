@@ -2,16 +2,16 @@
 //! while the unit plays the effect's animation between its frames (int params 1 to 3) unless it is a cloaked enemy's,
 //! flickering its scale with the game time. It is aimed when it turns on, and places the linked effect half way.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::EffectHost;
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
-use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::shot::{load_line, save_line, EeGfxEffectShot};
+use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult};
+use crate::scene::draw_list::DrawList;
 
 /// The beam's unit as its step reads it (`EEE3DCitizenBeam::Step`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -163,7 +163,7 @@ pub(crate) fn draw(
 }
 
 #[cfg(test)]
-#[path = "effect_beam_tests.rs"]
+#[path = "beam_tests.rs"]
 mod tests;
 
 /// `Load` or `Save`. The base's result is ignored on loading, where the media's error stops it.

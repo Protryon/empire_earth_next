@@ -1,6 +1,6 @@
 //! The effects' quads: the four vertices of a glow, a ground sprite, a ground quad, a blended sprite and a ground strip
 //! (colour, points, normal, texture coordinates and opacities), and the fog's fade at a point. The batches they go into
-//! are in `effect_batch.rs`. And the two shared plane models: a unit square on the ground facing up and one standing
+//! are in `quad_batches.rs`. And the two shared plane models: a unit square on the ground facing up and one standing
 //! facing -y, white, opaque, two triangles.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
@@ -8,7 +8,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
-use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
+use crate::scene::mesh::{Mesh, MeshTriangle, MeshVertex};
 
 pub use ee_base::math::types::GeColor as EeGfxColor;
 

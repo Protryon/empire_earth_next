@@ -1,12 +1,12 @@
-//! `effect_sprite.rs`'s virtuals over a mock host and the logging rasterizer.
+//! `sprite.rs`'s virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{own, own_mut, EffectState};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::mock_file::WordFile;
+use crate::effects::record::{own, own_mut, EffectState};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
+use crate::effects::vent::EeGfxFrames;
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 
 #[derive(Default)]

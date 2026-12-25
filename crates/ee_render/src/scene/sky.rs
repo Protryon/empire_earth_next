@@ -6,14 +6,14 @@
 use crate::renderer::models::StageOp;
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::raster::{EeGfxTexture, EeGfxTextureLoad};
-use crate::gfx::ro_media;
-use crate::gfx::terrain::{cloud_layer, sky_frame};
 use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, SkyLight, SkyMesh, SkyVertex};
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::{TextureId, TextureStage};
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::{EeGfxTexture, EeGfxTextureLoad};
+use crate::scene::media;
+use crate::scene::quads::EeGfxColor;
+use crate::scene::sky_shapes::{cloud_layer, sky_frame};
 
 /// `kHighlightOpacity`: the editor brush's highlight.
 pub const HIGHLIGHT_OPACITY: f32 = 0.5;
@@ -133,7 +133,7 @@ pub fn release_sky_models(x: &DrawList) {
     x.media(forget_sky_textures);
 }
 
-fn forget_sky_textures(media: &mut ro_media::SceneMedia) {
+fn forget_sky_textures(media: &mut media::SceneMedia) {
     (media.clouds, media.stars) = Default::default();
 }
 
@@ -312,8 +312,8 @@ pub fn place_sky(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::draw_list::DrawList;
-    use crate::gfx::raster::LogRaster;
+    use crate::scene::draw_list::DrawList;
+    use crate::scene::draw_names::LogRaster;
 
     #[test]
     fn the_sky_colours_are_the_tables_rows() {

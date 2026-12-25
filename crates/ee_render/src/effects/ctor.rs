@@ -1,10 +1,10 @@
-//! How an effect is made: each attaches to its unit and its graphic effect (`effect_obj.rs`), takes the points, the
-//! units and what is read of the unit into its record, and starts as its kind does (`effect_live.rs`). The units, their
-//! classes, stats, owners and physical models are read through `ee_sim::world`'s views and `effect_reads.rs`.
+//! How an effect is made: each attaches to its unit and its graphic effect (`effect.rs`), takes the points, the
+//! units and what is read of the unit into its record, and starts as its kind does (`live.rs`). The units, their
+//! classes, stats, owners and physical models are read through `ee_sim::world`'s views and `reads.rs`.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 
-use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use crate::effects::reads::{EffectScope, GraphicEffectId};
 use ee_data::known;
 use ee_sim::ids::ClassId;
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -14,14 +14,14 @@ use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::UnitView;
 
-use crate::gfx::effect_decal::{ambient_new, EeGfxAmbientNew};
-use crate::gfx::effect_obj::{self as obj, EffectRef};
-use crate::gfx::effect_op::{Breath, EffectOp, EffectStart};
-use crate::gfx::effect_particle::Ground;
-use crate::gfx::effect_record::{ParticleState, TracerState};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectState};
-use crate::gfx::manager_obj::EeGfxEffectArgs;
-use crate::gfx::{effect_reads, effect_world};
+use crate::effects::decal::{ambient_new, EeGfxAmbientNew};
+use crate::effects::effect::{self as obj, EffectRef};
+use crate::effects::live_effects::EeGfxEffectArgs;
+use crate::effects::op::{Breath, EffectOp, EffectStart};
+use crate::effects::particle::Ground;
+use crate::effects::record::{ParticleState, TracerState};
+use crate::effects::state::{EeGfxEffectRecord, EffectState};
+use crate::effects::{reads, world};
 use ee_sim::world::effect_store::{
     launch::{self, WeaponSite},
     projectile::ProjectileView,
@@ -65,8 +65,8 @@ pub(crate) enum Geometry {
     Smoke { at: Ge3DPoint, radius: f32 },
     Particle { at: Option<Ge3DPoint>, tile: (i64, i64), half: f32 },
     Launch(ProjectileLaunch),
-    Breath { physical: effect_reads::Physical, animation: usize, unit_type: ClassId, moving: bool },
-    Projectile { target: effect_reads::Physical, high_arc: bool },
+    Breath { physical: reads::Physical, animation: usize, unit_type: ClassId, moving: bool },
+    Projectile { target: reads::Physical, high_arc: bool },
 }
 
 pub(crate) fn geometry(
@@ -84,22 +84,21 @@ pub(crate) fn geometry(
     let source = || from.expect("the entry's unit");
     let class = || &source().class_in(world).expect("the unit's class").unit_class().fields;
     let shooter = || source().complex_unit_in(world).expect("the shooter's complex unit");
-    let target =
-        || effect_reads::physical(&to.and_then(|u| u.complex_unit_in(world)).expect("the target's complex unit"));
+    let target = || reads::physical(&to.and_then(|u| u.complex_unit_in(world)).expect("the target's complex unit"));
     match (entry, kind) {
         (Unit, GraphicKind::DESTRUCTION_SMOKE) => {
-            Geometry::Smoke { at: position(&effect_reads::physical(&shooter()).location), radius: class().scale * 0.5 }
+            Geometry::Smoke { at: position(&reads::physical(&shooter()).location), radius: class().scale * 0.5 }
         }
         (Unit, GraphicKind::PARTICLE_2D) => Geometry::Particle {
-            at: source().complex_unit_in(world).map(|c| position(&effect_reads::physical(&c).location)),
+            at: source().complex_unit_in(world).map(|c| position(&reads::physical(&c).location)),
             tile: source().tile_or_far(),
             half: class().tile_size as f32 * 0.5,
         },
         (BetweenUnits, GraphicKind::WINTER_BREATH) => {
             let c = shooter();
             Geometry::Breath {
-                physical: effect_reads::physical(&c),
-                animation: effect_reads::animation(&c),
+                physical: reads::physical(&c),
+                animation: reads::animation(&c),
                 unit_type: class().unit_type,
                 moving: c.complex_fields().velocity != 0.0,
             }
@@ -142,14 +141,14 @@ fn launch_projectile(
         _ => unreachable!("projectile entry"),
     };
     let request = EffectRequest { graphic_effect: g, place };
-    let (projectile, view) = effect_reads::EffectUnit { token, handle: from, id: None }
+    let (projectile, view) = reads::EffectUnit { token, handle: from, id: None }
         .with_views(sim_world, |views| launch.resolve(views.world, request))
         .expect("admitted projectile");
     edit(e, |r| match (view, &mut r.own) {
         (ProjectileView::Shot { path, flight, color }, EffectState::Shot(shot)) => {
             shot.path = path;
             shot.speed = flight.speed;
-            shot.color = crate::gfx::effects::EeGfxColor { red: color[0], green: color[1], blue: color[2] };
+            shot.color = crate::scene::quads::EeGfxColor { red: color[0], green: color[1], blue: color[2] };
         }
         (ProjectileView::Beam { tag, point }, EffectState::Tracer(TracerState { tracer, .. })) => {
             tracer.target_point = point;
@@ -168,7 +167,7 @@ fn weapon_point(
     site: WeaponSite,
     sim_world: &ee_sim::World,
 ) -> (Ge3DPoint, bool) {
-    effect_reads::EffectUnit { token, handle: unit, id: None }
+    reads::EffectUnit { token, handle: unit, id: None }
         .read(sim_world, |world, unit| launch::weapon_point(world, &unit, site))
 }
 
@@ -181,7 +180,7 @@ fn start_particle(
     sim_world: &ee_sim::World,
 ) {
     e.set_position(at);
-    let now = effect_world::tick(token, sim_world).game_clock;
+    let now = world::tick(token, sim_world).game_clock;
     let duration = token.graphic(obj::graphic_effect_of(e)).fields().duration as f32;
     edit(e, |r| {
         let EffectState::Particle2d(ParticleState { particle, .. }) = &mut r.own else { return };
@@ -205,8 +204,7 @@ fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: 
     if kind == GraphicKind::DECAL {
         let f = token.graphic(obj::graphic_effect_of(e)).fields();
         let n = EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1, flag1: f.flag1 };
-        let ground =
-            crate::gfx::effect_particle::EeGfxParticleGround::Terrain(crate::gfx::effect_reads::terrain(sim_world));
+        let ground = crate::effects::particle::EeGfxParticleGround::Terrain(crate::effects::reads::terrain(sim_world));
         edit(e, |r| {
             if let EffectState::Decal(decal) = &mut r.own {
                 ambient_new(&token.session.effect_random, decal, at, &n, &mut Ground(&ground));
@@ -257,7 +255,7 @@ fn on_unit(
             Some(p) => p,
             None => {
                 let (x, y) = (half + tile.0 as i32 as f32, half + tile.1 as i32 as f32);
-                let terrain = crate::gfx::effect_reads::terrain(sim_world);
+                let terrain = crate::effects::reads::terrain(sim_world);
                 let z = if terrain.is_valid_tile(tile.0 as _, tile.1 as _) { terrain.mesh_z(x, y) } else { 0.0 };
                 Ge3DPoint { x, y, z }
             }
@@ -350,9 +348,9 @@ fn between_units(
     attach(token, e, None, g, kind, false, sim_world);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
         let mut t = physical.location;
-        let mouths = effect_world::unit_object(token, from, sim_world)
-            .and_then(|g| g.tag_points(animation, effect_reads::TagKind::MOUTH));
-        crate::gfx::tags::scale(&mut t, physical.scale);
+        let mouths =
+            world::unit_object(token, from, sim_world).and_then(|g| g.tag_points(animation, reads::TagKind::MOUTH));
+        crate::effects::tags::scale(&mut t, physical.scale);
         let at = match mouths.as_ref() {
             Some(list) => list.at(0, physical.frame, &t, None),
             None => mouth_point(unit_type, &t),
@@ -370,9 +368,9 @@ fn between_units(
         if projectile { WeaponSite::ProjectileBetweenUnits } else { WeaponSite::BlastBetweenUnits },
         sim_world,
     );
-    crate::gfx::tags::scale(&mut t, target.scale);
+    crate::effects::tags::scale(&mut t, target.scale);
     let mut end =
-        t.apply_point(effect_world::unit_object(token, to, sim_world).map(|g| g.default_point()).unwrap_or_default());
+        t.apply_point(world::unit_object(token, to, sim_world).map(|g| g.default_point()).unwrap_or_default());
     if high_arc {
         end.z += TARGET_LIFT;
     }
@@ -393,7 +391,7 @@ pub(crate) fn construct<'a>(
     sim_world: &mut ee_sim::World,
 ) -> (EffectRef<'a>, Option<Projectile>) {
     let kind = GraphicKind(fields.kind);
-    let e = EffectRef::new(effect_world::regions(sim_world), units, token.graphics);
+    let e = EffectRef::new(world::regions(sim_world), units, token.graphics);
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
         return (e, Some(launch_projectile(token, e, a, fields, launch, sim_world)));

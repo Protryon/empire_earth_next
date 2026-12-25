@@ -5,15 +5,15 @@
 //! This is simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random
 //! numbers are drawn in a fixed order and count, and the f32 operations keep their order.
 
-use crate::gfx::effect_obj::{with_record, EffectId};
-use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use crate::effects::effect::{with_record, EffectId};
+use crate::effects::reads::{EffectScope, GraphicEffectId};
 use ee_data::known;
 use ee_sim::ids::ClassId;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arctan2, um_cos};
 
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectRandom, EffectState};
+use crate::effects::state::{EeGfxEffectRecord, EffectRandom, EffectState};
 
 /// What the placement reads from a graphic effect: its chance to be made at all, the chance and the width of a step
 /// aside, how many decals an impact leaves and how far they spread, and its linked effects.
@@ -64,7 +64,7 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         }
     }
     fn next(&mut self, effect: Option<EffectId>, sim_world: &ee_sim::World) -> Option<EffectId> {
-        crate::gfx::effect_obj::current_next(self.token, effect, sim_world)
+        crate::effects::effect::current_next(self.token, effect, sim_world)
     }
     fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
         with_record(self.token.effects().at(effect), |r| test(r)).unwrap_or(false)
@@ -77,10 +77,10 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         });
     }
     fn height(&mut self, point: &Ge3DPoint, sim_world: &ee_sim::World) -> f32 {
-        crate::gfx::effect_reads::terrain(sim_world).mesh_z(point.x, point.y)
+        crate::effects::reads::terrain(sim_world).mesh_z(point.x, point.y)
     }
     fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, sim_world: &mut ee_sim::World) {
-        let _ = crate::gfx::effect_obj::place(self.token, effect, *point, sim_world);
+        let _ = crate::effects::effect::place(self.token, effect, *point, sim_world);
     }
 }
 
@@ -250,7 +250,7 @@ impl EeGfxDecalHost<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_record::{own, own_mut};
+    use crate::effects::record::{own, own_mut};
     use ee_sim::world::graphic_effects::GraphicKind;
 
     struct Log {

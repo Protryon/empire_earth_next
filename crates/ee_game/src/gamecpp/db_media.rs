@@ -27,12 +27,12 @@ use ee_data::tables::{
     terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
     EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::models::AddressMode;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::textures::TextureStage;
+use ee_render::scene::draw_names::EeGfxTextureLoad;
 use ee_sim::ids::{ButtonHandle, ClassId, GraphicObjectHandle};
 
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).

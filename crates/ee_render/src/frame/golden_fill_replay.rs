@@ -16,10 +16,10 @@ use ee_sim::ids::{ClassId, PlayerHandle, TechnologyId, UnitClassHandle, UnitId};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
+use crate::effects::reads::Gobj;
 use crate::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
 use crate::frame::render_lists::{RenderObject, RenderUnit};
-use crate::gfx::effect_reads::Gobj;
-use crate::gfx::effects::EeGfxColor;
+use crate::scene::quads::EeGfxColor;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -889,8 +889,8 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
 #[test]
 fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
     let _lock = REPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    use crate::effects::views;
     use crate::frame::fill::unit_drawn_facts;
-    use crate::gfx::effect_views;
     use ee_sim::world::{PlayerView, TileView};
     let g = parse();
     let mut checked = 0;
@@ -904,31 +904,31 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
             {
                 let u = UnitView::from_world_id(sw, w.unit_ids[i]);
                 let p = PlayerView::from_world_handle(sw, current);
-                assert_eq!(effect_views::unit_scale(u).to_bits(), stats.scale.to_bits());
-                assert_eq!(effect_views::selection_size(sw, u).to_bits(), class.selection.to_bits());
-                assert_eq!(effect_views::max_hit_points(u), stats.max);
-                assert_eq!(effect_views::unit_class_scale(sw, u).to_bits(), class.scale.to_bits());
-                assert_eq!(effect_views::has_complex(sw, u), k.complex.is_some());
-                let tile = effect_views::unit_tile(sw, u);
+                assert_eq!(views::unit_scale(u).to_bits(), stats.scale.to_bits());
+                assert_eq!(views::selection_size(sw, u).to_bits(), class.selection.to_bits());
+                assert_eq!(views::max_hit_points(u), stats.max);
+                assert_eq!(views::unit_class_scale(sw, u).to_bits(), class.scale.to_bits());
+                assert_eq!(views::has_complex(sw, u), k.complex.is_some());
+                let tile = views::unit_tile(sw, u);
                 assert_eq!((tile.size, tile.x, tile.y), (class.tile as f32, k.tile.0 as f32, k.tile.1 as f32));
                 let owner = &g.players[k.player];
                 let enemy = k.player != f.current && g.players[f.current].enemies[k.player] != 0 && k.player != 0;
-                assert_eq!(effect_views::confirm_enemy(sw, u, p), enemy);
+                assert_eq!(views::confirm_enemy(sw, u, p), enemy);
                 if let Some(c) = &k.complex {
-                    assert_eq!(effect_views::unit_location(sw, u).m, c.transform);
-                    let color = effect_views::player_color(sw, u);
+                    assert_eq!(views::unit_location(sw, u).m, c.transform);
+                    let color = views::player_color(sw, u);
                     assert_eq!([color.red, color.green, color.blue], owner.color);
                     let complex = u.unwrap().complex_unit_in(sw).unwrap();
                     assert_eq!(
                         ee_sim::world::effect_store::IconFrame::owned_by(sw, complex, p),
                         k.player == f.current && c.built
                     );
-                    let vent = effect_views::vent_unit(sw, u);
+                    let vent = views::vent_unit(sw, u);
                     assert_eq!(
                         (vent.dead, vent.max_hit_points),
                         (c.command == Some(EEUnitActionID::kActionDead), stats.max as f32)
                     );
-                    let farm = effect_views::farm_unit(sw, u);
+                    let farm = views::farm_unit(sw, u);
                     assert_eq!(
                         (farm.tile, farm.tile_size, farm.built),
                         (
@@ -938,7 +938,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                         )
                     );
                     assert_eq!(
-                        effect_views::market_unbuilt(sw, u),
+                        views::market_unbuilt(sw, u),
                         class.kind == ClassId::new(0x321) && !c.built && !c.foundation
                     );
                 }

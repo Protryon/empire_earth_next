@@ -10,9 +10,9 @@ use super::models::{Blend, Depth, Lighting, MeshData, ModelDraws, ModelState, Mo
 use super::terrain::{Fog, TerrainSampler};
 use crate::gestate::{CompareFunction, CullMode};
 
-/// `kShadowHeight`: the shadows' lift above the ground plane (`gfx/shadows.rs`).
+/// `kShadowHeight`: the shadows' lift above the ground plane (`scene/shadows.rs`).
 pub const SHADOW_HEIGHT: f32 = 0.01;
-/// `kShadowFade`: a unit's shadow shrinks by this per unit of height above the ground (`gfx/shadows.rs`).
+/// `kShadowFade`: a unit's shadow shrinks by this per unit of height above the ground (`scene/shadows.rs`).
 pub const SHADOW_FADE: f32 = 0.1;
 
 /// One frame's recorded ground shadows and their sampler settings.
@@ -46,7 +46,7 @@ impl ShadowDraws {
 }
 
 /// The shared `StaticShadow` unit square in the ground plane (`z = 0`), white, two triangles (`[0, 3, 1], [0, 2, 3]`),
-/// matching `gfx/shadows.rs::create_shadow_model`.
+/// matching `scene/shadows.rs::create_shadow_model`.
 pub fn static_shadow_mesh() -> MeshData {
     let corners = [(-0.5, 0.5, 0.0, 0.0), (0.5, 0.5, 1.0, 0.0), (-0.5, -0.5, 0.0, 1.0), (0.5, -0.5, 1.0, 1.0)];
     let vertices = corners
@@ -85,7 +85,7 @@ pub fn shadow_state(fog: Option<Fog>, light_fade: f32) -> ModelState {
     }
 }
 
-/// A unit's ground-shadow scale after height fade (`gfx/shadows.rs::draw_unit_shadows`), or `None` when the unit casts
+/// A unit's ground-shadow scale after height fade (`scene/shadows.rs::draw_unit_shadows`), or `None` when the unit casts
 /// no shadow (`shadow_scale <= 0` or `height >= 10`).
 pub fn unit_shadow_scale(scale: f32, class_scale: f32, shadow_scale: f32, z: f32, ground_z: f32) -> Option<f32> {
     if shadow_scale <= 0.0 || shadow_scale.is_nan() {

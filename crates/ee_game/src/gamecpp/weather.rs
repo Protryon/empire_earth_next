@@ -16,11 +16,11 @@ use ee_sim::world::game_hooks::GameWorld;
 use ee_sim::world::game_hooks::SharedWorld;
 
 use ee_base::fs::{self, GameFile};
-use ee_render::gfx::effect_obj::{self, EffectLink, EffectRef};
-use ee_render::gfx::effect_state::EffectState;
-use ee_render::gfx::effect_storm::ArchivedStorm;
-use ee_render::gfx::effect_storm::EeGfxEffectStorm;
-use ee_render::gfx::manager_obj::EeGfxEffectManager;
+use ee_render::effects::effect::{self, EffectLink, EffectRef};
+use ee_render::effects::live_effects::EeGfxEffectManager;
+use ee_render::effects::state::EffectState;
+use ee_render::effects::storm::ArchivedStorm;
+use ee_render::effects::storm::EeGfxEffectStorm;
 
 /// The effect that shows a storm.
 fn storm_effect(rain: bool) -> EEGraphicEffectID {
@@ -68,7 +68,7 @@ impl StormVisual for StormEffect {
 }
 
 fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EeGfxEffectStorm)) {
-    effect_obj::with_record(e, |record| {
+    effect::with_record(e, |record| {
         if let EffectState::Storm(storm) = &mut record.own {
             edit(storm)
         }
@@ -89,7 +89,7 @@ pub(super) fn restore_geometry(
     for storm in sim_world.storms.storms_mut(manager) {
         let archived = source.as_ref().and_then(|m| m.visual(storm.handle as u32));
         let footprint = archived.and_then(|archived| {
-            ee_render::gfx::effect_obj::with_record(archived.get(), |record| match &record.own {
+            ee_render::effects::effect::with_record(archived.get(), |record| match &record.own {
                 EffectState::Storm(storm) => Some(([storm.center_x, storm.center_y], storm.tiles().to_vec())),
                 _ => None,
             })
@@ -147,7 +147,7 @@ fn publish_move(sim_world: &ee_sim::World, e: EffectRef<'_>, state: &StormState)
         storm.set_tiles(&state.tiles);
         (storm.center_x, storm.center_y) = (x, y);
     });
-    effect_obj::with_record(e, |record| record.base.bounding_radius = radius(bounds));
+    effect::with_record(e, |record| record.base.bounding_radius = radius(bounds));
     let mut t = ee_base::math::types::GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;

@@ -1,12 +1,12 @@
-//! `effect_icons.rs`'s virtuals over the scripted host and the logging rasterizer.
+//! `icons.rs`'s virtuals over the scripted host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_2d_mock::Host;
-use crate::gfx::effect_draw::{drawn_effect, TestPictures};
-use crate::gfx::effect_file_mock::TypedFile;
-use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{EeGfxEffectRecord, Stop};
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, TestPictures};
+use crate::effects::mock_2d::Host;
+use crate::effects::mock_file::TypedFile;
+use crate::effects::record::{of, own, own_mut};
+use crate::effects::state::{EeGfxEffectRecord, Stop};
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_sim::world::graphic_effects::GraphicKind;
 

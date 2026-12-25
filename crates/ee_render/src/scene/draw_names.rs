@@ -1,5 +1,5 @@
 //! What a draw names: a model, a texture and its load, a label, a line, the fog. The draws themselves go through a
-//! [`DrawList`](crate::gfx::draw_list::DrawList); the tests log one (`DrawList::log_lines` into a `LogRaster`, the
+//! [`DrawList`](crate::scene::draw_list::DrawList); the tests log one (`DrawList::log_lines` into a `LogRaster`, the
 //! tests' answers).
 //!
 //! Drawn only (the renderer's thread).
@@ -10,18 +10,18 @@ use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::GeTransformation;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
-#[cfg(test)]
-use crate::gfx::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};
-use crate::gfx::effects::EeGfxColor;
-#[cfg(test)]
-use crate::gfx::lighting::EeGfxLightingInputs;
-#[cfg(test)]
-use crate::gfx::raster_direct;
 use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::AddressMode;
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture, TextureStage};
+#[cfg(test)]
+use crate::scene::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};
+#[cfg(test)]
+use crate::scene::lighting::EeGfxLightingInputs;
+use crate::scene::quads::EeGfxColor;
+#[cfg(test)]
+use crate::scene::tables;
 use ee_sim::geom::model_handle::ModelHandle;
 
 /// A model to draw: none, a loaded one (a node of the model cache: the units' and effects' models, R4.5b step 6) or
@@ -184,7 +184,7 @@ pub struct LogRaster {
     /// the models made (`create_model`) in the order made; they are built in `tables`
     pub made: Vec<EeGfxModel>,
     /// the log's raster tables (the built models, the animated textures), which its draw lists share
-    pub tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>,
+    pub tables: std::rc::Rc<std::cell::RefCell<tables::TestTables>>,
     /// whether the scene has an alpha test
     pub alpha_testing: bool,
 }

@@ -1,16 +1,16 @@
-//! The 2D vortex (kind 0x31): the graphic object's own model spun at a point, its orbiting parts (`effect_orbit.rs`;
+//! The 2D vortex (kind 0x31): the graphic object's own model spun at a point, its orbiting parts (`orbit.rs`;
 //! only a loaded effect has them, as in the original) at the angles the draw keeps, all 0.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost};
-use crate::gfx::effect_record::VortexState;
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, OrbitalHost, PlaceHost};
+use crate::effects::record::VortexState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_orbit::{orbitals, turn_orbitals};
-use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::orbit::{orbitals, turn_orbitals};
+use crate::effects::state::{EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
 
 /// What the vortex asks.
 pub trait VortexHost: EffectHost + PlaceHost + OrbitalHost {
@@ -134,5 +134,5 @@ pub(crate) fn draw(r: Shown<'_, VortexState>, g: &EeGfxGraphicFacts, pictures: &
 }
 
 #[cfg(test)]
-#[path = "effect_vortex_tests.rs"]
+#[path = "vortex_tests.rs"]
 mod tests;

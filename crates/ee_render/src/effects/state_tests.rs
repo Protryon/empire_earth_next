@@ -1,24 +1,24 @@
 //! The effects' own steps and what they save.
 
 use super::*;
-use crate::gfx::effect_aged::{aged_step, load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick};
-use crate::gfx::effect_damage::{
+use crate::effects::aged::{aged_step, load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick};
+use crate::effects::damage::{
     damaged_step, load_damaged, save_damaged, DamagedHost, EeGfxDamagedTick, EeGfxEffectLists,
 };
-use crate::gfx::effect_decal::{ambient_new, ambient_step, load_ambient, save_ambient, EeGfxAmbientNew};
-use crate::gfx::effect_file_mock::TypedFile;
-use crate::gfx::effect_icons::{marching_offsets, square_icon, square_radius};
-use crate::gfx::effect_particle::{
+use crate::effects::decal::{ambient_new, ambient_step, load_ambient, save_ambient, EeGfxAmbientNew};
+use crate::effects::icons::{marching_offsets, square_icon, square_radius};
+use crate::effects::mock_file::TypedFile;
+use crate::effects::particle::{
     load_particle, particle_set_up, particle_step, particle_update, save_particle, EeGfxEffectParticle,
     EeGfxParticleSetUp, EeGfxParticleTick, ParticleGround,
 };
-use crate::gfx::effect_particles::{
+use crate::effects::particles::{
     emitter_begin, emitter_burst, emitter_move, load_emitter, save_emitter, EeGfxEmitterBurst, EeGfxEmitterMove,
     EmitterHost,
 };
-use crate::gfx::effect_parts::{load_plume, plume_new, plume_step, save_plume, EeGfxEffectPlume, EeGfxPlumeTick};
-use crate::gfx::effect_record::{of, own, own_mut, seen};
-use crate::gfx::effect_smoke::{
+use crate::effects::parts::{load_plume, plume_new, plume_step, save_plume, EeGfxEffectPlume, EeGfxPlumeTick};
+use crate::effects::record::{of, own, own_mut, seen};
+use crate::effects::smoke::{
     load_smoke, save_smoke, smoke_set_up, smoke_step, EeGfxEffectSmoke, EeGfxSmokeSetUp, EeGfxSmokeTick, SmokeHost,
     SmokeUnit,
 };

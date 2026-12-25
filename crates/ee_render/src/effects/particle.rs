@@ -1,8 +1,8 @@
 //! One particle that flies by itself: the 2D and the 3D kind, set up, moved, bounced off the terrain, saved. The
-//! families that send them out are in `effect_particles.rs` and `effect_decal.rs`.
+//! families that send them out are in `particles.rs` and `decal.rs`.
 
-use crate::gfx::effect_record::{EffectOf, ParticleState};
-use crate::gfx::effect_state::{load_point, save_point, OpResult, SaveVersion, Stop};
+use crate::effects::record::{EffectOf, ParticleState};
+use crate::effects::state::{load_point, save_point, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::lifetime::Motion;

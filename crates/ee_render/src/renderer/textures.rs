@@ -10,8 +10,8 @@ use std::sync::Arc;
 use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
 use super::texture_files::{self, TextureFiles, TexturePack, TextureRequest};
-use crate::gfx::raster::EeGfxTextureLoad;
 use crate::holder::{Held, Holder};
+use crate::scene::draw_names::EeGfxTextureLoad;
 
 /// An RGBA image, 8 bits a channel, top row first.
 #[derive(Clone, Debug, PartialEq, Eq)]

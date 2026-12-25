@@ -11,8 +11,8 @@
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::geom::viewport::GeViewport;
 
-use crate::gfx::effects::*;
-use crate::gfx::golden_placement::viewport;
+use crate::scene::golden_placement::viewport;
+use crate::scene::quads::*;
 use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_quads.txt");

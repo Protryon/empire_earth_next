@@ -2,18 +2,18 @@
 //! they are made (the weapon tag point, the target's model point, the breath's mouth point and the unit's scaled
 //! location) comes with the record.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, FramesHost, RandomHost, WindHost};
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, FramesHost, RandomHost, WindHost};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_op::{Breath, EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_sprite::EeGfxEffectSprite;
-use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::op::{Breath, EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::sprite::EeGfxEffectSprite;
+use crate::effects::state::{load_point, save_point, EffectOf, OpResult, Stop};
+use crate::scene::draw_list::{DrawList, SpriteKind};
+use crate::scene::quads::EeGfxColor;
 
 /// Whether `kind` is one of this file's: the winter breath or the 2D projectile.
 pub fn is_trail(kind: GraphicKind) -> bool {
@@ -295,5 +295,5 @@ pub(crate) fn draw(
 }
 
 #[cfg(test)]
-#[path = "effect_trail_tests.rs"]
+#[path = "trail_tests.rs"]
 mod tests;

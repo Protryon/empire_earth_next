@@ -3,9 +3,9 @@
 //! area effect of that kind does not already cover the spot. The host answers the unit, its area effects, the selection
 //! and the ground.
 
+use crate::effects::draw::{EffectPictures, EffectQueue, Look};
+use crate::effects::host::{EffectHost, PlaceHost};
 use crate::gestate::BlendFactor;
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look};
-use crate::gfx::effect_host::{EffectHost, PlaceHost};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -15,9 +15,9 @@ use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::IconFrame;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
 
 /// The degrees-to-radians factor's first half (loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
@@ -340,5 +340,5 @@ pub fn square_radius(half_side: f32) -> f32 {
 }
 
 #[cfg(test)]
-#[path = "effect_icons_tests.rs"]
+#[path = "icons_tests.rs"]
 mod tests;

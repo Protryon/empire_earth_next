@@ -1,11 +1,11 @@
-//! `effect_quake.rs`'s virtuals: a crack over a mock host and the logging rasterizer.
+//! `quake.rs`'s virtuals: a crack over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::EffectQueue;
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase};
-use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use crate::effects::draw::EffectQueue;
+use crate::effects::mock_file::WordFile;
+use crate::effects::record::{of, own, own_mut};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase};
+use crate::scene::draw_names::{EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_sim::world::graphic_effects::GraphicKind;
 

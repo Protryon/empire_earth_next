@@ -2,23 +2,21 @@
 //! effect and the pictures of its graphic objects. A draw cannot ask the World or change the effect, and what it can
 //! ask for is all in [`EffectPictures`].
 
-use crate::gestate::{BlendFactor, ZBufferMode};
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_confirm::CommandPicture;
-use crate::gfx::effect_op::EeGfxGraphicFacts;
-use crate::gfx::effect_parts::EeGfx2DPart;
-use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectState as S};
-use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
-use crate::gfx::{
-    effect_additive, effect_aged, effect_beam, effect_confirm, effect_decal, effect_farm, effect_follow, effect_glow,
-    effect_hurricane, effect_icon, effect_icons, effect_nuclear, effect_orbit, effect_particles, effect_parts,
-    effect_quake, effect_rising, effect_shockwave, effect_shot, effect_sprite, effect_tracer, effect_trail,
-    effect_vent, effect_volcano, effect_vortex, effect_wall, effect_weather,
+use crate::effects::confirm::CommandPicture;
+use crate::effects::op::EeGfxGraphicFacts;
+use crate::effects::parts::EeGfx2DPart;
+use crate::effects::record::{EeGfxEffectRecord, EffectBase, EffectState as S};
+use crate::effects::vent::EeGfxFrames;
+use crate::effects::{
+    additive, aged, beam, confirm, decal, farm, follow, glow, hurricane, icon, icons, nuclear, orbit, particles, parts,
+    quake, rising, shockwave, shot, sprite, tracer, trail, vent, volcano, vortex, wall, weather,
 };
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::renderer::scene_pass::ScenePass;
 use crate::renderer::scene_state::ShadingSource;
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
+use crate::scene::lighting::EeGfxLighting;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -143,37 +141,37 @@ pub struct Shown<'a, T> {
 pub fn draw_effect(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList<'_>) {
     let base = &r.base;
     match &r.own {
-        S::Volcano(own) => effect_volcano::draw(Shown { base, own }, g, x),
-        S::Storm(own) => effect_weather::draw(Shown { base, own }, g, x),
-        S::Rising(own) => effect_rising::draw(Shown { base, own }, g, pictures, x),
-        S::Follow(own) => effect_follow::draw(Shown { base, own }, g, pictures, x),
-        S::Shot(own) => effect_shot::draw(Shown { base, own }, g, pictures, x),
-        S::Beam(own) => effect_beam::draw(Shown { base, own }, g, pictures, x),
-        S::Aged(own) => effect_aged::draw(Shown { base, own }, g, pictures, x),
-        S::Additive(own) => effect_additive::draw(Shown { base, own }, g, pictures, x),
-        S::Orbit(own) => effect_orbit::draw(Shown { base, own }, g, pictures, x),
-        S::Hurricane(own) => effect_hurricane::draw(Shown { base, own }, g, pictures, x),
-        S::Blast(own) => effect_nuclear::draw(Shown { base, own }, g, pictures, x),
-        S::Wall(own) => effect_wall::draw(Shown { base, own }, g, x),
-        S::Vent(own) => effect_vent::draw(Shown { base, own }, g, pictures, x),
-        S::Icon(own) => effect_icon::draw(Shown { base, own }, g, pictures, x),
-        S::Tracer(own) => effect_tracer::draw(Shown { base, own }, g, pictures, x),
-        S::Farm(own) => effect_farm::draw(Shown { base, own }, g, x),
-        S::Quake(own) => effect_quake::draw(Shown { base, own }, g, x),
-        S::Particle3d(own) => effect_particles::draw_particle(Shown { base, own }, g, pictures, x),
-        S::March(own) => effect_particles::draw_march(Shown { base, own }, g, x),
-        S::Confirm(own) => effect_confirm::draw(Shown { base, own }, g, pictures, x),
-        S::Shockwave(own) => effect_shockwave::draw(Shown { base, own }, g, pictures, x),
-        S::Parts(own) => effect_parts::draw(Shown { base, own }, g, pictures, x),
-        S::Plume(own) => effect_parts::draw_plume(Shown { base, own }, g, x),
-        S::Trail(own) => effect_trail::draw(Shown { base, own }, g, pictures, x),
-        S::Vortex(own) => effect_vortex::draw(Shown { base, own }, g, pictures, x),
-        S::Marching(_) => effect_icons::draw(g, pictures, x),
-        S::Glow(own) => effect_glow::draw(Shown { base, own }, g, x),
-        S::Decal(own) => effect_decal::draw_decal(Shown { base, own }, g, x),
-        S::Particle2d(own) => effect_decal::draw_particle(Shown { base, own }, g, x),
-        S::Ripple(own) => effect_sprite::draw_ripple(Shown { base, own }, g, x),
-        S::Sprite(own) => effect_sprite::draw(Shown { base, own }, g, pictures, x),
+        S::Volcano(own) => volcano::draw(Shown { base, own }, g, x),
+        S::Storm(own) => weather::draw(Shown { base, own }, g, x),
+        S::Rising(own) => rising::draw(Shown { base, own }, g, pictures, x),
+        S::Follow(own) => follow::draw(Shown { base, own }, g, pictures, x),
+        S::Shot(own) => shot::draw(Shown { base, own }, g, pictures, x),
+        S::Beam(own) => beam::draw(Shown { base, own }, g, pictures, x),
+        S::Aged(own) => aged::draw(Shown { base, own }, g, pictures, x),
+        S::Additive(own) => additive::draw(Shown { base, own }, g, pictures, x),
+        S::Orbit(own) => orbit::draw(Shown { base, own }, g, pictures, x),
+        S::Hurricane(own) => hurricane::draw(Shown { base, own }, g, pictures, x),
+        S::Blast(own) => nuclear::draw(Shown { base, own }, g, pictures, x),
+        S::Wall(own) => wall::draw(Shown { base, own }, g, x),
+        S::Vent(own) => vent::draw(Shown { base, own }, g, pictures, x),
+        S::Icon(own) => icon::draw(Shown { base, own }, g, pictures, x),
+        S::Tracer(own) => tracer::draw(Shown { base, own }, g, pictures, x),
+        S::Farm(own) => farm::draw(Shown { base, own }, g, x),
+        S::Quake(own) => quake::draw(Shown { base, own }, g, x),
+        S::Particle3d(own) => particles::draw_particle(Shown { base, own }, g, pictures, x),
+        S::March(own) => particles::draw_march(Shown { base, own }, g, x),
+        S::Confirm(own) => confirm::draw(Shown { base, own }, g, pictures, x),
+        S::Shockwave(own) => shockwave::draw(Shown { base, own }, g, pictures, x),
+        S::Parts(own) => parts::draw(Shown { base, own }, g, pictures, x),
+        S::Plume(own) => parts::draw_plume(Shown { base, own }, g, x),
+        S::Trail(own) => trail::draw(Shown { base, own }, g, pictures, x),
+        S::Vortex(own) => vortex::draw(Shown { base, own }, g, pictures, x),
+        S::Marching(_) => icons::draw(g, pictures, x),
+        S::Glow(own) => glow::draw(Shown { base, own }, g, x),
+        S::Decal(own) => decal::draw_decal(Shown { base, own }, g, x),
+        S::Particle2d(own) => decal::draw_particle(Shown { base, own }, g, x),
+        S::Ripple(own) => sprite::draw_ripple(Shown { base, own }, g, x),
+        S::Sprite(own) => sprite::draw(Shown { base, own }, g, pictures, x),
         // these only make other effects, and are never queued
         S::Smoke(_) | S::Emitter(_) | S::Multi(_) | S::Damaged(_) | S::None => {}
     }
@@ -214,7 +212,7 @@ impl TestPictures {
 /// The items `r`'s draw makes, from states of its own.
 #[cfg(test)]
 pub fn drawn_effect(
-    x: &mut crate::gfx::raster::LogRaster,
+    x: &mut crate::scene::draw_names::LogRaster,
     r: &EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     pictures: &TestPictures,

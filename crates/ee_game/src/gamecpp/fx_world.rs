@@ -3,10 +3,10 @@
 
 use ee_base::fs::{GameFile, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_render::gfx::effect_arena::LiveEffects;
-use ee_render::gfx::effect_reads::GraphicEffectId;
-use ee_render::gfx::effect_state::SaveVersion;
-use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager};
+use ee_render::effects::arena::LiveEffects;
+use ee_render::effects::live_effects::{EeGfxEffectArgs, EeGfxEffectManager};
+use ee_render::effects::reads::GraphicEffectId;
+use ee_render::effects::state::SaveVersion;
 use ee_sim::ids::{EffectManagerHandle, PlayerId, UnitHandle};
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::game_hooks::SharedWorld;
@@ -157,7 +157,7 @@ pub(super) fn create_storm(
     shape: &ee_sim::app::storm::StormFootprint,
     graphic: Option<GraphicEffectId>,
     sim_world: &mut ee_sim::World,
-) -> Option<ee_render::gfx::effect_obj::EffectLink> {
+) -> Option<ee_render::effects::effect::EffectLink> {
     let manager = current(owner, sim_world)?;
     let args = weather_args(&shape.tiles, Some(graphic?));
     let slot = ee_sim::world::effects::EffectHandle(shape.handle);
@@ -193,7 +193,7 @@ mod tests {
         let a = weather_args(&tiles, GraphicEffectId::from_handle(0x10));
         assert_eq!(a.tiles, tiles);
         assert!(weather_args(&[], None).tiles.is_empty());
-        assert_eq!(a.graphic_effect, ee_render::gfx::effect_reads::GraphicEffectId::from_handle(0x10));
+        assert_eq!(a.graphic_effect, ee_render::effects::reads::GraphicEffectId::from_handle(0x10));
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit.is_none() && !a.keeps_unit);
     }

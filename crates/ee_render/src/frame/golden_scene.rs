@@ -20,7 +20,7 @@ use crate::frame::scene::{
     daylight, letterbox, start_fade, start_letterbox, step, step_clocks, EeGfxDaylightTables, EeGfxSceneClocks,
     EeGfxSceneFade,
 };
-use crate::gfx::effects::EeGfxColor;
+use crate::scene::quads::EeGfxColor;
 
 const GOLDEN: &str = include_str!("golden_scene.txt");
 

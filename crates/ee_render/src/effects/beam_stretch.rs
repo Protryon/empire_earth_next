@@ -2,7 +2,7 @@
 
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::effects::EeGfxTexCoord;
+use crate::scene::quads::EeGfxTexCoord;
 
 /// The beam model's stretch along its length (`DrawPass6`: 1.15 times the beam).
 const LENGTH_STRETCH: f32 = 1.15;

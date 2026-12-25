@@ -1,14 +1,14 @@
-//! `effect_particles.rs`'s virtuals: a particle, an emitter and a marching line over a mock host and the logging
+//! `particles.rs`'s virtuals: a particle, an emitter and a marching line over a mock host and the logging
 //! rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_host::ParticleHost;
-use crate::gfx::effect_particle::{EeGfxParticleGround, EeGfxParticleTick};
-use crate::gfx::effect_record::{own, own_mut, EffectState};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::host::ParticleHost;
+use crate::effects::mock_file::WordFile;
+use crate::effects::particle::{EeGfxParticleGround, EeGfxParticleTick};
+use crate::effects::record::{own, own_mut, EffectState};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
+use crate::scene::draw_names::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 use ee_sim::world::graphic_effects::GraphicKind;

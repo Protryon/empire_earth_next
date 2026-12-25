@@ -1,13 +1,13 @@
-//! `effect_hurricane.rs`'s tests: the hurricane's virtuals over a mock host and the logging rasterizer.
+//! `hurricane.rs`'s tests: the hurricane's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_op::EffectStart;
-use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
-use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectBase, Stop};
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::mock_file::WordFile;
+use crate::effects::op::EffectStart;
+use crate::effects::orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
+use crate::effects::record::{of, own, own_mut};
+use crate::effects::state::{identity, EeGfxEffectRecord, EffectBase, Stop};
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::world::graphic_effects::GraphicKind;

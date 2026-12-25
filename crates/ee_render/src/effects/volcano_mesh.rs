@@ -10,8 +10,8 @@ use ee_base::math::um;
 use ee_data::pixel;
 use ee_data::pixel::PixelFormatId::A8R8G8B8;
 
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::mesh::Mesh;
+use crate::scene::mesh::Mesh;
+use crate::scene::quads::EeGfxColor;
 
 /// The image's pixel scale (1 / 255).
 const PIXEL_SCALE: f32 = 1.0 / 255.0;
@@ -350,7 +350,7 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::mesh::MeshVertex;
+    use crate::scene::mesh::MeshVertex;
 
     struct Slope;
     impl VolcanoTerrain for Slope {

@@ -1,18 +1,18 @@
 //! A scripted host and an in-memory effect file for the twenty-first round's 2D effects' tests
-//! (`effect_icons.rs`, `effect_glow.rs`, `effect_decal.rs`): every call logged, the answers set by the test.
+//! (`icons.rs`, `glow.rs`, `decal.rs`): every call logged, the answers set by the test.
 
-use crate::gfx::effect_glow::{EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp, GlowHost};
-use crate::gfx::effect_host::{EffectHost, ParticleHost, PlaceHost, RandomHost};
-use crate::gfx::effect_icons::{EeGfxIconUnit, MarchingIconsHost};
-use crate::gfx::effect_particle::{EeGfxParticleGround, EeGfxParticleTick};
-use crate::gfx::effect_state::{OpResult, Stop};
+use crate::effects::glow::{EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp, GlowHost};
+use crate::effects::host::{EffectHost, ParticleHost, PlaceHost, RandomHost};
+use crate::effects::icons::{EeGfxIconUnit, MarchingIconsHost};
+use crate::effects::particle::{EeGfxParticleGround, EeGfxParticleTick};
+use crate::effects::state::{OpResult, Stop};
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_sim::ids::PlayerId;
 
 #[derive(Default)]
 pub struct Host {
-    pub random: std::sync::Arc<crate::gfx::effect_state::EffectRandom>,
+    pub random: std::sync::Arc<crate::effects::state::EffectRandom>,
     pub calls: Vec<String>,
     pub base: Option<Stop>,
     pub media: Option<Error>,
@@ -28,18 +28,18 @@ pub struct Host {
 }
 
 impl EffectHost for Host {
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EffectBase) -> OpResult {
+    fn base_queue(&mut self, _r: &mut crate::effects::state::EffectBase) -> OpResult {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, queue: crate::gfx::effect_draw::EffectQueue) {
+    fn queue(&mut self, queue: crate::effects::draw::EffectQueue) {
         self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         self.media.map_or(Ok(()), Err)
     }
-    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EffectBase, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::effects::state::EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
 }
@@ -80,7 +80,7 @@ impl GlowHost for Host {
 }
 
 impl RandomHost for Host {
-    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+    fn effect_random(&self) -> std::sync::Arc<crate::effects::state::EffectRandom> {
         self.random.clone()
     }
 }

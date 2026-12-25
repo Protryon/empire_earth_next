@@ -1,4 +1,4 @@
-//! The weather storms, the rain (kind 0x2a) and the snow (0x3d) over a list of tiles. `effect_storm.rs` has their
+//! The weather storms, the rain (kind 0x2a) and the snow (0x3d) over a list of tiles. `storm.rs` has their
 //! tiles, drops, move, set-up, step and save; here are the start (the centre, the settings of the graphic effect), the
 //! drop and flake models that the first queue builds (a raindrop triangle, a snowflake quad, with their textures), the
 //! queue's copy of the drops for the frame, both draws and the rain's sounds.
@@ -6,23 +6,23 @@
 //! The set-up's placing, the step and the save are the simulation's (the drops' random draws come from the effects'
 //! generator: RUST_PLAN 2.1); the models, the queue and the draws are the renderer's.
 
-use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, RandomHost};
-use crate::gfx::effect_storm::{self, with_storm, EeGfxEffectStorm, EeGfxStormDraws, RainHost, Thunder};
+use crate::effects::draw::{EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, RandomHost};
+use crate::effects::storm::{self, with_storm, EeGfxEffectStorm, EeGfxStormDraws, RainHost, Thunder};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{identity, EffectOf, OpResult};
-use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::MeshVertex;
-use crate::gfx::raster::{EeGfxModel, EeGfxTextureLoad};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{identity, EffectOf, OpResult};
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::AddressMode;
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::{EeGfxModel, EeGfxTextureLoad};
+use crate::scene::lighting::EeGfxLighting;
+use crate::scene::mesh::MeshVertex;
+use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
 
 /// The raindrop's width and length, its colour (`Virtual64`'s static) and opacity.
 const RAIN_DROP_WIDTH: f32 = 0.04;
@@ -129,7 +129,7 @@ fn queue<H: WeatherHost>(r: &mut EffectOf<'_, EeGfxEffectStorm>, h: &mut H, x: &
     d.draws.clear();
     if let Some(l) = r.own.lists.as_deref() {
         d.draws.resize(l.drops.len(), Default::default());
-        effect_storm::storm_draws(l, &mut d.draws);
+        storm::storm_draws(l, &mut d.draws);
     }
     h.queue(EffectQueue::of(r.base.kind));
     Ok(())
@@ -177,18 +177,18 @@ pub fn weather<H: WeatherHost>(
     match op {
         // centred on the tiles that `set_tiles` took; the rain's first thunder
         EffectOp::Start(EffectStart::OnUnit(_)) => {
-            if let Some(p) = with_storm(r, |r, l| effect_storm::storm_center(r, l, h)) {
+            if let Some(p) = with_storm(r, |r, l| storm::storm_center(r, l, h)) {
                 place(r, h, p);
             }
             if r.base.kind == GraphicKind::RAIN {
-                effect_storm::rain_new(&h.effect_random(), r);
+                storm::rain_new(&h.effect_random(), r);
             }
             Ok(())
         }
         // the settings, then the storm at its tiles' mean with its radius
         EffectOp::SetUp => {
             settings(r, g);
-            let p = with_storm(r, |r, l| effect_storm::storm_set_up(r, l, h));
+            let p = with_storm(r, |r, l| storm::storm_set_up(r, l, h));
             place(r, h, p);
             Ok(())
         }
@@ -196,7 +196,7 @@ pub fn weather<H: WeatherHost>(
         EffectOp::Repair => {
             settings(r, g);
             let rng = h.effect_random();
-            with_storm(r, |r, l| effect_storm::storm_repair(&rng, r, l, h));
+            with_storm(r, |r, l| storm::storm_repair(&rng, r, l, h));
             Ok(())
         }
         EffectOp::Queue => queue(r, h, x),
@@ -206,10 +206,10 @@ pub fn weather<H: WeatherHost>(
             let rng = h.effect_random();
             if r.base.kind == GraphicKind::RAIN {
                 let start = r.own.elapsed == 0.0 || r.own.restored;
-                let thunder = effect_storm::rain_rumble(&rng, r, g.tick_time);
+                let thunder = storm::rain_rumble(&rng, r, g.tick_time);
                 h.rain_sounds(r, start, thunder);
             }
-            with_storm(r, |r, l| effect_storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, h))
+            with_storm(r, |r, l| storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, h))
         }
         EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
@@ -224,9 +224,9 @@ pub fn weather_file<F: FileIo>(
     f: &mut F,
 ) -> Result<()> {
     base?;
-    with_storm(r, |r, l| if load { effect_storm::load_storm(r, l, f) } else { effect_storm::save_storm(r, l, f) })
+    with_storm(r, |r, l| if load { storm::load_storm(r, l, f) } else { storm::save_storm(r, l, f) })
 }
 
 #[cfg(test)]
-#[path = "effect_weather_tests.rs"]
+#[path = "weather_tests.rs"]
 mod tests;

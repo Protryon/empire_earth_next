@@ -1,10 +1,10 @@
-//! `effect_multi.rs`'s tests: the multi-effect's virtuals over a mock host and the logging rasterizer.
+//! `multi.rs`'s tests: the multi-effect's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::EffectQueue;
-use crate::gfx::effect_record::of;
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::EffectQueue;
+use crate::effects::record::of;
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::graphic_effects::GraphicKind;

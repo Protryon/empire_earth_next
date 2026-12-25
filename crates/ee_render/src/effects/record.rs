@@ -1,33 +1,33 @@
 //! An effect's record: what every effect has ([`EffectBase`]) and what only its kind has ([`EffectState`]). An
 //! operation of a kind gets both as one [`EffectOf`] its own state, so no kind can reach another's.
 
-use crate::gfx::effect_additive::EeGfxEffectPass;
-use crate::gfx::effect_aged::EeGfxEffectAged;
-use crate::gfx::effect_confirm::EeGfxEffectConfirm;
-use crate::gfx::effect_damage::EeGfxEffectDamaged;
-use crate::gfx::effect_decal::EeGfxEffectAmbient;
-use crate::gfx::effect_farm::EeGfxEffectFarm;
-use crate::gfx::effect_follow::EeGfxEffectShield;
-use crate::gfx::effect_glow::EeGfxEffectGlow;
-use crate::gfx::effect_icon::EeGfxEffectIcon;
-use crate::gfx::effect_icons::EeGfxEffectMarching;
-use crate::gfx::effect_nuclear::EeGfxEffectBlast;
-use crate::gfx::effect_orbit::EeGfxEffectOrbit;
-use crate::gfx::effect_particle::EeGfxEffectParticle;
-use crate::gfx::effect_particles::{EeGfxEffectEmitter, EeGfxEffectMarch};
-use crate::gfx::effect_parts::{is_parts, EeGfxEffectPlume};
-use crate::gfx::effect_quake::EeGfxEffectQuake;
-use crate::gfx::effect_shot::{is_shot, EeGfxEffectShot};
-use crate::gfx::effect_smoke::{is_smoke, EeGfxEffectSmoke};
-use crate::gfx::effect_sprite::{is_sprite, EeGfxEffectSprite};
-use crate::gfx::effect_state::identity;
-use crate::gfx::effect_storm::EeGfxEffectStorm;
-use crate::gfx::effect_tracer::{EeGfxEffectTracer, TracerDraw};
-use crate::gfx::effect_trail::is_trail;
-use crate::gfx::effect_vent::EeGfxEffectVent;
-use crate::gfx::effect_volcano::EeGfxEffectVolcano;
-use crate::gfx::effect_wall::EeGfxEffectWall;
-use crate::gfx::effect_weather::is_weather;
+use crate::effects::additive::EeGfxEffectPass;
+use crate::effects::aged::EeGfxEffectAged;
+use crate::effects::confirm::EeGfxEffectConfirm;
+use crate::effects::damage::EeGfxEffectDamaged;
+use crate::effects::decal::EeGfxEffectAmbient;
+use crate::effects::farm::EeGfxEffectFarm;
+use crate::effects::follow::EeGfxEffectShield;
+use crate::effects::glow::EeGfxEffectGlow;
+use crate::effects::icon::EeGfxEffectIcon;
+use crate::effects::icons::EeGfxEffectMarching;
+use crate::effects::nuclear::EeGfxEffectBlast;
+use crate::effects::orbit::EeGfxEffectOrbit;
+use crate::effects::particle::EeGfxEffectParticle;
+use crate::effects::particles::{EeGfxEffectEmitter, EeGfxEffectMarch};
+use crate::effects::parts::{is_parts, EeGfxEffectPlume};
+use crate::effects::quake::EeGfxEffectQuake;
+use crate::effects::shot::{is_shot, EeGfxEffectShot};
+use crate::effects::smoke::{is_smoke, EeGfxEffectSmoke};
+use crate::effects::sprite::{is_sprite, EeGfxEffectSprite};
+use crate::effects::state::identity;
+use crate::effects::storm::EeGfxEffectStorm;
+use crate::effects::tracer::{EeGfxEffectTracer, TracerDraw};
+use crate::effects::trail::is_trail;
+use crate::effects::vent::EeGfxEffectVent;
+use crate::effects::volcano::EeGfxEffectVolcano;
+use crate::effects::wall::EeGfxEffectWall;
+use crate::effects::weather::is_weather;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -208,7 +208,7 @@ pub struct VortexState {
     pub orbit: EeGfxEffectOrbit,
 }
 
-/// A kind's own state. The variant is the family that runs the kind (`effect_live::effect`).
+/// A kind's own state. The variant is the family that runs the kind (`live::effect`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum EffectState {
     /// a kind no class runs
@@ -342,7 +342,7 @@ impl EeGfxEffectRecord {
 macro_rules! own {
     ($record:expr, $family:ident) => {
         match &$record.own {
-            $crate::gfx::effect_record::EffectState::$family(own) => own,
+            $crate::effects::record::EffectState::$family(own) => own,
             other => panic!("not a {}: {other:?}", stringify!($family)),
         }
     };
@@ -351,7 +351,7 @@ macro_rules! own {
 macro_rules! own_mut {
     ($record:expr, $family:ident) => {
         match &mut $record.own {
-            $crate::gfx::effect_record::EffectState::$family(own) => own,
+            $crate::effects::record::EffectState::$family(own) => own,
             other => panic!("not a {}: {other:?}", stringify!($family)),
         }
     };
@@ -360,9 +360,9 @@ macro_rules! own_mut {
 #[cfg(test)]
 macro_rules! of {
     ($record:expr, $family:ident) => {
-        &mut $crate::gfx::effect_record::EffectOf {
+        &mut $crate::effects::record::EffectOf {
             base: &mut $record.base,
-            own: $crate::gfx::effect_record::own_mut!($record, $family),
+            own: $crate::effects::record::own_mut!($record, $family),
         }
     };
 }
@@ -370,9 +370,9 @@ macro_rules! of {
 #[cfg(test)]
 macro_rules! seen {
     ($record:expr, $family:ident) => {
-        &$crate::gfx::effect_record::EffectOf {
+        &$crate::effects::record::EffectOf {
             base: &mut $record.base,
-            own: $crate::gfx::effect_record::own_mut!($record, $family),
+            own: $crate::effects::record::own_mut!($record, $family),
         }
     };
 }

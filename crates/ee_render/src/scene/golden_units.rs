@@ -12,10 +12,10 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_sim::geom::viewport::GeViewport;
 
-use crate::gfx::units::*;
+use crate::scene::unit_marks::*;
 use crate::view::golden_mouse::{check, Log, Rng};
 
-const GOLDEN: &str = include_str!("golden_rounits.txt");
+const GOLDEN: &str = include_str!("golden_units.txt");
 
 const HEALTH: [f32; 3] = [0.0, 0.0, 0.7];
 const HEALTH_BACK: [f32; 3] = [1.0, 1.0, 1.0];

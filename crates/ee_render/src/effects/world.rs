@@ -14,11 +14,11 @@ use ee_sim::units::uu_ffi::{can_stand_on_in, farm_drop_sites_in, units_on_tile_i
 use ee_sim::world::unit::Units;
 use ee_sim::world::{TileView, Unit, UnitView, WorldView};
 
-use crate::gfx::effect_confirm::EeGfxConfirmGoal;
-use crate::gfx::effect_damage::EeGfxDamagedTick;
-use crate::gfx::effect_glow::EeGfxGlowArea;
-use crate::gfx::effect_obj::{EeGfxEffectAsk, EeGfxEffectTick, EffectRegionsId};
-use crate::gfx::effect_reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind};
+use crate::effects::confirm::EeGfxConfirmGoal;
+use crate::effects::damage::EeGfxDamagedTick;
+use crate::effects::effect::{EeGfxEffectAsk, EeGfxEffectTick, EffectRegionsId};
+use crate::effects::glow::EeGfxGlowArea;
+use crate::effects::reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind};
 
 // ---- the clock
 
@@ -348,5 +348,5 @@ pub(crate) fn unit_object(token: EffectScope<'_>, unit: Option<UnitHandle>, worl
 }
 
 #[cfg(test)]
-#[path = "effect_world_tests.rs"]
+#[path = "world_tests.rs"]
 mod tests;

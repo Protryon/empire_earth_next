@@ -6,8 +6,8 @@
 //! Steps and saves belong to the simulation: the timers are saved, the puffs' random draws come from the effects'
 //! generator.
 
-use crate::gfx::effect_host::{EffectHost, RandomHost};
-use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
+use crate::effects::host::{EffectHost, RandomHost};
+use crate::effects::state::{identity, EffectOf, OpResult, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::smoke::Emission;
@@ -17,7 +17,7 @@ pub use ee_sim::world::effect_store::smoke::{
 use ee_sim::world::effects::EffectRandom;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 
 /// What the smoke generators ask.
 pub trait SmokeGeneratorHost: EffectHost + RandomHost + SmokeHost {
@@ -170,9 +170,9 @@ pub fn smoke_set_up<H: SmokeHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_host::{EffectHost, RandomHost};
-    use crate::gfx::effect_record::{of, own, own_mut};
-    use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom};
+    use crate::effects::host::{EffectHost, RandomHost};
+    use crate::effects::record::{of, own, own_mut};
+    use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom};
     use ee_base::fs::Result;
 
     #[derive(Default)]
@@ -186,7 +186,7 @@ mod tests {
         fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
             Ok(())
         }
-        fn queue(&mut self, _queue: crate::gfx::effect_draw::EffectQueue) {}
+        fn queue(&mut self, _queue: crate::effects::draw::EffectQueue) {}
         fn load_media(&mut self) -> Result<()> {
             Ok(())
         }

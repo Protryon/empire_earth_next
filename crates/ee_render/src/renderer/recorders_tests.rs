@@ -2,7 +2,6 @@
 //! in the frame.
 
 use super::*;
-use crate::gfx::mesh::MeshVertex;
 use crate::media::GameMedia;
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::gltf_mesh::{LoadedModel, LoadedNode};
@@ -12,6 +11,7 @@ use crate::renderer::system::Graphics;
 use crate::renderer::texture_files::TexturePack;
 use crate::renderer::textures::{TextureLibrary, TextureSource};
 use crate::renderer::FrameDesc;
+use crate::scene::mesh::MeshVertex;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::png::{PngFrame, PngTexture};
 use std::sync::Arc;

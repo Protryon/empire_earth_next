@@ -17,5 +17,5 @@ impl TestEffect {
         Some(self.0)
     }
 }
-#[path = "geffect_table_tests.rs"]
+#[path = "graphic_effect_table_tests.rs"]
 mod tests;

@@ -3,8 +3,8 @@
 //! Only borrow the store for one operation at a time. A release or step
 //! can enqueue work and create more effects in this same manager.
 
-use crate::gfx::effect_arena::EffectId;
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::effects::arena::EffectId;
+use crate::effects::state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_sim::world::effect_store::tracer::Projectile;
 use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
@@ -155,7 +155,7 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: FileIo>(
     s: &mut S,
     h: &mut H,
     file: &mut F,
-    mut absent: Vec<super::effect_storm::ArchivedStorm>,
+    mut absent: Vec<super::storm::ArchivedStorm>,
     sim_world: &mut ee_sim::World,
 ) -> Result<()> {
     file.write_u32(s.with(|s| s.last_handle()))?;
@@ -220,8 +220,8 @@ pub fn update<S: StoreAccess, H: ManagerHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own};
+    use crate::effects::mock_file::TypedFile;
+    use crate::effects::record::{of, own};
     use ee_base::fs::Error;
     use std::collections::BTreeMap;
 
@@ -395,7 +395,7 @@ mod tests {
         let e = h.new_fx(Fx { set_up: Some(Stop::Unseen), ..Fx::default() });
         let shot = ProjectileClock::Shot(ShotFlight { position: 0., speed: 0.5 }).bind(None, None);
         assert_eq!(create(&mut s, &mut h, e, true, None, Some(shot), sim_world), (Err(Stop::Unseen), 1));
-        let owner = &crate::gfx::effect_obj::tests::MockUnits;
+        let owner = &crate::effects::effect::tests::MockUnits;
         for count in [1, 1, 0] {
             update(owner, &mut s, &mut h, EffectTick { tick_time: 1., ..Default::default() }, sim_world);
             assert_eq!(s.0.count(), count);
@@ -435,7 +435,7 @@ mod tests {
         s.0.queue_destroy(40);
         s.0.queue_destroy(0);
         h.log.clear();
-        update(&crate::gfx::effect_obj::tests::MockUnits, &mut s, &mut h, EffectTick::default(), sim_world);
+        update(&crate::effects::effect::tests::MockUnits, &mut s, &mut h, EffectTick::default(), sim_world);
         // the effect c's step made, registered after the walk
         let last = h.spawned[0];
         for e in std::mem::take(&mut h.spawned) {
@@ -508,7 +508,7 @@ mod tests {
     #[test]
     fn invisible_storm_preserves_archive_order_and_round_trips_in_the_existing_codec() {
         let sim_world = &mut ee_sim::World::new();
-        use crate::gfx::{effect_state as state, effect_storm as storm};
+        use crate::effects::{state, storm};
         let mut store = Plain(EffectStore::new());
         let mut host = Host::default();
         made(&mut store, &mut host, 4, sim_world);

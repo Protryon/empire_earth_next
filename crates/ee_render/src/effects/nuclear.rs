@@ -9,19 +9,19 @@
 //!   effect's duration. It is drawn after the water as a ground quad at its corners' heights (param 3, 0 over a space
 //!   tile) raised by param 5, not for a cloaked enemy's unit; the queue takes both for the draw.
 
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
+use crate::effects::record::BlastState;
 use crate::gestate::CompareFunction;
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_record::BlastState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::floor_unsigned;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{identity, EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+use crate::scene::quads::EeGfxColor;
 
 /// The graphic's parts: the cloud and the stem (their texture is the graphic's texture 9).
 const CLOUD: u32 = 11;
@@ -316,7 +316,7 @@ pub(crate) fn draw(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &d
 }
 
 #[cfg(test)]
-#[path = "effect_nuclear_tests.rs"]
+#[path = "nuclear_tests.rs"]
 mod tests;
 
 /// `Load` or `Save`; the base's result is ignored.

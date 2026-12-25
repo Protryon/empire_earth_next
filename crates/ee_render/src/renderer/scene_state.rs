@@ -5,10 +5,10 @@
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{GeRectangle, GeTransformation};
 
-use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
 use crate::renderer::lights::SceneLight;
 use crate::renderer::models::{Blend, Depth, Lighting, ModelState};
 use crate::renderer::terrain::{Fog, Ripple, TerrainLights};
+use crate::scene::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
 
 /// GE's fog attributes (`GERFogAttributes` less its density, which nothing reads).
 #[derive(Clone, Copy, Debug, PartialEq)]

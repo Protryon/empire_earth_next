@@ -6,8 +6,8 @@
 
 use ee_base::math::types::GeVector;
 
-use crate::gfx::effects::EeGfxColor;
 use crate::renderer::Renderer;
+use crate::scene::quads::EeGfxColor;
 
 /// The ambient scale of the map objects' second light set.
 const MAP_OBJECT_AMBIENT: f32 = 0.6;

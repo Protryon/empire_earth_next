@@ -1,5 +1,5 @@
 //! What can happen to an effect, and what its family reads of the graphic effect and the tick while it does. The
-//! effect's family decides what each operation means (`effect_live::effect`).
+//! effect's family decides what each operation means (`live::effect`).
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_sim::ids::UnitHandle;

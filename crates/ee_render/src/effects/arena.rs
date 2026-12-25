@@ -6,17 +6,17 @@
 //!
 //! Each effect has its own lock: the simulation's updates and the render queues' fill may reach it from different
 //! threads. Within one thread an effect is borrowed once: an effect's operation lends its parts to its answers
-//! through the call's ask (`effect_obj.rs`), and a second borrow of the same effect on that thread is a bug that
+//! through the call's ask (`effect.rs`), and a second borrow of the same effect on that thread is a bug that
 //! panics instead of aliasing it.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::effects::draw::EffectQueue;
 use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use crate::gfx::effect_game::EffectGame;
-use crate::gfx::effect_obj::{Effect, RegionTables, RenderQueue};
-use crate::gfx::manager_obj::EeGfxEffectManager;
+use crate::effects::effect::{Effect, RegionTables, RenderQueue};
+use crate::effects::game::EffectGame;
+use crate::effects::live_effects::EeGfxEffectManager;
 use ee_sim::ids::EffectManagerHandle;
 use ee_sim::world::keyed::Keyed;
 

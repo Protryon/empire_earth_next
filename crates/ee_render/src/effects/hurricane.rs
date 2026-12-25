@@ -1,21 +1,21 @@
 //! The hurricane (kind 0x24): the graphic's model on a unit playing its animation 13 with the animation's sound (as the
-//! disease, `effect_orbit.rs`), its orbiting parts turned, a scale growing in from a tenth over the first 30% of the
+//! disease, `orbit.rs`), its orbiting parts turned, a scale growing in from a tenth over the first 30% of the
 //! effect's duration and shrinking back after its unit dies (it ends at a tenth), and the graphic effect's linked
 //! effect 1 placed every so often (int params 1 and 2: the mean and the spread, ms) at a random tag point of kind 6 of
 //! the graphic around the unit. Drawn after the water with clockwise culling, z writes, alpha blended and unit lit.
 
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
+use crate::effects::orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals, EeGfxAnimation};
+use crate::effects::record::HurricaneState;
 use crate::gestate::CullMode;
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
-use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals, EeGfxAnimation};
-use crate::gfx::effect_record::HurricaneState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::lrintf;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
-use crate::gfx::effect_state::{EffectOf, EffectRandom, OpResult, Stop};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp};
+use crate::effects::state::{EffectOf, EffectRandom, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
 
 /// The scale it starts at and shrinks back to.
 const LEAST: f32 = 0.1;
@@ -195,7 +195,7 @@ pub(crate) fn save_hurricane<F: FileIo>(r: &EffectOf<'_, HurricaneState>, f: &mu
 }
 
 #[cfg(test)]
-#[path = "effect_hurricane_tests.rs"]
+#[path = "hurricane_tests.rs"]
 mod tests;
 
 /// `Load` or `Save`; the base's result is ignored.

@@ -1,11 +1,11 @@
-//! `effect_parts.rs`'s virtuals over a mock host holding the parts and the logging rasterizer.
+//! `parts.rs`'s virtuals over a mock host holding the parts and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_record::{own, EffectState};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::record::{own, EffectState};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
+use crate::effects::vent::EeGfxFrames;
+use crate::scene::draw_names::LogRaster;
 
 #[derive(Default)]
 struct Host {

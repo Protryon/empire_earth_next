@@ -1,12 +1,12 @@
-//! `effect_shot.rs`'s tests: the pulse cannon ball's, tracers' and shells' virtuals over a mock host and the logging
+//! `shot.rs`'s tests: the pulse cannon ball's, tracers' and shells' virtuals over a mock host and the logging
 //! rasterizer, and their Load and Save.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut, seen};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::mock_file::WordFile;
+use crate::effects::record::{of, own, own_mut, seen};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 
 #[derive(Default)]
@@ -252,7 +252,7 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
         true,
         0,
         Some(clock.bind(None, None).with_impact(
-            crate::gfx::effect_reads::GraphicEffectId::from_handle(0x77),
+            crate::effects::reads::GraphicEffectId::from_handle(0x77),
             own!(r, Shot).path,
             Ge3DPoint::default(),
             Ge3DPoint::default(),
@@ -270,7 +270,7 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
         let g = EeGfxGraphicFacts { projectile: tick.projectile, ..facts() };
         assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, result);
         assert_eq!(r.base.transformation.m[1][3], 12.0);
-        update.finish_step(&crate::gfx::effect_obj::tests::MockUnits, result.is_err().then_some(1), sim_world);
+        update.finish_step(&crate::effects::effect::tests::MockUnits, result.is_err().then_some(1), sim_world);
     }
 }
 

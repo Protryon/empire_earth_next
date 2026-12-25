@@ -1,24 +1,24 @@
 //! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon that saves the time left): the age and its end, the
 //! scale pulsing between the graphic effect's start size and size, the texture's scroll, the animation frame, the
-//! orbiting parts (`effect_orbit.rs`), the place at the unit or the point, the draw between two frames of the model,
+//! orbiting parts (`orbit.rs`), the place at the unit or the point, the draw between two frames of the model,
 //! and the save.
 //!
 //! This is simulation state: the f32 operations keep their order (RUST_PLAN 2.1).
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, OrbitalHost};
-use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, update_orbitals, EeGfxAnimation};
-use crate::gfx::effect_record::IconState;
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, OrbitalHost};
+use crate::effects::orbit::{copy_orbitals, keep_angles, update_orbitals, EeGfxAnimation};
+use crate::effects::record::IconState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
-use crate::gfx::lighting::EeGfxLighting;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+use crate::scene::lighting::EeGfxLighting;
 
 /// `EEE3DIcon`'s state (and `EEE3DGoal`'s time left).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -375,7 +375,7 @@ pub(crate) fn draw(r: Shown<'_, IconState>, g: &EeGfxGraphicFacts, pictures: &dy
 }
 
 #[cfg(test)]
-#[path = "effect_icon_tests.rs"]
+#[path = "icon_tests.rs"]
 mod virtual_tests;
 
 /// `Load` or `Save`; the base's error stops both.
@@ -396,9 +396,9 @@ pub(crate) fn icon_file<F: FileIo>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut, seen};
-    use crate::gfx::effect_state::EeGfxEffectRecord;
+    use crate::effects::mock_file::TypedFile;
+    use crate::effects::record::{of, own, own_mut, seen};
+    use crate::effects::state::EeGfxEffectRecord;
     use ee_base::fs::Error;
 
     fn tick() -> EeGfxIconTick {

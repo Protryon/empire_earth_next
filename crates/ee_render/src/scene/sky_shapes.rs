@@ -7,7 +7,7 @@
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::math::um::{floor, floor_unsigned};
 
-use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
 
 /// The band of each group of four sky vertices.
 const SKY_BANDS: [usize; 5] = [0, 0, 1, 2, 3];

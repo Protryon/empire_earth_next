@@ -8,8 +8,8 @@
 //! texture coordinate, colour and opacity, the triangles and the material's ranges). This test rebuilds the model
 //! lines from `models.rs` and the unit's colours and compares the digests.
 
-use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::models::{area_effect_ring, selection_model, ModelDetail};
+use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::rings::{area_effect_ring, selection_model, ModelDetail};
 use crate::view::golden_mouse::{digest, Log};
 use ee_base::math::types::Ge3DPoint;
 

@@ -11,7 +11,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
-use crate::gfx::units::*;
+use crate::scene::unit_marks::*;
 use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_rings.txt");

@@ -8,12 +8,12 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 use ee_sim::unit_ids::EEUnitCategory;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effects::EeGfxTexCoord;
-use crate::gfx::mesh::MeshVertex;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
-use crate::gfx::ro_media;
 use crate::renderer::built_models::{BuiltModelId, ModelCounts};
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
+use crate::scene::media;
+use crate::scene::mesh::MeshVertex;
+use crate::scene::quads::EeGfxTexCoord;
 use ee_sim::geom::model_handle::ModelHandle;
 
 /// `kShadowHeight`: the shadows' lift over the ground (.rdata).
@@ -79,13 +79,13 @@ pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
     x.material_ranges(model, 2, 4);
     x.model_normals(model);
     x.model_bounds(model);
-    x.media(|m| m.shadow_model = ro_media::keep(model));
+    x.media(|m| m.shadow_model = media::keep(model));
     model
 }
 
 /// `ReleaseShadowModel`.
 pub fn release_shadow_model(x: &mut DrawList) {
-    let model = x.media(|m| ro_media::model(m.shadow_model.take()));
+    let model = x.media(|m| media::model(m.shadow_model.take()));
     if !model.is_none() {
         x.model_dereference(model);
     }
@@ -166,9 +166,9 @@ fn over_space(s: &EeGfxShadowGround<'_>, p: &Ge3DPoint) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::draw_list::DrawItem;
-    use crate::gfx::raster::LogRaster;
     use crate::renderer::posed_models::PosedModel;
+    use crate::scene::draw_list::DrawItem;
+    use crate::scene::draw_names::LogRaster;
 
     fn unit(z: f32, ground: f32) -> EeGfxUnitShadow {
         let mut t = GeTransformation::IDENTITY;
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(x.model(q).points[3], Ge3DPoint { x: 0.5, y: -0.5, z: 0.0 });
         assert_eq!(x.model(q).triangles, vec![[0, 3, 1], [0, 2, 3]]);
         assert_eq!(x.calls[0], "create StaticShadow 2 4 1");
-        assert_eq!(x.tables.borrow().media.shadow_model, ro_media::keep(q));
+        assert_eq!(x.tables.borrow().media.shadow_model, media::keep(q));
         let mut l = DrawList::unread(x.resources());
         release_shadow_model(&mut l);
         l.log_lines(&mut x);
@@ -208,11 +208,11 @@ mod tests {
     /// The quads that `f` draws with the shadows' media made.
     fn quads(f: impl FnOnce(&mut DrawList, Option<BuiltModelId>)) -> Vec<PosedModel> {
         let mut x = LogRaster::default();
-        let quad = ro_media::keep(x.drawn(false, create_shadow_model));
+        let quad = media::keep(x.drawn(false, create_shadow_model));
         let mut list = x.list(true);
         f(&mut list, quad);
         let draws = list.items().iter().map(|item| match item {
-            DrawItem::Posed(draw) if draw.model == ro_media::model(quad) => (**draw).clone(),
+            DrawItem::Posed(draw) if draw.model == media::model(quad) => (**draw).clone(),
             other => panic!("{other:?}"),
         });
         draws.collect()

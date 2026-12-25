@@ -7,7 +7,7 @@
 //!
 //! Drawn only (the renderer's thread). The C++'s `long` is 32 bits on Windows.
 
-use crate::gfx::effects::EeGfxColor;
+use crate::scene::quads::EeGfxColor;
 use ee_data::known;
 use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;

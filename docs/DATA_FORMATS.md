@@ -968,7 +968,7 @@ are 1948 bytes, not 1960, and the row counts differ. A converter must be per-gam
 | 0x0e1 | pad | `(padding)` | pad | alignment padding | bytes 000000x287, ccccccx4 |
 | 0x0e4 | s32 | `mDetailLevel` | named | +0xe4 -> +0x84 | 0..2 (3 distinct) |
 
-What a kind reads in the numbered columns (from the code, `crates/ee_render/src/gfx/effect_*.rs`, which names them where
+What a kind reads in the numbered columns (from the code, `crates/ee_render/src/effects/*.rs`, which names them where
 it reads them). A kind that is missing reads none of the numbered columns when it is drawn. Every kind has its own use of the size, the
 duration, the graphic and the linked effects. Rows found through a unit's class have more readers in the simulation:
 Time1 and Time2 are the pace of a unit's trail, and the row of the fanaticism effect gives the units' colours

@@ -5,7 +5,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
-use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
+use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
 
 /// What a builder says of one vertex.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

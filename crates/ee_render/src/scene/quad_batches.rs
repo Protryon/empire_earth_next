@@ -9,15 +9,15 @@ use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
 
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::draw_list::{DrawList, GroundQuad, GroundStrip, Sprite, SpriteKind};
-use crate::gfx::effects::{self, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
-use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::renderer::built_models::{BuiltCounts, EffectPlane, ModelCounts};
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 use crate::renderer::scene_state::{SceneState, ShadingSource};
 use crate::renderer::system::System;
 use crate::renderer::vertex_color::{pack_argb, unit_to_byte};
+use crate::scene::draw_list::{DrawList, GroundQuad, GroundStrip, Sprite, SpriteKind};
+use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
+use crate::scene::lighting::{EeGfxLighting, EeGfxLightingInputs};
+use crate::scene::quads::{self, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
 
 /// A batch's vertices (0x200 quads: its polygon array holds two triangles a quad).
 pub const EE_GFX_BATCH_VERTICES: u32 = 0x800;
@@ -176,7 +176,7 @@ impl<'a> BatchRecorder<'a> {
         let a = r.effect_batches_mut().scene.fog;
         let fog = fog.then_some(EeGfxEffectFog { start: a.start, end: a.end, scale: a.scale });
         let inverse = r.media().camera.frame.snapshot().camera_inverse;
-        effects::fog_factor(*point, fog.as_ref(), &inverse)
+        quads::fog_factor(*point, fog.as_ref(), &inverse)
     }
 
     /// `AddGlowSprite`, `AddGroundSprite` and `AddBlendedSprite`: a list's sprite by
@@ -190,15 +190,15 @@ impl<'a> BatchRecorder<'a> {
                 let fog = self.fog_factor(&p, fog_on);
                 self.add(EffectBatchKind::CameraAdditive, alpha_ref, |x| {
                     let (yaw, pitch) = x.yaw_pitch();
-                    effects::glow_sprite(p, color, rotation, size, alpha, brightness, fog, yaw, pitch)
+                    quads::glow_sprite(p, color, rotation, size, alpha, brightness, fog, yaw, pitch)
                 });
             }
             SpriteKind::Ground => self.add(EffectBatchKind::GroundBlended, alpha_ref, |_| {
-                effects::ground_sprite(p, color, rotation, size, [alpha; 4], brightness)
+                quads::ground_sprite(p, color, rotation, size, [alpha; 4], brightness)
             }),
             SpriteKind::Blended => self.add(EffectBatchKind::GroundBlended, alpha_ref, |x| {
                 let (yaw, pitch) = x.yaw_pitch();
-                effects::blended_sprite(p, color, rotation, size, alpha, brightness, yaw, pitch)
+                quads::blended_sprite(p, color, rotation, size, alpha, brightness, yaw, pitch)
             }),
         }
     }
@@ -207,7 +207,7 @@ impl<'a> BatchRecorder<'a> {
     pub fn ground_quad(&mut self, q: &GroundQuad) {
         let q = *q;
         self.add(EffectBatchKind::GroundBlended, q.alpha_ref, |_| {
-            effects::ground_sprite(q.center, q.color, q.yaw, q.size, q.heights, q.brightness)
+            quads::ground_sprite(q.center, q.color, q.yaw, q.size, q.heights, q.brightness)
         });
     }
 
@@ -217,7 +217,7 @@ impl<'a> BatchRecorder<'a> {
         let origin = EeGfxTexCoord { u: s.offset.0, v: s.offset.1 };
         let extent = EeGfxTexCoord { u: s.size.0, v: s.size.1 };
         self.add(EffectBatchKind::GroundBlended, s.alpha_ref, |_| {
-            effects::ground_strip(s.from, s.to, s.width, s.color, origin, extent, s.alpha, s.brightness)
+            quads::ground_strip(s.from, s.to, s.width, s.color, origin, extent, s.alpha, s.brightness)
         });
     }
 }
@@ -232,7 +232,7 @@ pub fn create_planes(x: &mut DrawList, shared: &BuiltCounts) {
         }
         let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "EEEffect::sHorizontalPlane", 1);
         x.model_reference(model);
-        let (vertices, triangles) = effects::plane_arrays(plane == EffectPlane::Standing);
+        let (vertices, triangles) = quads::plane_arrays(plane == EffectPlane::Standing);
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, 2, 4);
         x.model_bounds(model);
@@ -253,13 +253,13 @@ pub fn release_planes(x: &mut DrawList, shared: &BuiltCounts) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effects::EeGfxColor;
-    use crate::gfx::raster::{log_id, LogRaster};
     use crate::media::GameMedia;
     use crate::renderer::effects::EffectQuadBatch;
     use crate::renderer::models::{Blend, ModelState};
     use crate::renderer::system::Graphics;
     use crate::renderer::RecordTarget;
+    use crate::scene::draw_names::{log_id, LogRaster};
+    use crate::scene::quads::EeGfxColor;
 
     const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 

@@ -14,7 +14,7 @@ pub(super) fn scenario_id(world: &ee_sim::World) -> ee_sim::ids::ScenarioManager
 pub(super) fn effect_manager(
     owner: &crate::sim_world::WorldCell,
     sim_world: &ee_sim::World,
-) -> Option<std::sync::Arc<ee_render::gfx::manager_obj::EeGfxEffectManager>> {
+) -> Option<std::sync::Arc<ee_render::effects::live_effects::EeGfxEffectManager>> {
     crate::gamecpp::fx_world::current(owner, sim_world)
 }
 
@@ -149,7 +149,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
             let scope = WorldScope::outputs(sim_world);
             m.update(
                 scope.token(),
-                ee_render::gfx::effect_world::shown(units.effect_tick(sim_world), sim_world),
+                ee_render::effects::world::shown(units.effect_tick(sim_world), sim_world),
                 sim_world,
             )
         });

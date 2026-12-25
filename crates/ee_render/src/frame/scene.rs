@@ -11,7 +11,7 @@
 use ee_base::math::types::GeVector;
 use ee_base::math::um;
 
-use crate::gfx::effects::EeGfxColor;
+use crate::scene::quads::EeGfxColor;
 
 /// The grid's texture scroll per millisecond times 1000.
 const GRID_SPEED: f32 = 0.8;

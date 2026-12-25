@@ -7,10 +7,10 @@ use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::world::{PlayerView, UnitView};
 use ee_sim::World;
 
-use crate::gfx::effect_farm::EeGfxFarmUnit;
-use crate::gfx::effect_nuclear::EeGfxUnitTile;
-use crate::gfx::effect_vent::EeGfxVentUnit;
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::farm::EeGfxFarmUnit;
+use crate::effects::nuclear::EeGfxUnitTile;
+use crate::effects::vent::EeGfxVentUnit;
+use crate::scene::quads::EeGfxColor;
 
 fn the(unit: Option<UnitView<'_>>) -> UnitView<'_> {
     unit.expect("the effect's unit")

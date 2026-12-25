@@ -13,9 +13,9 @@
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
 
-use crate::gfx::mesh::{MeshTriangle, MeshVertex};
 use crate::renderer::model_geom;
 use crate::renderer::vertex_color::{unit_to_byte, with_alpha, with_rgb};
+use crate::scene::mesh::{MeshTriangle, MeshVertex};
 
 use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds, IDENTITY_TRANSFORM};
 use super::ids::{Id, Table};

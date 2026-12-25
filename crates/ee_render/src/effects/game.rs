@@ -1,12 +1,12 @@
 //! What the effects ask of the game besides its World: the sounds, the player's settings, and the terrain's
 //! picture and colours. The game gives one [`EffectGame`] when it makes its graphics. What an effect reads of the
-//! simulation it reads from the World itself (`effect_world.rs`, `goal_reads.rs`).
+//! simulation it reads from the World itself (`world.rs`, `goal_reads.rs`).
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::GraphicObjectHandle;
 
-use crate::gfx::effect_obj::SoundNode;
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::effect::SoundNode;
+use crate::scene::quads::EeGfxColor;
 
 /// The player's settings on what effects show.
 #[derive(Clone, Copy, Debug)]

@@ -1,25 +1,25 @@
-//! effect_obj.rs' tests: effects as Rust objects over a fake world (every call logged, in order): their references and
+//! effect.rs' tests: effects as Rust objects over a fake world (every call logged, in order): their references and
 //! lifetime, the map's regions and the marching line's tiles, the base queues, the unit swaps, a repair, a save and
 //! load round trip of a kind with no state of its own (the explosion's 2D parts), the render queues. The log is one per
 //! test binary, so the tests share it behind a lock.
 
-use crate::gfx::effect_draw::EffectQueue;
-use crate::gfx::effect_state::Stop;
+use crate::effects::draw::EffectQueue;
+use crate::effects::state::Stop;
 use ee_base::fs::MemoryBuffer;
 use ee_sim::ids::PlayerId;
 use std::sync::{Mutex, MutexGuard};
 
 use super::*;
-use crate::gfx::effect_game::{EffectVisibility, NoMedia};
-use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_icon::IconHost;
-use crate::gfx::effect_op::EffectStart;
-use crate::gfx::effect_reads::tests::push_loaded;
-use crate::gfx::effect_record::{own_mut, EffectState};
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::geffect_table::TestEffect;
-use crate::gfx::gobj_media::LoadedGraphic;
+use crate::effects::game::{EffectVisibility, NoMedia};
+use crate::effects::graphic_effect_table::TestEffect;
+use crate::effects::host::EffectHost;
+use crate::effects::icon::IconHost;
+use crate::effects::op::EffectStart;
+use crate::effects::reads::tests::push_loaded;
+use crate::effects::record::{own_mut, EffectState};
 use crate::renderer::model_store::ModelDrawState;
+use crate::scene::gobj_media::LoadedGraphic;
+use crate::scene::quads::EeGfxColor;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -210,7 +210,7 @@ fn base_queue(token: EffectScope<'_>, e: EffectRef<'_>, in_view: bool, sim_world
 
 /// The effect's facts for an operation.
 fn facts(token: EffectScope<'_>, e: EffectRef<'_>, op: EffectOp, sim_world: &ee_sim::World) -> EeGfxGraphicFacts {
-    let tick = effect_world::tick(token, sim_world);
+    let tick = world::tick(token, sim_world);
     fx(e, |o| {
         facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.base.kind, op, tick, sim_world)
     })
@@ -258,7 +258,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let session = loading.shared.clone();
     let table = session.graphic_effects.clone();
     let session_graphics = std::sync::Arc::downgrade(&session.graphics);
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let token = EffectScope {
         graphics,
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
@@ -309,7 +309,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     e.begin(GraphicKind::RAIN);
     fx(e, |o| o.head.sound = sound(0x51));
     fx(e, |o| o.head.rumble = sound(0x52));
-    fx(e, |o| own_mut!(o.record, Storm).model = crate::gfx::raster::EeGfxModel::Built(storm));
+    fx(e, |o| own_mut!(o.record, Storm).model = crate::scene::draw_names::EeGfxModel::Built(storm));
     // SAFETY: the last reference
     e.release(sim_world);
     let _ = graphics.media().built_counts.apply(&mut built);
@@ -329,7 +329,7 @@ fn releasing_a_built_model_queues_its_count_without_locking_the_graphics_system(
     built.reference(model);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(GraphicKind::VOLCANO);
-    fx(e, |o| own_mut!(o.record, Volcano).model = crate::gfx::raster::EeGfxModel::Built(model));
+    fx(e, |o| own_mut!(o.record, Volcano).model = crate::scene::draw_names::EeGfxModel::Built(model));
     e.release(sim_world);
     assert!(built.contains(model), "the renderer has not run yet");
     let _ = graphics.media().built_counts.apply(&mut built);
@@ -397,7 +397,7 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
 #[test]
 fn health_is_resolved_only_for_phases_that_consume_it() {
     let graphics = &stage();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
         graphics,
@@ -563,7 +563,7 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let sim_world = &mut world_with_a_map();
     // the World's own session, whose clock names its current player (0) as the viewer
     let session = sim_world.shared.clone();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let token = EffectScope {
         graphics,
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
@@ -631,7 +631,7 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
     e.release(sim_world);
 }
 
-impl MockEffectOwner for crate::gfx::effect_reads::tests::TestArena {
+impl MockEffectOwner for crate::effects::reads::tests::TestArena {
     fn retain_effect_unit(&self, unit: Option<UnitHandle>, _sim_world: &mut ee_sim::World) -> Option<UnitId> {
         Some(UnitId::from_parts(UnitHandle::opt_u64(unit) as u32, 9))
     }
@@ -648,7 +648,7 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
     let (_lock, _graphic, _object) = setup();
-    let arena: &'static _ = Box::leak(Box::new(crate::gfx::effect_reads::tests::TestArena::new()));
+    let arena: &'static _ = Box::leak(Box::new(crate::effects::reads::tests::TestArena::new()));
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
         graphics,
@@ -697,7 +697,7 @@ fn marching_line_repair_looks_up_saved_ends_only() {
 fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
         graphics,
@@ -907,7 +907,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     assert_eq!(sim_world.gameplay_seed(), expected.seed);
     fx(copy, |fx| {
         assert_eq!((fx.parts[0].object, fx.parts[1].object), (handle, handle));
-        fx.head.unit = crate::gfx::effect_obj::EffectUnitSlot::Empty;
+        fx.head.unit = crate::effects::effect::EffectUnitSlot::Empty;
     });
     let mut restored = file();
     assert_eq!(copy.save(token, &mut restored, SaveVersion::minor(0x100), sim_world), Ok(()));
@@ -921,7 +921,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
 fn a_2d_effect_saves_and_loads_its_parts() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     sim_world.shared = session.clone();
     let token = EffectScope {
@@ -993,7 +993,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
 fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_their_references() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
         graphics,
@@ -1043,7 +1043,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
     use ee_sim::geom::collision::{units_scaled_walk, CollisionFrame, CollisionMaterial, CollisionModel};
     use ee_sim::geom::farm::{EeGfxFarmField, FarmGeometry, Surface};
     use ee_sim::world::Unit;
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
         graphics,
@@ -1110,7 +1110,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
 fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_draw() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
         graphics,
@@ -1150,8 +1150,8 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
 
 /// The pose that a drawing of a queued effect of kind `k`, turned to `angle`, gives its graphic's one orbiting part.
 fn draw_of_orbiting_part(k: GraphicKind, angle: f32) -> ModelDrawState {
-    use crate::gfx::draw_list::DrawItem;
-    use crate::gfx::effect_orbit::{EeGfxOrbital, EeGfxOrbitals};
+    use crate::effects::orbit::{EeGfxOrbital, EeGfxOrbitals};
+    use crate::scene::draw_list::DrawItem;
     let graphics = &stage();
     let sim_world = &ee_sim::World::new();
     let (_lock, _graphic, mut loaded) = setup();
@@ -1189,7 +1189,7 @@ fn draw_of_orbiting_part(k: GraphicKind, angle: f32) -> ModelDrawState {
         o.head.graphic_object = None;
         snapshot
     });
-    let mut list = crate::gfx::raster::LogRaster::default().list(true);
+    let mut list = crate::scene::draw_names::LogRaster::default().list(true);
     let pictures = QueuedPictures { queued: &snapshot, game: &LoggedGame };
     draw_effect(&snapshot.record, &snapshot.facts, &pictures, &mut list);
     let draws_body = |item: &DrawItem| matches!(item, DrawItem::Posed(draw) if draw.model == body);
@@ -1236,7 +1236,7 @@ fn a_drawn_projectile_sickness_storm_or_vortex_turns_its_orbiting_part() {
 fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
         graphics,
@@ -1292,7 +1292,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     let sim_world = &ee_sim::World::new();
     use ee_sim::world::effect_store::IconFrame;
     let session = ee_sim::world::game_hooks::SharedWorld::default();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let token = EffectScope {
         graphics: &Arc::new(crate::renderer::system::Graphics::new(Default::default())),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
@@ -1335,7 +1335,7 @@ fn the_kinds_without_a_family_of_their_own() {
     let run = |op, sim_world: &mut ee_sim::World| {
         with_ask(e, EffectTask::Op(op), |call, r| {
             let mut h = answers(token, call, sim_world);
-            let result = effect_live::effect(op, r, &g, &mut h, None);
+            let result = live::effect(op, r, &g, &mut h, None);
             assert!(call.pending_queues.borrow().is_empty());
             result
         })
@@ -1349,16 +1349,16 @@ fn the_kinds_without_a_family_of_their_own() {
         for (task, load) in [(EffectTask::Load, true), (EffectTask::Save, false)] {
             let result = with_ask(e, task, |call, r| {
                 let mut h = answers(token, call, sim_world);
-                let f = &mut crate::gfx::effect_file_mock::NoFile;
-                effect_live::effect_file(load, base, r, f, SaveVersion::default(), &mut h)
+                let f = &mut crate::effects::mock_file::NoFile;
+                live::effect_file(load, base, r, f, SaveVersion::default(), &mut h)
             });
             assert_eq!(result, base);
         }
     }
     fx(e, |fx| fx.record.set_kind(GraphicKind::DAMAGED));
-    let mut x = crate::gfx::raster::LogRaster::default();
-    let pictures = crate::gfx::effect_draw::TestPictures::default();
-    fx(e, |fx| crate::gfx::effect_draw::drawn_effect(&mut x, &fx.record, &g, &pictures));
+    let mut x = crate::scene::draw_names::LogRaster::default();
+    let pictures = crate::effects::draw::TestPictures::default();
+    fx(e, |fx| crate::effects::draw::drawn_effect(&mut x, &fx.record, &g, &pictures));
     assert!(x.calls.is_empty());
     e.release(sim_world);
 }
@@ -1367,8 +1367,8 @@ fn the_kinds_without_a_family_of_their_own() {
 fn selecting_a_moving_area_effect_changes_only_its_display_region() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
-    use crate::gfx::effect_2d_mock::Host;
-    use crate::gfx::effect_file_mock::TypedFile;
+    use crate::effects::mock_2d::Host;
+    use crate::effects::mock_file::TypedFile;
     let (_lock, _g, _o) = setup();
     for selected in [false, true] {
         let e = EffectRef::new(regions(), &MockUnits, graphics);
@@ -1385,17 +1385,17 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
             let save = |r: &mut EeGfxEffectRecord, h: &mut Host| {
                 let mut f = TypedFile::default();
                 let mut parts = LoadParts { media: None, parts: &mut Vec::new() };
-                assert_eq!(effect_state::save_base(&r.base, &mut f, 42, Some(2)), Ok(()));
-                assert_eq!(effect_state::save_2d(&r.base, &mut f, &mut parts), Ok(()));
-                let marching = crate::gfx::effect_record::of!(r, Marching);
-                assert_eq!(crate::gfx::effect_icons::marching_file(false, marching, &mut f, h), Ok(()));
+                assert_eq!(state::save_base(&r.base, &mut f, 42, Some(2)), Ok(()));
+                assert_eq!(state::save_2d(&r.base, &mut f, &mut parts), Ok(()));
+                let marching = crate::effects::record::of!(r, Marching);
+                assert_eq!(crate::effects::icons::marching_file(false, marching, &mut f, h), Ok(()));
                 f.items
             };
             let create = EffectOp::Start(EffectStart::OnUnit(None));
-            let _ = crate::gfx::effect_icons::marching(create, crate::gfx::effect_record::of!(r, Marching), &g, &mut h);
+            let _ = crate::effects::icons::marching(create, crate::effects::record::of!(r, Marching), &g, &mut h);
             let before = save(r, &mut h);
             let step = EffectOp::Step;
-            let _ = crate::gfx::effect_icons::marching(step, crate::gfx::effect_record::of!(r, Marching), &g, &mut h);
+            let _ = crate::effects::icons::marching(step, crate::effects::record::of!(r, Marching), &g, &mut h);
             if selected {
                 let at = r.base.display_position(r.base.position);
                 move_to_region(e, &mut r.base, at.x, at.y);

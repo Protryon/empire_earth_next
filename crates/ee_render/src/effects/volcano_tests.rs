@@ -1,11 +1,11 @@
-//! `effect_volcano.rs`'s virtuals: the volcano over a mock host and the logging rasterizer.
+//! `volcano.rs`'s virtuals: the volcano over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom};
-use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::mock_file::WordFile;
+use crate::effects::record::{of, own, own_mut};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, EffectRandom};
+use crate::scene::draw_names::{EeGfxTexture, LogRaster};
 use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
@@ -44,7 +44,7 @@ impl MeshHost for Host {
 impl VolcanoHost for Host {
     fn volcano_build(
         &mut self,
-        _r: &mut crate::gfx::effect_state::EffectBase,
+        _r: &mut crate::effects::state::EffectBase,
         _area: &mut EeGfxVolcanoArea,
         mesh: &mut EeGfxVolcanoMesh,
     ) -> OpResult {

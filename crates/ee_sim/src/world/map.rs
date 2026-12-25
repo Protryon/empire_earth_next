@@ -7,7 +7,7 @@
 use crate::game_ids::TerrainType;
 use crate::ids::{HandleKey, KeyKind, MapHandle, TileHandle, TilePos, UnitHandle};
 
-/// A map's effect region table, kept by the renderer's effects (`ee_render` `effect_obj::EffectRegions`).
+/// A map's effect region table, kept by the renderer's effects (`ee_render` `effects::effect::EffectRegions`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EffectRegionsId(pub std::num::NonZeroU32);
 use crate::world::map_fields::{EeMapColoredRectangle, EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};

@@ -3,14 +3,14 @@
 //! its place. It follows its unit's location and scale every step and ends when the unit has no hit points. Its save is
 //! the base's alone.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, PlaceHost};
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, PlaceHost};
 use ee_base::fs::Result;
 use ee_base::math::types::GeTransformation;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
-use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp};
+use crate::effects::state::{identity, EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
 
 /// The unit's physical model's frame and its complex unit's animation (`animation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -130,7 +130,7 @@ pub(crate) fn draw(
 }
 
 #[cfg(test)]
-#[path = "effect_additive_tests.rs"]
+#[path = "additive_tests.rs"]
 mod tests;
 
 /// `Load` or `Save`, which keep nothing of their own: the base's error, else the media's on loading.

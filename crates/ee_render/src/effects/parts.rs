@@ -1,11 +1,11 @@
 //! The 2D sprites made of parts, one for each tag point of the effect's kind on the unit: the explosion, the fire and the
 //! exhaust trail. Also the smoke muzzle blast (no parts: its puffs trail back along its direction) and the smoke puffs.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, RandomHost, WindHost};
-use crate::gfx::effect_record::PlumeState;
-use crate::gfx::effect_sprite::EeGfxEffectSprite;
-use crate::gfx::effect_vent::EeGfxFrames;
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, RandomHost, WindHost};
+use crate::effects::record::PlumeState;
+use crate::effects::sprite::EeGfxEffectSprite;
+use crate::effects::vent::EeGfxFrames;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
@@ -15,11 +15,11 @@ pub use ee_sim::world::effect_store::plume::{Plume as EeGfxEffectPlume, PlumeTic
 use ee_sim::world::effects::EffectRandom;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{load_point, save_point, EffectOf, OpResult, Stop};
+use crate::scene::draw_list::{DrawList, SpriteKind};
+use crate::scene::lighting::EeGfxLighting;
+use crate::scene::quads::EeGfxColor;
 
 /// What the effects made of parts ask.
 pub trait PartsHost: EffectHost + RandomHost + WindHost {
@@ -664,5 +664,5 @@ pub fn plume_step(r: &mut EffectOf<'_, PlumeState>, t: &EeGfxPlumeTick, moved: &
 }
 
 #[cfg(test)]
-#[path = "effect_parts_tests.rs"]
+#[path = "parts_tests.rs"]
 mod tests;

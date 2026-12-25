@@ -1,7 +1,7 @@
 //! The facing arrow's mesh.
 use ee_base::math::types::{Ge3DPoint, GeVector};
-use ee_render::gfx::effects::EeGfxTexCoord;
-use ee_render::gfx::mesh::{MeshTriangle, MeshVertex};
+use ee_render::scene::mesh::{MeshTriangle, MeshVertex};
+use ee_render::scene::quads::EeGfxTexCoord;
 
 /// The arrow's corners and their texture coordinates.
 const CU_POINTS: [[f32; 3]; 4] = [[-0.25, 0.5, 0.0], [0.25, 0.5, 0.0], [0.25, 0.0, 0.0], [-0.25, 0.0, 0.0]];

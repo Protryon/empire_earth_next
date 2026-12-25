@@ -2,9 +2,9 @@
 //! ([`ScenePass::state`]): no pass finds what another one left. A draw that wants something else states it in its own copy.
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::renderer::scene_state::{SceneState, ShadingSource};
 use crate::renderer::Renderer;
+use crate::scene::lighting::{EeGfxLighting, EeGfxLightingInputs};
 
 /// A part of the 3D scene, in the order a frame draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

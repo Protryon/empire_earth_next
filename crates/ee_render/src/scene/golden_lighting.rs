@@ -13,8 +13,8 @@
 
 use ee_base::math::types::GeVector;
 
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp as Op};
+use crate::scene::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp as Op};
+use crate::scene::quads::EeGfxColor;
 
 const GOLDEN: &str = include_str!("golden_lighting.txt");
 

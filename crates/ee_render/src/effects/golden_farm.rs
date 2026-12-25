@@ -9,8 +9,8 @@
 
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
-use crate::gfx::farm::{crops, ground, EeGfxFarmField, FarmTerrain};
-use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
+use crate::effects::farm_mesh::{crops, ground, EeGfxFarmField, FarmTerrain};
+use crate::scene::mesh::{Mesh, MeshTriangle, MeshVertex};
 use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_farm.txt");

@@ -1,22 +1,22 @@
 //! The 2D sprites: the impact (kind 6), the blood impact (7), the muzzle flash (9), the lightning (8), the plasma pulse
 //! (0xa), the pulse wave (0x2f), the water ripple (0x22) and the fire trail (0xe). Their own state is
-//! [`EeGfxEffectSprite`]'s, the water ripple's its age (`effect_aged.rs`); the host answers for the graphic object, the
+//! [`EeGfxEffectSprite`]'s, the water ripple's its age (`aged.rs`); the host answers for the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point.
 
-use crate::gfx::effect_aged::{aged_step, load_aged, save_aged, EeGfxEffectAged};
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost, RandomHost, WindHost};
-use crate::gfx::effect_reads::TagKind;
-use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
+use crate::effects::aged::{aged_step, load_aged, save_aged, EeGfxEffectAged};
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, FramesHost, PlaceHost, RandomHost, WindHost};
+use crate::effects::reads::TagKind;
+use crate::effects::state::{load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::scene::draw_list::{DrawList, SpriteKind};
+use crate::scene::quads::EeGfxColor;
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// The fire trail's rise per ms.
@@ -852,5 +852,5 @@ pub(crate) fn draw(
 }
 
 #[cfg(test)]
-#[path = "effect_sprite_tests.rs"]
+#[path = "sprite_tests.rs"]
 mod tests;

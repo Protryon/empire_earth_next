@@ -1,18 +1,16 @@
 //! Tracer endpoint lookup, event delivery, queued draw data and save format.
 //! The simulation owns beam geometry and the transition for each tick.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_record::TracerState;
-use crate::gfx::effect_state::{
-    load_point, save_point, saved_unit, unit_to_save, EffectOf, OpResult, SaveVersion, Stop,
-};
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
+use crate::effects::record::TracerState;
+use crate::effects::state::{load_point, save_point, saved_unit, unit_to_save, EffectOf, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::lighting::EeGfxLighting;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::scene::draw_list::DrawList;
+use crate::scene::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::tracer::{self, TracerTick};
 
 pub use ee_sim::world::effect_store::tracer::Tracer as EeGfxEffectTracer;
@@ -187,15 +185,15 @@ pub(crate) fn draw(r: Shown<'_, TracerState>, g: &EeGfxGraphicFacts, pictures: &
 }
 
 #[cfg(test)]
-#[path = "effect_tracer_tests.rs"]
+#[path = "tracer_tests.rs"]
 mod virtual_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut, seen};
-    use crate::gfx::effect_state::EeGfxEffectRecord;
+    use crate::effects::mock_file::TypedFile;
+    use crate::effects::record::{of, own, own_mut, seen};
+    use crate::effects::state::EeGfxEffectRecord;
     use ee_base::fs::{Error, FsFile};
     use ee_sim::world::graphic_effects::GraphicKind;
 

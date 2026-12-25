@@ -1,9 +1,9 @@
 use super::*;
-use crate::gfx::raster::LogRaster;
 use crate::media::GameMedia;
 use crate::renderer::system::Graphics;
 use crate::renderer::texture_files::TexturePack;
 use crate::renderer::textures::{TextureLibrary, TextureSource};
+use crate::scene::draw_names::LogRaster;
 use ee_base::png::{PngFrame, PngTexture};
 use std::sync::Arc;
 
@@ -218,15 +218,15 @@ fn a_frame_s_textures_are_loaded_into_the_held_library() {
 
 #[test]
 fn frame_media_is_read_from_the_held_renderer() {
-    use crate::gfx::{ro_media, ro_terrain, shadows};
+    use crate::scene::{media, shadows, sky};
 
     held(|system| {
-        let (cloud, star) = ro_terrain::sky_textures(system);
+        let (cloud, star) = sky::sky_textures(system);
         assert!(cloud.is_none() && star.is_none());
         let quad = system.drawn(shadows::create_shadow_model);
         assert!(matches!(quad, EeGfxModel::Built(_)));
         let kept = |system: &mut System| system.renderer().raster_tables().media.shadow_model;
-        assert_eq!(ro_media::model(kept(system)), quad);
+        assert_eq!(media::model(kept(system)), quad);
         system.drawn(shadows::release_shadow_model);
         assert_eq!(kept(system), None);
     });

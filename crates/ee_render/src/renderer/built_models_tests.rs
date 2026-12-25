@@ -1,8 +1,8 @@
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use super::*;
-use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::renderer::model_store::{ModelDrawState, ModelStore};
+use crate::scene::quads::{EeGfxColor, EeGfxTexCoord};
 
 fn point(x: f32, y: f32, z: f32) -> MeshVertex {
     MeshVertex { point: Some(Ge3DPoint { x, y, z }), ..MeshVertex::default() }

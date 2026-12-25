@@ -1,16 +1,16 @@
-//! The effects' sounds: which node an effect keeps while it plays (`effect_game.rs` plays them).
+//! The effects' sounds: which node an effect keeps while it plays (`game.rs` plays them).
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::GraphicObjectHandle;
 use ee_sim::units::uu_ffi::compute_sound_in;
 use ee_sim::world::UnitView;
 
-use crate::gfx::effect_game::EffectGame;
-use crate::gfx::effect_obj::{EeGfxEffectAsk, SoundNode};
-use crate::gfx::effect_reads::{physical, EffectScope};
-use crate::gfx::effect_state::EffectOf;
-use crate::gfx::effect_storm::{EeGfxEffectStorm, Thunder};
-use crate::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
+use crate::effects::effect::{EeGfxEffectAsk, SoundNode};
+use crate::effects::game::EffectGame;
+use crate::effects::reads::{physical, EffectScope};
+use crate::effects::state::EffectOf;
+use crate::effects::storm::{EeGfxEffectStorm, Thunder};
+use crate::effects::weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 
 /// The effect's sound slot replaced by a node (referenced), then the slot's reference dropped (`EESetEffectSound`,
 /// `Ask::KeepSound`: the original's order).

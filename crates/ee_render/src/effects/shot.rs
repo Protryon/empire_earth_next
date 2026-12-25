@@ -3,18 +3,18 @@
 //! per millisecond. The ball pulses its scale every tenth of the way and grows as an explosion with its glow model past
 //! the end, up to 1.5. A tracer places its impact effect and reports the hit at the end; a shell draws as a tracer.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::EffectHost;
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
 use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+use crate::scene::quads::EeGfxColor;
 
 /// A shot's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,7 +35,7 @@ pub struct EeGfxEffectShot {
     pub draw_position: f32,
     /// `speed`: path per millisecond (saved)
     pub speed: f32,
-    /// the citizen beam's (`effect_beam.rs`): `end` (saved), `mMiddle` (saved), `mF9C` (saved, never set),
+    /// the citizen beam's (`beam.rs`): `end` (saved), `mMiddle` (saved), `mF9C` (saved, never set),
     /// `active` (saved) and the draw's copy
     pub end: Ge3DPoint,
     pub middle: Ge3DPoint,
@@ -244,7 +244,7 @@ pub(crate) fn draw(
     let mut glow_t = t;
     let ball = r.base.kind == GraphicKind::PULSE_CANNON_BALL;
     let model = pictures.model();
-    let glow = if ball { pictures.model_at(1) } else { crate::gfx::raster::EeGfxModel::None };
+    let glow = if ball { pictures.model_at(1) } else { crate::scene::draw_names::EeGfxModel::None };
     let scale = g.size;
     x.look(Look::ADDED, g);
     if ball || !g.flag1 {
@@ -276,7 +276,7 @@ pub(crate) fn draw(
 }
 
 #[cfg(test)]
-#[path = "effect_shot_tests.rs"]
+#[path = "shot_tests.rs"]
 mod tests;
 
 /// `Load` or `Save`; the base's and the media's results are ignored.

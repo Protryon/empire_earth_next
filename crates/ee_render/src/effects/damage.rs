@@ -1,6 +1,6 @@
 //! The damage controller: the fires and smokes on a damaged unit, its children, and their handles in a save.
 
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::effects::state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_sim::world::effect_store::damage::{Action as DamageAction, Child};
 pub use ee_sim::world::effect_store::damage::{Children as EeGfxEffectLists, DamageTick as EeGfxDamagedTick};

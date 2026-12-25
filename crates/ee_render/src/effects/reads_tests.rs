@@ -1,9 +1,9 @@
-//! effect_reads.rs' tests: fake graphic objects, graphic effects and units, read as the effect hosts read them. The
+//! reads.rs' tests: fake graphic objects, graphic effects and units, read as the effect hosts read them. The
 //! tag points' geometry over real lists is tags_tests.rs'; here the objects carry no tag store, so every reader takes its
 //! "no list" path (the unit's own location or position), as the C++ did for a model without such points.
 
 use super::*;
-use crate::gfx::effect_record::own;
+use crate::effects::record::own;
 
 /// The fixtures' loaded model `n` (its index the fixture's number).
 fn ge(n: u32) -> EeGfxModel {
@@ -17,17 +17,17 @@ fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
         _ => None,
     }
 }
-use crate::gfx::effect_obj::EeGfxEffectHead;
-use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::effects::effect::EeGfxEffectHead;
+use crate::effects::state::EeGfxEffectRecord;
 use ee_sim::ids::PlayerId;
 use ee_sim::world::unit::Unit;
 use ee_sim::world::{UnitClass as FClass, UnitClassUpgrade as FStats};
 
-use crate::gfx::gobj_media::EeTurretPart;
+use crate::scene::gobj_media::EeTurretPart;
 use ee_sim::geom::graphic_store::GraphicDefinition;
 use ee_sim::geom::tags::EeGfxTagList;
 
-use crate::gfx::geffect_table::TestEffect;
+use crate::effects::graphic_effect_table::TestEffect;
 
 /// Independent unit arena for an effect scope. The graphics fixtures
 /// install their test objects in the shared session before opening the scope.
@@ -209,7 +209,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: GraphicKind) -
     let unit_handles = vec![Some(h0), Some(h1)];
     let kept = graphic;
     World {
-        graphics: crate::gfx::effect_obj::tests::stage(),
+        graphics: crate::effects::effect::tests::stage(),
         session: ee_sim::world::game_hooks::test_shared().effect_resources().clone(),
         owner,
         token: ee_sim::world::WorldRead::unpublished_for(owner),
@@ -231,9 +231,9 @@ fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
         graphic_effect: w.effect.id(),
         graphic_object: w.kept,
         unit_model: w.unit_model,
-        target: crate::gfx::effect_obj::EffectUnitSlot::held(w.target, None),
-        from_unit: crate::gfx::effect_obj::EffectUnitSlot::held(w.none, None),
-        to_unit: crate::gfx::effect_obj::EffectUnitSlot::held(w.none, None),
+        target: crate::effects::effect::EffectUnitSlot::held(w.target, None),
+        from_unit: crate::effects::effect::EffectUnitSlot::held(w.none, None),
+        to_unit: crate::effects::effect::EffectUnitSlot::held(w.none, None),
         model: ge(w.plane as u32),
         ..EeGfxEffectHead::default()
     })
@@ -429,7 +429,7 @@ fn the_members_positions_and_ids() {
     assert_eq!(a.plane_model(), ge(0x7500));
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.tracer_target_id(sim_world), None);
-    assert_eq!(a.march_unit_id(crate::gfx::effect_particles::LineEnd::From, sim_world), None);
+    assert_eq!(a.march_unit_id(crate::effects::particles::LineEnd::From, sim_world), None);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: 2.0, y: 0.0, z: 0.0 });
     assert_eq!(a.march_ends(&from, &to, sim_world), [from, to]);
     let here = Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 };
@@ -458,8 +458,8 @@ fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
     ] {
         let r = refs(&w);
         (r.borrow_mut().from_unit, r.borrow_mut().to_unit) = (
-            crate::gfx::effect_obj::EffectUnitSlot::held(*from, None),
-            crate::gfx::effect_obj::EffectUnitSlot::held(*to, None),
+            crate::effects::effect::EffectUnitSlot::held(*from, None),
+            crate::effects::effect::EffectUnitSlot::held(*to, None),
         );
         assert_eq!(ask(&w, &r, 0).march_ends(&fixed, &fixed, sim_world), expected);
     }
@@ -470,7 +470,7 @@ fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
     let owner = TestArena::new();
     let w = world(&owner, GraphicKind::TRACER_BEAM);
     let r = refs(&w);
-    r.borrow_mut().target = crate::gfx::effect_obj::EffectUnitSlot::held(w.unit_handles[0], None);
+    r.borrow_mut().target = crate::effects::effect::EffectUnitSlot::held(w.unit_handles[0], None);
     use ee_sim::world::effect_store::tracer::{BeamClock, ProjectileClock, Tracer, TracerTick};
     use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
 
@@ -501,12 +501,12 @@ fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
 
 #[test]
 fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
-    use crate::gfx::effect_ctor::{construct, Geometry};
-    use crate::gfx::effect_obj::{self, tests::MockUnits};
-    use crate::gfx::manager_obj::EeGfxEffectArgs;
+    use crate::effects::ctor::{construct, Geometry};
+    use crate::effects::effect::{self, tests::MockUnits};
+    use crate::effects::live_effects::EeGfxEffectArgs;
     use ee_sim::world::effect_store::EffectEntry;
 
-    let (_guard, _effect, _object) = effect_obj::tests::setup();
+    let (_guard, _effect, _object) = effect::tests::setup();
     let owner = TestArena::new();
     let mut w = world(&owner, GraphicKind::TRACER_BEAM);
     let (id, target) = w.owner.update(|world| {
@@ -541,7 +541,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         sim_world,
     );
     assert!(projectile.is_some());
-    let tracer = effect_obj::with_record(beam, |r| own!(r, Tracer).tracer).unwrap();
+    let tracer = effect::with_record(beam, |r| own!(r, Tracer).tracer).unwrap();
     beam.release(sim_world);
 
     assert_eq!(tracer.weapon_tag_point, 7);
@@ -552,7 +552,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
 
 #[test]
 fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not_wait() {
-    use crate::gfx::gobj_media::GraphicMediaLoader;
+    use crate::scene::gobj_media::GraphicMediaLoader;
     #[derive(Default)]
     struct Asked(std::sync::Mutex<Vec<std::sync::Arc<GraphicRow>>>);
     impl GraphicMediaLoader for Asked {

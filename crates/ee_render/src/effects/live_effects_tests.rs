@@ -1,11 +1,11 @@
-//! manager_obj.rs' tests: the manager as a Rust object over effect_obj.rs' fake world (the effects' calls logged
+//! live_effects.rs' tests: the manager as a Rust object over effect.rs' fake world (the effects' calls logged
 //! there): the entry points' plans and registrations under new handles, the lookups, the
 //! destruction queue at the next update, the clear and the free; the sweep's case table.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 
 use super::*;
-use crate::gfx::effect_obj::tests::{setup, take, world_with_a_map};
+use crate::effects::effect::tests::{setup, take, world_with_a_map};
 
 #[test]
 fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
@@ -33,7 +33,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let sim_world = &mut world_with_a_map();
     let (_l, g, _o) = setup();
     let graphics = &obj::tests::stage();
-    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::effects::reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
         graphics,
@@ -63,7 +63,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     m.destroy(1);
     assert_eq!(m.count(true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step
-    m.update(token.world, effect_world::tick(token, sim_world), sim_world);
+    m.update(token.world, world::tick(token, sim_world), sim_world);
     assert_eq!((m.count(false), m.count(true)), (0, 0));
     assert!(m.find(1).is_none() && m.find(2).is_none());
     assert_eq!(m.create_in(token, &args, None, sim_world), (Ok(()), Some(3)));
@@ -77,7 +77,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
 
 #[test]
 fn the_sweeps_cases_are_the_captures() {
-    use crate::gfx::effect_sweep::tests::cases;
+    use crate::effects::sweep::tests::cases;
     let c = cases();
     assert_eq!(c.len(), 70);
     assert_eq!((c[0], c[11], c[69]), ((0x18, 0, 0, false), (0x43, 3, 0x18, false), (0x0f, 0, 0x10, false)));

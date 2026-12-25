@@ -1,56 +1,54 @@
 //! The game's answers to what the effects ask ([`LiveHost`]), and the one place that hands an operation to its
 //! effect's family.
 
-use crate::gfx::draw_list::{DrawList, Resources};
-use crate::gfx::effect_additive::{AdditiveHost, EeGfxUnitFrame};
-use crate::gfx::effect_aged::AgedHost;
-use crate::gfx::effect_beam::{BeamHost, EeGfxBeamUnit};
-use crate::gfx::effect_confirm::{ConfirmHost, EeGfxConfirmGoal, EeGfxConfirmUnit};
-use crate::gfx::effect_draw::EffectQueue;
-use crate::gfx::effect_farm::{EeGfxFarmUnit, FarmHost};
-use crate::gfx::effect_follow::FollowHost;
-use crate::gfx::effect_glow::{EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp, GlowHost};
-use crate::gfx::effect_host::{
+use crate::effects::additive::{AdditiveHost, EeGfxUnitFrame};
+use crate::effects::aged::AgedHost;
+use crate::effects::beam::{BeamHost, EeGfxBeamUnit};
+use crate::effects::confirm::{ConfirmHost, EeGfxConfirmGoal, EeGfxConfirmUnit};
+use crate::effects::draw::EffectQueue;
+use crate::effects::effect::{EeGfxEffectAsk, EeGfxEffectTick, EffectUnitSlot};
+use crate::effects::farm::{EeGfxFarmUnit, FarmHost};
+use crate::effects::follow::FollowHost;
+use crate::effects::glow::{EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp, GlowHost};
+use crate::effects::host::{
     EffectHost, FramesHost, MeshHost, OrbitalHost, ParticleHost, PlaceHost, RandomHost, WindHost,
 };
-use crate::gfx::effect_hurricane::HurricaneHost;
-use crate::gfx::effect_icon::IconHost;
-use crate::gfx::effect_icons::{EeGfxIconUnit, MarchingIconsHost};
-use crate::gfx::effect_multi::MultiHost;
-use crate::gfx::effect_nuclear::{BlastHost, EeGfxUnitTile};
-use crate::gfx::effect_obj::{EeGfxEffectAsk, EeGfxEffectTick, EffectUnitSlot};
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart, EffectTask};
-use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, OrbitHost};
-use crate::gfx::effect_particle::{EeGfxParticleGround, EeGfxParticleTick};
-use crate::gfx::effect_particles::{EmitterHost, LineEnd, MarchingLineHost, ParticleEmitterHost};
-use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace, PartsHost};
-use crate::gfx::effect_quake::QuakeHost;
-use crate::gfx::effect_reads::{Ask, EffectScope, EffectUnit, Gobj, GraphicEffect, TagKind};
-use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState as S};
-use crate::gfx::effect_rising::RisingHost;
-use crate::gfx::effect_shockwave::ShockwaveHost;
-use crate::gfx::effect_smoke::{SmokeGeneratorHost, SmokeHost, SmokeUnit};
-use crate::gfx::effect_sprite::{RippleHost, SpriteHost};
-use crate::gfx::effect_state::{EffectRandom, OpResult, SaveVersion, Stop};
-use crate::gfx::effect_storm::{EeGfxEffectStorm, RainHost, StormHost, Thunder};
-use crate::gfx::effect_tracer::{EeGfxTracerEnds, TracerHost};
-use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints, EeGfxVentUnit, VentHost};
-use crate::gfx::effect_volcano::{EeGfxVolcanoMesh, VolcanoHost};
-use crate::gfx::effect_vortex::VortexHost;
-use crate::gfx::effect_wall::{EnergyWallHost, WallHost};
-use crate::gfx::effect_weather::WeatherHost;
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::manager_obj::{self, EeGfxEffectArgs};
-use crate::gfx::raster::EeGfxTexture;
-use crate::gfx::volcano::EeGfxVolcanoArea;
-use crate::gfx::{
-    effect_additive, effect_aged, effect_beam, effect_confirm, effect_decal, effect_farm, effect_follow, effect_glow,
-    effect_hurricane, effect_icon, effect_icons, effect_multi, effect_nuclear, effect_obj, effect_orbit,
-    effect_particles, effect_parts, effect_quake, effect_reads, effect_rising, effect_shockwave, effect_shot,
-    effect_smoke, effect_sound, effect_sprite, effect_tracer, effect_trail, effect_vent, effect_views, effect_volcano,
-    effect_vortex, effect_wall, effect_weather, effect_world,
+use crate::effects::hurricane::HurricaneHost;
+use crate::effects::icon::IconHost;
+use crate::effects::icons::{EeGfxIconUnit, MarchingIconsHost};
+use crate::effects::live_effects::{self, EeGfxEffectArgs};
+use crate::effects::multi::MultiHost;
+use crate::effects::nuclear::{BlastHost, EeGfxUnitTile};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart, EffectTask};
+use crate::effects::orbit::{EeGfxAnimation, EeGfxOrbital, OrbitHost};
+use crate::effects::particle::{EeGfxParticleGround, EeGfxParticleTick};
+use crate::effects::particles::{EmitterHost, LineEnd, MarchingLineHost, ParticleEmitterHost};
+use crate::effects::parts::{EeGfx2DPart, EeGfx2DPlace, PartsHost};
+use crate::effects::quake::QuakeHost;
+use crate::effects::reads::{Ask, EffectScope, EffectUnit, Gobj, GraphicEffect, TagKind};
+use crate::effects::record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState as S};
+use crate::effects::rising::RisingHost;
+use crate::effects::shockwave::ShockwaveHost;
+use crate::effects::smoke::{SmokeGeneratorHost, SmokeHost, SmokeUnit};
+use crate::effects::sprite::{RippleHost, SpriteHost};
+use crate::effects::state::{EffectRandom, OpResult, SaveVersion, Stop};
+use crate::effects::storm::{EeGfxEffectStorm, RainHost, StormHost, Thunder};
+use crate::effects::tracer::{EeGfxTracerEnds, TracerHost};
+use crate::effects::vent::{EeGfxFrames, EeGfxVentPoints, EeGfxVentUnit, VentHost};
+use crate::effects::volcano::{EeGfxVolcanoMesh, VolcanoHost};
+use crate::effects::volcano_mesh::EeGfxVolcanoArea;
+use crate::effects::vortex::VortexHost;
+use crate::effects::wall::{EnergyWallHost, WallHost};
+use crate::effects::weather::WeatherHost;
+use crate::effects::{
+    additive, aged, beam, confirm, decal, effect, farm, follow, glow, hurricane, icon, icons, multi, nuclear, orbit,
+    particles, parts, quake, reads, rising, shockwave, shot, smoke, sound, sprite, tracer, trail, vent, views, volcano,
+    vortex, wall, weather, world,
 };
 use crate::renderer::system::System;
+use crate::scene::draw_list::{DrawList, Resources};
+use crate::scene::draw_names::EeGfxTexture;
+use crate::scene::quads::EeGfxColor;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::PlayerId;
@@ -88,12 +86,12 @@ impl<'a> LiveHost<'a> {
         self.call.edit_head(|head| head.graphic_object = object);
     }
     fn tick(&self) -> EeGfxEffectTick {
-        self.call.tick.unwrap_or_else(|| effect_world::tick(self.token(), self.world))
+        self.call.tick.unwrap_or_else(|| world::tick(self.token(), self.world))
     }
     /// The row's linked effect `index` (0 to 2) made as `args` say.
     fn make_linked(&mut self, index: usize, args: EeGfxEffectArgs<'_>) -> OpResult {
         let args = EeGfxEffectArgs { graphic_effect: self.graphic().linked(index), ..args };
-        manager_obj::create_current(self.token(), &args, self.world)
+        live_effects::create_current(self.token(), &args, self.world)
     }
     fn place_first_linked(&mut self, at: Ge3DPoint) -> OpResult {
         self.make_linked(0, EeGfxEffectArgs { entry: EffectEntry::Placed, at, ..Default::default() })
@@ -118,7 +116,7 @@ impl EffectHost for LiveHost<'_> {
         Ok(())
     }
     fn move_to(&mut self, r: &mut EffectBase, at: Ge3DPoint) {
-        effect_obj::move_to_region(self.call.effect, r, at.x, at.y)
+        effect::move_to_region(self.call.effect, r, at.x, at.y)
     }
 }
 
@@ -130,7 +128,7 @@ impl RandomHost for LiveHost<'_> {
 
 impl PlaceHost for LiveHost<'_> {
     fn unit_location(&mut self) -> GeTransformation {
-        self.unit.with_views(self.world, |v| effect_views::unit_location(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::unit_location(v.world, v.source()))
     }
 }
 
@@ -182,7 +180,7 @@ impl ParticleHost for LiveHost<'_> {
         }
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround<'_> {
-        EeGfxParticleGround::Terrain(effect_reads::terrain(self.world))
+        EeGfxParticleGround::Terrain(reads::terrain(self.world))
     }
 }
 
@@ -194,7 +192,7 @@ impl AdditiveHost for LiveHost<'_> {
         Ok(())
     }
     fn unit_scale(&mut self) -> f32 {
-        self.unit.with_views(self.world, |v| effect_views::unit_scale(v.source()))
+        self.unit.with_views(self.world, |v| views::unit_scale(v.source()))
     }
     fn unit_model_radius(&mut self) -> f32 {
         self.ask().unit_model_radius()
@@ -218,7 +216,7 @@ impl BeamHost for LiveHost<'_> {
         self.ask().beam_unit(self.world)
     }
     fn beam_hidden(&mut self) -> bool {
-        self.unit.with_views(self.world, |v| effect_views::beam_hidden(v.world, v.source(), v.player()))
+        self.unit.with_views(self.world, |v| views::beam_hidden(v.world, v.source(), v.player()))
     }
     fn place_linked(&mut self, point: &Ge3DPoint) {
         if self.graphic().linked(0).is_some() {
@@ -233,19 +231,19 @@ impl ConfirmHost for LiveHost<'_> {
         Ok(())
     }
     fn selection_size(&mut self) -> f32 {
-        self.unit.with_views(self.world, |v| effect_views::selection_size(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::selection_size(v.world, v.source()))
     }
     fn confirm_enemy(&mut self) -> bool {
-        self.unit.with_views(self.world, |v| effect_views::confirm_enemy(v.world, v.source(), v.player()))
+        self.unit.with_views(self.world, |v| views::confirm_enemy(v.world, v.source(), v.player()))
     }
     fn confirm_goal(&mut self, goal_index: u32, tile: [i32; 2]) -> EeGfxConfirmGoal {
-        effect_world::confirm_goal(self.call, goal_index, tile, self.world)
+        world::confirm_goal(self.call, goal_index, tile, self.world)
     }
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
         self.ask().confirm_unit(self.world)
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
-        effect_reads::terrain(self.world).mesh_z(x, y)
+        reads::terrain(self.world).mesh_z(x, y)
     }
     fn effect_queue(&mut self, r: &mut EffectBase) -> OpResult {
         r.base_queue(self.token(), self.call, false, self.world)
@@ -254,28 +252,28 @@ impl ConfirmHost for LiveHost<'_> {
 
 impl FarmHost for LiveHost<'_> {
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
-        self.unit.with_views(self.world, |v| effect_views::farm_unit(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::farm_unit(v.world, v.source()))
     }
-    fn farm_terrain(&mut self) -> &dyn crate::gfx::farm::FarmTerrain {
-        effect_reads::terrain(self.world)
+    fn farm_terrain(&mut self) -> &dyn crate::effects::farm_mesh::FarmTerrain {
+        reads::terrain(self.world)
     }
     fn farm_drop_site(&mut self) -> Option<(i32, i32)> {
-        effect_world::farm_drop_site(self.call, self.world)
+        world::farm_drop_site(self.call, self.world)
     }
     fn farm_set_variant(&mut self, variant: i32) {
-        effect_world::farm_set_variant(self.call, variant, self.world)
+        world::farm_set_variant(self.call, variant, self.world)
     }
     fn farm_loops(&mut self, index: u32) -> bool {
         self.ask().loops(index)
     }
     fn farm_doppelganger_any(&mut self) -> bool {
-        effect_world::farm_doppelganger_any(self.call, self.world)
+        world::farm_doppelganger_any(self.call, self.world)
     }
     fn farm_doppelganger(&mut self) -> Option<bool> {
-        effect_world::farm_doppelganger(self.call, self.world)
+        world::farm_doppelganger(self.call, self.world)
     }
     fn farm_opacity(&mut self, opacity: f32) -> f32 {
-        effect_world::farm_opacity(self.unit.token, self.call, opacity, self.world)
+        world::farm_opacity(self.unit.token, self.call, opacity, self.world)
     }
     fn with_farm<R>(
         &mut self,
@@ -298,25 +296,25 @@ impl FarmHost for LiveHost<'_> {
 impl FollowHost for LiveHost<'_> {
     fn follow_unit(&mut self, r: &mut EffectBase) {
         let e = self.call.effect;
-        self.ask().follow(r, |r, at| effect_obj::move_to_region(e, r, at.x, at.y), self.world)
+        self.ask().follow(r, |r, at| effect::move_to_region(e, r, at.x, at.y), self.world)
     }
 }
 
 impl GlowHost for LiveHost<'_> {
     fn glow_set_up(&mut self) -> EeGfxGlowSetUp {
-        self.ask().glow_set_up(&|x, y| effect_reads::terrain(self.world).mesh_z(x, y), self.world)
+        self.ask().glow_set_up(&|x, y| reads::terrain(self.world).mesh_z(x, y), self.world)
     }
     fn glow_tag_name(&mut self, index: u32) -> Vec<u8> {
-        self.ask().glow_tag_name(index, &|x, y| effect_reads::terrain(self.world).mesh_z(x, y), self.world)
+        self.ask().glow_tag_name(index, &|x, y| reads::terrain(self.world).mesh_z(x, y), self.world)
     }
     fn glow_place(&mut self) -> EeGfxGlowPlace {
-        self.ask().glow_place(&|x, y| effect_reads::terrain(self.world).mesh_z(x, y), self.world).0
+        self.ask().glow_place(&|x, y| reads::terrain(self.world).mesh_z(x, y), self.world).0
     }
     fn glow_point(&mut self, index: u32) -> Ge3DPoint {
-        self.ask().glow_place(&|x, y| effect_reads::terrain(self.world).mesh_z(x, y), self.world).1.point(index)
+        self.ask().glow_place(&|x, y| reads::terrain(self.world).mesh_z(x, y), self.world).1.point(index)
     }
     fn glow_area(&mut self) -> EeGfxGlowArea {
-        effect_world::glow_area(self.call, self.world)
+        world::glow_area(self.call, self.world)
     }
 }
 
@@ -325,7 +323,7 @@ impl HurricaneHost for LiveHost<'_> {
         self.ask().animation13()
     }
     fn animation_sound(&mut self, frame: u32, changed: bool) {
-        effect_sound::animation(self.call, frame, changed, self.world)
+        sound::animation(self.call, frame, changed, self.world)
     }
     fn spawn_count(&mut self) -> u32 {
         self.ask().spawn_count()
@@ -346,7 +344,7 @@ impl IconHost for LiveHost<'_> {
         self.ask().unit_raised_position(self.world)
     }
     fn market_unbuilt(&mut self) -> bool {
-        self.unit.with_views(self.world, |v| effect_views::market_unbuilt(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::market_unbuilt(v.world, v.source()))
     }
     fn queue_screen(&mut self, queue: EffectQueue) {
         // The setup already chose and loaded the object. Drawing another frame must neither choose again nor advance
@@ -396,16 +394,16 @@ impl BlastHost for LiveHost<'_> {
         self.ask().complex_position(self.world)
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
-        self.unit.with_views(self.world, |v| effect_views::unit_tile(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::unit_tile(v.world, v.source()))
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
-        effect_reads::terrain(self.world).mesh_z(x, y)
+        reads::terrain(self.world).mesh_z(x, y)
     }
     fn unit_hidden(&mut self) -> bool {
-        self.unit.with_views(self.world, |v| effect_views::unit_hidden(v.world, v.source(), v.player()))
+        self.unit.with_views(self.world, |v| views::unit_hidden(v.world, v.source(), v.player()))
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        effect_reads::terrain(self.world).is_space_tile(x, y)
+        reads::terrain(self.world).is_space_tile(x, y)
     }
 }
 
@@ -414,11 +412,11 @@ impl OrbitHost for LiveHost<'_> {
         self.ask().animation13()
     }
     fn animation_sound(&mut self, frame: u32, changed: bool) {
-        effect_sound::animation(self.call, frame, changed, self.world)
+        sound::animation(self.call, frame, changed, self.world)
     }
     fn follow_unit(&mut self, r: &mut EffectBase) {
         let e = self.call.effect;
-        self.ask().follow(r, |r, at| effect_obj::move_to_region(e, r, at.x, at.y), self.world)
+        self.ask().follow(r, |r, at| effect::move_to_region(e, r, at.x, at.y), self.world)
     }
 }
 
@@ -426,7 +424,7 @@ impl ParticleEmitterHost for LiveHost<'_> {
     fn emitter_place(&mut self, r: &mut EffectBase) {
         let (location, size, (tx, ty)) = self.unit.read(self.world, |w, u| {
             let size = u.class_in(w).expect("a unit's class").unit_class().fields.tile_size;
-            (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_or_far())
+            (u.complex_unit_in(w).map(|c| reads::physical(&c).location), size, u.tile_or_far())
         });
         let t = match location {
             Some(_) if self.graphic().fields().flag1 => GeTransformation::IDENTITY, // it follows its tag point
@@ -434,7 +432,7 @@ impl ParticleEmitterHost for LiveHost<'_> {
             None => {
                 let half = size as f32 * 0.5;
                 let mut at = Ge3DPoint { x: tx as i32 as f32 + half, y: ty as i32 as f32 + half, z: 0.0 };
-                let terrain = effect_reads::terrain(self.world);
+                let terrain = reads::terrain(self.world);
                 if terrain.is_valid_tile(tx as _, ty as _) {
                     at.z = terrain.mesh_z(at.x, at.y);
                 }
@@ -445,13 +443,13 @@ impl ParticleEmitterHost for LiveHost<'_> {
                 t
             }
         };
-        effect_obj::set_transformation_in(self.call.effect, r, t);
+        effect::set_transformation_in(self.call.effect, r, t);
     }
     fn emitter_unit(&mut self, tag_point: u32) -> EeGfxEmitterUnit {
         self.ask().emitter_unit(tag_point, self.world)
     }
     fn emitter_sound(&mut self, location: &Ge3DPoint, first: bool) {
-        effect_sound::emitter(self.unit.token, self.call, location, first, self.world)
+        sound::emitter(self.unit.token, self.call, location, first, self.world)
     }
 }
 
@@ -478,7 +476,7 @@ impl MarchingLineHost for LiveHost<'_> {
 
 impl PartsHost for LiveHost<'_> {
     fn create_parts(&mut self, lift: f32) -> EeGfx2DPlace {
-        effect_obj::create_parts(self.token(), self.call, lift, self.world)
+        effect::create_parts(self.token(), self.call, lift, self.world)
     }
     fn part_count(&mut self) -> u32 {
         self.call.parts.borrow().len() as u32
@@ -514,25 +512,25 @@ impl PartsHost for LiveHost<'_> {
         }
     }
     fn part_follow(&mut self, index: u32) -> Option<Ge3DPoint> {
-        effect_obj::part_follow(self.token(), self.call, index, self.world)
+        effect::part_follow(self.token(), self.call, index, self.world)
     }
     fn max_hit_points(&mut self) -> i32 {
-        self.unit.with_views(self.world, |v| effect_views::max_hit_points(v.source()))
+        self.unit.with_views(self.world, |v| views::max_hit_points(v.source()))
     }
     fn unit_point(&mut self) -> Ge3DPoint {
         self.ask().unit_point(self.world)
     }
     fn part_sound(&mut self, location: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
-        effect_sound::part(self.call, location, frame, changed, part0, self.world)
+        sound::part(self.call, location, frame, changed, part0, self.world)
     }
 }
 
 impl QuakeHost for LiveHost<'_> {
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
-        effect_world::ground(self.world, point)
+        world::ground(self.world, point)
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        effect_reads::terrain(self.world).is_space_tile(x, y)
+        reads::terrain(self.world).is_space_tile(x, y)
     }
 }
 
@@ -566,22 +564,22 @@ impl SpriteHost for LiveHost<'_> {
         self.unit.read(self.world, |world, unit| weapon_point(world, &unit, WeaponSite::MuzzleFlash).0)
     }
     fn has_complex(&mut self) -> bool {
-        self.unit.with_views(self.world, |v| effect_views::has_complex(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::has_complex(v.world, v.source()))
     }
     fn default_point(&mut self) -> Ge3DPoint {
         self.ask().default_point(self.world)
     }
     fn stats_scale(&mut self) -> f32 {
-        self.unit.with_views(self.world, |v| effect_views::unit_scale(v.source()))
+        self.unit.with_views(self.world, |v| views::unit_scale(v.source()))
     }
     fn part_sound(&mut self, location: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
-        effect_sound::part(self.call, location, frame, changed, part0, self.world)
+        sound::part(self.call, location, frame, changed, part0, self.world)
     }
 }
 
 impl RippleHost for LiveHost<'_> {
     fn tile_blocked(&mut self, x: i32, y: i32) -> bool {
-        effect_world::tile_blocked(self.world, x, y)
+        world::tile_blocked(self.world, x, y)
     }
 }
 
@@ -610,7 +608,7 @@ impl VentHost for LiveHost<'_> {
         }
     }
     fn vent_unit(&mut self) -> EeGfxVentUnit {
-        self.unit.with_views(self.world, |v| effect_views::vent_unit(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::vent_unit(v.world, v.source()))
     }
     fn vent_count(&mut self) -> u32 {
         self.ask().vent_count(self.world)
@@ -622,7 +620,7 @@ impl VentHost for LiveHost<'_> {
         self.ask().vent_points(tag, self.world)
     }
     fn unit_class_scale(&mut self) -> f32 {
-        self.unit.with_views(self.world, |v| effect_views::unit_class_scale(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::unit_class_scale(v.world, v.source()))
     }
 }
 
@@ -633,13 +631,13 @@ impl VolcanoHost for LiveHost<'_> {
         area: &mut EeGfxVolcanoArea,
         mesh: &mut EeGfxVolcanoMesh,
     ) -> OpResult {
-        effect_volcano::shape_on_map(self.unit.token, self.call, (r, area), mesh, self.world)
+        volcano::shape_on_map(self.unit.token, self.call, (r, area), mesh, self.world)
     }
 }
 
 impl VortexHost for LiveHost<'_> {
     fn has_complex(&mut self) -> bool {
-        self.unit.with_views(self.world, |v| effect_views::has_complex(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::has_complex(v.world, v.source()))
     }
 }
 
@@ -648,22 +646,22 @@ impl EnergyWallHost for LiveHost<'_> {
         self.ask().complex_position(self.world)
     }
     fn wall_gate_posts(&mut self) -> Option<(Ge3DPoint, Ge3DPoint)> {
-        effect_world::wall_gate_posts(self.call, self.world)
+        world::wall_gate_posts(self.call, self.world)
     }
     fn gate_open(&mut self) -> Option<f32> {
         self.ask().gate_open(self.world)
     }
     fn player_color(&mut self) -> EeGfxColor {
-        self.unit.with_views(self.world, |v| effect_views::player_color(v.world, v.source()))
+        self.unit.with_views(self.world, |v| views::player_color(v.world, v.source()))
     }
     fn unit_hidden(&mut self) -> bool {
-        self.unit.with_views(self.world, |v| effect_views::unit_hidden(v.world, v.source(), v.player()))
+        self.unit.with_views(self.world, |v| views::unit_hidden(v.world, v.source(), v.player()))
     }
 }
 
 impl WeatherHost for LiveHost<'_> {
     fn rain_sounds(&mut self, r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, thunder: Option<Thunder>) {
-        effect_sound::rain(self.call, r, start, thunder, self.world)
+        sound::rain(self.call, r, start, thunder, self.world)
     }
 }
 
@@ -693,16 +691,16 @@ impl EmitterHost for LiveHost<'_> {
 
 impl WallHost for LiveHost<'_> {
     fn wall_piece(&mut self, x: i32, y: i32) -> Option<f32> {
-        effect_world::wall_piece(self.call, x, y, self.world)
+        world::wall_piece(self.call, x, y, self.world)
     }
 }
 
 impl StormHost for LiveHost<'_> {
     fn is_water(&mut self, x: i32, y: i32) -> bool {
-        effect_world::is_water(self.world, x, y)
+        world::is_water(self.world, x, y)
     }
     fn ground_z(&mut self, x: i32, y: i32) -> f32 {
-        effect_reads::terrain(self.world).z(x as u32, y as u32)
+        reads::terrain(self.world).z(x as u32, y as u32)
     }
 }
 
@@ -710,7 +708,7 @@ impl RainHost for LiveHost<'_> {
     fn ripple(&mut self, x: f32, y: f32) {
         let token = self.unit.token;
         let ripple = token.session.graphic_effects.id(13);
-        let _ = effect_obj::place(token, ripple, Ge3DPoint::new(x, y, 0.0), self.world);
+        let _ = effect::place(token, ripple, Ge3DPoint::new(x, y, 0.0), self.world);
     }
 }
 
@@ -724,40 +722,40 @@ pub(super) fn effect(
 ) -> OpResult {
     let EeGfxEffectRecord { base, own } = r;
     match own {
-        S::Confirm(own) => effect_confirm::confirm(op, &mut EffectOf { base, own }, g, h),
-        S::Shockwave(own) => effect_shockwave::shockwave(op, &mut EffectOf { base, own }, g, h),
-        S::Parts(own) => effect_parts::parts(op, &mut EffectOf { base, own }, g, h),
-        S::Plume(own) => effect_parts::plume(op, &mut EffectOf { base, own }, g, h),
-        S::Trail(own) => effect_trail::trail(op, &mut EffectOf { base, own }, g, h),
-        S::Vortex(own) => effect_vortex::vortex(op, &mut EffectOf { base, own }, g, h),
-        S::Marching(own) => effect_icons::marching(op, &mut EffectOf { base, own }, g, h),
-        S::Glow(own) => effect_glow::glow(op, &mut EffectOf { base, own }, g, h),
-        S::Decal(own) => effect_decal::decal(op, &mut EffectOf { base, own }, g, h),
-        S::Particle2d(own) => effect_decal::particle(op, &mut EffectOf { base, own }, g, h),
-        S::Ripple(own) => effect_sprite::ripple(op, &mut EffectOf { base, own }, g, h),
-        S::Sprite(own) => effect_sprite::sprite(op, &mut EffectOf { base, own }, g, h),
-        S::Volcano(own) => drawn_by(op, system, |l| effect_volcano::volcano(op, &mut EffectOf { base, own }, g, h, l)),
-        S::Storm(own) => drawn_by(op, system, |l| effect_weather::weather(op, &mut EffectOf { base, own }, g, h, l)),
-        S::Rising(own) => effect_rising::rising(op, &mut EffectOf { base, own }, g, h),
-        S::Follow(own) => effect_follow::follow(op, &mut EffectOf { base, own }, g, h),
-        S::Shot(own) => effect_shot::shot(op, &mut EffectOf { base, own }, g, h),
-        S::Beam(own) => effect_beam::beam(op, &mut EffectOf { base, own }, g, h),
-        S::Aged(own) => effect_aged::aged(op, &mut EffectOf { base, own }, g, h),
-        S::Additive(own) => effect_additive::additive(op, &mut EffectOf { base, own }, g, h),
-        S::Orbit(own) => effect_orbit::orbit(op, &mut EffectOf { base, own }, g, h),
-        S::Hurricane(own) => effect_hurricane::hurricane(op, &mut EffectOf { base, own }, g, h),
-        S::Blast(own) => effect_nuclear::blast(op, &mut EffectOf { base, own }, g, h),
-        S::Multi(own) => effect_multi::multi(op, &mut EffectOf { base, own }, g, h),
-        S::Wall(own) => effect_wall::wall(op, &mut EffectOf { base, own }, g, h),
-        S::Vent(own) => effect_vent::damage_vent(op, &mut EffectOf { base, own }, g, h),
-        S::Icon(own) => effect_icon::icon(op, &mut EffectOf { base, own }, g, h),
-        S::Tracer(own) => effect_tracer::tracer(op, &mut EffectOf { base, own }, g, h),
-        S::Farm(own) => drawn_by(op, system, |l| effect_farm::farm_effect(op, &mut EffectOf { base, own }, g, h, l)),
-        S::Quake(own) => drawn_by(op, system, |l| effect_quake::quake(op, &mut EffectOf { base, own }, g, h, l)),
-        S::Smoke(own) => effect_smoke::smoke(op, &mut EffectOf { base, own }, g, h),
-        S::Particle3d(own) => effect_particles::particle(op, &mut EffectOf { base, own }, g, h),
-        S::Emitter(own) => effect_particles::emitter(op, &mut EffectOf { base, own }, g, h),
-        S::March(own) => effect_particles::march(op, &mut EffectOf { base, own }, g, h),
+        S::Confirm(own) => confirm::confirm(op, &mut EffectOf { base, own }, g, h),
+        S::Shockwave(own) => shockwave::shockwave(op, &mut EffectOf { base, own }, g, h),
+        S::Parts(own) => parts::parts(op, &mut EffectOf { base, own }, g, h),
+        S::Plume(own) => parts::plume(op, &mut EffectOf { base, own }, g, h),
+        S::Trail(own) => trail::trail(op, &mut EffectOf { base, own }, g, h),
+        S::Vortex(own) => vortex::vortex(op, &mut EffectOf { base, own }, g, h),
+        S::Marching(own) => icons::marching(op, &mut EffectOf { base, own }, g, h),
+        S::Glow(own) => glow::glow(op, &mut EffectOf { base, own }, g, h),
+        S::Decal(own) => decal::decal(op, &mut EffectOf { base, own }, g, h),
+        S::Particle2d(own) => decal::particle(op, &mut EffectOf { base, own }, g, h),
+        S::Ripple(own) => sprite::ripple(op, &mut EffectOf { base, own }, g, h),
+        S::Sprite(own) => sprite::sprite(op, &mut EffectOf { base, own }, g, h),
+        S::Volcano(own) => drawn_by(op, system, |l| volcano::volcano(op, &mut EffectOf { base, own }, g, h, l)),
+        S::Storm(own) => drawn_by(op, system, |l| weather::weather(op, &mut EffectOf { base, own }, g, h, l)),
+        S::Rising(own) => rising::rising(op, &mut EffectOf { base, own }, g, h),
+        S::Follow(own) => follow::follow(op, &mut EffectOf { base, own }, g, h),
+        S::Shot(own) => shot::shot(op, &mut EffectOf { base, own }, g, h),
+        S::Beam(own) => beam::beam(op, &mut EffectOf { base, own }, g, h),
+        S::Aged(own) => aged::aged(op, &mut EffectOf { base, own }, g, h),
+        S::Additive(own) => additive::additive(op, &mut EffectOf { base, own }, g, h),
+        S::Orbit(own) => orbit::orbit(op, &mut EffectOf { base, own }, g, h),
+        S::Hurricane(own) => hurricane::hurricane(op, &mut EffectOf { base, own }, g, h),
+        S::Blast(own) => nuclear::blast(op, &mut EffectOf { base, own }, g, h),
+        S::Multi(own) => multi::multi(op, &mut EffectOf { base, own }, g, h),
+        S::Wall(own) => wall::wall(op, &mut EffectOf { base, own }, g, h),
+        S::Vent(own) => vent::damage_vent(op, &mut EffectOf { base, own }, g, h),
+        S::Icon(own) => icon::icon(op, &mut EffectOf { base, own }, g, h),
+        S::Tracer(own) => tracer::tracer(op, &mut EffectOf { base, own }, g, h),
+        S::Farm(own) => drawn_by(op, system, |l| farm::farm_effect(op, &mut EffectOf { base, own }, g, h, l)),
+        S::Quake(own) => drawn_by(op, system, |l| quake::quake(op, &mut EffectOf { base, own }, g, h, l)),
+        S::Smoke(own) => smoke::smoke(op, &mut EffectOf { base, own }, g, h),
+        S::Particle3d(own) => particles::particle(op, &mut EffectOf { base, own }, g, h),
+        S::Emitter(own) => particles::emitter(op, &mut EffectOf { base, own }, g, h),
+        S::March(own) => particles::march(op, &mut EffectOf { base, own }, g, h),
         // the damage controller draws nothing and sets up nothing; its manager steps it
         S::Damaged(_) if op == EffectOp::Queue => Err(Stop::Unseen),
         S::Damaged(_) | S::None => Ok(()),
@@ -789,38 +787,38 @@ pub(super) fn effect_file<F: FileIo>(
 ) -> Result<()> {
     let EeGfxEffectRecord { base, own } = r;
     match own {
-        S::Shockwave(own) => effect_shockwave::shockwave_file(load, &mut EffectOf { base, own }, f, h),
-        S::Parts(own) => effect_parts::parts_file(load, &mut EffectOf { base, own }, f, h),
-        S::Plume(own) => effect_parts::plume_file(load, &mut EffectOf { base, own }, f, h),
-        S::Trail(own) => effect_trail::trail_file(load, &mut EffectOf { base, own }, f, h),
-        S::Vortex(own) => effect_vortex::vortex_file(load, &mut EffectOf { base, own }, f, h),
-        S::Marching(own) => effect_icons::marching_file(load, &mut EffectOf { base, own }, f, h),
-        S::Glow(own) => effect_glow::glow_file(load, &mut EffectOf { base, own }, f),
-        S::Decal(own) => effect_decal::decal_file(load, &mut EffectOf { base, own }, f, h),
-        S::Particle2d(own) => effect_decal::particle_file(load, &mut EffectOf { base, own }, f, version, h),
-        S::Ripple(own) => effect_sprite::ripple_file(load, &mut EffectOf { base, own }, f, h),
-        S::Sprite(own) => effect_sprite::sprite_file(load, &mut EffectOf { base, own }, f, version, h),
-        S::Volcano(own) => effect_volcano::volcano_file(load, &mut EffectOf { base, own }, f, h),
-        S::Storm(own) => effect_weather::weather_file(load, before, &mut EffectOf { base, own }, f),
-        S::Rising(own) => effect_rising::rising_file(load, before, &mut EffectOf { base, own }, f),
-        S::Follow(own) => effect_follow::follow_file(load, before, &mut EffectOf { base, own }, f, version, h),
-        S::Shot(own) => effect_shot::shot_file(load, &mut EffectOf { base, own }, f, h),
-        S::Beam(own) => effect_beam::beam_file(load, before, &mut EffectOf { base, own }, f, h),
-        S::Aged(own) => effect_aged::aged_file(load, &mut EffectOf { base, own }, f, h),
-        S::Additive(_) => effect_additive::additive_file(load, before, h),
-        S::Orbit(own) => effect_orbit::orbit_file(load, &mut EffectOf { base, own }, f, h),
-        S::Hurricane(own) => effect_hurricane::hurricane_file(load, &mut EffectOf { base, own }, f, h),
-        S::Blast(own) => effect_nuclear::blast_file(load, &mut EffectOf { base, own }, f, h),
-        S::Wall(own) => effect_wall::wall_file(load, before, &mut EffectOf { base, own }, f, version, h),
-        S::Vent(_) => effect_vent::vent_file(load, before, h),
-        S::Icon(own) => effect_icon::icon_file(load, before, &mut EffectOf { base, own }, f),
-        S::Tracer(own) => effect_tracer::tracer_file(load, before, &mut EffectOf { base, own }, f, version, h),
-        S::Farm(own) => effect_farm::farm_file(load, &mut EffectOf { base, own }, f, version, h),
-        S::Quake(own) => effect_quake::quake_file(load, &mut EffectOf { base, own }, f, h),
-        S::Smoke(own) => effect_smoke::smoke_file(load, &mut EffectOf { base, own }, f),
-        S::Particle3d(own) => effect_particles::particle_file(load, &mut EffectOf { base, own }, f, version, h),
-        S::Emitter(own) => effect_particles::emitter_file(load, &mut EffectOf { base, own }, f),
-        S::March(own) => effect_particles::march_file(load, before, &mut EffectOf { base, own }, f, h),
+        S::Shockwave(own) => shockwave::shockwave_file(load, &mut EffectOf { base, own }, f, h),
+        S::Parts(own) => parts::parts_file(load, &mut EffectOf { base, own }, f, h),
+        S::Plume(own) => parts::plume_file(load, &mut EffectOf { base, own }, f, h),
+        S::Trail(own) => trail::trail_file(load, &mut EffectOf { base, own }, f, h),
+        S::Vortex(own) => vortex::vortex_file(load, &mut EffectOf { base, own }, f, h),
+        S::Marching(own) => icons::marching_file(load, &mut EffectOf { base, own }, f, h),
+        S::Glow(own) => glow::glow_file(load, &mut EffectOf { base, own }, f),
+        S::Decal(own) => decal::decal_file(load, &mut EffectOf { base, own }, f, h),
+        S::Particle2d(own) => decal::particle_file(load, &mut EffectOf { base, own }, f, version, h),
+        S::Ripple(own) => sprite::ripple_file(load, &mut EffectOf { base, own }, f, h),
+        S::Sprite(own) => sprite::sprite_file(load, &mut EffectOf { base, own }, f, version, h),
+        S::Volcano(own) => volcano::volcano_file(load, &mut EffectOf { base, own }, f, h),
+        S::Storm(own) => weather::weather_file(load, before, &mut EffectOf { base, own }, f),
+        S::Rising(own) => rising::rising_file(load, before, &mut EffectOf { base, own }, f),
+        S::Follow(own) => follow::follow_file(load, before, &mut EffectOf { base, own }, f, version, h),
+        S::Shot(own) => shot::shot_file(load, &mut EffectOf { base, own }, f, h),
+        S::Beam(own) => beam::beam_file(load, before, &mut EffectOf { base, own }, f, h),
+        S::Aged(own) => aged::aged_file(load, &mut EffectOf { base, own }, f, h),
+        S::Additive(_) => additive::additive_file(load, before, h),
+        S::Orbit(own) => orbit::orbit_file(load, &mut EffectOf { base, own }, f, h),
+        S::Hurricane(own) => hurricane::hurricane_file(load, &mut EffectOf { base, own }, f, h),
+        S::Blast(own) => nuclear::blast_file(load, &mut EffectOf { base, own }, f, h),
+        S::Wall(own) => wall::wall_file(load, before, &mut EffectOf { base, own }, f, version, h),
+        S::Vent(_) => vent::vent_file(load, before, h),
+        S::Icon(own) => icon::icon_file(load, before, &mut EffectOf { base, own }, f),
+        S::Tracer(own) => tracer::tracer_file(load, before, &mut EffectOf { base, own }, f, version, h),
+        S::Farm(own) => farm::farm_file(load, &mut EffectOf { base, own }, f, version, h),
+        S::Quake(own) => quake::quake_file(load, &mut EffectOf { base, own }, f, h),
+        S::Smoke(own) => smoke::smoke_file(load, &mut EffectOf { base, own }, f),
+        S::Particle3d(own) => particles::particle_file(load, &mut EffectOf { base, own }, f, version, h),
+        S::Emitter(own) => particles::emitter_file(load, &mut EffectOf { base, own }, f),
+        S::March(own) => particles::march_file(load, before, &mut EffectOf { base, own }, f, h),
         // nothing of their own
         S::Multi(_) => before,
         S::Confirm(_) | S::Damaged(_) => Ok(()),

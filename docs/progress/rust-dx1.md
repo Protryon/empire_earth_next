@@ -403,6 +403,14 @@ what is drawn already and writes the depth, so what comes later behind it stays 
 
 ## Next: the old style inside `gfx/`
 
+`gfx/` itself is gone since the last step (25 December 2026). Its files are in two folders: `scene/` has the draw list
+and what is put into it (units, map objects, shadows, sky), `effects/` the effects, without `effect_` in their names
+(`gfx/effect_smoke.rs` is `effects/smoke.rs`). These files got another name: `effect_batch.rs` is `scene/quad_batches.rs`,
+`effects.rs` `scene/quads.rs`, `models.rs` `scene/rings.rs`, `raster.rs` `scene/draw_names.rs`, `raster_direct.rs`
+`scene/tables.rs`, `ro_units.rs` `scene/units.rs`, `effect_obj.rs` `effects/effect.rs` and `manager_obj.rs`
+`effects/live_effects.rs`. The types lost their prefix `EeGfx`. This text and the other documents keep the names of their
+time; `git log --follow` finds a file's history.
+
 The folders are gone; what is left is how the draws reach the renderer. One step a batch, each against its own base's
 pictures, and each commit says what a mod could do or no longer do after it.
 

@@ -3,21 +3,21 @@
 //! whether it is drawn or not. It keeps the same triangles for the display (`farm.mesh`), which the queue stores in the
 //! two drawn models.
 
-use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, MeshHost};
+use crate::effects::draw::{EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, MeshHost};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
-use crate::gfx::effect_volcano::{load_area, save_area};
-use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
-use crate::gfx::raster::EeGfxModel;
-use crate::gfx::volcano::EeGfxVolcanoArea;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
+use crate::effects::volcano::{load_area, save_area};
+use crate::effects::volcano_mesh::EeGfxVolcanoArea;
 use crate::renderer::built_models::ModelCounts;
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::EeGfxModel;
+use crate::scene::lighting::EeGfxLighting;
+use crate::scene::mesh::{Mesh, MeshTriangle, MeshVertex};
 use ee_sim::geom::farm::{self, EeGfxFarmField};
 
 /// The crop variant of a tile by (x / 2 % 4, y / 2 % 4).
@@ -162,7 +162,7 @@ impl EeGfxFarmUnit {
 /// What the farm asks of its building and the ground.
 pub trait FarmHost: EffectHost + MeshHost {
     fn farm_unit(&mut self) -> EeGfxFarmUnit;
-    fn farm_terrain(&mut self) -> &dyn crate::gfx::farm::FarmTerrain;
+    fn farm_terrain(&mut self) -> &dyn crate::effects::farm_mesh::FarmTerrain;
     fn farm_drop_site(&mut self) -> Option<(i32, i32)>;
     fn farm_set_variant(&mut self, variant: i32);
     fn farm_loops(&mut self, index: u32) -> bool;
@@ -653,5 +653,5 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, x: &mut
 }
 
 #[cfg(test)]
-#[path = "effect_farm_tests.rs"]
+#[path = "farm_tests.rs"]
 mod tests;

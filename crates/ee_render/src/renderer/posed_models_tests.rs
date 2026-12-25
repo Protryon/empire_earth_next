@@ -1,7 +1,7 @@
 use super::*;
-use crate::gfx::gobj_media::{LoadedGraphic, PlayerMaterial};
 use crate::model_cache::tests::hierarchy;
 use crate::renderer::textures::AnimatedTextureId;
+use crate::scene::gobj_media::{LoadedGraphic, PlayerMaterial};
 use ee_sim::geom::graphic::ModelKey;
 
 fn texture(n: u64) -> MaterialTexture {

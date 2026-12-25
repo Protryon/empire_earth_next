@@ -1,6 +1,6 @@
 //! Project the simulation's farm geometry onto the effect draw meshes.
 
-use crate::gfx::mesh::Mesh;
+use crate::scene::mesh::Mesh;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 pub use ee_sim::geom::farm::{self, crops, ground, EeGfxFarmField, EeGfxFarmPlace, FarmTerrain};
 
@@ -25,7 +25,7 @@ impl farm::FarmMesh for Mesh<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::mesh::MeshVertex;
+    use crate::scene::mesh::MeshVertex;
 
     struct Flat;
     impl FarmTerrain for Flat {

@@ -7,7 +7,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::effect_state::{load_point, save_point, EffectBase, EffectOf, EffectRandom, OpResult, Stop};
+use crate::effects::state::{load_point, save_point, EffectBase, EffectOf, EffectRandom, OpResult, Stop};
 
 /// The rain's ms to full strength, its spawn density and its thunder delay.
 const RAIN_FADE_TIME: f32 = 6500.0;
@@ -54,7 +54,7 @@ pub struct EeGfxEffectStorm {
     /// the rain's `mRumbleDelay`: ms to the next thunder (saved)
     pub rumble_delay: f32,
     /// `model`: the drop or flake model the set-up builds (built in Rust; dereferenced with the effect)
-    pub model: crate::gfx::raster::EeGfxModel,
+    pub model: crate::scene::draw_names::EeGfxModel,
     /// the rain's `sound_id`, `mRumbleID1`, `mRumbleID2`: the graphic effect's int params 1-3 (sound object ids)
     pub sounds: [u32; 3],
     /// the drops `Queue` copied for this frame's draw (owned: made by the first queue, freed with the record)
@@ -78,7 +78,7 @@ impl Default for EeGfxEffectStorm {
             count: 0,
             loaded: 0,
             rumble_delay: 0.0,
-            model: crate::gfx::raster::EeGfxModel::None,
+            model: crate::scene::draw_names::EeGfxModel::None,
             sounds: [0; 3],
             draws: None,
         }
@@ -434,7 +434,7 @@ pub struct ArchivedStorm {
 
 impl ArchivedStorm {
     pub(super) fn save<F: FileIo>(self, file: &mut F) -> Result<()> {
-        use crate::gfx::effect_state::{save_3d, save_base};
+        use crate::effects::state::{save_3d, save_base};
         let kind = if self.rain { GraphicKind::RAIN } else { GraphicKind::SNOW };
         let mut base = EffectBase::new(kind);
         base.handle = self.handle;
@@ -486,9 +486,9 @@ impl EeGfxEffectStorm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut, seen};
-    use crate::gfx::effect_state::EeGfxEffectRecord;
+    use crate::effects::mock_file::TypedFile;
+    use crate::effects::record::{of, own, own_mut, seen};
+    use crate::effects::state::EeGfxEffectRecord;
     use ee_base::random::URandom;
 
     /// A map of land tiles at height x + y, water where x is 7, 0..20 square; the moves step one tile in x towards

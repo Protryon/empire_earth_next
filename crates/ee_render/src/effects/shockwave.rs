@@ -1,18 +1,18 @@
 //! The 2D shockwave (kind 0x12): an additive camera-facing sprite on a unit (at a random one of its kind 4 tag points,
 //! or at the unit) or at a point, swelling from the effect's start size to its size over the duration (eased in under
-//! flag 1, else out) and fading over its second half. Its state is its age (`effect_aged.rs`).
+//! flag 1, else out) and fading over its second half. Its state is its age (`aged.rs`).
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::EffectHost;
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_aged::{aged_step, load_aged, save_aged, EeGfxEffectAged};
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_reads::TagKind;
-use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
+use crate::effects::aged::{aged_step, load_aged, save_aged, EeGfxEffectAged};
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::reads::TagKind;
+use crate::effects::state::{EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// What the shockwave asks.
@@ -111,5 +111,5 @@ pub(crate) fn draw(
 }
 
 #[cfg(test)]
-#[path = "effect_shockwave_tests.rs"]
+#[path = "shockwave_tests.rs"]
 mod tests;

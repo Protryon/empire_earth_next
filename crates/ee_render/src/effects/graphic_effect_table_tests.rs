@@ -1,5 +1,5 @@
 use super::*;
-use crate::gfx::gobj_media::GraphicMedia;
+use crate::scene::gobj_media::GraphicMedia;
 use ee_sim::geom::graphic_store::GraphicDefinition;
 use ee_sim::ids::GraphicObjectHandle;
 use ee_sim::world::graphic_effects::{EffectRow, KINDS};

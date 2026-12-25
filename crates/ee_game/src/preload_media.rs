@@ -20,8 +20,8 @@ use ee_sim::ids::{GraphicObjectHandle, SoundInstanceHandle, SoundObjectHandle};
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
 use ee_data::tables::EeDataSoundFields;
-use ee_render::gfx::gobj_media::{self, GraphicMedia, GraphicMediaLoader, LoadedGraphic};
 use ee_render::renderer::textures::TextureLibrary;
+use ee_render::scene::gobj_media::{self, GraphicMedia, GraphicMediaLoader, LoadedGraphic};
 
 #[cfg(test)]
 use ee_sim::geom::graphic::Tags;

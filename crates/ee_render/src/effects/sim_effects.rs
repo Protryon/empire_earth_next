@@ -2,10 +2,10 @@
 //! requests already carry their session handle. Other effects receive one
 //! from the same sequence during registration, after their setup runs.
 
-use crate::gfx::effect_reads::EffectScope;
+use crate::effects::reads::EffectScope;
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
-use crate::gfx::manager_obj::{self as fm, EeGfxEffectArgs};
+use crate::effects::live_effects::{self as fm, EeGfxEffectArgs};
 use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
@@ -59,17 +59,17 @@ pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
 /// Decals consume the effect RNG and may refresh an existing ambient instead
 /// of allocating one. Run them synchronously in the manager's creation order.
 fn place_decal(token: EffectScope<'_>, request: &EffectRequest, sim_world: &mut ee_sim::World) {
-    use crate::gfx::effect_obj;
+    use crate::effects::effect;
     let visibility = token.effects().game().visibility();
     let Some(effect) = request.graphic_effect else { return };
     if !visibility.battlefield {
         return;
     }
     match request.place {
-        EffectPlace::ImpactDecal { at } => effect_obj::decal_host(token).impact(effect, &at, sim_world),
+        EffectPlace::ImpactDecal { at } => effect::decal_host(token).impact(effect, &at, sim_world),
         EffectPlace::TrackDecal { at, unit_type, heading } if visibility.blood => {
-            let animal = crate::gfx::effect_placement::TrackAnimal::of(unit_type);
-            effect_obj::decal_host(token).track(effect, &at, animal, heading, sim_world);
+            let animal = crate::effects::placement::TrackAnimal::of(unit_type);
+            effect::decal_host(token).track(effect, &at, animal, heading, sim_world);
         }
         _ => {}
     }

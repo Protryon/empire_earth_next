@@ -18,16 +18,8 @@
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
-use crate::gfx::effect_batch::BatchRecorder;
-use crate::gfx::effect_draw::Look;
-use crate::gfx::effect_op::EeGfxGraphicFacts;
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
-use crate::gfx::mesh::{MeshTriangle, MeshVertex};
-use crate::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont};
-#[cfg(test)]
-use crate::gfx::raster_direct;
-use crate::gfx::raster_direct::RasterTables;
+use crate::effects::draw::Look;
+use crate::effects::op::EeGfxGraphicFacts;
 use crate::renderer::built_models::{BuiltModelId, EffectPlane, ModelCounts};
 use crate::renderer::model_store::ModelDrawState;
 use crate::renderer::posed_models::{Pose, PosedModel, PosedPart};
@@ -35,6 +27,14 @@ use crate::renderer::scene_state::{FogAttributes, SceneCamera, SceneState, Shadi
 use crate::renderer::system::System;
 use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
 use crate::renderer::Renderer;
+use crate::scene::draw_names::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont};
+use crate::scene::lighting::{EeGfxLighting, EeGfxLightingInputs};
+use crate::scene::mesh::{MeshTriangle, MeshVertex};
+use crate::scene::quad_batches::BatchRecorder;
+use crate::scene::quads::EeGfxColor;
+#[cfg(test)]
+use crate::scene::tables;
+use crate::scene::tables::RasterTables;
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::geom::viewport::GeViewport;
 
@@ -84,7 +84,7 @@ pub enum Resources {
     /// loaded texture is test texture 0x7700, a bounding radius 2, a sub-model offset the identity. A loaded model's
     /// vertices are the log's `vertices`.
     #[cfg(test)]
-    Log { tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>, vertices: Vec<Ge3DPoint> },
+    Log { tables: std::rc::Rc<std::cell::RefCell<tables::TestTables>>, vertices: Vec<Ge3DPoint> },
 }
 
 /// A model-building or texture call the list made at once (its answer was needed), kept for the log.
@@ -127,7 +127,7 @@ pub enum BuildOp {
 impl std::fmt::Display for BuildOp {
     /// The tests' log line (`LogRaster`'s).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use crate::gfx::raster::log_id;
+        use crate::scene::draw_names::log_id;
         match self {
             BuildOp::Create { name, polygons, vertices, flags, .. } => {
                 write!(f, "create {name} {polygons} {vertices} {flags}")
@@ -498,7 +498,7 @@ impl DrawList<'_> {
     }
 
     /// `f` on the scene's media (the tables' own: the renderer's live, the log's in the tests).
-    pub(crate) fn media<R>(&self, f: impl FnOnce(&mut crate::gfx::ro_media::SceneMedia) -> R) -> R {
+    pub(crate) fn media<R>(&self, f: impl FnOnce(&mut crate::scene::media::SceneMedia) -> R) -> R {
         self.tables(|t| f(t.media))
     }
 
@@ -624,7 +624,7 @@ impl DrawList<'_> {
         self.note(|| format!("screen {} {} {}", point.x, point.y, point.z));
         match &self.reads().screen {
             ScreenAnswer::Viewport { viewport, orthographic } => {
-                let p = crate::gfx::units::screen_point(viewport, *orthographic, *point);
+                let p = crate::scene::unit_marks::screen_point(viewport, *orthographic, *point);
                 (p.x, p.y)
             }
             #[cfg(test)]
@@ -958,7 +958,7 @@ fn replay_item(system: &mut System, item: DrawItem) {
 impl DrawList<'_> {
     /// The list's lines as the tests' log prints them, appended to `x.calls` too; what the log keeps of the list's
     /// builds (the models made, a loaded model's vertices) and a refilled mesh (stored in the shared table) kept.
-    pub fn log_lines(self, x: &mut crate::gfx::raster::LogRaster) -> Vec<String> {
+    pub fn log_lines(self, x: &mut crate::scene::draw_names::LogRaster) -> Vec<String> {
         let mut lines = Vec::new();
         for item in self.items {
             if let DrawItem::Built(op) = &item {

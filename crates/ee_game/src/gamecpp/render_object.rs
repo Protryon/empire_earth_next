@@ -2,7 +2,7 @@
 //! (FillRenderLists: the visible tiles' units, map objects and remembered ones, the ghost units, the music and the
 //! ambient sounds), the scene's clocks, fade, letterbox, camera and time-of-day lights (Fn10C036), the terrain pass's
 //! set-up (Fn10E8D1), the effects' rows, the lighting set-ups' rasterizer calls, the scene's start and release, the
-//! render objects' posts, and the fill host's longer answers. The arithmetic is ee_render's (gfx/scene.rs, capture.rs,
+//! render objects' posts, and the fill host's longer answers. The arithmetic is ee_render's (scene.rs, capture.rs,
 //! fill.rs, lighting.rs).
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
@@ -16,18 +16,18 @@ use std::sync::atomic::Ordering;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
+use ee_render::effects::reads::Gobj;
 use ee_render::frame::capture;
 use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost, HiddenUnits};
 use ee_render::frame::game_scene::{GameScene, SceneEnvironment};
 use ee_render::frame::render_lists::{FrameLists, Layer, ListLine, RenderGhost, RenderObject, RenderUnit, UnitSlot};
 use ee_render::frame::scene::{self, EeGfxSceneClocks};
 use ee_render::frame::walk::{DrawnHost, MAX_OBJECTS, MAX_UNITS};
-use ee_render::gfx::effect_reads::Gobj;
-use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::models::AddressMode;
 use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::{AnimatedTextureId, TextureStage};
+use ee_render::scene::draw_names::EeGfxTextureLoad;
+use ee_render::scene::quads::EeGfxColor;
 
 use super::map::terrain_in;
 use super::records::{dop, read_unit_in, UnitKey};
@@ -133,7 +133,7 @@ struct FillScene {
     sway: u32,
     grid_phase: f32,
     /// the area effects' ring, which the ground circles use too
-    area_effect: ee_render::gfx::raster::EeGfxTexture,
+    area_effect: ee_render::scene::draw_names::EeGfxTexture,
 }
 
 impl FillScene {
@@ -412,7 +412,7 @@ fn load_cliff_textures(library: &ee_render::renderer::textures::TextureLibrary) 
     RO_CLIFF_TEXTURES.map(|name| library.load(&name.to_string_lossy(), &load)).into()
 }
 
-/// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs),
+/// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effects/effect.rs),
 /// in the graphics system the caller holds (`g`).
 pub fn queue_effects(
     g: &mut ee_render::renderer::system::System,
@@ -426,8 +426,8 @@ pub fn queue_effects(
     let graphics = owner.graphics();
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let token =
-            ee_render::gfx::effect_reads::EffectScope { graphics: &graphics, world: scope.token(), session: resources };
-        ee_render::gfx::effect_obj::queues_fill(g, token, &rows, sim_world)
+            ee_render::effects::reads::EffectScope { graphics: &graphics, world: scope.token(), session: resources };
+        ee_render::effects::effect::queues_fill(g, token, &rows, sim_world)
     });
 }
 

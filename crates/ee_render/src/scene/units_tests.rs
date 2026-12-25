@@ -1,8 +1,8 @@
 use super::*;
-use crate::gfx::draw_list::DrawItem;
-use crate::gfx::gobj_media::LoadedGraphic;
-use crate::gfx::raster::{log_id, LogRaster};
 use crate::renderer::posed_models::PosedModel;
+use crate::scene::draw_list::DrawItem;
+use crate::scene::draw_names::{log_id, LogRaster};
+use crate::scene::gobj_media::LoadedGraphic;
 
 fn no_models(_: &mut System, _: bool) {}
 
@@ -23,7 +23,7 @@ fn test_graphic(drawn: bool) -> Gobj {
         (loaded.models[animation], loaded.textures[animation]) = (model(0x20), texture(0x30));
     }
     let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, row, loaded);
+    let handle = crate::effects::reads::tests::push_loaded(&mut table, row, loaded);
     Gobj::of(&table, handle).unwrap()
 }
 
@@ -369,12 +369,12 @@ fn a_placement_outlines_land_buildings_in_batches() {
 
 /// The area ring of `strength` in `x`'s media.
 fn area_ring(x: &LogRaster, strength: usize) -> EeGfxModel {
-    crate::gfx::ro_media::model(x.tables.borrow().media.area_rings[strength - 1])
+    crate::scene::media::model(x.tables.borrow().media.area_rings[strength - 1])
 }
 
 /// The selection ring of `size` in `x`'s media.
 fn selection_ring_model(x: &LogRaster, size: usize) -> EeGfxModel {
-    crate::gfx::ro_media::model(x.tables.borrow().media.selection_rings[size])
+    crate::scene::media::model(x.tables.borrow().media.selection_rings[size])
 }
 
 #[test]

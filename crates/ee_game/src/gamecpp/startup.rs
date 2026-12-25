@@ -273,7 +273,7 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, shutdow
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphics) {
     let counts = &graphics.media().built_counts;
-    graphics.access(|g| g.drawn(|l| ee_render::gfx::effect_batch::create_planes(l, counts)));
+    graphics.access(|g| g.drawn(|l| ee_render::scene::quad_batches::create_planes(l, counts)));
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -283,10 +283,10 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     crate::iced_ui::minimap_flare::load(&graphics.media().textures);
     graphics.access(|g| {
         let area = g.drawn(|l| {
-            ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts);
+            ee_render::scene::quad_batches::create_planes(l, &graphics.media().built_counts);
             super::ro_units::render_units_load_media(l);
             let area = super::ro_views::create_sky_model(l);
-            ee_render::gfx::shadows::create_shadow_model(l);
+            ee_render::scene::shadows::create_shadow_model(l);
             area
         });
         g.renderer().game_scene_mut().area_effect = area;
@@ -299,10 +299,10 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     crate::iced_ui::minimap_flare::unload();
     graphics.access(|g| {
         g.drawn(|l| {
-            ee_render::gfx::effect_batch::release_planes(l, &graphics.media().built_counts);
-            ee_render::gfx::ro_units::release_media(l);
-            ee_render::gfx::ro_terrain::release_sky_models(l);
-            ee_render::gfx::shadows::release_shadow_model(l);
+            ee_render::scene::quad_batches::release_planes(l, &graphics.media().built_counts);
+            ee_render::scene::units::release_media(l);
+            ee_render::scene::sky::release_sky_models(l);
+            ee_render::scene::shadows::release_shadow_model(l);
         });
         g.renderer().game_scene_mut().area_effect = Default::default();
     });

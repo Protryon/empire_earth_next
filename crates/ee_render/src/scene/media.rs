@@ -1,8 +1,8 @@
 //! The scene's own media: the textures and the built models of the units' rings, the sky and the shadows. The renderer
-//! has them, and a draw list reaches them through its tables ([`crate::gfx::draw_list::DrawList::media`]).
+//! has them, and a draw list reaches them through its tables ([`crate::scene::draw_list::DrawList::media`]).
 
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::renderer::built_models::BuiltModelId;
+use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
 
 /// The segments of an area-effect ring.
 pub(crate) const AREA_RING_SEGMENTS: usize = 7;
@@ -10,7 +10,7 @@ pub(crate) const AREA_RING_SEGMENTS: usize = 7;
 /// The scene's media (nothing before they are loaded and after their release).
 #[derive(Debug, Default)]
 pub struct SceneMedia {
-    /// the pictures of the command confirmations, by [`CommandPicture`](crate::gfx::effect_confirm::CommandPicture)
+    /// the pictures of the command confirmations, by [`CommandPicture`](crate::effects::confirm::CommandPicture)
     pub(crate) command_pictures: [EeGfxTexture; 3],
     /// the texture of the selection rings
     pub(crate) selection_texture: EeGfxTexture,

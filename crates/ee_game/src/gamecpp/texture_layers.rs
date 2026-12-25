@@ -284,9 +284,9 @@ impl TextureLayers {
 mod tests {
     use super::*;
     use ee_base::png::{PngFrame, PngTexture};
-    use ee_render::gfx::raster::EeGfxTextureLoad;
     use ee_render::renderer::texture_files::{TexturePack, TextureRequest};
     use ee_render::renderer::textures::{TextureSource, TextureStage};
+    use ee_render::scene::draw_names::EeGfxTextureLoad;
 
     fn picture() -> PngTexture {
         PngTexture {

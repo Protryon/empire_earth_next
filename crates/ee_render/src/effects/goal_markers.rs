@@ -7,8 +7,8 @@
 //! only and unsaved, so this is the player's view, not the simulation's state; it runs in the simulation tick. Selected
 //! buildings with a common rally point share its flag.
 
-use crate::gfx::effect_reads::EffectScope;
-use crate::gfx::{effect_world, goal_reads};
+use crate::effects::reads::EffectScope;
+use crate::effects::{goal_reads, world};
 use ee_data::known;
 use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
@@ -247,19 +247,19 @@ impl GoalHost for Markers<'_> {
         goal_reads::goal(self.group(), segment, sim_world)
     }
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint> {
-        effect_world::ground_at(world, point)
+        world::ground_at(world, point)
     }
     fn create(&mut self, marker: MarkerType, player: PlayerId, sim_world: &mut ee_sim::World) -> Option<u32> {
-        super::manager_obj::goal_create(self.token, marker, player, sim_world)
+        super::live_effects::goal_create(self.token, marker, player, sim_world)
     }
     fn destroy(&mut self, effect: u32, sim_world: &ee_sim::World) {
-        super::manager_obj::goal_destroy(self.token, sim_world, effect)
+        super::live_effects::goal_destroy(self.token, sim_world, effect)
     }
     fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint, sim_world: &ee_sim::World) {
-        super::manager_obj::goal_move_line(self.token, sim_world, effect, from, to)
+        super::live_effects::goal_move_line(self.token, sim_world, effect, from, to)
     }
     fn move_icon(&mut self, effect: u32, to: &Ge3DPoint, sim_world: &ee_sim::World) {
-        super::manager_obj::goal_move_icon(self.token, sim_world, effect, to)
+        super::live_effects::goal_move_icon(self.token, sim_world, effect, to)
     }
 }
 

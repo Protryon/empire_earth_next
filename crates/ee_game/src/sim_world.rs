@@ -1109,7 +1109,7 @@ impl WorldCell {
 
     fn dispatch_in(&self, batch: PendingOutputs, sim_world: &mut ee_sim::World) {
         #[cfg(not(test))]
-        use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
+        use ee_render::effects::{reads::EffectScope, sim_effects::RenderEffects};
         use ee_sim::world::outputs::Output;
         for output in batch.outputs {
             match output {

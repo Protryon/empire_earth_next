@@ -16,11 +16,11 @@ use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
+use crate::effects::reads::Gobj;
 use crate::frame::capture::{object_place, object_scale, sway_fraction};
 use crate::frame::render_lists::{RenderObject, RenderUnit};
 use crate::frame::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
-use crate::gfx::effect_reads::Gobj;
-use crate::gfx::effects::EeGfxColor;
+use crate::scene::quads::EeGfxColor;
 
 /// The frame's values the fill reads (`EERenderFrameInfo` and the render globals).
 #[derive(Clone, Debug)]
@@ -495,7 +495,7 @@ pub struct EeGfxUnitOpacityFacts {
     unit: UnitId,
     land_building: bool,
     translucent: bool,
-    complex: Option<(ee_sim::units::uu_cloak::Appearance, u32, crate::gfx::effect_reads::Physical)>,
+    complex: Option<(ee_sim::units::uu_cloak::Appearance, u32, crate::effects::reads::Physical)>,
     tile_xy: (i64, i64),
     stats_scale: f32,
 }
@@ -515,7 +515,7 @@ impl EeGfxUnitOpacityFacts {
         };
         let complex = unit.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id)).map(|cx| {
             let appearance = ee_sim::units::uu_cloak::Appearance::read(world, cx, translucent);
-            (appearance, cx.complex_fields().animation, crate::gfx::effect_reads::physical(&cx))
+            (appearance, cx.complex_fields().animation, crate::effects::reads::physical(&cx))
         });
         Self {
             unit: world.unit_id_of_handle(unit_handle).expect("a live unit"),

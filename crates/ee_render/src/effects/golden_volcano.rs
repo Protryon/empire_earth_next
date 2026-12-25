@@ -10,10 +10,10 @@
 
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::golden_farm::dump_mesh;
-use crate::gfx::mesh::{Mesh, MeshVertex};
-use crate::gfx::volcano::{build, image, sizes, Corner, EeGfxVolcanoArea, VolcanoTerrain};
+use crate::effects::golden_farm::dump_mesh;
+use crate::effects::volcano_mesh::{build, image, sizes, Corner, EeGfxVolcanoArea, VolcanoTerrain};
+use crate::scene::mesh::{Mesh, MeshVertex};
+use crate::scene::quads::EeGfxColor;
 use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_volcano.txt");

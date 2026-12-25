@@ -4,14 +4,14 @@
 //! standing plane facing the camera, additively in front of everything (the viewport's depth range 0 to 0), dimmed by
 //! the fog and the square of its age.
 
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::record::EffectBase;
+use crate::effects::state::{identity, load_transformation, save_transformation, EffectOf, OpResult, Stop};
 use crate::gestate::CompareFunction;
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_record::EffectBase;
-use crate::gfx::effect_state::{identity, load_transformation, save_transformation, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
+use crate::scene::draw_list::DrawList;
+use crate::scene::quads::EeGfxColor;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::world::effect_store::lifetime;
@@ -214,7 +214,7 @@ pub fn save_aged<F: FileIo>(r: &EffectOf<'_, EeGfxEffectAged>, f: &mut F) -> Res
 }
 
 #[cfg(test)]
-#[path = "effect_aged_tests.rs"]
+#[path = "aged_tests.rs"]
 mod tests;
 
 /// `Load` or `Save`; the base's and the media's results are ignored.

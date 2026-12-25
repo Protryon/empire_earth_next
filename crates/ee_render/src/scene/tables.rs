@@ -4,14 +4,14 @@
 
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::mesh::{MeshTriangle, MeshVertex};
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
-use crate::gfx::ro_media::SceneMedia;
 use crate::model_cache::ModelCache;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts};
 use crate::renderer::model_store::ModelStore;
 use crate::renderer::models::AddressMode;
 use crate::renderer::textures::{AnimatedTextures, TexturesHeld};
+use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
+use crate::scene::media::SceneMedia;
+use crate::scene::mesh::{MeshTriangle, MeshVertex};
 
 /// The renderer's tables a draw list's model, material and texture operations act on: the models built in Rust, the
 /// animated textures and (live) the model store a built model's draws leave entries in.

@@ -1,19 +1,19 @@
 //! The teleport (kind 0x3f) and the time warp (kind 0x44): a model on a unit that rises or sinks over the effect's
 //! duration, launching the effect's two linked line effects from the far end of its span when it is made. It is drawn
 //! with the terrain fully transparent with z writes, so that it hides what is behind it. Its state is its age
-//! (`effect_aged.rs`).
+//! (`aged.rs`).
 
-use crate::gfx::effect_aged::{load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick};
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{identity, EffectOf, OpResult};
+use crate::effects::aged::{load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick};
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::EffectHost;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{identity, EffectOf, OpResult};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeVector};
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::lighting::EeGfxLighting;
+use crate::scene::draw_list::DrawList;
+use crate::scene::lighting::EeGfxLighting;
 
 /// The time warp starts this far below the unit when it rises.
 const TIME_WARP_DROP: f32 = 0.2;
@@ -133,11 +133,11 @@ pub(crate) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-    use crate::gfx::effect_host::EffectHost;
-    use crate::gfx::effect_record::{of, own, own_mut};
-    use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
-    use crate::gfx::raster::LogRaster;
+    use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+    use crate::effects::host::EffectHost;
+    use crate::effects::record::{of, own, own_mut};
+    use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+    use crate::scene::draw_names::LogRaster;
 
     #[derive(Default)]
     struct Host {

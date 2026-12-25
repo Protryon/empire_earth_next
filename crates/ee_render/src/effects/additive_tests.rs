@@ -1,11 +1,11 @@
-//! `effect_additive.rs`'s tests: the additive pass's virtuals over a mock host and the logging rasterizer.
+//! `additive.rs`'s tests: the additive pass's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_op::EffectStart;
-use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::op::EffectStart;
+use crate::effects::record::{of, own, own_mut};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase, Stop};
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::graphic_effects::GraphicKind;

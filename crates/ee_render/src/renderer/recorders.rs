@@ -21,10 +21,10 @@ use super::textures::{TextureLoad, TextureStage};
 use super::world2d::{World2dAlign, World2dLabel};
 use super::{Pass, RecordTarget, Renderer};
 use crate::gestate::CompareFunction;
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, LabelFont};
-use crate::gfx::units::{label_targets, LabelTargets};
 use crate::model_cache::RenderEntries;
+use crate::scene::draw_names::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, LabelFont};
+use crate::scene::quads::EeGfxColor;
+use crate::scene::unit_marks::{label_targets, LabelTargets};
 
 /// The texture of the building placement's dotted lines.
 const DOTTED_LINE: &str = "textures\\DottedLine";

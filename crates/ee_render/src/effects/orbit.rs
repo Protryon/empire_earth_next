@@ -7,22 +7,22 @@
 //!
 //! The orbiting parts are copies of the graphic object's: each a part of the graphic's model, turning at its speed
 //! (radians a second), set as that part's turn in the draw. The record owns them (`EeGfxEffectOrbit::orbitals`, made on
-//! first use). The hurricane (`effect_hurricane.rs`) shares them and the animation.
+//! first use). The hurricane (`hurricane.rs`) shares them and the animation.
 
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
-use crate::gfx::effect_record::{EffectBase, OrbitState};
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
+use crate::effects::record::{EffectBase, OrbitState};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::graphic_effects::GraphicKind;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_shot::{load_line, save_line};
-use crate::gfx::effect_state::{identity, EffectOf, EffectRandom, OpResult, Stop};
-use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::EeGfxModel;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::shot::{load_line, save_line};
+use crate::effects::state::{identity, EffectOf, EffectRandom, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::EeGfxModel;
+use crate::scene::lighting::EeGfxLighting;
 use ee_base::math::um::{advance_orbital, lrintf, TWO_PI};
 
 /// The graphic object's animation 13 (`start_frames[13]`, `frame_times[13]` in ms, `frame_counts[13]`).
@@ -68,7 +68,7 @@ pub struct EeGfxEffectOrbit {
     /// the virus's `mScroll` (the texture's u offset, saved) and the draw's copy
     pub scroll: f32,
     pub draw_scroll: f32,
-    /// the hurricane's (`effect_hurricane.rs`) `mSpawnTime` (ms until its next linked effect) and `scale` (0.1..1),
+    /// the hurricane's (`hurricane.rs`) `mSpawnTime` (ms until its next linked effect) and `scale` (0.1..1),
     /// both saved, and the draw's scale
     pub spawn_time: f32,
     pub scale: f32,
@@ -435,7 +435,7 @@ pub(crate) fn draw(r: Shown<'_, OrbitState>, g: &EeGfxGraphicFacts, pictures: &d
 }
 
 #[cfg(test)]
-#[path = "effect_orbit_tests.rs"]
+#[path = "orbit_tests.rs"]
 mod tests;
 
 /// `Load` or `Save`; the base's result is ignored.

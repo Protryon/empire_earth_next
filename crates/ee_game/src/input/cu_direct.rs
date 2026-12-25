@@ -7,12 +7,12 @@ use crate::input::command_units_ops;
 use crate::ui_host::obj_direct;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_render::camera::GameCamera;
-use ee_render::gfx::raster::EeGfxModel;
 use ee_render::renderer::model_store::ModelDrawState;
 use ee_render::renderer::posed_models::PosedModel;
 use ee_render::renderer::scene_pass::ScenePass;
 use ee_render::renderer::system::System;
 use ee_render::renderer::textures::{AnimatedTextureId, MaterialTexture};
+use ee_render::scene::draw_names::EeGfxModel;
 
 // ---- the ground point under the mouse
 

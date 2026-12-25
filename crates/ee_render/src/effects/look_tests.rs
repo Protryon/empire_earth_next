@@ -3,19 +3,19 @@
 //! the draw was taken from the pass.
 
 use super::*;
+use crate::effects::draw::EffectQueue;
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-use crate::gfx::draw_list::{DrawItem, FogAnswer, SceneReads, ScreenAnswer};
-use crate::gfx::effect_draw::EffectQueue;
-use crate::gfx::gobj_media::LoadedGraphic;
-use crate::gfx::lighting::EeGfxLightingInputs;
-use crate::gfx::mesh::MeshVertex;
-use crate::gfx::raster::LogRaster;
 use crate::media::GameMedia;
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::ModelState;
 use crate::renderer::scene_state::{SceneState, ShadingSource};
 use crate::renderer::system::Graphics;
 use crate::renderer::RecordTarget;
+use crate::scene::draw_list::{DrawItem, FogAnswer, SceneReads, ScreenAnswer};
+use crate::scene::draw_names::LogRaster;
+use crate::scene::gobj_media::LoadedGraphic;
+use crate::scene::lighting::EeGfxLightingInputs;
+use crate::scene::mesh::MeshVertex;
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -79,7 +79,7 @@ fn object() -> Gobj {
     let model = Some(ModelHandle::new(3, std::num::NonZeroU32::MIN));
     let loaded = LoadedGraphic { model, models: [model; EE_DATA_GRAPHIC_STATES], ..Default::default() };
     let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, Default::default(), loaded);
+    let handle = crate::effects::reads::tests::push_loaded(&mut table, Default::default(), loaded);
     Gobj::of(&table, handle).expect("the pushed object")
 }
 
@@ -196,7 +196,7 @@ fn no_effect_is_drawn_in_what_the_one_before_it_left() {
 }
 
 /// The kind, its queue and what its draws take from the pass's scene. (The sprites, quads and strips of the effect
-/// batches are drawn in the batch's own states: `gfx::effect_batch`.)
+/// batches are drawn in the batch's own states: `scene::quad_batches`.)
 const TAKEN: &[&str] = &[
     "0x3 Units: fog, depth test, depth range, alpha test, culling, color key, specular",
     "0x4 Water: depth test, depth range, alpha test, culling, color key, specular",

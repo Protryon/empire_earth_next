@@ -11,13 +11,13 @@ pub use ee_sim::geom::graphic::frame_maps;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 
-use crate::gfx::raster::EeGfxTextureLoad;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::posed_models::Pose;
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::AnimatedTextureId;
 use crate::renderer::textures::TextureStage;
+use crate::scene::draw_names::EeGfxTextureLoad;
 pub use ee_sim::geom::graphic::PartModels;
 use ee_sim::geom::graphic::{part_kind, row_models, scan_parts, wheel_radius, ModelKey, PartKind};
 use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, RowMedia};

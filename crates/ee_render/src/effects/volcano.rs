@@ -6,8 +6,8 @@
 //! Step and save are simulation state (the growth and timers are saved): the f32 operations keep their order (RUST_PLAN
 //! 2.1).
 
-use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, MeshHost};
+use crate::effects::draw::{EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, MeshHost};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -15,18 +15,18 @@ use ee_base::random::float_to_long;
 use ee_sim::geom::bounds;
 use std::ops::RangeInclusive;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_game::EffectGame;
-use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_reads::{terrain, EffectScope};
-use crate::gfx::effect_state::{load_point, save_point, EffectBase, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
-use crate::gfx::raster::EeGfxModel;
-use crate::gfx::volcano::{self, sizes, EeGfxVolcanoArea, VolcanoTerrain};
+use crate::effects::effect::{set_transformation_in, EeGfxEffectAsk};
+use crate::effects::game::EffectGame;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::reads::{terrain, EffectScope};
+use crate::effects::state::{load_point, save_point, EffectBase, EffectOf, OpResult, Stop};
+use crate::effects::volcano_mesh::{self, sizes, EeGfxVolcanoArea, VolcanoTerrain};
 use crate::renderer::built_models::ModelCounts;
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::EeGfxModel;
+use crate::scene::lighting::EeGfxLighting;
+use crate::scene::mesh::{Mesh, MeshTriangle, MeshVertex};
+use crate::scene::quads::EeGfxColor;
 
 /// The mesh's terrain points (`mPoints`) and cone heights (`heights`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -338,7 +338,7 @@ impl VolcanoTerrain for MapTerrain<'_> {
 
     /// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left,
     /// 1 bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
-    fn light(&mut self, x: i32, y: i32, corner: volcano::Corner) -> EeGfxColor {
+    fn light(&mut self, x: i32, y: i32, corner: volcano_mesh::Corner) -> EeGfxColor {
         let (dx, dy) = corner.vertex_offset();
         let vertex = self.terrain.point((x + dx) as u32, (y + dy) as u32);
         self.game.terrain_light(u32::from(vertex.color_table_index))
@@ -356,18 +356,18 @@ pub(crate) fn shape_on_map(
     world: &ee_sim::World,
 ) -> OpResult {
     let height_scale = token.graphic(ask.head().graphic_effect).fields().size;
-    let sizes = volcano::sizes(area.right - area.left);
+    let sizes = volcano_mesh::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
-    let row = volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
+    let row = volcano_mesh::EE_GFX_VOLCANO_IMAGE_SIDE;
     let loaded = ask.effect.game().volcano_picture(row);
     // BuildModel returns the lookup's status, and none for a picture that does not decode (its volcano is black, flat)
     let not_found = Error::NotFound;
     let result = if loaded == Err(not_found.code()) { Err(not_found.into()) } else { Ok(()) };
     let pixels = loaded.unwrap_or_default();
-    volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, &mut mesh.heights);
+    volcano_mesh::image(height_scale, sizes.side, &pixels, row, &mut colors, &mut mesh.heights);
     let mut vertices = vec![MeshVertex::default(); sizes.vertices as u32 as usize];
     let mut triangles = vec![None; sizes.polygons as u32 as usize];
-    let built = volcano::build(
+    let built = volcano_mesh::build(
         area,
         &colors,
         &mut MapTerrain { terrain: terrain(world), game: ask.effect.game() },
@@ -400,5 +400,5 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectVolcano>, g: &EeGfxGraphicFacts, x: &
 }
 
 #[cfg(test)]
-#[path = "effect_volcano_tests.rs"]
+#[path = "volcano_tests.rs"]
 mod tests;

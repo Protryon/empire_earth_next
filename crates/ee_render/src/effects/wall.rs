@@ -1,16 +1,16 @@
 //! Energy wall host queries, save format and queued appearance. The
 //! simulation determines post geometry, scan timing and neighbor order.
 
-use crate::gfx::effect_draw::{EffectQueue, Shown};
-use crate::gfx::effect_host::{EffectHost, PlaceHost, RandomHost};
-use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion};
+use crate::effects::draw::{EffectQueue, Shown};
+use crate::effects::host::{EffectHost, PlaceHost, RandomHost};
+use crate::effects::state::{load_point, save_point, EffectOf, OpResult, SaveVersion};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::wall::EnergyWall;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::scene::draw_list::DrawList;
+use crate::scene::quads::EeGfxColor;
 
 /// Saved simulation state alongside the renderer's queued appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -267,15 +267,15 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, x: &mut
 }
 
 #[cfg(test)]
-#[path = "effect_wall_tests.rs"]
+#[path = "wall_tests.rs"]
 mod effect_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_file_mock::TypedFile;
-    use crate::gfx::effect_record::{of, own, own_mut, seen};
-    use crate::gfx::effect_state::EeGfxEffectRecord;
+    use crate::effects::mock_file::TypedFile;
+    use crate::effects::record::{of, own, own_mut, seen};
+    use crate::effects::state::EeGfxEffectRecord;
     use ee_base::fs::Error;
     use ee_base::math::types::Ge3DPoint;
     use ee_sim::world::graphic_effects::GraphicKind;

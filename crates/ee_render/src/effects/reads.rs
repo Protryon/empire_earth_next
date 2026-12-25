@@ -1,6 +1,6 @@
 //! What the effects read of the graphic objects (models, textures, frames, orbiting parts, turrets, tag points), of the
 //! graphic effects' rows and of the units' physical models (location, scale, frame, turret angles). The game's host
-//! (`effect_live.rs`) answers from here; the tests' hosts answer their own.
+//! (`live.rs`) answers from here; the tests' hosts answer their own.
 //!
 //! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views.
 
@@ -15,23 +15,23 @@ use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
 use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
 use ee_sim::world::{PlayerView, UnitView, WorldView};
 
-use crate::gfx::effect_additive::EeGfxUnitFrame;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
-use crate::gfx::effect_confirm::EeGfxConfirmUnit;
-use crate::gfx::effect_glow::{EeGfxGlowPlace, EeGfxGlowSetUp};
-use crate::gfx::effect_icons::EeGfxIconUnit;
-use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
-use crate::gfx::effect_smoke::SmokeUnit;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_tracer::EeGfxTracerEnds;
-use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
-use crate::gfx::effect_world::unit_object;
-use crate::gfx::gobj_media::{GraphicMedia, GraphicParts, LoadedGraphic};
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
-use crate::gfx::tags::{self, TagPoints};
+use crate::effects::additive::EeGfxUnitFrame;
+use crate::effects::beam::EeGfxBeamUnit;
+use crate::effects::confirm::EeGfxConfirmUnit;
+use crate::effects::glow::{EeGfxGlowPlace, EeGfxGlowSetUp};
+use crate::effects::icons::EeGfxIconUnit;
+use crate::effects::orbit::{EeGfxAnimation, EeGfxOrbital};
+use crate::effects::smoke::SmokeUnit;
+use crate::effects::state::EffectBase;
+use crate::effects::tags::{self, TagPoints};
+use crate::effects::tracer::EeGfxTracerEnds;
+use crate::effects::vent::{EeGfxFrames, EeGfxVentPoints};
+use crate::effects::world::unit_object;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
+use crate::scene::draw_names::{EeGfxModel, EeGfxTexture};
+use crate::scene::gobj_media::{GraphicMedia, GraphicParts, LoadedGraphic};
 use ee_sim::geom::graphic_store::{GraphicRow, GraphicTable};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
@@ -106,7 +106,7 @@ impl Gobj {
         &self.row.definition.fields
     }
     /// What is loaded of it, or nothing. A drawing that finds nothing asks for the load.
-    pub(super) fn read<R>(&self, f: impl FnOnce(&LoadedGraphic) -> R) -> R {
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&LoadedGraphic) -> R) -> R {
         match GraphicMedia::of(&self.row).map(|media| media.drawn(&self.row)).as_deref() {
             Some(Some(loaded)) => f(loaded),
             _ => f(&LoadedGraphic::default()),
@@ -308,7 +308,7 @@ pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
 
 impl<'a> EffectScope<'a> {
     /// The live effects of the scope's graphics.
-    pub(crate) fn effects(self) -> &'a super::effect_arena::LiveEffects {
+    pub(crate) fn effects(self) -> &'a super::arena::LiveEffects {
         &self.graphics.media().effects
     }
 
@@ -321,7 +321,7 @@ impl<'a> EffectScope<'a> {
 pub struct Ask<'a> {
     /// the effect's head as the operation lent it (`graphic_effect`, `mGraphicObject`, `mUnitModel`, `target`,
     /// `mFromUnit`, `mToUnit`, `model`, `mVolcanoModel`), read as the call left it
-    pub head: &'a std::cell::RefCell<crate::gfx::effect_obj::EeGfxEffectHead>,
+    pub head: &'a std::cell::RefCell<crate::effects::effect::EeGfxEffectHead>,
     pub unit: EffectUnit<'a>,
 }
 
@@ -370,7 +370,7 @@ impl<'w> EffectViews<'w> {
 }
 
 impl Ask<'_> {
-    fn head<R>(&self, f: impl FnOnce(&crate::gfx::effect_obj::EeGfxEffectHead) -> R) -> R {
+    fn head<R>(&self, f: impl FnOnce(&crate::effects::effect::EeGfxEffectHead) -> R) -> R {
         f(&self.head.borrow())
     }
     fn graphic_effect(&self) -> GraphicEffect<'_> {
@@ -411,8 +411,8 @@ impl Ask<'_> {
         t.handle.map(|_| t.read(sim_world, |_, u| u.id()))
     }
     /// A marching line's end unit's id for a save
-    pub fn march_unit_id(&self, end: crate::gfx::effect_particles::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
-        use crate::gfx::effect_particles::LineEnd;
+    pub fn march_unit_id(&self, end: crate::effects::particles::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
+        use crate::effects::particles::LineEnd;
         let unit = self.head(|h| {
             match end {
                 LineEnd::From => h.from_unit,
@@ -1005,5 +1005,5 @@ impl GlowPlace {
 }
 
 #[cfg(test)]
-#[path = "effect_reads_tests.rs"]
+#[path = "reads_tests.rs"]
 pub(crate) mod tests;

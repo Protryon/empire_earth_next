@@ -1,4 +1,4 @@
-//! The effects pass's description (R3.6): what the ~40 effect kinds in `gfx/effect_*.rs` draw, organized by **draw
+//! The effects pass's description (R3.6): what the ~40 effect kinds in `effects` draw, organized by **draw
 //! primitive** rather than by effect kind.
 //!
 //! Across all effect queues (`DrawPass2`, `DrawPass4`, `DrawPass5`, `DrawPass6`), every 3D effect emits one of two
@@ -188,7 +188,7 @@ impl EffectDraws {
     }
 }
 
-/// Triangle indices for `quad_count` quads in the classic `effect_host.rs` winding: `[0, 1, 2, 0, 2, 3]` per quad.
+/// Triangle indices for `quad_count` quads in the classic `effects/host.rs` winding: `[0, 1, 2, 0, 2, 3]` per quad.
 pub fn quad_indices(quad_count: u32) -> Vec<u16> {
     let mut out = Vec::with_capacity(quad_count as usize * 6);
     for i in 0..quad_count {

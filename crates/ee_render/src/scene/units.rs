@@ -15,24 +15,24 @@ use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 
+use crate::effects::confirm::CommandPicture;
+use crate::effects::reads::Gobj;
 use crate::frame::render_lists::{FrameLists, Layer, RenderGhost, RenderObject, RenderUnit};
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_confirm::CommandPicture;
-use crate::gfx::effect_reads::Gobj;
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::MeshVertex;
-use crate::gfx::models::{area_effect_ring, selection_model, ModelDetail, RingShade};
-use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
-use crate::gfx::ro_media::{self, SceneMedia, AREA_RING_SEGMENTS};
-use crate::gfx::units::{
-    bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
-    screen_point, selection_ring, unit_bar, unit_bar_point, Bar, BarStretch, EeGfxBarSizes,
-};
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::AddressMode;
 use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
+use crate::scene::lighting::EeGfxLighting;
+use crate::scene::media::{self, SceneMedia, AREA_RING_SEGMENTS};
+use crate::scene::mesh::MeshVertex;
+use crate::scene::quads::EeGfxColor;
+use crate::scene::rings::{area_effect_ring, selection_model, ModelDetail, RingShade};
+use crate::scene::unit_marks::{
+    bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
+    screen_point, selection_ring, unit_bar, unit_bar_point, Bar, BarStretch, EeGfxBarSizes,
+};
 
 const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
     EeGfxColor { red, green, blue }
@@ -125,7 +125,7 @@ pub fn load_media(x: &mut DrawList, detail: ModelDetail) {
         x.material_ranges(ring, 0xa, 0x1a);
         x.model_normals(ring);
         x.model_bounds(ring);
-        x.media(|m| m.area_rings[strength - 1] = ro_media::keep(ring));
+        x.media(|m| m.area_rings[strength - 1] = media::keep(ring));
     }
     for k in 0..3 {
         let s = selection_model(detail, k);
@@ -149,7 +149,7 @@ pub fn load_media(x: &mut DrawList, detail: ModelDetail) {
         x.material_ranges(model, count, count);
         x.model_normals(model);
         x.model_bounds(model);
-        x.media(|m| m.selection_rings[k] = ro_media::keep(model));
+        x.media(|m| m.selection_rings[k] = media::keep(model));
     }
 }
 
@@ -610,5 +610,5 @@ pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
 }
 
 #[cfg(test)]
-#[path = "ro_units_tests.rs"]
+#[path = "units_tests.rs"]
 mod tests;

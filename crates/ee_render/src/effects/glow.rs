@@ -5,15 +5,15 @@
 //!
 //! A tag name's field that does not scan leaves the value at 0, a colour's at the previous spot's.
 
-use crate::gfx::effect_draw::{EffectQueue, Shown};
-use crate::gfx::effect_host::EffectHost;
+use crate::effects::draw::{EffectQueue, Shown};
+use crate::effects::host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{EffectOf, OpResult, Stop};
+use crate::scene::draw_list::{DrawList, SpriteKind};
+use crate::scene::quads::EeGfxColor;
 
 /// `GEColor()`.
 const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
@@ -347,5 +347,5 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectGlow>, g: &EeGfxGraphicFacts, x: &mut
 }
 
 #[cfg(test)]
-#[path = "effect_glow_tests.rs"]
+#[path = "glow_tests.rs"]
 mod tests;

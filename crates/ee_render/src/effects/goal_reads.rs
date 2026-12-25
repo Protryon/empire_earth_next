@@ -7,8 +7,8 @@ use ee_sim::ids::{GroupId, PlayerId, UnitId};
 use ee_sim::world::{Unit, WorldView};
 use ee_sim::World;
 
-use crate::gfx::effect_world::outer_part;
-use crate::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit, GoalKind, GoalSegment, StepTarget};
+use crate::effects::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit, GoalKind, GoalSegment, StepTarget};
+use crate::effects::world::outer_part;
 
 fn position(t: &GeTransformation) -> Ge3DPoint {
     Ge3DPoint { x: t.x(), y: t.y(), z: t.z() }

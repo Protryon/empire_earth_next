@@ -1,16 +1,16 @@
 //! The effect manager as a Rust object (`EEEffectManager`): its containers (`effect_store.rs`), the goal markers
-//! (`goal_markers.rs`), the creation entry points (`effect_manager.rs`' plan, the constructor, the registration), the
+//! (`goal_markers.rs`), the creation entry points (`manager.rs`' plan, the constructor, the registration), the
 //! destruction queue, `ClearEffects`, `RepairPointers`, `Load`, `Save`, `Update`, the unit swaps and the terrain
-//! changes over the effects as Rust objects (`effect_obj.rs`), and the TEST ONLY captures of every update (EFMU, EFST).
+//! changes over the effects as Rust objects (`effect.rs`), and the TEST ONLY captures of every update (EFMU, EFST).
 //!
-//! The constructors are `effect_ctor.rs`'. No store borrow is held across an effect's call: a
+//! The constructors are `ctor.rs`'. No store borrow is held across an effect's call: a
 //! step, a set-up or a load creates and destroys effects in between.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 
-use crate::gfx::effect_reads::{EffectScope, EffectUnit, GraphicEffectId};
-use crate::gfx::effect_record::{EeGfxEffectRecord, EffectState};
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::effects::reads::{EffectScope, EffectUnit, GraphicEffectId};
+use crate::effects::record::{EeGfxEffectRecord, EffectState};
+use crate::effects::state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, FsWrite, MemoryBuffer, Result};
 use ee_sim::ids::{PlayerId, UnitHandle};
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -20,10 +20,10 @@ use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
-use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
-use crate::gfx::effect_obj::{self as obj, EffectId, EffectLink, EffectRef};
-use crate::gfx::effect_world;
-use crate::gfx::goal_markers::{EeGfxGoalMarkers, MarkerType};
+use crate::effects::effect::{self as obj, EffectId, EffectLink, EffectRef};
+use crate::effects::goal_markers::{EeGfxGoalMarkers, MarkerType};
+use crate::effects::manager::{self, ManagerHost, StoreAccess};
+use crate::effects::world;
 use ee_sim::world::effect_store::{self, EffectEntry, EffectStore};
 
 /// The capture's tags (ee/EESimCapture.h).
@@ -186,7 +186,7 @@ impl ManagerHost for Objects<'_> {
             && fields.detail_level as u32 > self.token.session.graphic_effects.detail()
     }
     fn new_loaded(&mut self, kind: GraphicKind, sim_world: &ee_sim::World) -> Option<EffectId> {
-        EffectRef::new_loaded(effect_world::regions(sim_world), self.m.units, &self.m.graphics, kind).map(|e| e.id())
+        EffectRef::new_loaded(world::regions(sim_world), self.m.units, &self.m.graphics, kind).map(|e| e.id())
     }
     fn load<F: FileIo>(&mut self, e: EffectId, file: &mut F, sim_world: &mut ee_sim::World) -> Result<()> {
         self.m.effect(e).load(self.token, file, self.version, sim_world)
@@ -232,7 +232,7 @@ struct DamageChildren<'a> {
     graphic_effect: Option<GraphicEffectId>,
 }
 
-impl crate::gfx::effect_damage::DamagedHost for DamageChildren<'_> {
+impl crate::effects::damage::DamagedHost for DamageChildren<'_> {
     fn create(&mut self, secondary: bool, index: u32) -> u32 {
         let (unit, g) = (self.unit, self.token.graphic(self.graphic_effect));
         let args = EeGfxEffectArgs {
@@ -271,7 +271,7 @@ fn step(
             return result;
         }
     };
-    let tick = effect_world::damaged_tick(token, graphic_effect, unit.id(), finished, sim_world);
+    let tick = world::damaged_tick(token, graphic_effect, unit.id(), finished, sim_world);
     let mut host = DamageChildren { world: sim_world, token, unit: unit.handle(), graphic_effect };
     // the children are other effects: the controller stays borrowed for its step
     e.with(|fx| match &mut fx.record.own {
@@ -468,7 +468,7 @@ impl EeGfxEffectManager {
         let kind = GraphicKind(g.kind);
         let detail_ok = (args.entry == EffectEntry::Unit && kind.is_area_icon())
             || g.detail_level as u32 <= token.session.graphic_effects.detail();
-        use crate::gfx::effect_ctor::{self, Geometry};
+        use crate::effects::ctor::{self, Geometry};
         use ee_sim::world::UnitView;
         let (plan, geometry) = if !detail_ok
             || !matches!(args.entry, EffectEntry::Unit | EffectEntry::UnitToPoint | EffectEntry::BetweenUnits)
@@ -481,7 +481,7 @@ impl EeGfxEffectManager {
                 let to = UnitView::from_world_handle(world, args.to_unit);
                 let plan = effect_store::unit_plan(args.entry, kind, detail_ok, from.as_ref(), to.as_ref());
                 let geometry = if plan.create {
-                    effect_ctor::geometry(world, args.entry, &g, from.as_ref(), to.as_ref())
+                    ctor::geometry(world, args.entry, &g, from.as_ref(), to.as_ref())
                 } else {
                     Geometry::Direct
                 };
@@ -516,7 +516,7 @@ impl EeGfxEffectManager {
             token,
             &args,
             &fields,
-            crate::gfx::effect_ctor::Geometry::Direct,
+            crate::effects::ctor::Geometry::Direct,
             true,
             icon.reserved.map(|h| h.0),
             sim_world,
@@ -529,13 +529,13 @@ impl EeGfxEffectManager {
         token: EffectScope<'_>,
         args: &EeGfxEffectArgs,
         g: &ee_data::tables::EeDataGraphicEffectFields,
-        geometry: crate::gfx::effect_ctor::Geometry,
+        geometry: crate::effects::ctor::Geometry,
         saved: bool,
         reserved: Option<u32>,
         sim_world: &mut ee_sim::World,
     ) -> (OpResult, Option<u32>) {
-        let (e, projectile) = crate::gfx::effect_ctor::construct(self.units, token, args, g, geometry, sim_world);
-        let (result, handle) = effect_manager::create(
+        let (e, projectile) = crate::effects::ctor::construct(self.units, token, args, g, geometry, sim_world);
+        let (result, handle) = manager::create(
             &mut Store(self),
             &mut Objects::of(token, self),
             e.id(),
@@ -597,7 +597,7 @@ impl EeGfxEffectManager {
     pub fn clear(&self, world: &WorldRead, sim_world: &mut ee_sim::World) {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        effect_manager::clear(&mut Store(self), &mut Objects::of(token, self), sim_world)
+        manager::clear(&mut Store(self), &mut Objects::of(token, self), sim_world)
     }
 
     /// `RepairPointers`: each effect's, dropping those whose unit is gone or that are above the detail setting;
@@ -605,7 +605,7 @@ impl EeGfxEffectManager {
     pub fn repair(&self, world: &WorldRead, sim_world: &mut ee_sim::World) -> OpResult {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        effect_manager::repair(&mut Store(self), &mut Objects::of(token, self), sim_world)
+        manager::repair(&mut Store(self), &mut Objects::of(token, self), sim_world)
     }
 
     /// `Load`: the handle counter, each effect by kind, the markers, the destruction queue; the first read error.
@@ -618,7 +618,7 @@ impl EeGfxEffectManager {
     ) -> Result<()> {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        effect_manager::load(&mut Store(self), &mut Objects { token, m: self, version }, file, version, sim_world)
+        manager::load(&mut Store(self), &mut Objects { token, m: self, version }, file, version, sim_world)
     }
 
     /// `Save`: the handle counter, the saved effects (kind, then data), the destruction queue.
@@ -627,18 +627,12 @@ impl EeGfxEffectManager {
         world: &WorldRead,
         file: &mut impl FileIo,
         version: SaveVersion,
-        missing_storms: Vec<super::effect_storm::ArchivedStorm>,
+        missing_storms: Vec<super::storm::ArchivedStorm>,
         sim_world: &mut ee_sim::World,
     ) -> Result<()> {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        effect_manager::save(
-            &mut Store(self),
-            &mut Objects { token, m: self, version },
-            file,
-            missing_storms,
-            sim_world,
-        )
+        manager::save(&mut Store(self), &mut Objects { token, m: self, version }, file, missing_storms, sim_world)
     }
 
     /// `Update`: the goal markers, the queued destructions, every effect's step (removing those that finish),
@@ -646,7 +640,7 @@ impl EeGfxEffectManager {
     pub fn update(&self, world: &WorldRead, tick: effect_store::EffectTick, sim_world: &mut ee_sim::World) {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        effect_manager::update(self.units, &mut Store(self), &mut Objects::of(token, self), tick, sim_world);
+        manager::update(self.units, &mut Store(self), &mut Objects::of(token, self), tick, sim_world);
         self.capture_manager(&session.recording);
         self.capture_states(token, sim_world);
     }
@@ -806,5 +800,5 @@ pub(crate) fn create_current(
 }
 
 #[cfg(test)]
-#[path = "manager_obj_tests.rs"]
+#[path = "live_effects_tests.rs"]
 pub(crate) mod tests;

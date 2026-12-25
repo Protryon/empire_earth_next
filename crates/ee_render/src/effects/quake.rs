@@ -5,22 +5,22 @@
 //!
 //! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
 
-use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
-use crate::gfx::effect_host::{EffectHost, MeshHost};
+use crate::effects::draw::{EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, MeshHost};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
-use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxTexCoord;
-use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::MeshVertex;
-use crate::gfx::quake::{build_rows, hold_time, rows, segment_polygons, EE_GFX_QUAKE_ROW_U};
-use crate::gfx::raster::EeGfxModel;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::quake_rows::{build_rows, hold_time, rows, segment_polygons, EE_GFX_QUAKE_ROW_U};
+use crate::effects::state::{EffectOf, OpResult, Stop};
 use crate::renderer::built_models::ModelCounts;
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::EeGfxModel;
+use crate::scene::lighting::EeGfxLighting;
+use crate::scene::mesh::MeshVertex;
+use crate::scene::quads::EeGfxTexCoord;
 
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): the reshaped rows' lift over the ground.
 const HEIGHT_EPSILON: f32 = 0.01;
@@ -284,5 +284,5 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectQuake>, g: &EeGfxGraphicFacts, x: &mu
 }
 
 #[cfg(test)]
-#[path = "effect_quake_tests.rs"]
+#[path = "quake_tests.rs"]
 mod tests;

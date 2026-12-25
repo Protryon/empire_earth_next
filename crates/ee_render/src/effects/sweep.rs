@@ -13,16 +13,16 @@
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 
-use crate::gfx::effect_reads::{self, EffectScope, Gobj, GraphicEffectId};
-use crate::gfx::effect_state::{OpResult, Stop};
+use crate::effects::reads::{self, EffectScope, Gobj, GraphicEffectId};
+use crate::effects::state::{OpResult, Stop};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
 use ee_sim::world::UnitView;
 
-use crate::gfx::effect_obj::{self as obj};
-use crate::gfx::effect_world;
-use crate::gfx::manager_obj::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use crate::effects::effect::{self as obj};
+use crate::effects::live_effects::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use crate::effects::world;
 use ee_sim::world::effect_store::EffectEntry;
 
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -177,11 +177,11 @@ impl PlayerUnitScan for SweepUnits {
             let c = u.complex_unit_in(sim_world).expect("a placed unit's complex unit");
             let source = Endpoint {
                 handle: Some(u.key()),
-                position: effect_reads::try_unit_position_in(sim_world, &u),
-                location: effect_reads::physical(&c).location,
+                position: reads::try_unit_position_in(sim_world, &u),
+                location: reads::physical(&c).location,
             };
             newest = Some(source);
-            self.candidates.push((source, effect_reads::animation(&c), c.complex_fields().weapon_tag_point));
+            self.candidates.push((source, reads::animation(&c), c.complex_fields().weapon_tag_point));
         }
         if let Some(slot) = self.units.iter_mut().find(|slot| slot.is_none()) {
             *slot = newest;
@@ -304,7 +304,7 @@ fn sweep_case(
     }
     token.graphic(g).lend_kind(None);
     for _ in 0..3 {
-        m.update(token.world, effect_world::tick(token, sim_world), sim_world);
+        m.update(token.world, world::tick(token, sim_world), sim_world);
     }
     let made = m.find(handle).map(|id| m.effect(id));
     let (mut load, mut repair) = (-1i32, -1i32);
@@ -315,7 +315,7 @@ fn sweep_case(
         let mut first = mgr::memory_file();
         let _ = made.save(token, &mut first, mgr::SAVED_NOW, sim_world);
         let copy = obj::EffectRef::new_loaded(
-            effect_world::regions(sim_world),
+            world::regions(sim_world),
             made.with(|fx| obj::units_of(fx)),
             token.graphics,
             kind,
@@ -338,12 +338,12 @@ fn sweep_case(
         }
     }
     for _ in 0..40 {
-        m.update(token.world, effect_world::tick(token, sim_world), sim_world);
+        m.update(token.world, world::tick(token, sim_world), sim_world);
     }
     if handle != 0 {
         m.destroy(handle);
     }
-    m.update(token.world, effect_world::tick(token, sim_world), sim_world);
+    m.update(token.world, world::tick(token, sim_world), sim_world);
     let mut words = vec![
         kind.0 as u32,
         row,

@@ -1,11 +1,11 @@
-//! `effect_confirm.rs`'s tests: the command confirmation's virtuals over a mock host and the logging rasterizer.
+//! `confirm.rs`'s tests: the command confirmation's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_record::{of, own, own_mut};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectBase, Stop};
-use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::record::{of, own, own_mut};
+use crate::effects::state::{identity, EeGfxEffectRecord, EffectBase, Stop};
+use crate::effects::vent::EeGfxFrames;
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::{Error, Result};
 use ee_sim::world::graphic_effects::GraphicKind;
 

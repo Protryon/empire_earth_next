@@ -2,8 +2,8 @@
 //! `EEEffectManager`'s `Create*` method builds (ee/EEEffectManager.h), every other member at its default.
 
 use super::sim_effects::args_of;
-use crate::gfx::effect_reads::GraphicEffectId;
-use crate::gfx::manager_obj::EeGfxEffectArgs;
+use crate::effects::live_effects::EeGfxEffectArgs;
+use crate::effects::reads::GraphicEffectId;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::ClassId;
 use ee_sim::ids::UnitHandle;
@@ -105,7 +105,7 @@ fn weather_tiles_as_x_y_pairs() {
 
 #[test]
 fn decals_use_the_ambient_placement_path_and_specific_animal_offsets() {
-    use super::effect_placement::TrackAnimal;
+    use super::placement::TrackAnimal;
     let at = Ge3DPoint::default();
     for place in [
         EffectPlace::ImpactDecal { at },
@@ -120,9 +120,9 @@ fn decals_use_the_ambient_placement_path_and_specific_animal_offsets() {
 
 #[test]
 fn decal_hosts_draw_from_their_own_effect_session() {
-    use super::effect_obj::decal_host;
-    use super::effect_placement::DecalHost;
-    use super::effect_reads::EffectScope;
+    use super::effect::decal_host;
+    use super::placement::DecalHost;
+    use super::reads::EffectScope;
     let token = ee_sim::world::WorldRead::unpublished();
     let first = ee_sim::World::new();
     let second = ee_sim::World::new();

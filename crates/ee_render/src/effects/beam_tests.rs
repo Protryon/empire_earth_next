@@ -1,12 +1,12 @@
-//! `effect_beam.rs`'s tests: the citizen beam's virtuals over a mock host and the logging rasterizer, its Load and
+//! `beam.rs`'s tests: the citizen beam's virtuals over a mock host and the logging rasterizer, its Load and
 //! Save.
 
 use super::*;
-use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::WordFile;
-use crate::gfx::effect_record::{of, own, own_mut, seen};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase};
-use crate::gfx::raster::LogRaster;
+use crate::effects::draw::{drawn_effect, EffectQueue, TestPictures};
+use crate::effects::mock_file::WordFile;
+use crate::effects::record::{of, own, own_mut, seen};
+use crate::effects::state::{EeGfxEffectRecord, EffectBase};
+use crate::scene::draw_names::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 use ee_sim::world::graphic_effects::GraphicKind;

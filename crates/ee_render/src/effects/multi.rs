@@ -3,9 +3,9 @@
 //! and is removed at its first step. It never has a unit of its own, and its save is the base's (the graphic effects of
 //! this kind are not saved).
 
-use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
+use crate::effects::host::EffectHost;
+use crate::effects::op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::effects::state::{EffectOf, OpResult, Stop};
 
 /// What the multi-effect asks.
 pub trait MultiHost: EffectHost {
@@ -32,5 +32,5 @@ pub fn multi<H: MultiHost>(op: EffectOp, _r: &mut EffectOf<'_, ()>, g: &EeGfxGra
 }
 
 #[cfg(test)]
-#[path = "effect_multi_tests.rs"]
+#[path = "multi_tests.rs"]
 mod tests;

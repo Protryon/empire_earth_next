@@ -1,13 +1,13 @@
 //! The fixed models of the units' marks: the area-effect ring's 26 vertices and 10 triangles (a hexagon's six spokes
 //! turned by -2 pi / 14 from the centre, the texture over the unit square) and the three selection rings (a strip of
-//! `segments` quads, the segment count and the colour pattern by the model detail). `ro_units.rs` makes the models from
+//! `segments` quads, the segment count and the colour pattern by the model detail). `units.rs` makes the models from
 //! these values.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::gfx::effects::EeGfxTexCoord;
+use crate::scene::quads::EeGfxTexCoord;
 
 /// The ring's step (-2 pi / 14).
 pub(crate) const RING_STEP: f32 = -0.44879895;
