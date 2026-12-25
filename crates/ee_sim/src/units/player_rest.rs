@@ -851,6 +851,52 @@ pub(super) fn add_to_repatrol(world: &mut crate::World, unit: UnitHandle) {
     }
 }
 
+/// The centers and herds of a loaded player name units that nothing holds for them until the repair finds them. When
+/// the load ends before that, the names go: the player's end would release what it does not hold.
+pub fn forget_loaded_units(world: &mut crate::World, player: PlayerHandle) {
+    let Some(owner) = world.player_by_handle_mut(player) else { return };
+    if let Some(lists) = owner.computer_mut().and_then(|cp| cp.fields.lists.as_deref_mut()) {
+        drop(lists.centers.take());
+        lists.kill.clear();
+    }
+    let herds = owner.lists.as_deref().map(|lists| lists.herds.clone()).unwrap_or_default();
+    for herd in herds.into_iter().flatten() {
+        if let Some(herd) = world.areas_mut().herd_fields_mut(herd) {
+            herd.lists.units.clear();
+            (herd.leader, herd.target) = (crate::cp::herd::NO_UNIT, crate::cp::herd::NO_UNIT);
+        }
+    }
+}
+
+#[test]
+fn a_player_whose_load_ended_early_releases_no_units() {
+    use crate::ai::units_state::RetirePlayer;
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new_computer());
+    owner.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    let mut center = crate::cp::lists::new_center();
+    center.units.push(1);
+    let fields = &mut owner.computer_mut().unwrap().fields;
+    fields.lists = Some(Box::default());
+    fields.lists_mut().centers.push(center);
+    let herd = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd).1;
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap().herds = vec![None, Some(herd)];
+    let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
+    fields.lists.units = vec![1];
+    (fields.leader, fields.target) = (1, 1);
+    let player = world.register_unplaced_player(owner);
+    world.unit_ids.register(1, Some(UnitHandle::fixture(101)));
+
+    forget_loaded_units(&mut world, player);
+    let fields = world.areas().herd_fields(herd).unwrap();
+    assert!(fields.lists.units.is_empty());
+    assert_eq!([fields.leader, fields.target], [crate::cp::herd::NO_UNIT; 2]);
+    // (with the center's unit there the first step would be to release it)
+    let ended = RetirePlayer::Delete.advance(&mut world, crate::ai::CpHandle(player)).unwrap();
+    assert!(ended.is_break());
+}
+
 /// `RTSPlayer::SetColor(from)`: sets the player's color and its 0.6 shade.
 pub fn set_player_color(
     color: &mut ee_base::math::types::GeColor,

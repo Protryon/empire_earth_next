@@ -887,86 +887,81 @@ fn read_ghosts(
     }
 }
 
-/// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part while the ones before it
-/// read and the save has it.
-pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) {
-    if OrderSection::Units.load(h, sim_world) != OK || load_forests(h, sim_world) != OK {
-        return;
+/// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part that the save has, up to the
+/// first that cannot be read, whose status is the load's.
+pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> Result<(), i32> {
+    let read = |status: i32| if status == OK { Ok(()) } else { Err(status) };
+    read(OrderSection::Units.load(h, sim_world))?;
+    read(load_forests(h, sim_world))?;
+    if !h.has(SaveFeature::RunningState) {
+        return Ok(());
     }
-    if !h.has(SaveFeature::RunningState) || load_ai_schedule(h, sim_world) != OK {
-        return;
+    read(load_ai_schedule(h, sim_world))?;
+    read(h.load_part(WorldPart::PathRunning, false, sim_world))?;
+    read(h.load_part(WorldPart::AreaEffects, false, sim_world))?;
+    read(OrderSection::Tiles.load(h, sim_world))?;
+    if !h.has(SaveFeature::RegionOrder) {
+        return Ok(());
     }
-    if h.load_part(WorldPart::PathRunning, false, sim_world) != OK
-        || h.load_part(WorldPart::AreaEffects, false, sim_world) != OK
-        || OrderSection::Tiles.load(h, sim_world) != OK
-    {
-        return;
+    read(OrderSection::Regions.load(h, sim_world))?;
+    if !h.has(SaveFeature::ExperimentTimers) {
+        return Ok(());
     }
-    if !h.has(SaveFeature::RegionOrder) || OrderSection::Regions.load(h, sim_world) != OK {
-        return;
-    }
-    if !h.has(SaveFeature::ExperimentTimers) || h.load_part(WorldPart::ExperimentTimers, false, sim_world) != OK {
-        return;
-    }
+    read(h.load_part(WorldPart::ExperimentTimers, false, sim_world))?;
     if !h.has(SaveFeature::Towns) {
-        return;
+        return Ok(());
     }
     let areas = h.has(SaveFeature::TownAreas);
-    if h.load_part(WorldPart::Towns, areas, sim_world) != OK {
-        return;
-    }
+    read(h.load_part(WorldPart::Towns, areas, sim_world))?;
     if !h.has(SaveFeature::Ghosts) {
-        return;
+        return Ok(());
     }
     let resources = h.has(SaveFeature::GhostResources);
     let kinds = h.has(SaveFeature::GoalGhosts);
-    if load_ghosts(h, resources, kinds, sim_world) != OK {
-        return;
+    read(load_ghosts(h, resources, kinds, sim_world))?;
+    if !h.has(SaveFeature::ContinentRegions) {
+        return Ok(());
     }
-    if !h.has(SaveFeature::ContinentRegions) || h.load_part(WorldPart::ContinentRegions, false, sim_world) != OK {
-        return;
+    read(h.load_part(WorldPart::ContinentRegions, false, sim_world))?;
+    if !h.has(SaveFeature::ResourceState) {
+        return Ok(());
     }
-    if !h.has(SaveFeature::ResourceState) || h.load_part(WorldPart::ResourceState, false, sim_world) != OK {
-        return;
+    read(h.load_part(WorldPart::ResourceState, false, sim_world))?;
+    if !h.has(SaveFeature::PlayerUnitOrder) {
+        return Ok(());
     }
-    if !h.has(SaveFeature::PlayerUnitOrder) || OrderSection::Players.load(h, sim_world) != OK {
-        return;
+    read(OrderSection::Players.load(h, sim_world))?;
+    if !h.has(SaveFeature::PathSearches) {
+        return Ok(());
     }
-    if !h.has(SaveFeature::PathSearches) || h.load_part(WorldPart::PathSearches, false, sim_world) != OK {
-        return;
+    read(h.load_part(WorldPart::PathSearches, false, sim_world))?;
+    if h.has(SaveFeature::ActiveGroups) {
+        read(h.load_part(WorldPart::ActiveGroups, false, sim_world))?;
     }
-    if h.has(SaveFeature::ActiveGroups) && h.load_part(WorldPart::ActiveGroups, false, sim_world) != OK {
-        return;
+    if h.has(SaveFeature::GraphSearches) {
+        read(h.load_part(WorldPart::GraphSearches, false, sim_world))?;
     }
-    if h.has(SaveFeature::GraphSearches) && h.load_part(WorldPart::GraphSearches, false, sim_world) != OK {
-        return;
-    }
-    if h.has(SaveFeature::TechAllowed) && h.load_part(WorldPart::TechAllowed, false, sim_world) != OK {
-        return;
+    if h.has(SaveFeature::TechAllowed) {
+        read(h.load_part(WorldPart::TechAllowed, false, sim_world))?;
     }
     if h.has(SaveFeature::PlayerRules) {
         let improved_stats = h.has(SaveFeature::ImprovedStats);
-        match PlayerRules::load(h, improved_stats) {
-            Ok(rows) => h.after_load(Pending::PlayerRules(rows), sim_world),
-            Err(_) => return,
-        }
+        let rows = PlayerRules::load(h, improved_stats)?;
+        h.after_load(Pending::PlayerRules(rows), sim_world);
     }
     if h.has(SaveFeature::SharedFormations) {
-        match SharedFormations::load(h) {
-            Ok(state) => h.after_load(Pending::SharedFormations(state), sim_world),
-            Err(_) => return,
-        }
+        let state = SharedFormations::load(h)?;
+        h.after_load(Pending::SharedFormations(state), sim_world);
     }
     if h.has(SaveFeature::Mods) {
         let layers = h.has(SaveFeature::TextureLayers);
-        match crate::mods::SavedMods::load(h, layers) {
-            Ok(state) => h.after_load(Pending::Mods(state), sim_world),
-            Err(_) => return,
-        }
+        let state = crate::mods::SavedMods::load(h, layers)?;
+        h.after_load(Pending::Mods(state), sim_world);
     }
     if h.has(SaveFeature::TileTypes) {
-        h.load_part(WorldPart::TileTypes, false, sim_world);
+        read(h.load_part(WorldPart::TileTypes, false, sim_world))?;
     }
+    Ok(())
 }
 
 // ---- the save
@@ -994,12 +989,14 @@ pub fn chain_ids(world: &crate::World) -> Vec<u32> {
     placed_units(world).map(|unit| unit.expect("saved unit").rts.unit_id).collect()
 }
 
+/// The units of a saved chain: each once, in nondecreasing X order.
 fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(UnitHandle, i32)>) -> Option<Vec<UnitHandle>> {
     let mut last_x = i32::MIN;
     let mut units = Vec::with_capacity(saved.len());
+    let mut seen = std::collections::BTreeSet::new();
     for &id in saved {
         let (unit, x) = lookup(id)?;
-        if x < last_x {
+        if x < last_x || !seen.insert(unit) {
             return None;
         }
         last_x = x;
@@ -1009,7 +1006,7 @@ fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(UnitHandle, i32)
 }
 
 /// Validate against the loading world's own player buckets. No links change
-/// until every saved ID resolves to a placed unit in nondecreasing X order.
+/// until every saved ID resolves to another placed unit in nondecreasing X order.
 pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
     if placed_units(world).count() != saved.len() {
         return false;
@@ -1493,9 +1490,6 @@ impl Pending {
                 .then_some((handle, unit.rts.tile_or_far()[0]))
         })
         .ok_or("invalid native unit chain")?;
-        if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
-            return Err("duplicate native chain member");
-        }
         let mut steps = Vec::with_capacity(lists.len());
         for (list, ids) in StepList::SAVE_ORDER.into_iter().zip(&lists) {
             let change = ListChange::begin(world, list, ids, &mut String::new());

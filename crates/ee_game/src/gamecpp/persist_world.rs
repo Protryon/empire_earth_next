@@ -117,7 +117,7 @@ impl SavedWorld {
 }
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
-/// state (from 0.254: world_save.rs), then the chat log and the main game form; only the form's error.
+/// state (from 0.254: world_save.rs), then the chat log and the main game form; the running state's error or the form's.
 pub(super) fn load(
     saved: &mut SavedWorld,
     major: u32,
@@ -135,7 +135,7 @@ pub(super) fn load(
             Ok(ids) => ids,
             Err(status) => return Error::check(status),
         };
-        load_live(&mut ctx, sim_world);
+        load_live(&mut ctx, sim_world).or_else(Error::check)?;
         saved.tile_types = ctx.tile_types;
     }
     chat_log_io(destination.owner, file, false);
@@ -449,7 +449,9 @@ fn part(ctx: &mut PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim
         }
         WorldPart::TileTypes => {
             if load {
-                return load_tile_types(file, &mut ctx.tile_types).code();
+                // The map's own chunk comes first.
+                let map = sim_world.staged_game.fields.map.and_then(|map| sim_world.map_by_handle(map));
+                return load_tile_types(file, map.map(|map| map.rts.size), &mut ctx.tile_types).code();
             }
             let _ = save_tile_types(ctx.owner, file, sim_world);
             0
@@ -731,9 +733,10 @@ fn save_tile_types(
     Ok(())
 }
 
-fn load_tile_types(file: &mut GameFile, grid: &mut Option<Vec<i32>>) -> fs::Result<()> {
+/// The kinds of a grid that is no larger than the `map`'s.
+fn load_tile_types(file: &mut GameFile, map: Option<i32>, grid: &mut Option<Vec<i32>>) -> fs::Result<()> {
     let size = file.read_i32()?;
-    if !(0..=0x4000).contains(&size) {
+    if !(0..=map.unwrap_or(0x4000)).contains(&size) {
         return Err(Error::BeyondEnd);
     }
     let total = (size * size) as usize;
@@ -792,6 +795,23 @@ mod tests {
         assert_eq!(terrain_runs(&world, staged).1, [(1, 3)]);
         assert_eq!(terrain_runs(&world, other).1, [(1, 9)]);
         assert!(!world.fixups.is_empty());
+    }
+
+    #[test]
+    fn a_grid_of_tile_types_larger_than_the_map_does_not_load() {
+        let mut world = ee_sim::World::new();
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.rts.size = 2;
+        world.staged_game.fields.map = Some(world.install_map(map));
+        for (size, loaded) in [(2, Ok(())), (3, Err(Error::BeyondEnd)), (-1, Err(Error::BeyondEnd))] {
+            let mut file = super::super::persistent::MemFile::new(32, 1);
+            let io = file.file();
+            assert_eq!((io.write_i32(size), io.write_i32(size * size), io.write_i32(3)), (Ok(()), Ok(()), Ok(())));
+            file.with_state(|f| f.set_position(0, 0).unwrap());
+            let mut ctx = PwCtx::new(file.file(), 0, 283, crate::sim_world::cell());
+            assert_eq!(ctx.load_part(WorldPart::TileTypes, false, &mut world), loaded.code(), "{size}");
+            assert_eq!(ctx.tile_types.is_some(), loaded.is_ok(), "{size}");
+        }
     }
 
     #[test]

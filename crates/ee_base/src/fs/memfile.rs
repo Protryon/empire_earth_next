@@ -354,6 +354,10 @@ impl FsFile for MemoryBuffer {
     fn read_bytes(&mut self, out: &mut [u8]) -> Result<usize> {
         self.read(out)
     }
+
+    fn bytes_left(&self) -> Option<usize> {
+        Some(self.remaining())
+    }
 }
 
 impl FsWrite for MemoryBuffer {

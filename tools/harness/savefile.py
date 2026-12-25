@@ -99,14 +99,26 @@ def explode(data):
     return _Blast(data).run()
 
 
+VERSIONS={struct.pack('<III',0,v,1) for v in range(250,400)}   # of the first chunk; 251 on: the port's saves
+
+
+def _ends_with_the_file(raw,p):
+    while p+16<=len(raw):
+        _,_,tag,size=struct.unpack_from('<IIII',raw,p)
+        if tag not in TAGS:return False
+        p+=16+size
+    return p==len(raw)
+
+
 def parse(path):
     raw=pathlib.Path(path).read_bytes()
     total=struct.unpack_from('<I',raw,0)[0]
     if total!=len(raw)-4:raise ValueError(f'{path}: length field {total} != {len(raw)-4}')
-    # the chunk list starts at the first (0, 250, 251 or 252, tag 1, size) record after the header
+    # the chunk list starts at the first (0, 250 or later, tag 1, size) record from which chunk follows chunk to the end:
+    # a scenario's options, in the header, can hold the same three numbers
     start=None
-    for p in range(4,len(raw)-16):
-        if raw[p:p+12] in tuple(struct.pack('<III',0,v,1) for v in range(250,400)):start=p;break   # 251 on: the port's saves
+    for p in range(4,len(raw)-15):
+        if raw[p]==0 and raw[p:p+12] in VERSIONS and _ends_with_the_file(raw,p):start=p;break
     if start is None:raise ValueError('no checksum chunk')
     chunks=[];p=start
     while p<len(raw):

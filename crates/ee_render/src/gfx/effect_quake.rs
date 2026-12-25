@@ -9,7 +9,7 @@
 
 use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, MeshHost};
-use ee_base::fs::{FileIo, Result};
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -245,6 +245,9 @@ pub fn quake<H: QuakeHost>(
     }
 }
 
+/// A crack has a segment for each tile of its length, and no map is as wide as this.
+const MAX_SEGMENTS: u32 = 0x4000;
+
 /// `Load` (0x4ed424: the graphic reloaded, the crack's state; the speed waits for `Repair`) or `Save` (0x4ed4e9)
 /// after the base's, whose result both ignore.
 pub fn quake_file<H: QuakeHost, F: FileIo>(
@@ -259,6 +262,9 @@ pub fn quake_file<H: QuakeHost, F: FileIo>(
         q.distance = f.read_f32()?;
         q.length = f.read_f32()?;
         q.segment_count = f.read_u32()?;
+        if q.segment_count > MAX_SEGMENTS {
+            return Err(Error::Failed);
+        }
         q.hold_time = f.read_f32()?;
         q.growing = f.read_bool()?;
         q.closing = f.read_bool()?;

@@ -8,10 +8,10 @@
 //! written as one byte, 0 for no object, 1 for a live node's (the loader gets it back from the node's index, the
 //! object's id), 2 for a node on the free list (its object is never read again: `new_node` overwrites every field;
 //! it loads as no object). `from_bytes` takes only what `to_bytes` wrote: a short or long buffer, a wrong version or
-//! kind, a link out of the arena, an index the loader cannot resolve, or arrays of another size than the count give
-//! `None`.
+//! kind, a link out of the arena, lists that do not end, an index the loader cannot resolve, or arrays of another size
+//! than the count give `None`.
 
-use super::search_save::{write_flags, write_ints, SearchFields};
+use super::search_save::{lists_end, write_flags, write_ints, NodeLinks, SearchFields};
 use crate::astar::graph::{GraphKind, GraphNode, GraphStorage, Obj, NIL};
 use crate::units::save_prim::NativeFields;
 
@@ -173,6 +173,35 @@ impl GraphStorage {
             && table_ok(&self.open_table)
             && arrays_ok
             && indices_ok
+            && self.lists_end()
+    }
+
+    /// Whether every list ends and every hashed node is in its place's bucket (the links are in the arena).
+    fn lists_end(&self) -> bool {
+        let link = |i: i32| {
+            let n = self.node(i);
+            NodeLinks { parent: n.parent, next: n.next, prev: n.prev }
+        };
+        let tables = [&self.closed_table, &self.open_table];
+        let heads = tables.into_iter().flatten().flatten().copied();
+        let lists = heads.chain([self.closed_list, self.open_list, self.sorted_open, self.current]);
+        lists_end(self.nodes.len(), link, lists, self.free)
+            && tables.into_iter().flatten().all(|table| {
+                table.iter().zip(0..).all(|(&head, bucket)| {
+                    std::iter::successors((head != NIL).then_some(head), |&i| {
+                        Some(self.node(i).next).filter(|&next| next != NIL)
+                    })
+                    .all(|i| self.bucket(self.node(i).x, self.node(i).y) == bucket)
+                })
+            })
+    }
+
+    /// Whether a search of `count` places can go on from here: the tables are there, the arrays have that many entries.
+    pub(super) fn fits(&self, count: i32) -> bool {
+        self.count == count
+            && self.node_map.as_ref().is_some_and(|m| m.len() as i64 == i64::from(count))
+            && self.closed_table.is_some()
+            && self.open_table.is_some()
     }
 }
 
@@ -194,7 +223,7 @@ mod tests {
         s.nodes[b as usize].cost = 17;
         s.sorted_open = b;
         s.sorted_tail = b;
-        s.current = a;
+        s.path = a;
         s.add_closed(a);
         s
     }

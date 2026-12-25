@@ -389,7 +389,8 @@ pub fn load<P: PhysicsPlat>(
     r
 }
 
-/// The record's fields, each set as soon as it is read.
+/// The record's fields, each set as soon as it is read, the timer's together. A game that is saved has a timer that runs
+/// and a thread that goes on.
 fn read_record(
     physics: &EePhysicsObject,
     file: &mut GameFile,
@@ -399,12 +400,18 @@ fn read_record(
     install_gameplay_seed(physics.owner, &physics.shared, file.read_u32()?, sim_world);
     f.l28.set(file.read_u32()?);
     let _running = file.read_bool()?;
-    physics.shared.clock.set_timer_seconds(file.read_f32()?);
-    f.timer_interval.set(file.read_u32()?);
-    f.ticks_per_second.set(file.read_u32()?);
+    let (seconds, interval, ticks_per_second) = (file.read_f32()?, file.read_u32()?, file.read_u32()?);
+    if !(seconds.is_finite() && seconds > 0.0) || ticks_per_second == 0 {
+        return Err(ee_base::fs::Error::Failed);
+    }
+    physics.shared.clock.set_timer_seconds(seconds);
+    f.timer_interval.set(interval);
+    f.ticks_per_second.set(ticks_per_second);
     f.ticks_run.set(file.read_u32()?);
     f.default_ticks_per_second.set(file.read_u32()?);
-    f.stop_thread.store(file.read_bool()?, Ordering::Release);
+    if file.read_bool()? {
+        return Err(ee_base::fs::Error::Failed);
+    }
     f.slow_playback.set(file.read_bool()?);
     Ok(())
 }
@@ -983,6 +990,45 @@ mod tests {
         let r = load(&mut p, &other, seed_only.file(), &mut ee_sim::World::new());
         assert_eq!(r, ee_base::fs::Error::EndOfFile.code());
         assert_eq!(other.rts.l28.get(), before);
+    }
+
+    #[test]
+    fn a_saved_timer_that_stands_still_is_an_error() {
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
+        // the seconds of a tick, the ticks of a second, and whether the thread stops
+        for (seconds, ticks, stops, loads) in [
+            (0.025_f32, 40_u32, false, true),
+            (0.0, 40, false, false),
+            (-1.0, 40, false, false),
+            (f32::NAN, 40, false, false),
+            (f32::INFINITY, 40, false, false),
+            (0.025, 0, false, false),
+            (0.025, 40, true, false),
+        ] {
+            let mut world = ee_sim::World::new();
+            let object = Arc::new(EePhysicsObject { shared: world.shared.clone(), ..Default::default() });
+            let before = object.shared.clock.timer_seconds();
+            let mut memory = MemFile::new(64, 1);
+            let file = memory.file();
+            for word in [77, 0] {
+                file.write_u32(word).unwrap();
+            }
+            file.write_bool(false).unwrap();
+            file.write_f32(seconds).unwrap();
+            for word in [25, ticks, 0, 1] {
+                file.write_u32(word).unwrap();
+            }
+            file.write_bool(stops).unwrap();
+            file.write_bool(true).unwrap();
+            memory.with_state(|s| s.set_position(0, 0)).unwrap();
+            let r = load(&mut p, &object, memory.file(), &mut world);
+            assert_eq!(r == 0, loads, "{seconds} {ticks} {stops}");
+            assert!(!object.rts.stop_thread.load(Ordering::Acquire));
+            let speed = if loads || stops { seconds } else { before };
+            assert_eq!(object.shared.clock.timer_seconds(), speed);
+        }
     }
 
     #[test]

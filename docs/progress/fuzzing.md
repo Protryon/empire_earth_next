@@ -12,9 +12,10 @@ Defensive hardening of our own parsers (`docs/MODERNIZATION_PLAN.md` H15). Lane 
   and the case's number, so a report needs no saved input. It looks for panics, process ends, cases that take over 2 s
   or never return (30 s), and more than 16 MiB plus a target's allowance per input byte allocated in one case. The
   targets assert the round trips. Cases run on a 16 MiB stack, the game thread's.
-- Three targets run in a small world made by code (`targets/orders.rs`, two players with five units each).
+- Four targets run in a small world made by code (`targets/orders.rs`, two players with five units each).
   `run_messages` executes the messages that the host takes from a player who joined, `run_host_messages` those that only
-  the host sends, both with a second of game time after each; `save_player` loads a player's record into it.
+  the host sends, both with a second of game time after each; `save_player` loads a player's record into it, and
+  `save_scenario` a scenario, whose triggers then run for six rounds.
 - `mod_models` and `mod_textures` convert a mod's files of the original game's forms (`.cem`, `.tga`, `.sst`).
 - `fuzz/`: the same targets for cargo-fuzz (Linux, nightly), a workspace of its own that the main one excludes.
   **It has never been run**: the machine this was written on has neither. `cargo check --manifest-path fuzz/Cargo.toml
@@ -148,8 +149,8 @@ Found while reading the code around the messages, not by fuzzing. Read, not trie
 
 ## Not covered
 
-- The live save's parts around its players (`gamecpp::persistent`): the units on the map, the scenario, what connects
-  them after the load. `save_player` loads one player's record, a computer player's block included.
+- The live save's parts around its players (`gamecpp::persistent`): the units on the map and what connects them after
+  the load. `save_player` loads one player's record, a computer player's block included.
 - `.ssa` archives beyond their tables, DLS and sound files, fonts, and the Lua scripts.
 - A glTF may name one outside buffer file many times, and each name reads it again.
 - The lobby server's and client's handling of a message once it is decoded.

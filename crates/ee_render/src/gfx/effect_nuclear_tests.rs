@@ -217,6 +217,10 @@ fn the_energy_wave_cycles_its_phase_for_its_duration() {
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
     // 250 / 200 wraps once
     assert_eq!((own!(r, Blast).blast.phase, own!(r, Blast).age), (1.25 - 1.0, 0.25));
+    // however far it is
+    own_mut!(r, Blast).blast.phase = 1e30;
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
+    assert!((0.0..1.0).contains(&own!(r, Blast).blast.phase));
     own_mut!(r, Blast).age = 0.75;
     assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Err(Stop::Ended));
 }
