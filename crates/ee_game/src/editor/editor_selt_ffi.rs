@@ -24,7 +24,7 @@ impl TextFiles<'_> {
         let owner = self.owner.expect("editor text session");
         let sim_world = &mut *self.world;
         let header = sim_world.published();
-        crate::gamecpp::scenario_text::transfer_text(owner, header, None, &mut file.0, action, sim_world) == 0
+        crate::gamecpp::scenario_text::transfer_text(owner, header, None, &mut file.0, action, sim_world).is_ok()
     }
 
     /// The scenario manager's record.
