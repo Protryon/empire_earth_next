@@ -174,6 +174,18 @@ class MoveOrder(unittest.TestCase):
             self.watch([(7, 1, 38.5), (6, 1, 30.0)], [(7, 1, 38.5), (7, 3, 1.0)], [(7, 1, 38.5), (7, 3, 9.0)])
 
 
+class TownPatrol(unittest.TestCase):
+    def test_every_unit_that_moved_takes_the_route(self):
+        units = [dict(id=i, verdict='ok', expected='patrol-route-of:17') for i in (1, 2)]
+        move = dict(moved=[2, 1])
+        fg.check_town_patrol(move, dict(target=17, units=units))
+        for target, rows in [(-1, units), (18, units), (17, units[:1]), (17, units + units[:1]),
+                             (17, [units[0], dict(units[1], verdict='bad')]),
+                             (17, [units[0], dict(units[1], expected='unchanged')])]:
+            with self.subTest(target=target, rows=rows), self.assertRaisesRegex(RuntimeError, 'town patrol'):
+                fg.check_town_patrol(move, dict(target=target, units=rows))
+
+
 class FixtureRoutes(unittest.TestCase):
     def test_scenario_cancel_waits_out_delayed_pause_and_checks_server_progress(self):
         def hud(ct, paused, server_pt):

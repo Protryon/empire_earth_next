@@ -1280,11 +1280,12 @@ def sky_holes(frame, h):
 
 
 def editor_test_play(g, results, form):
-    """A scenario made through the fixture's editorstep, the editor's Test (the scenario played as a game: its view
-    must not show the sky through the terrain), an army's move, patrol and attack ground orders, and the in-game menu's
-    Return to Editor (an editor form again with the game alive); then a second test with one more unit. The units moved
-    in no test that came after a load in the editor (the quick load of editor_lists_saved, a return from a test). Issue #8's two bugs: textures reloaded at the screen
-    change with their files' zero alpha, and a loaded unit freed while the test game's world was cleared."""
+    """Play an editor scenario twice. Check the terrain, movement, patrol and attack ground.
+    The first army has no route. After returning to the editor, add another unit and a town.
+    All six units must move and take the town patrol route in the second game.
+
+    Issue #8 involved two failures after loading or changing screens. Some terrain textures
+    showed sky through the ground. Clearing a test game could free a loaded unit."""
     # off the map: while a unit is chosen the editor keeps its ghost under the pointer, also between `ghost` and `placeghost`
     fixture_driver.pointer(g, form, *PARK_ON_PANEL)
     placed = [line for words in EDITOR_TEST_STEPS for line in editor_step(g, form, words) if line.startswith('placed')]
@@ -1306,17 +1307,21 @@ def editor_test_play(g, results, form):
     form = return_to_editor(g)
     milestone(g, results, 'editor-returned', form, differ='editor-test')
     # The return has loaded the scenario again. A unit placed after a load must move in the next test like the others.
-    for words in ('tab 3', 'place 1 20 44.5 47.5 0'):
+    # The first army had no town. A town center and three houses give the second army
+    # a patrol route. Without it the Patrol button can pass by leaving every goal alone.
+    for words in ('tab 3', 'place 1 20 44.5 47.5 0', 'place 1 35 34 40 0', 'place 1 37 34 34 0',
+                  'place 1 37 40 34 0', 'place 1 37 46 34 0'):
         editor_step(g, form, words)
     time.sleep(2)
     seq = g.command(f'screenevent {form} {TEST_SCENARIO}')
     g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the second test game', 300)
     time.sleep(5)
-    results[-1]['orders'] = army_orders(g, ('move',), 6)
+    results[-1]['orders'] = second = army_orders(g, ('move', 'patrol'), 6)
+    check_town_patrol(*second['steps'])
     form = return_to_editor(g)
     g.check_alive()
     g.note(f'EDITOR TEST PASS: tested (sky holes {holes}, orders {" ".join(army["ran"])}), returned to the editor, '
-           'a unit added, tested and returned again')
+           'six units moved and took the town patrol route, returned again')
     return form
 
 
@@ -1329,6 +1334,15 @@ def army_orders(g, names, units):
     if len(moved) != units:
         raise RuntimeError(f'the test game: {len(moved)} of the {units} units placed in the editor moved: {moved}')
     return army
+
+
+def check_town_patrol(move, patrol):
+    """Each unit that moved must have taken a patrol goal on the route the fixture found."""
+    target = patrol['target']
+    units = patrol['units']
+    on_route = {u['id'] for u in units if u['verdict'] == 'ok' and u['expected'] == f'patrol-route-of:{target}'}
+    if target < 0 or not on_route or len(units) != len(on_route) or on_route != set(move['moved']):
+        raise RuntimeError(f'town patrol failed for the units that moved {move["moved"]}: {patrol}')
 
 
 def return_to_editor(g):
