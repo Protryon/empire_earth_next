@@ -520,7 +520,7 @@ provoked game). The UI thread now holds the gate until the last owed tick is pla
 
 | Wait | Where | What the player sees |
 |---|---|---|
-| 80 s | `ee_net` `client.rs`, `SILENCE_LOST` (75 s, looked at every 10 s) | a host that goes without a word (its window closed, its machine off): the game stands still, and every 10 s a chat line counts down. After Exit game the host says so and there is no such wait |
+| 80 s | `ee_net` `client.rs`, `SILENCE_LOST` (75 s, looked at every 10 s) | a host that goes without a word (its machine off; a closed window says goodbye since 25 December): the game stands still, and every 10 s a chat line counts down. After Exit game the host says so and there is no such wait |
 | 7 s | `reconnect` in `game_actions_ffi.rs` | the others' game is frozen before they connect once to the new host; "The host is gone", "Attempting to connect to the new host" |
 | 20 s | `ee_net` `server.rs`, `wait_for_reconnects` | the new host waits this long at most for the others, then goes on without those who are missing; they are observers in its game |
 
