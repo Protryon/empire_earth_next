@@ -319,11 +319,14 @@ impl UuView {
     pub fn id(&self) -> u32 {
         self.rts().unit_id
     }
+    pub fn tile(&self) -> Tile {
+        self.rts().tile_or_far()
+    }
     pub fn tile_x(&self) -> i32 {
-        self.rts().tile_or_far()[0]
+        self.tile()[0]
     }
     pub fn tile_y(&self) -> i32 {
-        self.rts().tile_or_far()[1]
+        self.tile()[1]
     }
     pub fn is_valid(&self) -> bool {
         self.rts().is_valid
@@ -746,7 +749,7 @@ pub trait SearchTerrain: PlacementReader {
     /// The unit's tile, and whether it stands on the map there.
     fn unit_tile(&mut self, obj: Option<UnitHandle>) -> (bool, Tile) {
         let unit = self.record(obj);
-        (unit.on_map(), [unit.tile_x(), unit.tile_y()])
+        (unit.on_map(), unit.tile())
     }
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3];
     fn crosses_trees(&mut self, actor: super::unit_queries::UnitQueries) -> bool;
@@ -1069,7 +1072,7 @@ pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out
         }
         loop {
             let p = reader.record(piece);
-            out.push([p.tile_x(), p.tile_y()]);
+            out.push(p.tile());
             let next = reader.linked_part(piece, true);
             if next.is_none() {
                 break;

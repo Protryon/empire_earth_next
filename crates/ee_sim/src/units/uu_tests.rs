@@ -46,16 +46,19 @@ fn the_sub_tile_steps_follow_the_cases() {
 fn the_rings_list_their_tiles_in_order() {
     assert_eq!(square_ring(5, 5, 1, 1), vec![[4, 5], [6, 5], [5, 4], [5, 6]]);
     assert_eq!(square_ring(0, 0, 2, 1), vec![[-1, 0], [2, 0], [0, -1], [0, 1], [1, -1], [1, 1]]);
-    assert_eq!(square_ring_tiles(0, 0, 1), vec![[-1, 1], [0, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [0, -1], [1, -1]]);
-    assert_eq!(square_ring_tiles(3, 3, 0), vec![[3, 3], [3, 3]]);
+    assert_eq!(
+        square_ring_tiles([0, 0], 1),
+        vec![[-1, 1], [0, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [0, -1], [1, -1]]
+    );
+    assert_eq!(square_ring_tiles([3, 3], 0), vec![[3, 3], [3, 3]]);
     let mut out = vec![[9, 9]];
-    tiles_in_radius(0, 0, 1, false, &mut out);
+    tiles_in_radius([0, 0], 1, false, &mut out);
     assert_eq!(out, vec![[9, 9], [-1, -1], [-1, 0], [0, -1], [0, 0]]);
     let mut out = Vec::new();
-    tiles_in_radius(0, 0, 1, true, &mut out);
+    tiles_in_radius([0, 0], 1, true, &mut out);
     assert_eq!(out.len(), 9);
     let mut out = Vec::new();
-    tiles_in_radius(0, 0, 0x8000_0000, true, &mut out);
+    tiles_in_radius([0, 0], 0x8000_0000, true, &mut out);
     assert!(out.is_empty());
 }
 
@@ -97,17 +100,28 @@ fn the_compass_turns_and_steps() {
     assert_eq!(turn_direction(3, 1, false), 7);
     assert_eq!(turn_direction(9, 4, true), 9);
     assert_eq!(turn_direction(2, 0, true), 2);
-    assert_eq!(tile_in_direction(10, 10, 0, 2), [8, 12]);
-    assert_eq!(tile_in_direction(10, 10, 7, 1), [11, 9]);
-    assert_eq!(tile_in_direction(10, 10, 8, 1), [10, 10]);
+    assert_eq!(tile_in_direction([10, 10], 0, 2), [8, 12]);
+    assert_eq!(tile_in_direction([10, 10], 7, 1), [11, 9]);
+    assert_eq!(tile_in_direction([10, 10], 8, 1), [10, 10]);
     assert_eq!(move_in_direction(10.25, 3.5, 6, 2), [12.25, 3.5]);
     assert_eq!(slot_tile([4, 4], 1), [2, 6]);
     assert_eq!(slot_tile([4, 4], 9), [4, 4]);
     // north (straight up y): sector 4; east: 6; south: 3 (the wrap); west: 1
-    assert_eq!(tile_direction(0, 0, 0, 5), 4);
-    assert_eq!(tile_direction(0, 0, 5, 0), 6);
-    assert_eq!(tile_direction(0, 0, 0, -5), 3);
-    assert_eq!(tile_direction(0, 0, -5, 0), 1);
+    assert_eq!(tile_direction([0, 0], [0, 5]), 4);
+    assert_eq!(tile_direction([0, 0], [5, 0]), 6);
+    assert_eq!(tile_direction([0, 0], [0, -5]), 3);
+    assert_eq!(tile_direction([0, 0], [-5, 0]), 1);
+}
+
+#[test]
+fn compass_steps_round_trip_from_offset_and_wrapping_tiles() {
+    for start in [[-7, 33], [i32::MAX, i32::MIN]] {
+        for direction in 0..8 {
+            let target = tile_in_direction(start, direction, 3);
+            assert_eq!(tile_direction(start, target), direction);
+            assert_eq!(tile_in_direction(target, direction, -3), start);
+        }
+    }
 }
 
 #[test]

@@ -78,7 +78,7 @@ pub trait StorageRecords: CitizenRecords {
 #[cfg(test)]
 pub trait WoodSite: CitizenRecords {
     fn class_tile_size(&mut self, unit_type: ClassId) -> i32;
-    fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
+    fn square_ring_tiles(&mut self, center: CzTile, radius: i32) -> Vec<CzTile>;
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
     fn unit_continent(&mut self, u: UnitHandle) -> u16;
     fn block_takes(&mut self, u: UnitHandle, unit_type: ClassId, x: i32, y: i32, size: i32) -> bool;
@@ -90,7 +90,7 @@ pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type:
     let size = h.class_tile_size(unit_type);
     let (s, (w, hgt)) = (h.unit(u), h.map_size());
     for radius in 2..10 {
-        for t in h.square_ring_tiles(s.tile_x, s.tile_y, radius) {
+        for t in h.square_ring_tiles([s.tile_x, s.tile_y], radius) {
             if (t[0] as u32) >= w || (t[1] as u32) >= hgt {
                 continue;
             }

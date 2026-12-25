@@ -215,7 +215,7 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        crate::units::uu_ffi::tiles_in_radius(self.world, at[0], at[1], 2, true, &mut tiles);
+        crate::units::uu_ffi::tiles_in_radius(self.world, at, 2, true, &mut tiles);
         tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {

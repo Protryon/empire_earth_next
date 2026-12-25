@@ -72,7 +72,7 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
     units_of_type_on_tiles(h, &around, Some(player), unit_type, &mut units, sim_world);
     let tile_of = |h: &mut H, u: Option<UnitHandle>| {
         let unit = UuView(h.unit(u, sim_world));
-        [unit.tile_x(), unit.tile_y()]
+        unit.tile()
     };
     if units.len() == 2 {
         let to = tile_of(h, Some(units[0]));

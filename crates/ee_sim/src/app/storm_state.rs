@@ -192,9 +192,9 @@ impl StormState {
         let [x, y] = self.tiles[index];
         let [cx, cy] = self.center;
         let to = self.path.last().copied().unwrap_or(self.route.goal);
-        let target = (to[0].wrapping_add(x.wrapping_sub(cx)), to[1].wrapping_add(y.wrapping_sub(cy)));
-        let direction = tile_direction(world, (x, y), target);
-        tile_in_direction(world, x, y, direction, 1)
+        let target = [to[0].wrapping_add(x.wrapping_sub(cx)), to[1].wrapping_add(y.wrapping_sub(cy))];
+        let direction = tile_direction(world, [x, y], target);
+        tile_in_direction(world, [x, y], direction, 1)
     }
 
     /// Each recorded tile pair can replace the published map. With no

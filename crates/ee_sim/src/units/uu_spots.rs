@@ -203,7 +203,7 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
     let mut tiles = tiles_around(h, unit, target, other.tile_x(), other.tile_y(), size, 1, 0, true, sim_world);
     h.search_terrain(|reader| {
         let mut keyed: Vec<(bool, Tile)> = {
-            let area = reader.path_area([me.tile_x(), me.tile_y()]);
+            let area = reader.path_area(me.tile());
             tiles.iter().map(|&t| (reader.path_area(t) != area, t)).collect()
         };
         // std::stable_sort by "in the area, the other not": the area's tiles first, each part in order
@@ -212,7 +212,7 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
         if me.class().category() != EEUnitCategory::kUnitCategoryNavalCitizen {
             let kind =
                 if me.class().domains().has(Domains::SEA) { PathRegion::WaterBody } else { PathRegion::LandMass };
-            let continent = reader.continent_of([me.tile_x(), me.tile_y()], kind);
+            let continent = reader.continent_of(me.tile(), kind);
             let mut others = Vec::new();
             let mut i = tiles.len() as i64 - 1;
             while i >= 0 {
@@ -221,7 +221,7 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
                     i -= 1;
                     continue;
                 }
-                let from = reader.tile_continent([me.tile_x(), me.tile_y()]);
+                let from = reader.tile_continent(me.tile());
                 let to = reader.tile_continent(t);
                 if reader.connected_for(unit, [to, from]) {
                     others.push(t);
@@ -302,14 +302,7 @@ pub fn wall_side_tiles<H: SearchHost + ?Sized>(
         (ends[0], ends[1])
     } else {
         let mut line = Vec::new();
-        crate::units::uu::extend_wall_line(
-            h,
-            &[[t.tile_x(), t.tile_y()]],
-            t.0.player,
-            cls.unit_type(),
-            &mut line,
-            sim_world,
-        );
+        crate::units::uu::extend_wall_line(h, &[t.tile()], t.0.player, cls.unit_type(), &mut line, sim_world);
         if line.len() <= 3 {
             return;
         }

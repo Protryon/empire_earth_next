@@ -155,7 +155,7 @@ pub fn square_ring(x: i32, y: i32, width: i32, height: i32) -> Vec<Tile> {
 
 /// `EEGetSquareRingTiles` (0x2492c2): the ring of tiles at distance `radius` around (`x`, `y`): the top row left to
 /// right, then per inner row (top down) its left and right tile, then the bottom row.
-pub fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
+pub fn square_ring_tiles([x, y]: Tile, radius: i32) -> Vec<Tile> {
     let side = radius.wrapping_mul(2).wrapping_add(1);
     let inner = radius.wrapping_mul(2).wrapping_sub(1);
     let mut out = Vec::new();
@@ -180,7 +180,7 @@ pub fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
 /// `EEGetTilesInRadius` (0x24b556): appends the square of tiles within `radius` of (`x`, `y`) (one less on the far
 /// sides unless `inclusive`), column by column. `radius` is the C++'s `unsigned long`: the near edge is the wrapping
 /// difference, a radius above `i32::MAX` adds nothing.
-pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, out: &mut Vec<Tile>) {
+pub fn tiles_in_radius([x, y]: Tile, radius: u32, inclusive: bool, out: &mut Vec<Tile>) {
     let far = if inclusive { radius } else { radius.wrapping_sub(1) } as i32;
     if (radius as i32) < 0 {
         return;
@@ -285,7 +285,7 @@ pub fn turn_direction(mut direction: i32, steps: i32, clockwise: bool) -> i32 {
 
 /// `EEGetTileInDirection` (0x248e06): the tile `distance` away from (`x`, `y`) in a compass direction (itself for
 /// another direction).
-pub fn tile_in_direction(x: i32, y: i32, direction: i32, distance: i32) -> Tile {
+pub fn tile_in_direction([x, y]: Tile, direction: i32, distance: i32) -> Tile {
     let (l, r) = (x.wrapping_sub(distance), x.wrapping_add(distance));
     let (u, d) = (y.wrapping_sub(distance), y.wrapping_add(distance));
     match direction {
@@ -308,7 +308,7 @@ pub fn move_in_direction(x: f32, y: f32, direction: i32, distance: i32) -> [f32;
     let ty = floor(y);
     let offset_x = x - tx as f32;
     let offset_y = y - ty as f32;
-    let [tx, ty] = tile_in_direction(tx, ty, direction, distance);
+    let [tx, ty] = tile_in_direction([tx, ty], direction, distance);
     [tx as f32 + offset_x, ty as f32 + offset_y]
 }
 
@@ -320,7 +320,7 @@ const SECTOR_SCALE: f32 = 1.273_239_5;
 const SECTOR_HIGH: f32 = 0.392_699_09;
 
 /// `EEGetTileDirection` (0x2451df): the compass sector (0..7) of the direction from one tile to another.
-pub fn tile_direction(x1: i32, y1: i32, x2: i32, y2: i32) -> i32 {
+pub fn tile_direction([x1, y1]: Tile, [x2, y2]: Tile) -> i32 {
     let angle = um_arctan2(x1.wrapping_sub(x2) as f32, y2.wrapping_sub(y1) as f32);
     let mut sector = 4;
     if angle > SECTOR_HIGH {

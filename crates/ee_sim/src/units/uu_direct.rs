@@ -233,8 +233,8 @@ pub fn ring_corners(
 }
 
 /// `EEGetSquareRingTiles`.
-pub fn square_ring_tiles(world: &crate::World, x: i32, y: i32, radius: i32) -> Vec<Tile> {
-    game!(ffi::square_ring_tiles(world, x, y, radius))
+pub fn square_ring_tiles(world: &crate::World, center: Tile, radius: i32) -> Vec<Tile> {
+    game!(ffi::square_ring_tiles(world, center, radius))
 }
 
 /// `EEAIRandomShuffle(first, last)`: Dinkum's `random_shuffle` with the AI's generator (`GetRandom(0, count - 1)`

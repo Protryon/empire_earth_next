@@ -266,16 +266,7 @@ pub(in crate::units) fn pick_near<H: SearchHost + ?Sized>(
                     return false;
                 }
                 let actor = PlacementActor::read(reader, me.0.complex, None);
-                place_on_tile(
-                    reader,
-                    actor,
-                    [box_.tile_x(), box_.tile_y()],
-                    box_.class().tile_size(),
-                    t,
-                    0,
-                    out,
-                    sim_world,
-                )
+                place_on_tile(reader, actor, box_.tile(), box_.class().tile_size(), t, 0, out, sim_world)
             })
         });
         let Some([x, y]) = next else { return false };
@@ -307,7 +298,7 @@ pub(in crate::units) fn nearest_footprint_tile_from(
 ) -> (f32, Tile) {
     let size = unit.class().tile_size();
     let mut best = f32::MAX;
-    let mut at = [unit.tile_x(), unit.tile_y()];
+    let mut at = unit.tile();
     let p = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
     if size > 1 {
         let right = unit.tile_x() + size;

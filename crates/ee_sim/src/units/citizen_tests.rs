@@ -146,7 +146,7 @@ impl WoodSite for Mock {
     fn class_tile_size(&mut self, _t: ClassId) -> i32 {
         1
     }
-    fn square_ring_tiles(&mut self, x: i32, y: i32, r: i32) -> Vec<CzTile> {
+    fn square_ring_tiles(&mut self, [x, y]: CzTile, r: i32) -> Vec<CzTile> {
         vec![[x + r, y], [x - r, y]]
     }
     fn tile_continent(&mut self, x: i32, _y: i32) -> u16 {

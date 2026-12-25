@@ -565,7 +565,7 @@ pub fn escape_point<H: WorldSearch + ?Sized>(
     }
     let u = h.record(unit);
     let a = h.record(attackers[0].0);
-    let direction = turn_direction(tile_direction(u.tile_x(), u.tile_y(), a.tile_x(), a.tile_y()), 4, true);
+    let direction = turn_direction(tile_direction(u.tile(), a.tile()), 4, true);
     let distance = if h.line_of_sight(complex) > 0.0 { h.line_of_sight(complex) * 0.5 } else { 1.0 };
     *out = move_in_direction(u.tile_x() as f32, u.tile_y() as f32, direction, lrintf(distance));
     let map = h.map_handle();

@@ -520,9 +520,9 @@ impl PlaceHost for Game<'_> {
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring_tiles(self.world, t[0], t[1], radius);
+            return crate::units::uu_ffi::square_ring_tiles(self.world, t, radius);
         }
-        crate::units::uu_tiles::square_ring_tiles(t[0], t[1], radius)
+        crate::units::uu_tiles::square_ring_tiles(t, radius)
     }
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
         super::resource_center::block_ring(self.capture().then_some(&*self.world), t, size, tiles);
@@ -657,9 +657,9 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, town: Opt
             shore,
             |[x, y]| {
                 if ctx.capture {
-                    crate::units::uu_ffi::square_ring_tiles(world, x, y, 1)
+                    crate::units::uu_ffi::square_ring_tiles(world, [x, y], 1)
                 } else {
-                    crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+                    crate::units::uu_tiles::square_ring_tiles([x, y], 1)
                 }
             },
             |tile| grid.terrain(tile),
@@ -949,9 +949,9 @@ pub(super) fn group_resources(
         // and its PathAreaAt captures. Only different regions need connectivity.
         let id = grid.path_region(&[town]);
         let tiles = if capture {
-            crate::units::uu_ffi::square_ring_tiles(world, x, y, 1)
+            crate::units::uu_ffi::square_ring_tiles(world, [x, y], 1)
         } else {
-            crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+            crate::units::uu_tiles::square_ring_tiles([x, y], 1)
         };
         id == grid.path_region(&tiles)
             || pw::citizen_connected(

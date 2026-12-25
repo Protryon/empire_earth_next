@@ -1004,7 +1004,7 @@ fn escape_samples_direction_after_the_animal_distance_observer() {
     expected.set_seed(42);
     assert_eq!(escape.distance, expected.generate_int(1, 2));
     expected.set_seed(8000);
-    let direction = crate::units::uu_tiles::tile_direction(0, 0, 4, 0);
+    let direction = crate::units::uu_tiles::tile_direction([0, 0], [4, 0]);
     let turn = expected.generate_int(0, 1) + 4;
     let clockwise = expected.generate_int(0, 1) != 0;
     assert_eq!(escape.direction, crate::units::uu_tiles::turn_direction(direction, turn, clockwise));

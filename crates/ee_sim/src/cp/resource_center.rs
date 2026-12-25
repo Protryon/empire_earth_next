@@ -202,18 +202,18 @@ pub(super) fn block_ring(noted: Option<&crate::World>, [x, y]: Tile, size: i32, 
 
 pub(super) fn center_radius(
     noted: Option<&crate::World>,
-    [x, y]: Tile,
+    center: Tile,
     radius: u32,
     inclusive: bool,
     tiles: &mut Vec<Tile>,
 ) {
     #[cfg(not(test))]
     if let Some(world) = noted {
-        return crate::units::uu_ffi::tiles_in_radius(world, x, y, radius, inclusive, tiles);
+        return crate::units::uu_ffi::tiles_in_radius(world, center, radius, inclusive, tiles);
     }
     #[cfg(test)]
     assert!(noted.is_none());
-    crate::units::uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
+    crate::units::uu_tiles::tiles_in_radius(center, radius, inclusive, tiles);
 }
 
 /// `FindResourceUnit`: the first unit of the resource type with some left.

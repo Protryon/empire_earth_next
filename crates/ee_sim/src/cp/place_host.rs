@@ -504,7 +504,7 @@ pub trait PlaceHost {
     fn scope_close(&mut self, _scope: u64) {}
 
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
-        uu_tiles::square_ring_tiles(t[0], t[1], radius)
+        uu_tiles::square_ring_tiles(t, radius)
     }
     /// `EEGetSquareBlockRing(1, x, y, size, tiles, false)`: `tiles` replaced (its TEST ONLY note records what it held)
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
@@ -524,7 +524,7 @@ pub trait PlaceHost {
     }
     /// `EEGetTilesInRadius(x, y, radius, inclusive, tiles)`: appended
     fn tiles_in_radius(&mut self, t: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
-        uu_tiles::tiles_in_radius(t[0], t[1], radius, inclusive, tiles)
+        uu_tiles::tiles_in_radius(t, radius, inclusive, tiles)
     }
 }
 

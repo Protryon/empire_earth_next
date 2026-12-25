@@ -787,7 +787,7 @@ impl ExploreHost for OpHost<'_> {
             |host, (x, y), ring, sim_world| {
                 // Capture the ring before shuffling. Later rings retain the initial
                 // session even if a path check or draw observer reenters.
-                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(sim_world, x, y, ring)
+                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(sim_world, [x, y], ring)
                     .into_iter()
                     .map(|t| (t[0], t[1]))
                     .collect();

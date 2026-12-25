@@ -158,7 +158,7 @@ pub(in crate::units) fn find_free_farm<H: FarmScan + ?Sized>(
 ) -> Option<UnitHandle> {
     let mut r = *ring;
     let last = h.placement(town_center_last_ring);
-    let from = [unit.tile_x(), unit.tile_y()];
+    let from = unit.tile();
     let mut units = Vec::new();
     let mut result = None;
     let mut found = false;
