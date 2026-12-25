@@ -27,6 +27,9 @@ impl NativeSetup {
         self.world.fixups.restore_world(crate::units::world_save::Pending::PlayerRules(tail.rules));
         self.world.fixups.restore_world(crate::units::world_save::Pending::SharedFormations(tail.formations));
         self.world.mods.stage(tail.mods);
+        if let Some(round) = &self.round {
+            self.world.scenario_mut().restore_messages(round.victory.manager, tail.messages, false)?;
+        }
         Ok(())
     }
 

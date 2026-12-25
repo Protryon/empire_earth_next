@@ -203,6 +203,7 @@ pub fn info(kind: Kind) -> &'static GameMessageType {
         Kind::ExchangeResources => const { &rec(classes::EXCHANGE_RESOURCES, PLAYING, "Exchange Resources") },
         Kind::ComputerAi => const { &rec(classes::COMPUTER_AI, PLAYING, "Computer AI") },
         Kind::ModCommand => const { &rec(classes::MOD_COMMAND, PLAYING, "Mod Command") },
+        Kind::VoiceLengths => const { &rec(classes::VOICE_LENGTHS, ALWAYS, "Voice Lengths") },
     }
 }
 

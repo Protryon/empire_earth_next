@@ -622,6 +622,19 @@ impl SoundManagerId {
         .flatten()
     }
 
+    /// Decode a sound at its natural rate without starting playback or allocating
+    /// a channel. The manager's playback timer is zero until a voice is playing.
+    pub fn file_duration_ms(self, name: &[u8]) -> Option<u32> {
+        let manager = self.get()?;
+        let decoded = manager.decode(name);
+        let sample = manager.mixer.sample(decoded.decoded?)?;
+        if sample.frames == 0 || sample.rate == 0 {
+            return None;
+        }
+        // Round down, as the mixer's playback clock does.
+        u32::try_from(u64::from(sample.frames) * 1000 / u64::from(sample.rate)).ok()
+    }
+
     /// `Load(name, category, maxInstances)`: the sample id (`None`: not loaded).
     pub fn load(self, name: &[u8], category: CategoryId, max_instances: u32) -> Option<SampleId> {
         self.get()?.load(name, category, max_instances)

@@ -398,6 +398,7 @@ impl Message<'_> {
             Some(AcceptedEdit::Daylight(command)) => pending.push(command),
             Some(AcceptedEdit::Cheat(order)) => return Ok(order.resolve(world, rules.cheats_enabled).map(Work::Cheat)),
             Some(AcceptedEdit::Mod(command)) => command.apply(world),
+            Some(AcceptedEdit::Voices(voices)) => world.set_voices(voices),
             Some(AcceptedEdit::EndCinematic) => {
                 crate::scenario::round::end_cinematic(world, rules.victory.ok_or(())?).map_err(|_| ())?;
             }

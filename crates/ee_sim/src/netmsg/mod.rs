@@ -46,8 +46,8 @@ mod tests {
         let names: std::collections::BTreeSet<_> = GameMessageKind::ALL.map(|kind| info(kind).class.name).into();
         assert_eq!(
             names.len(),
-            104 - 5 + 2,
-            "the original's without the edict votes', and the port's (EEMComputerAI, EEMModCommand)"
+            104 - 5 + 3,
+            "the original's without the edict votes', and the port's (EEMComputerAI, EEMModCommand, EEMVoiceLengths)"
         );
         // every class starts with the selection id, and each class but one imports what it exports
         for kind in GameMessageKind::ALL {

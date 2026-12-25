@@ -443,6 +443,22 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
     assert_eq!(key_route(true, false, true, &key(Named::Escape)), both);
     assert_eq!(key_route(true, false, true, &typed), both);
     assert_eq!(key_route(true, false, true, &focus), deliver_only);
+
+    use modal_dialog::DialogMode;
+    use routing::skip_in_notice;
+    let hud = [ScreenId::Hud, ScreenId::ModalDialog];
+    let notice = Some(DialogMode::Message { show_ok: true });
+    for skip in [key(Named::F1), key(Named::Escape)] {
+        assert!(skip_in_notice(&hud, notice, false, &skip));
+        assert!(!skip_in_notice(&hud, notice, true, &skip));
+        assert!(!skip_in_notice(&[ScreenId::MainMenu, ScreenId::ModalDialog], notice, false, &skip));
+        for mode in [DialogMode::Message { show_ok: false }, DialogMode::Question, DialogMode::Password] {
+            assert!(!skip_in_notice(&hud, Some(mode), false, &skip));
+        }
+    }
+    for other in [key(Named::F3), key(Named::Enter), typed, focus] {
+        assert!(!skip_in_notice(&hud, notice, false, &other));
+    }
 }
 
 #[test]
