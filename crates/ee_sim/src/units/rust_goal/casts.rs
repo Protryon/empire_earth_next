@@ -61,7 +61,7 @@ pub(in crate::units) fn replacement_for(
     Some(super::super::uu_body::Replacement {
         unit: Some(unit),
         class: Some(class),
-        player: super::super::uu_body::SpawnOwner::Player(player),
+        player: crate::ids::RecordedPlayer::from(player),
     })
 }
 

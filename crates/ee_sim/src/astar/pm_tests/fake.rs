@@ -212,7 +212,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
         let (endpoints, attempt) = resumed
             .unwrap_or((Endpoints { map: Some(MapHandle::fixture(0x77)), tiles: [from, to] }, GraphAttempt::Skipped));
         let search = if graph {
-            UnitSearch::Graph { player: 1, count: 10 }
+            UnitSearch::Graph { player: crate::ids::PlayerId::new(1).unwrap(), count: 10 }
         } else {
             self.calls += 1;
             let waypoint_count = if unit.is_none() { 0 } else { self.waypoints.len() };

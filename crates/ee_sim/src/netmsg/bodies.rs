@@ -11,6 +11,7 @@ mod selected;
 
 use crate::app::options_fields::{LobbyOption, SlotField};
 use crate::game_ids::ResourceType;
+use crate::ids::RecordedPlayer;
 use crate::ids::{
     ClassId, GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitClassHandle, UnitHandle,
 };
@@ -21,7 +22,7 @@ use crate::netmsg::records::record_member;
 use crate::netmsg::units;
 use crate::scenario::shared_messages::Voice;
 use crate::unit_ids::EEUnitCategory;
-use crate::units::uu_body::{Replacement, SpawnOwner};
+use crate::units::uu_body::Replacement;
 use ee_data::known;
 
 use messages::lobby_and_world;
@@ -81,11 +82,11 @@ pub enum UnitCommand {
     },
     Pack {
         class: Option<UnitClassHandle>,
-        player_id: SpawnOwner,
+        player_id: RecordedPlayer,
     },
     Unpack {
         class: Option<UnitClassHandle>,
-        player_id: SpawnOwner,
+        player_id: RecordedPlayer,
         owner: Option<PlayerHandle>,
     },
 }

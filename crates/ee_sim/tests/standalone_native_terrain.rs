@@ -1001,7 +1001,7 @@ fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: boo
             pm::PathCall::RequestPath {
                 from,
                 to,
-                player: 1,
+                player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
                 flags: EePathAsgFlags { player: 1, flags },
                 kind: MachineType::LAND,
                 revs: 2000,

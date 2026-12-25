@@ -505,7 +505,7 @@ impl UnitStart {
                 .key
                 .and_then(|id| UnitView::from_world_id(step.world, id))
                 .and_then(|u| u.player_in(step.world))
-                .map_or(0, |p| p.id() as i32);
+                .map_or(crate::ids::PlayerId::GAIA, |p| p.player_id());
             let count = (sub_sectors_in(step.world).len() + 1) as i32;
             (UnitSearch::Graph { player, count }, MissingUnit::default())
         } else {

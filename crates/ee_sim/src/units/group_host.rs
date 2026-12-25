@@ -87,8 +87,8 @@ mod live {
     }
 
     impl go::GroupRecords for crate::World {
-        fn player_id(&self, player: impl PlayerKey) -> u32 {
-            self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
+        fn player_id(&self, player: impl PlayerKey) -> crate::ids::PlayerId {
+            self.player_by_handle(player).map_or(crate::ids::PlayerId::GAIA, crate::world::Player::player_id)
         }
         fn fill_members(&self, player: impl PlayerKey, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
             crate::units::ffi::Selection::Fill { player: player.key(), slot }.read(self, ids)

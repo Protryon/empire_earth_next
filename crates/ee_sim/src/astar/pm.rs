@@ -171,7 +171,7 @@ pub struct UnitStart {
 
 pub enum UnitSearch {
     Tile(TileRequest),
-    Graph { player: i32, count: i32 },
+    Graph { player: crate::ids::PlayerId, count: i32 },
 }
 
 /// Missing bindings leave the spare pool untouched (no machine).

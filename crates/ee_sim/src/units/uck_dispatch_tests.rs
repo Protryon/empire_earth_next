@@ -344,13 +344,15 @@ fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
     assert_eq!(
         CreationPlayer::Handle(Some(handle)).resolve(&world, None),
-        Some(SpawnOwner::Player(PlayerId::new(7).unwrap()))
+        Some(RecordedPlayer::from(PlayerId::new(7).unwrap()))
     );
-    assert_eq!(CreationPlayer::Handle(None).resolve(&world, None), Some(SpawnOwner::Player(PlayerId::GAIA)));
+    assert_eq!(CreationPlayer::Handle(None).resolve(&world, None), Some(RecordedPlayer::from(PlayerId::GAIA)));
     assert_eq!(CreationPlayer::Producer.resolve(&world, None), None);
     assert_eq!(
-        CreationPlayer::Explicit(SpawnOwner::from_record(u32::MAX)).resolve(&world, None),
-        Some(SpawnOwner::Unresolved(u32::MAX))
+        CreationPlayer::Explicit(RecordedPlayer::from_record(u32::MAX))
+            .resolve(&world, None)
+            .map(RecordedPlayer::number),
+        Some(u32::MAX)
     );
 }
 
@@ -407,5 +409,5 @@ fn gaia_placement_requires_the_player_and_uses_its_gameplay_id() {
     let mut gaia = Box::new(crate::world::Player::new());
     gaia.rts.player_id = crate::ids::PlayerId::new(13).unwrap();
     world.set_player(crate::ids::PlayerId::from_index(0).unwrap(), gaia);
-    assert_eq!(CreationPlayer::Gaia.resolve(&world, None), Some(SpawnOwner::Player(PlayerId::new(13).unwrap())));
+    assert_eq!(CreationPlayer::Gaia.resolve(&world, None), Some(RecordedPlayer::from(PlayerId::new(13).unwrap())));
 }

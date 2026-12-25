@@ -346,8 +346,10 @@ pub fn make_unit_copy<H: ConstructionHost + ?Sized>(
     class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
-    let request =
-        h.read_site(|r| Creation::copy(r, &Replacement { unit, player: SpawnOwner::Player(player), class }), sim_world);
+    let request = h.read_site(
+        |r| Creation::copy(r, &Replacement { unit, player: RecordedPlayer::from(player), class }),
+        sim_world,
+    );
     create_copy(h, unit, request, sim_world)
 }
 
@@ -382,7 +384,7 @@ fn create_copy(
 /// Parameters used to build the successor before releasing the original unit.
 pub struct Replacement {
     pub unit: Option<UnitHandle>,
-    pub player: SpawnOwner,
+    pub player: RecordedPlayer,
     pub class: Option<UnitClassHandle>,
 }
 
@@ -395,7 +397,7 @@ pub fn replace_unit<H: ConstructionHost + ?Sized>(
     class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
-    replace(h, Replacement { unit, player: SpawnOwner::Player(player), class }, true, sim_world)
+    replace(h, Replacement { unit, player: RecordedPlayer::from(player), class }, true, sim_world)
 }
 
 pub(super) fn replace<H: ConstructionHost + ?Sized>(

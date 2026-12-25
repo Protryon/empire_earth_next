@@ -1,11 +1,11 @@
 //! Unit-class behavior selected from the category's inherited kinds.
 
 use super::unit_queries::DispatchClass;
+use crate::ids::RecordedPlayer;
 use crate::ids::{ClassId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::*;
-use crate::units::uu_body::SpawnOwner;
 use ee_data::known;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -531,21 +531,21 @@ pub(crate) struct DropSite {
 
 enum CreationPlayer {
     Gaia,
-    Explicit(SpawnOwner),
+    Explicit(RecordedPlayer),
     Producer,
     Handle(Option<PlayerHandle>),
 }
 
 impl CreationPlayer {
-    fn resolve(self, world: &crate::World, creator: Option<UnitHandle>) -> Option<SpawnOwner> {
+    fn resolve(self, world: &crate::World, creator: Option<UnitHandle>) -> Option<RecordedPlayer> {
         // The player at a staging slot need not have that slot as its gameplay number.
         Some(match self {
-            Self::Gaia => SpawnOwner::Player(world.player(PlayerId::GAIA)?.player_id()),
+            Self::Gaia => RecordedPlayer::from(world.player(PlayerId::GAIA)?.player_id()),
             Self::Explicit(owner) => owner,
-            Self::Producer => SpawnOwner::Player(super::uc_body::spawn_owner_in(world, creator)?),
+            Self::Producer => RecordedPlayer::from(super::uc_body::spawn_owner_in(world, creator)?),
             Self::Handle(player) => {
                 let id = super::player::with_player_in(world, player, |p| p.player_id()).unwrap_or(PlayerId::GAIA);
-                SpawnOwner::Player(id)
+                RecordedPlayer::from(id)
             }
         })
     }
@@ -1025,7 +1025,7 @@ pub mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: crate::ids::ClassId,
         at: ee_base::math::types::Ge3DPoint,
-        player: SpawnOwner,
+        player: RecordedPlayer,
         sim_world: &mut crate::World,
     ) -> Option<Created> {
         let class = crate::units::rec::ClassRef::Slot(class);
@@ -1075,7 +1075,7 @@ pub mod game {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         tile: [i32; 2],
-        player: impl Into<SpawnOwner>,
+        player: impl Into<RecordedPlayer>,
         foundation: bool,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {

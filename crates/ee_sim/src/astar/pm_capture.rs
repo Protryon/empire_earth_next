@@ -351,10 +351,10 @@ pub(crate) fn open_call<'a>(
             }
             C::HasAutoPath { unit } | C::IsPathDone { unit } | C::PathGoal { unit } => rec.u32(unit_id_in(world, unit)),
             C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
-                rec.u32(player as u32);
+                rec.u32(player.number());
                 tile(rec, from);
                 tile(rec, to);
-                rec.i32(i64::from(flags.player) as i32);
+                rec.i32(flags.player);
                 for b in flags.flags {
                     rec.u32(u32::from(b));
                 }
