@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import training_receipt
 import copper_dispatch as dispatch
 import copper_spending as spending
 import playtest_pressure as pressure
@@ -51,7 +52,7 @@ def amounts(lines, seat, start, stop, names):
             name = names[d["a"]]
             key = ("citizens" if name in pressure.CITIZENS else "fishing" if "fishing_boat" in name
                    else "temple" if name in ("priest", "emissary", "prophet") else "other")
-            totals[key] += int(d["b"])
+            totals[key] += training_receipt.accepted(d["n"], d["b"])
         elif msg.startswith("research ") and 0 < int(d["a"]) < 15:
             totals["ages"] += 1
     reported = spending.training(lines, seat, start, stop, names)

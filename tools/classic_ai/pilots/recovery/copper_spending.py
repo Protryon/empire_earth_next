@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import training_receipt
 import budget_orders
 import copper_casualties as losses
 import copper_confirm as confirm
@@ -74,9 +75,7 @@ def training(lines, seat, start, stop, names):
             raise ValueError("malformed training receipt")
         n, tech, batch, result, _ = event.groups()
         if result == "ok":
-            if n != batch or int(n) <= 0:
-                raise ValueError("incorrect training batch")
-            counts[names[tech]] += int(n)
+            counts[names[tech]] += training_receipt.accepted(n, batch)
     citizens = counts["citizen"] + counts["female_citizen"]
     return dict(hired=citizens, other_orders=sum(counts.values())-citizens)
 

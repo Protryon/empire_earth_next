@@ -37,7 +37,9 @@ class Orders(unittest.TestCase):
         self.assertEqual(1, count(rows, 1, 100, 103)["spear"])
 
     def test_rejects_wrong_window_receipts_or_scout(self):
-        for rows in ([], [INVENTORY], [SCOUT, SCOUT], [CLAIM], [SPEAR.replace("b=1", "b=4")],
+        partial = SPEAR.replace("b=1", "b=4")
+        self.assertEqual(1, count([INVENTORY, partial], 1, 100, 300)["spear"])
+        for rows in ([], [INVENTORY], [SCOUT, SCOUT], [CLAIM], [SPEAR.replace("b=1", "b=6")],
                      [SPEAR.replace("n=1", "bad")]):
             with self.assertRaises(ValueError):
                 count([INVENTORY] + rows if rows else [], 1, 100, 300)
