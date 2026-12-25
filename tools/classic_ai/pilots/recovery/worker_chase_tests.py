@@ -30,6 +30,18 @@ def fight():
 
 
 class Defense(unittest.TestCase):
+    def test_four_limits_share_the_earliest_decision(self):
+        rows = [dict(order_ms=t, sample_ms=905000, tick_ms=t, opponent_ms=None) for t in (None, 100, 120, 140)]
+        self.assertEqual(c.common_start(rows), 100)
+        for i, key, value in ((2, "order_ms", 99), (1, "order_ms", None), (3, "tick_ms", 139),
+                              (0, "order_ms", 99), (2, "opponent_ms", 119), (3, "sample_ms", 905001)):
+            bad = [row.copy() for row in rows]
+            bad[i][key] = value
+            with self.subTest(i=i, key=key), self.assertRaises(ValueError):
+                c.common_start(bad)
+        with self.assertRaises(ValueError):
+            c.common_start([row | {"sample_ms": 900099} for row in rows])
+
     def test_same_ids_only(self):
         first, later, _, end = c.follow(fight(), 2, 100, 120)
         self.assertEqual((first["targets"], first["crew"], first["attacked_again"]), (2, 3, 1))
