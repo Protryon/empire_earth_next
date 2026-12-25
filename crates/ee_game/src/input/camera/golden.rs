@@ -14,6 +14,7 @@ use crate::hud::main_game::{
     self, Numbered, EE_SCREENS_GAME_MG_COPY_BITMAPS, EE_SCREENS_GAME_MG_SELECTED_COMMAND,
     EE_SCREENS_GAME_MG_SET_FORMATION,
 };
+use ee_sim::formations::FormationKind;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_camera.txt");
 
@@ -208,14 +209,14 @@ const VIEWS: [View; 2] = [View::Game, View::Editor];
 /// A driver's kind: a camera event, or a formation button of the main game form.
 enum Kind {
     Camera(CameraEvent),
-    Formation(u32),
+    Formation(FormationKind),
 }
 
 fn event_of(kind: &str) -> Kind {
     use ScrollDirection::*;
     let number = |prefix: &str| kind.strip_prefix(prefix).map(|n| n.parse::<usize>().unwrap());
     if let Some(formation) = number("formation") {
-        return Kind::Formation(formation as u32);
+        return Kind::Formation(FormationKind::from_id(formation as u32).unwrap());
     }
     Kind::Camera(match kind {
         "disable" => CameraEvent::Freeze(true),

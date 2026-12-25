@@ -9,6 +9,7 @@ use crate::formations::units::{
     formation_dereference_in, formation_fields_in, formation_fields_mut_in, formation_new_in, replace_group_in,
     EeFormationFields, FormationSource,
 };
+use crate::formations::FormationKind;
 use crate::ids::GroupId;
 use crate::world::{group::GroupKind, World};
 
@@ -17,7 +18,8 @@ const NONE: u32 = u32::MAX;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SharedFormations {
     /// each formation once, in the order in which the groups name them
-    formations: Vec<EeFormationFields>,
+    /// (`None`: the save has a number that names no formation)
+    formations: Vec<Option<EeFormationFields>>,
     /// each player's groups in the order of [`holders`]: the formation's index
     groups: Vec<Vec<Option<u32>>>,
 }
@@ -51,7 +53,7 @@ impl SharedFormations {
             });
             groups.push(indices.collect());
         }
-        let formations = handles.into_iter().map(|handle| *formation_fields_in(world, handle)).collect();
+        let formations = handles.into_iter().map(|handle| Some(*formation_fields_in(world, handle))).collect();
         Self { formations, groups }
     }
 
@@ -62,7 +64,8 @@ impl SharedFormations {
     fn write<F: SaveIo + ?Sized>(&self, file: &mut F) -> Result<(), i32> {
         done(file.write_ulong(self.formations.len() as u32))?;
         for f in &self.formations {
-            done(file.write_long(f.kind))?;
+            let f = f.as_ref().ok_or(-1)?;
+            done(file.write_ulong(f.kind as u32))?;
             for &value in f.orientation.iter().flatten().chain(&f.center).chain([&f.heading, &f.min_radius]) {
                 done(file.write_float(value))?;
             }
@@ -82,13 +85,13 @@ impl SharedFormations {
         let mut state = Self::default();
         for _ in 0..read_word(file)? {
             let mut f = EeFormationFields::default();
-            done(file.read_long(&mut f.kind))?;
+            let kind = FormationKind::from_id(read_word(file)?);
             let frame = f.orientation.iter_mut().flatten().chain(&mut f.center);
             for value in frame.chain([&mut f.heading, &mut f.min_radius]) {
                 done(file.read_float(value))?;
             }
             done(file.read_bool(&mut f.b5c))?;
-            state.formations.push(f);
+            state.formations.push(kind.map(|kind| EeFormationFields { kind, ..f }));
         }
         for _ in 0..read_word(file)? {
             let mut groups = Vec::new();
@@ -107,7 +110,7 @@ impl SharedFormations {
             f.orientation.iter().flatten().chain(&f.center).chain([&f.heading, &f.min_radius]).all(|v| v.is_finite())
         };
         self.groups.len() == players
-            && self.formations.iter().all(|f| (0..8).contains(&f.kind) && f.min_radius >= 0. && finite(f))
+            && self.formations.iter().all(|f| f.as_ref().is_some_and(|f| f.min_radius >= 0. && finite(f)))
             && self.groups.iter().flatten().flatten().all(|&index| (index as usize) < self.formations.len())
     }
 
@@ -117,11 +120,10 @@ impl SharedFormations {
             .formations
             .iter()
             .map(|fields| {
+                let fields = (*fields)?;
                 let handle = formation_new_in(world, fields.kind);
-                if let Some(handle) = handle {
-                    *formation_fields_mut_in(world, handle) = *fields;
-                }
-                handle
+                *formation_fields_mut_in(world, handle) = fields;
+                Some(handle)
             })
             .collect();
         let mut complete = true;

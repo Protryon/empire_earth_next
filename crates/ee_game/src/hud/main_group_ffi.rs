@@ -14,6 +14,7 @@ use crate::mods::presentation;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use crate::ui_runtime::world_form::FormKey;
 use ee_data::mod_events::{ScriptValue, ViewEvent};
+use ee_sim::formations::FormationKind;
 use ee_sim::World;
 
 pub(crate) struct Panel {
@@ -182,8 +183,8 @@ impl GroupHost for Panel {
             Ffi.mg_remove_cloak(unit.0, world);
         }
     }
-    fn formation(&mut self, world: &World) -> i32 {
-        Ffi.mg_formation_type(world) as i32
+    fn formation(&mut self, world: &World) -> Option<FormationKind> {
+        ee_sim::units::group_obj::selected_formation(world)
     }
 
     fn hide_status_box(&mut self, world: &World) {

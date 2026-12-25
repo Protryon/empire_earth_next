@@ -8,6 +8,7 @@ use crate::iced_ui::hud;
 use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
 use ee_base::string_ids;
+use ee_sim::formations::FormationKind;
 
 /// What the main game form's buttons, hot keys and posted events ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,8 +54,8 @@ pub enum MainGameEvent {
     },
     Behavior(Behavior),
     PreviousMessages,
-    /// The formation menu's eight buttons, by the formation type.
-    Formation(u32),
+    /// The formation menu's eight buttons.
+    Formation(FormationKind),
 }
 
 impl MainGameEvent {
@@ -104,8 +105,8 @@ impl MainGameEvent {
 
     /// The event a script means by `number`.
     pub(crate) fn from_number(number: u32) -> Option<Self> {
-        if (Self::FORMATION..Self::FORMATION + 8).contains(&number) {
-            return Some(Self::Formation(number - Self::FORMATION));
+        if let Some(formation) = number.checked_sub(Self::FORMATION).and_then(FormationKind::from_id) {
+            return Some(Self::Formation(formation));
         }
         Self::NUMBERED.get(number.checked_sub(Self::FIRST)? as usize).copied()
     }
@@ -113,7 +114,7 @@ impl MainGameEvent {
     #[cfg(test)]
     pub(crate) fn number(self) -> u32 {
         if let Self::Formation(formation) = self {
-            return Self::FORMATION + formation;
+            return Self::FORMATION + formation as u32;
         }
         Self::FIRST + Self::NUMBERED.iter().position(|&event| event == self).unwrap() as u32
     }
@@ -269,7 +270,7 @@ pub trait MainGameHost {
 
     /// The input's result.
     fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World) -> i32;
-    fn set_formation(&mut self, formation: i32, world: &mut ee_sim::World);
+    fn set_formation(&mut self, formation: FormationKind, world: &mut ee_sim::World);
     fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World);
     fn post_user_pause(&mut self);
     fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32;
@@ -343,12 +344,12 @@ fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: Behavior, sim_wo
 
 /// `EEUIEFormationChange`: the formation set and posted, the menu closed, the chosen formation's bitmaps on the
 /// selected unit's first formation command button.
-fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: u32, sim_world: &mut ee_sim::World) {
+fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: FormationKind, sim_world: &mut ee_sim::World) {
     // (the unit as the original took it: before the formation; its class's commands do not change)
     let commands = selected_commands(h, sim_world);
-    h.set_formation(formation as i32, sim_world);
+    h.set_formation(formation, sim_world);
     if let Some(i) = commands.iter().position(|&c| Command::from_button(c) == Command::Formations) {
-        h.copy_button_look(hud::CTL_ACTION_FIRST + i as u32, hud::CTL_FORMATION_FIRST + formation);
+        h.copy_button_look(hud::CTL_ACTION_FIRST + i as u32, hud::CTL_FORMATION_FIRST + formation as u32);
     }
 }
 
@@ -523,7 +524,7 @@ mod tests {
             (0x0b20, MainGameEvent::Speed { faster: true }),
             (0x0b21, MainGameEvent::Speed { faster: false }),
             (0x0b26, MainGameEvent::PreviousMessages),
-            (0x0b2e, MainGameEvent::Formation(7)),
+            (0x0b2e, MainGameEvent::Formation(FormationKind::OutwardCircle)),
         ] {
             assert_eq!(MainGameEvent::from_number(number), Some(event));
         }
@@ -545,7 +546,7 @@ mod tests {
             }
         }
         let mut selection = Selection(Vec::new());
-        dispatch(&mut selection, MainGameEvent::Formation(7), &mut ee_sim::World::new());
+        dispatch(&mut selection, MainGameEvent::Formation(FormationKind::OutwardCircle), &mut ee_sim::World::new());
         let mut expected: Vec<_> = (0..9).map(|i| (EE_SCREENS_GAME_MG_SELECTED_COMMAND, i, 0)).collect();
         expected.push((EE_SCREENS_GAME_MG_SET_FORMATION, 7, 0));
         expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, hud::CTL_ACTION_FIRST + 2, hud::CTL_FORMATION_FIRST + 7));

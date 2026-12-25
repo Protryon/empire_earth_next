@@ -168,7 +168,7 @@ impl MainGameHost for Form {
         }
         command
     }
-    fn set_formation(&mut self, formation: i32, world: &mut ee_sim::World) {
+    fn set_formation(&mut self, formation: ee_sim::formations::FormationKind, world: &mut ee_sim::World) {
         game_calls::mg_set_formation(&mut Ffi, formation, world);
     }
     fn post_user_pause(&mut self) {

@@ -2352,6 +2352,12 @@ mod tests {
         assert!(formation.is_some());
         assert!(order.apply_local(&mut world, None));
         assert_eq!(world.groups().get(group).unwrap().formation, formation);
+        // A number that names no formation keeps the group's.
+        for number in [8_i32, -1] {
+            let mut bytes = record(kind, &[(1, &number.to_le_bytes()), (2, &[1])]);
+            assert!(Record::new(kind, &mut bytes).apply_local(&mut world, Some(player)));
+            assert_eq!(world.groups().get(group).unwrap().formation, formation);
+        }
     }
 
     #[test]

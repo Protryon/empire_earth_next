@@ -1,7 +1,9 @@
 //! Current player record after the unit buckets. A computer player's AI
 //! block follows the returned record and must be decoded before the next
 //! controller. All unit references here are unresolved saved IDs.
+use super::super::group_obj::NO_FORMATION;
 use super::{NativeCatalog, NativeResearch, NativeRoster, NativeTechnologies, StagedPlayer};
+use crate::formations::FormationKind;
 use crate::{
     cp::{file::SaveFile, herd::EeHerdFields},
     game_ids::EEImprovementKind,
@@ -23,8 +25,8 @@ use std::collections::BTreeSet;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct NativeGroup {
-    /// Eight means keep the existing formation.
-    pub formation: u32,
+    /// `None` keeps the existing formation.
+    pub formation: Option<FormationKind>,
     pub members: Vec<SavedUnitId>,
 }
 
@@ -77,10 +79,13 @@ fn improvements(file: &mut NativeFields<'_>) -> Result<EeUnitsQueued, &'static s
 }
 
 fn group(file: &mut NativeFields<'_>, known: &BTreeSet<SavedUnitId>) -> Result<NativeGroup, &'static str> {
-    let formation = file.number()?;
+    let formation = match file.number()? {
+        NO_FORMATION => None,
+        kind => Some(FormationKind::from_id(kind).ok_or("invalid saved group")?),
+    };
     let members = ids(file)?;
     let mut seen = BTreeSet::new();
-    if formation > 8 || members.iter().any(|id| !known.contains(id) || !seen.insert(*id)) {
+    if members.iter().any(|id| !known.contains(id) || !seen.insert(*id)) {
         return Err("invalid saved group");
     }
     Ok(NativeGroup { formation, members })
@@ -349,7 +354,7 @@ mod tests {
             group(&mut NativeFields(&bytes), &known)
         };
         let group = read(8, ids[1].raw()).unwrap();
-        assert_eq!(group.formation, 8);
+        assert_eq!(group.formation, None);
         assert_eq!(group.members, ids);
         assert!(read(0, ids[0].raw()).is_err());
         assert!(read(0, 128).is_err());

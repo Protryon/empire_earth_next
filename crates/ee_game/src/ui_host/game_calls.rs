@@ -11,6 +11,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_audio::sound::managerobj::InstanceId;
 use ee_sim::app::options_fields::LobbyOption;
+use ee_sim::formations::FormationKind;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     // the boot answered yes: the slot's client refused (the copy, reset)
@@ -332,9 +333,9 @@ pub(crate) fn mg_selected_command<C: Cpp + ?Sized>(c: &mut C, command: u32, sim_
     }
 }
 
-pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, formation_id: i32, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, kind: FormationKind, sim_world: &mut ee_sim::World) {
     // the selected group's formation, posted; the formation menu closed
-    let formation = ee_sim::formations::units::Formation::new(formation_id).expect("valid menu formation");
+    let formation = ee_sim::formations::units::Formation::new(kind);
     c.send_change_formation(&formation);
     c.main_form_close_menu(UnitMenu::Formations);
     c.selected_group_take_formation(formation, sim_world);

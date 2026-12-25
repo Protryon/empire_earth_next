@@ -301,8 +301,8 @@ impl<T: Numbered> GroupHost for T {
     fn cloak(&mut self, unit: PanelUnit, on: bool, _: &mut World) {
         self.record(op::CLOAK, on.into(), word(unit), 0);
     }
-    fn formation(&mut self, _: &World) -> i32 {
-        self.record(op::FORMATION, 0, 0, 0) as i32
+    fn formation(&mut self, _: &World) -> Option<FormationKind> {
+        FormationKind::from_id(self.record(op::FORMATION, 0, 0, 0) as u32)
     }
     fn hide_status_box(&mut self, _: &World) {
         self.record(op::BOX, 2, 0, 0);

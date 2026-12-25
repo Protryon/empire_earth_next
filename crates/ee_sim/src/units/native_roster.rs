@@ -75,7 +75,9 @@ impl NativeWorldTail {
         }
         let groups = group_obj::load_all(input).map_err(|_| "invalid native active groups")?;
         for group in groups.iter().flatten() {
-            if group.formation_kind > 8 || !group.values.iter().all(|v| v.is_finite()) {
+            if group.formation.is_some_and(|formation| formation.kind.is_none())
+                || !group.values.iter().all(|v| v.is_finite())
+            {
                 return Err("invalid native group state");
             }
         }

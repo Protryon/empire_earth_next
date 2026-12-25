@@ -323,11 +323,6 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
-/// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
-pub fn mg_formation_type(sim_world: &ee_sim::World) -> i64 {
-    i64::from(ee_sim::units::group_obj::selected_formation_type(sim_world))
-}
-
 /// `gGamePreferences.GetSettings().window_mode`.
 pub fn settings_window_mode() -> u32 {
     records::with_settings(|s| s.window_mode) as u32
@@ -786,7 +781,7 @@ pub fn send_exit_shift(world: &ee_sim::World) {
 }
 
 pub fn send_change_formation(formation: &ee_sim::formations::units::Formation) {
-    send_record(M::ChangeFormation, &[long(i64::from(formation.kind())), V::integer(1)]);
+    send_record(M::ChangeFormation, &[long(formation.kind() as i64), V::integer(1)]);
 }
 
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
