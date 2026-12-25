@@ -577,6 +577,12 @@ The second and third group, against the first, paced, on the same base:
 Steps 14 to 20 against the flag's repair (505ef0e8f9), paced, on the same base: all sets, 89 pictures, are the same, with
 the editor, `seen-through` and `remembered` with the mod's textures.
 
+Steps 21 to 27 against the same pictures (25 December 2026, with everything of batch 32 in the program): 91 of 92 pictures
+are the same, those of units and buildings being placed among them. `stone-volcano-later` differs in 843 pixels by at most
+3 levels. It is the variation described above: of three runs of the new program one is byte for byte the old picture, and
+the program without step 26 makes the other form as well. Two games of 45 minutes (seeds 2 and 3) have the same
+checksums as batch 32's.
+
 The set `effects` did not notice that the turning parts of effects had lost their models (PORT_LEARNINGS.md, "A square
 without ground under every rally flag"). Both sides had the fault, and a comparison shows only what changed. So a new
 session needs a look at its pictures, not only a comparison: `effects-turning` shows the flags and the swirl now.
