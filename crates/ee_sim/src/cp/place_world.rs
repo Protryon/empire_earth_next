@@ -137,8 +137,7 @@ pub(super) fn open_choke_tiles_in(
         player.objects.upgrades.get(class.index()).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.range);
     area.grow(ee_base::random::float_to_long(range * 2.0), true);
     if let Some(regions) = crate::units::rec::MapSource::Order.select(world).and_then(|map| map.unit_regions_ref()) {
-        let bounds = (area.left, area.top, area.right, area.bottom);
-        crate::units::uu_reads::units_in_rectangle(regions, bounds, |unit| footprint(world, unit), |_| true, units);
+        crate::units::uu_reads::units_in_rectangle(regions, area, |unit| footprint(world, unit), |_| true, units);
     }
     if units.iter().any(|&handle| {
         crate::world::UnitView::from_world_handle(world, handle)
@@ -268,7 +267,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
 /// duplicate removal must all observe the same map and unit arena.
 pub(super) fn houses_in_rect(
     world: &crate::World,
-    rect: crate::units::uu_reads::TileRect,
+    rect: Rect,
     player: PlayerHandle,
     include_built: bool,
     units: &mut Vec<UnitHandle>,
@@ -378,11 +377,12 @@ impl<'w> Terrain<'w> {
     /// occupants, unlike placement searches which deduplicate large buildings.
     pub fn visit_units(
         &self,
-        (left, top, right, bottom): crate::units::uu_reads::TileRect,
+        rect: Rect,
         mut visit: impl FnMut(&'w crate::World, crate::world::UnitView<'w>, i32, i32),
     ) {
         let Some(regions) = self.map.and_then(|m| m.unit_regions_ref()) else { return };
-        let (l, t, r, b) = regions.rect([left, top, right, bottom].into());
+        let (l, t, r, b) = regions.rect(rect);
+        let Rect { left, top, right, bottom } = rect;
         for rx in l..=r {
             for ry in t..=b {
                 let Some(region) = regions.region(rx as u32, ry as u32) else { continue };
@@ -638,7 +638,7 @@ mod tests {
         house(3, 3, false, 0);
         house(4, 5, false, 2);
         w.install_map(map);
-        let rect = (3, 2, 4, 2);
+        let rect = Rect::from([3, 2, 4, 2]);
         let grid = Terrain::from_world(&w);
         assert_eq!(grid.classes.get(class_id).unwrap().fields.tile_size, 2);
         let mut all = Vec::new();

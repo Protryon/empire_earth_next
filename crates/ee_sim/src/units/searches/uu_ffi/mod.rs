@@ -740,7 +740,7 @@ pub(crate) enum RegionFilter<'a> {
 
 pub(crate) fn collect_matching(
     world: &crate::World,
-    rect: uu_reads::TileRect,
+    rect: super::uu_tiles::TileRect,
     filter: RegionFilter<'_>,
     out: &mut Vec<UnitHandle>,
 ) -> i32 {

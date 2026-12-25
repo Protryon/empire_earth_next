@@ -598,7 +598,7 @@ impl TargetScreen {
         area: &TileRect,
     ) -> Option<(RegionCandidate, ScreenCheck)> {
         let (u, class) = super::rec::unit_and_class_in(world, candidate).expect("a candidate unit");
-        if !area.contains(u.rts.tile_or_far().into()) {
+        if !area.contains(u.rts.tile_or_far()) {
             return None;
         }
         let entry = RegionCandidate { id: u.rts.unit_id, multiple: class.is_some_and(|c| c.fields.tile_size > 1) };

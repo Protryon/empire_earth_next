@@ -18,8 +18,8 @@ use crate::units::uu_tiles;
 use crate::units::uu_tiles::TileFootprint;
 use ee_data::unit_roles::Role;
 
-/// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
-pub type Tile = [i32; 2];
+/// Placement and combat use the same inclusive tile bounds.
+pub use crate::units::uu_tiles::{Tile, TileRect as Rect};
 
 #[test]
 fn coverage_walks_the_footprint_in_column_order_and_stops_at_the_first_match() {
@@ -164,48 +164,6 @@ pub enum RectFilter {
     LiveHouse = 1,
     /// `EECPRCBuildingInRectangle`: the player's living, unfinished houses
     UnfinishedHouse = 2,
-}
-
-/// A rectangle (`U2DRectangle<long>`): left, top, right, bottom, inclusive.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Rect {
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
-impl Rect {
-    /// `Set(point)`
-    pub fn point(t: Tile) -> Rect {
-        Rect { left: t[0], top: t[1], right: t[0], bottom: t[1] }
-    }
-    /// `Contains(point)`: edges included
-    pub fn contains(&self, t: Tile) -> bool {
-        t[0] >= self.left && t[0] <= self.right && t[1] >= self.top && t[1] <= self.bottom
-    }
-    /// `Extend(point)`
-    pub fn extend(&mut self, t: Tile) {
-        self.left = self.left.min(t[0]);
-        self.right = self.right.max(t[0]);
-        self.top = self.top.min(t[1]);
-        self.bottom = self.bottom.max(t[1]);
-    }
-    /// `Grow(margin, clamp)`: the edges move out, the left and top clamped at 0
-    pub fn grow(&mut self, margin: i32, clamp: bool) {
-        self.left = self.left.wrapping_sub(margin);
-        self.top = self.top.wrapping_sub(margin);
-        self.right = self.right.wrapping_add(margin);
-        self.bottom = self.bottom.wrapping_add(margin);
-        if clamp {
-            self.left = self.left.max(0);
-            self.top = self.top.max(0);
-        }
-    }
-    /// `GetCenter`
-    pub fn center(&self) -> Tile {
-        [self.right.wrapping_sub(self.left) / 2 + self.left, self.bottom.wrapping_sub(self.top) / 2 + self.top]
-    }
 }
 
 /// `U2DPoint<long>::DistanceToSquared` (and `EETileDistanceLess::DistanceSquared`): the C++ `long` sum of squares.
