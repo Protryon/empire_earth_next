@@ -12,7 +12,7 @@ use crate::net::handles::{NetError, Slot};
 use crate::net::message_io::{MessageIo, QueueAdapter};
 use crate::net::native;
 use crate::net::protocol::Plugin;
-use crate::net::qhost::{Message, QHost, ThreadBody, Wait, WaitAny};
+use crate::net::qhost::{CommThread, Message, QHost, ThreadBody, Wait, WaitAny};
 use ee_base::engine_message::EngineMessageKind as Kind;
 use ee_base::net_slot::NetSlot;
 
