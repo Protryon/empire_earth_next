@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -609,7 +609,7 @@
+ -- A few mounted defenders can gather on the protected side of town
+ -- before turning on a ranged engine. Recheck readiness at each siege
+ -- assessment. Changing guns in a battery does not restart the clock.
+-local RELIEF_SIZE, RELIEF_WAIT = 4, 15000
++local RELIEF_SIZE, RELIEF_WAIT = 3, 9000
+
+ local function assemble_riders(memory, now, x, y, gun, pool)
+     local riders = {}

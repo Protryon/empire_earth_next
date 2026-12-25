@@ -123,6 +123,14 @@ def matched(banks, rows):
     return full, effects
 
 
+def window_header(row):
+    # A policy that never activates has no divergence windows. Keep a
+    # readable CSV without manufacturing zero losses or income changes.
+    fields = list(row)
+    return ["seed", "seat", "offset", "policy", "order_ms", "minutes",
+            *fields[fields.index("start_ms"):fields.index("deposited")]]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
@@ -149,7 +157,8 @@ def main():
             rows, second = matched(a.banks, csv.DictReader(f))
         suffix = ".windows.csv"
     cf.panel.write(a.out, rows)
-    cf.panel.write(a.out.with_suffix(suffix), second)
+    cf.panel.write(a.out.with_suffix(suffix), second,
+                   default=window_header(rows[0]) if a.command == "matched" else None)
     print(len(rows), "economy rows,", len(second), "diagnostic rows")
 
 

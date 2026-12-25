@@ -1,0 +1,66 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -616,22 +616,25 @@
+ -- keep it pressing instead of pulling its survivors back to assemble.
+ local RELIEF_SIZE, RELIEF_WAIT = 4, 15000
+
+-local function assemble_riders(memory, now, x, y, gun, pool)
+-    if not near(gun, x, y, 17) then return end
++local function assemble_riders(memory, now, x, y, gun)
+     local strike = near(gun, x, y, 5)
+     local rally = memory.siege_rally
+     if rally and now - rally.seen > 7500 then rally = nil end
+     local away, riders = committed_elsewhere(memory, x, y), {}
+     local fight = memory.militia and memory.militia.fight or {}
+-    for _, item in ipairs(pool) do
+-        local u = item.unit
+-        if item.mounted and (u.range or 0) < RANGED_REACH and near(u, x, y, 14)
+-                and u.player == memory.me and not away[u.id] then
+-            if (not fight[u.id] or now >= fight[u.id] or rally and (rally.released or fight[u.id] == rally.lock)) then
+-                if near(u, gun.x, gun.y, 3) or u.action == "attack" and u.target == gun.id then strike = true end
+-                riders[#riders+1] = item
+-                if #riders == RELIEF_SIZE then break end
+-            end
++    -- Check both sides of the post. Counting only units near the
++    -- battery drops reinforcements as they move to the rally point.
++    for _, id in ipairs(ai.units{category = "soldier", near = {x, y, 14}}) do
++        local u = R.unit(id)
++        if u and not away[id] and not u.inside and u.player == memory.me
++            and (u.speed or 0) > 0 and (u.attack or 0) > 0 and (u.range or 0) < RANGED_REACH
++            and MOUNTED[R.class_of(u.type).family] and R.class_of(u.type).domain == "land"
++            and not siege_weapon(u) and (now >= (fight[id] or 0)
++                or rally and (rally.released or fight[id] == rally.lock))
++            and ai.can_hurt(u.type, gun.type) and ai.reach(u.x, u.y, gun.x, gun.y) then
++            riders[#riders+1] = {unit=u, mounted=true}
++            if near(u, gun.x, gun.y, 3) or u.action == "attack" and u.target == gun.id then strike = true end
++            if #riders == RELIEF_SIZE then break end
+         end
+     end
+     if #riders == 0 then return end
+@@ -709,7 +712,12 @@
+             end
+         end
+     end
+-    if #available == 0 then
++    local team, waiting
++    if view.era >= ERA.bronze and not flank and not ranged and (target.range or 0) >= RANGED_REACH then
++        team, waiting = assemble_riders(memory, view.time, x, y, target)
++        if waiting then return end
++    end
++    if not team and #available == 0 then
+         if ranged then reinforce(view, memory, target, true) end
+         return
+     end
+@@ -719,11 +727,7 @@
+         return a.unit.id < b.unit.id
+     end)
+     local selected = math.min(#available, SIEGE_FORCE)
+-    if view.era >= ERA.bronze and not flank and not ranged and (target.range or 0) >= RANGED_REACH then
+-        local team, waiting = assemble_riders(memory, view.time, x, y, target, available)
+-        if waiting then return end
+-        if team then available, selected = team, #team end
+-    end
++    if team then available, selected = team, #team end
+     local orders, riders = {}, 0
+     for i = 1, selected do
+         local u = available[i].unit

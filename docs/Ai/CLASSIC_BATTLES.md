@@ -13,6 +13,9 @@ and the objective behind the defenses through Industrial. The
 the attacking front to test false alarms as well as real threats.
 The [departure trials](CLASSIC_FIELD_COLUMNS.md) use the rosters
 from full games and check splash damage to friendly troops.
+The [counterattack trials](CLASSIC_COUNTERATTACKS.md) vary how
+many riders are ready when the attack starts and follow the same
+soldiers from the rally to their first hit.
 
 ## Open one passage
 
@@ -142,6 +145,14 @@ the module bytes. Supply the module again when replaying a trial.
 Keep the original executable, AI checkout and data for a literal
 reproduction. `setup.json` stores hashes of the controller, executable,
 AI, database, civilization and private map scripts.
+
+Use `--suite reinforcements`, `stable`, `mixed-relief` or `town-relief`
+for timed arrivals. The fixture spawns only the defenders due by each
+tick. Keep the same starting positions and entry lanes for both arms.
+If arriving soldiers are displaced on a crowded map the check fails.
+Set `--arrival-spacing 2` on a fresh schedule and rerun both arms.
+Replays already specify the spacing. The [scorer](../../tools/classic_ai/battles/reinforcements.py)
+checks every arrival and separates accepted attack orders from hits.
 
 The stage uses a level Small Plains map. It privately replaces
 hard-linked scripts before play, removing resources, forests, wildlife

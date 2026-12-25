@@ -104,14 +104,16 @@ class Combat(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cf.policies(base, "stay", names, offset, True, False)
 
-    def test_same_site_dodge_requires_matched_openings(self):
+    def test_miner_and_counterattack_policies_require_matched_openings(self):
         module = ("militia.lua",)
         def trial(names=module, offset=0, start=True, base="steadyLabor"):
             return cf.policies(base, "dodge", names, offset, start, False, replace_after="militia.lua")
         self.assertEqual(trial(), (module, module))
         self.assertEqual(trial(base="turnMiner"), (module, module))
+        self.assertEqual(trial(base="logRiders"), (module, module))
         for kwargs in (dict(names=("army.lua",)), dict(offset=1), dict(start=False),
-                       dict(base="turnMiner", offset=1), dict(base="turnMiner", start=False)):
+                       dict(base="turnMiner", offset=1), dict(base="turnMiner", start=False),
+                       dict(base="logRiders", offset=1), dict(base="logRiders", start=False)):
             with self.assertRaises(ValueError):
                 trial(**kwargs)
 

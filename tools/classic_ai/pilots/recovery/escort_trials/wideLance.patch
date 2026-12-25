@@ -1,0 +1,46 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -614,7 +614,7 @@
+ -- Rally only local melee cavalry against a visible battery. A fresh
+ -- gun in the same fight shares the deadline. Once the party commits,
+ -- keep it pressing instead of pulling its survivors back to assemble.
+-local RELIEF_SIZE, RELIEF_WAIT = 4, 15000
++local RELIEF_SIZE, RELIEF_WAIT = 4, 21000
+
+ local function assemble_riders(memory, now, x, y, gun)
+     local strike = near(gun, x, y, 5)
+@@ -654,10 +654,10 @@
+             local u = item.unit
+             side = side + dy*(u.x-x) - dx*(u.y-y)
+         end
+-        rally.side = side < 0 and -7 or 7
++        rally.side = side < 0 and -8 or 8
+     end
+-    local ax = x + math.floor((dy*rally.side - dx*4)/scale + 0.5)
+-    local ay = y + math.floor((-dx*rally.side - dy*4)/scale + 0.5)
++    local ax = x + math.floor((dy*rally.side - dx*7)/scale + 0.5)
++    local ay = y + math.floor((-dx*rally.side - dy*7)/scale + 0.5)
+     local tile = ai.tile(ax, ay)
+     if not tile or not tile.explored or not ai.reach(x, y, ax, ay) then return end
+     local moves, ready = {}, 0
+@@ -752,7 +752,19 @@
+         -- fight elsewhere for 30 s or until the target takes damage.
+         local last = memory.siege_last
+         local count = last and last.id == target.id and last.hp == target.hp and last.count + 1 or 1
+-        memory.siege_last = {id = target.id, hp = target.hp, count = count}
++        local dist, start
++        if team then
++            start = last and last.distance and last.id == target.id and last.start or view.time
++            for _, item in ipairs(team) do
++                local u = item.unit
++                local d = R.d2(u.x, u.y, target.x, target.y)
++                if not dist or d < dist then dist = d end
++            end
++            if view.time - start <= 18000 and last and last.distance and dist < last.distance then
++                count = 1
++            end
++        end
++        memory.siege_last = {id=target.id, hp=target.hp, count=count, distance=dist, start=start}
+         if count >= 3 then
+             memory.siege_blocked = {id = target.id, hp = target.hp, retry = view.time + 30000}
+             memory.siege_last = nil

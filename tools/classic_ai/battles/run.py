@@ -168,8 +168,14 @@ def schedule(args):
 
 def play(args):
     games = schedule(args)
+    if args.arrival_spacing is not None:
+        if args.replay:
+            raise ValueError("the replay already specifies each reinforcement tile")
+        games = list(spec.spaced_reinforcements(games, args.arrival_spacing))
     if not games:
         raise ValueError("empty schedule, expected a hunt response for militia or a classic order for siege or groups")
+    if any(b.arrivals and b.arrivals[-1] + 3 >= args.seconds for b in games):
+        raise ValueError("allow time for the last reinforcement")
     if any(b.response == "trial" for b in games) != bool(args.trial_militia):
         raise ValueError("a trial case requires its private militia module")
     if any(b.order == "pilot" for b in games) != bool(args.trial_siege):
@@ -187,7 +193,8 @@ def play(args):
         if path:
             args.controller[name] = path.read_bytes()
             (args.out / name).write_bytes(args.controller[name])
-    files = [HERE / "economy.civ", HERE / "scenarios.py", HERE / "score.py", Path(__file__)]
+    files = [HERE / "economy.civ", HERE / "scenarios.py", HERE / "score.py",
+             HERE.parent / "counter_orders.py", Path(__file__)]
     args.arena = arena_digest(ground_scripts(sim.data_tree(args.data)))
     record = dict(seconds=args.seconds, exe=duel.copper.digest(args.exe), jobs=jobs, arena=args.arena,
                   overlay=sim.overlay_hash(sim.data_tree(args.data)),
@@ -214,8 +221,11 @@ def main():
     p.add_argument("--suite", choices=("smoke", "siege", "breach", "battery", "field", "frontage",
                                        "escorts", "flank", "relief", "few", "columns", "patrol", "muster",
                                        "escort-size", "town", "town-ages", "town-varied", "town-budget",
-                                       "feint", "mixed", "fuzz"),
+                                       "feint", "mixed", "fuzz", "reinforcements", "mixed-relief", "town-relief",
+                                       "stable"),
                    default="smoke")
+    p.add_argument("--arrival-spacing", choices=(1, 2, 3), type=int,
+                   help="space reinforcement lanes this many tiles apart on both sides of every comparison")
     p.add_argument("--replay", type=Path, help="play case.json or cases.json verbatim")
     custom = p.add_mutually_exclusive_group()
     custom.add_argument("--trial-militia", type=Path, help="compare a trusted local militia.lua with Classic's hunt response")

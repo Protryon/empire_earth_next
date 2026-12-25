@@ -85,12 +85,10 @@ The engine accepted 208 new orders, with 120 single-unit commands.
 These totals include melee siege. Replaying the same four openings with
 the extra fields reproduced every tick and every other byte of the logs.
 
-1. Test counterattacks that wait for reinforcements, including under
-   fire. Replay immediate orders against a short wait for a minimum
-   party. Use an identical defender budget and staggered arrivals.
-   Record the force actually released, time to first damage, enemy
-   guns lost, survivors and the loss of a defended building during
-   the wait. Include an attack with no further reinforcements.
+1. [Tested short waits and staggered reinforcements](CLASSIC_COUNTERATTACKS.md).
+   Gathering riders improved mixed defenses. A lone rider could
+   waste the wait. In full games even four riders released at once
+   could fail to reach the gun. Trace their movement across town.
 2. Test how early workers get pulled into melee. In Stone the AI
    mobilized 24 citizens against eight soldiers, then later sent
    eleven and seven during fighting near a hostile tower. Check

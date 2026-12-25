@@ -16,6 +16,77 @@ import run
 
 
 class Tables(unittest.TestCase):
+    def test_reinforcement_spacing_preserves_the_shared_field(self):
+        base = list(s.cases("stable", 1919))
+        widened = list(s.spaced_reinforcements(iter(base), 2))
+        for i, (a, b) in enumerate(zip(base, widened, strict=True)):
+            self.assertEqual(a.arrivals, b.arrivals)
+            self.assertEqual(widened[i-i%3].footprint, b.footprint)
+            self.assertEqual(s.Battle.read(b.record()), b)
+            self.assertNotIn("arrival_spacing", a.record())
+            for (p,u,x,y,t), row in zip(a.deployment(), b.deployment(), strict=True):
+                self.assertEqual((p, u, x, 2*y if t else y, t), row)
+        for value in [True, 4, -1]:
+            with self.assertRaisesRegex(ValueError, "spacing"):
+                list(s.spaced_reinforcements(base, value))
+        with self.assertRaisesRegex(ValueError, "timed"):
+            list(s.spaced_reinforcements(s.cases("smoke", 1919), 2))
+
+    def test_fixed_budget_one_stable(self):
+        games = list(s.cases("stable", 1879))
+        self.assertEqual(len(games), 27)
+        for a, b, c in zip(games[::3], games[1::3], games[2::3], strict=True):
+            self.assertTrue(a.footprint)
+            for attr in ("seed", "attack", "defense", "footprint"):
+                self.assertEqual(len({getattr(x, attr) for x in (a, b, c)}), 1)
+            self.assertEqual(tuple(t for t in a.arrivals if t), (43, 86, 129, 172))
+            self.assertEqual(tuple(t for t in b.arrivals if t), (43, 86))
+            self.assertEqual(c.arrivals, ())
+            self.assertEqual(a.defense.count(s.LANCER), 6)
+
+    def test_relief_mixes_ages_and_sizes(self):
+        small = list(s.cases("mixed-relief", 1867))
+        large = list(s.cases("town-relief", 1867))
+        for group in (small, large):
+            self.assertEqual(len(group), 36)
+            self.assertEqual(len({b.encounter() for b in group}), 36)
+            self.assertEqual({b.epoch for b in group}, {3, 5, 7})
+            for b in group:
+                self.assertEqual(b, s.Battle.read(b.record()))
+                self.assertEqual(b.response, "hunt")
+                self.assertIn(next(t for t in b.arrivals if t), (39, 58))
+        self.assertEqual({len(b.arrivals) for b in small}, {7, 9})
+        self.assertEqual({len(b.arrivals) for b in large}, {12, 18, 24})
+        self.assertEqual(sum(bool(set(b.defense).intersection(s.WALLS)) for b in large), 18)
+        self.assertTrue(all(len(b.attack) == 34 for b in large))
+
+    def test_reinforcement_clocks_and_record_compatibility(self):
+        group = list(s.cases("reinforcements", 1843))
+        self.assertEqual(len(group), 30)
+        for b in group:
+            self.assertEqual(b, s.Battle.read(b.record()))
+            self.assertEqual(s.cost(b.defense), s.cost(replace(b, response="trial").defense))
+            if b.arrivals:
+                self.assertEqual([p[-1] for p in b.settings()["units"] if p[4]], [1000*t for t in b.arrivals if t])
+                self.assertFalse(any(due for p, _, _, _, due in b.deployment() if p == b.seat))
+                self.assertTrue(all(not due or name not in s.BUILDINGS for _, name, _, _, due in b.deployment()))
+            else:
+                self.assertNotIn("arrivals", b.record())
+                self.assertTrue(all(len(u) == 4 for u in b.settings()["units"]))
+        b = group[2]
+        later = replace(b, arrivals=b.arrivals[:-1]+(95,))
+        self.assertEqual(list(later.slots()), list(b.slots()))
+        self.assertNotEqual(later.encounter(), b.encounter())
+        self.assertNotEqual(later.settings()["token"], b.settings()["token"])
+        for delays in ((0,)*8, (0,)*7, (1,)*8, (0,)*7+(5,), (0,)*7+(181,),
+                       (0,)*6+(45,14), (0,)*7+(39.0,), (False,)*7+(60,)):
+            with self.subTest(delays=delays), self.assertRaises(ValueError):
+                replace(b, arrivals=delays)
+        for change in (dict(response="classic"), dict(order="rush"), dict(defense=(s.HORSE,)*8),
+                       dict(defense=(s.TOWER,)+(s.HORSE,)*7+(s.GUN,))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                replace(b, **change)
+
     def test_town_budget_replaces_soldiers_at_current_prices(self):
         games = list(s.cases("town-budget", 1913, 8))
         starts = list(s.cases("town-varied", 1913, 8))

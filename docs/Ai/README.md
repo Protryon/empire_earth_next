@@ -31,6 +31,7 @@ to its own [result tables](results/).
 * [Trace the requests behind an attack with twelve Catapults and no escort](CLASSIC_BATTERY_ESCORTS.md).
 * [Compare the playtest economies and trace repeated worker retreats](CLASSIC_GAME_5.md).
 * [Test short mine dodges and measure the time a raider spends chasing one worker](CLASSIC_MINER_DEFENSE.md).
+* [Compare immediate counterattacks with gathering riders under fire](CLASSIC_COUNTERATTACKS.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).

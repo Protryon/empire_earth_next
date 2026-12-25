@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -636,7 +636,7 @@
+     end
+     if #riders == 0 then return end
+     if not rally then
+-        if #riders < 3 then return end
++        if #riders < 2 then return end
+         rally = {start=now}
+         memory.siege_rally = rally
+     end

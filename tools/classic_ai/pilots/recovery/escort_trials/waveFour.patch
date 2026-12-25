@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -359,7 +359,7 @@
+
+ -- Catapults are soldiers in the engine. Check the data's siege and
+ -- artillery lines to distinguish them from the escort in front.
+-local SIEGE_RANGE, SIEGE_FORCE = 22, 2
++local SIEGE_RANGE, SIEGE_FORCE = 22, 4
+ local function siege_weapon(u)
+     if u.category == "siege" then return true end
+     if u.category ~= "soldier" then return false end

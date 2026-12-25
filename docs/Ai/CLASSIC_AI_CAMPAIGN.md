@@ -79,8 +79,10 @@ In [game five](CLASSIC_GAME_5.md), Classic reached Bronze before the
 human despite an early metal deficit. Repeated withdrawals disrupted
 work during sustained attacks. Classic now keeps workers on their
 jobs. A miner taking a close hit can [dodge near a defender](CLASSIC_MINER_DEFENSE.md)
-while the rest of the crew keeps working. Test
-[how many defenders to send together](CLASSIC_GAME_5.md#counterattack-work-list).
+while the rest of the crew keeps working.
+[Gathering riders behind the post](CLASSIC_COUNTERATTACKS.md) got
+more of them into contact together in staged defenses. In a full
+game four riders left together and dealt no damage in a minute.
 
 From Bronze through Industrial, Classic [replaces missing field troops](CLASSIC_STANDING_FORCE.md)
 even while saving for the next age. [Home cavalry](CLASSIC_CAVALRY_FLANK.md)

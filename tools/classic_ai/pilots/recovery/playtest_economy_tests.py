@@ -21,6 +21,13 @@ def move(ms):
 
 
 class Economy(unittest.TestCase):
+    def test_no_divergence_preserves_window_columns(self):
+        totals = e.economy([sample(56), sample(30000)], 56, 30000)
+        first = dict(seed=1, seat=2, offset=0, policy="defend")
+        row = first | totals | dict(deposited=1, selected=0)
+        wanted = first | dict(order_ms=10, minutes=5) | totals
+        self.assertEqual(e.window_header(row), list(wanted))
+
     def test_sample_boundaries_and_boats(self):
         series = [sample(56, "45/0/0/0/0", "1/0/0"), sample(30000,"0/15/0/0/0"),
                   sample(60028, "0/0/0/0/30", "1/2/3")]
