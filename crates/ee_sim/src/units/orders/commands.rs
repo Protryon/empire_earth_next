@@ -103,7 +103,7 @@ impl CastChecks for &crate::World {
         use super::ffi::UnitLookup;
         let units = [request.unit, request.target].map(|id| self.unit_ids.resolve(id, UnitLookup::Live));
         crate::tech::calamity_cast_world::Cast::prepare(self, request.class, units)
-            .is_some_and(|cast| cast.check(&[0.; 3], request.tile.map(|v| v as u32), true).allowed())
+            .is_some_and(|cast| cast.check(&[0.; 3], request.tile, true).allowed())
     }
 
     fn eligible(&mut self, player: Option<PlayerHandle>, caster: Caster, _sim_world: &crate::World) -> bool {
