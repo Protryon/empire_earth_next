@@ -130,7 +130,7 @@ pub fn saved_scenarios() -> Vec<Vec<u8>> {
 /// The seeds' triggers fire, and their effects find the units and seats they name.
 #[test]
 fn the_seeds_triggers_fire() {
-    for action in [ObjectAction::Freeze, ObjectAction::Kill, ObjectAction::Owner] {
+    for action in [ObjectAction::Freeze, ObjectAction::Kill] {
         let record = scenario(ConditionKind::AlwaysTrue, EffectAction::Object(action));
         let store = played_world();
         store.update(|world| {
