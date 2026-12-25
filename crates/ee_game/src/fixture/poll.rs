@@ -1,11 +1,12 @@
 //! The fixture's switches, its thread and its poll (TEST ONLY): the ui-state file, the frame request, the commands.
 
+use ee_base::input::{system, DeviceEvent};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers};
+use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers, MouseButton};
 use ee_sim::world::Header;
 
 use super::{game, host, text};
@@ -371,7 +372,7 @@ fn poll(
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> (Option<String>, bool) {
-    if host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI_MANAGER == 0 {
+    if !host::state(worker, sim_world).ui_manager {
         return (None, false);
     }
     let mut telem = String::new();
@@ -561,7 +562,7 @@ fn execute(
     let on_form = a == form_id;
     // (a widget's screen, over the lobby another than the top one)
     let named = u32::try_from(a).ok().and_then(ScreenId::from_form);
-    let mouse = host::state(worker, sim_world) & host::EE_FIXTURE_STATE_MOUSE != 0;
+    let mouse = host::state(worker, sim_world).mouse;
     let mut result = "rejected";
     if on_form && op == "click" {
         let triggered = u32::try_from(b).is_ok_and(|slot| {
@@ -589,9 +590,9 @@ fn execute(
         std::thread::spawn(|| {
             // without the World: the UI thread reads the button between the two
             host::sleep_ms(300);
-            host::mouse_button(1, true);
+            host::mouse_button(MouseButton::Left, true);
             host::sleep_ms(200);
-            host::mouse_button(1, false);
+            host::mouse_button(MouseButton::Left, false);
         });
         result = "clicked";
     } else if op == "key" && five && on_form && c <= 10000 {
@@ -608,7 +609,7 @@ fn execute(
         let notch = if b == 0 { 1.0f32 } else { -1.0 };
         std::thread::spawn(move || {
             for _ in 0..c {
-                host::input_event(host::EE_FIXTURE_MOUSE_WHEEL, 0, notch);
+                system::handle_event(DeviceEvent::MouseWheel(notch));
                 host::sleep_ms(100);
             }
         });
@@ -629,7 +630,7 @@ fn execute(
         {
             result = "iced-typed";
         }
-    } else if op == "chat" && on_form && host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI != 0 {
+    } else if op == "chat" && on_form && host::state(worker, sim_world).ui {
         game::add_chat_line();
         result = "chat-added";
     } else if op == "boxselect" && on_form && super::boxsel::supports(screen) {

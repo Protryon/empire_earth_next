@@ -21,6 +21,7 @@
 //! unit, built, not a path point and valid, in mode 1 with the group before the box (those still valid).
 
 use crate::iced_ui::ScreenId;
+use ee_base::plat_ui::event::MouseButton;
 use ee_data::known;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -108,8 +109,7 @@ fn with_own_complex<R>(
 
 /// The selection lines (under the world's read lock) -> the text for the ui-state file.
 pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> String {
-    let need = host::EE_FIXTURE_STATE_PHYSICS | host::EE_FIXTURE_STATE_MAP | host::EE_FIXTURE_STATE_LOCK;
-    if host::state(fixture_owner, sim_world) & need != need {
+    if !host::state(fixture_owner, sim_world).can_select() {
         return String::new();
     }
     let text = (|| {
@@ -267,10 +267,9 @@ fn drag(
     screen: ScreenId,
     worker: &crate::sim_world::WorldCell,
 ) {
-    const LEFT_SHIFT: i64 = 0x2a; // DIK_LSHIFT
     let mut waits = String::new();
     let mut reached = if mode == 1 {
-        host::input(host::EE_FIXTURE_KEY_DOWN, LEFT_SHIFT);
+        host::left_shift(true);
         wait(seq, "shift-held", || Held::now() == Held::Shift, &mut waits)
     } else {
         wait(seq, "no-modifier", || Held::now() == Held::Nothing, &mut waits)
@@ -278,7 +277,7 @@ fn drag(
     if reached {
         worker.command(|_| game::mouse_set(worker, x0, y0));
         host::ui_update();
-        host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
+        host::game_button(MouseButton::Left, true);
         reached = wait(seq, "press", || drag_state(screen).0, &mut waits);
     }
     if reached {
@@ -311,12 +310,12 @@ fn drag(
         s.boxed.armed = reached;
         s.boxed.phase = 2;
     }
-    host::input(host::EE_FIXTURE_MOUSE_UP, 1);
+    host::game_button(MouseButton::Left, false);
     if reached {
         reached = wait(seq, "release", || !drag_state(screen).0, &mut waits);
     }
     if mode == 1 {
-        host::input(host::EE_FIXTURE_KEY_UP, LEFT_SHIFT);
+        host::left_shift(false);
         let released = wait(seq, "shift-released", || Held::now() == Held::Nothing, &mut waits);
         reached = reached && released;
     }
@@ -340,10 +339,9 @@ pub fn start(
     let mut s = text::Scan::new(line);
     let (_, _, _) = (s.ulong(), s.word(31), s.ulong());
     let (mode, x0, y0, x1, y1) = (s.long(), s.long(), s.long(), s.long(), s.long());
-    let need = host::EE_FIXTURE_STATE_MOUSE | host::EE_FIXTURE_STATE_KEYBOARD;
     let (Some(mode), Some(x0), Some(y0), Some(x1), Some(y1)) = (mode, x0, y0, x1, y1) else { return "rejected" };
     let mode = mode as i64;
-    if s.fields != 8 || !(0..=2).contains(&mode) || host::state(worker, sim_world) & need != need {
+    if s.fields != 8 || !(0..=2).contains(&mode) || !host::state(worker, sim_world).can_drag() {
         return "rejected";
     }
     if selection(screen).is_none() {
@@ -374,7 +372,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: ScreenId, wor
     if reached {
         worker.command(|_| game::mouse_set(worker, x0, y0));
         host::ui_update();
-        host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
+        host::game_button(MouseButton::Left, true);
         reached = wait(seq, "press", || drag_state(screen).0, &mut waits);
     }
     let mut end = Ge2DPoint { x: x1, y: y1 };
@@ -407,7 +405,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: ScreenId, wor
             host::sleep_ms(10);
         }
     }
-    host::input(host::EE_FIXTURE_MOUSE_UP, 1);
+    host::game_button(MouseButton::Left, false);
     if reached {
         let _ = wait(seq, "release", || !drag_state(screen).0, &mut waits);
     }
@@ -433,9 +431,8 @@ pub fn start_hold(
     let mut s = text::Scan::new(line);
     let (_, _, _) = (s.ulong(), s.word(31), s.ulong());
     let (x0, y0, x1, y1) = (s.long(), s.long(), s.long(), s.long());
-    let need = host::EE_FIXTURE_STATE_MOUSE | host::EE_FIXTURE_STATE_KEYBOARD;
     let (Some(x0), Some(y0), Some(x1), Some(y1)) = (x0, y0, x1, y1) else { return "rejected" };
-    if s.fields != 7 || host::state(worker, sim_world) & need != need {
+    if s.fields != 7 || !host::state(worker, sim_world).can_drag() {
         return "rejected";
     }
     if selection(screen).is_none() {

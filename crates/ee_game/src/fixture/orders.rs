@@ -50,6 +50,7 @@
 
 use crate::hud::command_panel::Command;
 use crate::sim_world::MessagePhase;
+use ee_base::plat_ui::event::MouseButton;
 use ee_data::known;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use std::collections::{BTreeMap, BTreeSet};
@@ -665,15 +666,13 @@ fn pointer(owner: &crate::sim_world::WorldCell, x: f32, y: f32) {
     host::ui_update();
 }
 
-/// A press and release of a mouse button (1 left, 3 right) at (x, y), Shift held around it when asked.
-fn click(fixture_owner: &crate::sim_world::WorldCell, x: f32, y: f32, button: i64, shift: bool) {
-    const LEFT_SHIFT: i64 = 0x2a; // DIK_LSHIFT
-
+/// A press and release at the requested point, with Shift held around a queued order.
+fn click(fixture_owner: &crate::sim_world::WorldCell, (x, y): (f32, f32), button: MouseButton, shift: bool) {
     // Let the UI acquire the world between the press and release.
     fixture_owner.command(|_| pointer(fixture_owner, x, y));
     host::sleep_ms(300);
     if shift {
-        host::input(host::EE_FIXTURE_KEY_DOWN, LEFT_SHIFT);
+        host::left_shift(true);
         host::sleep_ms(150);
     }
     host::mouse_button(button, true);
@@ -681,7 +680,7 @@ fn click(fixture_owner: &crate::sim_world::WorldCell, x: f32, y: f32, button: i6
     host::mouse_button(button, false);
     host::sleep_ms(300);
     if shift {
-        host::input(host::EE_FIXTURE_KEY_UP, LEFT_SHIFT);
+        host::left_shift(false);
     }
 }
 
@@ -1302,13 +1301,13 @@ fn send_order(
         }
     }
     match kind {
-        OrderKind::Gather | OrderKind::Repair | OrderKind::Move => click(worker, plan.click.0, plan.click.1, 3, false),
-        OrderKind::RepairQueued => click(worker, plan.click.0, plan.click.1, 3, true),
-        OrderKind::Patrol => click(worker, button.0, button.1, 1, false),
+        OrderKind::Gather | OrderKind::Repair | OrderKind::Move => click(worker, plan.click, MouseButton::Right, false),
+        OrderKind::RepairQueued => click(worker, plan.click, MouseButton::Right, true),
+        OrderKind::Patrol => click(worker, button, MouseButton::Left, false),
         OrderKind::AttackGround => {
-            click(worker, button.0, button.1, 1, false);
+            click(worker, button, MouseButton::Left, false);
             host::sleep_ms(400);
-            click(worker, plan.click.0, plan.click.1, 1, false);
+            click(worker, plan.click, MouseButton::Left, false);
         }
     }
     let mut phase = Phase::Waiting;
@@ -1493,9 +1492,8 @@ pub fn start(
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> &'static str {
-    let need = host::EE_FIXTURE_STATE_MOUSE | host::EE_FIXTURE_STATE_PHYSICS | host::EE_FIXTURE_STATE_LOCK;
     let Some(kind) = OrderKind::parse(number) else { return "rejected" };
-    if host::state(worker, sim_world) & need != need {
+    if !host::state(worker, sim_world).can_order() {
         return "rejected";
     }
     let Some(running) = worker.fixture_orders.begin(seq, kind) else { return "order-busy" };
@@ -1517,8 +1515,7 @@ pub fn pick_select(
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> &'static str {
-    let need = host::EE_FIXTURE_STATE_MOUSE | host::EE_FIXTURE_STATE_PHYSICS | host::EE_FIXTURE_STATE_LOCK;
-    if host::state(worker, sim_world) & need != need {
+    if !host::state(worker, sim_world).can_order() {
         return "rejected";
     }
     std::thread::spawn(move || {
@@ -1549,7 +1546,7 @@ pub fn pick_select(
         match found {
             Some((id, (x, y))) => {
                 host::stderr(&format!("TEST UI pickselect {id} at {x:.0} {y:.0}\n"));
-                click(worker, x, y, 1, false);
+                click(worker, (x, y), MouseButton::Left, false);
             }
             None => host::stderr("TEST UI pickselect none\n"),
         }
