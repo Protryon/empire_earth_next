@@ -319,8 +319,8 @@ impl EeAStarFlood {
                 cap.i32(host.m.revs);
                 cap.i32(host.m.steps);
                 cap.i32(host.m.num_runs);
-                cap.i32(host.m.tile_x);
-                cap.i32(host.m.tile_y);
+                cap.i32(host.m.tile.x);
+                cap.i32(host.m.tile.y);
                 cap.bool(false);
                 cap.bool(false);
                 cap.i32(start.0);

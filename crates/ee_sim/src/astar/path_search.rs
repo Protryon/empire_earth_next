@@ -564,8 +564,8 @@ impl PathSearch {
             cap.i32(self.m.revs);
             cap.i32(self.m.steps);
             cap.i32(self.m.num_runs);
-            cap.i32(self.m.tile_x);
-            cap.i32(self.m.tile_y);
+            cap.i32(self.m.tile.x);
+            cap.i32(self.m.tile.y);
             cap.bool(g.flags[FAILED]);
             cap.bool(g.flags[TOOK_NEAREST]);
             cap.i32(g.start.x);
@@ -616,7 +616,7 @@ impl PathSearch {
             return false;
         }
         let g = self.goal();
-        out.tile = [self.m.tile_x, self.m.tile_y];
+        out.tile = [self.m.tile.x, self.m.tile.y];
         out.fields = [
             self.machine_type.raw(),
             self.m.revs,
@@ -667,8 +667,8 @@ impl PathSearch {
         self.st = loaded;
         self.st.width = s.fields[6];
         self.st.height = s.fields[7];
-        self.m.tile_x = s.tile[0];
-        self.m.tile_y = s.tile[1];
+        let [x, y] = s.tile;
+        self.m.tile = TilePoint { x, y };
         self.m.revs = s.fields[1];
         self.m.num_runs = s.fields[2];
         self.m.steps = s.fields[3];
@@ -1078,8 +1078,7 @@ impl TileStart {
             g.goal = to;
             g.destination = to;
         }
-        s.m.tile_x = to.x;
-        s.m.tile_y = to.y;
+        s.m.tile = to;
     }
 
     /// Only the recording path needs to interleave footprint and ASRN
@@ -1468,7 +1467,7 @@ impl PathSearch {
             g.goal = point(to);
             g.max_revs = limit;
         }
-        (self.m.tile_x, self.m.tile_y) = to;
+        self.m.tile = self.goal.goal;
     }
 }
 
@@ -1511,7 +1510,7 @@ impl ShortPath {
         let next = match TileResult::complete(world, TileWalker::Short(unit), search.delivery_points()) {
             Some(result) => Continue(ShortStep::Deliver(machine, result)),
             None => {
-                let answer = (search.goal().flags[TOOK_NEAREST], (search.m.tile_x, search.m.tile_y));
+                let answer = (search.goal().flags[TOOK_NEAREST], (search.m.tile.x, search.m.tile.y));
                 search.st.reset_nodes();
                 search.m.found = false;
                 search.reset_unbound();
@@ -1727,7 +1726,7 @@ impl<T: TileWorld> Bounded for T {
                 if let Some(unit) = unit {
                     super::pm_host::PathPosition::complete(world, unit);
                 }
-                (nearest, (current.m.tile_x, current.m.tile_y))
+                (nearest, (current.m.tile.x, current.m.tile.y))
             },
             sim_world,
         )
@@ -1762,7 +1761,7 @@ impl<T: TileWorld> Bounded for T {
                 } else {
                     world.tile_searches.machines.get_mut(machine).expect("live path search").points()
                 };
-                let tile = (current.m.tile_x, current.m.tile_y);
+                let tile = (current.m.tile.x, current.m.tile.y);
                 current.release_modifier();
                 (path, tile)
             },
@@ -2557,7 +2556,7 @@ mod tests {
         let mut s = PathSearch::new(false, MachineType::LAND, Some(MapHandle::fixture(0x5000)));
         fake.session().update(|world| s.bind_walker(&fake, world, Some(UnitHandle::fixture(0x900))));
         s.goal.start = TilePoint { x: 0, y: 0 };
-        s.goal.goal = TilePoint { x: 7, y: 7 };
+        s.goal.goal = TilePoint { x: 7, y: 5 };
         s.goal.max_revs = 3;
         let h = fake.session().update(|world| world.tile_searches.insert(s));
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -2566,6 +2565,7 @@ mod tests {
         let mut rec = EePathSavedMachine::default();
         let mut lists = EePathSavedLists::default();
         assert!(s.save(&mut rec, &mut lists));
+        assert_eq!(rec.tile, [7, 5]);
         let spec = TileSpec { map: Some(MapHandle::fixture(0x5000)), kind: MachineType::LAND };
         let bad = TileLoad { unit: Some(UnitHandle::fixture(0x901)), saved: &rec, lists: &EePathSavedLists::default() };
         let ClaimedSearch { machine: failed, ready: loaded, .. } = (fake.owner.clone().as_ref()
@@ -2583,6 +2583,7 @@ mod tests {
         let (_, t, _) = fake.session().update(|sim_world| take_search(fake.session(), h, sim_world)).unwrap();
         let mut rec2 = EePathSavedMachine::default();
         let mut lists2 = EePathSavedLists::default();
+        assert_eq!(t.m.tile, TilePoint { x: 7, y: 5 });
         assert!(t.save(&mut rec2, &mut lists2));
         assert_eq!(rec, rec2);
         assert_eq!(lists, lists2);
