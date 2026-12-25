@@ -373,7 +373,6 @@ struct Builder<'a> {
     material_map: HashMap<Option<AnimatedTextureId>, u32>,
     side: usize,
     first_cliff_material: u32,
-    vertex_base: u32,
 }
 
 impl Builder<'_> {
@@ -466,16 +465,25 @@ impl Builder<'_> {
         self.plan.edge_points.push(Ge3DPoint::new(x as f32, y as f32, z));
     }
 
-    /// `DefineNewEdgePolygon`: three skirt vertices (indices relative to the base) into the untextured material.
-    fn define_edge_polygon(&mut self, v0: u32, v1: u32, v2: u32) {
-        let base = self.vertex_base;
-        let edge = |v: u32| TerrainVertex::Skirt(v.wrapping_add(base));
-        self.plan.terrain_polygons.push(PlanPolygon {
-            vertices: [edge(v0), edge(v1), edge(v2)],
+    /// One cross section of the skirt. Return its start so the next
+    /// section can join to it, even after a fan with seven vertices.
+    fn skirt_section(&mut self, (x, y): (i32, i32), z: f32, (sx, sy): (i32, i32), depth: i32) -> u32 {
+        let base = self.plan.edge_points.len() as u32;
+        self.new_edge_vertex(x, y, z);
+        self.new_edge_vertex(x + 5 * sx, y + 5 * sy, 0.0);
+        self.new_edge_vertex(x + depth * sx, y + depth * sy, 0.0);
+        base
+    }
+
+    /// `DefineNewEdgePolygon` takes a triangle relative to the start of
+    /// the strip section or corner fan.
+    fn edge_polygons(&mut self, base: u32, order: &[[u32; 3]]) {
+        self.plan.terrain_polygons.extend(order.iter().map(|triangle| PlanPolygon {
+            vertices: triangle.map(|v| TerrainVertex::Skirt(v.wrapping_add(base))),
             alpha: [1.0; 3],
             uv: None,
             material: 0,
-        });
+        }));
     }
 
     /// The skirt depth below a map edge plane: how far the camera's rear clip reaches past the plane, at least 1
@@ -495,7 +503,7 @@ impl Builder<'_> {
 
     /// `Is*EdgeVisible`: whether the skirt from map point (x, y), `depth` tiles along (dx, dy), is in view; false
     /// off the map.
-    fn is_edge_visible(&self, x: i32, y: i32, depth: i32, dx: i32, dy: i32) -> bool {
+    fn is_edge_visible(&self, (x, y): (i32, i32), depth: i32, (dx, dy): (i32, i32)) -> bool {
         if !self.mesh.is_valid_point(x, y) {
             return false;
         }
@@ -511,63 +519,48 @@ impl Builder<'_> {
 
     /// `Generate{Back,Front,Left,Right}EdgePolygons`: extends the visible edge strip while its skirt stays in view,
     /// then builds the skirt out to the camera's rear clip depth (three vertices per edge point, four triangles per
-    /// step). `plane` is the map edge's plane, (`sx`, `sy`) the skirt's direction, (`ex`, `ey`) the strip's step
+    /// step). `plane` is the map edge's plane, `skirt` its outward direction, (`ex`, `ey`) the strip's step
     /// from its first to its last tile, `order` the four triangles' vertex indices.
     fn generate_edge(
         &mut self,
         edge: &mut Strip,
         plane: usize,
-        (sx, sy): (i32, i32),
+        skirt: (i32, i32),
         (ex, ey): (i32, i32),
         order: [[u32; 3]; 4],
     ) {
         let depth = self.skirt_depth(plane);
-        while self.is_edge_visible(edge[0].0 - ex, edge[0].1 - ey, depth, sx, sy) {
+        while self.is_edge_visible((edge[0].0 - ex, edge[0].1 - ey), depth, skirt) {
             edge[0] = (edge[0].0 - ex, edge[0].1 - ey);
         }
         if self.mesh.is_valid_tile(edge[0].0 - ex, edge[0].1 - ey) {
             edge[0] = (edge[0].0 - ex, edge[0].1 - ey);
         }
-        while self.is_edge_visible(edge[1].0 + ex, edge[1].1 + ey, depth, sx, sy) {
+        while self.is_edge_visible((edge[1].0 + ex, edge[1].1 + ey), depth, skirt) {
             edge[1] = (edge[1].0 + ex, edge[1].1 + ey);
         }
         if self.mesh.is_valid_tile(edge[1].0 + ex, edge[1].1 + ey) {
             edge[1] = (edge[1].0 + ex, edge[1].1 + ey);
         }
         let (mut x, mut y) = edge[0];
+        let mut previous = None;
         while x <= edge[1].0 {
-            let z = self.mesh.z(x, y);
-            self.new_edge_vertex(x, y, z);
-            self.new_edge_vertex(x + 5 * sx, y + 5 * sy, 0.0);
-            self.new_edge_vertex(x + depth * sx, y + depth * sy, 0.0);
-            if x != edge[0].0 {
-                for [a, b, c] in order {
-                    self.define_edge_polygon(a, b, c);
-                }
-                self.vertex_base = self.vertex_base.wrapping_add(3);
+            let base = self.skirt_section((x, y), self.mesh.z(x, y), skirt, depth);
+            if let Some(start) = previous.replace(base) {
+                self.edge_polygons(start, &order);
             }
             x += ex;
             y += ey;
         }
-        self.vertex_base = self.vertex_base.wrapping_add(3);
     }
 
     /// The lone-strip half of a corner: when the strip does not reach the map's corner tile the skirt is extended
-    /// 1000 tiles past its end point (x, y) along (`fx`, `fy`), with the skirt direction (`sx`, `sy`) and depth.
-    fn corner_extension(&mut self, (x, y): (i32, i32), (fx, fy): (i32, i32), (sx, sy): (i32, i32), depth: i32) {
+    /// 1000 tiles past its end point (x, y) along (`fx`, `fy`), with the same skirt direction and depth.
+    fn corner_extension(&mut self, (x, y): (i32, i32), (fx, fy): (i32, i32), skirt: (i32, i32), depth: i32) {
         let z = self.mesh.z(x, y);
-        self.new_edge_vertex(x, y, z);
-        self.new_edge_vertex(x + 5 * sx, y + 5 * sy, 0.0);
-        self.new_edge_vertex(x + depth * sx, y + depth * sy, 0.0);
-        let (x, y) = (x + 1000 * fx, y + 1000 * fy);
-        self.new_edge_vertex(x, y, z);
-        self.new_edge_vertex(x + 5 * sx, y + 5 * sy, 0.0);
-        self.new_edge_vertex(x + depth * sx, y + depth * sy, 0.0);
-        self.define_edge_polygon(0, 4, 1);
-        self.define_edge_polygon(0, 3, 4);
-        self.define_edge_polygon(1, 4, 5);
-        self.define_edge_polygon(1, 5, 2);
-        self.vertex_base = self.vertex_base.wrapping_add(6);
+        let base = self.skirt_section((x, y), z, skirt, depth);
+        self.skirt_section((x + 1000 * fx, y + 1000 * fy), z, skirt, depth);
+        self.edge_polygons(base, &[[0, 4, 1], [0, 3, 4], [1, 4, 5], [1, 5, 2]]);
     }
 
     /// The seven-vertex fan joining two strips at a map corner point (x, y): the second skirt direction (`ax`, `ay`)
@@ -582,6 +575,7 @@ impl Builder<'_> {
         depth_a: i32,
         depth_b: i32,
     ) {
+        let base = self.plan.edge_points.len() as u32;
         let z = self.mesh.z(x, y);
         self.new_edge_vertex(x, y, z);
         self.new_edge_vertex(x + 5 * bx, y + 5 * by, 0.0);
@@ -591,13 +585,7 @@ impl Builder<'_> {
         let (x, y) = (x + depth_a * ax, y + depth_a * ay);
         self.new_edge_vertex(x + depth_b * bx, y + depth_b * by, 0.0);
         self.new_edge_vertex(x, y, 0.0);
-        self.define_edge_polygon(0, 2, 1);
-        self.define_edge_polygon(0, 3, 2);
-        self.define_edge_polygon(1, 2, 4);
-        self.define_edge_polygon(2, 3, 6);
-        self.define_edge_polygon(2, 6, 4);
-        self.define_edge_polygon(4, 6, 5);
-        self.vertex_base = self.vertex_base.wrapping_add(7);
+        self.edge_polygons(base, &[[0, 2, 1], [0, 3, 2], [1, 2, 4], [2, 3, 6], [2, 6, 4], [4, 6, 5]]);
     }
 
     /// `GenerateCornerBackLeftPolygons`.
@@ -774,15 +762,7 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
     plan.bottom_left_y = min.1 as u32;
     plan.tile_width = max.0.wrapping_sub(min.0) as u32;
     plan.tile_height = max.1.wrapping_sub(min.1) as u32;
-    let mut b = Builder {
-        mesh: input,
-        viewport,
-        plan,
-        material_map: HashMap::new(),
-        side,
-        first_cliff_material: 0,
-        vertex_base: 0,
-    };
+    let mut b = Builder { mesh: input, viewport, plan, material_map: HashMap::new(), side, first_cliff_material: 0 };
     // the untextured material first, then (space maps) one per cliff texture
     b.push_material(None);
     b.first_cliff_material = b.plan.materials.len() as u32;
