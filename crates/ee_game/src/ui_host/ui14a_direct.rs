@@ -387,8 +387,12 @@ pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> Fa
 pub(crate) fn mm_send_flare(x: i64, y: i64) {
     send(M::SendFlare, &[long(x), long(y)]);
 }
-/// `EENewMRecord(EndCinematic, {gWorld.saved_game_speed})`.
+/// `EENewMRecord(EndCinematic, {gWorld.saved_game_speed})`. The host alone skips a cinematic: it would not take the order
+/// from a client (`players_send` in `ee_sim::netmsg::session`).
 pub(crate) fn ev_end_cinematic(sim_world: &ee_sim::World) {
+    if crate::gamecpp::net::global().is_client() {
+        return;
+    }
     send(M::EndCinematic, &[V::float(sim_world.world_record.saved_game_speed)]);
 }
 pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {

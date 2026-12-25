@@ -801,8 +801,8 @@ December 24, on `rust-sim-message-kinds`.
 | A member of a record that is not there: kind 0 | `None` from `record_member` and `engine::field` |
 | The sweep's items and the kinds of a member as numbers | `SweepItem`, `FieldKind` |
 
-- A byte becomes a type at four places, and each treats an unknown one as before. `nemsg::received_kind` drops the message; inside a tick it ends the walk and keeps the inputs before it. The fuzz targets step over it. The offline tape (`RestoredBatch`) refuses the batch, one step earlier than before: it failed when the message ran. No program writes such a tape, because the recorder takes messages that were built.
-- `EndCinematic` is a type that no machine takes from the network (`is_received`).
+- A byte becomes a type at four places, and each treats an unknown one as before. `nemsg::convert_memory` drops the message; inside a tick it ends the walk and keeps the inputs before it. The fuzz targets step over it. The offline tape (`RestoredBatch`) refuses the batch, one step earlier than before: it failed when the message ran. No program writes such a tape, because the recorder takes messages that were built.
+- `EndCinematic` was a type that no machine took from the network, as in the original. It is now one like the others: in a game with several people the cinematic ended on the host's machine alone.
 - `ee_net` does not know the game's types. Where it looked for one, it asks its host (`msg_goes_while_migrating`) or takes a condition (`pending_local_inputs`).
 - The game log, the captures, the tapes and the checksum of the decisions keep the numbers. `every_message_has_the_bytes_it_had` compares the bytes of one message of every type with those of the build before the messages were values.
 

@@ -573,3 +573,24 @@ An Internet game takes the same way through the relay and the Internet's lobby. 
 
 `tools/harness/lan_game.py --close-window`, `--lost-client leaves` and `--lost-host leaves` fail if the closed program is
 there after 2 seconds.
+
+## Who skips a cinematic (the user's decision of 25 December)
+
+In a game with several people only the host's Escape or F1 ends a cinematic, and then for everybody at the same tick. A
+client's key does nothing. If the host changes, the new host may skip. A single player skips as before.
+
+- The host checks it before an order goes into a tick: `EndCinematic` is not one of the messages that players send
+  (`players_send` in `ee_sim::netmsg::session`). It drops only that message; the others of the same packet go on. A client's
+  own program does not send it (`ev_end_cinematic`).
+- Before this, no machine took the message from the network, as in the original. The cinematic ended on the host alone,
+  and a client stopped reading the tick there and lost the orders after it. `netrecord::build` now reads it like every
+  other message.
+- The bytes of the message are the old ones, but an older build would drop it. The two never play together: the
+  build's commit is part of the checksum that the LAN and the lobby compare (`BuildIdentity`), so a host refuses a
+  client of another build when it joins.
+
+Proof: `tools/harness/lan_game.py --skip-cinematic` with a scenario that opens with a cinematic and has no message box, on
+the LAN. The joiner's Escape changed nothing at either end for 8 seconds. After the host's Escape the cinematic was over
+at both ends within 0.7 seconds, and the checksums were equal at all 2572 ticks compared. F1 and a change of host during
+a cinematic were not tried. While a message box with an OK button lies over the game it takes the keys, the host's Escape
+too: the cinematic cannot be skipped until the box is closed. That was so before.

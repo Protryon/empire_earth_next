@@ -1369,6 +1369,41 @@ def lost_host(a, host, joiner, third, summary):
         check_checksums(a, ends, summary, None)
 
 
+def skip_cinematic(host, joiner, summary):
+    """--skip-cinematic: the scenario opens with a cinematic. The joiner's Escape must leave it running at both ends, the
+    host's must end it at both."""
+    def cinematic(g):
+        return g.state()['telemetry'].get('cinematic') == 1
+
+    def escape(g):
+        fixture_driver.focus_game(g, take=True)
+        fixture_driver.hold_key(g, GAME, 'escape', 80)
+
+    for g in (host, joiner):
+        g.wait(lambda s: s['telemetry'].get('cinematic') == 1, 'the cinematic', 60)
+    time.sleep(3)
+    host.capture('cinematic')
+    escape(joiner)
+    end = time.monotonic() + 8
+    while time.monotonic() < end:
+        if not (cinematic(host) and cinematic(joiner)):
+            raise RuntimeError('the joiner\'s Escape ended the cinematic')
+        time.sleep(0.2)
+    joiner.note('CINEMATIC goes on after the joiner\'s Escape')
+    began = time.monotonic()
+    escape(host)
+    seconds = summary['cinematic_skipped'] = {}
+    while len(seconds) < 2:
+        for g in (host, joiner):
+            if g.label not in seconds and not cinematic(g):
+                seconds[g.label] = round(time.monotonic() - began, 1)
+        if time.monotonic() - began > 20:
+            raise RuntimeError(f'20 s after the host\'s Escape the cinematic ended only at {list(seconds)}')
+        time.sleep(0.1)
+    host.note(f'CINEMATIC skipped by the host, gone after {seconds} s')
+    host.capture('cinematic-skipped')
+
+
 def closed_alone(a, host, joiner, summary):
     """--close-window: one of two players closes its window, in the room or in play. `silent`: the other one is stopped
     and answers nothing. The closed program must be gone in time; in the room the other one must see it go."""
@@ -1911,6 +1946,10 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
         mod_commands(ends, summary)
+    if a.skip_cinematic:
+        for g in ends:
+            fixture_driver.wait_running(g, timeout=240)
+        skip_cinematic(host, joiner, summary)
     if a.joiner_orders:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
@@ -2089,6 +2128,9 @@ def main():
                          'gets from the host\'s lobby')
     ap.add_argument('--scenario', type=pathlib.Path, metavar='FILE',
                     help='play this scenario (.scn, with two open players) instead of a random map')
+    ap.add_argument('--skip-cinematic', action='store_true',
+                    help='with --scenario, which opens with a cinematic of over 20 s: only the host\'s Escape may end it, '
+                         'at both ends')
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
@@ -2171,6 +2213,8 @@ def main():
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
         ap.error('--joiner-without-mods and --host-only-mods need --mods, and no --share-file')
+    if a.skip_cinematic and not a.scenario:
+        ap.error('--skip-cinematic needs --scenario')
     if a.scenario and (a.mod_map or a.ai_players or a.computer or not a.scenario.is_file()):
         ap.error('--scenario needs a file, and no --mod-map, --ai-players or --computer')
     if a.checksums and a.share_file:
