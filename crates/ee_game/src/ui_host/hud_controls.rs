@@ -1162,7 +1162,7 @@ pub(crate) fn trigger_add_visible_type(
     unit: UnitHandle,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::ui_host::ui15a_direct::select_visible_type(
+    crate::ui_host::screen_actions::select_visible_type(
         owner,
         &mut GameAction::new(crate::commands::game_actions::ActionKind::TriggerLasso),
         unit,
@@ -1308,7 +1308,7 @@ pub(crate) fn update_selection(
                     dispatch_action(
                         form,
                         |o| &mut o.lasso,
-                        |a| crate::ui_host::ui15a_direct::select_visible_type(owner, a, unit, mode as i64, sim_world),
+                        |a| crate::ui_host::screen_actions::select_visible_type(owner, a, unit, mode as i64, sim_world),
                     );
                 }
                 crate::gamecpp::unit_dereference(owner, unit, sim_world);

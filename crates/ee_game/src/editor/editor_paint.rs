@@ -181,7 +181,7 @@ pub(crate) mod live {
         };
         owner.mouse.set_bounds([l, t, r, b]);
         editor::with_shown_edge_scroll(|scroll| {
-            crate::ui_host::ui15a_direct::ga_set_edges(scroll, l, t, r - 1., b - 1.);
+            crate::ui_host::screen_actions::ga_set_edges(scroll, l, t, r - 1., b - 1.);
         });
     }
 

@@ -80,7 +80,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
         }
         // The covered form does not update its keyboard. Send its usual
         // order through the network and let the common tick end the scene.
-        crate::ui_host::ui14a_direct::ev_end_cinematic(sim_world);
+        crate::ui_host::hud_controls::ev_end_cinematic(sim_world);
         true
     });
     if let Some(input) = device_event(&event, consumed) {

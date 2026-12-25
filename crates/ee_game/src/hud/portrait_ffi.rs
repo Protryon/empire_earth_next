@@ -3,7 +3,7 @@ use crate::hud::{
     hud_sends, hud_views,
     portrait::{self, Bar, Cancellation, PortraitHost, State},
 };
-use crate::ui_host::{str_direct::PortraitHelp, tech_direct, ui15a_direct};
+use crate::ui_host::{screen_actions, str_direct::PortraitHelp, tech_direct};
 use crate::ui_runtime::{uit_direct, uit_lobby, uit_sound};
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{TechNodeId, TechnologyId, UnitHandle};
@@ -72,7 +72,7 @@ impl PortraitHost for HudPortrait<'_> {
         hud_views::portrait_queue(unit, self.world).0
     }
     fn cost(&mut self, unit: UnitHandle) -> u32 {
-        ui15a_direct::pt_total_cost(unit, self.world)
+        screen_actions::pt_total_cost(unit, self.world)
     }
     fn max_points(&mut self) -> u32 {
         uit_lobby::pt_points_max()
@@ -87,7 +87,7 @@ impl PortraitHost for HudPortrait<'_> {
         ee_sim::tech::tree_objects::build_time(self.world, node)
     }
     fn improvement_time(&mut self, unit: UnitHandle, improvement: EEImprovementKind) -> i32 {
-        ui15a_direct::pt_improvement_time(unit, improvement, self.world)
+        screen_actions::pt_improvement_time(unit, improvement, self.world)
     }
     fn progress(&mut self, unit: UnitHandle) -> f32 {
         hud_views::portrait_queue(unit, self.world).1
@@ -106,7 +106,7 @@ impl PortraitHost for HudPortrait<'_> {
         self.top
     }
     fn building(&mut self) -> bool {
-        ui15a_direct::portrait_unit_building(self.unit, self.world)
+        screen_actions::portrait_unit_building(self.unit, self.world)
     }
     fn alive(&mut self) -> bool {
         uit_direct::portrait_unit_alive(self.unit, self.world)

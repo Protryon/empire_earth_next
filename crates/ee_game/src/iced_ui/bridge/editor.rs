@@ -264,7 +264,7 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput, sim_world
     ) {
         Some(HudTarget::Queued(action)) => crate::commands::runtime::post_minimap(action),
         Some(HudTarget::Flare { x, y }) => {
-            crate::ui_host::ui14a_direct::mm_send_flare(x, y);
+            crate::ui_host::hud_controls::mm_send_flare(x, y);
             manager.owner.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
         }
         None => {}
@@ -299,7 +299,7 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action, s
         scenario_editor::Action::CreateMap => crate::editor::editor_map_ffi::create_from_model(sim_world),
         scenario_editor::Action::SelectTerrainMode(mode) => form::update_model(editor, |m| m.terrain.mode = mode),
         scenario_editor::Action::SelectBrushSize(size) => form::update_model(editor, |m| m.brush.size = size as u32),
-        scenario_editor::Action::RemoveCargo => crate::ui_host::ui15a_direct::remove_cargo(editor, sim_world),
+        scenario_editor::Action::RemoveCargo => crate::ui_host::screen_actions::remove_cargo(editor, sim_world),
         scenario_editor::Action::SelectListLine(list, line) => match list {
             EditorList::Cargo => form::update_model(editor, |m| m.cargo.select(line as usize)),
             EditorList::Units => form::select_unit_class(editor, line as usize, sim_world),
@@ -465,14 +465,14 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
     use editor_subscreens::Action;
     let editor = editor_key();
     match action {
-        Action::MoveTechnology(arrow) => crate::ui_host::ui15a_direct::move_technology(editor, arrow, sim_world),
+        Action::MoveTechnology(arrow) => crate::ui_host::screen_actions::move_technology(editor, arrow, sim_world),
         Action::SetDisplayEpochs(shown) => form::set_display_epochs(editor, shown, sim_world),
         Action::SelectTechFilter(filter) => form::select_tech_filter(editor, filter, sim_world),
         Action::SelectTechnology(side, line) => {
             form::update_model(editor, |m| m.tech_lists[side as usize].select(line));
         }
-        Action::SetAllPlayers => crate::ui_host::ui15a_direct::copy_first_player_to_all(sim_world),
-        Action::SelectPlayerPage(page) => crate::ui_host::ui15a_direct::select_player_page(page, sim_world),
+        Action::SetAllPlayers => crate::ui_host::screen_actions::copy_first_player_to_all(sim_world),
+        Action::SelectPlayerPage(page) => crate::ui_host::screen_actions::select_player_page(page, sim_world),
         Action::ScenarioEvent(event) => {
             crate::editor::scenario_editor_ffi::dispatch(editor, event, sim_world);
         }
@@ -487,7 +487,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
         Action::ImportText => crate::editor::editor_instructions_ffi::import_localization(editor, sim_world),
         Action::ExportText => crate::editor::editor_instructions_ffi::export_localization(editor, sim_world),
         Action::CommitComboLine(combo, line) => match combo {
-            Combo::MaxPlayers => crate::ui_host::ui15a_direct::choose_player_count(line, sim_world),
+            Combo::MaxPlayers => crate::ui_host::screen_actions::choose_player_count(line, sim_world),
             Combo::Player => form::choose_player(line, sim_world),
             Combo::Epoch(field) => form::update_model(editor, |m| field.select(&mut m.player_epochs, line as u32)),
             Combo::Civilization { row } => form::update_model(editor, |m| m.player_civs[row].select(line as u32)),

@@ -33,7 +33,7 @@ pub(crate) fn post_editor_civ_builder(form: FormKey) {
 /// several humans also `EEMLoadPercent(local_player, percent)` at every new 20 percent step.
 pub fn show_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
     let (percent, step) = rec.owner.ui.load_progress(fraction);
-    if step && crate::ui_host::ui14a_direct::ui_humans() > 1 {
+    if step && crate::ui_host::hud_controls::ui_humans() > 1 {
         use crate::hud::hud_sends::{long, send, Msg};
         send(&Msg {
             kind: ee_sim::message_ids::GameMessageKind::LoadPercent,
