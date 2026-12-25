@@ -6,8 +6,6 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::ThreadId;
 use std::time::Duration;
 
-use super::Error;
-
 /// A thread's scheduling priority, the seven levels the game asks for (Win32's thread priorities).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ThreadPriority {
@@ -43,34 +41,14 @@ pub fn set_priority(priority: ThreadPriority) {
     os::apply_current(priority);
 }
 
-/// The quit message (Win32's `WM_QUIT`).
-pub const MESSAGE_QUIT: u32 = 0x12;
-/// The first of the game's own messages (Win32's `WM_USER`).
-pub const MESSAGE_USER: u32 = 0x400;
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A message posted to a thread: its id and two parameters (often addresses, which the receiver owns).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Posted {
-    pub message: u32,
-    pub first: usize,
-    pub second: usize,
-}
-
-/// What waits for a thread.
-#[derive(Default)]
-struct Queue {
-    posted: VecDeque<Posted>,
-    /// The ids of the messages posted with `queue`.
-    ids: VecDeque<u32>,
-}
-
-/// A thread of the game: the messages that wait for it, and its name.
-pub struct MessageThread {
-    queue: Mutex<Queue>,
+/// A named worker with a FIFO of requests. Workers that only need the
+/// thread's identity use the default message type.
+pub struct MessageThread<M = ()> {
+    queue: Mutex<VecDeque<M>>,
     /// signalled by every post
     arrived: Condvar,
     /// What the system, a debugger and a crash report call it.
@@ -78,7 +56,7 @@ pub struct MessageThread {
     id: OnceLock<ThreadId>,
 }
 
-impl MessageThread {
+impl<M: Send + 'static> MessageThread<M> {
     /// The messages of a thread called `name` that runs already, or that is not started yet.
     pub fn new(name: &str) -> Self {
         MessageThread { queue: Mutex::default(), arrived: Condvar::new(), name: name.to_owned(), id: OnceLock::new() }
@@ -86,7 +64,7 @@ impl MessageThread {
 
     /// Starts `body` on a new thread called `name` (`stack` bytes, 0 for the default). Linux shows the name's first 15
     /// bytes. The thread runs on when its last owner drops the object.
-    pub fn spawn(name: &str, stack: u32, body: impl FnOnce() + Send + 'static) -> Result<Arc<Self>, Error> {
+    pub fn spawn(name: &str, stack: u32, body: impl FnOnce() + Send + 'static) -> std::io::Result<Arc<Self>> {
         Self::spawn_with(name, stack, |_| {}, body)
     }
 
@@ -97,7 +75,7 @@ impl MessageThread {
         stack: u32,
         publish: impl FnOnce(&Arc<Self>),
         body: impl FnOnce() + Send + 'static,
-    ) -> Result<Arc<Self>, Error> {
+    ) -> std::io::Result<Arc<Self>> {
         let thread = Arc::new(Self::new(name));
         publish(&thread);
         thread.start(stack, Box::new(body))?;
@@ -112,14 +90,9 @@ impl MessageThread {
         self.id() == Some(std::thread::current().id())
     }
 
-    /// Posts a message; `queue` also queues its id.
-    pub fn post(&self, message: u32, first: usize, second: usize, queue: bool) {
-        let mut waiting = lock(&self.queue);
-        waiting.posted.push_back(Posted { message, first, second });
-        if queue {
-            waiting.ids.push_back(message);
-        }
-        drop(waiting);
+    /// Adds a request and wakes any waiters.
+    pub fn post(&self, message: M) {
+        lock(&self.queue).push_back(message);
         self.arrived.notify_all();
     }
 
@@ -127,32 +100,18 @@ impl MessageThread {
     /// end the wait.
     pub fn wait_posted(&self, limit: Duration) {
         let queue = lock(&self.queue);
-        let waited = self.arrived.wait_timeout_while(queue, limit, |queue| queue.posted.is_empty());
+        let waited = self.arrived.wait_timeout_while(queue, limit, |queue| queue.is_empty());
         drop(waited.unwrap_or_else(PoisonError::into_inner));
     }
 
-    /// Takes one posted message, else (on the window thread) dispatches one window event: the message (all zero
-    /// after a dispatched event), or [`Error::NotFound`]. A posted message counts when it is [`MESSAGE_QUIT`] or a
-    /// [`MESSAGE_USER`] one; anything else counts only while queued ids are left. Every receive drops one queued id.
-    pub fn receive(&self) -> Result<Posted, Error> {
-        let mut queue = lock(&self.queue);
-        let taken = queue.posted.pop_front();
-        if taken.is_none() {
-            // The event's handlers may post here.
-            drop(queue);
-            if !super::pump_event() {
-                return Err(Error::NotFound);
-            }
-            queue = lock(&self.queue);
+    /// Take the oldest request. On an empty queue the window thread may
+    /// dispatch one event. A handler can post back for the next receive.
+    pub fn receive(&self) -> Option<M> {
+        let request = lock(&self.queue).pop_front();
+        if request.is_none() {
+            super::pump_event();
         }
-        let message = taken.unwrap_or_default();
-        let own = taken.is_some() && (message.message == MESSAGE_QUIT || message.message >= MESSAGE_USER);
-        let queued = queue.ids.pop_front().is_some();
-        if own || queued {
-            Ok(message)
-        } else {
-            Err(Error::NotFound)
-        }
+        request
     }
 
     pub fn name(&self) -> &str {
@@ -160,19 +119,17 @@ impl MessageThread {
     }
 
     /// Starts `body` on this object's thread.
-    fn start(self: &Arc<Self>, stack: u32, body: Box<dyn FnOnce() + Send + 'static>) -> Result<(), Error> {
+    fn start(self: &Arc<Self>, stack: u32, body: Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()> {
         let mut builder = std::thread::Builder::new().name(self.name.clone());
         if stack != 0 {
             builder = builder.stack_size((stack.max(65536) as usize).next_multiple_of(65536));
         }
         let child = Arc::clone(self);
-        let join = builder
-            .spawn(move || {
-                let _ = child.id.set(std::thread::current().id());
-                drop(child);
-                os::with_com(body);
-            })
-            .map_err(|e| Error::Spawn(e.kind()))?;
+        let join = builder.spawn(move || {
+            let _ = child.id.set(std::thread::current().id());
+            drop(child);
+            os::with_com(body);
+        })?;
         let _ = self.id.set(join.thread().id());
         Ok(())
     }
@@ -264,39 +221,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn receive_counts_quit_and_user_messages_or_queued_ids() {
+    fn messages_transfer_ownership_in_post_order() {
         let t = MessageThread::new("test");
-        assert_eq!(t.receive(), Err(Error::NotFound));
-        t.post(0x11, 0, 0, false);
-        assert_eq!(t.receive(), Err(Error::NotFound));
-        t.post(0x11, 0, 0, true);
-        assert_eq!(t.receive(), Ok(Posted { message: 0x11, first: 0, second: 0 }));
-        t.post(MESSAGE_USER + 1, 3, 4, false);
-        assert_eq!(t.receive(), Ok(Posted { message: 0x401, first: 3, second: 4 }));
-        t.post(MESSAGE_QUIT, 0, 0, false);
-        assert_eq!(t.receive().map(|p| p.message), Ok(MESSAGE_QUIT));
+        assert_eq!(t.receive(), None);
+        t.post(String::from("first"));
+        t.post(String::from("second"));
+        assert_eq!(t.receive().as_deref(), Some("first"));
+        assert_eq!(t.receive().as_deref(), Some("second"));
+        assert_eq!(t.receive(), None);
     }
 
     #[test]
     fn a_wait_ends_with_a_post() {
         let t = MessageThread::new("test");
-        t.post(MESSAGE_USER, 0, 0, true);
-        t.wait_posted(Duration::MAX); // at once: the message is there
-        assert!(t.receive().is_ok());
+        t.post((0, 0));
+        t.wait_posted(Duration::MAX);
+        assert_eq!(t.receive(), Some((0, 0)));
         t.wait_posted(Duration::from_millis(1));
-        assert_eq!(t.receive(), Err(Error::NotFound));
+        assert_eq!(t.receive(), None);
         std::thread::scope(|scope| {
             let waiter = scope.spawn(|| {
                 t.wait_posted(Duration::MAX);
                 t.receive()
             });
-            t.post(MESSAGE_USER + 1, 3, 4, true);
-            assert_eq!(waiter.join().unwrap(), Ok(Posted { message: 0x401, first: 3, second: 4 }));
+            t.post((3, 4));
+            assert_eq!(waiter.join().unwrap(), Some((3, 4)));
         });
     }
 
     #[test]
     fn a_spawned_thread_is_published_before_it_runs_and_receives_its_messages() {
+        enum Request {
+            Text(String),
+            Quit,
+        }
         let (publish, published) = std::sync::mpsc::channel();
         let (send, got) = std::sync::mpsc::channel();
         let worker = MessageThread::spawn_with(
@@ -304,23 +262,23 @@ mod tests {
             64 * 1024,
             |thread| publish.send(Arc::clone(thread)).unwrap(),
             move || {
-                let me: Arc<MessageThread> = published.try_recv().expect("published before it runs");
+                let me: Arc<MessageThread<Request>> = published.try_recv().expect("published before it runs");
                 assert!(me.is_current());
                 assert_eq!((me.name(), std::thread::current().name()), ("worker", Some("worker")));
                 loop {
                     me.wait_posted(Duration::MAX);
-                    match me.receive() {
-                        Ok(Posted { message: MESSAGE_QUIT, .. }) => break,
-                        posted => send.send(posted).unwrap(),
+                    match me.receive().expect("sole receiver") {
+                        Request::Quit => break,
+                        Request::Text(text) => send.send(text).unwrap(),
                     }
                 }
             },
         )
         .unwrap();
         assert!(!worker.is_current());
-        worker.post(MESSAGE_USER + 2, 7, 8, true);
-        worker.post(MESSAGE_QUIT, 0, 0, true);
-        assert_eq!(got.recv(), Ok(Ok(Posted { message: 0x402, first: 7, second: 8 })));
+        worker.post(Request::Text(String::from("opened")));
+        worker.post(Request::Quit);
+        assert_eq!(got.recv().as_deref(), Ok("opened"));
         assert!(got.recv().is_err(), "the thread ended");
     }
 

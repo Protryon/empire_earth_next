@@ -540,9 +540,6 @@ pub fn shutdown_graphics(owner: &crate::sim_world::WorldCell) {
     let _ = graphics.media().models.remove_all();
 }
 
-/// `kThreadMessageQuit`: every thread's message loop stops on it.
-const THREAD_MESSAGE_QUIT: u32 = 0x401;
-
 /// Drain queued work while the originating session can still reach its worker.
 fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: impl FnOnce()) {
     quit_thread();
@@ -569,7 +566,7 @@ pub(crate) fn shut_down_workers(
     let retiring = physics.clone();
     shut_down_physics(
         move || {
-            worker.rts.thread.get().expect("live physics thread").post(THREAD_MESSAGE_QUIT, 0, 0, true);
+            worker.rts.thread.get().expect("live physics thread").post(crate::physics::WorkerMessage::Quit);
             worker.rts.thread_done.wait();
         },
         || owner.detach_physics(&retiring),

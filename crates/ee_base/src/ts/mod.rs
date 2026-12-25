@@ -9,27 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub use sync::{Event, INFINITE};
-pub use thread::{set_priority, MessageThread, Posted, ThreadPriority, MESSAGE_QUIT, MESSAGE_USER};
-
-/// Why a thread operation failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Error {
-    /// No message.
-    NotFound,
-    /// The system could not start a thread.
-    Spawn(std::io::ErrorKind),
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Error::NotFound => f.write_str("not found"),
-            Error::Spawn(kind) => write!(f, "the thread could not be started: {kind}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
+pub use thread::{set_priority, MessageThread, ThreadPriority};
 
 /// A window-event pump: true when it dispatched an event.
 pub type Pump = Rc<dyn Fn() -> bool>;
@@ -85,11 +65,28 @@ mod tests {
             count.set(count.get() + 1);
             count.get() < 3
         })));
-        let me = MessageThread::new("test");
-        // a dispatched event with no queued id: nothing to report
-        assert_eq!(me.receive(), Err(Error::NotFound));
+        let me = MessageThread::<()>::new("test");
+        assert_eq!(me.receive(), None);
         dispatch_window_events();
         assert_eq!(pumped.get(), 3, "one in the receive, two in the dispatch");
+    }
+
+    #[test]
+    fn the_pump_can_post_back_to_an_empty_queue() {
+        let me = Rc::new(MessageThread::new("test"));
+        let target = Rc::clone(&me);
+        set_event_pump(Some(Rc::new(move || {
+            target.post(String::from("from the window"));
+            set_event_pump(None);
+            true
+        })));
+        me.post(String::from("already waiting"));
+        assert_eq!(me.receive().as_deref(), Some("already waiting"));
+        assert!(on_pump_thread());
+        assert_eq!(me.receive(), None);
+        assert!(!on_pump_thread());
+        assert_eq!(me.receive().as_deref(), Some("from the window"));
+        assert_eq!(me.receive(), None);
     }
 
     #[test]

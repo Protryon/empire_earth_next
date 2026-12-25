@@ -327,7 +327,7 @@ impl PreloadPost {
         let player = rec::unit_in(world, unit)
             .and_then(|u| u.rts.player)
             .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
-            .map_or(0, |p| p.player().raw_id() as i32);
+            .map_or(PlayerId::GAIA, |p| p.player().rts.player_id);
         Self { player, technology }
     }
 }
@@ -623,7 +623,10 @@ mod slot_tests {
         unit.complex.current_research = Some(TechnologyId::new(42));
         let (key, unit) = world.units_mut().insert(unit, true);
         let started = ResearchChange::Play(Some(TechnologyId::new(43))).apply(UnitStep::for_tick(&mut world, unit));
-        assert_eq!(started.load, Some(PreloadPost { player: 7, technology: TechnologyId::new(43) }));
+        assert_eq!(
+            started.load,
+            Some(PreloadPost { player: PlayerId::new(7).unwrap(), technology: TechnologyId::new(43) })
+        );
         assert_eq!(world.units().get(key).unwrap().complex.current_research, Some(TechnologyId::new(43)));
         world.units_mut().get_mut(key).unwrap().complex.production_time = 27;
         let clear = ResearchChange::FinishProduction { technology: Some(TechnologyId::new(43)) };
