@@ -4359,8 +4359,8 @@ impl LoadedPaths {
     /// search that cannot go on on the loaded map is an error.
     pub fn install(self, world: &mut crate::World) -> i32 {
         if let Self::Searches(searches) = &self {
-            let map = world.map_by_handle(crate::units::world_save::restore_map(world));
-            let size = map.map_or(0, |map| map.rts.size);
+            // The map's own chunk comes first; the game that is loaded does not show it yet.
+            let size = world.map().map_or(0, |map| map.rts.size);
             if searches.iter().any(|search| search.storage_on(size).is_none()) {
                 return EE_PATH_ERROR_BEYOND_END;
             }

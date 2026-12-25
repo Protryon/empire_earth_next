@@ -534,6 +534,11 @@ fn native_pending_walkers_skip_saved_searches_before_retrying_in_reverse() {
     let mut map = crate::world::Map::new(1.0);
     map.rts.size = 4;
     world.install_map(Box::new(map));
+    // The game's header has no map yet, as during a load.
+    let header = crate::world::view_tests::FakeWorld::default();
+    let records = crate::world::WorldView::fixture(&header).fixture_records();
+    crate::world::game_hooks::GameSession::publish(&mut world, records);
+    assert!(crate::units::world_save::restore_map(&world).is_none());
     let mut storage = crate::astar::storage::Storage::new(crate::astar::storage::StorageKind::Hashed);
     storage.init(4, 4, crate::astar::storage::GridKind::Hashed);
     let mut search = SavedSearch { unit: 5, ..Default::default() };
