@@ -247,7 +247,7 @@ fn circle_side_on_a_space_map_goes_where_it_can_reach() {
     let (mut m, _c, plane, _carrier) = carrier_world();
     m.circle_random.set_seed(8000);
     circle_side(&mut m, Some(plane), sim_world);
-    assert_eq!(m.u(plane).cx.current_physics_order, 1);
+    assert_eq!(m.u(plane).cx.current_physics_order, TurnOrder::Right);
     let seed = m.circle_random.seed();
     assert_ne!(seed, 8000);
     m.space = true;
@@ -255,7 +255,7 @@ fn circle_side_on_a_space_map_goes_where_it_can_reach() {
     m.reach.push([12, 10]);
     m.log.clear();
     circle_side(&mut m, Some(plane), sim_world);
-    assert_eq!(m.u(plane).cx.current_physics_order, 0);
+    assert_eq!(m.u(plane).cx.current_physics_order, TurnOrder::Left);
     assert!(m.log.is_empty());
     assert_eq!(m.circle_random.seed(), seed);
 }
@@ -268,11 +268,11 @@ fn a_tied_near_pair_checks_both_far_tiles_before_the_draw() {
     m.circle_random.set_seed(1);
     m.reach.extend([[12, 10], [8, 10], [6, 10]]);
     circle_side(&mut m, Some(plane), sim_world);
-    assert_eq!(m.u(plane).cx.current_physics_order, 1);
+    assert_eq!(m.u(plane).cx.current_physics_order, TurnOrder::Right);
     assert_eq!(m.circle_random.seed(), 1);
     m.reach.push([14, 10]);
     circle_side(&mut m, Some(plane), sim_world);
-    assert_eq!(m.u(plane).cx.current_physics_order, 0);
+    assert_eq!(m.u(plane).cx.current_physics_order, TurnOrder::Left);
     assert_eq!(m.circle_random.seed(), ee_base::random::URandom::new(1).next_in_series());
 }
 
@@ -289,7 +289,7 @@ fn holding_pattern_over_the_home_airport() {
     m.circle_random.set_seed(1);
     holding_pattern(&mut m, c, Some(plane), sim_world);
     assert!(!m.u(plane).cx.is_commandable);
-    assert_eq!(m.u(plane).cx.current_physics_order, 0);
+    assert_eq!(m.u(plane).cx.current_physics_order, TurnOrder::Left);
     assert_eq!(m.log[0], "drop_path");
     let height = m.u(plane).waypoints[0].z + 1.0;
     assert_eq!(m.u(plane).cx.height, height);
@@ -308,12 +308,12 @@ fn holding_takes_one_draw_and_takes_control_even_after_a_route_clear() {
     m.circle_random.set_seed(8000);
     holding_pattern(&mut m, class, Some(plane), sim_world);
     assert_eq!(m.circle_random.seed(), after_one);
-    assert_eq!(m.u(plane).cx.current_physics_order, 1);
+    assert_eq!(m.u(plane).cx.current_physics_order, TurnOrder::Right);
     m.u(plane).waypoints.clear();
     m.u(plane).cx.is_commandable = true;
     m.u(plane).cx.height = 5.;
     m.finish_holding(class, Some(plane), CircleSide::Left, sim_world);
-    assert_eq!(m.u(plane).cx.current_physics_order, 0);
+    assert_eq!(m.u(plane).cx.current_physics_order, TurnOrder::Left);
     assert!(!m.u(plane).cx.is_commandable);
     assert_eq!(m.u(plane).cx.height, 5.);
 }
@@ -372,7 +372,7 @@ fn route_control_tracks_the_current_waypoint_and_plane_kind() {
     let mut step = UnitStep::for_tick(&mut world, plane);
     let plane = step.world.units_mut().get_mut(key).unwrap();
     plane.waypoints = Some(Box::default());
-    plane.complex.current_physics_order = 9;
+    plane.complex.current_physics_order = TurnOrder::Ahead;
     plane.complex.is_commandable = true;
     let point = [1.5, 2.5, 7.];
     step.append_waypoint(point, true);
@@ -382,13 +382,13 @@ fn route_control_tracks_the_current_waypoint_and_plane_kind() {
     assert_eq!(step.route_height_point(RouteHeight::Spaceship), Some(point));
     let aircraft = step.world.units().get(key).unwrap();
     assert!(!aircraft.complex.is_commandable);
-    assert_eq!(aircraft.complex.current_physics_order, 9);
+    assert_eq!(aircraft.complex.current_physics_order, TurnOrder::Ahead);
     step.drop_path();
     step.world.units_mut().get_mut(key).unwrap().complex.is_commandable = true;
     assert_eq!(step.route_height_point(RouteHeight::Holding(CircleSide::Right)), None);
     let aircraft = step.world.units().get(key).unwrap();
     assert!(!aircraft.complex.is_commandable);
-    assert_eq!(aircraft.complex.current_physics_order, 1);
+    assert_eq!(aircraft.complex.current_physics_order, TurnOrder::Right);
 }
 
 #[test]
