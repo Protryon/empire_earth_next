@@ -863,6 +863,26 @@ git grep -hE '\b(player|player_index|player_id|other|index|slot|sender|target)s?
 |---|---:|---:|
 | `git grep -hE '\b(player\|owner\|index\|number\|local\|tile_index)s?: (Option<\|Vec<\|&\[)?(i32\|u32\|usize\|i64)\b' <commit> -- <files>` | 42 | 11 |
 
+### A player's own number (batch 35)
+
+The save loader already required each player to occupy its own place (082d6803c0). The number is now bounded
+even while a player is being created. Closed seats consume no number. Nature is player 0.
+
+- `EeUnitsRtsPlayerFields::player_id` is a `PlayerId`. `Player::player_id()` and `PlayerView::player_id()` return it
+  without an `Option`. A save whose player has a number past 16 is an error when the number is read.
+- The computer player's settings and switches (`ai/personality.rs`, `ai/switches.rs`), the script overrides, the trace
+  counters, the seat choice, the placement context and the captures take a `PlayerId`.
+- The game passes the number through `records::player_id`, `player_alloc::new` and `cp_engine_resolve`.
+- The save tests keep 16 and reject 17, 256 and the largest 32-bit word before reading the rest of a player.
+  The [batch checks](modernization-passes.md#batch-35) cover the game, scripts and saves together.
+
+Further work
+
+- `Player::raw_id()` and `PlayerView::id()` are still there for the callers that want a `u32`.
+- The player a new unit is made for: `Replacement`, `Creation` and `create_unit` in `units/uu_body.rs`,
+  `units/uck_dispatch.rs`, `uc_*`, `ucb_release.rs` and `ucg_sea.rs` still take an `i32` or `i64`.
+- The path tables' owners (`astar/`).
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.

@@ -14,6 +14,7 @@ use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
+use crate::ids::PlayerId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitGoalKind;
@@ -31,10 +32,9 @@ use std::sync::Arc;
 
 use crate::ai::lua_host::{self, Config, Input, LuaHost};
 use crate::ai::lua_value::{self, OwnedKey, Value};
-use crate::ai::names;
 use crate::ai::next_save;
+use crate::ai::next_save::StrategyEvent;
 use crate::ai::next_state::*;
-use crate::ai::next_value::ViewEvent;
 use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, StepView, Threat, View};
 use crate::world::view::WorldPublication;
 use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
@@ -351,8 +351,8 @@ impl<'t> G<'t> {
         Some(Self { session: game.me.player().ai_session().clone(), game })
     }
 
-    fn id(&self) -> u32 {
-        self.me.id() as u32
+    fn id(&self) -> PlayerId {
+        self.me.player_id()
     }
 }
 impl<'t> Seat<'t> {
@@ -361,11 +361,11 @@ impl<'t> Seat<'t> {
     }
     /// `EETile::IsSeenBy`
     fn seen_for_strategy(&self, tile: &crate::world::TileView<'_>) -> bool {
-        tile.visibility(self.me.id() as usize) > 1 || self.me.sees_all()
+        tile.visibility(self.me.player_id().index()) > 1 || self.me.sees_all()
     }
     /// `EETile::IsVisibleTo`
     fn visible(&self, tile: &crate::world::TileView<'_>) -> bool {
-        tile.visibility(self.me.id() as usize) > 0 || self.me.sees_all()
+        tile.visibility(self.me.player_id().index()) > 0 || self.me.sees_all()
     }
     fn unit_seen(&self, u: &UnitView<'_>) -> bool {
         u.tile().is_some_and(|t| self.seen_for_strategy(&t))
@@ -422,16 +422,17 @@ pub(crate) fn next_income_in(player: &crate::world::Player, index: i32, amount: 
 }
 
 /// `EECPNextEventAdd`.
-pub(crate) fn next_event_add_in(player: &crate::world::Player, event: ViewEvent) {
+pub(crate) fn next_event_add_in(player: &crate::world::Player, event: StrategyEvent) {
     if let Some(state) = LiveNext::existing(&player.computer().expect("computer player").objects) {
-        state.apply(|s| s.event_add(event.kind, event.unit_type, event.count));
+        state.apply(|s| s.event_add(event));
     }
 }
 
-pub(super) fn record_tribute(world: &mut crate::World, me: CpHandle, sender: i32, amount: i32) {
+pub(super) fn record_tribute(world: &mut crate::World, me: CpHandle, sender: PlayerId, amount: i32) {
     let (_, objects) = me.select_in(world).expect("registered computer player");
     if let Some(state) = LiveNext::existing(objects) {
-        state.apply(|s| s.event_add(crate::ai::names::EVENT_TRIBUTE as i32, sender, amount));
+        let event = StrategyEvent::tribute(sender, amount);
+        state.apply(|s| s.event_add(event));
     }
 }
 
@@ -523,7 +524,7 @@ fn site_blocked(world: &crate::World, g: &Seat<'_>, s: &NextState, u: &UnitView<
     }
     for j in 0..g.players(world) {
         let Some(o) = g.player_in(world, j) else { continue };
-        if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
+        if g.is_me(&o) || o.enemy(g.me.player_id().index()) != 0 {
             continue;
         }
         let Some((px, py)) = next_host::area_hull(world, o.key(), [x, y]) else {
@@ -811,7 +812,7 @@ fn wood_target<'t>(
 /// `EECPNextScan`: what the player sees now and remembers
 fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
     let me = g.me;
-    let seen = |tile: crate::world::TileView<'_>| tile.visibility(me.id() as usize) > 1 || me.sees_all();
+    let seen = |tile: crate::world::TileView<'_>| tile.visibility(me.player_id().index()) > 1 || me.sees_all();
     s.scan_begin();
     let mut army = [(0i64, 0i64, 0 as i32); 64];
     for p in 1..g.players(world).min(64) {
@@ -1047,7 +1048,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
         let (mut seen, mut seen_strength) = (0 as i32, 0 as i32);
         let mut any = false;
         for (u, _) in living(world, o) {
-            if !u.tile_in(world).is_some_and(|tile| tile.visibility(me.id() as usize) > 1 || me.sees_all()) {
+            if !u.tile_in(world).is_some_and(|tile| tile.visibility(me.player_id().index()) > 1 || me.sees_all()) {
                 continue;
             }
             any = true;
@@ -1373,8 +1374,7 @@ impl ViewInputs {
             }
         }
 
-        v.events =
-            s.events.iter().map(|e| ViewEvent { kind: e.kind, unit_type: e.unit_type, count: e.count }).collect();
+        v.events.clone_from(&s.events);
         army_view(world, g.me, s, v);
     }
 }
@@ -1387,7 +1387,7 @@ pub(crate) struct Strategy<'t> {
     owner: &'t dyn crate::world::game_hooks::GameWorld,
     token: &'t WorldRead<'t>,
     me: CpHandle,
-    id: u32,
+    id: PlayerId,
     begin: bool,
     view: View,
     inputs: Option<ViewInputs>,
@@ -1417,7 +1417,7 @@ impl<'t> Strategy<'t> {
         if matches!(scripts.source, VmSource::Game(_)) {
             scripts.world.view_in(world)?;
         }
-        let id = PlayerView::from_world_handle(world, me.0)?.id();
+        let id = PlayerView::from_world_handle(world, me.0)?.player_id();
         Some(Self {
             catalog: scripts.catalog,
             progress: ViewProgress::Scan,
@@ -1550,7 +1550,7 @@ impl<'t> Strategy<'t> {
                 if let Some(view) = g.t.view_in(sim_world) {
                     self.epoch_end = view.game_options().get().epoch_end;
                 }
-                v.player = g.id() as i32;
+                v.player = g.id().raw().into();
                 v.last_epoch = self.epoch_end.min(epochs - 1);
             }
             Break(prices) => {
@@ -1559,7 +1559,7 @@ impl<'t> Strategy<'t> {
             }
             Continue(Step::TraceEvents) => {
                 if v.time as u32 % 60000 < 1000
-                    && g.session.switches_for(cp.ctx.data.clone()).experiment(u64::from(g.id()), "sitetrace")
+                    && g.session.switches_for(cp.ctx.data.clone()).experiment(g.id(), "sitetrace")
                 {
                     trace_sites(sim_world, g, v);
                 }
@@ -1796,9 +1796,9 @@ fn town_distance(player: PlayerView<'_>, x: i32, y: i32) -> i32 {
 /// links while the damage notification still owns this world.
 pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, unit: UnitHandle) {
     let Some((player, objects)) = me.select_in(world) else { return };
-    let id = player.raw_id();
+    let id = player.player_id();
     let session = player.ai_session();
-    if id >= 64 || !trace_on(session) || LiveNext::existing(objects).is_none() {
+    if !trace_on(session) || LiveNext::existing(objects).is_none() {
         return;
     }
     let me = PlayerView::from_player(player);
@@ -1812,10 +1812,10 @@ pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, un
     let now = roster.game_time() as i32;
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
-    with_losses(world, id as usize, now, |_| ());
+    with_losses(world, id, now, |_| ());
     let LossFacts { foes, st, own, tower, doing: what, .. } = around(world, roster, me, &c, x, y, false);
     let distance = town_distance(me, x, y);
-    with_losses(world, id as usize, now, |l| {
+    with_losses(world, id, now, |l| {
         let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
             Some(k) => k,
             None => {
@@ -1862,16 +1862,16 @@ fn citizen_death(
     boat: bool,
     epoch: i32,
 ) -> String {
-    let id = me.id();
+    let id = me.player_id();
     let session = me.player().ai_session();
     let now = roster.game_time() as i32;
-    with_losses(world, id as usize, now, |_| ());
+    with_losses(world, id, now, |_| ());
     let (x, y) = xy(u);
     let LossFacts { foes, st, animals, own, tower, drop, doing: now_doing, killer: (kp, kc, kd, kind) } =
         around(world, roster, me, c, x, y, true);
     let distance = town_distance(me, x, y);
     let unit_id = u.id() as i32;
-    let (what, hit_ms, inc_id, inc_ms) = with_losses(world, id as usize, now, |l| {
+    let (what, hit_ms, inc_id, inc_ms) = with_losses(world, id, now, |l| {
         let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
         if let Some(h) = l.hits.remove(&unit_id) {
             what = h.what;
@@ -1898,11 +1898,11 @@ fn citizen_death(
 }
 
 /// `EECPNextTraceIncidents`: each step (trace on), an incident with no hit for 30 s is closed
-fn trace_incidents(world: &crate::World, me: CpHandle, id: u32, now: i32) {
-    if !trace_on(&world.ai_session) || id >= 64 {
+fn trace_incidents(world: &crate::World, me: CpHandle, id: PlayerId, now: i32) {
+    if !trace_on(&world.ai_session) {
         return;
     }
-    let lines = with_losses(world, id as usize, now, |l| {
+    let lines = with_losses(world, id, now, |l| {
         let mut lines = Vec::new();
         let mut k = l.incidents.len();
         while k > 0 {
@@ -2091,21 +2091,22 @@ fn open(
 /// bytes or a diagnostic cross the boundary to Lua and engine logging.
 enum ScriptStart {
     Missing(String),
-    Open { id: u32, script: Vec<u8>, seed: u64 },
+    Open { id: PlayerId, script: Vec<u8>, seed: u64 },
 }
 
 impl ScriptStart {
     fn plan(
         world: &crate::World,
         state: &mut NextState,
-        id: u32,
+        id: PlayerId,
         catalog: &[crate::ai::manifest::Entry],
     ) -> Option<Self> {
         match state.plan_script(world.ai_session(), id, world.ai_game_seed, catalog) {
             ScriptPlan::Missing => {
                 state.failed = true;
                 Some(Self::Missing(format!(
-                    "p{id}: the AI '{}' is not in Data/ai/ais.json: the seat stands idle",
+                    "p{}: the AI '{}' is not in Data/ai/ais.json: the seat stands idle",
+                    id.raw(),
                     String::from_utf8_lossy(&state.ai)
                 )))
             }
@@ -2127,7 +2128,8 @@ impl ScriptStart {
                     let message = edit_state(host, me, |s| {
                         s.failed = true;
                         format!(
-                            "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
+                            "p{}: the AI '{}' (script {}) did not load: the seat stands idle",
+                            id.raw(),
                             String::from_utf8_lossy(&s.ai),
                             String::from_utf8_lossy(&s.script)
                         )
@@ -2149,12 +2151,12 @@ fn value_text(v: &Value) -> Vec<u8> {
 }
 
 /// TEST ONLY (EE_AI_BINDING_TRACE): the step's view and orders
-fn trace_step(session: &Session, id: u32, what: &str, step: &StepView, orders: &Value) {
+fn trace_step(session: &Session, id: PlayerId, what: &str, step: &StepView, orders: &Value) {
     if !crate::ai::binding_trace::binding_trace_on(session) {
         return;
     }
     let (v, o) = (value_text(&step.to_value()), value_text(orders));
-    crate::ai::binding_trace::trace_step(session, id as i64, what, &v, &o);
+    crate::ai::binding_trace::trace_step(session, id.raw().into(), what, &v, &o);
 }
 
 fn run_orders(host: &dyn TickHost, session: &Session, me: CpHandle, orders: &Value, what: &str) {
@@ -2215,7 +2217,7 @@ impl ScriptTurn {
 fn strategy_step(
     session: &Arc<Session>,
     me: CpHandle,
-    id: u32,
+    id: PlayerId,
     view: View,
     scripts: ScriptInputs<'_>,
     turn: ScriptTurn,
@@ -2331,13 +2333,8 @@ fn trace_events(world: &crate::World, session: &Session, me: CpHandle, view: &Vi
                 TraceSample::capture(world, me),
                 None,
                 "next.event",
-                format!(
-                    "kind={} cls={} n={}",
-                    names::event_name(e.kind as i64, c"?").to_string_lossy(),
-                    e.unit_type,
-                    e.count
-                )
-                .as_bytes(),
+                format!("kind={} cls={} n={}", e.kind().name().unwrap_or(c"?").to_string_lossy(), e.subject(), e.count)
+                    .as_bytes(),
             );
         }
     }
@@ -2642,7 +2639,7 @@ pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [
             let player = PlayerView::from_world_handle(world, me.0);
             WorldPublication::for_player(player).view_in(world).is_some()
         }
-        crate::ai::MatchRoster::Installed(_) => roster.player(slot as usize).is_some_and(|p| p.key() == me.0),
+        crate::ai::MatchRoster::Installed(_) => roster.player(slot.index()).is_some_and(|p| p.key() == me.0),
     };
     admitted && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }

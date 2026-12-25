@@ -2,7 +2,7 @@
 //! handing the player to the simulation. Recover the allocation on deletion
 //! before shutting down the alerts and freeing the civilization.
 
-use ee_sim::ids::{PlayerHandle, PlayerKey};
+use ee_sim::ids::{PlayerHandle, PlayerId, PlayerKey};
 
 pub use ee_sim::units::player_body::NewKind;
 
@@ -38,14 +38,14 @@ pub(crate) fn reset_scripts(owner: &dyn GameWorld, player: ee_sim::ai::CpHandle,
 
 #[cfg(not(test))]
 mod game {
-    use super::{GameWorld, NewKind, PlayerHandle, PlayerKey};
+    use super::{GameWorld, NewKind, PlayerHandle, PlayerId, PlayerKey};
     use ee_sim::world::player::Player;
 
     /// A new player, with a name and an id or without either.
     pub fn new(
         owner: &dyn GameWorld,
         kind: NewKind,
-        named: Option<(&[u8], u32)>,
+        named: Option<(&[u8], PlayerId)>,
         sim_world: &mut ee_sim::World,
     ) -> PlayerHandle {
         let mut player = Box::new(Player::new());
@@ -61,7 +61,7 @@ mod game {
         if let Some((name, id)) = named {
             player.names.name.assign_bytes(name);
             player.rts.player_id = id;
-            player.rts.save_vis_map = id != 0;
+            player.rts.save_vis_map = id != PlayerId::GAIA;
         }
         super::construct(owner, super::Construction::new(player, kind, named.is_some()), sim_world)
     }
@@ -82,7 +82,12 @@ pub use game::{delete, new};
 
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-pub fn new(_: &dyn GameWorld, kind: NewKind, _: Option<(&[u8], u32)>, _sim_world: &mut ee_sim::World) -> PlayerHandle {
+pub fn new(
+    _: &dyn GameWorld,
+    kind: NewKind,
+    _: Option<(&[u8], PlayerId)>,
+    _sim_world: &mut ee_sim::World,
+) -> PlayerHandle {
     panic!("no players in the tests ({kind:?})")
 }
 #[cfg(test)]

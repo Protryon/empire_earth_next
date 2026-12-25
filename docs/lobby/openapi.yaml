@@ -1169,6 +1169,12 @@ components:
         reservedName:
           type: string
           description: The saved game's player a reserved seat (or the player in it) is kept for.
+        startingCitizens:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 20
+          description: "port: the player's starting citizens (the original's per-slot citizens, 1 to 20; none: the default 5)."
 
     SlotPatch:
       type: object
@@ -1190,6 +1196,12 @@ components:
           type: string
           maxLength: 32
           description: "The saved game's player a reserved seat is kept for (the host's, with `kind: reserved`)."
+        startingCitizens:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 20
+          description: "port: the player's starting citizens (the host's, 1 to 20)."
 
     Staging:
       type: object

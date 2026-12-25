@@ -981,7 +981,7 @@ fn escape_samples_direction_after_the_animal_distance_observer() {
     let mut world = crate::World::new();
     let seat = crate::ids::PlayerId::new(0).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 0;
+    player.rts.player_id = crate::ids::PlayerId::new(0).unwrap();
     world.set_player(seat, player);
     let mut animal = Box::new(crate::world::Unit::new(true));
     animal.rts.player = Some(seat);

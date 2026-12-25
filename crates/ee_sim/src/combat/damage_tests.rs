@@ -592,7 +592,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     let [source, target] = [1u8, 2].map(|n| {
         let slot = PlayerId::new(n).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = u32::from(n);
+        player.rts.player_id = crate::ids::PlayerId::new(n).unwrap();
         player.saved.enemies[2] = 1;
         w.set_player(slot, player);
         header.rts.players[slot.index()] = Some(w.player(slot).unwrap().handle());

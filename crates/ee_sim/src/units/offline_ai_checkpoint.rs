@@ -189,7 +189,7 @@ fn fresh_controllers(world: &World) -> Result<Vec<(PlayerId, CpHandle)>, &'stati
             if cp.objects.has_strategy() || cp.objects.units_state.is_some() {
                 return Err("AI checkpoint requires fresh controllers");
             }
-            if id.raw() == 0 || seat.raw_id() != u32::from(id.raw()) {
+            if id.raw() == 0 || seat.player_id() != id {
                 return Err("invalid AI player ID");
             }
             players.push((id, CpHandle::from(seat.handle())));

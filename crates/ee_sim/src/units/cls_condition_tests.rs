@@ -1139,11 +1139,11 @@ fn the_attack_goal_flags() {
     let pid = crate::ids::PlayerId::new(1).unwrap();
     let other = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.saved.enemies[2] = 1;
     world.set_player(pid, player);
     let mut enemy = Box::new(crate::world::Player::new());
-    enemy.rts.player_id = 2;
+    enemy.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     world.set_player(other, enemy);
     let mut t = Box::new(crate::world::Unit::new(true));
     t.rts.player = Some(other);

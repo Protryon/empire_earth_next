@@ -9,13 +9,10 @@ use iced_core::{Border, Color, Length, Rectangle, Size};
 use iced_widget::{container, text, text_input, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::menu::menus::{BuiltInCampaign, MenuCommand, MenuHost, MenuText};
+use crate::menu::menus::{BuiltInCampaign, MenuCommand, MenuHost, MenuText, SP_NAME_BOX};
 
 /// The help banner's delay (`dbuiforms.csv` single_player_menu: `mHelpTextTimeDelay` 1600).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(1600);
-
-/// Control index of `sp_player_name_edit_box` on form 6 (`menu::menus::SP_NAME_BOX`).
-pub const PLAYER_NAME_CONTROL: u32 = 8;
 
 /// One button: the fixture's key, its label and help strings, its screen event and its rectangle at 1024 x 768.
 struct Button {
@@ -223,7 +220,7 @@ impl SinglePlayer {
             }
             Message::PlayerNameChanged(name) => {
                 self.player_name = name.clone();
-                Some(Action::SetEditText { control: PLAYER_NAME_CONTROL, text: name })
+                Some(Action::SetEditText { control: SP_NAME_BOX, text: name })
             }
         }
     }

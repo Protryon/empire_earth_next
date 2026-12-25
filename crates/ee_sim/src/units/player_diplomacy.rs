@@ -259,7 +259,7 @@ impl Relations for PlayerEdit<'_> {
     fn view(&self, player: Option<PlayerHandle>, toward: Option<PlayerId>) -> View {
         let Some(p) = self.world.player_by_handle(self.resolve(player)) else { return View::default() };
         View {
-            id: p.player_id(),
+            id: Some(p.player_id()),
             save_vis: p.rts.save_vis_map,
             stance: toward.map_or(0, |toward| p.saved.enemies[toward.index()]),
         }

@@ -379,7 +379,7 @@ impl ContagionFunctor {
             };
             let caster = player(caster)?;
             let target = player(unit)?;
-            if std::ptr::eq(caster, target) || *caster.saved.enemies.get(target.rts.player_id as usize)? == 0 {
+            if std::ptr::eq(caster, target) || *caster.saved.enemies.get(target.rts.player_id.index())? == 0 {
                 return None;
             }
         }

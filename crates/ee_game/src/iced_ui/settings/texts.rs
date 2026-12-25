@@ -17,13 +17,13 @@ pub struct InitialState {
     pub texture_filtering: usize,
     pub brightness: usize,
     pub show_blood: bool,
-    pub quality: usize,
+    pub quality: Quality,
     pub model_detail: DetailLevel,
     pub effect_detail: DetailLevel,
     pub shadows: bool,
     pub clouds: bool,
     pub battlefield_ambients: bool,
-    /// Hidden graphics flags needed to compute `graphics_quality` identically to the toolkit.
+    /// Hidden graphics flags needed to compute the quality identically to the toolkit.
     /// The trilinear filter, unit lighting, full textures, vsync, weather effects and anti-aliasing.
     pub hidden_checks: [bool; 6],
     // Audio
@@ -58,7 +58,7 @@ impl Default for InitialState {
             texture_filtering: 2,
             brightness: 3,
             show_blood: true,
-            quality: 4,
+            quality: Quality::Highest,
             model_detail: DetailLevel::High,
             effect_detail: DetailLevel::High,
             shadows: true,
@@ -255,7 +255,7 @@ impl Texts {
             texture_filtering: combo_sel(host, Id::TextureFiltering, texture_filterings.len()),
             brightness: combo_sel(host, Id::Brightness, brightnesses.len()),
             show_blood: host.checkbox(Id::ShowBlood),
-            quality: combo_sel(host, Id::Quality, qualities.len()),
+            quality: Quality::at(combo_sel(host, Id::Quality, qualities.len())).unwrap_or(Quality::Lowest),
             model_detail,
             effect_detail,
             shadows: host.checkbox(Id::Shadows),

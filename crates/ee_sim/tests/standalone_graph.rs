@@ -465,7 +465,7 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
         data.animals.push((Default::default(), 0));
         world.install_data(data.into());
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 0;
+        player.rts.player_id = ee_sim::ids::PlayerId::new(0).unwrap();
         world.set_player(gaia, player);
     };
     let mut source = source_world();

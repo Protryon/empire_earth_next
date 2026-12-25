@@ -1026,12 +1026,20 @@ def build_check(g, form):
         g.wait(lambda s: s['command'] >= seq, 'a click of the build check', 30)
         time.sleep(1.5)
     width, height = g.state().get('window') or (1024, 768)
+    # Keep the builders. After placing the house the same box can catch just the capitol,
+    # even though the citizens are still selected and able to build the barracks.
+    left, top, right, bottom = box_state(g.raw())['view']
+    builders = box_step(g, form, 'build-house', 'select', (left + 40, top + 40, right - 40, bottom - 40))
+    time.sleep(1)
     done = {}
     for name, way in (('house', 'hot key'), ('barracks', 'click')):
-        left, top, right, bottom = box_state(g.raw())['view']
+        panel = box_state(g.raw())
+        ids = panel['selection']
+        if not ids or sorted(ids) != sorted(builders['selection']) or any(k['building'] for k in panel['kinds'].values()):
+            raise RuntimeError(f'build check: lost the builders before the {name}: '
+                               f'expected {builders["selection"]}, selected {ids}, kinds {panel["kinds"]}')
+        left, top, right, bottom = panel['view']
         middle = (left + right) // 2, (top + bottom) // 2
-        box_step(g, form, f'build-{name}', 'select', (left + 40, top + 40, right - 40, bottom - 40))
-        time.sleep(1)
         letter, (x, y) = BUILDINGS[name]
         before = stock()
         if way == 'hot key':
@@ -1065,7 +1073,7 @@ def orders(g, form, names=tuple(ORDER_KINDS)):
                 skipped={r['step']: r['skipped'] for r in steps if r['skipped']})
 
 
-DIK = dict(up=0xC8, down=0xD0, left=0xCB, right=0xCD, zoom_in=0x1B, zoom_out=0x1A, escape=0x01)   # ']' zooms in, '[' out
+DIK = dict(up=0xC8, down=0xD0, left=0xCB, right=0xCD, zoom_in=0x1B, zoom_out=0x1A, escape=0x01, f1=0x3B)   # ']' zooms in, '[' out
 
 
 def camera(g):

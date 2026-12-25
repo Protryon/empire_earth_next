@@ -533,7 +533,6 @@ pub(crate) fn detach_unit(unit: &mut crate::world::unit_fields::EeUnitsComplexUn
 }
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
-pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
 pub(crate) const SET_AIR: i64 = 0x75;
 pub(crate) const SET_SEA: i64 = 0x74;

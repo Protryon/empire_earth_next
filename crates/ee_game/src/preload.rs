@@ -142,7 +142,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, skip_game_media: bool,
         };
         let id = owner.command(|sim_world| {
             let player = crate::gamecpp::map::local(sim_world);
-            crate::gamecpp::player_id(player, sim_world)
+            i64::from(crate::gamecpp::records::player_id(player, sim_world).raw())
         });
         let values = [slot.into(), id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let response =

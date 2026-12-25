@@ -32,10 +32,10 @@ fn simulator(s: &SaveGameDialog) -> Simulator<'_, Message, Theme, Cpu> {
 #[test]
 fn snapshot_read_populates_labels_files_and_edit_text() {
     let mut model = crate::iced_ui::nav::Model::default();
-    model.list_append(CONTROL_FILE_LIST, b"Alpha");
-    model.list_append(CONTROL_FILE_LIST, b"Beta");
-    model.list_select(CONTROL_FILE_LIST, 0, false);
-    model.set_edit_text(CONTROL_SAVE_NAME, b"Alpha");
+    model.list_append(FILE_LIST, b"Alpha");
+    model.list_append(FILE_LIST, b"Beta");
+    model.list_select(FILE_LIST, 0, false);
+    model.set_edit_text(NAME_BOX, b"Alpha");
     let mut snap = Snapshot::localized(false, |id| format!("S{id}"));
     snap.read_model(&model);
     assert_eq!(snap.title, "S7001");
@@ -83,7 +83,7 @@ fn selecting_file_updates_edit_box_and_second_click_saves() {
     assert_eq!(dlg.file_name(), "Roman_Epoch4");
     assert_eq!(
         first,
-        vec![Action::SelectLine { screen: crate::iced_ui::ScreenId::SaveGame, control: CONTROL_FILE_LIST, line: 2 },]
+        vec![Action::SelectLine { screen: crate::iced_ui::ScreenId::SaveGame, control: FILE_LIST, line: 2 },]
     );
     // Second click on the same file also dispatches Save.
     let second = dlg.update(Message::SelectFile(2));
@@ -93,17 +93,17 @@ fn selecting_file_updates_edit_box_and_second_click_saves() {
 #[test]
 fn save_selection_updates_the_name_immediately_even_on_a_second_click() {
     let mut model = crate::iced_ui::nav::Model::default();
-    model.set_selection_event(CONTROL_FILE_LIST, SaveLoadEvent::ShowSelected);
-    model.list_append(CONTROL_FILE_LIST, b"Alpha");
-    model.list_append(CONTROL_FILE_LIST, b"Beta");
+    model.set_selection_event(FILE_LIST, SaveLoadEvent::ShowSelected);
+    model.list_append(FILE_LIST, b"Alpha");
+    model.list_append(FILE_LIST, b"Beta");
     select_file(&mut model, 1);
-    assert_eq!(model.list_selection_checked(CONTROL_FILE_LIST), Some(1));
-    assert_eq!(model.edit_text(CONTROL_SAVE_NAME), b"Beta");
-    model.set_edit_text(CONTROL_SAVE_NAME, b"Edited");
+    assert_eq!(model.list_selection_checked(FILE_LIST), Some(1));
+    assert_eq!(model.edit_text(NAME_BOX), b"Beta");
+    model.set_edit_text(NAME_BOX, b"Edited");
     select_file(&mut model, 2);
-    assert_eq!(model.edit_text(CONTROL_SAVE_NAME), b"Edited");
+    assert_eq!(model.edit_text(NAME_BOX), b"Edited");
     select_file(&mut model, 1);
-    assert_eq!(model.edit_text(CONTROL_SAVE_NAME), b"Beta");
+    assert_eq!(model.edit_text(NAME_BOX), b"Beta");
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn typing_name_emits_set_edit_text_and_refresh_preserves_in_progress_text() {
     let mut dlg = SaveGameDialog::new(Assets::synthetic(), sample_snapshot(false));
     assert_eq!(
         dlg.update(Message::NameChanged("MyEmpire".into())),
-        vec![Action::SetEditText { control: CONTROL_SAVE_NAME, text: "MyEmpire".into() }]
+        vec![Action::SetEditText { control: NAME_BOX, text: "MyEmpire".into() }]
     );
     assert_eq!(dlg.file_name(), "MyEmpire");
     dlg.refresh_list(sample_snapshot(false));

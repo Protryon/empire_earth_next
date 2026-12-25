@@ -151,14 +151,14 @@ pub(crate) fn cursor_selection<'t>(
     let player = current(sim_world)?;
     let token = WorldRead::borrowed(sim_world);
     let selected = player.selected_group(&token)?;
-    let player = ee_sim::ids::PlayerId::from_index(player.id() as usize);
+    let player = Some(player.player_id());
     let group = Some(selected.id());
     let first = sim_world.units().id_of_handle(selected.first_unit_key());
     Some(crate::hud::hud_direct::EeScreensCursorRead { owner, player, group, first, target: None })
 }
 
 pub(crate) fn local_player_id(world: &ee_sim::World) -> Option<PlayerId> {
-    current(world)?.player_id()
+    current(world).map(|p| p.player_id())
 }
 
 pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<GroupId> {
@@ -594,7 +594,7 @@ pub(crate) fn diplomacy_player(
             }
         });
         Some(EeScreensDiplomacyPlayer {
-            player_id: PlayerId::from_index(p.id() as usize)?,
+            player_id: p.player_id(),
             game_result: saved.game_result,
             observer: p.observer(),
             human,

@@ -70,9 +70,15 @@ impl LobbyStagingScreen {
             ));
 
             // Player Name / Slot Kind combo (`x = 605..755`)
-            let slot_label = self.snapshot.slot_label(&slot.kind);
-            let slot_menu = self.snapshot.slot_menu();
             let show_kind_btn = is_host && idx > 0;
+            let mut slot_label = self.snapshot.slot_label(&slot.kind);
+            if slot.kind.is_human() {
+                let width = (150.0 - 8.0 - if show_kind_btn { 20.0 } else { 0.0 }) * sx;
+                let font = self.assets.fonts.get(LobbyFontId::Default);
+                slot_label =
+                    crate::iced_ui::lobby_screens::fonts::lobby_fitting(&self.fonts, font, sy, &slot_label, width);
+            }
+            let slot_menu = self.snapshot.slot_menu();
             let kind_msg = if is_host && !slot.kind.is_human() { Some(Message::CycleSlotKind(idx)) } else { None };
             let kind_combo: Element<'a, Message, R> =
                 LobbyCombo::new(skin.combo_button.clone(), slot_label.clone(), row_px, sx, sy, show_kind_btn)

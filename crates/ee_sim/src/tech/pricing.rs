@@ -281,7 +281,7 @@ mod tests {
         producer.fields.unit_type = known::unit::CP_MISSILE_BASE;
         world.unit_classes_mut().insert(crate::ids::ClassId::new(2), producer);
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         player.fields.jit_manufacturing = true;
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.num_players = 2;

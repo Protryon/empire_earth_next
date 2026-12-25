@@ -276,7 +276,7 @@ pub(crate) mod game {
                     let plane = rec::complex_of(world, unit);
                     let load = UnitView::from_world_handle(world, creator)
                         .and_then(|u| u.player_in(world))
-                        .map(|p| crate::units::uca_air::CarrierLoad::read(world, plane, p.player_id()));
+                        .map(|p| crate::units::uca_air::CarrierLoad::read(world, plane, Some(p.player_id())));
                     (plane, load)
                 },
                 sim_world,

@@ -263,7 +263,7 @@ mod tests {
             world.unit_classes_mut().insert(id, capitol);
             let slot = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.player_id = 1;
+            player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             world.set_player(slot, player);
             let unit = world.units_mut().get_mut(key).unwrap();
             unit.rts.player = Some(slot);

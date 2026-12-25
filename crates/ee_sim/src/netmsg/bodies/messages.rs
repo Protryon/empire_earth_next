@@ -24,7 +24,7 @@ pub(super) fn lobby_and_world<H: MsgHost + ?Sized>(
                 let (s, l) = (Some(sender), Some(local));
                 let chat = b.h.inspect(
                     |v| {
-                        let local_id = v.player_id(l) as usize;
+                        let local_id = v.player_id(l).index();
                         let kind = v.chat_type(s);
                         let reaches = l == s
                             || (v.slot(s) != SLOT_NONE

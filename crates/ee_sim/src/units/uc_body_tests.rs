@@ -1059,7 +1059,7 @@ fn creation_uses_the_current_producers_gameplay_id() {
     let (_, handle) = world.units_mut().insert(unit, true);
     assert_eq!(spawn_owner_in(&world, Some(handle)), None);
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 7;
+    player.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     world.set_player(slot, player);
     assert_eq!(spawn_owner_in(&world, Some(handle)), Some(7));
 }

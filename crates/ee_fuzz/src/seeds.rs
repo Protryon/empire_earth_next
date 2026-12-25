@@ -561,7 +561,7 @@ pub fn ai_blocks() -> Vec<Vec<u8>> {
     lua_value::encode(&Value::Map(pairs), &mut memory);
     let next = next_save::NextSave {
         epoch: 3,
-        events: vec![next_save::EeAiNextEvent { kind: 1, unit_type: 7, count: 2 }],
+        events: vec![next_save::StrategyEvent::from_record(ee_sim::ai::names::StrategyEventKind::ProductionLost, 7, 2)],
         results: vec![next_save::OrderResult { verb: b"train".to_vec(), code: 1, reason: -1, count: 4 }],
         memory: memory.clone(),
         spots: vec![next_save::EeAiNextSpot { player: 2, x: 3, y: 4, time: 5, unit: 0 }],

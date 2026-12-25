@@ -324,7 +324,10 @@ pub fn release_pending_units(
 /// RTSPlayer::GetChecksum writes the name before the two fixed tags.
 pub(in crate::units) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::checksum::ErrorChecksum) {
     let fields = &pl.rts;
-    let value = fields.player_id.wrapping_mul(10).wrapping_add(fields.unit_count).wrapping_add(fields.next_unique_id);
+    let value = u32::from(fields.player_id.raw())
+        .wrapping_mul(10)
+        .wrapping_add(fields.unit_count)
+        .wrapping_add(fields.next_unique_id);
     let name = &pl.names.name;
     out.add_wide((!name.is_null()).then(|| name.bytes()), name.checksum());
     out.add(b"RTSPlayer-HashChecksum", 0);

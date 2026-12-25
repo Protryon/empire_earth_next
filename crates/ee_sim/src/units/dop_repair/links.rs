@@ -565,7 +565,7 @@ mod tests {
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
         let mut world = World::new();
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         let mut header = FakeWorld::default();
         header.rts.num_players = 2;
         header.rts.players[1] = Some(world.name_player(&mut player));

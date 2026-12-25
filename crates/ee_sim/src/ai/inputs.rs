@@ -2,6 +2,7 @@
 //! defaults to the manifest and rules, independent of the process environment.
 
 use super::Session;
+use crate::ids::PlayerId;
 use std::collections::BTreeMap;
 
 /// Immutable once supplied to a session. Names are the loader's game paths
@@ -94,9 +95,9 @@ impl Session {
 }
 
 impl Inputs {
-    /// Seat zero follows seat one. Empty entries fall back to the manifest.
-    pub(super) fn script_override(&self, id: u32) -> Vec<u8> {
-        super::switches::pick(&self.scripts, u64::from(id)).map_or_else(Vec::new, |script| script.as_bytes().to_vec())
+    /// Nature follows player 1. Empty entries fall back to the manifest.
+    pub(super) fn script_override(&self, id: PlayerId) -> Vec<u8> {
+        super::switches::pick(&self.scripts, id).map_or_else(Vec::new, |script| script.as_bytes().to_vec())
     }
 }
 
@@ -124,6 +125,7 @@ mod tests {
 
     #[test]
     fn worlds_keep_distinct_scripts_and_permissions_across_clear() {
+        let seat = |number| PlayerId::new(number).unwrap();
         let mut first = crate::World::new();
         let second = crate::World::new();
         first.ai_session().configure(Inputs {
@@ -139,14 +141,14 @@ mod tests {
         assert_eq!(first.ai_session().module(r"ai\foo.lua"), Some(b"return {}".to_vec()));
         assert_eq!(second.ai_session().module(r"ai\foo.lua"), None);
         let configured = first.ai_session().inputs();
-        assert_eq!(configured.script_override(0), b"foo");
-        assert_eq!(configured.script_override(1), b"foo");
-        assert!(configured.script_override(2).is_empty());
-        assert_eq!(configured.script_override(3), b"bar");
-        assert_eq!(configured.script_override(4), b"foo");
+        assert_eq!(configured.script_override(seat(0)), b"foo");
+        assert_eq!(configured.script_override(seat(1)), b"foo");
+        assert!(configured.script_override(seat(2)).is_empty());
+        assert_eq!(configured.script_override(seat(3)), b"bar");
+        assert_eq!(configured.script_override(seat(4)), b"foo");
         assert!(configured.test_spawn && configured.save_check);
         let other = second.ai_session().inputs();
-        assert!(other.script_override(1).is_empty());
+        assert!(other.script_override(seat(1)).is_empty());
         assert!(!other.test_spawn && !other.save_check);
     }
 }

@@ -226,7 +226,7 @@ impl GameLog {
     pub(crate) fn income(&self, player: &crate::world::Player, resource: ResourceType, amount: i32) {
         if amount > 0 && self.is_open() {
             if let Some(value) =
-                self.totals.get(player.raw_id() as usize).and_then(|row| row.income.get(resource.index()))
+                self.totals.get(player.player_id().index()).and_then(|row| row.income.get(resource.index()))
             {
                 value.fetch_add(i64::from(amount), Ordering::SeqCst);
             }
@@ -239,7 +239,7 @@ impl GameLog {
             return;
         }
         let Some(player) = world.player_by_handle(owner) else { return };
-        let id = player.raw_id() as usize;
+        let id = player.player_id().index();
         if id == 0 {
             return;
         }
@@ -258,7 +258,7 @@ impl GameLog {
             .and_then(|a| a.rts.player)
             .and_then(|p| world.player(p));
         let by = match attacker {
-            Some(p) if p.raw_id() != 0 => usize::from(!p.is_human()),
+            Some(p) if p.player_id() != crate::ids::PlayerId::GAIA => usize::from(!p.is_human()),
             _ => 2,
         };
         let lost = if kind.citizen() {
@@ -378,9 +378,9 @@ mod tests {
         let world = crate::World::new();
         let log = &world.shared.log;
         let mut one = Player::new();
-        one.rts.player_id = 1;
+        one.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         let mut two = Player::new();
-        two.rts.player_id = 2;
+        two.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         let ai = &world.ai_session.log;
         assert!(std::sync::Arc::ptr_eq(log, ai));
         let records = log.connect().unwrap();
@@ -406,11 +406,11 @@ mod tests {
     fn loss_resolves_attacker_in_supplying_world_before_removal() {
         let mut w = crate::World::new();
         let mut owner = Box::new(Player::new());
-        owner.rts.player_id = 1;
+        owner.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         let handle = w.name_player(&mut owner);
         w.set_player(PlayerId::new(1).unwrap(), owner);
         let mut killer = Box::new(Player::new_computer());
-        killer.rts.player_id = 2;
+        killer.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         let k = PlayerId::new(2).unwrap();
         w.set_player(k, killer);
         let mut enemy = Box::new(Unit::new(true));

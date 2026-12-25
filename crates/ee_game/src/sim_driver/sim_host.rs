@@ -71,11 +71,10 @@ pub fn click(screen: ScreenId, index: u32, sim_world: &mut ee_sim::World) -> Pre
 
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
 /// model-backed (`lobby::setup_model`): its combos are the model's while its screen tops the screen stack.
-pub fn combo_lines(index: i32) -> Option<(Vec<String>, Option<usize>)> {
+pub fn combo_lines(control: LobbyControl) -> Option<(Vec<String>, Option<usize>)> {
     if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return None;
     }
-    let control = LobbyControl::from_number(u32::try_from(index).ok()?)?;
     crate::iced_ui::with_lobby(|m| {
         let c = m.control(control);
         let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
@@ -109,8 +108,7 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
 }
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
-pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
-    let Some(control) = u32::try_from(index).ok().and_then(LobbyControl::from_number) else { return false };
+pub fn combo_select(control: LobbyControl, line: u32, sim_world: &mut ee_sim::World) -> bool {
     if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return false;
     }
@@ -701,7 +699,7 @@ fn missile_sweep(
                 }
                 let owner = crate::gamecpp::records::owner_of(a, sim_world);
                 let tile = crate::gamecpp::records::with_unit(a, |unit| unit.rts.tile_or_far(), sim_world);
-                let player = gc::player_id(owner, sim_world) as i32;
+                let player = gc::records::player_id(owner, sim_world).raw().into();
                 let created = ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
                     Some(class),

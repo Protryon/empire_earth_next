@@ -12,6 +12,7 @@ use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
+use crate::ids::PlayerId;
 use ee_data::generated::rules_gen::{AIPersonalityRule, AIPersonalityRules};
 
 use super::switches::{self, AiCheats};
@@ -111,9 +112,9 @@ impl super::Session {
     }
 }
 
-/// `EEAIPersonalityRules::ForPlayer`: the assignment's personality for player `id` (n takes `assign[(n - 1) %
+/// `EEAIPersonalityRules::ForPlayer`: the assignment's personality for a player (number n takes `assign[(n - 1) %
 /// size]`; the first for a bad position; "balanced"'s defaults without any).
-pub fn for_player(rules: &AIPersonalityRules, id: u64) -> AIPersonalityRule {
+pub fn for_player(rules: &AIPersonalityRules, id: PlayerId) -> AIPersonalityRule {
     assigned_position(rules, id).map_or_else(balanced, |k| rules.personalities[k].clone())
 }
 
@@ -121,15 +122,12 @@ fn balanced() -> AIPersonalityRule {
     AIPersonalityRule { id: b"balanced".to_vec(), ..AIPersonalityRule::default() }
 }
 
-fn assigned_position(rules: &AIPersonalityRules, id: u64) -> Option<usize> {
+fn assigned_position(rules: &AIPersonalityRules, id: PlayerId) -> Option<usize> {
     if rules.personalities.is_empty() {
         return None;
     }
-    if rules.assign.is_empty() {
-        return Some(0);
-    }
-    let index = (id.saturating_sub(1) % rules.assign.len() as u64) as usize;
-    let k = rules.assign[index] as usize;
+    let Some(&k) = switches::pick(&rules.assign, id) else { return Some(0) };
+    let k = k as usize;
     Some(if k < rules.personalities.len() { k } else { 0 })
 }
 
@@ -138,7 +136,7 @@ pub const CLAIM_RANGE: i32 = 25;
 
 impl switches::Switches {
     /// The position of the player's personality in `rules` (None: the "balanced" defaults of no list).
-    fn position(&self, rules: &AIPersonalityRules, id: u64) -> Option<usize> {
+    fn position(&self, rules: &AIPersonalityRules, id: PlayerId) -> Option<usize> {
         let k = switches::pick(&self.personalities, id).copied().unwrap_or(-1);
         if k >= 0 && (k as usize) < rules.personalities.len() {
             return Some(k as usize);
@@ -148,12 +146,12 @@ impl switches::Switches {
 }
 
 impl<'a> Settings<'a> {
-    pub fn experiment_names(&self, id: u64) -> &'a std::ffi::CStr {
+    pub fn experiment_names(&self, id: PlayerId) -> &'a std::ffi::CStr {
         self.switches.experiment_names(id)
     }
 
     /// `EECPPersonality`: the player's personality.
-    pub fn rule(&self, id: u64) -> AIPersonalityRule {
+    pub fn rule(&self, id: PlayerId) -> AIPersonalityRule {
         let rules = &self.data.rules.ai_personalities;
         match self.switches.position(rules, id) {
             Some(k) => rules.personalities[k].clone(),
@@ -162,12 +160,12 @@ impl<'a> Settings<'a> {
     }
 
     /// `EECPExperiment`
-    pub fn experiment(&self, id: u64, name: &str) -> bool {
+    pub fn experiment(&self, id: PlayerId, name: &str) -> bool {
         switches::experiment(self.switches, id, name)
     }
 
     /// on when `on` names an experiment, else the rule unless `off` does
-    fn rule_on(&self, id: u64, rule: bool, on: &str, off: &str) -> bool {
+    fn rule_on(&self, id: PlayerId, rule: bool, on: &str, off: &str) -> bool {
         if self.experiment(id, on) {
             return true;
         }
@@ -175,19 +173,19 @@ impl<'a> Settings<'a> {
     }
 
     /// military.militia; TEST ONLY: EE_AI_EXP nomilitia
-    pub fn militia_on(&self, id: u64) -> bool {
+    pub fn militia_on(&self, id: PlayerId) -> bool {
         self.rule(id).militia && !self.experiment(id, "nomilitia")
     }
     /// economy.coast_fishing; nofish
-    pub fn coast_fishing_on(&self, id: u64) -> bool {
+    pub fn coast_fishing_on(&self, id: PlayerId) -> bool {
         self.rule(id).coast_fishing && !self.experiment(id, "nofish")
     }
     /// military.militia_towers; nomtower
-    pub fn militia_towers_on(&self, id: u64) -> bool {
+    pub fn militia_towers_on(&self, id: PlayerId) -> bool {
         self.rule(id).militia_towers && !self.experiment(id, "nomtower")
     }
     /// military.prehistoric_army (0: none); prearmy4 (the owner's "maybe 4 clubmen before stone"), noprearmy
-    pub fn prehistoric_army(&self, id: u64) -> i32 {
+    pub fn prehistoric_army(&self, id: PlayerId) -> i32 {
         if self.experiment(id, "prearmy4") {
             return 4;
         }
@@ -198,19 +196,19 @@ impl<'a> Settings<'a> {
         }
     }
     /// economy.forage_patches; foodeco, nofoodeco
-    pub fn forage_patches_on(&self, id: u64) -> bool {
+    pub fn forage_patches_on(&self, id: PlayerId) -> bool {
         self.rule_on(id, self.rule(id).forage_patches, "foodeco", "nofoodeco")
     }
     /// economy.claim_needed; goldfix, nogoldfix
-    pub fn claim_needed_on(&self, id: u64) -> bool {
+    pub fn claim_needed_on(&self, id: PlayerId) -> bool {
         self.rule_on(id, self.rule(id).claim_needed, "goldfix", "nogoldfix")
     }
     /// military.naval_flee; navalflee, nonavalflee
-    pub fn naval_flee_on(&self, id: u64) -> bool {
+    pub fn naval_flee_on(&self, id: PlayerId) -> bool {
         self.rule_on(id, self.rule(id).naval_flee, "navalflee", "nonavalflee")
     }
     /// economy.early_town_centers (0: the original's timers); noupgrade, nonoupgrade
-    pub fn early_town_centers(&self, id: u64) -> i32 {
+    pub fn early_town_centers(&self, id: PlayerId) -> i32 {
         if self.experiment(id, "noupgrade") {
             return 2;
         }
@@ -221,7 +219,7 @@ impl<'a> Settings<'a> {
         }
     }
     /// economy.early_trainers (0: no cap); fewbarracks, manybarracks
-    pub fn early_trainers(&self, id: u64) -> i32 {
+    pub fn early_trainers(&self, id: PlayerId) -> i32 {
         if self.experiment(id, "fewbarracks") {
             return 2;
         }
@@ -232,11 +230,11 @@ impl<'a> Settings<'a> {
         }
     }
     /// economy.patch_expand; patchexpand, nopatchexpand
-    pub fn patch_expand_on(&self, id: u64) -> bool {
+    pub fn patch_expand_on(&self, id: PlayerId) -> bool {
         self.rule_on(id, self.rule(id).patch_expand, "patchexpand", "nopatchexpand")
     }
     /// epoch_pressure.safe_bonus; safedash, nosafedash
-    pub fn safe_bonus(&self, id: u64) -> f32 {
+    pub fn safe_bonus(&self, id: PlayerId) -> f32 {
         if self.experiment(id, "safedash") {
             return 0.25;
         }
@@ -247,19 +245,19 @@ impl<'a> Settings<'a> {
         }
     }
     /// not military.stone_attacks; stonepeace, nostonepeace
-    pub fn stone_peace_on(&self, id: u64) -> bool {
+    pub fn stone_peace_on(&self, id: PlayerId) -> bool {
         self.rule_on(id, !self.rule(id).stone_attacks, "stonepeace", "nostonepeace")
     }
     /// not military.prehistoric_attacks; prepeace, noprepeace
-    pub fn prehistoric_peace_on(&self, id: u64) -> bool {
+    pub fn prehistoric_peace_on(&self, id: PlayerId) -> bool {
         self.rule_on(id, !self.rule(id).prehistoric_attacks, "prepeace", "noprepeace")
     }
     /// economy.forage_patches with the claim range; oldpatches keeps forage_patches without it
-    pub fn claim_range_on(&self, id: u64) -> bool {
+    pub fn claim_range_on(&self, id: PlayerId) -> bool {
         self.forage_patches_on(id) && !self.experiment(id, "oldpatches")
     }
     /// epoch_pressure.stone_span in minutes (0: the timer); stone22, stone30, nostone
-    pub fn stone_span(&self, id: u64) -> f32 {
+    pub fn stone_span(&self, id: PlayerId) -> f32 {
         if self.experiment(id, "stone22") {
             return 22.0;
         }
@@ -273,26 +271,26 @@ impl<'a> Settings<'a> {
         }
     }
     /// economy.demand_split; TEST ONLY: EE_AI_DEMAND overrides it
-    pub fn demand_split_on(&self, id: u64) -> bool {
+    pub fn demand_split_on(&self, id: PlayerId) -> bool {
         let demand = switches::pick(&self.switches.demand, id).copied();
         demand.unwrap_or_else(|| self.rule(id).demand_split)
     }
 
-    /// `EECPCheats`: the game's difficulty's cheats (gameoptions.yaml ai_cheats) narrowed by EE_AI_CHEATS (player
-    /// `id`'s set; 0: no player, player 1's).
-    pub fn cheats(&self, id: u64, difficulty: u32) -> AiCheats {
+    /// `EECPCheats`: the game's difficulty's cheats (gameoptions.yaml ai_cheats) narrowed by EE_AI_CHEATS (the
+    /// player's set; nature's is player 1's).
+    pub fn cheats(&self, id: PlayerId, difficulty: u32) -> AiCheats {
         let allowed = switches::pick(&self.switches.cheats, id).copied().unwrap_or(AiCheats::ALL);
         let list = &self.data.rules.game_options.difficulties;
         list.get(difficulty as usize).map_or(AiCheats::NONE, |d| AiCheats::from_bits(d.ai_cheats)).within(allowed)
     }
 
     /// `EECPCheatOn`: whether that cheat stays on
-    pub fn cheat_on(&self, id: u64, difficulty: u32, cheat: AiCheats) -> bool {
+    pub fn cheat_on(&self, id: PlayerId, difficulty: u32, cheat: AiCheats) -> bool {
         self.cheats(id, difficulty).has(cheat)
     }
 
     /// `EECPCheatNames`: the cheats that are on ("cost,reveal,..." or "none")
-    pub fn cheat_names(&self, id: u64, difficulty: u32) -> String {
+    pub fn cheat_names(&self, id: PlayerId, difficulty: u32) -> String {
         self.cheats(id, difficulty).names()
     }
 }
@@ -325,6 +323,10 @@ mod tests {
         assert!(second.hashes() && second.decisions());
     }
 
+    fn seat(number: u8) -> PlayerId {
+        PlayerId::new(number).unwrap()
+    }
+
     fn rules(n: usize, assign: Vec<i32>) -> AIPersonalityRules {
         AIPersonalityRules {
             personalities: (0..n)
@@ -338,16 +340,16 @@ mod tests {
     fn players_take_the_assignment_in_turn() {
         let r = rules(3, vec![2, 0]);
         let settings = switches::Switches::default();
-        assert_eq!(for_player(&r, 1).id, b"p2");
-        assert_eq!(for_player(&r, 2).id, b"p0");
-        assert_eq!(for_player(&r, 3).id, b"p2");
+        assert_eq!(for_player(&r, seat(1)).id, b"p2");
+        assert_eq!(for_player(&r, seat(2)).id, b"p0");
+        assert_eq!(for_player(&r, seat(3)).id, b"p2");
         // player 0 takes the first entry; a bad position the first personality
-        assert_eq!(for_player(&r, 0).id, b"p2");
-        assert_eq!(for_player(&rules(2, vec![5]), 4).id, b"p0");
-        assert_eq!(for_player(&rules(2, vec![]), 4).id, b"p0");
-        assert_eq!(for_player(&rules(0, vec![]), 4).id, b"balanced");
-        assert_eq!(settings.position(&r, 2), Some(0));
-        assert_eq!(settings.position(&rules(0, vec![]), 2), None);
+        assert_eq!(for_player(&r, seat(0)).id, b"p2");
+        assert_eq!(for_player(&rules(2, vec![5]), seat(4)).id, b"p0");
+        assert_eq!(for_player(&rules(2, vec![]), seat(4)).id, b"p0");
+        assert_eq!(for_player(&rules(0, vec![]), seat(4)).id, b"balanced");
+        assert_eq!(settings.position(&r, seat(2)), Some(0));
+        assert_eq!(settings.position(&rules(0, vec![]), seat(2)), None);
     }
 
     #[test]
@@ -373,16 +375,16 @@ mod tests {
     fn the_switches_follow_the_default_rules_without_experiments() {
         let session = crate::ai::Session::default();
         let settings = session.switches_for(Default::default());
-        let p = settings.rule(2);
-        assert_eq!(settings.militia_on(2), p.militia);
-        assert_eq!(settings.stone_peace_on(2), !p.stone_attacks);
-        assert_eq!(settings.prehistoric_peace_on(2), !p.prehistoric_attacks);
-        assert_eq!(settings.claim_range_on(2), settings.forage_patches_on(2));
-        assert_eq!(settings.stone_span(2), p.stone_span);
-        assert_eq!(settings.early_trainers(2), p.early_trainers);
-        assert!(!settings.experiment(2, "nomilitia"));
-        assert_eq!(settings.cheats(2, u32::MAX), AiCheats::NONE);
-        assert_eq!(settings.cheat_names(2, u32::MAX), "none");
+        let p = settings.rule(seat(2));
+        assert_eq!(settings.militia_on(seat(2)), p.militia);
+        assert_eq!(settings.stone_peace_on(seat(2)), !p.stone_attacks);
+        assert_eq!(settings.prehistoric_peace_on(seat(2)), !p.prehistoric_attacks);
+        assert_eq!(settings.claim_range_on(seat(2)), settings.forage_patches_on(seat(2)));
+        assert_eq!(settings.stone_span(seat(2)), p.stone_span);
+        assert_eq!(settings.early_trainers(seat(2)), p.early_trainers);
+        assert!(!settings.experiment(seat(2), "nomilitia"));
+        assert_eq!(settings.cheats(seat(2), u32::MAX), AiCheats::NONE);
+        assert_eq!(settings.cheat_names(seat(2), u32::MAX), "none");
     }
 
     #[test]
@@ -402,10 +404,10 @@ mod tests {
         let other = make("other", 4);
         let a = first.ai_session().switches_for(first.data().clone());
         let b = other.ai_session().switches_for(other.data().clone());
-        assert_eq!(a.rule(1).id, b"first");
-        assert_eq!(b.rule(1).id, b"other");
-        assert_eq!(a.cheats(1, 0), AiCheats::COST);
-        assert_eq!(b.cheats(1, 0), AiCheats::EPOCHS);
+        assert_eq!(a.rule(seat(1)).id, b"first");
+        assert_eq!(b.rule(seat(1)).id, b"other");
+        assert_eq!(a.cheats(seat(1), 0), AiCheats::COST);
+        assert_eq!(b.cheats(seat(1), 0), AiCheats::EPOCHS);
     }
 
     #[test]
@@ -418,11 +420,11 @@ mod tests {
             ..Default::default()
         });
         let local = configured.switches_for(Default::default());
-        assert!(!local.demand_split_on(1));
-        assert!(local.demand_split_on(2));
-        assert_eq!(local.stone_span(1), 22.0);
-        assert_eq!(local.stone_span(2), 30.0);
-        assert_eq!(local.experiment_names(4), c",nomilitia,stone30,");
+        assert!(!local.demand_split_on(seat(1)));
+        assert!(local.demand_split_on(seat(2)));
+        assert_eq!(local.stone_span(seat(1)), 22.0);
+        assert_eq!(local.stone_span(seat(2)), 30.0);
+        assert_eq!(local.experiment_names(seat(4)), c",nomilitia,stone30,");
         assert_eq!(local.switches.cheats, [AiCheats::NONE, AiCheats::ALL]);
         let other = crate::ai::Session::default();
         assert_eq!(other.switches_for(Default::default()).switches, &switches::Switches::default());

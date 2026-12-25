@@ -429,7 +429,7 @@ impl GoalRecord<'_> {
         }
         // The saved player ID can differ from the staging slot.
         let player = |key: Option<PlayerHandle>| w.player_id_of_addr(key).and_then(|id| w.player(id));
-        let other_id = player(other).map_or(0, |p| p.rts.player_id);
+        let other_id = player(other).map_or(0, |p| p.raw_id());
         if player(own).and_then(|p| p.saved.enemies.get(other_id as usize)).copied().unwrap_or(0) == 0 {
             return false;
         }

@@ -124,7 +124,7 @@ fn threat(world: &crate::World, unit: &crate::world::Unit, attacker: UnitHandle)
     other.rts.tile_node?;
     let mine = world.player(unit.rts.player?)?;
     let theirs = world.player(other.rts.player?)?;
-    if std::ptr::eq(mine, theirs) || mine.saved.enemies[theirs.raw_id() as usize] == 0 {
+    if std::ptr::eq(mine, theirs) || mine.saved.enemies[theirs.player_id().index()] == 0 {
         return None;
     }
     let complex = world.units().get(other.unit.complex_unit?);
@@ -302,8 +302,8 @@ pub mod game {
             credited_player: credited_player.and_then(|id| w.player_key(id)),
             category: c.map(|c| c.fields.category),
             complex_category: cx.and_then(|cx| w.class(cx.unit.unit_class?)).map(|c| c.fields.category),
-            owner: u.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.rts.player_id),
-            first: crate::ids::PlayerId::new(0).and_then(|id| w.player(id)).map_or(0, |p| p.rts.player_id),
+            owner: u.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id()),
+            first: crate::ids::PlayerId::new(0).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id()),
         };
         if let Some((handle, index)) = loss.credit(attacker, complex) {
             crate::units::player_stats::series(handle, index).raise_in(w, 1);

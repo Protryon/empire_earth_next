@@ -62,7 +62,7 @@ impl Session {
         let mut world = World::new();
         world.skip_handles(serial);
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.rts.slot = 1;
         player.saved.resource_caps[ResourceType::WOOD.index()] = 5;
         player.lists = Some(Box::default());
@@ -72,7 +72,7 @@ impl Session {
         world.set_player(PlayerId::new(1).unwrap(), player);
         world.initialize_player_groups(PlayerId::new(1).unwrap());
         let mut peer = Box::new(Player::new());
-        peer.rts.player_id = 2;
+        peer.rts.player_id = PlayerId::new(2).unwrap();
         peer.rts.slot = 2;
         peer.rts.observer_mode = false;
         peer.lists = Some(Box::default());
@@ -314,7 +314,7 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
     let mut world = World::new();
     let slot = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     player.rts.slot = 1;
     player.lists = Some(Box::default());
     world.set_player(slot, player);

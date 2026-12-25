@@ -544,7 +544,17 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
   recorded cases of the original's screens still have their `result` lines; the replays skip them.
 - The original's own box selection, right drag, frame and minimap drawing, which only their recordings ran, are gone.
 - The scenario editor's first rows and tool bar buttons are `FirstRow` and `ToolbarAction`.
+- The graphics quality is a `Quality` with its preset, and a detail level a `DetailLevel` (`menu/settings.rs`), for the form
+  and the screen alike. EE-SIM's lobby choices name the lobby's `Control`; a `--lobby` number of no control is refused.
 - Next step: a type `Statistic` for a player's 31 statistics series, which are plain numbers in about 25 files of `ee_sim`
   and `ee_game` (`units/player_stats.rs`). Their numbers stay in saves, scenario conditions, Lua and the match reports.
 - Left: the saved game's own functions (`SaveIo`, 72 files) hand status numbers on, and so do the clocks and threads of
   `rts/physics.rs`. The civilization builder's functions do too (`civilization/`, with the lane of the upgrades).
+
+## Graphics and form controls (batch 35)
+
+The rest of `rust-base1-left` joined in 163a8fee5b. Settings use `Quality` and `DetailLevel` through the form
+and the screen. The loading screen, the save form and the name box each define their control numbers in one
+place. EE-SIM validates the control in `--lobby` and reports an unknown number to the caller.
+
+The settings tour and both editors passed on Linux. See the [batch checks](modernization-passes.md#batch-35).

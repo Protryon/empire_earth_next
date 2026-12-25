@@ -111,8 +111,8 @@ impl crate::units::player::PlayerMutation for LoadedPlayer {
 }
 
 pub(crate) enum PlayerRestore {
-    Favorites { slot: Option<crate::ids::PlayerId>, player: PlayerHandle, saved: Favorites },
-    Running { slot: Option<crate::ids::PlayerId>, player: PlayerHandle, loaded: EeCpLoaded },
+    Favorites { slot: crate::ids::PlayerId, player: PlayerHandle, saved: Favorites },
+    Running { slot: crate::ids::PlayerId, player: PlayerHandle, loaded: EeCpLoaded },
 }
 
 impl PlayerRestore {
@@ -137,10 +137,10 @@ impl PlayerRestore {
 
 fn restored_fields(
     world: &mut crate::World,
-    slot: Option<crate::ids::PlayerId>,
+    slot: crate::ids::PlayerId,
     player: PlayerHandle,
 ) -> Option<&mut EeCpFields> {
-    let p = world.player_mut(slot?)?;
+    let p = world.player_mut(slot)?;
     if p.handle() != player {
         return None;
     }

@@ -80,6 +80,10 @@ impl DiplomacyHost for Form {
         }
         r
     }
+    fn player_color(&mut self, player: PlayerId, world: &ee_sim::World) -> Option<[f32; 3]> {
+        let c = world.player(player)?.objects.color;
+        Some([c.red, c.green, c.blue])
+    }
     fn player_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8> {
         game_view::player_name(&mut Ffi, player, world)
     }

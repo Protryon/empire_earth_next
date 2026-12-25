@@ -88,7 +88,7 @@ impl Resignation {
         if source.rts.observer_mode {
             return None;
         }
-        let id = PlayerId::from_index(source.rts.player_id as usize)?;
+        let id = source.rts.player_id;
         let occupant = player(world, id)?.key();
         let departed = input.departure(id, LOST).record(world, occupant, id).then_some((id, occupant));
         Some(Self { sender, local: input.is_local(id), departed })

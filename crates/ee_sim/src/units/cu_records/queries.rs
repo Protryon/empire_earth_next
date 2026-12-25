@@ -523,7 +523,7 @@ impl Query {
             Self::HeroLimit => owner().map_or(0, |p| i64::from(p.fields.hero_limit)),
             Self::JitManufacturing => owner().map_or(0, |p| i64::from(p.fields.jit_manufacturing)),
             Self::InstantBuild => owner().map_or(0, |p| i64::from(p.fields.instant_build)),
-            Self::PlayerId => owner().map_or(0, |p| i64::from(p.rts.player_id)),
+            Self::PlayerId => owner().map_or(0, |p| i64::from(p.raw_id())),
             #[cfg(test)]
             Self::WeaponTag => i64::from(cx.weapon_tag_point),
             Self::HasSound => i64::from(cx.sound.is_some()),

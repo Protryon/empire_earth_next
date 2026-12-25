@@ -91,7 +91,11 @@ pub(crate) fn on_dealt_in(world: &mut crate::World, attacker: crate::ids::Player
 }
 
 /// Placed, completed (buildings only) and idle (held only).
-pub(crate) fn unit_notice(me: CpHandle, kind: UnitEventKind, unit: UnitHandle) -> impl PlayerMutation<Output = ()> {
+pub(crate) fn unit_notice(
+    me: CpHandle,
+    kind: crate::ai::units_events::UnitStatus,
+    unit: UnitHandle,
+) -> impl PlayerMutation<Output = ()> {
     Notification::To(me, Event::Unit(unit, Notice::Status(kind)))
 }
 

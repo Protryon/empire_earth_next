@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(launcher(&world, &links), Some(dropper));
         let seat = crate::ids::PlayerId::new(2).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = 2;
+        player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(seat, player);
         world.units_mut().get_mut(complex).unwrap().rts.player = Some(seat);
         let (victim, at) = crate::combat::leaves::DropPlan::explicit_in(&world, target);

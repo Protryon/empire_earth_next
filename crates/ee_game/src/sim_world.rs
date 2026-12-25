@@ -1568,7 +1568,7 @@ mod tests {
                     (unit.rts.unit_id, unit.rts.player) = (id, Some(owner));
                     let (_, handle) = world.units_mut().insert(unit, false);
                     let mut player = Box::new(ee_sim::world::Player::new());
-                    (player.rts.player_id, player.rts.slot) = (owner.raw().into(), seat);
+                    (player.rts.player_id, player.rts.slot) = (owner, seat);
                     player.buckets[1].first = Some(handle);
                     player.buckets[1].count = 1;
                     world.set_player(owner, player);

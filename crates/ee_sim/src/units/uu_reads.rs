@@ -76,7 +76,7 @@ pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer:
         cloakable,
         cloaked,
         same,
-        !same && owner.enemy(viewer.raw_id() as usize) != 0,
+        !same && owner.enemy(viewer.player_id().index()) != 0,
     )
 }
 
@@ -265,12 +265,12 @@ mod tests {
         let mut w = crate::World::new();
         let id = crate::ids::PlayerId::new(2).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = 2;
+        owner.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         owner.saved.enemies[1] = 1;
         let owner = w.register_unplaced_player(owner);
         w.stage_player(id, owner);
         let mut other = Box::new(crate::world::Player::new());
-        other.rts.player_id = 1;
+        other.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         let other = w.register_unplaced_player(other);
         let mut linked = Box::new(crate::world::Unit::new(true));
         linked.complex.is_cloakable = true;

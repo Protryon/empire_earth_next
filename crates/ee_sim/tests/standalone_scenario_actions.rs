@@ -25,7 +25,7 @@ impl Session {
         for id in [1, 2] {
             let mut player = Box::new(Player::new());
             player.kind.kind = EeUnitsPlayerKindTag::Human;
-            player.rts.player_id = u32::from(id);
+            player.rts.player_id = PlayerId::new(id).unwrap();
             world.set_player(PlayerId::new(id).unwrap(), player);
         }
         world.restore_gameplay_seed(73);

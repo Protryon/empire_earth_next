@@ -189,8 +189,8 @@ impl Simulation for Script {
     fn sends_chat(&mut self, _handle: Option<PlayerHandle>, _index: usize) -> bool {
         self.answer(Question::Player(PlayerField::SendsChat)) != 0
     }
-    fn player_id(&mut self, _handle: Option<PlayerHandle>) -> u32 {
-        self.answer(Question::Player(PlayerField::Id)) as u32
+    fn player_id(&mut self, _handle: Option<PlayerHandle>) -> PlayerId {
+        PlayerId::from_index(self.answer(Question::Player(PlayerField::Id)) as usize).expect("a player number")
     }
 }
 impl MsgHost for Script {
@@ -940,7 +940,7 @@ fn the_whole_map_is_shown_only_with_cheats() {
     let mut world = crate::World::new();
     let mut header = FakeWorld::default();
     let mut player = Box::new(Player::new());
-    (player.rts.player_id, player.rts.slot, player.rts.sees_all) = (1, 3, false);
+    (player.rts.player_id, player.rts.slot, player.rts.sees_all) = (PlayerId::new(1).unwrap(), 3, false);
     header.rts.players[1] = Some(world.name_player(&mut player));
     let player = world.register_unplaced_player(player);
     header.rts.num_players = 2;
@@ -1203,7 +1203,7 @@ fn civilization_expiry_observes_admission_and_the_post_notice_roster() {
     let mut header = FakeWorld::default();
     let players = [0, 1, 2, 3].map(|slot| {
         let mut p = Box::new(Player::new());
-        p.rts.player_id = slot;
+        p.rts.player_id = crate::ids::PlayerId::from_index(slot as usize).unwrap();
         header.rts.players[slot as usize] = Some(world.name_player(&mut p));
         world.register_unplaced_player(p)
     });

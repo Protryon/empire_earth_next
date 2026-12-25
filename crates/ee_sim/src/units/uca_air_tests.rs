@@ -574,7 +574,7 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
         let mut world = crate::World::new();
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = if player.is_none() { 3 } else { 2 };
+        owner.rts.player_id = crate::ids::PlayerId::new(if player.is_none() { 3 } else { 2 }).unwrap();
         world.set_player(pid, owner);
         world.unit_classes_mut().insert(CARRIER_DEFAULT_CLASS, crate::world::UnitClass::new());
         let key = crate::ids::ClassId::new(10);

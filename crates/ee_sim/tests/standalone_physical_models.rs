@@ -47,7 +47,7 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
     data.media = vec![GraphicObjectHandle::opt_raw(handle)];
     world.install_data(data.into());
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = PlayerId::new(2).unwrap();
     world.set_player(seat(), player);
     (world, root)
 }

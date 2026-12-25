@@ -370,7 +370,7 @@ mod tests {
     fn a_created_ghost_knows_its_owner_and_is_published_later() {
         let mut w = crate::World::new();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = 9;
+        owner.rts.player_id = crate::ids::PlayerId::new(9).unwrap();
         let player = w.register_unplaced_player(owner);
         let id = create_in(&mut w, 1, Some(player));
         let placement = Placement::read(&w, id).unwrap();

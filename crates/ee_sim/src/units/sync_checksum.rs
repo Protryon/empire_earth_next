@@ -153,7 +153,7 @@ mod tests {
     fn standalone_checks_include_installed_player_caps_until_publication() {
         let mut world = World::new();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.player_id = 1;
+        p.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         p.saved.resource_caps[6] = 5;
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.unit_id = 19;

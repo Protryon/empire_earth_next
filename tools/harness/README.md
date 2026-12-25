@@ -164,10 +164,15 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   `--share-file saved`: after the play the host saves the game (`GateShare`), both leave through the summary, and the
   host hosts a second game that plays the save. The joiner, on a second stage and with another file of that name, gets
   the file from the host's pocket lobby; after the launch its file must equal the host's, its own must be there as
-  `GateShare (2).ees`, and both play again. `--joiner-orders`: the joiner's units gather and walk before the play, and
+  `GateShare (2).ees`, and both play again. With `--checksums` each game is compared separately. The second
+  game's byte offsets in each log and its results are in `summary.json` under `again`.
+  `--joiner-orders`: the joiner's units gather and walk before the play, and
   both ends' game logs must hold the same orders, all the joiner's.
   `--mod-map`: the host chooses a random map and a map size (240 tiles) of a mod that the run stages; both machines
   must have a map of that size.
+- `--check-citizens` adds two computers and sets the host, joiner and first computer to 12, 7 and 8 citizens.
+  The other computer keeps 5. Both logs must show those four counts in the first second of play.
+  This also enables `--checksums 1` by default.
 - `--ai-players N`: the host adds N computers through the staging room's slot lists. `--time-factor F` runs both ends
   F x real time, `--max-game-seconds S` plays to that game time.
 - `--checksums`: both ends write the simulation's checksums after every physics tick (`EE_TEST_CHECKSUMS=<file>`, taken
@@ -200,8 +205,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
 - `--close-window room-joiner|room-host|play-joiner|play-host[-silent]`: the joiner or the host closes its window, in the
   room or after 15 s of play; with `-silent` the other one is stopped and answers nothing. The closed program must have
   ended by itself within 2 s, and in the room the other one must see it go. `leaves` above and below checks the time too.
-- `--scenario FILE`: both play this scenario (`.scn`, two open players). With `--skip-cinematic` it must open with a
-  cinematic of over 20 s: the joiner's Escape must leave it running at both ends, the host's must end it at both.
+- `--scenario FILE`: both play this scenario (`.scn`, two open players). With `--skip-cinematic [escape|f1]` it must open
+  with a cinematic lasting over 20 s. The joiner's key must leave it running at both ends and the host's key must
+  end it at both, even with an OK notice over the game. The default key is Escape.
 - `--lost-host leaves|exits`: three players, whose host leaves the running game after 15 s, by its window's close or by
   Exit game. Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
   without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are

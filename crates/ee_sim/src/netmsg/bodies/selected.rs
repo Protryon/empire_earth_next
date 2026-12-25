@@ -130,7 +130,7 @@ impl SelectedOrders {
             }
             SelectedInput::Pack(pack) => {
                 v.group_unit(group, 0)?;
-                SelectionOrder::Pack { pack, id: i64::from(v.player_id(player)), map }
+                SelectionOrder::Pack { pack, id: i64::from(v.player_id(player).raw()), map }
             }
             SelectedInput::Research { unit, change } => SelectionOrder::Research { kind: v.living_type(unit)?, change },
         };

@@ -5,7 +5,7 @@ fn reset_binds_the_staged_owner_and_preserves_the_controller() {
     let tree = world.tech_mut().new_tree();
     let mut player = Box::new(crate::world::Player::new());
     player.objects.technologies = Some(tree);
-    player.rts.player_id = 5;
+    player.rts.player_id = crate::ids::PlayerId::new(5).unwrap();
     player.fields.population_limit_bonus = 22;
     let handle = RegisterPlayer(player).install(&mut world);
     FinishReset { handle, target: ResetTarget::Controller(NewKind::Human), bind_tree: true }.finish(&mut world);
@@ -27,7 +27,7 @@ fn installation_rebinds_the_tree_with_the_player_id_even_when_the_slot_is_unchan
     let tree = world.tech_mut().new_tree();
     let mut player = Box::new(crate::world::Player::new());
     player.objects.technologies = Some(tree);
-    player.rts.player_id = 7;
+    player.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     let handle = RegisterPlayer(player).install(&mut world);
     let install = |slot, binding| InstallPlayer { slot, handle: Some(handle), binding };
     world.tech_mut().tree_fields_mut(tree).player_index = 4;
@@ -99,11 +99,11 @@ fn owners_are_fully_registered_until_their_final_detach() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut old = Box::new(crate::world::Player::new());
-    old.rts.player_id = 1;
+    old.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     let installed = world.name_player(&mut old);
     world.set_player(slot, old);
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     let p = RegisterPlayer(player).install(&mut world);
     let pl = world.player_by_handle_mut(p).unwrap();
     prepare_controller(pl, NewKind::Human);
@@ -277,7 +277,7 @@ fn two_worlds_sharing_player_town_and_herd_handles_stay_isolated() {
             w.tech_mut().index_database_node(epoch, 0, node);
 
             let mut pl = Box::new(crate::world::Player::new());
-            pl.rts.player_id = 1;
+            pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             pl.objects.technologies = Some(tree);
             pl.lists = Some(Box::default());
             pl.lists.as_mut().unwrap().towns = vec![Some(TOWN_A), Some(TOWN_B)];

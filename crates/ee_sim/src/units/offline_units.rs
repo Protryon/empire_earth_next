@@ -343,7 +343,7 @@ impl UnitArchive {
         if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
-        if player.is_some_and(|id| world.player(id).is_none_or(|p| p.raw_id() != u32::from(id.raw()))) {
+        if player.is_some_and(|id| world.player(id).is_none_or(|p| p.player_id() != id)) {
             return Err("missing unit seat");
         }
         let complete_turn = matches!(links, TurnLinks::Capture);
@@ -379,7 +379,7 @@ impl UnitArchive {
             let owner = r.player.ok_or("unowned unit")?;
             let seat = world.player(owner).ok_or("missing unit owner")?;
             if id.player() != Some(owner)
-                || seat.raw_id() != u32::from(owner.raw())
+                || seat.player_id() != owner
                 || ids.resolve(id) != Ok(key)
                 || entry.saved_id.is_some_and(|s| s != id)
                 || world.units().id_by_saved(id) != entry.saved_id.map(|_| key)

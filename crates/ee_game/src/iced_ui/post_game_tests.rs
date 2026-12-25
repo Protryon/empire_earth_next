@@ -684,8 +684,8 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(ee_sim::world::Player::new());
-        player.rts.player_id = id;
-        player.rts.slot = id as u8;
+        player.rts.player_id = ee_sim::ids::PlayerId::new(id).unwrap();
+        player.rts.slot = id;
         player.rts.observer_mode = false;
         player.saved.game_result = 0;
         player.kind.kind = if id == 1 { Human } else { Computer };

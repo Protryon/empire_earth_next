@@ -184,7 +184,7 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let slot = PlayerId::new(1).unwrap();
     let install = |world: &mut crate::World| {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         world.areas_mut().herd_fields_mut(herd).unwrap().id = 17;
         player.lists = Some(Box::default());

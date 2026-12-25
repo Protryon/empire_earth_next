@@ -60,7 +60,7 @@ fn world() -> World {
     let mut w = World::default();
     w.actors = (w.session().update(|world| {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         let own = PlayerId::new(1).unwrap();
         world.set_player(own, player);
         let handles = [11u16, 22, 33, 44].map(|n| {
@@ -331,10 +331,10 @@ fn suits_an_enemy_target() {
     let victim = ClassId::new(1);
     let (attacker, target) = w.session().update(|world| {
         let mut own = Box::new(Player::new());
-        own.rts.player_id = 1;
+        own.rts.player_id = PlayerId::new(1).unwrap();
         own.saved.enemies[3] = 1;
         let mut other = Box::new(Player::new());
-        other.rts.player_id = 3;
+        other.rts.player_id = PlayerId::new(3).unwrap();
         world.set_player(one, own);
         world.set_player(two, other);
         let mut class = UnitClass::new();

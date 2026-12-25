@@ -21,7 +21,7 @@ pub(crate) fn ui_set_lag_status(lag: u16, status: u8) {
 }
 
 /// `gUserInterface->SetLoadPercent(player, percent)` (0x443).
-pub(crate) fn ui_set_load_percent(player: i32, percent: u32) {
+pub(crate) fn ui_set_load_percent(player: u32, percent: u32) {
     UiSignal::PlayerLoadPercent { player, percent }.post();
 }
 

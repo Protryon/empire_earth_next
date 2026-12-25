@@ -49361,3 +49361,10 @@ A single run says little about a race. Thirty rounds of the same few steps in on
   which the first player leaves: afterwards each end goes on alone, with a scenario or without one.
 - **Where else:** whoever loads units with the numbers of living ones must first empty every list that knows units by
   number.
+
+## The controls exercise clicked a barracks button with the capitol selected (2026-12-25)
+
+The house cost wood and stone as expected. The second lasso then selected the capitol alone, as recorded
+by `boxselect` in `ui-state.txt`. All four citizens had still been selected before that lasso. The test
+now keeps them for both buildings and checks the selection before using either command. The hot key, the
+button, the ground clicks and the proof of each purchase are unchanged.

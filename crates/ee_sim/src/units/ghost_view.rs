@@ -252,7 +252,7 @@ mod tests {
         upgrade.links.model = Some(GraphicObjectHandle::fixture(47));
         let stats = world.register_upgrade(upgrade);
         let mut owner = Box::new(Player::new());
-        owner.rts.player_id = 12;
+        owner.rts.player_id = crate::ids::PlayerId::new(12).unwrap();
         owner.objects.upgrades = vec![None, Some(stats)];
         let handle = world.register_unplaced_player(owner);
         let id = world.register_ghost(GhostObj::default());

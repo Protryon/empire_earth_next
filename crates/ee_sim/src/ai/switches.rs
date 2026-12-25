@@ -9,6 +9,7 @@
 //! The values stay as the C++ kept them; the C++'s accessors (EECPExperiment, EECPPersonality, EECPCheats,
 //! EECPDemandSplitOn) ask here.
 
+use crate::ids::PlayerId;
 use std::ffi::{CStr, CString};
 
 /// What a difficulty lets a computer player do that a human may not (`ai_cheats` of gameoptions.yaml).
@@ -144,23 +145,19 @@ pub fn parse(
     s
 }
 
-/// The entry of a list for the player `id` (player 1 the first; player 0 too)
-pub fn pick<T>(list: &[T], id: u64) -> Option<&T> {
-    if list.is_empty() {
-        return None;
-    }
-    let i = id.saturating_sub(1) as usize % list.len();
-    list.get(i)
+/// A player's entry of a list: player 1 has the first, and so has nature.
+pub fn pick<T>(list: &[T], id: PlayerId) -> Option<&T> {
+    list.get(id.index().saturating_sub(1).checked_rem(list.len())?)
 }
 
 /// Whether the player's experiments name `name`
-pub fn experiment(s: &Switches, id: u64, name: &str) -> bool {
+pub fn experiment(s: &Switches, id: PlayerId, name: &str) -> bool {
     pick(&s.experiments, id).is_some_and(|set| set.to_str().is_ok_and(|t| t.contains(&format!(",{name},"))))
 }
 
 impl Switches {
     /// The seat's set as ",a,b," or "-" for no experiments.
-    pub fn experiment_names(&self, id: u64) -> &CStr {
+    pub fn experiment_names(&self, id: PlayerId) -> &CStr {
         match pick(&self.experiments, id) {
             Some(set) if set.as_bytes().len() > 2 => set.as_c_str(),
             _ => c"-",
@@ -171,6 +168,10 @@ impl Switches {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seat(number: u8) -> PlayerId {
+        PlayerId::new(number).unwrap()
+    }
 
     fn run(p: Option<&str>, d: Option<&str>, c: Option<&str>, e: Option<&str>) -> (Switches, Vec<String>) {
         let mut warned = Vec::new();
@@ -188,8 +189,8 @@ mod tests {
         let (s, w) = run(None, Some(""), None, Some(""));
         assert_eq!(s, Switches::default());
         assert!(w.is_empty());
-        assert_eq!(pick(&s.cheats, 3), None);
-        assert!(!experiment(&s, 1, "x"));
+        assert_eq!(pick(&s.cheats, seat(3)), None);
+        assert!(!experiment(&s, seat(1), "x"));
     }
 
     #[test]
@@ -198,11 +199,11 @@ mod tests {
         assert_eq!(s.personalities, vec![2, 0]);
         assert_eq!(w, vec!["EE-AI EE_AI_PERSONALITY: unknown personality 'nope' ignored\n".to_string()]);
         assert_eq!(
-            (pick(&s.personalities, 1), pick(&s.personalities, 2), pick(&s.personalities, 3)),
+            (pick(&s.personalities, seat(1)), pick(&s.personalities, seat(2)), pick(&s.personalities, seat(3))),
             (Some(&2), Some(&0), Some(&2))
         );
-        assert_eq!(pick(&s.personalities, 0), Some(&2)); // player 0 takes the first
-                                                         // a trailing comma is an empty, unknown name
+        assert_eq!(pick(&s.personalities, seat(0)), Some(&2)); // player 0 takes the first
+                                                               // a trailing comma is an empty, unknown name
         let (s, w) = run(Some("classic,"), None, None, None);
         assert_eq!((s.personalities.len(), w.len()), (1, 1));
     }
@@ -232,9 +233,9 @@ mod tests {
     fn experiments() {
         let (s, _) = run(None, None, None, Some("a+b/-/c"));
         assert_eq!(s.experiments[0].to_str().unwrap(), ",a,b,");
-        assert!(experiment(&s, 1, "a") && experiment(&s, 1, "b") && !experiment(&s, 1, "c"));
-        assert!(!experiment(&s, 2, "-x") && experiment(&s, 2, "-"));
-        assert!(experiment(&s, 3, "c") && experiment(&s, 4, "a"));
+        assert!(experiment(&s, seat(1), "a") && experiment(&s, seat(1), "b") && !experiment(&s, seat(1), "c"));
+        assert!(!experiment(&s, seat(2), "-x") && experiment(&s, seat(2), "-"));
+        assert!(experiment(&s, seat(3), "c") && experiment(&s, seat(4), "a"));
         assert_eq!(s.experiments[1].to_str().unwrap(), ",-,");
     }
 }

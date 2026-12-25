@@ -113,7 +113,7 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
     let (key, handle) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let mut p = Box::new(Player::new());
-    p.rts.player_id = 2;
+    p.rts.player_id = PlayerId::new(2).unwrap();
     p.lists = Some(Box::default());
     p.rts.unit_count = 1;
     p.objects.first_unit = Some(handle);

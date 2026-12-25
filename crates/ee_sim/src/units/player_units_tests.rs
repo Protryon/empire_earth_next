@@ -976,7 +976,7 @@ fn kills_are_queued_once_unless_forced() {
 #[test]
 fn rts_checksum_writes_the_name_then_both_fixed_tags() {
     let mut p = crate::world::Player::new();
-    p.rts.player_id = 2;
+    p.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     p.rts.unit_count = 2;
     p.rts.next_unique_id = 0x81;
     let mut out = ee_base::error::checksum::ErrorChecksum::new(true);
@@ -1241,7 +1241,7 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     assert_eq!(queue_kill_in(&mut world, source(), handle, false), None);
     assert!(!world.units().get_by_handle(handle).unwrap().rts.is_queued_for_delete);
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 7;
+    player.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     player.lists = Some(Box::<EeUnitsPlayerLists>::default());
     let staged = world.register_unplaced_player(player);
     world.stage_player(slot, staged);
@@ -1264,7 +1264,7 @@ fn swaps_debit_population_without_logging_a_loss() {
     use crate::world::{Unit, UnitClass};
     let mut w = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.rts.player_id = 1;
+    owner.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     owner.saved.population_count = 6;
     let player = w.register_unplaced_player(owner);
     let mut class = UnitClass::new();

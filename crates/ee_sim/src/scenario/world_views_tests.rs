@@ -691,7 +691,7 @@ fn player_effect_fixture(
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let mut p = Box::new(crate::world::Player::new());
-    p.rts.player_id = 2;
+    p.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     p.fields.share_bonus = 4;
     world.set_player(slot, p);
     header.rts.players[2] = Some(world.player(slot).unwrap().handle());
@@ -707,7 +707,7 @@ fn published_slot_identity_survives_without_binding_a_different_players_records(
     let (_, mut second, _, _) = player_effect_fixture();
     second.skip_handles(9);
     let mut other = Box::new(crate::world::Player::new());
-    other.rts.player_id = 2;
+    other.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     second.set_player(slot, other);
     first.player_mut(slot).unwrap().objects.computer_player = Some(crate::ids::PlayerHandle::fixture(0x1234));
     header.fields.current_player = 2;
@@ -736,7 +736,7 @@ fn deferred_computer_choice_uses_player_id_and_filters_human_and_missing_slots()
     let (header, mut world, slot, manager) = player_effect_fixture();
     let published = header.publish_in(&mut world);
     let player = world.player_mut(slot).unwrap();
-    player.rts.player_id = 3;
+    player.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
     player.kind.kind = EeUnitsPlayerKindTag::Human;
     let mut edit = ScenarioEdit::new(&mut world, Some(published));
     assert_eq!(edit.computer_target(p(2)), None);

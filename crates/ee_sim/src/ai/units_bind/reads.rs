@@ -4,7 +4,7 @@ use super::*;
 
 /// `ai.me()`
 pub(super) fn lua_me(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    l.push_integer(input.actor(l).map_or(0, |me| i64::from(me.id())));
+    l.push_integer(input.actor(l).map_or(0, |me| i64::from(me.player_id().raw())));
     1
 }
 
@@ -30,7 +30,7 @@ pub(super) fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let players = input.players_in(world);
         let present = players.map(|p| p.is_some());
         let allies =
-            players.map(|p| Some(Allies::read(&world.teams, p.filter(|p| !p.observer())?.player_id()?, &present, 0)));
+            players.map(|p| Some(Allies::read(&world.teams, p.filter(|p| !p.observer())?.player_id(), &present, 0)));
         let alive = players.map(|p| p.is_some_and(|p| p.first_unit_in(world).is_some()));
         let teams = allies.iter().flatten().any(|page| page.more).then(|| world.teams.clone());
         let seat = g.read_in(world).expect("registered player");
@@ -40,7 +40,7 @@ pub(super) fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     other.player_id(),
                     other.key() == me.key(),
                     me.allied(&other),
-                    other.enemy(me.id() as usize) != 0,
+                    other.enemy(me.player_id().index()) != 0,
                     seat.human_controller(&other),
                     l.copy_bytes(other.player().names.name.bytes()),
                     other.color(),
@@ -57,7 +57,7 @@ pub(super) fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let (Some(other), Some(mut page)) = (player, list) else { continue };
         let (seat, mine, ally, hostile, human, name, color) = other;
         l.new_table();
-        set_int(l, c"id", seat.map_or(0, |seat| seat.raw().into()));
+        set_int(l, c"id", seat.raw().into());
         set_bool(l, c"me", mine);
         set_bool(l, c"ally", !mine && ally);
         set_bool(l, c"enemy", !ally);
@@ -73,7 +73,7 @@ pub(super) fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if !page.more {
                 break;
             }
-            let Some(seat) = seat else { break };
+
             page = crate::ai::lua_host::player_allies(l, seat, &present, na as usize);
         }
         l.set_field(-2, c"allies");
@@ -808,7 +808,7 @@ fn tile_info(l: LuaCtx<'_>, input: BindingWorld<'_>, test: bool) -> i32 {
             None => crate::world::MapView::from_world(world)?,
         };
         let tile = map.tile(i64::from(x), i64::from(y))?;
-        let explored = test || tile.visibility(me.id() as usize) > 0 || me.sees_all();
+        let explored = test || tile.visibility(me.player_id().index()) > 0 || me.sees_all();
         let details = explored.then(|| {
             let regions =
                 Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));

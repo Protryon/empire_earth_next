@@ -209,7 +209,7 @@ impl OrderHost for CommandContext<'_> {
         Some(current_player(world)?.key())
     }
     fn player_id(&mut self, world: &World) -> Option<PlayerId> {
-        current_player(world)?.player_id()
+        current_player(world).map(|p| p.player_id())
     }
     fn is_enemy(&mut self, player: PlayerId, world: &World) -> bool {
         let enemies = current_player(world).map(|current| current.player().saved.enemies);
@@ -268,7 +268,7 @@ impl OrderHost for CommandContext<'_> {
         Some(unit_view(unit, world)?.player()?.key())
     }
     fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId {
-        unit_view(unit, world).and_then(|unit| unit.player()?.player_id()).unwrap_or(PlayerId::GAIA)
+        unit_view(unit, world).and_then(|unit| unit.player()).map_or(PlayerId::GAIA, |owner| owner.player_id())
     }
     fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.complex_key()

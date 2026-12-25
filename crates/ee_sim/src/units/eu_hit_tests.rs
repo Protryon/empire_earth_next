@@ -232,11 +232,11 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
     let mine = PlayerId::new(1).unwrap();
     let theirs = PlayerId::new(2).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.saved.enemies[2] = 1;
     world.set_player(mine, player);
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     world.set_player(theirs, player);
     let ordinary = ClassId::new(1);
     let projectile = ClassId::new(2);

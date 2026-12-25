@@ -202,7 +202,7 @@ fn load_player(
     };
     let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source: destination.source };
     Error::check(super::player_archive::load_player(owner, player, archive, sim_world))?;
-    if super::records::player_rts(player, sim_world).player_id != u32::from(place.raw()) {
+    if super::records::player_id(player, sim_world) != place {
         return Err(Error::Failed);
     }
     if kind != 1 {
@@ -220,7 +220,7 @@ fn load_player(
             }
             if ai != b"none" && crate::cp_engine::entry_by_id(&ai).is_none() {
                 // SAFETY: the loaded player's record
-                let id = super::records::player_rts(player, sim_world).player_id;
+                let id = super::records::player_id(player, sim_world).raw();
                 crate::ai_host::engine_log(&sim_world.shared.log,&format!(
                     "the saved game's player {id} plays the AI '{}', which Data/ai/ais.json does not list: the game cannot be loaded",
                     String::from_utf8_lossy(&ai)
@@ -1031,7 +1031,7 @@ mod tests {
         let [first, second] = owner.update(std::panic::Location::caller(), |world| {
             [1, 2].map(|id| {
                 let mut player = Box::new(ee_sim::world::Player::new());
-                player.rts.player_id = id;
+                player.rts.player_id = PlayerId::new(id).unwrap();
                 player.saved.shared_los = true;
                 player.lists = Some(Box::default());
                 world.register_unplaced_player(player)

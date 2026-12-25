@@ -320,7 +320,9 @@ pub fn unit_ref(word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
     let mut id: u32 = 0xffff_ffff;
     for u in gc::map::tile_units(tile, sim_world) {
-        if gc::records::owner_of(u, sim_world).is_some_and(|player| gc::player_id(player, sim_world) != 0) {
+        if gc::records::owner_of(u, sim_world)
+            .is_some_and(|player| gc::records::player_id(player, sim_world) != ee_sim::ids::PlayerId::GAIA)
+        {
             id = gc::unit_id(u, sim_world) as u32;
         }
     }

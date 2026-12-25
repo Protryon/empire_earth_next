@@ -9,7 +9,7 @@ use crate::ai::switches::AiCheats;
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
-use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{CenterHandle, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -311,7 +311,7 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
 
 #[test]
 fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
-    use crate::ids::{ClassId, PlayerId};
+    use crate::ids::ClassId;
     use crate::units::{player_econ::PopulationRules, player_kind::EeUnitsPlayerKindTag};
     use crate::world::{Map, Player, Unit, UnitClass};
     let mut world = crate::World::new();
@@ -346,27 +346,27 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let mut player = Box::new(Player::new_computer());
     player.kind.kind = EeUnitsPlayerKindTag::Computer;
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.objects.technologies = Some(tree);
     player.objects.first_unit = Some(handle);
     let owner = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut human = Box::new(Player::new());
     human.kind.kind = EeUnitsPlayerKindTag::Human;
-    human.rts.player_id = 7;
+    human.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     human.rts.save_vis_map = true;
     world.set_player(observer, human);
 
-    assert!(retirement_targets(&world, owner, 1).is_empty());
+    assert!(retirement_targets(&world, owner, PlayerId::new(1).unwrap()).is_empty());
     world.population_rules =
         Some(PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 1, wonders_to_win: 1 });
-    assert_eq!(retirement_targets(&world, owner, 1), [handle]);
+    assert_eq!(retirement_targets(&world, owner, PlayerId::new(1).unwrap()), [handle]);
     world.player_mut(observer).unwrap().rts.save_vis_map = false;
-    assert!(retirement_targets(&world, owner, 1).is_empty());
+    assert!(retirement_targets(&world, owner, PlayerId::new(1).unwrap()).is_empty());
     world.player_mut(observer).unwrap().rts.save_vis_map = true;
     world.tech_mut().fields_mut(node).is_obsolete = false;
     world.tech_mut().fields_mut(node).obsolete_epoch = 9 + 1;
-    assert!(retirement_targets(&world, owner, 1).is_empty());
+    assert!(retirement_targets(&world, owner, PlayerId::new(1).unwrap()).is_empty());
 }
 
 #[test]

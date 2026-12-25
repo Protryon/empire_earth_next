@@ -18,6 +18,7 @@ csv = "1.4.0"
 # the iced UI (docs/progress/iced-migration-plan.md)
 ee_iced = { path = "../ee_iced" }
 iced_core = "0.14.0"
+unicode-segmentation = "1.13"
 iced_widget = { version = "0.14.0", default-features = false, features = ["image", "wgpu"] }
 ee_audio = { path = "../ee_audio" }
 ee_base = { path = "../ee_base" }
