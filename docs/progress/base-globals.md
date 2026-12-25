@@ -258,6 +258,10 @@ other. In `ee_net` three queues had two locks each, one inside the other; they h
 | the mixer's `sources`, then the performance; its `state`, `stats` | `mixer/mixer.rs`, `dmusic/seam.rs` | nothing else | stay: the device's thread takes them for each buffer |
 | the mixers, managers and nodes of the engine; the path; the device | `sound/engine.rs`, `managerobj.rs`, `mixer/plugin.rs` | nothing | stay. The device's thread is waited for outside all of them |
 
+A load that finishes after another load of the same sound uses the first load’s sample. A load that finishes after
+shutdown finds no categories and fails. In both cases the temporary sample goes back to the mixer when the load
+returns. The sound objects’ replay tests both orders by making the second call during the file lookup.
+
 `ee_net`:
 
 | Lock | Where | Under it | Verdict |

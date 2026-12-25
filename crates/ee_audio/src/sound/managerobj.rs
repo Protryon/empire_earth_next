@@ -5,7 +5,7 @@
 //! and the calls that always succeeded return nothing.
 //!
 //! The lock order is a manager's menu music, its state, then a leaf (its path, a node, the mixer's channels). A load
-//! finds, reads and decodes its file under the manager's state lock, as the original did.
+//! releases the state lock for decoding, then checks the manager again before installing the sample.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -157,6 +157,15 @@ struct Objects<'a> {
     decoded: Option<Sample>,
 }
 
+impl Drop for Objects<'_> {
+    fn drop(&mut self) {
+        // A concurrent load may have won, the manager closed, or the screen switched tracks.
+        if let Some(sample) = self.decoded.take() {
+            self.mixer.delete_sample(sample);
+        }
+    }
+}
+
 impl<'a> Objects<'a> {
     fn of(manager: &'a Manager) -> Self {
         Self { mixer: &*manager.mixer, path: &manager.path, file: None, decoded: None }
@@ -288,13 +297,6 @@ impl Manager {
         objects
     }
 
-    /// The sample that [`Self::decode`] made and no load took goes.
-    fn drop_unused(&self, objects: Objects<'_>) {
-        if let Some(sample) = objects.decoded {
-            self.mixer.delete_sample(sample);
-        }
-    }
-
     fn load(&self, name: &[u8], category: CategoryId, max_instances: u32) -> Option<SampleId> {
         let known = self.locked(|s, h| {
             (!s.needs_file(name, category, max_instances)).then(|| s.load(h, name, category, max_instances))
@@ -304,9 +306,7 @@ impl Manager {
         }
         let mut objects = self.decode(name);
         objects.file.as_ref()?;
-        let loaded = self.locked(|s, _| s.load(&mut objects, name, category, max_instances));
-        self.drop_unused(objects); // another thread loaded it meanwhile
-        loaded
+        self.locked(|s, _| s.load(&mut objects, name, category, max_instances))
     }
 
     /// The scavenger's pass, once a second: it retires finished or silent channels, detaches the samples of silent
@@ -325,9 +325,9 @@ impl Manager {
         let Some(name) = self.menu_music.lock().wanted().map(<[u8]>::to_vec) else { return };
         let mut objects = self.decode(&name);
         super::menu_music::loaded(&mut self.menu_music.lock(), me, &name, || {
+            objects.file.as_ref()?;
             self.locked(|s, _| s.load(&mut objects, &name, CategoryId(0), 1))
         });
-        self.drop_unused(objects); // the screen changed its mind, or the track was there already
     }
 
     fn update_one_shots(&self) {
@@ -523,7 +523,8 @@ impl SoundManagerId {
     pub(super) fn find_untraced(self, id: InstanceId) -> Option<Node> {
         let me = self.get()?;
         let state = me.state.untraced();
-        state.find_instance(&Objects::of(&me), id)
+        let objects = Objects::of(&me);
+        state.find_instance(&objects, id)
     }
 
     /// The manager's mixer (`None`: no such manager).

@@ -1217,8 +1217,8 @@ impl Replay {
     }
 }
 
-/// The original looked for a sound's file and decoded it under the manager's lock. We look under the lock whether the file
-/// is needed, let the lock go for the rest, and take it again. The trace of a load as the original's.
+/// Check that decoding ran outside the lock. For comparison with the original trace, put the first
+/// node allocation back before the decode and join the two critical sections.
 fn decoded_under_the_lock(line: &str) -> String {
     let mut calls: Vec<&str> = line.split(' ').collect();
     let Some(find) = calls.iter().position(|call| call.starts_with("find:")) else { return line.into() };
@@ -1228,9 +1228,16 @@ fn decoded_under_the_lock(line: &str) -> String {
     };
     let freed = calls.remove(find - 1);
     let again = format!("E{lock}");
-    match calls[find..].iter().position(|call| *call == again) {
-        Some(i) => drop(calls.remove(find + i)),
-        None => calls.push(freed), // no such file: nothing to do under the lock
+    if calls[find..].iter().any(|call| call.starts_with("loadwave:")) {
+        assert!(calls[find].starts_with("loadwave:"), "{line}");
+        assert_eq!(calls.remove(find + 1), again, "{line}");
+        if calls[find + 1].starts_with('E') {
+            // The old node pool traced a lock and unlock on each allocation.
+            assert_eq!(calls[find + 2].strip_prefix('L'), calls[find + 1].strip_prefix('E'));
+            calls[find..find + 3].rotate_left(1);
+        }
+    } else {
+        calls.push(freed); // missing file
     }
     calls.join(" ")
 }
@@ -1344,6 +1351,26 @@ fn manager_handles() {
     assert_eq!(m.play(sample_id(77), 1.0, 0.0, 1.0, false), None);
     assert_eq!(m.get_and_reference(instance_id(77)), None);
     assert_eq!(m.sample_id(instance_id(77)), None);
+    // Finish another load of the same sound while the first is looking up its file.
+    m.set_path(Some(Arc::new(move |name| {
+        m.set_path(Some(Arc::new(find_file)));
+        assert_eq!(m.load(name.as_bytes(), CategoryId(0), 1), Some(sample_id(0)));
+        find_file(name)
+    })));
+    assert_eq!(m.load(b"race.wav", CategoryId(0), 1), Some(sample_id(0)));
+    assert_eq!(w(|w| w.samples.len()), 1);
+    m.unload(sample_id(0)).unwrap();
+    assert_eq!(w(|w| w.samples.len()), 1);
+    m.unload(sample_id(0)).unwrap();
+    assert!(w(|w| w.samples.is_empty()));
+
+    // Teardown can also finish while a file is being looked up.
+    m.set_path(Some(Arc::new(move |name| {
+        m.destroy();
+        find_file(name)
+    })));
+    assert_eq!(m.load(b"late.wav", CategoryId(0), 1), None);
+    assert!(w(|w| w.samples.is_empty()));
     r.run("delmgr", "");
     // the destroyed manager's handle names nothing, and a new manager never takes it
     assert_eq!(m.available_channels(), None);

@@ -280,7 +280,6 @@ pub struct SoundManager {
     pub sounds: Vec<Sound>,
     pub categories: Vec<Option<Category>>,
     pub paused_instances: BTreeMap<InstanceId, Node>,
-    pub category_count: u32,
     pub available_channels: u32,
     pub next_instance_id: InstanceId,
     /// What became of the plays since the last [`SoundManager::take_stats`] (`EE_SOUND_STATS`).
@@ -336,7 +335,6 @@ impl SoundManager {
             sounds: Vec::new(),
             categories: vec![None; category_count as usize],
             paused_instances: BTreeMap::new(),
-            category_count,
             available_channels,
             next_instance_id: InstanceId(0),
             stats: PlayStats::default(),
@@ -369,6 +367,8 @@ impl SoundManager {
     /// The destructor's part after the thread and lock are gone: drops the paused queue's and map's references,
     /// deletes every loaded sample and drops its nodes, stops and destroys the mixer's channels.
     pub fn destroy(&mut self, h: &mut impl Host) {
+        // A load returning from the decoder must not install a sample after teardown.
+        self.categories.clear();
         for n in std::mem::take(&mut self.paused) {
             h.node_dereference(n);
         }
@@ -700,7 +700,7 @@ impl SoundManager {
     /// Whether [`Self::load`] would decode the sound's file: no instance of the sound is there to be duplicated.
     pub fn needs_file(&self, name: &[u8], category: CategoryId, max_instances: u32) -> bool {
         let loaded = |s: &Sound| s.name == name && s.instances.as_ref().is_some_and(|i| !i.is_empty());
-        category.0 < self.category_count
+        category.index() < self.categories.len()
             && self.available_channels.min(max_instances) > 0
             && !self.sounds.iter().any(loaded)
     }
@@ -715,7 +715,7 @@ impl SoundManager {
         category: CategoryId,
         max_instances: u32,
     ) -> Option<SampleId> {
-        if category.0 >= self.category_count || max_instances == 0 {
+        if category.index() >= self.categories.len() || max_instances == 0 {
             return None;
         }
         let file = h.find_file(name)?;
