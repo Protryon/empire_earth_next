@@ -107,7 +107,7 @@ impl Cm {
                 let rect = crate::astar::sectors::sector_rect(x, y, sector_size, p.size);
                 let sr = &mut obj.rec;
                 sr.id = sid;
-                sr.center = EeHullPoint::new(rect.center_x, rect.center_y);
+                sr.center = TilePoint::new(rect.center_x, rect.center_y);
                 sr.bounds.top = rect.top;
                 sr.bounds.left = rect.left;
                 sr.bounds.bottom = rect.bottom;

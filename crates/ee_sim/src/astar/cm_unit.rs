@@ -396,8 +396,7 @@ mod game {
                 }
                 let mut tiles = Vec::new();
                 let note = footprint_note(world, unit, &mut tiles);
-                let points: Vec<_> =
-                    tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
+                let points: Vec<_> = tiles.into_iter().map(|[x, y]| TilePoint::new(x, y)).collect();
                 drop(note);
                 crate::astar::cm_passes::queue_wall_tiles(world, &points);
                 Some((q, Some(now)))

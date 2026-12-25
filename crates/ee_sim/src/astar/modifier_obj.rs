@@ -10,6 +10,7 @@
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
+use crate::astar::hull::distance_squared_f;
 use crate::astar::kinds::MachineType;
 use crate::astar::kinds::{mask_index, TileKind};
 use crate::astar::machine::TileStep;
@@ -174,13 +175,6 @@ fn storm_state(s: &StormShaper, start: crate::astar::continent_grid::TilePoint) 
     }
 }
 
-/// `U2DPoint<long>::DistanceToSquaredF`: the x term squared as a float plus the y term's.
-pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
-    let dx = ax.wrapping_sub(bx);
-    let dy = ay.wrapping_sub(by);
-    dx.wrapping_mul(dx) as f32 + dy.wrapping_mul(dy) as f32
-}
-
 impl TileQuery<'_> {
     /// The tile modifier’s `GetCost` (slot +0x04).
     pub(crate) fn cost(&self, step: TileStep) -> i32 {
@@ -235,7 +229,7 @@ impl TilePlan {
         match self.0 {
             Kind::Attackable { range_squared, .. } => {
                 let Some(tile) = node else { return true };
-                if distance_squared_f(tile.x, tile.y, g.destination.x, g.destination.y) <= range_squared {
+                if distance_squared_f(tile, g.destination) <= range_squared {
                     g.destination = tile;
                     g.goal = tile;
                     return true;
@@ -255,7 +249,7 @@ struct SectorStep {
     other: bool,
     straight: bool,
     kind: Option<TileKind>,
-    location: crate::astar::hull::EeHullPoint,
+    location: TilePoint,
 }
 
 impl SectorStep {

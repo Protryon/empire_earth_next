@@ -16,7 +16,7 @@ pub(super) fn area_hull(world: &crate::World, player: PlayerHandle, tile: [i32; 
         tile[1],
         true,
     )?;
-    let p = crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] };
+    let p = crate::astar::continent_grid::TilePoint { x: tile[0], y: tile[1] };
     crate::astar::area_ops::closest_in(world, area, p).map(|q| (q.x, q.y))
 }
 
@@ -53,7 +53,7 @@ impl<'w> Forests<'w> {
             let q = crate::astar::area_ops::closest_hull_point(
                 &self.world.shared.recording,
                 &area.area,
-                crate::astar::hull::EeHullPoint { x, y },
+                crate::astar::continent_grid::TilePoint { x, y },
             );
             (q.x, q.y)
         } else {

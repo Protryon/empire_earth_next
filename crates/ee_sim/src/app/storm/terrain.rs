@@ -4,7 +4,6 @@ use crate::astar::kinds::{ContinentCategory, TileKind};
 use crate::astar::{
     cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
     continent_grid::TilePoint,
-    hull::EeHullPoint,
     pm,
 };
 use std::sync::Arc;
@@ -88,13 +87,13 @@ impl StormTerrain<'_> {
             let (_, sub) = world.areas_mut().alloc(subs);
             let id = tables[subs as usize].len() as u16;
             let parent = world.areas_mut().sector_mut(sector).unwrap();
-            parent.center = EeHullPoint::new(node.center[0], node.center[1]);
+            parent.center = TilePoint::new(node.center[0], node.center[1]);
             parent.id = id;
             parent.insert_sub(id, Some(sub));
             let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
             rec.id = id;
             rec.kind = Some(node.kind);
-            rec.location = EeHullPoint::new(node.location[0], node.location[1]);
+            rec.location = TilePoint::new(node.location[0], node.location[1]);
             rec.sector = Some(sector);
             tables[sectors as usize].push(Some(sector));
             tables[subs as usize].push(Some(sub));

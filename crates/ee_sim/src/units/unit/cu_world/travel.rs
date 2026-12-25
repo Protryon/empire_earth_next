@@ -397,9 +397,9 @@ pub(in crate::units) fn find_nearest_town_with_capture<H: CuHost + ?Sized>(
 pub(in crate::units) struct NearestTown(pub(in crate::units) crate::astar::area_ops::GeometryCapture);
 
 fn closest_town(
-    point: crate::astar::hull::EeHullPoint,
+    point: crate::astar::continent_grid::TilePoint,
     towns: impl IntoIterator<Item = Option<TownHandle>>,
-    mut outline: impl FnMut(Option<TownHandle>) -> Option<crate::astar::hull::EeHullPoint>,
+    mut outline: impl FnMut(Option<TownHandle>) -> Option<crate::astar::continent_grid::TilePoint>,
 ) -> Option<TownHandle> {
     let mut result = None;
     let mut best = i32::MAX;
@@ -424,7 +424,7 @@ impl super::super::cu_records::RecordQuery for NearestTown {
         let owner = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)));
         let lists = owner?.lists.as_deref()?;
         let [x, y] = unit.rts.tile_or_far();
-        let point = crate::astar::hull::EeHullPoint::new(x, y);
+        let point = crate::astar::continent_grid::TilePoint::new(x, y);
         closest_town(point, lists.towns.iter().copied(), |town| {
             crate::astar::area_ops::town_outline(world, town, point, self.0)
         })
@@ -435,8 +435,8 @@ impl super::super::cu_records::RecordQuery for NearestTown {
         peer: Option<u64>,
         mut read: impl FnMut(super::super::cu_records::Trace, u64, i64) -> i64,
     ) -> Option<TownHandle> {
-        use crate::astar::hull::EeHullPoint;
-        let point = EeHullPoint::new(
+        use crate::astar::continent_grid::TilePoint;
+        let point = TilePoint::new(
             Query::TileX.recorded(peer, &mut read) as i32,
             Query::TileY.recorded(peer, &mut read) as i32,
         );

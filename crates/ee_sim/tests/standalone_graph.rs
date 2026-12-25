@@ -404,11 +404,11 @@ fn a_repair_can_center_the_subsector_in_the_smaller_land_area() {
 
 #[test]
 fn region_deadline_requires_the_matching_pending_tiles() {
-    use ee_sim::{astar::hull::EeHullPoint, world::game_hooks::WorldStore};
+    use ee_sim::{astar::continent_grid::TilePoint, world::game_hooks::WorldStore};
     let installed = |tile| {
         let (mut world, mut record) = path_map(true);
         if let Some((x, y)) = tile {
-            record.tables_mut().add_sector_tile(1, EeHullPoint::new(x, y));
+            record.tables_mut().add_sector_tile(1, TilePoint::new(x, y));
         }
         pm::install_standalone(&mut world, record);
         world.set_standalone_rate(1, 1.);
@@ -452,11 +452,11 @@ fn region_deadline_requires_the_matching_pending_tiles() {
 
 #[test]
 fn native_running_block_preserves_history_repair_and_allocator_through_replay() {
-    use ee_sim::astar::hull::EeHullPoint;
+    use ee_sim::astar::continent_grid::TilePoint;
     let make = |queued| {
         let (mut world, mut record) = path_map(false);
         if queued {
-            record.tables_mut().add_sector_tile(1, EeHullPoint::new(1, 1));
+            record.tables_mut().add_sector_tile(1, TilePoint::new(1, 1));
         }
         pm::install_standalone(&mut world, record);
         world.set_standalone_rate(16, 1.);

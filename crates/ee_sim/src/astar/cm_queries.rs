@@ -8,7 +8,6 @@ use crate::astar::cm_capture::{self as cap, Query};
 use crate::astar::cm_query;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::astar::manager;
 use crate::astar::objects;
@@ -41,7 +40,7 @@ pub enum CmArea {
     PathArea,
 }
 
-fn pairs(p: &[EeHullPoint]) -> Vec<(i32, i32)> {
+fn pairs(p: &[TilePoint]) -> Vec<(i32, i32)> {
     p.iter().map(|t| (t.x, t.y)).collect()
 }
 
@@ -55,7 +54,7 @@ pub fn adjacent_ids(r: &EeAStarCmRecord, id: u16, with_self: bool) -> Vec<u16> {
 }
 
 /// `HasShoreTile(tiles)`.
-pub fn has_shore_tile(r: &EeAStarCmRecord, tiles: &[EeHullPoint]) -> bool {
+pub fn has_shore_tile(r: &EeAStarCmRecord, tiles: &[TilePoint]) -> bool {
     let mut q = Query::new(r, cap::Kind::HasShoreTile);
     q.points(&pairs(tiles));
     let result = tiles.iter().any(|&t| r.tables().is_shore(t));
@@ -81,7 +80,7 @@ pub fn in_same_continent(
 }
 
 /// `InSameArea(tiles, kind)`.
-pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: PathRegion) -> bool {
+pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[TilePoint], kind: PathRegion) -> bool {
     let mut q = Query::new(r, cap::Kind::InSameArea);
     q.points(&pairs(tiles));
     q.i(kind as i64);
@@ -245,11 +244,11 @@ impl EeAStarCmRecord {
     }
 
     /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
-    pub fn continent_center_in(&self, world: &crate::World, id: u16) -> EeHullPoint {
+    pub fn continent_center_in(&self, world: &crate::World, id: u16) -> TilePoint {
         let mut q = Query::new(self, cap::Kind::ContinentCenter);
         q.i(id as i64);
         let p = match self.table_at(EeAStarCmTable::Continents, id as usize) {
-            None => EeHullPoint::default(),
+            None => TilePoint::default(),
             Some(c) => objects::area_ref_in(world.areas(), world.towns(), c).map_or_default(|a| a.area.hull_center),
         };
         q.tile(p.x as i64, p.y as i64);
@@ -258,7 +257,7 @@ impl EeAStarCmRecord {
 
     /// `GetContinentTiles(id, out)`: continent `id`'s tiles (the caller's list is rebuilt from them), none for an
     /// unknown id (`before`, the caller's list, is then kept: the capture notes it).
-    pub fn continent_tiles_in(&self, world: &crate::World, id: u16, before: &[EeHullPoint]) -> Option<Vec<TilePoint>> {
+    pub fn continent_tiles_in(&self, world: &crate::World, id: u16, before: &[TilePoint]) -> Option<Vec<TilePoint>> {
         let mut q = Query::new(self, cap::Kind::ContinentTiles);
         q.i(id as i64);
         q.i(before.len() as i64);

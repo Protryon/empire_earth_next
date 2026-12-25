@@ -14,7 +14,6 @@ use crate::astar::cm::{EeAStarCmFree, EeAStarCmGrid, EeAStarCmRecord, EeAStarCmS
 use crate::astar::continent::{EeAStarContinentList, EE_ASTAR_CONTINENT_LISTS};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::SparsePoints;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::{stored, AreaType, ContinentCategory, ForestKind, TileKind};
 use crate::astar::objects::{AreaKey, AreaPayload, AreaTable};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
@@ -137,7 +136,7 @@ impl Out {
             self.bytes.push(v as u8);
         }
     }
-    fn point(&mut self, p: EeHullPoint) {
+    fn point(&mut self, p: TilePoint) {
         self.long(p.x);
         self.long(p.y);
     }
@@ -154,7 +153,7 @@ impl Out {
             self.u32(n as u32);
         }
     }
-    fn points(&mut self, ps: &[EeHullPoint]) {
+    fn points(&mut self, ps: &[TilePoint]) {
         self.count(ps.len());
         for &p in ps {
             self.point(p);
@@ -833,8 +832,8 @@ impl In<'_> {
     fn flag(&mut self) -> Option<bool> {
         self.take(1).map(|b| b[0] != 0)
     }
-    fn point(&mut self) -> Option<EeHullPoint> {
-        Some(EeHullPoint { x: self.long()?, y: self.long()? })
+    fn point(&mut self) -> Option<TilePoint> {
+        Some(TilePoint { x: self.long()?, y: self.long()? })
     }
     fn rect(&mut self) -> Option<EeHullRect> {
         Some(EeHullRect { bottom: self.long()?, left: self.long()?, right: self.long()?, top: self.long()? })
@@ -844,7 +843,7 @@ impl In<'_> {
         let n = self.u32()? as usize;
         (n <= self.bytes.len() - self.at).then_some(n)
     }
-    fn points(&mut self) -> Option<Vec<EeHullPoint>> {
+    fn points(&mut self) -> Option<Vec<TilePoint>> {
         let n = self.count()?;
         (0..n).map(|_| self.point()).collect()
     }
@@ -1437,7 +1436,7 @@ mod tests {
             let c = world.areas_mut().continent_mut(handle).unwrap();
             c.rec.id = id;
             c.rec.category = category;
-            let p = EeHullPoint::new;
+            let p = TilePoint::new;
             c.base.area.set_hull(&[p(0, 0), p(3, 0), p(3, 3), p(0, 3)]);
             c.base.tiles.set.insert(TilePoint { x: 1, y: 1 });
             handle
@@ -1455,7 +1454,7 @@ mod tests {
 
     #[test]
     fn player_area_queries_follow_the_town_and_herd_lifetimes() {
-        use crate::astar::{cm_host, cm_io, hull::EeHullPoint, objects};
+        use crate::astar::{cm_host, cm_io, continent_grid::TilePoint, objects};
 
         let mut world = crate::World::new();
         let (_, town) = world.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
@@ -1463,12 +1462,7 @@ mod tests {
         let query = TilePoint { x: 2, y: 1 };
         assert_eq!(closest_town_tile(&world, town, query, None).unwrap(), query);
         objects::with_area_in(&mut world, town, |area, tiles| {
-            area.set_hull(&[
-                EeHullPoint::new(0, 0),
-                EeHullPoint::new(4, 0),
-                EeHullPoint::new(4, 4),
-                EeHullPoint::new(0, 4),
-            ]);
+            area.set_hull(&[TilePoint::new(0, 0), TilePoint::new(4, 0), TilePoint::new(4, 4), TilePoint::new(0, 4)]);
             tiles.set.insert_all(&[TilePoint { x: 1, y: 1 }, TilePoint { x: 3, y: 1 }, TilePoint { x: 8, y: 8 }]);
         })
         .unwrap();

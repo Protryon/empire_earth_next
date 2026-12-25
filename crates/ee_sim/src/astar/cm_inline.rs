@@ -112,7 +112,6 @@ impl EeAStarCmRecord {
 use super::area_geom::EeHullRect;
 #[cfg(test)]
 use super::cm_passes::RegionOwner;
-use super::hull::EeHullPoint;
 use super::objects::AreaKey;
 use crate::cp::herd::EeHerdPoint;
 use ee_base::random::RandomStream;
@@ -251,8 +250,8 @@ enum AreaRead {
     Record(super::cm_capture::Query),
     Start,
     Vertical { x: i32, remaining: u8 },
-    Check { point: EeHullPoint, remaining: u8 },
-    Rectangle(EeHullPoint),
+    Check { point: TilePoint, remaining: u8 },
+    Rectangle(TilePoint),
 }
 
 enum AreaDraw {
@@ -261,8 +260,8 @@ enum AreaDraw {
     Horizontal(EeHullRect, u8),
     Vertical { bounds: EeHullRect, x: i32, remaining: u8 },
     Sparse { set: Option<ee_base::sparse::set::SparseArray>, rectangle: bool },
-    Shuffle { first: EeHullPoint, tiles: Vec<TilePoint> },
-    Chosen(EeHullPoint),
+    Shuffle { first: TilePoint, tiles: Vec<TilePoint> },
+    Chosen(TilePoint),
 }
 
 fn hull_bounds(world: &crate::World, area: impl AreaKey) -> EeHullRect {
@@ -432,7 +431,7 @@ impl PointDraw {
         if let Some(record) = record {
             record.commit();
         }
-        let point = |p: EeHullPoint| Some(Break(Some(EeHerdPoint::new(p.x, p.y))));
+        let point = |p: TilePoint| Some(Break(Some(EeHerdPoint::new(p.x, p.y))));
         let next = match draw {
             AreaDraw::Candidates(candidates, query) => {
                 let choice = random()?;
@@ -457,13 +456,13 @@ impl PointDraw {
                 AreaRead::Vertical { x: coordinate(random()?, bounds.left, bounds.right), remaining }
             }
             AreaDraw::Vertical { bounds, x, remaining } => AreaRead::Check {
-                point: EeHullPoint::new(x, coordinate(random()?, bounds.top, bounds.bottom)),
+                point: TilePoint::new(x, coordinate(random()?, bounds.top, bounds.bottom)),
                 remaining: remaining - 1,
             },
             AreaDraw::Chosen(p) => return point(p),
             AreaDraw::Sparse { set, rectangle } => {
                 let (x, y) = ContinentSample(set).draw(&mut random)?;
-                let first = EeHullPoint::new(x, y);
+                let first = TilePoint::new(x, y);
                 if !rectangle {
                     return point(first);
                 }
@@ -476,7 +475,7 @@ impl PointDraw {
                 let tile = rect_on_map_point(&tiles, |min, max| {
                     random().map(|x| RandomStream::integer_from_draw(x, min, max))
                 })?;
-                return point(EeHullPoint::new(tile.x, tile.y));
+                return point(tile);
             }
         };
         Some(Continue(AreaSample { area, next }))
@@ -504,11 +503,7 @@ fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: impl Into
 
 /// Resolve the map and area together. Only a failed first pick needs the
 /// whole point list, in reverse BuildPointList order for the shuffle.
-pub(super) fn rect_candidates(
-    world: &crate::World,
-    area: impl AreaKey,
-    first: crate::astar::hull::EeHullPoint,
-) -> Vec<TilePoint> {
+pub(super) fn rect_candidates(world: &crate::World, area: impl AreaKey, first: TilePoint) -> Vec<TilePoint> {
     let mut points = Vec::new();
     let Some(map) = world.map() else { return points };
     if map.tile(i64::from(first.x), i64::from(first.y)).is_some() {
@@ -559,7 +554,7 @@ mod tests {
         world.install_map(map);
         let (_, h) = world.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
         world.towns_mut().get_mut(h).unwrap().area.tiles.set.create(&[p(1, 1), p(2, 1), p(3, 1), p(4, 1)]);
-        let candidates = rect_candidates(&world, h, crate::astar::hull::EeHullPoint::new(3, 1));
+        let candidates = rect_candidates(&world, h, TilePoint::new(3, 1));
         assert_eq!(candidates, [p(1, 1), p(2, 1), p(4, 1)]);
         // the on-map tiles from the back: (1,1), (2,1), (4,1); draws (0, 1) -> 0, (0, 2) -> 2
         let mut draws = vec![];
@@ -570,7 +565,7 @@ mod tests {
         assert_eq!(draws, vec![(0, 1), (0, 2)]);
         // [(1,1),(2,1),(4,1)] -> swap(1,0) -> [(2,1),(1,1),(4,1)] -> swap(2,2) -> first (2,1)
         assert_eq!(got, Some(p(2, 1)));
-        let first = crate::astar::hull::EeHullPoint::new(1, 1);
+        let first = TilePoint::new(1, 1);
         let none = rect_candidates(&world, h, first);
         assert_eq!(rect_on_map_point(&none, |_, _| panic!("no shuffle on a valid first tile")), None);
     }
@@ -602,7 +597,7 @@ mod tests {
             map.set_grid_slot(2, 3, Some(idx));
             world.install_map(map);
             let (_, h) = world.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
-            world.towns_mut().get_mut(h).unwrap().area.area.set_hull(&[EeHullPoint::new(2, 1)]);
+            world.towns_mut().get_mut(h).unwrap().area.area.set_hull(&[TilePoint::new(2, 1)]);
             h
         });
         let draws = Arc::new(AtomicUsize::new(0));
@@ -612,7 +607,7 @@ mod tests {
             if draw == 1 || draw == 34 {
                 let area = &mut w.towns_mut().get_mut(town).unwrap().area;
                 if draw == 1 {
-                    area.area.set_hull(&[EeHullPoint::new(2, 3)]);
+                    area.area.set_hull(&[TilePoint::new(2, 3)]);
                 } else {
                     // The fallback must see the last Y draw's mutation.
                     area.tiles.set.create(&[TilePoint { x: 5, y: 6 }]);
@@ -622,7 +617,7 @@ mod tests {
         session.0.update(|w| w.observe_draws(observer));
         assert_eq!(sample_point(owner.as_ref(), town), EeHerdPoint::new(2, 3));
         assert_eq!(draws.load(Ordering::Relaxed), 2);
-        session.0.update(|w| w.towns_mut().get_mut(town).unwrap().area.area.set_hull(&[EeHullPoint::new(4, 1)]));
+        session.0.update(|w| w.towns_mut().get_mut(town).unwrap().area.area.set_hull(&[TilePoint::new(4, 1)]));
         assert_eq!(sample_point(owner.as_ref(), town), EeHerdPoint::new(5, 6));
         // Two initial draws, sixteen missed pairs, then sparse column, run and Y.
         assert_eq!(draws.load(Ordering::Relaxed), 2 + 2 * 16 + 3);
@@ -680,7 +675,7 @@ mod tests {
             map.set_grid_slot(0, 0, Some(idx));
             world.install_map(map);
             let (_, town) = world.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
-            world.towns_mut().get_mut(town).unwrap().area.area.set_hull(&[EeHullPoint::new(0, 0)]);
+            world.towns_mut().get_mut(town).unwrap().area.area.set_hull(&[TilePoint::new(0, 0)]);
             (town, world.shared.recording.clone())
         });
         let writes = Arc::new(AtomicUsize::new(0));

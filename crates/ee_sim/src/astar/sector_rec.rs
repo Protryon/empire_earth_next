@@ -9,7 +9,7 @@
 //! RUST_PLAN 2.1: the containers' orders exactly the C++'s.
 
 use crate::astar::area_geom::EeHullRect;
-use crate::astar::hull::EeHullPoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::TileKind;
 use crate::ids::AreaHandle;
 
@@ -52,7 +52,7 @@ pub struct EeAStarSectorRecord {
     /// `mBounds` (`U2DRectangle<long>`'s layout)
     pub bounds: EeHullRect,
     /// `center` (`U2DPoint<long>`'s layout)
-    pub center: EeHullPoint,
+    pub center: TilePoint,
     /// `id`: its index in the manager's sectors
     pub id: u16,
 }
@@ -63,7 +63,7 @@ pub struct EeAStarSubSectorRecord {
     /// the lists (`ee_astar_sub_sector_*`)
     pub lists: EeAStarSubSectorLists,
     /// `location`: the tiles' center
-    pub location: EeHullPoint,
+    pub location: TilePoint,
     /// `mSector`: the `EEAIPathSector*`
     pub sector: Option<AreaHandle>,
     /// `mNumTiles`
@@ -171,7 +171,7 @@ impl EeAStarSectorRecord {
         Self {
             lists: EeAStarSectorLists::default(),
             bounds: EeHullRect::default(),
-            center: EeHullPoint::default(),
+            center: TilePoint::default(),
             id: 0,
         }
     }
@@ -207,7 +207,7 @@ impl EeAStarSubSectorRecord {
     pub fn new() -> Self {
         Self {
             lists: EeAStarSubSectorLists::default(),
-            location: EeHullPoint::default(),
+            location: TilePoint::default(),
             sector: None,
             num_tiles: 0,
             continent_id: 0,

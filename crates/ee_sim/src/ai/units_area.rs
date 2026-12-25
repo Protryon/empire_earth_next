@@ -6,7 +6,6 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList as List;
 use crate::astar::continent_grid::TilePoint;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::ContinentCategory;
 use crate::astar::{area_ops, cm_queries, objects};
 use crate::ids::{AreaHandle, MapHandle};
@@ -219,7 +218,7 @@ impl<'w> Areas<'w> {
                 } else {
                     (List::Hills, Table::Hills)
                 };
-                let point = EeHullPoint { x, y };
+                let point = TilePoint { x, y };
                 let recording = &self.world.shared.recording;
                 objects::inspect_continent_in(self.world, land, |continent| {
                     let ids = continent.lists().map_or(&[][..], |lists| lists.ids(list));
@@ -391,8 +390,8 @@ mod tests {
         water.rec.id = 2;
         water.rec.category = Some(ContinentCategory::Water);
         water.base.tiles.set.create(&[TilePoint { x: 1, y: 1 }]);
-        water.rec.lists_mut().add_shore_tile(EeHullPoint { x: 1, y: 0 });
-        water.rec.lists_mut().add_shore_tile(EeHullPoint { x: 1, y: 1 });
+        water.rec.lists_mut().add_shore_tile(TilePoint { x: 1, y: 0 });
+        water.rec.lists_mut().add_shore_tile(TilePoint { x: 1, y: 1 });
         world.areas_mut().insert_continent_for_test(SEA, water);
         // Only the sparse tiles are used to rank chokes. Use two equally
         // distant areas on opposite sides of the origin.

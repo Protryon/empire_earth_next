@@ -230,7 +230,7 @@ pub(super) struct Rebuild {
     scan: Option<SectorScan>,
     subs: Vec<AreaHandle>,
     stale: Vec<TilePoint>,
-    link: Option<(AreaHandle, Option<AreaHandle>, EeHullPoint)>,
+    link: Option<(AreaHandle, Option<AreaHandle>, TilePoint)>,
 }
 
 impl Rebuild {
@@ -310,7 +310,7 @@ impl Rebuild {
                 .unwrap_or_default();
 
             // The query observes the stale flag before either reciprocal link.
-            let (a, query) = rec.area_query(w, cm_queries::CmArea::PathArea, TilePoint { x: loc.x, y: loc.y });
+            let (a, query) = rec.area_query(w, cm_queries::CmArea::PathArea, loc);
             if query.on() {
                 *link = Some((s, a, loc));
                 return Continue(ScanCapture::Lookup(query));
@@ -391,7 +391,7 @@ impl RepairOutput {
 }
 
 impl EeAStarCmRecord {
-    fn file_sub_sector_in(&mut self, w: &mut crate::World, s: AreaHandle, a: Option<AreaHandle>, loc: EeHullPoint) {
+    fn file_sub_sector_in(&mut self, w: &mut crate::World, s: AreaHandle, a: Option<AreaHandle>, loc: TilePoint) {
         let areas = w.areas_mut();
         let area_id = areas.path_record_mut(a).map(|ar| ar.id);
         if let Some(area_id) = area_id {

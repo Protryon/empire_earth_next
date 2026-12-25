@@ -3,7 +3,7 @@
 //! a hull, and a continent's shore tiles in a set of water bodies or space regions. The shore walk asks the continent
 //! manager through `ShoreHost` in the C++'s order and number.
 
-use crate::astar::hull::{self, EeHullPoint};
+use crate::astar::{continent_grid::TilePoint, hull};
 
 /// A hull's bounds (`U2DRectangle<long>`, its members in their order).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,18 +16,18 @@ pub struct EeHullRect {
 
 impl EeHullRect {
     /// `U2DRectangle<long>::Contains`: edges included.
-    pub fn contains(&self, p: EeHullPoint) -> bool {
+    pub fn contains(&self, p: TilePoint) -> bool {
         p.x >= self.left && p.x <= self.right && p.y >= self.top && p.y <= self.bottom
     }
 }
 
 /// `U2DConvexHull<long>::BoundedContains`: the bounds first, then the hull.
-pub fn bounded_contains(outline: &[EeHullPoint], bounds: &EeHullRect, p: EeHullPoint) -> bool {
+pub fn bounded_contains(outline: &[TilePoint], bounds: &EeHullRect, p: TilePoint) -> bool {
     bounds.contains(p) && hull::contains(outline, p)
 }
 
 /// `EEAIArea::GetClosestHullPoint`: the tile itself inside the hull, else the hull's closest outline point.
-pub fn closest_hull_point(outline: &[EeHullPoint], bounds: &EeHullRect, p: EeHullPoint) -> EeHullPoint {
+pub fn closest_hull_point(outline: &[TilePoint], bounds: &EeHullRect, p: TilePoint) -> TilePoint {
     if !bounded_contains(outline, bounds, p) {
         hull::closest_outline_point(outline, p)
     } else {
@@ -36,7 +36,7 @@ pub fn closest_hull_point(outline: &[EeHullPoint], bounds: &EeHullRect, p: EeHul
 }
 
 /// `EEAIArea::GetHullDistanceSquared`: the `float` squared distance of the two hulls' closest points.
-pub fn hull_distance_squared(outline: &[EeHullPoint], other: &[EeHullPoint]) -> f32 {
+pub fn hull_distance_squared(outline: &[TilePoint], other: &[TilePoint]) -> f32 {
     let (a, b) = hull::closest_points(outline, other);
     hull::distance_squared_f(a, b)
 }
@@ -44,7 +44,7 @@ pub fn hull_distance_squared(outline: &[EeHullPoint], other: &[EeHullPoint]) -> 
 /// The loop of `EEAIArea::GetClosestPoints` (over the area's tiles, `BuildPointList(1)`) and
 /// `EEAIContinent::GetClosestPoints` (over the shore tiles): from the last point, each point's closest outline point
 /// of `other`, the first strictly nearer pair kept (by `long` squared distance). `None` for no points.
-pub fn closest_points_to_hull(points: &[EeHullPoint], other: &[EeHullPoint]) -> Option<(EeHullPoint, EeHullPoint)> {
+pub fn closest_points_to_hull(points: &[TilePoint], other: &[TilePoint]) -> Option<(TilePoint, TilePoint)> {
     let last = *points.last()?;
     let mut this = last;
     let mut closest = hull::closest_outline_point(other, last);
@@ -63,11 +63,11 @@ pub fn closest_points_to_hull(points: &[EeHullPoint], other: &[EeHullPoint]) -> 
 }
 
 /// `EEAIArea::GetTiles`: every tile of the hull's scan lines, row by row (lower y first), each row from its first x.
-pub fn tiles(outline: &[EeHullPoint], out: &mut Vec<EeHullPoint>) {
+pub fn tiles(outline: &[TilePoint], out: &mut Vec<TilePoint>) {
     for (y, first, last) in hull::scan_lines(outline) {
         let mut x = first;
         while x <= last {
-            out.push(EeHullPoint::new(x, y));
+            out.push(TilePoint::new(x, y));
             x = x.wrapping_add(1);
         }
     }
@@ -77,11 +77,11 @@ pub fn tiles(outline: &[EeHullPoint], out: &mut Vec<EeHullPoint>) {
 pub trait ShoreHost {
     /// `GetPathAreaAt(tile)`: `None` without an area, else its region id of the asked kind (the space region's when
     /// `space`, else the water body's).
-    fn path_area_region(&mut self, tile: EeHullPoint, space: bool) -> Option<u16>;
+    fn path_area_region(&mut self, tile: TilePoint, space: bool) -> Option<u16>;
     /// `GetContinentAt(x, y)` exists and is a land continent.
-    fn is_land(&mut self, tile: EeHullPoint) -> bool;
+    fn is_land(&mut self, tile: TilePoint) -> bool;
     /// `GetContinent(tile, kind)`: the region id (space region or water body) of the path area at the tile, 0 without.
-    fn region(&mut self, tile: EeHullPoint, space: bool) -> u16;
+    fn region(&mut self, tile: TilePoint, space: bool) -> u16;
     /// `gMapWidth`, `gMapHeight`.
     fn map_size(&self) -> (u32, u32);
 }
@@ -93,11 +93,11 @@ pub trait ShoreHost {
 /// The neighbours in the C++'s order (y - 1, y, y + 1 for x - 1, then x, then x + 1), each on the map; the ids from
 /// the last, asking the region again for each (as the C++ did).
 pub fn shore_in_regions(
-    shore: &[EeHullPoint],
+    shore: &[TilePoint],
     ids: &[u16],
     space: bool,
     host: &mut impl ShoreHost,
-    out: &mut Vec<EeHullPoint>,
+    out: &mut Vec<TilePoint>,
 ) {
     out.clear();
     if ids.is_empty() || ids.contains(&0) {
@@ -119,7 +119,7 @@ pub fn shore_in_regions(
             continue;
         }
         for (dx, dy) in NEIGHBOURS {
-            let neighbour = EeHullPoint::new(tile.x.wrapping_add(dx), tile.y.wrapping_add(dy));
+            let neighbour = TilePoint::new(tile.x.wrapping_add(dx), tile.y.wrapping_add(dy));
             // `(unsigned long)x < gMapWidth`
             if !((neighbour.x as u32) < width && (neighbour.y as u32) < height) {
                 continue;
@@ -143,11 +143,11 @@ pub fn shore_in_regions(
 mod tests {
     use super::*;
 
-    fn p(x: i32, y: i32) -> EeHullPoint {
-        EeHullPoint::new(x, y)
+    fn p(x: i32, y: i32) -> TilePoint {
+        TilePoint::new(x, y)
     }
 
-    fn square() -> (Vec<EeHullPoint>, EeHullRect) {
+    fn square() -> (Vec<TilePoint>, EeHullRect) {
         let (outline, shape) = hull::set_points(&[p(0, 0), p(4, 0), p(4, 4), p(0, 4)], false);
         (outline, EeHullRect { bottom: shape.bottom, left: shape.left, right: shape.right, top: shape.top })
     }
@@ -185,18 +185,18 @@ mod tests {
 
     struct Map {
         /// (tile, region) of the path areas at the shore and around it; land at x < 5
-        areas: Vec<(EeHullPoint, u16)>,
+        areas: Vec<(TilePoint, u16)>,
         asked: usize,
     }
 
     impl ShoreHost for Map {
-        fn path_area_region(&mut self, tile: EeHullPoint, _space: bool) -> Option<u16> {
+        fn path_area_region(&mut self, tile: TilePoint, _space: bool) -> Option<u16> {
             self.areas.iter().find(|(t, _)| *t == tile).map(|&(_, r)| r)
         }
-        fn is_land(&mut self, tile: EeHullPoint) -> bool {
+        fn is_land(&mut self, tile: TilePoint) -> bool {
             tile.x < 5
         }
-        fn region(&mut self, tile: EeHullPoint, space: bool) -> u16 {
+        fn region(&mut self, tile: TilePoint, space: bool) -> u16 {
             self.asked += 1;
             self.path_area_region(tile, space).unwrap_or(0)
         }

@@ -12,7 +12,6 @@ use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::TilePoint;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::TileKind;
 use crate::astar::objects;
 use crate::astar::repair::{self, EeAreaTile, NEIGHBOURS};
@@ -298,7 +297,7 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
     }
     // the tile leaves its old area; an emptied area goes
     let empty_ids = {
-        crate::astar::cm_host::remove_tile_in(world, area, EeHullPoint::new(x, y));
+        crate::astar::cm_host::remove_tile_in(world, area, TilePoint::new(x, y));
         let empty = objects::area_ref_in(world.areas(), world.towns(), area).map_or(0, |ar| ar.tiles.set.size()) == 0;
         empty.then(|| world.areas().path_area(area).map(|p| p.rec.sector_ids().to_vec()).unwrap_or_default())
     };

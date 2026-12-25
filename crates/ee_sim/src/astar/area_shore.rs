@@ -8,16 +8,16 @@ use crate::astar::area_ops::{points, GeometryCapture};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_queries;
 use crate::astar::cm_query::PathRegion;
-use crate::astar::hull::EeHullPoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::ContinentCategory;
 use crate::astar::objects;
 use crate::ids::AreaHandle;
 
-fn shore(world: &crate::World, h: Option<AreaHandle>) -> Vec<EeHullPoint> {
+fn shore(world: &crate::World, h: Option<AreaHandle>) -> &[TilePoint] {
     let Some(objects::AreaPayload::Continent(c)) = world.areas().payload(h) else {
-        return Vec::new();
+        return &[];
     };
-    c.rec.lists().map_or(Vec::new(), |l| l.shore().to_vec())
+    c.rec.lists().map_or(&[], |l| l.shore())
 }
 
 /// Keep the terrain selected by the transport search throughout the shore walk.
@@ -27,19 +27,16 @@ struct Manager<'w> {
 }
 
 impl ShoreHost for Manager<'_> {
-    fn path_area_region(&mut self, tile: EeHullPoint, space: bool) -> Option<u16> {
-        let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };
-        let a = self.record.area_at_in(self.world, crate::astar::cm_queries::CmArea::PathArea, pt);
+    fn path_area_region(&mut self, tile: TilePoint, space: bool) -> Option<u16> {
+        let a = self.record.area_at_in(self.world, crate::astar::cm_queries::CmArea::PathArea, tile);
         objects::inspect_path_area_in(self.world, a, |p| if space { p.space_region } else { p.water_body })
     }
-    fn is_land(&mut self, tile: EeHullPoint) -> bool {
-        let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };
-        let c = self.record.continent_at_in(self.world, pt);
+    fn is_land(&mut self, tile: TilePoint) -> bool {
+        let c = self.record.continent_at_in(self.world, tile);
         objects::inspect_continent_in(self.world, c, |r| r.category == Some(ContinentCategory::Land)).unwrap_or(false)
     }
-    fn region(&mut self, tile: EeHullPoint, space: bool) -> u16 {
-        let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };
-        self.record.region_id_in(self.world, pt, if space { PathRegion::Space } else { PathRegion::WaterBody })
+    fn region(&mut self, tile: TilePoint, space: bool) -> u16 {
+        self.record.region_id_in(self.world, tile, if space { PathRegion::Space } else { PathRegion::WaterBody })
     }
     fn map_size(&self) -> (u32, u32) {
         (self.record.width, self.record.height)
@@ -74,9 +71,9 @@ pub(crate) fn continent_shore_in_regions_in(
     let own = shore(world, h);
     let mut tiles = Vec::new();
     let mut manager = Manager { world, record };
-    area_geom::shore_in_regions(&own, ids, region_type == PathRegion::Space, &mut manager, &mut tiles);
+    area_geom::shore_in_regions(own, ids, region_type == PathRegion::Space, &mut manager, &mut tiles);
     if let Some(mut record) = GeometryCapture::TopLevel.begin(&world.shared.recording, Geometry::ShoreInRegions) {
-        points(&mut record, &own, false);
+        points(&mut record, own, false);
         record.i32(ids.len() as i32);
         for &i in ids {
             record.i32(i32::from(i));
@@ -97,7 +94,7 @@ fn transport_shore_preserves_order_without_a_registered_manager() {
     assert!(continent_shore_in_regions_in(&world, &record, Some(handle), &[1], PathRegion::WaterBody).is_empty());
 
     let mut continent = Box::<objects::EeAStarContinentObj>::default();
-    for pt in [EeHullPoint::new(3, 1), EeHullPoint::new(2, 4)] {
+    for pt in [TilePoint::new(3, 1), TilePoint::new(2, 4)] {
         continent.rec.lists_mut().add_shore_tile(pt);
     }
     world.areas_mut().insert_continent_for_test(handle, continent);

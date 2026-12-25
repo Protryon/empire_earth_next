@@ -141,7 +141,7 @@ impl AreaMap for Geography<'_, '_> {
             crate::astar::area_ops::hull_contains_with_capture(
                 &self.world.shared.recording,
                 area,
-                crate::astar::hull::EeHullPoint { x, y },
+                crate::astar::continent_grid::TilePoint { x, y },
                 self.capture,
             )
         })
