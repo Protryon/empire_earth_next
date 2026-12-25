@@ -32,7 +32,7 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::ids::{PathRequestId, PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+    use crate::ids::{AreaEffectId, PathRequestId, PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
     #[cfg(not(test))]
     use crate::units::group_obj::SavedPaths;
     use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit};
@@ -223,7 +223,7 @@ mod live {
                 pl.objects.groups.get(index).copied().flatten()
             })?
         }
-        fn area_effect_radius(&self, template: i32) -> Option<f32> {
+        fn area_effect_radius(&self, template: AreaEffectId) -> Option<f32> {
             self.area_radius(template)
         }
         fn current_selection(&self) -> Option<(PlayerHandle, Option<crate::ids::GroupId>)> {

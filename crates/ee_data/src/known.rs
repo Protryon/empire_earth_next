@@ -6,12 +6,7 @@
 //! and `check` compares the list with the data when the game loads it.
 
 use crate::content::Index;
-use crate::ids::{CalamityId, ClassId, FamilyId, TechnologyId};
-
-/// A row's number that has no type of its own yet.
-const fn number(number: i32) -> i32 {
-    number
-}
+use crate::ids::{AreaEffectId, CalamityId, ClassId, FamilyId, TechnologyId};
 
 const fn class_number(class: ClassId) -> i32 {
     class.raw() as i32
@@ -282,7 +277,7 @@ known! {
 
 known! {
     /// The area effects, by their row in dbareaeffect.
-    area_effect: i32, number, number;
+    area_effect: AreaEffectId, AreaEffectId::new, AreaEffectId::raw;
     CLOAKING_FROM_CAPITOL = 46, "cloaking_from_capitol";
 }
 

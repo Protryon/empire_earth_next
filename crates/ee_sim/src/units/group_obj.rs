@@ -24,8 +24,8 @@ use ee_data::unit_roles::{Role, Roles};
 use std::collections::BTreeMap;
 
 use crate::ids::{
-    ClassId, FormationHandle, GoalId, GroupId, PathRequestId, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle,
-    UnitHandleKey,
+    AreaEffectId, ClassId, FormationHandle, GoalId, GroupId, PathRequestId, PlayerHandle, PlayerKey, UnitClassHandle,
+    UnitHandle, UnitHandleKey,
 };
 
 /// A group path request (`EEGroupPathRequest`): the path manager's request (referenced), the ids of the units that
@@ -220,7 +220,7 @@ pub struct GroupUnit {
     pub scale: f32,
     pub attack: f32,
     pub max_velocity: f32,
-    pub ae_templates: [i32; 4],
+    pub ae_templates: [AreaEffectId; 4],
     pub ae_scale: f32,
 }
 
@@ -341,7 +341,7 @@ pub trait GroupRecords {
     fn saved_group_at(&self, player: impl PlayerKey, index: i64) -> Option<GroupId>;
     fn current_selection(&self) -> Option<(PlayerHandle, Option<GroupId>)>;
     /// None for no area effect, or one that the data does not have
-    fn area_effect_radius(&self, template: i32) -> Option<f32>;
+    fn area_effect_radius(&self, template: AreaEffectId) -> Option<f32>;
 }
 
 /// The previous reference is released first, outside the membership edit,

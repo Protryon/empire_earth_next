@@ -736,7 +736,12 @@ use super::selection::{UpgradeCursor, UpgradeValues};
 fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate::world::UnitClass>) -> UpgradeValues {
     let f = &upgrade.fields;
     let unit_type = base.map(|c| c.fields.unit_type).unwrap_or_default();
-    UpgradeValues { flight: f.flight_time, hit_points: f.max_hit_points, kind: f.area_effect_templates[0], unit_type }
+    UpgradeValues {
+        flight: f.flight_time,
+        hit_points: f.max_hit_points,
+        area_effect: f.area_effect_templates[0],
+        unit_type,
+    }
 }
 
 /// Reset the next live upgrade of the player to its class, and return its values before and after.

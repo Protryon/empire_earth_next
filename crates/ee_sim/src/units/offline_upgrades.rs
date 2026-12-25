@@ -8,7 +8,7 @@
 //! EEUP v2 appends the model for each unique record. The class default may
 //! differ from the player's researched model, whose frames drive animation.
 use super::sections::{put_bytes, Reader};
-use crate::ids::GraphicObjectHandle;
+use crate::ids::{AreaEffectId, GraphicObjectHandle};
 use crate::{
     ids::{ClassId, PlayerId, StatsHandle},
     wide_text::WideText,
@@ -304,7 +304,7 @@ macro_rules! stats_codec {
             }
             $(out.extend(fields.$integer.to_le_bytes());)+
             out.extend(fields.terrain_mask.to_le_bytes());
-            for value in fields.area_effect_templates.into_iter().chain(fields.gather_times) {
+            for value in fields.area_effect_templates.map(AreaEffectId::raw).into_iter().chain(fields.gather_times) {
                 out.extend(value.to_le_bytes());
             }
             $(out.push(fields.$flag.into());)+
@@ -322,7 +322,7 @@ macro_rules! stats_codec {
                 },
                 $($integer: i32::from_le_bytes(input.read()?),)+
                 terrain_mask: u32::from_le_bytes(input.read()?),
-                area_effect_templates: integers(input)?,
+                area_effect_templates: integers(input)?.map(AreaEffectId::new),
                 gather_times: integers(input)?,
                 $($flag: flag(input)?,)+
             })

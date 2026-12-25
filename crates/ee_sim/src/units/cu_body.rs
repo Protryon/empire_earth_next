@@ -72,11 +72,11 @@ pub struct AreaTemplate {
 
 impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: Option<crate::ids::StatsHandle>, slot: usize) -> Option<Self> {
-        let index = *world.upgrade(upgrade)?.fields.area_effect_templates.get(slot)?;
-        (index > 0).then(|| Self {
-            variant: crate::tech::area_records::AreaVariant::capture(world, index as u32),
+        let id = *world.upgrade(upgrade)?.fields.area_effect_templates.get(slot)?;
+        (id.raw() > 0).then(|| Self {
+            variant: crate::tech::area_records::AreaVariant::capture(world, id),
             #[cfg(test)]
-            index: index as u32,
+            index: id.raw() as u32,
             records: world.shared.areas.clone(),
         })
     }

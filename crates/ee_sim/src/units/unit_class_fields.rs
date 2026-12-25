@@ -10,7 +10,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::TechnologyId;
+use crate::ids::{AreaEffectId, TechnologyId};
 use crate::ids::{ClassId, FamilyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
@@ -305,7 +305,8 @@ macro_rules! fill_fields_body {
             $i32!(area_effect_template_1),
             $i32!(area_effect_template_2),
             $i32!(area_effect_template_3),
-        ];
+        ]
+        .map(AreaEffectId::new);
         f.overlap_unit_set = $i32!(overlap_unit_set);
         f.kind_flags = kind_flags(&f);
         f.friendly_damage_factor = $f32!(friendly_damage_factor);

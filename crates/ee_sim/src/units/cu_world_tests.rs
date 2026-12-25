@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{AreaEffectId, GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use ee_data::known;
@@ -1114,7 +1114,7 @@ fn effect_rebuild_uses_the_current_upgrade_after_each_installation() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.area_effect_templates = [-1, 4, 1, 2];
+    stats.fields.area_effect_templates = [-1, 4, 1, 2].map(AreaEffectId::new);
     let first = world.register_upgrade(stats);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.unit.stats = Some(first);
@@ -1124,7 +1124,7 @@ fn effect_rebuild_uses_the_current_upgrade_after_each_installation() {
     assert_eq!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
     assert_eq!(world.units().get(id).unwrap().complex.num_area_effects, 0);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.area_effect_templates = [10, 11, 0, 9];
+    stats.fields.area_effect_templates = [10, 11, 0, 9].map(AreaEffectId::new);
     let replacement = world.register_upgrade(stats);
     world.units_mut().get_mut(id).unwrap().unit.stats = Some(replacement);
     assert_eq!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);
@@ -1550,7 +1550,7 @@ fn final_upgrade_slot_counts_the_install_attempt_even_when_the_template_is_missi
     use crate::world::game_hooks::{GameWorld, TestOwner};
     let mut world = crate::World::new();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.area_effect_templates = [0, 0, 0, 4];
+    stats.fields.area_effect_templates = [0, 0, 0, 4].map(AreaEffectId::new);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.unit.stats = Some(world.register_upgrade(stats));
     let (id, unit) = world.units_mut().insert(source, false);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::ClassId;
+use crate::ids::{AreaEffectId, ClassId};
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -1137,7 +1137,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     class.fields.scale = 2.;
     world.unit_classes_mut().insert(key, class);
     let mut first = crate::world::UnitClassUpgrade::new(None);
-    first.fields.area_effect_templates = [0, 4, 5, 6];
+    first.fields.area_effect_templates = [0, 4, 5, 6].map(AreaEffectId::new);
     let mut owner = Box::new(crate::world::Player::new());
     owner.objects.upgrades = vec![None, None, Some(world.register_upgrade(first))];
     let player = crate::ids::PlayerId::new(1).unwrap();
@@ -1162,7 +1162,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     assert_eq!(u.physical_model.scale, 2.);
     u.physical_model.scale = 3.;
     let mut second = crate::world::UnitClassUpgrade::new(None);
-    second.fields.area_effect_templates = [1, 2, 0, 9];
+    second.fields.area_effect_templates = [1, 2, 0, 9].map(AreaEffectId::new);
     let replacement = world.register_upgrade(second);
     world.player_mut(player).unwrap().objects.upgrades[2] = Some(replacement);
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);

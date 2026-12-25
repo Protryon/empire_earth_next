@@ -5,8 +5,8 @@
 //! ee_sim::units::unit_class_fields' `fill`.
 
 use crate::game_ids::ResourceType;
-use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
+use crate::ids::{AreaEffectId, FamilyId};
 use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
 
@@ -116,7 +116,7 @@ pub struct EeUnitsUnitClassFields {
     pub wonder_unit_set: i32,
     pub min_conversion_time: i32,
     /// the area-effect template ids
-    pub area_effect_templates: [i32; 4],
+    pub area_effect_templates: [AreaEffectId; 4],
     /// the row of the animals' table, or [`NO_ANIMAL`]
     pub animal_id: i32,
     /// the movement domains (land 2, air 1, sea 4, space 8)
