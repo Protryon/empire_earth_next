@@ -581,10 +581,10 @@ impl PathSearch {
     /// The found path's tiles in order (`GetPath`).
     pub fn path(&mut self) -> Vec<TilePoint> {
         let mut out = Vec::new();
-        if let Some((x, y)) = self.st.first_path_tile() {
-            out.push(TilePoint { x, y });
-            while let Some((x, y)) = self.st.next_path_tile() {
-                out.push(TilePoint { x, y });
+        if let Some(tile) = self.st.first_path_tile() {
+            out.push(tile);
+            while let Some(tile) = self.st.next_path_tile() {
+                out.push(tile);
             }
         }
         out
@@ -604,7 +604,7 @@ impl PathSearch {
         let mut out = Vec::new();
         for list in [List::FastClosed, List::FastOpen] {
             for n in self.st.list(list) {
-                out.push(TilePoint { x: self.st.node(n).x, y: self.st.node(n).y });
+                out.push(self.st.node(n).tile);
             }
         }
         out
