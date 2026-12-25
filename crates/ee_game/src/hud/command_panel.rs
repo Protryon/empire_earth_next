@@ -251,52 +251,46 @@ pub fn command_help_priest(command: Command) -> bool {
     matches!(command, Command::Convert | Command::Assimilate)
 }
 
-/// Where a technology's tooltip takes the name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The class a technology actually finds in the player's table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TechClass {
+    pub id: ClassId,
+    pub upgrade_named: bool,
+    pub population: i32,
+}
+
+/// The source of a technology's display name and the key it needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TechName {
-    /// The class's name string.
-    #[default]
-    Class,
-    /// The player's upgrade of the class.
-    Upgrade,
-    /// The node's name string.
-    Node,
+    Class(ClassId),
+    Upgrade(ClassId),
+    Node(i32),
 }
 
-/// A technology button's tooltip: where the name comes from, the cost, the population cost, the unit's name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeScreensTechHelp {
+/// Everything the button needs after it has read the node and class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TechHelp {
     pub name: TechName,
-    /// The cost as "Power: <cost>" (a calamity with a cost), else the node's cost string.
-    pub power: bool,
-    /// " Pop Cost: <n>" (a class costing more than one).
-    pub population: bool,
-    /// The node's name after the cost (a node that makes a unit and has a name).
-    pub unit_name: bool,
+    /// Show this power cost in place of the ordinary cost string.
+    pub power: Option<i32>,
+    pub population: Option<i32>,
+    /// The node's name after the cost, for units with a name.
+    pub unit_name: Option<i32>,
 }
 
-/// `GetHelpString`'s plan for a technology button: `has_class` its class index is a class, `upgrade_named` the
-/// player's upgrade of that class has a name, `calamity_cost` the cost of the calamity it casts, 0 for none.
-pub fn tech_help(
-    has_class: bool,
-    upgrade_named: bool,
-    population: i32,
-    calamity_cost: i32,
-    makes_unit: bool,
-    name_id: i32,
-) -> EeScreensTechHelp {
-    let count = if has_class { population as u32 } else { 0 };
-    EeScreensTechHelp {
-        name: if !has_class {
-            TechName::Node
-        } else if upgrade_named {
-            TechName::Upgrade
-        } else {
-            TechName::Class
-        },
-        power: calamity_cost != 0,
-        population: count > 1,
-        unit_name: makes_unit && name_id > 0,
+/// `GetHelpString` compares the class population as an unsigned count.
+/// Keep the signed value for the game's text formatter.
+pub fn tech_help(class: Option<TechClass>, calamity_cost: i32, makes_unit: bool, name_id: i32) -> TechHelp {
+    let name = match class {
+        None => TechName::Node(name_id),
+        Some(c) if c.upgrade_named => TechName::Upgrade(c.id),
+        Some(c) => TechName::Class(c.id),
+    };
+    TechHelp {
+        name,
+        power: (calamity_cost != 0).then_some(calamity_cost),
+        population: class.map(|c| c.population).filter(|&p| p as u32 > 1),
+        unit_name: (makes_unit && name_id > 0).then_some(name_id),
     }
 }
 
@@ -537,16 +531,33 @@ mod tests {
     }
 
     #[test]
+    fn technology_help_keeps_the_key_for_each_name_and_cost() {
+        let id = ClassId::new(19);
+        let class = TechClass { id, upgrade_named: false, population: 2 };
+        assert_eq!(
+            tech_help(Some(class), 40, true, 7),
+            TechHelp { name: TechName::Class(id), power: Some(40), population: Some(2), unit_name: Some(7) }
+        );
+        assert_eq!(
+            tech_help(None, 0, false, 5),
+            TechHelp { name: TechName::Node(5), power: None, population: None, unit_name: None }
+        );
+        let upgrade = TechClass { upgrade_named: true, population: 1, ..class };
+        assert_eq!(
+            tech_help(Some(upgrade), 0, true, -1),
+            TechHelp { name: TechName::Upgrade(id), power: None, population: None, unit_name: None }
+        );
+        let legacy = TechClass { population: -1, ..class };
+        assert_eq!(tech_help(Some(legacy), 0, false, 5).population, Some(-1));
+    }
+
+    #[test]
     fn icons_help_and_modes() {
         assert_eq!(icon(true, Some(Command::Behaviors), 0, false, false, false), None);
         assert_eq!(icon(true, Some(Command::Stop), 2, false, false, false), Some(ButtonIcon::Pressed));
         assert_eq!(icon(true, None, 3, false, false, true), Some(ButtonIcon::Pressed));
         assert_eq!(icon(true, Some(Command::Stop), 0, false, true, false), Some(ButtonIcon::Face));
         assert_eq!(command_help_string(Command::Stop), 6004);
-        let help = tech_help(true, false, 2, 40, true, 7);
-        assert_eq!((help.name, help.power, help.population, help.unit_name), (TechName::Class, true, true, true));
-        assert_eq!(tech_help(false, true, 9, 0, false, 0).name, TechName::Node);
-        assert!(!tech_help(false, true, 9, 0, false, 0).population);
         assert_eq!(
             command_mode(Command::AttackGround),
             Some(EeScreensCommandMode { mode: MouseMode::AttackGround, pointer: Some(PointerShape::AttackGround) })

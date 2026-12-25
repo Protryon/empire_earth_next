@@ -578,37 +578,40 @@ fn trade_help(h: &mut impl ButtonHost, trade: Trade, world: &World) -> Vec<u8> {
 
 fn tech_help(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
     let class = h.node_class(world).filter(|&class| h.class_present(class, world));
-    let (named, population) =
-        class.map_or((false, 0), |class| (h.class_upgrade_named(class, world), h.class_population(class, world)));
+    let class = class.map(|id| command_panel::TechClass {
+        id,
+        upgrade_named: h.class_upgrade_named(id, world),
+        population: h.class_population(id, world),
+    });
     let kind = h.node_kind(world);
     let calamity_cost =
         if kind == Some(EETechKind::kTechKindCalamity) { h.node_calamity_cost(world) as i32 } else { 0 };
     let makes_unit = h.node_makes_unit(world);
     let name_id = h.node_name_id(world);
-    let plan = command_panel::tech_help(class.is_some(), named, population, calamity_cost, makes_unit, name_id);
-    let mut out = match (plan.name, class) {
-        (TechName::Upgrade, Some(class)) => h.help_text(HelpText::UpgradeName(class), world).unwrap_or_default(),
-        (TechName::Class, Some(class)) => {
+    let plan = command_panel::tech_help(class, calamity_cost, makes_unit, name_id);
+    let mut out = match plan.name {
+        TechName::Upgrade(class) => h.help_text(HelpText::UpgradeName(class), world).unwrap_or_default(),
+        TechName::Class(class) => {
             let id = h.class_name_id(class, world);
             string(h, id, world)
         }
-        _ => string(h, name_id as i64, world),
+        TechName::Node(id) => string(h, i64::from(id), world),
     };
     out.extend_from_slice(b": ");
-    if plan.power {
+    if let Some(calamity_cost) = plan.power {
         out.extend(string(h, string_ids::IDS_IMPROVEMENT_POWER, world));
         out.extend_from_slice(format!(": {calamity_cost}").as_bytes());
     } else {
         out.extend(h.help_text(HelpText::Cost, world).unwrap_or_default());
     }
-    if plan.population {
+    if let Some(population) = plan.population {
         out.push(b' ');
         out.extend(string(h, string_ids::IDS_POP_COST, world));
         out.extend_from_slice(format!(": {population}").as_bytes());
     }
-    if plan.unit_name {
+    if let Some(id) = plan.unit_name {
         out.push(b' ');
-        out.extend(string(h, name_id as i64, world));
+        out.extend(string(h, i64::from(id), world));
     }
     out
 }
