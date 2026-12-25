@@ -172,3 +172,30 @@ current bucket each time. A live handle can refer to a different generation with
 The focused runs passed 559 and 592 tests. They cover negative coordinates, IDs with the high
 bit set, duplicate requests, a graph without a unit, and the original bytes of both history
 and pending captures.
+
+## Storing a tile and restoring the goal (batches 74 and 75)
+
+A [node](../../crates/ee_sim/src/astar/storage.rs) holds one signed tile. Both the open and
+closed lists look up the same pair of coordinates. The path iterator returns `None` after the last tile.
+The search [machine](../../crates/ee_sim/src/astar/machine.rs) keeps its current destination
+as a tile too. A search for the nearest reachable tile can change that destination.
+
+The first expansion compares each neighbour against (0, 0) when the start has no parent.
+With corner checks off, the search still asks the goal about that diagonal before passing
+it over. It always asks about all four sides before computing any cost. A regression test
+checked the same order before and after the change.
+
+A separate comparison used all 512 layouts of a three-by-three grid. Each had nine starts,
+nine destinations in both hashed and bounded searches and one flood from each start. Both
+corner settings gave 175,104 searches in total. The call order, accepted and rejected probes,
+cost inputs, destination and storage agreed throughout.
+
+All three storage formats write x then y in the last eight bytes of each node. A test checks
+the exact bytes for (−3, 305419896), where the second word has four different bytes. The
+saved search test checks two different destinations. With three steps available, the machine
+restarts at (3, 3) but the original request is still (7, 5). The test verified that both
+survive a save and reload in batches 74 and 75. Both graph seeds and all three tile seeds
+matched batch 49 in all 1,249 bytes.
+
+The focused runs passed 488 simulation tests and 4 fuzz crate tests for storage, then 490
+simulation tests for the active search.

@@ -1060,3 +1060,18 @@ that loses its last tree keeps its previous group.
 Saves keep the signed group number and the three counts in their original order. A saved zero
 lets the search continue to the next visible forest. An unknown nonzero number selects the first
 sound and stays intact until the counts are evaluated again.
+
+## Diplomacy and influence (batches 76 and 77)
+
+Combat and unit orders now read the same [player record](../../crates/ee_sim/src/units/players/players.rs).
+It keeps the full player number from a recording. In combat a missing opponent selects Nature's
+column. An invalid recorded number has no column. For example, 257 must never read the stance
+towards player 1. The tests also cover slots 0 and 16, and a stance other than 0 or 1.
+
+The [influence map](../../crates/ee_sim/src/cp/influence.rs) has a column for each player in
+this game and a final column for the total. A valid player in another game can be outside this
+table. The map checks the player before changing either column, so even a direct update cannot
+overwrite the total or a neighbour's entry. Removing influence still clamps each result at zero.
+
+The focused runs passed 708 tests for combat and player records and 580 for influence and its
+callers.
