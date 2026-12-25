@@ -1446,7 +1446,10 @@ fn pack_uses_the_senders_player_id_and_unpack_checks_room() {
         h.commands,
         [(
             Some(UnitHandle::fixture(0x11)),
-            UnitCommand::Pack { class: Some(UnitClassHandle::fixture(0x33)), player_id: 7 }
+            UnitCommand::Pack {
+                class: Some(UnitClassHandle::fixture(0x33)),
+                player_id: SpawnOwner::Player(PlayerId::new(7).unwrap())
+            }
         )]
     );
     let mut h = h.on(Question::CanPlace, 1);
@@ -1457,7 +1460,7 @@ fn pack_uses_the_senders_player_id_and_unpack_checks_room() {
             Some(UnitHandle::fixture(0x11)),
             UnitCommand::Unpack {
                 class: Some(UnitClassHandle::fixture(0x33)),
-                player_id: 7,
+                player_id: SpawnOwner::Player(PlayerId::new(7).unwrap()),
                 owner: Some(PlayerHandle::fixture(0x50))
             }
         )

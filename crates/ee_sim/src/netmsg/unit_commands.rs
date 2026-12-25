@@ -107,11 +107,11 @@ impl UnitCommand {
                 );
             }
             Self::Pack { class, player_id } => {
-                let request = Replacement { unit, class, player: i64::from(player_id as u32) };
+                let request = Replacement { unit, class, player: player_id };
                 return Some(Replaced::replace(owner, request, None, true, sim_world));
             }
             Self::Unpack { class, player_id, owner: player } => {
-                let request = Replacement { unit, class, player: i64::from(player_id as u32) };
+                let request = Replacement { unit, class, player: player_id };
                 return Some(Replaced::replace(owner, request, player, false, sim_world));
             }
         }

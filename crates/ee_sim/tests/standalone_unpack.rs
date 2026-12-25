@@ -1,7 +1,7 @@
 //! Unpacking uses the supplied map and camera policy without a game host.
-use ee_sim::ids::ClassId;
+use ee_sim::ids::{ClassId, PlayerId};
 use ee_sim::netmsg::bodies::PlacementMap;
-use ee_sim::units::uu_body::Replacement;
+use ee_sim::units::uu_body::{Replacement, SpawnOwner};
 use ee_sim::world::{Map, Unit, UnitClass};
 use ee_sim::World;
 
@@ -28,7 +28,7 @@ fn editor_override_still_checks_neighbors_and_does_not_leak_into_normal_placemen
     let mut unit = Box::new(Unit::new(true));
     unit.rts.tile_xy = Some([1, 1]);
     let (_, unit) = world.units_mut().insert(unit, false);
-    let request = Replacement { unit: Some(unit), class: Some(class), player: 0 };
+    let request = Replacement { unit: Some(unit), class: Some(class), player: SpawnOwner::Player(PlayerId::GAIA) };
     assert!(!PlacementMap::Published.can_unpack(&world, None, &request, true));
     assert!(PlacementMap::Active.can_unpack(&world, None, &request, true));
     world.shared.camera.set_free(true);

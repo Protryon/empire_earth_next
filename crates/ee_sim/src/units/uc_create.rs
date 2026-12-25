@@ -642,7 +642,7 @@ impl super::rec::ClassUnit<'_> {
             .unit
             .and_then(|u| crate::world::view::UnitView::from_world_handle(self.world, u.key()))
             .and_then(|u| u.player_in(self.world))
-            .map(|p| p.id());
+            .map(|p| p.player_id());
         let origin = self.unit.map(|u| u.complex.container.and_then(|id| self.world.units().get(id)).unwrap_or(u));
         let position = origin.map_or([0.; 3], |u| {
             let m = &u.physical_model.location.m;
@@ -752,7 +752,7 @@ fn spawn_placed_remains(
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let id = h.unit_player_id(p.target, sim_world) as i32;
+    let id = i32::from(h.unit_player_id(p.target, sim_world).raw());
     h.spawn_at(p.class, None, t.m, id, sim_world);
 }
 

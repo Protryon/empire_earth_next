@@ -73,7 +73,7 @@ pub struct Mock {
     pub command: EEUnitActionID,
     pub command_reads: Vec<(u64, usize)>,
     pub stopped_effects: Vec<u64>,
-    pub owner_id: u32,
+    pub owner_id: Option<crate::ids::PlayerId>,
     pub(super) clock: crate::units::rec::Tick,
     pub health_changes: Vec<(u64, i32)>,
     pub selected_unit: Option<u64>,
@@ -730,8 +730,8 @@ impl UcHost for Mock {
         self.animations.push((UnitHandle::opt_u64(unit), animation));
     }
 
-    fn unit_player_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
-        self.owner_id
+    fn unit_player_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> crate::ids::PlayerId {
+        self.owner_id.unwrap_or(crate::ids::PlayerId::GAIA)
     }
     fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.stopped_effects.push(UnitHandle::opt_u64(unit))

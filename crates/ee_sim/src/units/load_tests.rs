@@ -299,7 +299,7 @@ impl LoadHost for World {
                 Some(crate::units::uu_body::Replacement {
                     unit: Some(unit),
                     class: crate::ids::UnitClassHandle::from_u64(index.raw().into()),
-                    player: 0,
+                    player: crate::units::uu_body::SpawnOwner::Player(crate::ids::PlayerId::GAIA),
                 })
             },
         )

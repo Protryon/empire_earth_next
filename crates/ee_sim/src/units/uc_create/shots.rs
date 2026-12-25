@@ -495,7 +495,10 @@ impl ShotPass {
                 ShotStage::Choose if self.created.is_some() => ShotStage::Position(None),
                 ShotStage::Choose | ShotStage::Mount => {
                     let projectile = ClassProfile::in_world(world, class).and_then(|p| p.projectile);
-                    return ShotCall::Spawn(projectile, spawn_owner_in(world, unit).unwrap_or_default() as i32);
+                    return ShotCall::Spawn(
+                        projectile,
+                        spawn_owner_in(world, unit).unwrap_or(crate::ids::PlayerId::GAIA).raw().into(),
+                    );
                 }
                 ShotStage::Position(transferred) => {
                     return ShotCall::Place(position_shot_in(
@@ -528,9 +531,9 @@ impl ShotPass {
                 if self.cargo.is_some() {
                     return ShotCall::Move;
                 }
-                return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world) as i32);
+                return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world).raw().into());
             }
-            ShotStage::Mount => return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world) as i32),
+            ShotStage::Mount => return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world).raw().into()),
             ShotStage::Position(transferred) => {
                 if let Some(saved) = transferred {
                     projectile = saved;
