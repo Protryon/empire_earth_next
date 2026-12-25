@@ -1,0 +1,10 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -285,6 +285,7 @@
+     end
+     if #ids == 0 or ai.move(ids,x,y,{forced=true}) ~= "ok" then return end
+     G.retreat(view,nil,g)
++    g.mission = 1
+     g.was_fighting, g.line, g.shelter = nil, nil, nil
+     print(string.format("classic_lua fort.escape group=%d gun=%d target=%d at=%d,%d own=%d other=%d soldiers=%d n=%d to=%d,%d",
+         g.id,line.gun,t.id,sx,sy,g.strength,threat,soldiers,#ids,x,y))

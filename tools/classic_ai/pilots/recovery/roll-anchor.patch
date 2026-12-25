@@ -1,0 +1,29 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -640,7 +640,10 @@
+     end
+     local moves = {}
+     for _, u in ipairs(recs) do
+-        if g.aims[u.id] == nil then
++        -- A tower can leave sight while its victim is pulling back.
++        -- Do not replace a move to cover with the ship avoidance point.
++        local h = g.shelter
++        if g.aims[u.id] == nil and not (h and h.waiting[u.id] and M.committed[u.id]) then
+             local best, bd = nil, nil
+             for _, sh in ipairs(ships) do
+                 local d = d2(u.x, u.y, sh.x, sh.y)
+@@ -993,8 +996,14 @@
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then
+         set_state(g, "fighting")
++        -- Other escorts can still advance to meet the sortie.
++        -- Keep the battery's own attack when one soldier retreats.
++        local h = siege and g.shelter
+         local others = false
+         for _, u in ipairs(recs) do
++            if h and h.task == g.task and M.committed[u.id] and h.waiting[u.id] and g.aims[h.gun] then
++                M.committed[h.gun] = true
++            end
+             if g.aims[u.id] == nil then
+                 others = true
+             end

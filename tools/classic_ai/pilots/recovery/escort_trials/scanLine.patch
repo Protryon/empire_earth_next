@@ -1,0 +1,36 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -260,6 +260,25 @@
+     return x+round(dx*back/dist), y+round(dy*back/dist)
+ end
+
++local function on_sortie(g, recs, view, sx, sy, range)
++    local line, now = g.line, view.time
++    if line.wall or not same_goal(g,line) or now-line.last > 25000 then return end
++    local t = ai.unit(line.id)
++    if not t or (t.range or 0) + 50 >= range then return end
++    local threat, soldiers, closest, foe = 0, 0, 10000
++    for _, id in ipairs(ai.seen{enemy=true, near={sx, sy, 12}}) do
++        local u = ai.unit(id)
++        if u and u.category == "soldier" and u.armed then
++            local dist = d2(u.x, u.y, sx, sy)
++            if dist < closest then closest, foe = dist, u end
++            threat, soldiers = threat + u.hp*(u.attack or 0), soldiers+1
++        end
++    end
++    if not foe then return end
++    print(string.format("classic_lua fort.force group=%d gun=%d target=%d at=%d,%d own=%d other=%d ratio=%d vs=%d n=%d close=%s:%d,%d d2=%d",
++        g.id, line.gun, t.id, sx, sy, g.strength, threat, threat*100//math.max(1,g.strength), soldiers, #recs, foe.type, foe.x, foe.y, closest))
++end
++
+ -- Called before the ordinary raid strength check. Towers the
+ -- battery can shell safely need not send the whole force home.
+ function M.battery(g, recs, view)
+@@ -290,6 +309,7 @@
+         end
+     end
+     if escorts < 3 then return end
++    if g.line and on_sortie(g, recs, view, sx, sy, range) then return "hold" end
+     local ok, tower, wall, blocked = choose(g, recs, view, sx, sy, range)
+     if not ok then return end
+     if line and not blocked and not ai.unit(line.id) then
