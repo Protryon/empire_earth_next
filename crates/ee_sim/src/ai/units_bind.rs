@@ -63,8 +63,6 @@ use reads::{
 };
 #[cfg(test)]
 use reads::{record, Record};
-#[cfg(test)]
-use routes::route;
 use routes::{lua_danger, lua_danger_box, lua_gatherers, lua_mark, lua_path_len, lua_route};
 use table::{Traced, Untraced, UNITS_FUNCTIONS, UNITS_FUNCTION_COUNT};
 

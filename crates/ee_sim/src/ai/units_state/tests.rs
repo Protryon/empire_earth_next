@@ -653,12 +653,36 @@ fn far_marks_keep_their_saved_words_and_expire_without_touching_the_map() {
 }
 
 #[test]
+fn route_costs_charge_the_target_but_never_ask_whether_it_is_open() {
+    let mut s = UnitsState::default();
+    s.danger_begin(8, 4);
+    s.threat = vec![77, 5];
+    s.lost = vec![44, 3];
+    let costs = RouteCosts { threat: 2, lost: 7 };
+    let start = [1, 3];
+    let end = [7, 1];
+    assert_eq!(s.cell_route(start, end, costs, |_, _| panic!()), (Some(41), 2));
+    assert_eq!(s.cell_route(start, end, RouteCosts::default(), |_, _| panic!()), (Some(10), 2));
+    assert_eq!(s.cell_route(start, start, costs, |_, _| panic!()), (Some(0), 1));
+}
+
+#[test]
+fn a_failed_route_returns_its_work_and_preserves_the_last_path() {
+    let mut s = UnitsState::default();
+    s.danger_begin(12, 4);
+    s.ids.push(77);
+    assert_eq!(s.cell_route([0, 0], [10, 0], RouteCosts::default(), |_, _| false), (None, 1));
+    assert_eq!(s.cell_route([0, 0], [12, 0], RouteCosts::default(), |_, _| panic!()), (None, 0));
+    assert_eq!(s.ids, [77]);
+}
+
+#[test]
 fn the_route_goes_round_a_closed_wall() {
     let mut s = UnitsState::default();
     s.danger_begin(40, 40);
     // a wall of closed cells at cx = 5 for cy 0..8
-    let (found, expanded) = s.cell_route(2, 20, 38, 20, 0, 0, |cx, cy| !(cx == 5 && cy < 9));
-    assert!(found);
+    let (cost, expanded) = s.cell_route([2, 20], [38, 20], RouteCosts::default(), |cx, cy| !(cx == 5 && cy < 9));
+    assert_eq!(cost, Some(122));
     assert!(expanded > 0);
     assert_eq!(*s.ids.first().unwrap(), 5 * 10);
     assert_eq!(*s.ids.last().unwrap(), 5 * 10 + 9);

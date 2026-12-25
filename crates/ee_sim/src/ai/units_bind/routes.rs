@@ -1,6 +1,7 @@
 //! The danger map, and the routes around it.
 
 use super::*;
+use crate::units::uu_tiles::Tile;
 
 /// `ai.danger(x, y[, layer])`
 pub(super) fn lua_danger(l: LuaCtx<'_>) -> i32 {
@@ -64,20 +65,30 @@ pub(super) fn lua_mark(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
-/// `EECPUnitsRouteArgs`: the tiles at 1-4 and the options at `opts` -> (x1, y1, x2, y2, avoid, avoid_lost, sea)
-fn route_args(l: LuaCtx<'_>, opts: i32, g: &CommandSeat<'_>, s: StateRef) -> Option<[i32; 7]> {
+/// The four tile arguments and the optional fifth Lua table. Only plain
+/// values can cross the budget check that precedes a search.
+#[derive(Clone, Copy)]
+struct Route {
+    start: Tile,
+    goal: Tile,
+    costs: RouteCosts,
+    sea: bool,
+}
+
+fn route_args(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef) -> Option<Route> {
     for i in 1..=4 {
         if !is_int(l, i) {
             return None;
         }
     }
-    let (x1, y1, x2, y2) = (int_at(l, 1), int_at(l, 2), int_at(l, 3), int_at(l, 4));
+    let start = [int_at(l, 1), int_at(l, 2)];
+    let goal = [int_at(l, 3), int_at(l, 4)];
+    let opts = 5;
     let mut avoid: i32 = 4;
     let mut avoid_lost: i32 = 0;
     opt_int(l, opts, c"avoid", &mut avoid);
     opt_int(l, opts, c"avoid_lost", &mut avoid_lost);
-    let avoid = avoid.clamp(0, 100);
-    let avoid_lost = avoid_lost.clamp(0, 100);
+    let costs = RouteCosts { threat: avoid.clamp(0, 100), lost: avoid_lost.clamp(0, 100) };
     let sea = opt_bool(l, opts, c"sea", false);
     s.scan(|world, st| {
         let published = g.t.view_in(world);
@@ -85,8 +96,8 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &CommandSeat<'_>, s: StateRef) -> Opt
             Some(view) => view.in_arena(world).map()?,
             None => crate::world::MapView::from_world(world)?,
         };
-        let ok = |x: i32, y: i32| x >= 0 && y >= 0 && map.tile(i64::from(x), i64::from(y)).is_some();
-        if !ok(x1, y1) || !ok(x2, y2) {
+        let ok = |[x, y]: Tile| x >= 0 && y >= 0 && map.tile(i64::from(x), i64::from(y)).is_some();
+        if !ok(start) || !ok(goal) {
             return None;
         }
         if st.danger_w <= 0 {
@@ -105,18 +116,15 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &CommandSeat<'_>, s: StateRef) -> Opt
         }
         // Mark only valid requests, before the first Lua charge can raise.
         st.used = true;
-        Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
+        Some(Route { start, goal, costs, sea })
     })
 }
 
-pub(super) fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (Option<i32>, i32) {
+fn route(s: StateRef, args: Route) -> (Option<i32>, i32) {
     s.scan(|world, st| {
         let Some(areas) = Areas::in_world(world) else { return (None, 0) };
-        let sea = a[6] != 0;
-        let Some(area) = areas.connected([a[0], a[1], a[2], a[3]], sea) else { return (None, 0) };
-        let (found, expanded) =
-            st.cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| areas.cell_open(cx, cy, sea, area));
-        (found.then(|| st.g[*st.ids.last().expect("successful route") as usize]), expanded)
+        let Some(area) = areas.connected(args.start, args.goal, args.sea) else { return (None, 0) };
+        st.cell_route(args.start, args.goal, args.costs, |cx, cy| areas.cell_open(cx, cy, area))
     })
 }
 
@@ -125,9 +133,9 @@ pub(super) fn lua_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::of(l, me_handle);
     let Some(g) = input.command_seat(l) else { return 0 };
-    let Some(a) = route_args(l, 5, &g, s) else { return 0 };
+    let Some(args) = route_args(l, &g, s) else { return 0 };
     l.charge(5000);
-    let (cost, expanded) = route(s, &a, a[4], a[5]);
+    let (cost, expanded) = route(s, args);
     l.charge(expanded as i64 * 10);
     let Some(cost) = cost else { return 0 };
     // A failed expansion charge leaves the old selection intact. Only
@@ -136,8 +144,8 @@ pub(super) fn lua_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.create_table(n as c_int + 1, 0);
     let corners = cells[..n]
         .iter()
-        .map(|cell| ((cell % w) * DANGER_CELL + DANGER_CELL / 2, (cell / w) * DANGER_CELL + DANGER_CELL / 2));
-    for (k, (x, y)) in corners.chain([(a[2], a[3])]).enumerate() {
+        .map(|cell| [(cell % w) * DANGER_CELL + DANGER_CELL / 2, (cell / w) * DANGER_CELL + DANGER_CELL / 2]);
+    for (k, [x, y]) in corners.chain([args.goal]).enumerate() {
         l.create_table(2, 0);
         l.push_integer(x as i64);
         l.raw_seti(-2, 1);
@@ -154,14 +162,14 @@ pub(super) fn lua_path_len(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::of(l, me_handle);
     let Some(g) = input.command_seat(l) else { return 0 };
-    let Some(a) = route_args(l, 5, &g, s) else { return 0 };
+    let Some(args) = route_args(l, &g, s) else { return 0 };
     l.charge(2000);
-    let (cost, expanded) = route(s, &a, 0, 0);
+    let (cost, expanded) = route(s, Route { costs: RouteCosts::default(), ..args });
     l.charge(expanded as i64 * 10);
     let Some(cost) = cost else { return 0 };
     let len = cost * DANGER_CELL / 10;
-    let dx = (a[0] - a[2]).abs();
-    let dy = (a[1] - a[3]).abs();
+    let dx = (args.start[0] - args.goal[0]).abs();
+    let dy = (args.start[1] - args.goal[1]).abs();
     let straight = dx.max(dy);
     l.push_integer((if len < straight { straight } else { len }) as i64);
     1

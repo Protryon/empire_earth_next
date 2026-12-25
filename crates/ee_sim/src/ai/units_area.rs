@@ -10,11 +10,18 @@ use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::ContinentCategory;
 use crate::astar::{area_ops, cm_queries, objects};
 use crate::ids::{AreaHandle, MapHandle};
-use crate::units::uu_tiles::wrapping_distance_squared;
+use crate::units::uu_tiles::{wrapping_distance_squared, Tile};
 
 pub(super) struct Areas<'w> {
     world: &'w crate::World,
     cm: &'w EeAStarCmRecord,
+}
+
+/// The same number may identify a land mass and a water body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ConnectedArea {
+    id: u16,
+    sea: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -52,7 +59,7 @@ impl<'w> Areas<'w> {
         Some(Self { world, cm })
     }
 
-    pub fn region(&self, x: i32, y: i32, sea: bool) -> u16 {
+    pub fn region(&self, [x, y]: Tile, sea: bool) -> u16 {
         self.cm.region_id_in(
             self.world,
             TilePoint { x, y },
@@ -60,23 +67,24 @@ impl<'w> Areas<'w> {
         )
     }
 
-    pub fn connected(&self, [x, y, tx, ty]: [i32; 4], sea: bool) -> Option<u16> {
-        let area = self.area_near(x, y, sea);
-        (area != 0 && area == self.area_near(tx, ty, sea)).then_some(area)
+    pub fn connected(&self, start: Tile, goal: Tile, sea: bool) -> Option<ConnectedArea> {
+        let id = self.area_near(start, sea);
+        (id != 0 && id == self.area_near(goal, sea)).then_some(ConnectedArea { id, sea })
     }
 
     /// `EECPUnitsAreaNear`: the land mass (or water body) at a tile, else the nearest within 3 tiles
-    pub fn area_near(&self, x: i32, y: i32, sea: bool) -> u16 {
+    pub fn area_near(&self, [x, y]: Tile, sea: bool) -> u16 {
         for r in 0..=3i32 {
             for dy in -r..=r {
                 for dx in -r..=r {
                     if dx > -r && dx < r && dy > -r && dy < r {
                         continue;
                     }
-                    if x + dx < 0 || y + dy < 0 {
+                    let [tx, ty] = [x.wrapping_add(dx), y.wrapping_add(dy)];
+                    if tx < 0 || ty < 0 {
                         continue;
                     }
-                    let a = self.region(x + dx, y + dy, sea);
+                    let a = self.region([tx, ty], sea);
                     if a != 0 {
                         return a;
                     }
@@ -87,9 +95,9 @@ impl<'w> Areas<'w> {
     }
 
     /// `EECPUnitsCellOpen`: one of five tiles of the cell is on the area
-    pub fn cell_open(&self, cx: i32, cy: i32, sea: bool, area: u16) -> bool {
+    pub fn cell_open(&self, cx: i32, cy: i32, area: ConnectedArea) -> bool {
         const AT: [[i32; 2]; 5] = [[2, 2], [0, 0], [3, 0], [0, 3], [3, 3]];
-        AT.iter().any(|a| self.region(cx * DANGER_CELL + a[0], cy * DANGER_CELL + a[1], sea) == area)
+        AT.iter().any(|[dx, dy]| self.region([cx * DANGER_CELL + dx, cy * DANGER_CELL + dy], area.sea) == area.id)
     }
 
     /// Search concentric rings in script order, then the four sides of each land tile.
@@ -110,14 +118,14 @@ impl<'w> Areas<'w> {
                     if dx > -r && dx < r && dy > -r && dy < r {
                         continue;
                     }
-                    let (tx, ty) = (x + dx, y + dy);
+                    let (tx, ty) = (x.wrapping_add(dx), y.wrapping_add(dy));
                     if tx < 0 || ty < 0 || tx >= w || ty >= h {
                         continue;
                     }
                     if !map.tile(tx as i64, ty as i64).is_some_and(|t| t.visibility(player) > 0 || sees_all) {
                         continue;
                     }
-                    let mass = self.region(tx, ty, false) as i32;
+                    let mass = i32::from(self.region([tx, ty], false));
                     if mass == 0 || (land != 0 && mass != land) {
                         continue;
                     }
@@ -130,7 +138,7 @@ impl<'w> Areas<'w> {
                         if nx < 0 || ny < 0 || nx >= w || ny >= h {
                             continue;
                         }
-                        let b = self.region(nx, ny, true) as i32;
+                        let b = i32::from(self.region([nx, ny], true));
                         if b != 0 && (sea == 0 || b == sea) {
                             water = b;
                         }
@@ -412,8 +420,8 @@ mod tests {
         assert_eq!(a.point(1, 5), Some((6, 1)));
         assert_eq!(a.point(0, 5), None);
         assert!(a.blocks_wall(1, 0));
-        assert_eq!(a.connected([0, 0, 1, 1], false), None);
-        assert!(!a.cell_open(0, 0, true, 1));
+        assert_eq!(a.connected([0, 0], [1, 1], false), None);
+        assert!(!a.cell_open(0, 0, ConnectedArea { id: 1, sea: true }));
         assert_eq!(a.shore(MapHandle::fixture(1), (1, false), [0, 0], [0, 0], 2), None);
     }
 
@@ -452,9 +460,10 @@ mod tests {
         let second = installed(7);
         for (world, land) in [(&first, 4), (&second, 7), (&first, 4)] {
             let areas = Areas::in_world(world).unwrap();
-            assert_eq!(areas.connected([2, 2, 6, 2], false), Some(land));
-            assert!(areas.cell_open(1, 0, false, land));
-            assert_eq!(areas.connected([2, 2, 6, 2], true), None);
+            let area = areas.connected([2, 2], [6, 2], false).unwrap();
+            assert_eq!(area, ConnectedArea { id: land, sea: false });
+            assert!(areas.cell_open(1, 0, area));
+            assert_eq!(areas.connected([2, 2], [6, 2], true), None);
         }
     }
 
