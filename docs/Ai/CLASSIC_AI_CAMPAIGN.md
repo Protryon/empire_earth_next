@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+The [siege muster study](CLASSIC_SIEGE_MUSTER.md) found a free
+Basilisk left behind when an army asked for Trebuchets. Classic
+now takes available replacements and gives the first two siege
+weapons up to one extra minute to finish production. In 24 repeats
+of six affected decisions the median net resource lead improved
+by 2,037. The study also tracks soldiers who change ID on upgrade.
+
 In the [land recruitment study](CLASSIC_LAND_RECRUITS.md), a preference
 for a field weapon could send much of the land army's work to the siege
 factory. Classic now tries a trainable escort in that case. In 15 of

@@ -79,6 +79,30 @@ class Launch(unittest.TestCase):
                                      by_tower=1,citizens=1,first_hit_ms=1,shooters=1,dead=1,
                                      lost=60,killed=120,exchange=60))
 
+    def test_early_fire_and_late_shots_belong_to_one_soldier(self):
+        start = {"1": "gun_siege04_catapult"}
+        events = [
+            note(2, "army.swap id=4 old=1 new=10 type=other"),
+            note(5, "army.swap id=3 old=1 new=11 type=other"),
+            note(6, "army.swap id=4 old=9 new=12 type=other"),
+            "EE-AI 7 p1 combat hit source=2 victim=44 owner=2 hp=29",
+            note(8, "army.swap id=4 old=1 new=2 type=gun_siege06_trebuchet"),
+            "EE-AI 9 p1 combat hit source=1 victim=44 owner=2 hp=20",
+            "EE-AI 10 p2 cp building.lost unit=b_guard_tower_bronze id=44 last=2 built=1",
+            "EE-AI 11 p1 cp unit.death unit=gun_siege07_basilisk_cannon id=3 killer=2:horse:s last=50",
+            note(13, "army.swap id=4 old=2 new=3 type=gun_siege07_basilisk_cannon"),
+        ]
+        prices = {"gun_siege07_basilisk_cannon": 220}
+        stats = march.fight(events, 1, start, 4, 12, prices, group=4)
+        self.assertEqual(march.fight(iter(events), 1, start, 4, 12, prices, group=4), stats)
+        self.assertEqual([stats[k] for k in ("shooters", "gun_damage", "towers", "guns_lost", "lost")],
+                         [1, 49, 1, 1, 220])
+        self.assertEqual(start, {"1":"gun_siege04_catapult"})
+        for changed in ("old=3 new=1", "old=2 new=4", "old=1 new=3", "old=3 new=0"):
+            with self.assertRaisesRegex(ValueError, "inconsistent upgrade"):
+                march.members_after_upgrades([*events, note(15, f"army.swap id=4 {changed} type=new")],
+                                            1, 4, 4, start)
+
 
 if __name__ == "__main__":
     unittest.main()
