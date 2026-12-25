@@ -23,7 +23,6 @@ use ee_data::tables::EeDataSoundFields;
 use ee_render::gfx::gobj_media::{self, GraphicMedia, GraphicMediaLoader, LoadedGraphic};
 use ee_render::renderer::textures::TextureLibrary;
 
-use ee_base::fs::ResultCode as _;
 #[cfg(test)]
 use ee_sim::geom::graphic::Tags;
 
@@ -698,14 +697,14 @@ fn scan_new_music(text: &[u8]) -> ([u8; 0x100], [f32; 4]) {
 // ---- the tables' loads (EEDbReadLeadRecords' shape: the count, then each record after its lead strings)
 
 /// Reads a counted table from an open file: the u32 count, `begin(count)` (false: no records), then for each record
-/// `lead(index)` and `each(index, bytes)` (a failed read still hands the buffer on). Returns the last read status.
+/// `lead(index)` and `each(index, bytes)` (a failed read still hands the buffer on). Returns the last read's result.
 pub fn read_records<F: FsFile>(
     file: &mut F,
     size: usize,
     begin: impl FnMut(u32) -> bool,
     mut lead: impl FnMut(u32),
     mut each: impl FnMut(u32, &[u8]),
-) -> i32 {
+) -> ee_base::fs::Result<()> {
     read_prefixed(file, size, begin, |_, i| lead(i), |i, bytes, ()| each(i, bytes))
 }
 
@@ -716,14 +715,14 @@ fn read_prefixed<F: FsFile, T>(
     mut begin: impl FnMut(u32) -> bool,
     mut lead: impl FnMut(&mut F, u32) -> T,
     mut each: impl FnMut(u32, &[u8], T),
-) -> i32 {
+) -> ee_base::fs::Result<()> {
     let mut record = vec![0u8; size];
-    let mut count = 0u32;
-    let mut result = file.read_u32().store_in(&mut count);
-    if result == 0 && begin(count) {
+    let count = file.read_u32();
+    let mut result = count.map(drop);
+    if let Some(count) = count.ok().filter(|&count| begin(count)) {
         for i in 0..count {
             let prefix = lead(file, i);
-            result = file.read_bytes(&mut record).code() as i32;
+            result = file.read_bytes(&mut record).map(drop);
             each(i, &record, prefix);
         }
     }
@@ -737,7 +736,7 @@ fn read_table<T>(
     begin: impl FnMut(u32) -> bool,
     lead: impl FnMut(&mut GameFile, u32) -> T,
     each: impl FnMut(u32, &[u8], T),
-) -> i32 {
+) -> ee_base::fs::Result<()> {
     let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
     let result = read_prefixed(file, size, begin, lead, each);
     let _ = file.as_file_mut().close();
@@ -757,7 +756,10 @@ pub(crate) fn sound_object_index(sound: SoundObjectHandle) -> i64 {
 
 /// Publish the complete table after decoding all rows. As before, a missing
 /// count leaves the old table intact and a short row is still decoded.
-pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file: &mut GameFile) -> i32 {
+pub(crate) fn load_sounds(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    file: &mut GameFile,
+) -> ee_base::fs::Result<()> {
     let mut next = SoundTable::next();
     let mut started = false;
     let result = read_table(
@@ -821,7 +823,7 @@ pub(crate) fn load_graphic_objects(
     file: &mut GameFile,
     media: ee_render::media::GameMedia,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> ee_base::fs::Result<()> {
     enter_catalog(&sim_world.shared);
     let loader = Arc::new(Loader::new(media, &sim_world.shared.graphics));
     let (result, table) = read_graphics(file, sim_world.shared.graphics.next_table(), loader);
@@ -832,7 +834,11 @@ pub(crate) fn load_graphic_objects(
 }
 
 /// The graphic table, with every row's models for the simulation. Their textures and meshes load at a row's first use.
-fn read_graphics(file: &mut GameFile, mut next: GraphicTable, loader: Arc<Loader>) -> (i32, Option<GraphicTable>) {
+fn read_graphics(
+    file: &mut GameFile,
+    mut next: GraphicTable,
+    loader: Arc<Loader>,
+) -> (ee_base::fs::Result<()>, Option<GraphicTable>) {
     use ee_render::openformats::find::{FsPathHost, GraphicDefinitions};
     let path = crate::gamecpp::startup::data_path();
     let mut definitions = GraphicDefinitions::with_catalog(FsPathHost(path.as_deref()));
@@ -877,7 +883,10 @@ fn read_graphics(file: &mut GameFile, mut next: GraphicTable, loader: Arc<Loader
 }
 
 /// `EEGraphicEffect::LoadTable`: the effects (rows that are not effects stay NULL), their follow-on links, the table.
-pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, file: &mut GameFile) -> i32 {
+pub(crate) fn load_effects(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    file: &mut GameFile,
+) -> ee_base::fs::Result<()> {
     let mut rows = Vec::new();
     let result = read_table(
         file,
@@ -900,11 +909,11 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 
 /// `EEMusicObject::LoadTable`: the songs by epoch (a "New Music.txt" override plays in every epoch instead of the
 /// table); the rules' per-epoch music from each row's flags (a no-op when epochs.yaml names it).
-pub fn load_music(file: &mut GameFile) -> i32 {
+pub fn load_music(file: &mut GameFile) -> ee_base::fs::Result<()> {
     let size = ee_data::tables::DbMusic::SIZE;
     let mut next = SongTable { seed: ee_base::time::current_time(), ..SongTable::next() };
     let override_song = read_new_music();
-    let mut result = 0;
+    let mut result = Ok(());
     if let Ok(record) = &override_song {
         let song = EeGameMusicObject::from_record(record, next.keys.issue());
         next.epochs = vec![vec![song]; database::data().rules.epochs.len()];
@@ -953,10 +962,6 @@ pub(crate) fn sound_use(sound: SoundObjectHandle, load: bool) {
 }
 
 // ---- the C++ forwards
-
-pub(crate) fn load_music_file(file: &mut GameFile) -> i32 {
-    load_music(file)
-}
 
 /// Ignore cleared or stale selections in the debug sound controls.
 pub(crate) fn sound_set_volume(sound: SoundObjectHandle, volume: f32) {
@@ -1280,7 +1285,7 @@ mod tests {
                 rows.push(names);
             },
         );
-        assert_eq!(result, 0);
+        assert_eq!(result, Ok(()));
         assert_eq!(rows.len(), 2);
         for (row, names) in rows.iter().enumerate() {
             for (slot, name) in names.iter().enumerate() {
@@ -1455,7 +1460,7 @@ mod tests {
             |i| leads.push(i),
             |i, r| seen.push((i, r.to_vec())),
         );
-        assert_eq!(result, 0);
+        assert_eq!(result, Ok(()));
         assert_eq!(leads, [0, 1]);
         assert_eq!(seen, [(0, vec![1, 2, 3]), (1, vec![4, 5, 6])]);
     }
@@ -1465,7 +1470,7 @@ mod tests {
         let mut file = Mem(vec![2, 0, 0, 0, 1, 2, 3, 4], 0);
         let mut seen = Vec::new();
         let result = read_records(&mut file, 3, |_| true, |_| {}, |i, r| seen.push((i, r.to_vec())));
-        assert_eq!(result, 1);
+        assert_eq!(result, Err(ee_base::fs::Error::Native));
         // the buffer keeps the last record's bytes past a short read
         assert_eq!(seen, [(0, vec![1, 2, 3]), (1, vec![4, 2, 3])]);
     }
@@ -1473,9 +1478,10 @@ mod tests {
     #[test]
     fn no_count_or_a_refused_begin_reads_no_record() {
         let mut file = Mem(vec![1, 0], 0);
-        assert_eq!(read_records(&mut file, 3, |_| panic!("no count"), |_| {}, |_, _| panic!()), 1);
+        let no_count = read_records(&mut file, 3, |_| panic!("no count"), |_| {}, |_, _| panic!());
+        assert_eq!(no_count, Err(ee_base::fs::Error::Native));
         let mut file = Mem(vec![1, 0, 0, 0, 9, 9, 9], 0);
-        assert_eq!(read_records(&mut file, 3, |_| false, |_| panic!(), |_, _| panic!()), 0);
+        assert_eq!(read_records(&mut file, 3, |_| false, |_| panic!(), |_, _| panic!()), Ok(()));
         assert_eq!(file.1, 4);
     }
 }
