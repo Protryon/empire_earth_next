@@ -7,7 +7,7 @@ always-true trigger creates a mixed army and base for the human (infantry, caval
 priest, prophet, citizens, two Furies mechs (self destruct), a strategist and a warrior hero, fortress, towers, airport with planes, dock, transports, warships, carrier,
 market, factories; a few infantry at 40% hit points as heal targets) and adds resources. The world, players and AI of the base stay as shipped.
 
-  python -I tools/boot/synth_scenario.py --out STAGE/Synth Army.scn [--ssa ARCHIVE] [--member NAME]
+  python -I tools/harness/synth_scenario.py --out STAGE/Synth Army.scn [--ssa ARCHIVE] [--member NAME]
 
 Never commit the output: it is derived from copyrighted game data (generate it into a stage directory).
 
@@ -390,20 +390,25 @@ def build(base, no_media=False):
                    # effects (the built-in Do Nothing is 0): And (1) between entries, End (0) on the last (EESMTrigger::
                    # SetEffectOperator grows the entry list only on a non-End operator)
                    effs=[(0, 1 if i + 1 < len(effects) else 0, i + 1) for i in range(len(effects))])
+    return write_script(h, chunks, [trigger], effects, objects, areas, no_media, CAMERA)
+
+
+def write_script(h, chunks, triggers, effects, objects, areas, no_media, camera=None):
+    """Replace the base scenario's script, including timers and pending actions."""
     out = []
     for ma, mi, tag, pl in chunks:
         if tag == 6:
             sm = parse_sm(savefile.explode(pl[12:]) if pl[:4] == b'PK01' else pl)
-            sm.update(triggers=[trigger], conditions=[], effects=effects, objects=objects, areas=areas, timed=[],
-                      pending=[], messages=[], mIsMovingCamera=0, mNextTriggerID=2, mNextConditionID=1,
+            sm.update(triggers=triggers, conditions=[], effects=effects, objects=objects, areas=areas, timed=[],
+                      pending=[], messages=[], mIsMovingCamera=0, mNextTriggerID=len(triggers) + 1, mNextConditionID=1,
                       mNextEffectID=len(effects) + 1, mNextObjectID=len(objects) + 1, mNextAreaID=len(areas) + 1,
                       mTime=0.0, mTriggerTimer=0.0, mStartX=0.0, mStartY=0.0)
             if no_media:
                 sm['media'] = {k: EMPTY for k in sm['media']}
             pl = write_sm(sm)
-        elif tag == 3:
+        elif tag == 3 and camera is not None:
             z = struct.unpack('<fff', pl)[2]
-            pl = struct.pack('<fff', CAMERA[0], CAMERA[1], z)
+            pl = struct.pack('<fff', camera[0], camera[1], z)
         out.append((ma, mi, tag, pl))
     body = write_header(h) + join_file(b'', out)
     return struct.pack('<I', len(body)) + body
