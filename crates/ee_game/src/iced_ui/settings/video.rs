@@ -200,11 +200,11 @@ impl SettingsScreen {
                 combo_skin.clone(),
                 "graphics_quality",
                 self.texts.qualities.clone(),
-                self.state.quality,
-                Message::QualityPreset,
+                self.state.quality.line() as usize,
+                |line| Message::QualityPreset(Quality::at(line).unwrap_or(Quality::Custom)),
             )
             .placed_label(tk.combo(
-                self.texts.qualities.get(self.state.quality).map(String::as_str).unwrap_or(""),
+                self.texts.qualities.get(self.state.quality.line() as usize).map(String::as_str).unwrap_or(""),
                 px([320.0, 376.0, 539.0, 395.0]),
                 self.font(123),
                 2.0,

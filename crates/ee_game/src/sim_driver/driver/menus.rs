@@ -18,17 +18,17 @@ impl Driver {
     }
 
     /// The lobby combo's line picked; `gone` is the failure when the lobby is not on top.
-    fn pick(&self, control: i32, line: u32, gone: &str, session_cell: &crate::sim_world::WorldCell) {
+    fn pick(&self, control: LobbyControl, line: u32, gone: &str, session_cell: &crate::sim_world::WorldCell) {
         match self.game.combo_select(control, line, &mut ReleasedWorld::new(session_cell)) {
             Some(true) => {}
             Some(false) => self.fail(gone),
-            None => self.fail(&format!("the UI thread did not take line {line} of control {control}")),
+            None => self.fail(&format!("the UI thread did not take line {line} of control {}", control.number())),
         }
     }
 
-    fn select(&self, control: i32, value: &str, label: &str, session_cell: &crate::sim_world::WorldCell) {
+    fn select(&self, control: LobbyControl, value: &str, label: &str, session_cell: &crate::sim_world::WorldCell) {
         let Some((mut lines, mut selection)) = self.game.combo_lines(control) else {
-            self.fail(&format!("{label}: control {control} is not a combo on the lobby"))
+            self.fail(&format!("{label}: control {} is not a combo on the lobby", control.number()))
         };
         if lines.is_empty() {
             // a combo the lobby has not filled yet (or is filling again from a lobby update)
@@ -57,20 +57,19 @@ impl Driver {
             line: lines[index].clone(),
             index,
         });
-        self.note(&format!("LOBBY {label}: control {control} = {index} '{}'", lines[index]));
+        self.note(&format!("LOBBY {label}: control {} = {index} '{}'", control.number(), lines[index]));
     }
 }
 
 impl Driver {
     pub(super) fn set_up_lobby(&self, session_cell: &crate::sim_world::WorldCell) {
         let options = self.opt().clone();
-        let n = options.computers;
-        let filled = |c: i32| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
+        let filled = |c| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
         self.wait_for("the lobby's combos", 60.0, || {
             // set up by the local server's updates, each combo there and filled
             self.game.lobby_ready()
-                && (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k))
-                && [177, 179, 207].iter().all(|&c| filled(c))
+                && LobbySeat::all().take(VISIBLE_SEATS).all(|seat| filled(LobbyControl::PlayerType(seat)))
+                && [LobbyControl::MapSize, LobbyControl::MapType, LobbyControl::Difficulty].into_iter().all(filled)
         });
         let mut choice = |name: &str| {
             if let Some(engine) = self.game.engine_choice(name) {
@@ -93,17 +92,19 @@ impl Driver {
             Ok(l) => l,
             Err(e) => self.fail(&e),
         };
-        self.select(PLAYER_TYPE, "#0", "slot 0 human", session_cell);
-        for s in 1..VISIBLE_SLOTS {
-            self.select(PLAYER_TYPE + s, if s <= n { "Computer" } else { "Open" }, &format!("slot {s}"), session_cell);
+        self.select(LobbyControl::PlayerType(LobbySeat::HOST), "#0", "slot 0 human", session_cell);
+        for seat in LobbySeat::all().take(VISIBLE_SEATS).skip(1) {
+            let slot = seat.index();
+            let player = if slot as i32 <= options.computers { "Computer" } else { "Open" };
+            self.select(LobbyControl::PlayerType(seat), player, &format!("slot {slot}"), session_cell);
         }
         for (control, value) in &list {
-            self.select(*control, value, &format!("control {control}"), session_cell);
+            self.select(*control, value, &format!("control {}", control.number()), session_cell);
         }
         let chosen = lock(&self.run).chosen.clone();
         for c in &chosen {
             if !self.game.combo_lines(c.control).is_some_and(|(_, s)| s == Some(c.index)) {
-                self.fail(&format!("lobby selection of control {} changed after setting it", c.control));
+                self.fail(&format!("lobby selection of control {} changed after setting it", c.control.number()));
             }
         }
     }
@@ -177,10 +178,10 @@ impl Driver {
         self.note("UI lobby (scenario)");
         self.wait_for("the lobby's game type box", 60.0, || {
             self.game.lobby_ready()
-                && self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
-                && self.game.combo_lines(207).is_some_and(|(l, _)| !l.is_empty())
+                && self.game.combo_lines(LobbyControl::GameType).is_some_and(|(l, _)| l.len() > 2)
+                && self.game.combo_lines(LobbyControl::Difficulty).is_some_and(|(l, _)| !l.is_empty())
         });
-        self.pick(175, 2, "--scenario: no game type box on the lobby", session_cell);
+        self.pick(LobbyControl::GameType, 2, "--scenario: no game type box on the lobby", session_cell);
         self.wait_form(ScreenId::InGameLoad, 120.0);
         self.select_listed(
             ScreenList::Scenarios,
@@ -193,7 +194,7 @@ impl Driver {
         self.click(ScreenId::InGameLoad, LOAD_SCENARIO_BUTTON, session_cell);
         self.wait_form(ScreenId::RandomMap, 120.0);
         sleep_ms(3000); // the scenario's options and players through the local server
-        self.click(ScreenId::RandomMap, 10, session_cell);
+        self.click(ScreenId::RandomMap, LobbyControl::Start.number(), session_cell);
         self.note("UI start (scenario)");
     }
 

@@ -1,55 +1,54 @@
 use super::*;
 
-fn controls(checks: [bool; 9], model: i32, effect: i32) -> EeScreensGraphics {
-    let radio = |level: i32| [level == 2, level == 1, level == 0];
-    EeScreensGraphics { checks, model: radio(model), effect: radio(effect) }
+fn controls(checks: [bool; 9], model: DetailLevel, effect: DetailLevel) -> EeScreensGraphics {
+    EeScreensGraphics { checks, model: model.as_flags(), effect: effect.as_flags() }
 }
 
 #[test]
 fn every_preset_matches_itself() {
-    for q in 0..5 {
-        let p = quality_preset(q).unwrap();
+    for q in [Quality::Lowest, Quality::Low, Quality::Medium, Quality::High, Quality::Highest] {
+        let p = q.preset().unwrap();
         let g = controls(p.checks, p.model, p.effect);
         // presets 1 and 2 share nothing, but 0 and 1 differ only in their detail levels
-        assert_eq!(graphics_quality(&g), q, "preset {q}");
+        assert_eq!(Quality::of(&g), q);
     }
 }
 
 #[test]
 fn no_radio_checked_agrees_with_any_level() {
-    let p = quality_preset(1).unwrap();
+    let p = Quality::Low.preset().unwrap();
     let g = EeScreensGraphics { checks: p.checks, model: [false; 3], effect: [false; 3] };
     // presets 0 and 1 have the same check boxes: the first one wins
-    assert_eq!(graphics_quality(&g), 0);
+    assert_eq!(Quality::of(&g), Quality::Lowest);
 }
 
 #[test]
 fn two_checked_radios_of_different_levels_match_nothing() {
-    let p = quality_preset(4).unwrap();
-    let mut g = controls(p.checks, 2, 2);
+    let p = Quality::Highest.preset().unwrap();
+    let mut g = controls(p.checks, DetailLevel::High, DetailLevel::High);
     g.model = [true, true, false];
-    assert_eq!(graphics_quality(&g), EE_SCREENS_QUALITY_CUSTOM);
+    assert_eq!(Quality::of(&g), Quality::Custom);
 }
 
 #[test]
 fn custom_when_a_check_box_differs() {
-    let p = quality_preset(3).unwrap();
+    let p = Quality::High.preset().unwrap();
     let mut checks = p.checks;
     checks[7] = true; // weather effects: on in no preset
-    assert_eq!(graphics_quality(&controls(checks, p.model, p.effect)), EE_SCREENS_QUALITY_CUSTOM);
+    assert_eq!(Quality::of(&controls(checks, p.model, p.effect)), Quality::Custom);
 }
 
 #[test]
-fn no_preset_past_four() {
-    assert!(quality_preset(5).is_none());
-    assert!(quality_preset(u32::MAX).is_none());
-    assert_eq!(quality_radio(9), EE_SCREENS_QUALITY_CUSTOM);
-    assert_eq!(quality_radio(3), 3);
+fn the_combo_box_has_five_presets_and_custom() {
+    assert!(Quality::Custom.preset().is_none());
+    assert_eq!((Quality::at(3), Quality::at(5), Quality::at(6)), (Some(Quality::High), Some(Quality::Custom), None));
+    assert!(Quality::ALL.iter().enumerate().all(|(line, quality)| quality.line() as usize == line));
 }
 
 #[test]
 fn detail_and_texture_lines() {
-    assert_eq!([detail_level(0), detail_level(1), detail_level(2), detail_level(-1), detail_level(7)], [0, 1, 2, 2, 2]);
+    use DetailLevel::{High, Low, Medium};
+    assert_eq!([0, 1, 2, -1, 7].map(DetailLevel::of_setting), [Low, Medium, High, High, High]);
     assert_eq!([texture_resolution_line(0), texture_resolution_line(2), texture_resolution_line(4)], [0, 1, 2]);
     assert_eq!(texture_resolution_line(3), 0);
 }
@@ -68,7 +67,7 @@ fn graphics_show_follows_the_settings() {
     };
     let p = graphics_show(&s);
     assert_eq!(p.checks, [true, false, false, true, false, false, false, false, false]);
-    assert_eq!((p.texture_line, p.model, p.effect), (2, 1, 2));
+    assert_eq!((p.texture_line, p.model, p.effect), (2, DetailLevel::Medium, DetailLevel::High));
     let s = EeScreensGraphicsSettings { terrain_mip_levels_to_drop: 0, ..s };
     assert!(graphics_show(&s).checks[2]);
 }

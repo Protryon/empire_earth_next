@@ -532,7 +532,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             md::ui_set_lag_status(status as u16, detail as u8);
         }
         WorldCommand::LoadPercent { player, percent } => {
-            md::ui_set_load_percent(player as i32, percent as u32);
+            md::ui_set_load_percent(player as u32, percent as u32);
         }
         WorldCommand::OptionsChanged => md::ui_lobby_update_options(),
         WorldCommand::PlayerInfo { seat, field, raw, ping } => {

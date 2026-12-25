@@ -174,8 +174,8 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn activate_game_screen(&mut self, world: &mut World) {
         self.0.c.uim_screen_active(world);
     }
-    fn set_bar(&mut self, screen: iced_ui::ScreenId, bar: u32, value: i32) {
-        iced_ui::with_nav_model(screen, |model| model.set_bar_value(bar, value));
+    fn set_bar(&mut self, bar: crate::menu::splash::Control, value: i32) {
+        iced_ui::with_nav_model(iced_ui::ScreenId::Splash, |model| model.set_bar_value(bar.number(), value));
     }
     fn show_loading_text(&mut self, text: u32) {
         self.0.c.uim_show_loading_text(text);
