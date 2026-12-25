@@ -12,7 +12,7 @@ impl RunwayHost for ClsGame<'_> {
         class: Option<UnitClassHandle>,
         x: i64,
         y: i64,
-        player: i64,
+        player: crate::ids::PlayerId,
         foundation: bool,
         creator: Option<UnitHandle>,
         sim_world: &mut crate::World,
@@ -22,7 +22,7 @@ impl RunwayHost for ClsGame<'_> {
             class,
             creator,
             [x as i32, y as i32],
-            player as i32,
+            player,
             foundation,
             sim_world,
         );

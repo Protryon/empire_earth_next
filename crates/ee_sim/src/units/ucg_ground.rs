@@ -264,8 +264,8 @@ pub(crate) mod game {
                 class,
                 creator,
                 Some(t.m),
-                0,
-                0,
+                crate::ids::PlayerId::GAIA,
+                false,
                 sim_world,
             );
             let (plane, load) = self.map_records(

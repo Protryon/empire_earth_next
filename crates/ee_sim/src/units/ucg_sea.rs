@@ -8,6 +8,7 @@ use crate::units::kinds::ClassKinds;
 use crate::units::uc_body::*;
 #[cfg(test)]
 use crate::units::ucg_ground::UcgRust;
+use crate::units::uu_body::SpawnOwner;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor;
@@ -30,7 +31,7 @@ pub trait SeaPlacement: SeabedHost + crate::units::uc_body::PlacementHost {
         &mut self,
         class: Option<UnitClassHandle>,
         t: GeTransformation,
-        player: i32,
+        player: SpawnOwner,
         foundation: bool,
         creator: Option<UnitHandle>,
         sim_world: &mut crate::World,
@@ -117,7 +118,7 @@ pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
     class: Option<UnitClassHandle>,
     x: i32,
     y: i32,
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -126,7 +127,7 @@ pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
     t.m[2][3] = 0.0;
-    h.create_at(class, t, player as i32, foundation, creator, sim_world)
+    h.create_at(class, t, player, foundation, creator, sim_world)
 }
 
 /// `NavalPriestCreateUnitAt(t, player, foundation, creator)`: the unit at `t` on the water plane.
@@ -134,14 +135,14 @@ pub fn naval_priest_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     t: &[[f32; 4]; 4],
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
     let mut t = GeTransformation { m: *t };
     t.m[2][3] = 0.0;
-    h.create_at(class, t, player as i32, foundation, creator, sim_world)
+    h.create_at(class, t, player, foundation, creator, sim_world)
 }
 
 /// `BuildingGroundLocation(location)`: docks and navy yards on the water plane, the others just above the ground.
@@ -192,7 +193,7 @@ pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     t: &[[f32; 4]; 4],
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -203,7 +204,7 @@ pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
-    let unit = h.create_at(class, t, player as i32, foundation, creator, sim_world);
+    let unit = h.create_at(class, t, player, foundation, creator, sim_world);
     to_seabed(h, unit, position, sim_world);
     unit
 }
@@ -214,7 +215,7 @@ pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     mut position: [f32; 3],
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -226,7 +227,7 @@ pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     t.m[2][3] = position[2];
     t.set_orientation(RotationOrder::Ypr, 2.0 * 1.570_796_4, 0.0, 0.0);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
-    let unit = h.create_at(class, t, player as i32, foundation, creator, sim_world);
+    let unit = h.create_at(class, t, player, foundation, creator, sim_world);
     to_seabed(h, unit, position, sim_world);
     unit
 }
@@ -402,20 +403,12 @@ pub(crate) mod game {
             &mut self,
             class: Option<UnitClassHandle>,
             t: GeTransformation,
-            player: i32,
+            player: SpawnOwner,
             foundation: bool,
             creator: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            crate::units::uc_create::base_create_unit_at(
-                self,
-                class,
-                t.m,
-                i64::from(player),
-                foundation,
-                creator,
-                sim_world,
-            )
+            crate::units::uc_create::base_create_unit_at(self, class, t.m, player, foundation, creator, sim_world)
         }
     }
     impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {

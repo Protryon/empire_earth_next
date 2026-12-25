@@ -235,8 +235,24 @@ impl GoalPhase {
                             #[cfg(not(test))]
                             let handle = {
                                 use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-                                create_from_slot(owner, known::unit::RES_EAGLE, tree.tile, 0, sim_world)
-                                    .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
+                                create_from_slot(
+                                    owner,
+                                    known::unit::RES_EAGLE,
+                                    tree.tile,
+                                    crate::ids::PlayerId::GAIA,
+                                    sim_world,
+                                )
+                                .unwrap_or_else(|| {
+                                    create_unit(
+                                        owner,
+                                        None,
+                                        None,
+                                        tree.tile,
+                                        crate::ids::PlayerId::GAIA,
+                                        false,
+                                        sim_world,
+                                    )
+                                })
                             };
                             #[cfg(test)]
                             let handle = None;

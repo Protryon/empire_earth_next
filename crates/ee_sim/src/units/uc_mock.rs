@@ -356,10 +356,10 @@ impl crate::units::uc_body::PlacementHost for Mock {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         m: [[f32; 4]; 4],
-        player: i32,
+        player: crate::ids::PlayerId,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        self.spawn_points.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), m, player));
+        self.spawn_points.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), m, player.raw().into()));
         self.new_unit
     }
     fn allocate_unit(
@@ -412,7 +412,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
     fn placement_world(
         &mut self,
         class: Option<UnitClassHandle>,
-        _: usize,
+        _: Option<crate::ids::PlayerId>,
         site: PlacementSite<'_>,
         sim_world: &mut crate::World,
     ) -> crate::units::uc_body::PlacementWorld {
@@ -468,10 +468,15 @@ impl crate::units::uc_body::TileSpawn for Mock {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         tile: [i32; 2],
-        player: i32,
+        player: crate::ids::PlayerId,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        self.spawn_tiles.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), tile, player));
+        self.spawn_tiles.push((
+            UnitClassHandle::opt_u64(class),
+            UnitHandle::opt_u64(creator),
+            tile,
+            player.raw().into(),
+        ));
         self.new_unit
     }
 }
@@ -1083,8 +1088,8 @@ impl crate::units::uc_create::FarmHost for Mock {
     fn farm_type(&mut self, _: Option<PlayerHandle>) -> Option<ClassId> {
         self.farm
     }
-    fn farm_owner(&mut self, _: Option<PlayerHandle>, _: Option<UnitClassHandle>) -> Option<u32> {
-        self.farm.map(|_| 0)
+    fn farm_owner(&mut self, _: Option<PlayerHandle>, _: Option<UnitClassHandle>) -> Option<crate::ids::PlayerId> {
+        self.farm.map(|_| crate::ids::PlayerId::GAIA)
     }
     fn block_takes(
         &mut self,

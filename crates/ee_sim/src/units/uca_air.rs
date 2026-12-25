@@ -1055,8 +1055,8 @@ pub(crate) mod game {
                 class,
                 carrier,
                 Some(at.m),
-                i64::from(player.raw()),
-                0,
+                player,
+                false,
                 sim_world,
             )
         }

@@ -876,11 +876,20 @@ even while a player is being created. Closed seats consume no number. Nature is 
 - The save tests keep 16 and reject 17, 256 and the largest 32-bit word before reading the rest of a player.
   The [batch checks](modernization-passes.md#batch-35) cover the game, scripts and saves together.
 
+### Replacing and creating units (batches 50 and 51)
+
+A live player supplies its `PlayerId`. A staging slot can still contain a player with a different
+gameplay number. Creation reads that number from the player when the order runs. A missing producer
+stops the request. A missing handle uses Gaia in the calls that used zero before.
+
+A gate order or a calamity record can contain a number outside the 17 slots. `Replacement` and
+`Creation` carry the recorded owner through dispatch. All 32 bits survive in the trace, including
+the all-ones value. Only a valid slot can take part in a player lookup. Creation takes a `bool`
+for a foundation, including farms, aircraft runways and the editor's placements.
+
 Further work
 
-- `Player::raw_id()` and `PlayerView::id()` are still there for the callers that want a `u32`.
-- The player a new unit is made for: `Replacement`, `Creation` and `create_unit` in `units/uu_body.rs`,
-  `units/uck_dispatch.rs`, `uc_*`, `ucb_release.rs` and `ucg_sea.rs` still take an `i32` or `i64`.
+- `Player::raw_id()` and `PlayerView::id()` remain for callers that still need a `u32`.
 - The path tables' owners (`astar/`).
 
 ### Recording orders (batch 46)

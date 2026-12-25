@@ -25,7 +25,7 @@ impl TileSpawn for SessionGame<'_> {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         tile: [i32; 2],
-        player: i32,
+        player: crate::ids::PlayerId,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         crate::units::uck_dispatch::game::create_unit(
@@ -49,7 +49,7 @@ impl PlacementHost for SessionGame<'_> {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         m: [[f32; 4]; 4],
-        player: i32,
+        player: crate::ids::PlayerId,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         crate::units::uck_dispatch::game::create_unit_at(
@@ -57,8 +57,8 @@ impl PlacementHost for SessionGame<'_> {
             class,
             creator,
             Some(m),
-            i64::from(player),
-            0,
+            player,
+            false,
             sim_world,
         )
     }
@@ -116,16 +116,14 @@ impl PlacementHost for SessionGame<'_> {
     fn placement_world(
         &mut self,
         class: Option<UnitClassHandle>,
-        slot: usize,
+        slot: Option<crate::ids::PlayerId>,
         site: PlacementSite<'_>,
         sim_world: &mut crate::World,
     ) -> PlacementWorld {
         use crate::units::player::PlayerQuery;
         self.records.records(
             |world| {
-                let player = crate::ids::PlayerId::from_index(slot)
-                    .and_then(|slot| crate::units::rec::order_player(world, slot))
-                    .map(|p| p.key());
+                let player = slot.and_then(|slot| crate::units::rec::order_player(world, slot)).map(|p| p.key());
                 let placement = PlacementForClass(class).read(world, player);
                 match site {
                     PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {

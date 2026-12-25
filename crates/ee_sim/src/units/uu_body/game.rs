@@ -116,7 +116,7 @@ impl ConstructionHost for OwnedGame<'_> {
             request.class,
             None,
             request.tile,
-            request.player.number() as i32,
+            request.player,
             request.foundation,
             sim_world,
         )

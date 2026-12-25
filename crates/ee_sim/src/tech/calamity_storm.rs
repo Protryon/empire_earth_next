@@ -37,7 +37,7 @@ fn spawn(
         step.owner,
         step.class.unit_class?,
         at,
-        step.fields.player_number as i32,
+        crate::units::uu_body::SpawnOwner::from_record(step.fields.player_number),
         sim_world,
     )?;
     Some((created.class, created.unit?))
