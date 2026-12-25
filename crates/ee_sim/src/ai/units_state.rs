@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 
+use crate::ai::units_events::{Happened, Report};
 use crate::ai::units_lua::EeAiUnitsSortEntry;
 use crate::ai::units_save::{
     self, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave,
@@ -454,7 +455,8 @@ impl PlayerMutation for BindingEntry<'_> {
                 0
             }
             BindingInput::Events(out) => {
-                out.clone_from(&state.events);
+                out.clear();
+                out.extend(state.events.iter().copied().map(UnitsEvent::from));
                 out.len()
             }
             BindingInput::Ids(ids) => {
@@ -634,10 +636,10 @@ impl crate::ids::ArenaKey for UnitsStateId {
 #[derive(Debug)]
 pub struct UnitsState {
     pub held: BTreeSet<i32>,
-    pub events: Vec<UnitsEvent>,
+    pub(super) events: Vec<Report>,
     pub dropped: i32,
     /// unit -> its index in `events` (one attacked event per delivery)
-    pub attacked_at: BTreeMap<i32, i32>,
+    pub(super) attacked_at: BTreeMap<i32, usize>,
     /// old id -> (new id, game ms)
     pub forward: BTreeMap<i32, (i32, i32)>,
     pub memory: BTreeMap<i32, Remembered>,
@@ -807,12 +809,12 @@ impl UnitsState {
     }
 
     /// `EECPUnitsEventAdd`.
-    pub fn event_add(&mut self, kind: UnitEventKind, unit: i32, other: i32, unit_type: i32, amount: i32, now: i32) {
+    pub(super) fn event_add(&mut self, unit: i32, what: Happened, time: i32) {
         if self.events.len() >= MAX_EVENTS {
             self.dropped += 1;
             return;
         }
-        self.events.push(UnitsEvent { kind, unit, other, unit_type, amount, time: now });
+        self.events.push(Report { unit, what, time });
     }
 
     /// `EECPUnitsTrade` with the unit's tile (`on_map`: `EECPUnitsOnMap`).
@@ -835,40 +837,33 @@ impl UnitsState {
     }
 
     /// `EECPUnitsOnDamage`'s bookkeeping once its reads are made: `lost` the trade's own loss (0 for an animal's or
-    /// an ally's hit), `attacker` the seen attacker's id (0 none), `citizen` whether the unit is a citizen or a
+    /// an ally's hit), `attacker` the seen attacker's id, `citizen` whether the unit is a citizen or a
     /// fishing boat, `(x, y)` its tile when `on_map`.
     #[allow(clippy::too_many_arguments)]
-    pub fn on_damage(
+    pub(super) fn on_damage(
         &mut self,
         id: i32,
         attacker_player: i32,
         amount: i32,
         lost: i32,
-        attacker: i32,
+        attacker: Option<i32>,
         citizen: bool,
         on_map: bool,
         x: i32,
         y: i32,
         now: i32,
     ) {
-        if let Some(&at) = self.attacked_at.get(&id) {
-            if at < self.events.len() as i32
-                && self.events[at as usize].unit == id
-                && self.events[at as usize].kind == UnitEventKind::Attacked
-            {
-                let e = &mut self.events[at as usize];
-                e.amount = e.amount.wrapping_add(amount);
-                if attacker != 0 {
-                    e.other = attacker;
-                }
-                e.unit_type = attacker_player;
-                e.time = now;
-                self.trade(on_map, x, y, lost, 0, now);
-                return;
-            }
+        let pending = self.attacked_at.get(&id).and_then(|&at| self.events.get_mut(at)).filter(|e| e.unit == id);
+        if let Some(Report { what: Happened::Attacked { attacker: seen, player, damage }, time, .. }) = pending {
+            *damage = damage.wrapping_add(amount);
+            *seen = attacker.or(*seen);
+            *player = attacker_player;
+            *time = now;
+            self.trade(on_map, x, y, lost, 0, now);
+            return;
         }
-        self.attacked_at.insert(id, self.events.len() as i32);
-        self.event_add(UnitEventKind::Attacked, id, attacker, attacker_player, amount, now);
+        self.attacked_at.insert(id, self.events.len());
+        self.event_add(id, Happened::Attacked { attacker, player: attacker_player, damage: amount }, now);
         self.trade(on_map, x, y, lost, 0, now);
         if citizen && attacker_player > 0 && on_map && self.hurt.len() < 256 {
             self.hurt.push((x + y * 65536, now));
@@ -876,13 +871,13 @@ impl UnitsState {
     }
 
     /// Apply swaps that involve this seat in notification order, then expire stale forwards.
-    pub(crate) fn on_swaps(&mut self, swaps: Vec<(i32, i32, bool, i32)>, now: i32) {
+    pub(crate) fn on_swaps(&mut self, swaps: Vec<(i32, i32, bool, ClassId)>, now: i32) {
         for (old, new, new_mine, new_type) in swaps {
             self.forward.insert(old, (new, now));
             if self.held.remove(&old) && new_mine {
                 self.held.insert(new);
             }
-            self.event_add(UnitEventKind::Swapped, old, new, new_type, 0, now);
+            self.event_add(old, Happened::Swapped { new, unit_type: new_type }, now);
         }
         self.forward.retain(|_, v| now.wrapping_sub(v.1) <= FORWARD_MS);
     }
@@ -1256,7 +1251,7 @@ impl UnitsState {
         UnitsSave {
             version: 0,
             held: self.held.iter().map(|&v| v as i32).collect(),
-            events: self.events.clone(),
+            events: self.events.iter().copied().map(UnitsEvent::from).collect(),
             forward: self.forward.iter().map(|(&k, &(a, b))| [k as i32, a as i32, b as i32]).collect(),
             memory: self
                 .memory
@@ -1316,9 +1311,9 @@ impl UnitsState {
         self.attacked_at.clear();
         for e in v.events {
             if e.kind == UnitEventKind::Attacked {
-                self.attacked_at.insert(e.unit, self.events.len() as i32); // a later hit adds to it
+                self.attacked_at.insert(e.unit, self.events.len()); // a later hit adds to it
             }
-            self.events.push(e);
+            self.events.push(e.into());
         }
         self.forward = v.forward.iter().map(|f| (f[0] as i32, (f[1] as i32, f[2] as i32))).collect();
         self.memory = v
@@ -1593,13 +1588,13 @@ mod tests {
         let (key, n) = BindingEntry { player, input: BindingInput::Open }.apply_in(&mut world);
         assert_eq!(n, 0);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
-        state.event_add(UnitEventKind::Idle, 123, 0, 0, 0, 100);
+        state.event_add(123, Happened::Idle(ClassId::new(0)), 100);
         let mut events = Vec::new();
         let (same, n) = BindingEntry { player, input: BindingInput::Events(&mut events) }.apply_in(&mut world);
         assert_eq!((same, n), (key, 1));
         let state = player.units_in(&world).unwrap();
         assert!(state.used);
-        assert_eq!(state.events, events);
+        assert_eq!(state.to_save().events, events);
         assert_eq!(events[0].unit, 123);
     }
 
@@ -1891,11 +1886,11 @@ mod tests {
     fn swaps_transfer_held_ids_in_order_and_expire_even_without_notifications() {
         let mut s = UnitsState::default();
         s.held.insert(7);
-        s.on_swaps(vec![(7, 8, true, 12), (8, 9, true, 13)], 1);
+        s.on_swaps(vec![(7, 8, true, ClassId::new(12)), (8, 9, true, ClassId::new(13))], 1);
         assert!(s.held.contains(&9));
         assert_eq!(s.forward_id(7), 9);
-        assert_eq!(s.events.iter().map(|e| (e.unit, e.other)).collect::<Vec<_>>(), [(7, 8), (8, 9)]);
-        s.on_swaps(vec![(9, 10, false, 14)], 2);
+        assert_eq!(s.to_save().events.iter().map(|e| (e.unit, e.other)).collect::<Vec<_>>(), [(7, 8), (8, 9)]);
+        s.on_swaps(vec![(9, 10, false, ClassId::new(14))], 2);
         assert!(s.held.is_empty());
         s.on_swaps(Vec::new(), FORWARD_MS + 2);
         assert_eq!(s.forward_id(7), 7);
@@ -1916,7 +1911,7 @@ mod tests {
     fn events_stop_at_the_cap_and_count_the_dropped() {
         let mut s = UnitsState::default();
         for k in 0..(MAX_EVENTS + 3) {
-            s.event_add(UnitEventKind::Created, k as i32, 0, 5, 0, 7);
+            s.event_add(k as i32, Happened::Created(ClassId::new(5)), 7);
         }
         assert_eq!(s.events.len(), MAX_EVENTS);
         assert_eq!(s.dropped, 3);
@@ -1926,10 +1921,10 @@ mod tests {
     fn a_second_hit_adds_to_the_pending_attacked_event() {
         let mut s = UnitsState::default();
         s.danger_begin(40, 40);
-        s.on_damage(5, 2, 10, 10, 77, true, true, 9, 9, 1000);
-        s.on_damage(5, 3, 4, 4, 0, true, true, 9, 9, 1500);
+        s.on_damage(5, 2, 10, 10, Some(77), true, true, 9, 9, 1000);
+        s.on_damage(5, 3, 4, 4, None, true, true, 9, 9, 1500);
         assert_eq!(s.events.len(), 1);
-        let e = s.events[0];
+        let e = UnitsEvent::from(s.events[0]);
         assert_eq!(
             (e.kind, e.unit, e.other, e.unit_type, e.amount, e.time),
             (UnitEventKind::Attacked, 5, 77, 3, 14, 1500)
@@ -2009,11 +2004,14 @@ mod tests {
     #[test]
     fn every_kind_of_pending_event_loads_again() {
         for kind in (0..32).filter_map(UnitEventKind::from_id) {
-            let mut s = UnitsState::default();
-            s.event_add(kind, 3, 4, 2, 10, 500);
-            let mut t = UnitsState::default();
-            assert!(t.load(&s.save()), "event {kind:?}");
-            assert_eq!(t.events, s.events);
+            for (other, unit_type, amount) in [(4, 2, 10), (i32::MIN, i32::MAX, -1), (0, -2, 0), (256, 65536, 0)] {
+                let mut raw = UnitsState::default().to_save();
+                raw.events.push(UnitsEvent { kind, unit: 3, other, unit_type, amount, time: 500 });
+                let bytes = units_save::encode(&raw);
+                let mut loaded = UnitsState::default();
+                assert!(loaded.load(&bytes), "event {kind:?}");
+                assert_eq!(loaded.save(), bytes, "event {kind:?}");
+            }
         }
     }
 
@@ -2022,8 +2020,8 @@ mod tests {
         let mut s = UnitsState::default();
         s.held.insert(3);
         s.held.insert(9);
-        s.event_add(UnitEventKind::Attacked, 3, 4, 2, 10, 500);
-        s.event_add(UnitEventKind::Died, 9, 0, 7, 0, 600);
+        s.event_add(3, Happened::Attacked { attacker: Some(4), player: 2, damage: 10 }, 500);
+        s.event_add(9, Happened::Died { killer: None, unit_type: Some(ClassId::new(7)) }, 600);
         s.forward.insert(1, (2, 300));
         s.memory.insert(
             40,
