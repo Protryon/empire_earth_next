@@ -9,7 +9,8 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
-use super::place_capture;
+use super::place_capture::{self, EventCall, PlacementCall};
+use crate::ai::trace_stats::Purchase;
 use crate::app::capture::Recording;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -32,7 +33,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: UnitHandle) {
     };
     let Some((_, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
     let player = controller.handle();
-    let mut scope = place_capture::event_in(world, &controller.ai_session().recording, player, cpev::UNIT_STRANDED);
+    let mut scope = place_capture::event_in(world, &controller.ai_session().recording, player, EventCall::UnitStranded);
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
@@ -46,7 +47,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: UnitHandle) {
 /// placement from the same borrow, even for an absent placement or unit.
 pub(super) fn unit_added(world: &mut crate::World, player: PlayerHandle, unit: UnitHandle, recording: &Arc<Recording>) {
     use super::Selection;
-    let mut scope = place_capture::placement_in(world, recording, player, plce::UNIT_ADDED);
+    let mut scope = place_capture::placement_in(world, recording, player, PlacementCall::UnitAdded);
     let view = super::LiveUnit(unit.into()).select_in(world);
     if let Some(note) = scope.as_mut() {
         note.word(view.as_ref().map_or(0xffff_fffe, |u| u.id()));
@@ -98,7 +99,7 @@ pub(super) fn next_drop_site(
 pub fn set_active_in(world: &mut crate::World, player: PlayerHandle, active: bool) {
     let owner = world.player_by_handle(player).expect("registered player");
     let recording = &owner.ai_session().recording;
-    let mut scope = place_capture::event_in(world, recording, player, cpev::SET_ACTIVE);
+    let mut scope = place_capture::event_in(world, recording, player, EventCall::SetActive);
     if let Some(note) = scope.as_mut() {
         note.word(u32::from(active));
     }
@@ -129,7 +130,7 @@ impl crate::units::player::PlayerMutation for ClearAfterCenters<'_> {
     fn apply_in(self, world: &mut crate::World) {
         let p = world.player_by_handle_mut(self.player).expect("registered player");
         p.computer_mut().expect("computer player").fields.is_started = false;
-        let mut scope = place_capture::placement_in(world, self.recording, self.player, plce::RESET);
+        let mut scope = place_capture::placement_in(world, self.recording, self.player, PlacementCall::Reset);
         let p = world.player_by_handle_mut(self.player).expect("registered player");
         let cp = p.computer_mut().expect("computer player");
         if let Some(placement) = cp.objects.placement.as_mut() {
@@ -531,39 +532,6 @@ pub(crate) fn detach_unit(unit: &mut crate::world::unit_fields::EeUnitsComplexUn
     unit.ai_state = 290008;
 }
 
-/// CPEV's method ids (TEST ONLY; ee/EECPPlaceCapture.h had them as `kCpev*`).
-pub(crate) mod cpev {
-    pub(crate) const WORK_OUT_POPULATION: u32 = 1;
-    pub(crate) const REGROUP: u32 = 2;
-    pub(crate) const UPDATE_GROUPS: u32 = 3;
-    pub(crate) const ENTER_EPOCH: u32 = 10;
-    pub(crate) const CHOOSE_CIVILIZATION: u32 = 11;
-    pub(crate) const PENDING_EPOCH: u32 = 12;
-    pub(crate) const AVOIDS_ENEMIES: u32 = 13;
-    pub(crate) const CAN_PRODUCE: u32 = 14;
-    pub(crate) const RESTORE_MANAGERS: u32 = 15;
-    pub(crate) const DAMAGE_TAKEN: u32 = 16;
-    pub(crate) const UNIT_PLACED: u32 = 17;
-    pub(crate) const UNIT_TAKEN: u32 = 18;
-    pub(crate) const UNIT_COMPLETED: u32 = 19;
-    pub(crate) const UNIT_GOAL_DONE: u32 = 20;
-    pub(crate) const SET_ACTIVE: u32 = 21;
-    pub(crate) const EPOCH_REACHED: u32 = 22;
-    pub(crate) const UNIT_STRANDED: u32 = 23;
-    pub(crate) const PAY_IMPROVEMENT: u32 = 24;
-    pub(crate) const UNITS_SWAPPED: u32 = 25;
-}
-
-/// PLCE's method ids the glue opens (ee/EECPPlaceCapture.h `kPlce*`).
-pub(crate) mod plce {
-    pub(crate) const UNIT_ADDED: u32 = 24;
-    pub(crate) const RESET: u32 = 25;
-    pub(crate) const RESTORE: u32 = 26;
-    pub(crate) const LOAD: u32 = 27;
-    pub(crate) const SAVE: u32 = 28;
-    pub(crate) const COUNT_OWN: u32 = 46;
-}
-
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
@@ -702,24 +670,18 @@ pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: EEUnitC
         && unit_type != known::unit::PATHPOINT
 }
 
-/// What a payment buys (`Pay`'s spending trace): 4 an epoch, 0 a citizen, 5 a fishing boat, 2 a building, 1 an
-/// attack or defense unit, 7 another unit, 3 none (no class).
-pub(crate) fn pay_kind(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>) -> i32 {
+/// What a payment buys. `class`: the made unit's category, whether it is a building, and whether it fights.
+pub(crate) fn purchase(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>) -> Purchase {
     if epoch {
-        return 4;
+        return Purchase::Epoch;
     }
     match class {
-        None => 3,
-        Some((EEUnitCategory::kUnitCategoryLandCitizen, _, _)) => 0,
-        Some((EEUnitCategory::kUnitCategoryNavalCitizen, _, _)) => 5,
-        Some((_, true, _)) => 2,
-        Some((_, false, military)) => {
-            if military {
-                1
-            } else {
-                7
-            }
-        }
+        None => Purchase::Technology,
+        Some((EEUnitCategory::kUnitCategoryLandCitizen, _, _)) => Purchase::Citizen,
+        Some((EEUnitCategory::kUnitCategoryNavalCitizen, _, _)) => Purchase::Boat,
+        Some((_, true, _)) => Purchase::Building,
+        Some((_, false, true)) => Purchase::Soldier,
+        Some((_, false, false)) => Purchase::Other,
     }
 }
 
@@ -1061,7 +1023,7 @@ mod tests {
         assert!(remainder.is_empty());
         let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
         let tag = u32::from_le_bytes(*b"PLCE");
-        assert_eq!(words, [tag, 16, plce::UNIT_ADDED, u32::MAX, 1, 42, tag, 16, plce::UNIT_ADDED, u32::MAX, 1, 39]);
+        assert_eq!(words, [tag, 16, 24, u32::MAX, 1, 42, tag, 16, 24, u32::MAX, 1, 39]);
     }
 
     #[test]
@@ -1193,12 +1155,12 @@ mod tests {
         assert!(!hero_walk_counts(true, 0, EEUnitCategory::kUnitCategoryResource, ClassId::new(2)));
         assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryMissile, ClassId::new(2)));
         assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, known::unit::PATHPOINT));
-        assert_eq!(pay_kind(true, None), 4);
-        assert_eq!(pay_kind(false, None), 3);
-        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryNavalCitizen, true, true))), 5);
-        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, true, false))), 2);
-        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, false, true))), 1);
-        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, false, false))), 7);
+        assert_eq!(purchase(true, None), Purchase::Epoch);
+        assert_eq!(purchase(false, None), Purchase::Technology);
+        assert_eq!(purchase(false, Some((EEUnitCategory::kUnitCategoryNavalCitizen, true, true))), Purchase::Boat);
+        assert_eq!(purchase(false, Some((EEUnitCategory::kUnitCategoryResource, true, false))), Purchase::Building);
+        assert_eq!(purchase(false, Some((EEUnitCategory::kUnitCategoryResource, false, true))), Purchase::Soldier);
+        assert_eq!(purchase(false, Some((EEUnitCategory::kUnitCategoryResource, false, false))), Purchase::Other);
     }
 
     #[test]

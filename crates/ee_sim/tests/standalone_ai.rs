@@ -1104,13 +1104,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         }
         let saved = script_save(&restored, other);
         assert_eq!(saved, script_save(&live, player));
-        let limits = units_save::EeAiUnitsLimits {
-            max_events: 0,
-            max_remembered: 1,
-            max_trades: 0,
-            event_kind_min: 0,
-            event_kind_max: 0,
-        };
+        let limits = units_save::EeAiUnitsLimits { max_events: 0, max_remembered: 1, max_trades: 0 };
         let units = units_save::decode(&saved.units, &limits).unwrap();
         assert_eq!(units.memory_ms, 31_000);
         assert_eq!(units.reflex_danger, tick == 3);
