@@ -2,12 +2,15 @@
 //! controller inputs, the player's scalar ledger and team ordering. Units,
 //! technology trees, script state, schedules and the turn are separate.
 //! EERS stores little-endian fields, never group, AI or player addresses.
+//! Version 8 adds player alerts, including attack sight expiry.
 //! Version 7 adds per-seat names, colors, visibility and statistics.
 //! Version 6 adds the ordered class improvement queues and active timers.
 //! Version 5 allows Gaia and a reserved server slot with the version 4 layout.
 //! Version 4 preserves command mode, damage history and production counts.
 //! Version 3 adds player modifiers for scenarios, civilizations and commands.
 //! Version 2 adds the next unit number. Version 1 starts every seat at zero.
+#[path = "offline_alerts.rs"]
+mod alerts;
 #[path = "offline_identity.rs"]
 mod identity;
 use super::sections::Reader;
@@ -23,10 +26,12 @@ use crate::{
     },
     World,
 };
+pub use alerts::SeatAlerts;
 pub use identity::SeatIdentity;
 use std::sync::Arc;
 
 const MAGIC: &[u8] = b"EERS\x01";
+const WITH_ALERTS: &[u8] = b"EERS\x08";
 const WITH_IDENTITY: &[u8] = b"EERS\x07";
 /// The server's slot in a saved seat.
 const SLOT_SERVER: u8 = NetSlot::Host.raw();
@@ -89,6 +94,8 @@ pub struct Seat {
     pub saved: EeUnitsPlayerSaved,
     pub improvements: EeUnitsQueued,
     pub identity: SeatIdentity,
+    /// Older rosters inherit the destination's initial alert list.
+    pub alerts: Option<SeatAlerts>,
 }
 
 impl Seat {
@@ -106,6 +113,7 @@ impl Seat {
             saved: Default::default(),
             improvements: Default::default(),
             identity: SeatIdentity::default(),
+            alerts: None,
         }
     }
 
@@ -122,6 +130,9 @@ impl Seat {
         player.rts.observer_mode = self.observer;
         player.saved = self.saved;
         self.identity.install(player);
+        if let Some(alerts) = &self.alerts {
+            alerts.install(player);
+        }
         player.fields.queued.clone_from(&self.improvements);
         player.fields.heals_units = self.heals_units;
         player.fields.conversion_factor = self.modifiers.conversion_factor;
@@ -183,6 +194,9 @@ impl Roster {
             previous = Some(seat.id.raw());
             seat.improvements.validate_saved()?;
             seat.identity.validate()?;
+            if let Some(alerts) = &seat.alerts {
+                alerts.validate()?;
+            }
             if seat.next_unit > 0xff_ffff {
                 return Err("invalid next unit number");
             }
@@ -270,6 +284,7 @@ impl Roster {
             if Some(id) == existing {
                 let p = world.player(id).ok_or("missing existing human")?;
                 if p.player_id() != id
+                    || p.events.deferred.is_some()
                     || p.is_computer()
                     || p.computer().is_some()
                     || p.objects.computer_player.is_some()
@@ -369,6 +384,7 @@ impl Roster {
                 saved: p.saved,
                 improvements: p.fields.queued.clone(),
                 identity: SeatIdentity::capture(p),
+                alerts: SeatAlerts::capture(p)?,
             });
         }
         let teams = teams_ffi::all_in(world).clone();
@@ -381,7 +397,8 @@ impl Roster {
         self.validate()?;
         // Preserve negative zero even when all other modifiers are zero.
         let initial = SeatIdentity::default();
-        let identity = self.seats.iter().any(|seat| seat.identity != initial);
+        let alerts = self.seats.iter().any(|seat| seat.alerts.is_some());
+        let identity = alerts || self.seats.iter().any(|seat| seat.identity != initial);
         let improvements = identity || self.seats.iter().any(|seat| !seat.improvements.map.is_empty());
         let native = improvements || self.seats.iter().any(|seat| seat.id.raw() == 0 || seat.slot == SLOT_SERVER);
         let activity = native || self.seats.iter().any(|seat| seat.activity != SeatActivity::default());
@@ -392,7 +409,9 @@ impl Roster {
                     || seat.modifiers.conversion_factor.is_sign_negative()
             });
         let cursors = modifiers || self.seats.iter().any(|seat| seat.next_unit != 0);
-        let mut out = if identity {
+        let mut out = if alerts {
+            WITH_ALERTS
+        } else if identity {
             WITH_IDENTITY
         } else if improvements {
             WITH_IMPROVEMENTS
@@ -460,6 +479,12 @@ impl Roster {
             if identity {
                 seat.identity.write(&mut out, &initial)?;
             }
+            if alerts {
+                out.push(seat.alerts.is_some().into());
+                if let Some(list) = &seat.alerts {
+                    list.write(&mut out);
+                }
+            }
         }
         out.push(self.teams.len() as u8);
         for team in &self.teams {
@@ -470,13 +495,16 @@ impl Roster {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        let identity = bytes.starts_with(WITH_IDENTITY);
+        let alerts = bytes.starts_with(WITH_ALERTS);
+        let identity = alerts || bytes.starts_with(WITH_IDENTITY);
         let improvements = identity || bytes.starts_with(WITH_IMPROVEMENTS);
         let native = improvements || bytes.starts_with(WITH_NATIVE_SEATS);
         let activity = native || bytes.starts_with(WITH_ACTIVITY);
         let modifiers = activity || bytes.starts_with(WITH_MODIFIERS);
         let cursors = modifiers || bytes.starts_with(WITH_CURSORS);
-        let magic = if identity {
+        let magic = if alerts {
+            WITH_ALERTS
+        } else if identity {
             WITH_IDENTITY
         } else if improvements {
             WITH_IMPROVEMENTS
@@ -560,6 +588,7 @@ impl Roster {
                 saved: read_ledger(&mut input)?,
                 improvements: if improvements { read_improvements(&mut input)? } else { Default::default() },
                 identity: if identity { SeatIdentity::read(&mut input)? } else { SeatIdentity::default() },
+                alerts: if alerts && flag(&mut input)? { Some(SeatAlerts::read(&mut input)?) } else { None },
             });
         }
         let [count] = input.read()?;
