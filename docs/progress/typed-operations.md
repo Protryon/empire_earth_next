@@ -803,3 +803,21 @@ December 24, on `rust-sim-player-ops`.
 
 - The captures and the saved blocks keep their numbers. `units_block` still writes blocks with an event of no kind, as the original's recording has them, and a decode still refuses them.
 - The events of the strategy scripts (`ViewEvent`) stay numbers for now: a saved block may hold any, and the script then reads "unknown".
+
+## Thirty-second round: formations, and the kinds in the panel
+
+December 25, on `rust-sim-formation-kind`.
+
+| Was | Now |
+| --- | --- |
+| A group's formation as an `i32`, 0 to 7, with 8 in a save for none; making one could fail | `FormationKind` (`ee_sim::formations`); making one cannot fail |
+| Where the members of a circle look, as 0, 1 and 2 | `CircleFacing` |
+| The formation in the save of an active group as a number and a record that counts only if the number is not 8 | `Option<SavedFormation>` |
+| The kind of a technology in the panel, its buttons and research orders as `i32` and `i64` | `Option<EETechKind>` |
+| The kind of a chat line as a `u32` | `ChatKind` |
+| Who had a seat of a saved game as a `u32` | `SavedSeat` |
+| The threads of the network client and server as numbers beside their names | `CommThread` |
+
+- Saves, orders, captures and scripts keep the numbers. A number that names no formation does what it did: in an order the group keeps its formation, in the save of an active group it has none afterwards, and a tape or an offline save with it is refused.
+- `ChatKind::Other` keeps a number from a save that has no meaning, so the next save has it again.
+- The tables use the technology kinds 0, 1, 3 to 7 and 9. The comparisons also named 2, 8 and 10. A number that names no kind goes to the shortest queue in a research order, as 2 and 8 did, and its button is not that of a unit, as with 10. A mod's table could tell the difference: with 2 or 8 the button was a unit's before, and with 10 or a higher number the order went to every building.
