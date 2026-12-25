@@ -49293,3 +49293,22 @@ A single run says little about a race. Thirty rounds of the same few steps in on
   `a_name_outside_ascii_is_listed_opened_saved_and_deleted` runs on Windows too.
 - **Where else:** a Win32 call that ends in `A` and takes or gives a name. None that is left opens or lists a file.
   `MessageBoxA` (`plat_core/message.rs`) can still show such a name with wrong letters.
+
+## A LAN scenario stopped at its first tick when a person took a computer player's seat (2026-12-25)
+
+- **Symptom:** a scenario has a seat that is stored as a computer player's and open to people. A person takes it in a
+  LAN game, and both machines stop on the first tick: `RTSUnit.cpp (119) : Verification failure (this->mIsValid ==
+  false)`. A game with one person does not go this way.
+- **Cause:** such a person gets a copy of the player, through a save and a load in memory
+  (`world_replace_player`). A town makes the points of its patrol while the players are set up, and these wait to join
+  the player, with places on the map already. The replacement dropped that list, so the points had no player who would
+  take them off the map. The copy's town then deleted some of them, and the first tick let them go as valid units.
+- **A second fault in the same place:** the queues of units to start and to stop know a unit by its number, and a copy
+  has the number of its original. The entries of the dead were settled on the first tick and took the holders of the
+  copies. The original's queues hold pointers.
+- **Fix:** `player_roster::make_way`: the waiting units join the old player, all its units die, and the queues are
+  settled, before the copy loads.
+- **How it was found:** a simulator that says when a unit loses its last holder while it is valid, and who took each
+  holder before; then the order in which the points were made and killed.
+- **Where else:** whoever loads units with the numbers of living ones must first empty every list that knows units by
+  number.
