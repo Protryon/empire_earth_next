@@ -49373,3 +49373,18 @@ Restore the areas from the surviving casts in file order, after the units' class
 cloak timer misses a cast whose timer an action has cleared. Starting the cast from scratch would repeat its sounds,
 spread and timer changes. Test the first tick after loading as well as the rest of the game. The original 0.303 save
 then matched uninterrupted play for the remaining 342 ticks.
+
+A standalone restore can also supply an area that a normal save omits. Rebuilding every cloak then kept an
+extra reference to the caster after expiration. Count the existing areas for each caster, reserve one per live
+cast and fill only the gaps in the restored records. The test with two simultaneous casts starts with zero,
+one or both areas already present and checks both expirations and the final reference count.
+
+## A cinematic can agree on the wrong duration (25 December 2026)
+
+The old multiplayer trigger asked the local screen whether a line had ended. A host-only line produced different
+checksums at physics tick 244. A queue driven by the scenario clock fixed that, but a spoken line still ended
+early on both machines. The sound query measured a playing instance. During loading there is no such instance.
+
+Use the host's decoded frame count and sample rate. Check both the tick trace and a lower bound on the end
+time with a known recording. The LAN driver builds seven seconds of silence on the host alone and plays the
+last of 130 effects, so the test also catches a lost final packet. See [the dialogue tests](docs/progress/shared-messages.md).
