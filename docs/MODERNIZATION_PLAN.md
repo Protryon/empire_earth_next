@@ -112,7 +112,7 @@ otherwise do this after the C++ removal.
 
 **A8. Small cleanups (no new crate).**
 - FNV-1a: about 40 local copies (`fn fnv`, `fnv64`, ...) → one helper in `ee_base`.
-- MSVC `std::sort`: `ee_sim/src/units/msvc_sort.rs` and `ee_audio/src/sound/msvc_sort.rs` → std's
+- MSVC `std::sort`: `ee_sim/src/units/searches/msvc_sort.rs` and `ee_audio/src/sound/msvc_sort.rs` → std's
   **stable** `sort_by`, which defines the order of equal elements. This is sim-visible: re-baseline, and check that
   `sim_bench` stays deterministic across platforms.
 - `ee_base/src/util/pool.rs` → `Vec`/`slab`, keeping an iteration order the program defines (not by address).
@@ -396,7 +396,7 @@ Cross-compiling and CI become ordinary cargo.
 a cargo `xtask` or a small CLI on `ee_data`. This removes the "two parsers disagree" class of bugs, and A5/A6's
 note about the Python parser as the stricter gate.
 
-**H3. Replays.** In lockstep, the seed plus the ordered inputs *is* the game (`ee_sim/src/units/order_log.rs`
+**H3. Replays.** In lockstep, the seed plus the ordered inputs *is* the game (`ee_sim/src/units/orders/order_log.rs`
 already records orders). A replay file (gzipped JSON, like B1) of the settings, seed, data hash (G7) and the
 per-tick inputs gives:
 - replays players can share and watch;

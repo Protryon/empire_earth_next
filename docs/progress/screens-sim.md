@@ -51,7 +51,7 @@ The live event boundary maps warning variants to the original message IDs. The d
 
 The role types prevent accidental substitution at call sites. The underlying player and calamity keys can still be legacy identifiers. The later group ownership pass below removed the pointer adapter and its callers together. This change does not alter the AI ABI or wire format.
 
-The repository's six C-style indicators for `units/host.rs` fell from 50 to 6, and for `units/dry.rs` from 25 to 4. These are overlapping source patterns, including in-file mocks. Neither module now has a raw pointer parameter, a pointer cast or C primitive type counted by the census. The checks above exercise the host, dry traces and command tests, including the new test for a real generation and a simulated goal with the same numeric index.
+The repository's six C-style indicators for `units/goals/host/mod.rs` fell from 50 to 6, and for `units/captures/dry.rs` from 25 to 4. These are overlapping source patterns, including in-file mocks. Neither module now has a raw pointer parameter, a pointer cast or C primitive type counted by the census. The checks above exercise the host, dry traces and command tests, including the new test for a real generation and a simulated goal with the same numeric index.
 
 ## Unit action dispatch and capture
 

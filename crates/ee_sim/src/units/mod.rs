@@ -1,25 +1,16 @@
-//! The units' side of the game that is Rust so far: the unit registry behind `EEUnitHandle<T>`
-//! (`include/ee/EEUnitHandle.h`, RUST_PLAN R5a.4).
+//! Units, their players and the orders they carry out.
 //!
-//! A unit handle is the unit's id; the registry maps the id to the object from `RTSPlayer::InsertUnit` to
-//! `RTSUnit::FreeNode`. It is read by every thread that resolves a handle (the physics thread under the world's
-//! write lock, the UI and graphics threads under its read lock) and written by whichever thread inserts a unit or
-//! runs its last `Dereference`, so it is lock-free: see `registry`.
+//! The simulation owns the arena in `World`. A handle resolves in that world while the unit has
+//! an entry. The player lists tracked in `store` cover a smaller set than the live arena.
 //!
-//! The unit store (`store`, RUST_PLAN R5b.4 leaf 5): the units in the players' lists, by id. The world calls a decision
-//! makes (a group's units as ids, goals as handles) are `host`'s; the box selection's pick over the store is `select`,
-//! the active groups' Fill test and the group commands `group` and `commands`. The units stepped every tick, in their
-//! order, are `order`; the smallest leaves of a unit's step (the countdowns, the power's regeneration, the camouflage)
-//! are `step`, its AI step and the AI script's decision `ai`, the physics models' push and roll arithmetic `motion` and
-//! their per-action step arithmetic (the turn, the speed, the pitch) `physics`; the physics tick's unit loop over the
-//! stepped units' list `tick`; the classes' `Update`s as sequences of those leaves and host calls `update`, their
-//! `ActionChanged`s as decisions over the unit and host operations `actions`. The players' diplomacy tables (by player
-//! object) are `players`, the player's saved state and its Load/Save `player_save`, its tick and reset over that record
-//! `player_tick`, its economy, improvements and other members `player`, its statistics `player_stats` and events
-//! `player_events`; the turrets' turn `turret`. The goal classes moved whole are `rust_goal` (the dispatch and the
-//! host) with `patrol`, `calamity`, `explore` and `unload`. The unit utilities (EEFOFindNewTargetNearOldTarget.cpp: the
-//! tile rings and directions, the units on tiles, the wall lines, the placement tests) are `uu_tiles` (the pure
-//! geometry) and `uu` over its host.
+//! The folders group source files by subject. Imports and visibility follow the modules below.
+//! For example, `units::goals` is in `goals/goals/mod.rs`, and `units::patrol` is in the same
+//! subject folder. A module with implicit children uses a `mod.rs` so they remain next to it.
+//!
+//! - `orders/`, `goals/`, `groups/` and `searches/` handle commands, their execution and target selection.
+//! - `unit/`, `classes/` and `players/` hold individual units, class behavior and player state.
+//! - `movement/`, `sight/` and `images/` cover physics, visibility and placement ghosts.
+//! - `saving/`, `captures/` and `driver/` handle archives, comparison runs and the standalone game.
 
 #[path = "unit/actions/mod.rs"]
 pub mod actions;

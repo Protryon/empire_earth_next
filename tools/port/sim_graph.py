@@ -6,6 +6,7 @@
   python -I tools/port/sim_graph.py world            files per module that name the World (or a view of it), and not
   python -I tools/port/sim_graph.py cycles           the strongly connected modules, at file level too
   python -I tools/port/sim_graph.py units            units' files grouped by the prefix of their names
+  python -I tools/port/sim_graph.py folders          unit modules, module files, code and tests per subject folder
 
 A path is counted once where it is written: `use crate::units::rec;` is one path however often `rec::` follows.
 Comments and strings are blanked first (rust_source.py). A `#[cfg(test)]` item or file is a test.
@@ -224,13 +225,34 @@ def scc(graph):
     return sorted(out, key=len, reverse=True)
 
 
+def unit_folders(files):
+    """Count each unit module once, including files reached through an explicit path."""
+    rows = collections.defaultdict(lambda: [0, 0, 0, 0])
+    for f in files:
+        if f.top != "units" or len(f.module) < 2:
+            continue
+        parts = f.path.relative_to(SRC / "units").parts
+        name = parts[0] if len(parts) > 1 else "(root)"
+        row = rows[name]
+        code, tests = f.lines()
+        row[0] += len(f.module) == 2
+        row[1] += 1
+        row[2] += code
+        row[3] += tests
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("what", choices=["lines", "edges", "items", "world", "cycles", "units"])
+    ap.add_argument("what", choices=["lines", "edges", "items", "world", "cycles", "units", "folders"])
     ap.add_argument("names", nargs="*")
     ap.add_argument("--tests", action="store_true")
     a = ap.parse_args()
     files = load()
+    if a.what == "folders":
+        for folder, row in sorted(unit_folders(files).items()):
+            print(folder, *row)
+        return
     mods = {tuple(f.module) for f in files}
     for f in files:
         for s, e, name in f.inlines:

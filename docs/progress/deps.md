@@ -122,7 +122,7 @@ Linux and macOS, which are locked but not built: netdev is a Windows-only depend
   0-255. On Windows the error is the WSA code itself. `PlatSocketLastError` still answers in Winsock's numbering,
   so the C++ and WON see the numbers they did.
 - **Not used: dns-lookup.** Its `PartialEq` impls between `c_int` and its own types make two ee_sim expressions
-  ambiguous (`p == POWER_ENEMY_SIGHT as _` in `units/player_diplomacy.rs`, `vec![]` in `astar/tests_graph.rs`),
+  ambiguous (`p == POWER_ENEMY_SIGHT as _` in `units/players/player_diplomacy.rs`, `vec![]` in `astar/tests_graph.rs`),
   and ee_sim's units module is the port lanes'. `getnameinfo` is ten lines per system.
 - Behaviour changes (no golden moved): `ParseIPv4` takes only the dotted form (no `inet_addr` short forms "127.1"
   or octal/hex parts; blanks around it are allowed); adapters that are down are left out on Windows (GetAdaptersInfo

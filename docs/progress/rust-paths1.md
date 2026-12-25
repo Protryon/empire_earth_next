@@ -128,7 +128,7 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
     A scenario's areas keep their numbers: their file knows -10000 and -1, and a half set centre. So do headings and camera points, which are floating point, and the remembered tile of a collision, which is only compared with a tile.
 
-    The bytes of a save are the same: `base_unit_and_fraction_record_widths_and_order` and `a_unit_off_the_map_writes_its_old_number_twice` (`units/unit_save_tests.rs`). The list of units off the map that is rebuilt for a save older than that list has the place (-10000, -10000) for each of them, where it took the saved y: every place that takes a unit off the map writes both.
+    The bytes of a save are the same: `base_unit_and_fraction_record_widths_and_order` and `a_unit_off_the_map_writes_its_old_number_twice` (`units/saving/unit_save_tests.rs`). The list of units off the map that is rebuilt for a save older than that list has the place (-10000, -10000) for each of them, where it took the saved y: every place that takes a unit off the map writes both.
 
 32. What a path search or a fill is for is `MachineType`. It takes any number, because saves and captures hold it. A fill has its type from its kind (`EeAStarFloodKind::machine`), so no caller names both.
 
