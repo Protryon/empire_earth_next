@@ -336,9 +336,9 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
             self.fire_range(k, sim_world);
         }
     }
-    pub(crate) fn range(&mut self, k: u32, lo: i32, hi: i32, sim_world: &mut ee_sim::World) {
+    pub(crate) fn range(&mut self, k: u32, limits: std::ops::RangeInclusive<i32>, sim_world: &mut ee_sim::World) {
         let previous = self.slider(k);
-        self.model.edit().trigger_draft.effect_sliders[k as usize].range(lo, hi);
+        self.model.edit().trigger_draft.effect_sliders[k as usize].range(limits);
         if previous != self.slider(k) {
             self.fire_range(k, sim_world);
         }
@@ -721,18 +721,17 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
 }
 
 /// The family's title (`mLabels[0]` at (4, 616), `title_w` wide), its "Action" label and the action combo box
-/// (10, 666) filled with the strings `first..=last`.
+/// (10, 666) filled from the action's inclusive range of string IDs.
 pub(crate) fn show_actions<H: DetailHost + ?Sized>(
     c: &mut Fx<H>,
     title: u32,
     title_w: f32,
-    first: u32,
-    last: u32,
+    actions: std::ops::RangeInclusive<u32>,
     sim_world: &mut ee_sim::World,
 ) {
     label(c, 0, title, 4.0, 616.0, title_w, 20.0, sim_world);
     label(c, 1, IDS_ACTION, 10.0, 641.0, 200.0, 20.0, sim_world);
-    c.show_choice_ids(0, [10.0, 666.0], 200, first..=last, sim_world);
+    c.show_choice_ids(0, [10.0, 666.0], 200, actions, sim_world);
 }
 
 /// The combo row to scenario identifier mapping. Return copies so that a host

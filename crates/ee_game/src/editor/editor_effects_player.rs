@@ -58,8 +58,7 @@ impl PlayerTypes {
                     c,
                     IDS_PLAYER_EFFECT,
                     210.0,
-                    IDS_TRIGGER_PLAYER_EFFECT_FIRST,
-                    IDS_MINI_MAP_FLARE,
+                    IDS_TRIGGER_PLAYER_EFFECT_FIRST..=IDS_MINI_MAP_FLARE,
                     sim_world,
                 );
                 label(c, 2, IDS_SE_PLAYER, 220.0, 641.0, 175.0, 20.0, sim_world);
@@ -465,7 +464,7 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
             c.show(Caption, 10);
             let y = c.bottom(Caption, 8) + 1.0;
             c.set_rect(Slider, 1, x, y, 210.0, 20.0);
-            c.range(1, 0, 0x65, sim_world);
+            c.range(1, 0..=101, sim_world);
             c.show(Slider, 1);
             c.set_role(1, SliderRole::Zoom);
             let v = c.slider(1);
@@ -476,7 +475,7 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
             c.show(Caption, 9);
             let y = c.bottom(Caption, 7) + 1.0;
             c.set_rect(Slider, 0, x, y, 210.0, 20.0);
-            c.range(0, 0, 100, sim_world);
+            c.range(0, 0..=100, sim_world);
             c.show(Slider, 0);
             c.set_role(0, SliderRole::Scroll);
             let v = c.slider(0);
