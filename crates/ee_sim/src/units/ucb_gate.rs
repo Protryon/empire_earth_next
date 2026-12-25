@@ -233,7 +233,11 @@ fn build_gate<H: GateConstruction + ?Sized>(
         }
         let piece = replace(
             h,
-            crate::units::uu_body::Replacement { unit: wall, player: i64::from(id), class: plan.class },
+            crate::units::uu_body::Replacement {
+                unit: wall,
+                player: crate::units::uu_body::SpawnOwner::from_record(id),
+                class: plan.class,
+            },
             sim_world,
         );
         h.rotate(piece, order.direction, part, sim_world);
@@ -294,7 +298,11 @@ fn gate_replaced<H: GateHost + ?Sized>(
         taken.push(old);
         let piece = replace_child(
             h,
-            crate::units::uu_body::Replacement { unit: old, player: i64::from(id), class: new_class },
+            crate::units::uu_body::Replacement {
+                unit: old,
+                player: crate::units::uu_body::SpawnOwner::from_record(id),
+                class: new_class,
+            },
             sim_world,
         );
         h.rotate(piece, direction, part, sim_world);

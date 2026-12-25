@@ -243,7 +243,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                     new = self.h.replace_unit(
                         crate::units::uu_body::Replacement {
                             unit: Some(u),
-                            player: i64::from(index as u32),
+                            player: crate::units::uu_body::SpawnOwner::from_record(index as u32),
                             class: walk.class,
                         },
                         sim_world,

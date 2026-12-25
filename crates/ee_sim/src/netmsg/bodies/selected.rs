@@ -62,7 +62,7 @@ pub(in crate::netmsg) struct SelectedOrders {
 
 pub(super) enum SelectionOrder {
     Kill,
-    Pack { pack: bool, id: i64, map: PlacementMap },
+    Pack { pack: bool, id: PlayerId, map: PlacementMap },
     Research { kind: ClassId, change: Research },
     Single,
 }
@@ -130,7 +130,7 @@ impl SelectedOrders {
             }
             SelectedInput::Pack(pack) => {
                 v.group_unit(group, 0)?;
-                SelectionOrder::Pack { pack, id: i64::from(v.player_id(player).raw()), map }
+                SelectionOrder::Pack { pack, id: v.player_id(player), map }
             }
             SelectedInput::Research { unit, change } => SelectionOrder::Research { kind: v.living_type(unit)?, change },
         };
@@ -157,7 +157,7 @@ impl SelectedOrders {
                     if class.is_none() {
                         continue;
                     }
-                    let request = Replacement { unit: u, player: id, class };
+                    let request = Replacement { unit: u, player: SpawnOwner::Player(id), class };
                     if !pack && !v.can_unpack(self.player, &request, map) {
                         return Some(SelectedAction::NoRoom);
                     }

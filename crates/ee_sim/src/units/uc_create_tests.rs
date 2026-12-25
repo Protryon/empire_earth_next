@@ -759,7 +759,10 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     assert!(death_spawn(&world, record, source_class).is_none());
     world.shared.camera.set_free(false);
     let spawned = death_spawn(&world, record, source_class).unwrap();
-    assert_eq!((spawned.class, spawned.tile[0], spawned.position[1], spawned.owner), (target, 42, 18., Some(6)));
+    assert_eq!(
+        (spawned.class, spawned.tile[0], spawned.position[1], spawned.owner),
+        (target, 42, 18., PlayerId::new(6))
+    );
     world.units_mut().remove(carrier);
     world.units_mut().insert(Box::new(Unit::new(true)), true);
     assert_eq!(query.resolve(&world).dispatch().unwrap().spawn().unwrap().tile[0], -4);

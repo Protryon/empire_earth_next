@@ -283,9 +283,9 @@ impl UcHost for Mock {
     fn is_land_building(&mut self, _: Option<UnitClassHandle>, _sim_world: &crate::World) -> bool {
         false
     }
-    fn unit_player_id(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
+    fn unit_player_id(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> crate::ids::PlayerId {
         assert_eq!(unit, Some(UnitHandle::fixture(1)));
-        3
+        crate::ids::PlayerId::new(3).unwrap()
     }
 
     fn complex_handle(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<UnitHandle> {
@@ -1061,7 +1061,7 @@ fn creation_uses_the_current_producers_gameplay_id() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     world.set_player(slot, player);
-    assert_eq!(spawn_owner_in(&world, Some(handle)), Some(7));
+    assert_eq!(spawn_owner_in(&world, Some(handle)), crate::ids::PlayerId::new(7));
 }
 
 #[test]

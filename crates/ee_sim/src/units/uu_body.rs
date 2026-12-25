@@ -8,7 +8,7 @@ mod site;
 
 use crate::ids::TechnologyId;
 use crate::ids::{
-    CivPower, CivUpgrade, ClassId, GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle,
+    CivPower, CivUpgrade, ClassId, GoalId, GraphicObjectHandle, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle,
 };
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -255,7 +255,7 @@ pub trait ConstructionHost: UbHost {
     fn begin_conversion(
         &mut self,
         unit: Option<UnitHandle>,
-        player_index: i64,
+        player_index: PlayerId,
         conversion: bool,
         sim_world: &mut crate::World,
     ) -> Conversion;
@@ -513,11 +513,39 @@ impl Health {
     }
 }
 
+/// Replacement records keep the original owner number for the utility trace.
+/// Only a numbered seat can take part in a world lookup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpawnOwner {
+    Player(PlayerId),
+    Unresolved(u32),
+}
+
+impl SpawnOwner {
+    pub fn from_record(number: u32) -> Self {
+        PlayerId::from_index(number as usize).map_or(Self::Unresolved(number), Self::Player)
+    }
+
+    pub fn number(self) -> u32 {
+        match self {
+            Self::Player(id) => id.raw().into(),
+            Self::Unresolved(number) => number,
+        }
+    }
+
+    pub fn slot(self) -> Option<PlayerId> {
+        match self {
+            Self::Player(id) => Some(id),
+            Self::Unresolved(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Creation {
     class: Option<UnitClassHandle>,
     tile: [i32; 2],
-    player: i32,
+    player: SpawnOwner,
     foundation: bool,
 }
 
@@ -731,7 +759,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
         |r| Creation {
             class: r.class_at(unit_type).handle,
             tile: [x as i32, y as i32],
-            player: r.player_id(Some(player)) as i32,
+            player: SpawnOwner::Player(r.player_id(Some(player))),
             foundation: true,
         },
         sim_world,

@@ -176,7 +176,7 @@ pub(crate) enum TickCall {
 /// A dying unit's owner launches the spawn at its container, or at itself.
 pub struct DeathSpawn {
     pub class: UnitClassHandle,
-    pub owner: Option<u32>,
+    pub owner: Option<crate::ids::PlayerId>,
     pub position: [f32; 3],
     pub tile: [i32; 2],
 }
@@ -482,8 +482,8 @@ impl super::step::UnitStep<'_> {
 }
 
 /// Staged players can have a gameplay ID different from their table slot.
-pub(super) fn spawn_owner_in(world: &crate::World, unit: Option<UnitHandle>) -> Option<u32> {
-    Some(crate::world::UnitView::from_world_handle(world, unit)?.player_in(world)?.id())
+pub(super) fn spawn_owner_in(world: &crate::World, unit: Option<UnitHandle>) -> Option<crate::ids::PlayerId> {
+    Some(crate::world::UnitView::from_world_handle(world, unit)?.player_in(world)?.player_id())
 }
 
 /// Allocating and publishing units must target the same session throughout placement.
@@ -722,7 +722,7 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let shot = owner.and_then(|id| h.spawn_on_tile(Some(spawn), None, tile, id as i32, sim_world));
+    let shot = owner.and_then(|id| h.spawn_on_tile(Some(spawn), None, tile, id.raw().into(), sim_world));
     #[cfg(not(test))]
     let created = super::uc_create::Projectile::Death.arm(h.action_owner(), unit, shot, point, sim_world);
     #[cfg(test)]

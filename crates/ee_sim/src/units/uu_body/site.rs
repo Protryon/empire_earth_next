@@ -18,7 +18,7 @@ pub trait SiteData {
     fn conversion_source(
         &self,
         unit: Option<UnitHandle>,
-        index: i64,
+        index: PlayerId,
     ) -> (Option<PlayerHandle>, Purchases, ClassSummary);
     fn purchases(&self, player: Option<PlayerHandle>) -> Purchases;
     fn adaptation_source(&self, unit: Option<UnitHandle>) -> Option<AdaptationSource>;
@@ -28,7 +28,7 @@ pub trait SiteData {
 
     fn health(&self, unit: Option<UnitHandle>) -> Health;
     fn placement(&self, unit: Option<UnitHandle>) -> Placement;
-    fn player_id(&self, player: Option<PlayerHandle>) -> u32;
+    fn player_id(&self, player: Option<PlayerHandle>) -> PlayerId;
     fn unit_class(&self, unit: Option<UnitHandle>) -> ClassSummary;
     fn class_at(&self, unit_type: ClassId) -> ClassSummary;
 }
@@ -77,12 +77,10 @@ impl SiteData for crate::World {
     fn conversion_source(
         &self,
         unit: Option<UnitHandle>,
-        index: i64,
+        index: PlayerId,
     ) -> (Option<PlayerHandle>, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
-        let target = crate::ids::PlayerId::from_index(index as usize)
-            .and_then(|slot| super::super::rec::order_player(self, slot))
-            .map(|p| p.key());
+        let target = super::super::rec::order_player(self, index).map(|p| p.key());
         let (player, purchases, class) = ConversionSource(unit).read(self, target);
         (player, purchases.unwrap_or_default(), class)
     }
@@ -117,8 +115,8 @@ impl SiteData for crate::World {
     fn placement(&self, unit: Option<UnitHandle>) -> Placement {
         Placement::read(self, unit)
     }
-    fn player_id(&self, player: Option<PlayerHandle>) -> u32 {
-        self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
+    fn player_id(&self, player: Option<PlayerHandle>) -> PlayerId {
+        self.player_by_handle(player).map_or(PlayerId::GAIA, crate::world::Player::player_id)
     }
     fn unit_class(&self, unit: Option<UnitHandle>) -> ClassSummary {
         crate::units::rec::unit_in(self, unit)

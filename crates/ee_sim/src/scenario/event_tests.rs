@@ -127,7 +127,7 @@ impl EventEffects for Fake {
         request: crate::units::uu_body::Replacement,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        self.replaced.push((request.unit, request.player as i32, UnitClassHandle::opt_u64(request.class)));
+        self.replaced.push((request.unit, request.player.number() as i32, UnitClassHandle::opt_u64(request.class)));
         UnitHandle::from_u64(self.replacement)
     }
 }

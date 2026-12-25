@@ -540,7 +540,7 @@ impl CreationPlayer {
         Some(match self {
             Self::Gaia => i64::from(world.player(crate::ids::PlayerId::from_index(0)?)?.raw_id() as i32),
             Self::Explicit(id) => id,
-            Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, creator)? as i32),
+            Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, creator)?.raw()),
             Self::Handle(player) => {
                 i64::from(super::player::with_player_in(world, player, |p| p.raw_id()).unwrap_or(0) as i32)
             }

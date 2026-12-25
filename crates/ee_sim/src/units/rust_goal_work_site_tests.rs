@@ -315,7 +315,10 @@ fn casts_use_the_paying_units_player_and_only_read_a_unit_target_for_unit_casts(
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
     assert!(replacement_for(&world, unit, ClassId::new(77)).is_none());
     let request = replacement_for(&world, unit, ClassId::new(5)).unwrap();
-    assert_eq!((request.unit, request.class, request.player), (Some(unit), Some(class), 3));
+    assert_eq!(
+        (request.unit, request.class, request.player.slot()),
+        (Some(unit), Some(class), crate::ids::PlayerId::new(3))
+    );
 }
 
 #[test]
