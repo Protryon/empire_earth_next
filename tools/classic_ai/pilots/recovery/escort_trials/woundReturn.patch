@@ -1,0 +1,49 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4272,6 +4272,35 @@
+     end
+ end
+
++-- When there are no raid destinations, let soldiers still in
++-- fighting shape keep pressing. Pull back wounded soldiers only
++-- where a known defense could keep shooting at them.
++local function clear_exposed(g)
++    if not g.cx or not g.cy or g.home_x < 0 or g.home_y < 0 then return end
++    local defs = G.defences_near(g.cx, g.cy, 26, 3)
++    if #defs == 0 then return end
++    local pull = {}
++    for _, id in ipairs(g.units) do
++        local u = ai.unit(id)
++        if u and u.player == ai.me() and not u.inside and u.hp < u.hp_max
++                and G.defended(defs, u.x, u.y) and ai.reach(u.x, u.y, g.home_x, g.home_y) then
++            pull[#pull+1] = id
++        end
++    end
++    if #pull == 0 then return end
++    -- Preserve the ordinary stop at release. Do not have disband issue
++    -- a second stop after the forced move.
++    ai.stop(g.units)
++    if ai.move(pull, g.home_x, g.home_y, {forced=true}) == "ok" then
++        for k=1,#pull,20 do
++            print(string.format("classic_lua fort.recall group=%d n=%d at=%d,%d to=%d,%d members=%s",
++                g.id, #pull, g.cx, g.cy, g.home_x, g.home_y,
++                table.concat(pull, ",", k, math.min(#pull,k+19))))
++        end
++    end
++    return true
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+     local o = M.RAID
+@@ -4319,7 +4348,9 @@
+             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
+                 or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
+-            G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
++            local cleared = view.era >= ERA.copper and not memory.t.deathmatch
++                and g.task == o.task and g.state == "arrived" and clear_exposed(g)
++            G.disband(a, g, cleared or (g.escape_t ~= nil and g.task == "retreat"))
+             if not g.escape_t then a.next_raid = view.time + o.gap_ms end
+         end
+         return

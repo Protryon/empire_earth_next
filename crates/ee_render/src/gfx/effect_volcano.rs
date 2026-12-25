@@ -13,6 +13,7 @@ use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::float_to_long;
 use ee_sim::geom::bounds;
+use std::ops::RangeInclusive;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_game::EffectGame;
@@ -143,10 +144,10 @@ pub fn volcano<H: VolcanoHost>(
         // the 6 x 6 area around the point, its centre one tile up in y
         EffectOp::Start(EffectStart::At(p)) => {
             let v = &mut *r.own;
-            v.area.left = p.x - 3.0;
-            v.area.top = p.y + 3.0;
-            v.area.right = p.x + 3.0;
-            v.area.bottom = p.y - 3.0;
+            v.area.left = p.x - SIDE / 2.0;
+            v.area.top = p.y + SIDE / 2.0;
+            v.area.right = p.x + SIDE / 2.0;
+            v.area.bottom = p.y - SIDE / 2.0;
             v.area.center.x = (v.area.right - v.area.left) * 0.5 + v.area.left;
             v.area.center.y = (v.area.bottom - v.area.top) * 0.5 + v.area.top + 1.0;
             v.growth = 0.0;
@@ -251,8 +252,15 @@ pub fn volcano<H: VolcanoHost>(
     }
 }
 
-/// `GERectangle::Load` of the area's edges.
-pub(crate) fn load_area<F: FileIo>(f: &mut F, a: &mut EeGfxVolcanoArea) -> Result<()> {
+/// The tiles a side of the area.
+const SIDE: f32 = 6.0;
+
+/// Further from 0 than any edge of an area, on a map or off it.
+const FAR_EDGE: f32 = 65536.0;
+
+/// `GERectangle::Load` of the area's edges. The mesh has as many vertices as the area is long, so a width or a height
+/// outside `sides` is an error, as is an edge no map has.
+pub(crate) fn load_area<F: FileIo>(f: &mut F, a: &mut EeGfxVolcanoArea, sides: RangeInclusive<f32>) -> Result<()> {
     if !f.is_open() {
         return Err(Error::NotOpen);
     }
@@ -260,7 +268,10 @@ pub(crate) fn load_area<F: FileIo>(f: &mut F, a: &mut EeGfxVolcanoArea) -> Resul
     a.top = f.read_f32()?;
     a.right = f.read_f32()?;
     a.bottom = f.read_f32()?;
-    Ok(())
+    let near = [a.left, a.top, a.right, a.bottom].into_iter().all(|edge| edge.abs() < FAR_EDGE);
+    // the volcano's top is above its bottom, the farm's below it
+    let fits = sides.contains(&(a.right - a.left)) && sides.contains(&(a.bottom - a.top).abs());
+    (near && fits).then_some(()).ok_or(Error::Failed)
 }
 
 /// `GERectangle::Save` of the area's edges.
@@ -287,7 +298,7 @@ pub fn volcano_file<H: VolcanoHost, F: FileIo>(
     if load {
         let _ = h.load_media();
         v.done = false;
-        load_area(f, &mut v.area)?;
+        load_area(f, &mut v.area, 0.0..=SIDE + 0.5)?;
         v.area.center = load_point(f)?;
         v.growth = f.read_f32()?;
         v.time_left = f.read_i32()?;

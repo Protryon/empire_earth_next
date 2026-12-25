@@ -78,11 +78,13 @@ def membership(record, party, start):
     return members
 
 
-def window(record, party, seat, start, end):
+def window(record, party, seat, start, end, subset=None):
     """At most three minutes. Report separately who already went on a new raid."""
     drafts, deaths, guns, swaps = record.drafts, record.deaths, record.guns, record.swaps
     members = membership(record, party, start)
     available = {u for u in members if u not in deaths or deaths[u][0] > start}
+    if subset is not None:
+        available.intersection_update(subset)
     shots = [u for u, ms in guns[party.group].items() if ms <= start and u in available]
     casualties = {}
     for u in available:
@@ -126,16 +128,47 @@ def survey(rows, roots, policy):
             yield sample(row, rec.parties[t], rec, ms, end)
 
 
+def recall(right, i, seat):
+    """A partial recall prints its roster only after the move succeeds."""
+    ms = int(right[i].split()[1])
+    prefix = f"EE-AI {ms} p{seat} next "
+    m = siege.cf.play.KV(right[i].partition(" |")[0])
+    if m["result"] != "ok":
+        raise ValueError("failed partial recall")
+    tag, selected = None, []
+    for line in right[i+1:]:
+        if not line.startswith(prefix+"next.print classic_lua fort.recall "):
+            break
+        data = siege.cf.play.KV(line.partition(" |")[0])
+        selected.extend(data.pop("members").split(","))
+        if tag and tag != data:
+            raise ValueError("mismatched partial recall chunks")
+        tag = data
+    if not tag or m["n"] != tag["n"] or len(selected) != int(m["n"]) or not selected:
+        raise ValueError("missing partial recall roster")
+    if (m["first"] != selected[0] or m["ids"] != fingerprint(list(map(int, selected)))
+            or f"{m['a']},{m['b']}" != tag["to"]):
+        raise ValueError("wrong partial recall order")
+    return dict(prefix=i, ms=ms, group=tag["group"], at=tag["at"], home=tag["to"],
+                moved=m["n"], first=m["first"], ids=m["ids"], waypoint=f"{m['a']},{m['b']}",
+                selected=",".join(selected))
+
+
 def first(left, right, seat, row):
     marker = f" p{seat} next next.print classic_lua fort."
     for i, (a, b) in enumerate(zip_longest(left, right)):
         if a == b:
             continue
-        if not b or not any(marker+k+" " in b for k in ("return", "deadline")):
+        partial = b and f" p{seat} next next.cmd move " in b
+        if not b or (not partial and not any(marker+k+" " in b for k in ("return", "deadline"))):
             raise ValueError(f"return is not the first change at event {i}")
         ms = int(b.split()[1])
         if any(row.get(k) and int(row[k]) < ms for k in ("tick_ms", "opponent_ms", "order_ms")):
             raise ValueError("return follows a changed battle")
+        if partial:
+            if ms != int(row["order_ms"]):
+                raise ValueError("partial recall is not the first order")
+            return recall(right, i, seat)
         d = siege.cf.play.KV(b.partition(" |")[0])
         # At the timeout the group starts retreating when its turn arrives.
         # Other parties can receive orders first, in the very same tick.
@@ -161,6 +194,32 @@ def first(left, right, seat, row):
     return None
 
 
+def interim(events, seat, end, start, original):
+    """Value the fighting left behind before each surviving member goes on another raid."""
+    party = Party(start, dict(id="0", phase="0", n=len(original)), "")
+    party.members = set(original)
+    party.opponent = 3-seat
+    tick, hits = None, {}
+    for ms, who, verb, body, d in siege.cf.escort.events(events, min(start+180000, end)):
+        if ms <= start:
+            continue
+        if ms != tick:
+            tick = ms
+            hits.clear()
+        if who == seat and verb == "next.print":
+            if body.startswith("party.sent "):
+                party.members.difference_update(d["members"].split(","))
+            elif body.startswith("party.swap "):
+                party.members.discard(d["new"])
+        if verb == "hit":
+            hits[int(d["owner"]), d["victim"]] = d["source"], (d["x"], d["y"])
+            party.hit(ms, seat, who, d)
+        elif verb in ("next.death", "unit.death", "building.lost"):
+            party.loss(ms, seat, who, verb, d, hits)
+    return {"interim_"+k: party.c[k] for k in ("hits", "incoming", "citizens", "gold", "iron",
+                                                  "buildings", "killed", "killed_value", "lost", "lost_value")}
+
+
 def pressure(events, seat, end, start, original, log):
     """Separate the next party from all attacks launched after this decision."""
     reports = [r for r in copper_sorties.parties(events, seat, end-1, False) if r["at_ms"] > start]
@@ -171,7 +230,7 @@ def pressure(events, seat, end, start, original, log):
     for k in ("members", "hits", "citizens", "metal_at_work_or_recent", "killed", "lost"):
         out["next_"+k] = first.get(k)
         out["later_"+k] = sum(r[k] for r in reports)
-    return out
+    return out | interim(events, seat, end, start, original)
 
 
 def compare(rows, roots):
@@ -195,11 +254,22 @@ def compare(rows, roots):
             original = p
             members = [u for u in membership(rec, p, call["ms"])
                        if u not in rec.deaths or rec.deaths[u][0] > call["ms"]]
-            exact = int(fingerprint(list(map(int, members))) == call["ids"] and len(members) == int(call["moved"]))
+            selected, subset = members, {}
+            if "selected" in call:
+                moved = set(call["selected"].split(","))
+                selected = [u for u in members if u in moved]
+                if rec.releases.get(p.at, ())[:2] != (call["ms"], "nowhere"):
+                    raise ValueError("partial recall without a matching release")
+                if ",".join(selected) != call["selected"]:
+                    raise ValueError("partial recall outside the living roster")
+                detail = (window(rec, p, seat, call["ms"], end, moved)
+                          | interim(events, seat, end, call["ms"], moved))
+                subset = {"selected_"+k: v for k, v in detail.items()}
+            exact = int(fingerprint(list(map(int, selected))) == call["ids"] and len(selected) == int(call["moved"]))
             if not exact:
                 raise ValueError("return order does not match the living roster")
             yield (sample(row, p, rec, call["ms"], end) | call | dict(exact=exact)
-                   | pressure(events, seat, end, call["ms"], set(members), rec))
+                   | pressure(events, seat, end, call["ms"], set(members), rec) | subset)
 
 
 if __name__ == "__main__":

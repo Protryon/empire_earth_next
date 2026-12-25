@@ -890,6 +890,59 @@ mod tests {
     }
 
     #[test]
+    fn loaded_units_have_numbers_of_their_own_below_their_players_counters() {
+        // Gaia's and player 1's units; the counters are 5 and 3
+        let fit = |numbers: [&[u32]; 2], counters: [u32; 2]| {
+            let mut w = World::new();
+            let players = [0, 1].map(|index: usize| {
+                let mut pl = Box::new(crate::world::Player::new());
+                pl.rts.player_id = index as u32;
+                pl.rts.next_unique_id = counters[index];
+                pl.lists = Some(Box::default());
+                w.register_unplaced_player(pl)
+            });
+            for (player, numbers) in players.into_iter().zip(numbers) {
+                for &id in numbers {
+                    let mut record = Box::new(crate::world::unit::Unit::new(false));
+                    record.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+                    record.rts.unit_id = id;
+                    let unit = w.units_mut().insert(record, false).1;
+                    RosterWalk::single(player, Register { unit, keep_id: true }).advance(&mut w);
+                }
+            }
+            crate::units::player_units::loaded_numbers_fit(&w, &players)
+        };
+        assert!(fit([&[4, 1], &[0x100_0002, 0x100_0000]], [5, 3]));
+        assert!(fit([&[], &[]], [0, 0x7f_ffff]));
+        // a unit that came from another player, or from one who is not in the file
+        assert!(fit([&[0x100_0001], &[4, 0x700_0009]], [5, 3]));
+        for (gaia, one) in [(&[5][..], &[][..]), (&[], &[0x100_0003]), (&[0x100_0003], &[]), (&[4], &[4])] {
+            assert!(!fit([gaia, one], [5, 3]), "{gaia:x?} {one:x?}");
+        }
+        assert!(!fit([&[], &[]], [5, 1 << 23]));
+    }
+
+    #[test]
+    fn a_loaded_unit_that_is_nowhere_does_not_fit() {
+        let fit = |axis: usize, value: f32| {
+            let mut w = World::new();
+            let mut pl = Box::new(crate::world::Player::new());
+            pl.lists = Some(Box::default());
+            let player = w.register_unplaced_player(pl);
+            let mut record = Box::new(crate::world::unit::Unit::new(false));
+            record.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+            record.physical_model.location.m[axis][3] = value;
+            let unit = w.units_mut().insert(record, false).1;
+            RosterWalk::single(player, Register { unit, keep_id: false }).advance(&mut w);
+            crate::units::player_units::loaded_places_fit(&w, &[player])
+        };
+        for axis in 0..3 {
+            assert!([0., 200., -40.5].iter().all(|&value| fit(axis, value)), "{axis}");
+            assert!([f32::NAN, f32::INFINITY, 1e30, -1e6].iter().all(|&value| !fit(axis, value)), "{axis}");
+        }
+    }
+
+    #[test]
     fn ids_buckets_and_the_owner_list() {
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());

@@ -5,10 +5,10 @@
 //! The format is the storage's fields in their declaration order, little-endian: `i32`/`u32` as four bytes, `bool`
 //! and `u8` as one, a `Vec` as its length (`u32`) and its elements, an `Option<Vec>` as a presence byte and then the
 //! vector. `from_bytes` takes only what `to_bytes` wrote: a short or long buffer, a wrong version or kind, a link
-//! out of the arena, or tables of the wrong size give `None`.
+//! out of the arena, lists that do not end, or tables of the wrong size give `None`.
 
-use super::search_save::{write_flags, write_ints, SearchFields};
-use crate::astar::storage::{AStarRect, Node, Storage, StorageKind, NIL};
+use super::search_save::{lists_end, write_flags, write_ints, NodeLinks, SearchFields};
+use crate::astar::storage::{AStarRect, Node, Storage, StorageKind, BUCKETS, NIL};
 use crate::units::save_prim::NativeFields;
 
 const VERSION: u32 = 1;
@@ -139,6 +139,42 @@ impl Storage {
             && table_ok(&self.open_table, None)
             && table_ok(&self.node_map, Some(tiles))
             && self.flags.as_ref().is_none_or(|f| f.len() as i64 == tiles)
+            && self.lists_end()
+    }
+
+    /// Whether every list ends and every hashed node is in its tile's bucket (the links are in the arena).
+    fn lists_end(&self) -> bool {
+        let link = |i: i32| {
+            let n = self.node(i);
+            NodeLinks { parent: n.parent, next: n.next, prev: n.prev }
+        };
+        let tables = [&self.closed_table, &self.open_table];
+        let heads = tables.into_iter().flatten().flatten().copied();
+        let lists = heads.chain([self.fast_closed, self.fast_open, self.sorted_open, self.current]);
+        lists_end(self.nodes.len(), link, lists, self.free)
+            && tables.into_iter().flatten().all(|table| {
+                table.len() as i64 == i64::from(self.bucket_count)
+                    && table.iter().zip(0..).all(|(&head, bucket)| {
+                        std::iter::successors((head != NIL).then_some(head), |&i| {
+                            Some(self.node(i).next).filter(|&next| next != NIL)
+                        })
+                        .all(|i| self.bucket(self.node(i).x, self.node(i).y) == bucket)
+                    })
+            })
+    }
+
+    /// Whether a search on a map of `size` tiles a side can go on from here: the tables are there, and every node and the
+    /// marked area lie on the map.
+    pub(super) fn fits_map(&self, size: i32) -> bool {
+        let on_map = |v: i32| (0..size).contains(&v);
+        let b = self.bounds;
+        [self.width, self.height] == [size; 2]
+            && self.flags.is_some()
+            && self.bucket_count == BUCKETS
+            && self.closed_table.is_some()
+            && self.open_table.is_some()
+            && self.nodes.iter().all(|n| on_map(n.x) && on_map(n.y))
+            && (!self.has_bounds || [b.bottom, b.left, b.right, b.top].into_iter().all(on_map))
     }
 }
 
@@ -153,10 +189,11 @@ mod tests {
         s.nodes = vec![
             Node { parent: NIL, next: 1, prev: NIL, cost: 7, path_cost: 3, estimate: 4, x: 2, y: 5 },
             Node { parent: 0, next: NIL, prev: 0, cost: 9, path_cost: 5, estimate: 4, x: 3, y: 5 },
+            Node { parent: 1, next: NIL, prev: NIL, cost: 9, path_cost: 6, estimate: 3, x: 4, y: 5 },
         ];
         s.sorted_open = 0;
         s.sorted_tail = 1;
-        s.current = 1;
+        s.current = 2;
         s.bounds = AStarRect { bottom: 8, left: 1, right: 10, top: 2 };
         s.has_bounds = true;
         if let Some(f) = s.flags.as_mut() {
@@ -206,6 +243,33 @@ mod tests {
     }
 
     #[test]
+    fn a_storage_goes_on_only_on_its_own_map() {
+        let mut good = Storage::new(StorageKind::Hashed);
+        good.init(9, 9, GridKind::Hashed);
+        let node = good.new_node(8, 0);
+        good.add_open(node);
+        good.extend_bounds(8, 0);
+        assert!(good.fits_map(9));
+        assert!(!good.fits_map(8) && !good.fits_map(10));
+        let edits: [fn(&mut Storage); 6] = [
+            |s| s.nodes[0].x = 9,
+            |s| s.nodes[0].y = -1,
+            |s| s.bounds.right = 9,
+            |s| s.flags = None,
+            |s| s.open_table = None,
+            |s| s.width = 8,
+        ];
+        for (n, edit) in edits.into_iter().enumerate() {
+            let mut bad = good.clone();
+            edit(&mut bad);
+            assert!(!bad.fits_map(9), "edit {n}");
+        }
+        // A node in another tile's bucket.
+        good.nodes[0].x = 7;
+        assert!(Storage::from_bytes(StorageKind::Hashed, &good.to_bytes()).is_none());
+    }
+
+    #[test]
     fn other_bytes_are_refused() {
         let s = filled(StorageKind::Hashed, GridKind::Hashed);
         let b = s.to_bytes();
@@ -222,6 +286,11 @@ mod tests {
         let mut link = b.clone();
         link[12..16].copy_from_slice(&5i32.to_le_bytes()); // the first node's parent, past the arena
         assert!(Storage::from_bytes(StorageKind::Hashed, &link).is_none(), "link");
+        for (at, what) in [(16, "a list that does not end"), (12, "a node that comes from itself")] {
+            let mut circle = b.clone();
+            circle[at..at + 4].copy_from_slice(&0i32.to_le_bytes()); // the first node's next, its parent
+            assert!(Storage::from_bytes(StorageKind::Hashed, &circle).is_none(), "{what}");
+        }
         let mut count = b.clone();
         count[8..12].copy_from_slice(&u32::MAX.to_le_bytes()); // a node count past the buffer
         assert!(Storage::from_bytes(StorageKind::Hashed, &count).is_none(), "count");

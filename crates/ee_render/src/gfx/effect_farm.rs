@@ -417,6 +417,10 @@ pub fn farm_effect<H: FarmHost>(
                 a.area.right = a.area.left + size - 1.0;
                 a.area.top = a.area.bottom - size + 1.0;
             }
+            // `row_length` vertices a side
+            if a.area.right - a.area.left > size - 0.5 || a.area.bottom - a.area.top > size - 0.5 {
+                return Err(ee_base::fs::Error::Failed.into());
+            }
             if let Some(heights) = &a.pending_heights {
                 let layout = field(a, &u);
                 if heights.ground.vertices.len() != layout.ground_counts().1 as usize
@@ -573,6 +577,9 @@ fn write_surface(f: &mut impl FileIo, surface: Option<&farm::SurfaceHeights>) ->
     Ok(())
 }
 
+/// The most tiles a side of a field whose vertices are numbered.
+const MAX_SIDE: u32 = farm::MAX_SURFACE_VERTICES.isqrt() - 1;
+
 /// `Load` (the graphic reloaded, the area, centre and flags; one flag cleared) or `Save` after
 /// the base's, whose result both ignore.
 pub fn farm_file<H: FarmHost, F: FileIo>(
@@ -589,7 +596,8 @@ pub fn farm_file<H: FarmHost, F: FileIo>(
         let _ = h.load_media();
         a.sway = farm::Sway::default();
         a.pending_heights = None;
-        load_area(f, &mut a.area)?;
+        // one tile less than the farm's size
+        load_area(f, &mut a.area, -1.0..=(MAX_SIDE - 1) as f32)?;
         a.area.center = load_point(f)?;
         a.rebuild = f.read_bool()?;
         a.bb4 = false;

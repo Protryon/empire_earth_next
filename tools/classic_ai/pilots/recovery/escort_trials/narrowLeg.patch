@@ -1,0 +1,26 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -1109,6 +1109,23 @@
+             end
+         end
+         if nx == nil then
++            -- If the last raid target has gone, start the return journey
++            -- before handing these soldiers back to the home guard.
++            if siege and g.task == "raid" and g.role == "raid" and home_x >= 0 and home_y >= 0
++                    and not near(cx, cy, home_x, home_y, M.ARRIVE+2) then
++                local defs = defences_near(cx, cy, 26, 3)
++                local exposed = false
++                for _, u in ipairs(recs) do
++                    if defended(defs, u.x, u.y) then exposed = true; break end
++                end
++                if exposed then
++                    M.retreat(view, mem, g, home_x, home_y)
++                    print(string.format("classic_lua fort.return group=%d n=%d at=%d,%d to=%d,%d",
++                        g.id, #recs, cx, cy, home_x, home_y))
++                    move(g, cx, cy, home_x, home_y, true)
++                    return
++                end
++            end
+             set_state(g, "arrived")
+             return
+         end

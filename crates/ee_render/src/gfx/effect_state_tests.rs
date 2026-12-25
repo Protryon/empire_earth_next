@@ -255,6 +255,8 @@ fn the_marching_icons_lie_on_their_circle_and_square() {
     assert_eq!(square_icon(6.2831855 * 2.0 + 0.1, 1.0), square_icon(6.2831855 * 2.0 + 0.1 - 6.2831855, 1.0));
     assert!((square_icon(6.2831855 + 0.1, 1.0).y - square_icon(0.1, 1.0).y).abs() < 1e-5);
     assert_eq!(square_icon(-0.3, 1.0), square_icon(0.3, 1.0));
+    let far = square_icon(1e30, 1.0);
+    assert!(far.x.abs() <= 1.0 && far.y.abs() <= 1.0);
     assert_eq!(square_radius(1.0), (2.0f64).sqrt() as f32);
 }
 

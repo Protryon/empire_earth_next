@@ -710,11 +710,11 @@ impl GraphSearch {
     fn load_storage(&mut self, world: &crate::World, s: &EePathSavedGraph, bytes: &[u8]) -> bool {
         let table = super::pm_host::sub_sectors_in(world);
         let loaded = GraphStorage::from_bytes(self.st.kind, bytes, &mut |k| table.get(k as usize).copied().flatten());
-        let Some(loaded) = loaded else {
+        let count = table.len() as i32 + 1;
+        let Some(loaded) = loaded.filter(|st| s.machine[8] == count && st.fits(count)) else {
             return false;
         };
         self.st = loaded;
-        self.st.count = s.machine[8];
         self.m.tile_x = s.machine[0];
         self.m.tile_y = s.machine[1];
         self.m.revs = s.machine[3];

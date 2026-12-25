@@ -152,9 +152,16 @@ pub fn save_calamities() -> Vec<Vec<u8>> {
     vec![crate::targets::players::saved_calamities()]
 }
 
-/// A new human player's record and a computer player's.
+/// A scenario for every action of an effect and every kind of condition.
+pub fn save_scenario() -> Vec<Vec<u8>> {
+    crate::targets::scenarios::saved_scenarios()
+}
+
+/// A new human player's record and a computer player's, then those of a player with units.
 pub fn save_player() -> Vec<Vec<u8>> {
-    [false, true].map(|computer| [&[computer.into()], &crate::targets::players::saved(computer)[..]].concat()).to_vec()
+    use crate::targets::players::{saved, saved_with_units};
+    let new = [false, true].map(|computer| [&[computer.into()], &saved(computer)[..]].concat());
+    new.into_iter().chain(saved_with_units().iter().map(|record| [&[0], &record[..]].concat())).collect()
 }
 
 /// Every message of the game that a player who joined sends, with that player's units selected. Its members are filled

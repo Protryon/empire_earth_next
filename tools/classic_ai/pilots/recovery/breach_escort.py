@@ -8,6 +8,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import breach_resume
 import copper_fort as fort
 
 duel = fort.audit.bank.duel
@@ -359,8 +360,7 @@ def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier
         raise ValueError("control ends during the combat window")
     config = json.loads((base/"config.json").read_text())
     seed, = config["seeds"]
-    if not config.get("candidate") or config.get("candidate_seat", 1) != seat:
-        raise ValueError("combat window must follow the candidate")
+    breach_resume.replay_seat(config, seat)
     record = dict(seed=seed, requested=requested, loaded=info["at_ms"], save=info["save"])
     if original:
         record["repeated"] = duel.copper.compare(original, base)

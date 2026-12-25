@@ -721,7 +721,6 @@ impl PathSearch {
         let size = map.rts.size;
         let m = &saved.m;
         if m.fields[0] != kind.raw()
-            || m.fields[4..] != [size; 4]
             || m.fields[2] != saved.node[0]
             || saved.node[0] < 1
             || !m.found
@@ -731,21 +730,11 @@ impl PathSearch {
             || m.tile != m.goal
             || m.offset != [0.5, 0.5]
             || !(1..=STEP_BUDGET as i32).contains(&m.rev_limit)
-            || [m.start, m.goal].iter().any(|&[x, y]| map.tile(x.into(), y.into()).is_none())
+            || map.tile(m.goal[0].into(), m.goal[1].into()).is_none()
         {
             return None;
         }
-        let storage = Storage::from_bytes(StorageKind::Hashed, &saved.lists.storage)?;
-        let buckets = crate::astar::storage::BUCKETS;
-        if storage.width != size
-            || storage.height != size
-            || storage.flags.is_none()
-            || storage.bucket_count != buckets
-            || storage.open_table.as_ref()?.len() != buckets as usize
-            || storage.closed_table.as_ref()?.len() != buckets as usize
-        {
-            return None;
-        }
+        let storage = saved.storage_on(size)?;
         let mut search = Self::new(false, kind, map.key());
         search.type_modifier(kind);
         search.restore_machine(m, storage);
@@ -1284,6 +1273,15 @@ impl<T: TileWorld> TileMachines for T {
 }
 
 impl SavedSearch {
+    /// Its storage, if the search can go on on a map of `size` tiles a side: it was one on such a map, and it starts there.
+    pub(super) fn storage_on(&self, size: i32) -> Option<Storage> {
+        let here = self.m.fields[4..] == [size; 4] && self.m.start.iter().all(|v| (0..size).contains(v));
+        if !here {
+            return None;
+        }
+        Storage::from_bytes(StorageKind::Hashed, &self.lists.storage).filter(|storage| storage.fits_map(size))
+    }
+
     /// The legacy save skips requests and bounded machines, and only
     /// records walkers whose held ID still resolves.
     pub(super) fn capture(world: &crate::World, node: &Node) -> Option<Self> {

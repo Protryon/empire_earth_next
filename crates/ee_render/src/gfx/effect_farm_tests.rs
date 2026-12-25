@@ -533,3 +533,27 @@ fn a_field_moved_back_is_shown_as_before_the_preview() {
     h.unit.tile = Some([10, 20]);
     assert_eq!(frame(&mut h), field);
 }
+
+#[test]
+fn a_field_larger_than_its_farm_is_not_loaded() {
+    let version = SaveVersion::minor(288);
+    let (mut r, mut h, mut x) = made();
+    let mut f = WordFile::default();
+    assert_eq!(farm_file(false, of!(r, Farm), &mut f, version, &mut h), Ok(()));
+    let area = own!(r, Farm).area;
+    let mut load = |edge: usize, value: f32| {
+        let mut broken = WordFile { items: f.items.clone(), at: 0 };
+        broken.items[edge] = value.to_bits();
+        let mut back = EeGfxEffectRecord::new(GraphicKind::FARM);
+        let loaded = farm_file(true, of!(back, Farm), &mut broken, version, &mut h);
+        (loaded, loaded.is_ok().then(|| call(EffectOp::Repair, &mut back, &mut h, &mut x)))
+    };
+    // the left, top, right and bottom edges; no field has 256 tiles a side
+    for (edge, value) in [(2, area.left + 300.0), (2, area.left - 2.0), (3, 1e9), (0, f32::NAN)] {
+        assert_eq!(load(edge, value), (Err(Error::Failed), None), "{edge} {value}");
+    }
+    // more tiles a side than the farm
+    for (edge, value) in [(2, area.right + 3.0), (3, area.bottom + 3.0)] {
+        assert_eq!(load(edge, value), (Ok(()), Some(Err(Stop::Failed(Error::Failed)))), "{edge} {value}");
+    }
+}

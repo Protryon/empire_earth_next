@@ -18,6 +18,7 @@ use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle, PlayerId};
 use ee_sim::scenario::elements::EESMMediaStrings;
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
+use ee_sim::units::player_units;
 
 use crate::physics;
 
@@ -107,10 +108,14 @@ pub(super) fn load_players(
         }
     };
     for index in 0..count {
-        let loaded = load_player(destination, file, major, minor, sim_world);
+        // (`load_counts` takes no more players than there are seats)
+        let place = PlayerId::from_index(index as usize).ok_or(Error::Failed)?;
+        let loaded = load_player(destination, place, file, major, minor, sim_world);
         chunk.publish(Some(loaded), index + 1 == count, sim_world)?;
     }
-    Ok(())
+    let fit = player_units::loaded_numbers_fit(sim_world, &chunk.players)
+        && player_units::loaded_places_fit(sim_world, &chunk.players);
+    fit.then_some(()).ok_or(Error::Failed)
 }
 
 struct StagedPlayer {
@@ -177,9 +182,11 @@ impl PlayerChunk {
 }
 
 /// One player of Load: its type, the player made and loaded, a computer player's engine and AI (0.251, 0.253), the
-/// next engine's state (0.252) and the per-unit Lua state (0.280).
+/// next engine's state (0.252) and the per-unit Lua state (0.280). A player whose number is not its place in the file is
+/// an error.
 fn load_player(
     destination: super::persistent::LoadDestination<'_>,
+    place: PlayerId,
     file: &mut GameFile,
     major: u32,
     minor: u32,
@@ -195,6 +202,9 @@ fn load_player(
     };
     let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source: destination.source };
     Error::check(super::player_archive::load_player(owner, player, archive, sim_world))?;
+    if super::records::player_rts(player, sim_world).player_id != u32::from(place.raw()) {
+        return Err(Error::Failed);
+    }
     if kind != 1 {
         return Ok(StagedPlayer { player, script: None });
     }
@@ -596,13 +606,20 @@ pub fn pch_load(
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
         sim_world,
     ))?;
-    // a contagion spreads by the class of its calamity
-    let indexes = helper.contagion_manager().calamity_indexes.clone();
+    // Each contagion has its own number. It spreads by the class of its calamity, which ends it by that number.
+    let mut numbers = std::collections::BTreeSet::new();
+    let loaded = helper.contagion_manager();
+    let contagions: Vec<_> =
+        loaded.helpers().map(|h| h.fields.helper_id).zip(loaded.calamity_indexes.iter().copied()).collect();
     let casts = helper.staged.as_deref().unwrap_or_default();
-    let classes = indexes.iter().filter_map(|&index| casts.get(index as usize)?.as_ref().map(|cast| cast.links.class));
-    for class in classes {
-        let class = sim_world.calamity_classes.class(ee_sim::tech::calamity_class::ClassKey::Handle(class));
-        if class.is_some_and(|class| class.functor_handle.is_none()) {
+    for (number, index) in contagions {
+        let cast = casts.get(index as usize).and_then(Option::as_ref);
+        let fits = cast.is_none_or(|cast| {
+            let class = ee_sim::tech::calamity_class::ClassKey::Handle(cast.links.class);
+            let class = sim_world.calamity_classes.class(class);
+            cast.fields.int_place_holder1 == number && class.is_none_or(|class| class.functor_handle.is_some())
+        });
+        if !numbers.insert(number) || !fits {
             return Err(Error::Failed);
         }
     }
@@ -881,7 +898,7 @@ mod tests {
             crate::gamecpp::mem_file_rewind(file);
             let source = ee_sim::save_versions::LoadSource::SavedGame;
             let destination = crate::gamecpp::persistent::LoadDestination { owner, session, source };
-            assert!(load_player(destination, file, 0, 302, sim_world).is_err(), "{kind}");
+            assert!(load_player(destination, PlayerId::GAIA, file, 0, 302, sim_world).is_err(), "{kind}");
         }
     }
 
@@ -970,8 +987,8 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_contagion_of_a_calamity_without_one_is_an_error() {
-        let load = |functor| {
+    fn a_saved_contagion_belongs_to_a_calamity_that_spreads_it() {
+        let load = |functor, contagions: &[u32]| {
             let owner = crate::sim_world::WorldCell::isolated();
             owner.command(|sim_world| {
                 let fields =
@@ -984,12 +1001,14 @@ mod tests {
                     .class(ee_sim::tech::calamity_class::ClassKey::Index(ee_sim::ids::CalamityId::new(0)))
                     .unwrap();
                 cast.links.class = class.handle;
+                cast.fields.int_place_holder1 = 5;
                 let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
                 let file = memory.file();
                 assert_eq!(file.write_i32(1), Ok(()));
                 assert_eq!(crate::gamecpp::calamity_io::load_or_save_calamity(&mut cast, file, false, sim_world), 0);
-                // one contagion, of the first calamity: a unit, the contagion's id, two timers and the last id
-                for word in [1, 0, 1, 123, 5, 0, 0, 5] {
+                // each of the first calamity: a unit, the contagion's number and two timers; then the last number
+                assert_eq!(file.write_u32(contagions.len() as u32), Ok(()));
+                for word in contagions.iter().flat_map(|&number| [0, 1, 123, number, 0, 0]).chain([6]) {
                     assert_eq!(file.write_u32(word), Ok(()));
                 }
                 crate::gamecpp::mem_file_rewind(file);
@@ -999,8 +1018,11 @@ mod tests {
                 result
             })
         };
-        assert_eq!(load(Some(Default::default())), Ok(()));
-        assert_eq!(load(None), Err(Error::Failed));
+        assert_eq!(load(Some(Default::default()), &[5]), Ok(()));
+        assert_eq!(load(None, &[5]), Err(Error::Failed));
+        // The calamity ends number 5 only, and only one of them.
+        assert_eq!(load(Some(Default::default()), &[6]), Err(Error::Failed));
+        assert_eq!(load(Some(Default::default()), &[5, 5]), Err(Error::Failed));
     }
 
     #[test]

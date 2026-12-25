@@ -1,0 +1,30 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -468,9 +468,16 @@
+     end
+     local line = g.line
+     if not line or line.wall or not same_goal(g,line) or now-line.last > 25000
+-            or now < (g.evade_again or 0) or not view.guard_hits then return end
++            or now < (g.evade_again or 0) then return end
+     for _, u in ipairs(recs) do
+-        local id = view.guard_hits[u.id]
++        local id
++        if u.id == line.gun then
++            for _, key in ipairs(ai.seen{enemy=true,near={u.x,u.y,6}}) do
++                local v = ai.unit(key)
++                if v and v.armed and v.category == "soldier" and near(v.x,v.y,line.x,line.y,8)
++                        and near(v.x,v.y,u.x,u.y,6) then id = key; break end
++            end
++        end
+         if u.id == line.gun and id and not G.committed[u.id] then
+             local foe, t = ai.unit(id), ai.unit(line.id)
+             if not t or not foe or foe.category ~= "soldier" or not foe.armed or foe.player ~= t.player
+@@ -483,7 +490,7 @@
+                     or G.defended(G.defences_near(x,y,24,1),x,y) then return end
+             local ids = {u.id}
+             if ai.move(ids,x,y,{forced=true}) ~= "ok" then return end
+-            h = {gx=g.x,gy=g.y,task=g.task,expires=now+8000,list={}}
++            h = {gx=g.x,gy=g.y,task=g.task,expires=now+12000,list={}}
+             g.evade, g.evade_again = h, now+20000
+             for _, member in ipairs(ids) do
+                 G.committed[member], g.aims[member], h.list[member] = true, nil, true

@@ -137,6 +137,7 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
     let mut i: u32 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
         if let Some(player) = player(i as usize, sim_world) {
+            ee_sim::units::player_rest::forget_loaded_units(sim_world, player);
             super::player_alloc::delete(owner, player, sim_world);
         }
         i += 1;

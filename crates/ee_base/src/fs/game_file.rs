@@ -281,6 +281,10 @@ impl FsFile for GameFile {
         GameFile::is_open(self)
     }
 
+    fn bytes_left(&self) -> Option<usize> {
+        Some(self.as_memory()?.state().remaining())
+    }
+
     fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
         self.as_file_mut().read_value(out)
     }
