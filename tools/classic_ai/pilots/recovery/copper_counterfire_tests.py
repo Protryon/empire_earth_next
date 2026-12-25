@@ -96,6 +96,23 @@ class Combat(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cf.policies("livegun", "stockCount", names, offset, True, False)
 
+    def test_raid_response_can_change_before_copper_without_extra_draws(self):
+        module = ("militia.lua",)
+        self.assertEqual(cf.policies("home", "stay", module, 0, True, False), ((), module))
+        for base, names, offset in (("home", module, 1), ("home", module + ("army.lua",), 0),
+                                    ("livegun", module, 0)):
+            with self.assertRaises(ValueError):
+                cf.policies(base, "stay", names, offset, True, False)
+
+    def test_same_site_dodge_requires_matched_openings(self):
+        module = ("militia.lua",)
+        def trial(names=module, offset=0, start=True):
+            return cf.policies("steadyLabor", "dodge", names, offset, start, False, replace_after="militia.lua")
+        self.assertEqual(trial(), (module, module))
+        for kwargs in (dict(names=("army.lua",)), dict(offset=1), dict(start=False)):
+            with self.assertRaises(ValueError):
+                trial(**kwargs)
+
     def test_replace_army_changes_one_private_planner_only(self):
         names = ("army.lua",)
         self.assertEqual(cf.policies("stockCount", "new", names, 0, True, False, True),

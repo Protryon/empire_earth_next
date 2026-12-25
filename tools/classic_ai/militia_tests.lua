@@ -55,36 +55,31 @@ local function hit(memory, time, enemy_hp, expected)
     assert(result == expected, time .. " expected " .. expected .. ", got " .. result)
 end
 
+-- A losing assessment leaves the worker alone. If help arrives,
+-- a later assessment can still finish a small fight at the work site.
 local m = start()
-hit(m, 0, 100, "run 1")
+hit(m, 0, 100, "")
+hit(m, 1000, 25, "")
+hit(m, 4000, 25, "fight 1")
+assert(not m.militia.retreat)
+
+-- A tower withdrawal (or a save made during an old retreat) still
+-- protects the returning worker. Do not restart a timer on a new hit.
+m = start()
+m.militia = {retreat={[1]=0}}
 hit(m, 4000, 25, "")
 hit(m, 8000, 40, "fight 1")
-hit(m, 12000, 100, "run 1")
-
+assert(not m.militia.retreat[1])
 m = start()
-hit(m, 0, 100, "run 1")
+m.militia = {retreat={[1]=0}}
+hit(m, 4000, 100, "")
 hit(m, 8000, 60, "")
 hit(m, 12000, 60, "fight 1")
 
 m = start()
-hit(m, 0, 100, "run 1")
+m.militia = {retreat={[1]=0}}
 residents = {1, 2}
 hit(m, 4000, 60, "fight 2")
-
--- A second real retreat resets the hold. A fresh assessment with favorable
--- odds must not interrupt that hold.
-m = start()
-hit(m, 0, 100, "run 1")
-hit(m, 4000, 100, "run 1")
-hit(m, 8000, 25, "")
-hit(m, 12000, 40, "fight 1")
-
-m = start()
-m.rm = {danger={{x=1,y=1}}, lists={food={1}}}
-package.loaded["classic_lua.resource"].RES = {"food"}
-M.flee({time=100, town_x=30, town_y=1}, m)
-hit(m, 4100, 25, "")
-hit(m, 8100, 25, "fight 1")
 
 -- The two equally near soldiers arrive in reverse ID order. Only
 -- dispatched soldiers should be withheld from regular group orders.
@@ -106,8 +101,7 @@ m.cp = {epoch=1, era=ERA.stone}
 hit(m, 0, 100, "fight 6,5,4")
 
 -- Optional first argument selects the staged soldier-only trial.
-local breach = arg and arg[1] == "--breach"
-if arg and arg[1] and not breach then
+if arg and arg[1] then
     M = dofile(arg[1])
     soldiers = {4}
     units[4].range, units[1].range = 500, 500
@@ -206,143 +200,49 @@ local function raid(count, epoch, deathmatch, builder, foes)
     return memory
 end
 
+local function working(memory, count)
+    assert(#moves == 0 and not memory.militia.retreat)
+    assert(#memory.rm.lists.idle == 0 and #memory.rm.lists.iron == count)
+    for k=1,count do assert(memory.rm.lists.iron[k] == k and memory.rm.mine_orders[k]) end
+end
 local dense = raid(20, 2)
-assert(#moves == 1 and moves[1] == "1,2,3")
-assert(dense.militia.home_evacuation == 1000 and not dense.militia.retreat[4])
-assert(table.concat(dense.rm.lists.idle, ",") == "1,2,3")
-assert(not dense.rm.mine_orders[3] and dense.rm.mine_orders[4])
+working(dense, 20)
+assert(dense.militia.home_evacuation == 1000)
 assert(resources.danger_at(dense, 30, 20) and not resources.danger_at(dense, 31, 20))
 M.flee({time=2000, town_x=36, town_y=20}, dense)
-assert(#moves == 2 and moves[2] == "4")
-assert(not dense.rm.mine_orders[4] and dense.rm.mine_orders[5])
--- Old saves have no explicit radius. Overlapping zones still apply.
-table.insert(dense.rm.danger, {x=17, y=20, t=1000})
+working(dense, 20)
+-- An overlapping zone from an old save cannot pull more miners off the patch.
+table.insert(dense.rm.danger, {x=17, y=20, t=1000, flee_radius2=64})
 M.flee({time=3000, town_x=36, town_y=20}, dense)
-assert(#moves == 3 and moves[3] == "5")
+working(dense, 20)
+-- Several simultaneous hits, then a second alarm after the cooldown.
+local hits = {{kind="attacked", unit=1, attacker=501}, {kind="attacked", unit=2, attacker=502}}
+M.on_events(dense, hits, 5000)
+assert(dense.militia.home_evacuation == 5000 and #dense.rm.danger == 3 and screen == 1)
+M.flee({time=5000, town_x=36, town_y=20}, dense)
+working(dense, 20)
 
 local original_print, zone = print
 print = function(line)
     if line:find("classic_lua militia.zone ", 1, true) == 1 then zone = line end
 end
-local empty = raid(23, 2, false, true)
-assert(zone == "classic_lua militia.zone at=20,20 source=militia flee=4")
-assert(#moves == 0 and not empty.militia.retreat)
-assert(empty.militia.home_evacuation == 1000 and resources.danger_at(empty, 20, 20))
-for _, args in ipairs({{19, 2}, {20, 1}, {20, 2, true}, {201, 2, false, false, 60}}) do
+for _, args in ipairs({{23, 2, false, true}, {19, 2}, {20, 1}, {20, 2, true}, {201, 2, false, false, 60}}) do
     local all = raid(table.unpack(args))
-    assert(#moves == 1 and moves[1] == table.concat(residents, ","))
-    assert(not all.rm.danger[1].flee_radius2)
+    assert(zone == "classic_lua militia.zone at=20,20 source=militia flee=0")
+    M.flee({time=2000, town_x=36, town_y=20}, all)
+    working(all, args[1])
 end
 
--- A boat hit near town can recall land gatherers even without a militia order.
-local function naval_zone(x, epoch, deathmatch)
-    local memory = start()
-    memory.town_x, memory.town_y = 36, 20
-    memory.cp, memory.t.deathmatch = {epoch=epoch, era=epoch}, deathmatch
+-- A boat hit marks the shore for future jobs but leaves land workers in place.
+for _, x in ipairs({27, 28}) do
+    local memory = raid(20, 2)
     memory.t.personality.naval_flee = true
     units[901] = {id=901, player=2, x=x, y=20, category="boat"}
     units[902] = {id=902, player=3, x=x, y=15, category="ship"}
-    M.on_events(memory, {{kind="attacked", unit=901, attacker=902}}, 1000)
-    return memory.rm.danger[1].flee_radius2
+    M.on_events(memory, {{kind="attacked", unit=901, attacker=902}}, 2000)
+    assert(zone == "classic_lua militia.zone at=" .. x .. ",20 source=naval flee=0")
+    M.flee({time=3000, town_x=36, town_y=20}, memory)
+    working(memory, 20)
 end
-assert(naval_zone(28, 2) == 16)
-assert(zone == "classic_lua militia.zone at=28,20 source=naval flee=4")
-assert(not naval_zone(27, 2) and not naval_zone(28, 1) and not naval_zone(28, 2, true))
-assert(zone == "classic_lua militia.zone at=28,20 source=naval flee=8")
 print = original_print
-print("Classic targeted withdrawals passed")
-
--- The fallback for a raid in town is the farthest completed drop.
--- Attackers approach from the west. Test the real withdrawal order,
--- including the choice of the group before picking its destination.
-local function escape(sites, opts)
-    opts = opts or {}
-    local memory = start()
-    memory.town_x, memory.town_y = 40, 40
-    memory.cp, memory.t.deathmatch = {epoch=opts.epoch or 2, era=opts.epoch or 2}, opts.deathmatch
-    memory.t.personality.militia_towers = opts.tower
-    memory.rm = nil
-    resources.state(memory).danger = opts.danger
-    residents, attackers = {}, {}
-    local count = opts.count or 20
-    for i = 1, count + 2 do
-        residents[i] = i
-        units[i] = {id=i, player=2, x=40, y=40, category="citizen", action="gather", hp=100, attack=1}
-    end
-    units[count+1].action, units[count+2].inside = "build", 991
-    if opts.safe then units[count].x = 45 end
-    for i = 501, 500 + (opts.foes or 5) do
-        attackers[#attackers + 1] = i
-        units[i] = {id=i, player=3, x=37, y=40, category="soldier", hp=1000, attack=100}
-    end
-    units[901] = {id=901, player=2, x=40, y=50, category="building", type="tower", hp=500, attack=10}
-    ai.units = function(q)
-        if q.category == "citizen" then return residents end
-        if q.category == "building" then return {901} end
-        return {}
-    end
-    ai.seen = function(q)
-        if q.player == 3 then return attackers end
-        assert(q.enemy and q.armed and q.near[3] == 8 and q.limit == 1)
-        return q.near[1] == opts.enemy and {999} or {}
-    end
-    ai.reach = function(x, y, a)
-        assert(x == 40 and y == 40)
-        return a ~= opts.island
-    end
-    resources.drops = function(food)
-        assert(not food and not opts.tower)
-        return sites
-    end
-    local destination
-    ai.move = function(ids, x, y, options)
-        local expected = opts.expected or (opts.safe and count - 1 or count)
-        assert(not destination and options.forced and #ids == expected)
-        for i, id in ipairs(ids) do assert(id == i) end
-        destination = x .. "," .. y
-    end
-    M.on_events(memory, {{kind="attacked", unit=1, attacker=501}}, 1000)
-    return destination
-end
-local west, east = {x=10, y=40, built=true}, {x=52, y=40, built=true}
-local far = {x=65, y=40, built=true}
-assert(escape({west, east}) == "52,40")
-assert(escape({west, east}, {safe=true}) == "10,40")
-assert(escape({west, east}, {epoch=1}) == "10,40")
-assert(escape({west, east}, {deathmatch=true}) == "10,40")
-assert(escape({west, east}, {tower=true}) == "40,50")
-assert(escape({east, far}) == "65,40")
-assert(escape({east, far}, {island=65}) == "52,40")
-assert(escape({west, east}, {island=52}) == "10,40")
-assert(escape({west, east}, {enemy=52}) == "10,40")
-assert(escape({west, east}, {danger={{x=52, y=49, t=900}}}) == "10,40")
-assert(escape({west, far, {x=50, y=40, built=true}, {x=51, y=40, built=false}}) == "10,40")
-assert(escape({west, far, {x=64, y=40, built=true}}) == "64,40")
-assert(escape({west, {x=55,y=40,built=true}, east, {x=51,y=45,built=true}}) == "52,40")
-assert(escape({west, {x=45,y=52,built=true}, {x=52,y=45,built=true}}) == "45,52")
-print("Classic withdrawal destinations passed")
-
-if breach then
-    -- Run the same case against the normal script and both prepared
-    -- trials. One filters the group, the other changes the destination.
-    for _, policy in ipairs({"control", "innerpull", "inneraway"}) do
-        if policy ~= "control" then
-            M = dofile(assert(arg[2]) .. "/" .. policy .. "/classic_lua/militia.lua")
-        end
-        local function check(count, foes, active, epoch, deathmatch)
-            local pulled = active and policy == "innerpull"
-            local dest = active and policy == "inneraway" and "52,40" or "10,40"
-            assert(escape({west, east}, {count=count, foes=foes, epoch=epoch, deathmatch=deathmatch,
-                safe=true, expected=pulled and count - 1 or count}) == dest)
-        end
-        check(4, 19, false)
-        check(5, 19, true)
-        check(10, 19, true)
-        check(19, 26, true)
-        check(10, 10, false)
-        check(10, 19, false, 1)
-        check(10, 19, false, 2, true)
-        assert(escape({west, east}, {foes=25}) == "52,40")
-    end
-    print("Classic outnumbered withdrawal checks passed")
-end
+print("Classic worker continuity checks passed")

@@ -4495,10 +4495,10 @@ local function raid_step(view, memory)
     end
     local pool = G.role(a, "pool")
     if not pool then return end
-    -- After an outnumbered evacuation, give the pool one raid interval
-    -- to cover the workers. An existing party still gets its orders.
-    local fled = memory.militia and memory.militia.home_evacuation
-    if fled and view.time - fled < o.gap_ms then return end
+    -- Give an outnumbered town one raid interval of cover. Keep the
+    -- saved alarm field even though workers now stay at their posts.
+    local alarm = memory.militia and memory.militia.home_evacuation
+    if alarm and view.time - alarm < o.gap_ms then return end
     -- A scout may find exposed workers long before it finds their town.
     -- In the spear opening send seven to a reachable gathering spot
     -- away from known towers and leave at least three at home. Skip

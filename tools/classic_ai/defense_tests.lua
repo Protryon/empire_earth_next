@@ -72,8 +72,7 @@ local function hit(m, ms)
     return table.concat(orders, " ")
 end
 
--- A crowded raid at the 12,000-pair limit must finish in one
--- micro step. Most workers are on distinct, out-of-range tiles.
+-- A crowded raid must finish in one micro step without repurposing workers.
 do
     local old_residents, old_troops, old_raiders = residents, troops, raiders
     local old_x = records[10].x
@@ -106,11 +105,11 @@ do
     debug.sethook(function() instructions = instructions + 1000 end, "", 1000)
     local selected = hit(crowded, 0)
     debug.sethook()
-    assert(selected:match("^run 1,102,104,105,106@"), "keep individual exposure and worker order")
-    assert(instructions < 300000, "partial evacuation exceeded the micro budget")
+    assert(selected == "" and crowded.militia.home_evacuation == 0, "defend the town without moving workers")
+    assert(instructions < 300000, "crowded defense exceeded the micro budget")
     resident(15, 10)
     local all = hit(fresh(10), 0)
-    assert(all:find("run " .. table.concat(residents, ",") .. "@", 1, true), "group fallback above the cap")
+    assert(all == "", "no fallback to moving the entire workforce")
     records[10].x = old_x
     residents, troops, raiders = old_residents, old_troops, old_raiders
 end
@@ -226,21 +225,21 @@ records[10].category = "ship"
 assert(hit(fresh(10), 0) == "4>10", "only the soldier engages the ship")
 local coast = fresh(10)
 coast.t.personality.militia_towers = false
-assert(hit(coast, 0):find("run 1,2@", 1, true), "exclude workers from the strength estimate too")
+assert(hit(coast, 0) == "4>10" and not coast.militia.fight[1], "exclude workers from coastal defense")
 records[10].category = "soldier"
 raiders, troops = {12, 11, 10}, {6, 5, 4}
 
 -- A tower must not cause a mass worker charge into an army.
 local m = fresh(10)
 local result = hit(m, 0)
-assert(result == "4,5,6>10 run 1,2@4,8", "avoid the tower under attack")
+assert(result == "4,5,6>10", "send soldiers to the fight")
 records[3].x = 29
-assert(hit(fresh(10), 0) == "4,5,6>10 run 1,2@29,10", "a safe local tower is still a refuge")
+assert(hit(fresh(10), 0) == "4,5,6>10", "even a safe tower leaves the workers in place")
 records[3].x = 35
-assert(hit(fresh(10), 0) == "4,5,6>10 run 1,2@4,8", "skip an isolated outpost")
+assert(hit(fresh(10), 0) == "4,5,6>10", "skip an isolated outpost")
 records[3].x = 21
 assert(radius == 30 and m.militia.fight[6] == 12000 and not m.militia.fight[1])
-assert(hit(m, 4000):match("^run "), "cover has its own cooldown")
+assert(hit(m, 4000) == "", "cover has its own cooldown")
 
 local home = fresh(10)
 hit(home, 0)
@@ -248,7 +247,7 @@ assert(not home.militia.home_evacuation, "the covering party can handle a small 
 for i = 15, 16 do add(i, "sword", i + 3, 10, 2) end
 raiders = {12, 11, 10, 15, 16}
 hit(home, 4000)
-assert(not home.militia.home_evacuation, "two fleeing workers need no extra cover")
+assert(not home.militia.home_evacuation, "two workers need no extra cover")
 for i=17,19 do add(i, "citizen", 14, 10, 1, "citizen") end
 residents = {1, 2, 17, 18, 19}
 troops = {4, 5, 6, 7, 8}
@@ -256,9 +255,9 @@ hit(home, 8000)
 assert(not home.militia.home_evacuation, "soldiers are already present in equal numbers")
 troops = {6, 5, 4}
 hit(home, 12000)
-assert(home.militia.home_evacuation == 12000, "remember an outnumbered withdrawal near town")
+assert(home.militia.home_evacuation == 12000, "remember a larger army near town")
 hit(home, 16000)
-assert(home.militia.home_evacuation == 16000, "cover the latest evacuation")
+assert(home.militia.home_evacuation == 16000, "cover the latest alarm")
 local distant = fresh(46)
 hit(distant, 0)
 assert(not distant.militia.home_evacuation, "a distant mine should not hold the entire pool")
@@ -268,16 +267,16 @@ hit(early, 0)
 assert(not early.militia.home_evacuation, "Stone has its own scouting party")
 raiders = {12, 11, 10}
 residents = {1, 2}
-assert(hit(m, 8000):match("^4,5,6>10 run "))
+assert(hit(m, 8000) == "4,5,6>10")
 troops = {9, 8, 7, 6, 5, 4}
 for i = 10, 12 do records[i].hp = 1000 end
 records[4].type, blocked[17] = "medic", true
-assert(hit(fresh(10), 0):match("^6,7,8,9>10 run "), "use reachable troops that can hurt the enemy")
+assert(hit(fresh(10), 0) == "6,7,8,9>10", "use reachable troops that can hurt the enemy")
 records[4].type, blocked[17] = "infantry", nil
 troops = {5, 4}
 records[5].x = 31
 m = fresh(46)
-assert(hit(m, 0):match("^run ") and radius == 12 and not m.militia.fight)
+assert(hit(m, 0) == "" and radius == 12 and not m.militia.fight)
 for i = 10, 12 do records[i].hp = 1 end
 assert(hit(fresh(46), 0) == "4>10", "local soldiers still protect a distant work site")
 assert(hit(fresh(10), 0):find("5>12", 1, true), "town can use a larger response radius")
