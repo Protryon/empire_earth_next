@@ -142,6 +142,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 36. An area effect is `AreaEffectId`, its row in dbareaeffect. The slots of a unit type keep any number, because the effect of an event sets it and a save holds it; one without a row has no template (`World::area_template`) and no radius (`World::area_radius`). A saved area effect keeps the place of its template and the template's own number, and the load compares both.
 
+37. What a wonder does for its player is `WonderPower`; a number of the table that names none is `None`.
+
 ## Left
 
 Nothing of the handles is left: the lists of the searches, the contacts, the formations, a player's upgrades and the graphic objects have their types since the lanes `rust-handles2`, `rust-players1` and the model lanes. The counts above are from the day this lane's part landed. The unit types that stay numbers are in item 33.
