@@ -59,21 +59,99 @@ const fn tag(name: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*name)
 }
 
+// The numbers are the capture files' (tools/sim_capture.py).
+
+/// A PLCE record's call: the placement's, a resource centre's or one of their free functions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum PlacementCall {
+    UnitAdded = 24,
+    Reset = 25,
+    Restore = 26,
+    Load = 27,
+    Save = 28,
+    GateClass = 43,
+    WallClass = 45,
+    CountOwn = 46,
+    NextPlaceSearch = 47,
+    CenterAddUnit = 60,
+    CenterContains = 61,
+    CenterAdoptDropSite = 62,
+    CenterLoad = 68,
+    CenterRestore = 69,
+    CenterIsWithinRadius = 70,
+    CenterSave = 71,
+    CenterSetUnit = 72,
+    CenterSetActive = 73,
+    CenterReleaseUnit = 74,
+    CenterGetCenter = 75,
+}
+
+/// A CPEV record's call: one of the computer player's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum EventCall {
+    WorkOutPopulation = 1,
+    Regroup = 2,
+    UpdateGroups = 3,
+    EnterEpoch = 10,
+    ChooseCivilization = 11,
+    PendingEpoch = 12,
+    AvoidsEnemies = 13,
+    CanProduce = 14,
+    RestoreManagers = 15,
+    DamageTaken = 16,
+    UnitPlaced = 17,
+    UnitTaken = 18,
+    UnitCompleted = 19,
+    UnitGoalDone = 20,
+    SetActive = 21,
+    EpochReached = 22,
+    UnitStranded = 23,
+    PayImprovement = 24,
+    UnitsSwapped = 25,
+}
+
+/// A call that opens a scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Call {
+    Placement(PlacementCall),
+    Event(EventCall),
+}
+
+impl Call {
+    fn is_event(self) -> bool {
+        matches!(self, Self::Event(_))
+    }
+
+    fn tag(self) -> u32 {
+        match self {
+            Self::Placement(_) => tag(b"PLCE"),
+            Self::Event(_) => tag(b"CPEV"),
+        }
+    }
+
+    fn number(self) -> u32 {
+        match self {
+            Self::Placement(call) => call as u32,
+            Self::Event(call) => call as u32,
+        }
+    }
+}
+
 /// An open scope that records (one exists only while the capture is on and the scope is its kind's outermost).
 pub struct EeCpPlaceScope {
     owner: Arc<Recording>,
     player: PlayerHandle,
-    events: bool,
-    method: u32,
+    call: Call,
     player_id: u32,
     words: Vec<u32>,
 }
 
 /// The record a closed scope commits (its words already appended).
 fn record(scope: EeCpPlaceScope) -> capture_record::Record {
-    let mut r =
-        capture_record::Record::for_recording(if scope.events { tag(b"CPEV") } else { tag(b"PLCE") }, scope.owner);
-    r.u32(scope.method);
+    let mut r = capture_record::Record::for_recording(scope.call.tag(), scope.owner);
+    r.u32(scope.call.number());
     r.u32(scope.player_id);
     r.u32(scope.words.len() as u32);
     for w in &scope.words {
@@ -141,18 +219,17 @@ impl EeCpPlaceScope {
     }
 }
 
-/// Opens a scope of `method` for the computer player `player` against an explicit simulation owner.
+/// Opens a scope of `call` for the computer player `player` against an explicit simulation owner.
 pub(crate) fn scope_begin_in(
     world: &dyn crate::world::game_hooks::GameWorld,
     owner: &Arc<Recording>,
     player: PlayerHandle,
-    method: u32,
-    events: bool,
+    call: Call,
     unit: Option<crate::ids::UnitHandle>,
     sim_world: &crate::World,
 ) -> Option<EeCpPlaceScope> {
     let mut unit_id = None;
-    let mut scope = begin(sim_world, owner, player, method, events, || {
+    let mut scope = begin(sim_world, owner, player, call, || {
         with_player_in(
             world,
             player,
@@ -174,18 +251,18 @@ fn begin(
     world: &crate::World,
     owner: &Arc<Recording>,
     player: PlayerHandle,
-    method: u32,
-    events: bool,
+    call: Call,
     player_id: impl FnOnce() -> Option<u32>,
 ) -> Option<EeCpPlaceScope> {
-    if !owner.active() || !world.capture_scopes.placement.borrow_mut().enter(events, std::thread::current().id()) {
+    if !owner.active()
+        || !world.capture_scopes.placement.borrow_mut().enter(call.is_event(), std::thread::current().id())
+    {
         return None;
     }
     Some(EeCpPlaceScope {
         owner: owner.clone(),
         player,
-        events,
-        method,
+        call,
         player_id: player_id().unwrap_or(u32::MAX),
         words: Vec::new(),
     })
@@ -197,9 +274,9 @@ pub(crate) fn placement_in(
     world: &crate::World,
     recording: &Arc<Recording>,
     player: PlayerHandle,
-    method: u32,
+    call: PlacementCall,
 ) -> Option<EeCpPlaceScope> {
-    begin(world, recording, player, method, false, || {
+    begin(world, recording, player, Call::Placement(call), || {
         super::Owner::Installed(player).select_in(world).map(Player::raw_id)
     })
 }
@@ -209,9 +286,9 @@ pub(super) fn event_in(
     world: &crate::World,
     recording: &Arc<Recording>,
     player: PlayerHandle,
-    method: u32,
+    call: EventCall,
 ) -> Option<EeCpPlaceScope> {
-    begin(world, recording, player, method, true, || {
+    begin(world, recording, player, Call::Event(call), || {
         super::Owner::Installed(player).select_in(world).map(Player::raw_id)
     })
 }
@@ -219,13 +296,12 @@ pub(super) fn event_in(
 pub(crate) fn scope_end_in(
     world: &dyn crate::world::game_hooks::GameWorld,
     scope: Option<EeCpPlaceScope>,
-    events: bool,
     sim_world: &crate::World,
 ) {
     let Some(mut s) = scope else { return };
-    debug_assert_eq!(events, s.events);
-    leave(sim_world, s.events);
-    if s.events {
+    let event = s.call.is_event();
+    leave(sim_world, event);
+    if event {
         with_player_in(
             world,
             s.player,
@@ -242,7 +318,7 @@ pub(crate) fn scope_end_in(
 
 impl EeCpPlaceScope {
     pub(crate) fn finish_event(mut self, world: &crate::World) {
-        debug_assert!(self.events);
+        debug_assert!(self.call.is_event());
         leave(world, true);
         if let Some(player) = super::Owner::Installed(self.player).select_in(world) {
             self.player_state(player);
@@ -251,7 +327,7 @@ impl EeCpPlaceScope {
     }
 
     pub(crate) fn finish_placement(self, world: &crate::World) {
-        debug_assert!(!self.events);
+        debug_assert!(!self.call.is_event());
         leave(world, false);
         record(self).commit();
     }
@@ -323,20 +399,34 @@ mod tests {
         let world = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let recording = Arc::new(Recording::default());
         recording.attach(std::io::sink(), &[]).unwrap();
-        let mut scope =
-            scope_begin_in(&world, &recording, PlayerHandle::fixture(1), 2, false, Some(gone), sim_world).unwrap();
+        let mut scope = scope_begin_in(
+            &world,
+            &recording,
+            PlayerHandle::fixture(1),
+            Call::Placement(PlacementCall::CenterAddUnit),
+            Some(gone),
+            sim_world,
+        )
+        .unwrap();
         assert_eq!(scope.player_id, u32::MAX);
         let owner: &dyn crate::world::game_hooks::GameWorld = &world;
         owner.inspect(|w| scope.record_centers_in(w, PlayerHandle::fixture(1)));
         assert_eq!(scope.words, [0xffff_fffe]);
-        scope_end_in(&world, Some(scope), false, sim_world);
+        scope_end_in(&world, Some(scope), sim_world);
         let (unit, id) = owner.update(|world| {
             let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             (unit, world.units().get(key).unwrap().rts.unit_id)
         });
         let next = owner
             .update(|sim_world| {
-                scope_begin_in(owner, &recording, PlayerHandle::fixture(1), 2, false, Some(unit), sim_world)
+                scope_begin_in(
+                    owner,
+                    &recording,
+                    PlayerHandle::fixture(1),
+                    Call::Placement(PlacementCall::CenterAddUnit),
+                    Some(unit),
+                    sim_world,
+                )
             })
             .unwrap();
         assert_eq!(next.player_id, u32::MAX);
@@ -346,13 +436,12 @@ mod tests {
                 owner,
                 &recording,
                 PlayerHandle::fixture(1),
-                3,
-                false,
+                Call::Placement(PlacementCall::CenterContains),
                 Some(gone),
                 sim_world
             ))
             .is_none());
-        owner.update(|sim_world| scope_end_in(owner, Some(next), false, sim_world));
+        owner.update(|sim_world| scope_end_in(owner, Some(next), sim_world));
     }
 
     #[test]
@@ -360,12 +449,12 @@ mod tests {
         let world = crate::World::new();
         let recording = world.shared.recording.clone();
         recording.attach(std::io::sink(), &[]).unwrap();
-        assert!(event_in(&world, &recording, PlayerHandle::fixture(1), 1).is_none());
+        assert!(event_in(&world, &recording, PlayerHandle::fixture(1), EventCall::WorkOutPopulation).is_none());
         cp_capture_thread(&world);
-        let outer = event_in(&world, &recording, PlayerHandle::fixture(1), 1).unwrap();
-        assert!(event_in(&world, &recording, PlayerHandle::fixture(1), 2).is_none());
+        let outer = event_in(&world, &recording, PlayerHandle::fixture(1), EventCall::WorkOutPopulation).unwrap();
+        assert!(event_in(&world, &recording, PlayerHandle::fixture(1), EventCall::Regroup).is_none());
         outer.finish_event(&world);
-        event_in(&world, &recording, PlayerHandle::fixture(1), 3).unwrap().finish_event(&world);
+        event_in(&world, &recording, PlayerHandle::fixture(1), EventCall::UpdateGroups).unwrap().finish_event(&world);
     }
 
     #[test]
@@ -373,12 +462,14 @@ mod tests {
         let world = crate::World::new();
         let recording = Arc::new(Recording::default());
         recording.attach(std::io::sink(), &[]).unwrap();
-        let outer = placement_in(&world, &recording, PlayerHandle::fixture(1), 2).unwrap();
+        let outer = placement_in(&world, &recording, PlayerHandle::fixture(1), PlacementCall::UnitAdded).unwrap();
         assert_eq!(outer.player_id, u32::MAX);
-        assert!(placement_in(&world, &recording, PlayerHandle::fixture(1), 3).is_none());
-        assert!(placement_in(&world, &recording, PlayerHandle::fixture(1), 4).is_none());
+        assert!(placement_in(&world, &recording, PlayerHandle::fixture(1), PlacementCall::Reset).is_none());
+        assert!(placement_in(&world, &recording, PlayerHandle::fixture(1), PlacementCall::CountOwn).is_none());
         outer.finish_placement(&world);
-        placement_in(&world, &recording, PlayerHandle::fixture(1), 5).unwrap().finish_placement(&world);
+        placement_in(&world, &recording, PlayerHandle::fixture(1), PlacementCall::Load)
+            .unwrap()
+            .finish_placement(&world);
     }
 
     #[test]
@@ -386,15 +477,14 @@ mod tests {
         let s = EeCpPlaceScope {
             owner: Arc::default(),
             player: PlayerHandle::fixture(1),
-            events: false,
-            method: 7,
+            call: Call::Placement(PlacementCall::Load),
             player_id: 3,
             words: vec![1, 0xffff_fffe],
         };
         let r = record(s);
         assert_eq!(r.tag, tag(b"PLCE"));
         let words: Vec<u32> = r.data.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-        assert_eq!(words, vec![7, 3, 2, 1, 0xffff_fffe]);
+        assert_eq!(words, vec![27, 3, 2, 1, 0xffff_fffe]);
     }
 
     #[test]

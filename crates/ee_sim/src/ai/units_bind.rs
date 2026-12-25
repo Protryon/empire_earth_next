@@ -25,6 +25,7 @@ use crate::ai::names_db::class_at;
 use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
 use crate::ai::units_events::{is_building, Event, Notice, Notification};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
+use crate::ai::units_save::UnitEventKind;
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
 use crate::message_ids::GameMessageKind;
@@ -936,8 +937,8 @@ pub(crate) fn on_dealt_in(world: &mut crate::World, attacker: crate::ids::Player
 }
 
 /// Placed, completed (buildings only) and idle (held only).
-pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: UnitHandle) -> impl PlayerMutation<Output = ()> {
-    Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind)))
+pub(crate) fn unit_notice(me: CpHandle, kind: UnitEventKind, unit: UnitHandle) -> impl PlayerMutation<Output = ()> {
+    Notification::To(me, Event::Unit(unit, Notice::Status(kind)))
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
@@ -1889,24 +1890,24 @@ fn tile_info(l: LuaCtx<'_>, input: BindingWorld<'_>, test: bool) -> i32 {
 /// `ai.events()`: the events since the last call
 fn lua_events(l: LuaCtx<'_>) -> i32 {
     let me_handle = me_of(l);
-    let mut events = [UnitsEvent::default(); MAX_EVENTS];
+    let mut events = Vec::new();
     let (s, n) = StateRef::enter(l, me_handle, BindingInput::Events(&mut events));
     l.charge(COST_CALL + n as i64 * COST_ID * 3);
     l.create_table(n as c_int, 0);
-    for (k, e) in events[..n].iter().enumerate() {
+    for (k, e) in events.iter().enumerate() {
         l.create_table(0, 6);
-        set_str(l, c"kind", EVENT_NAMES[e.kind.clamp(0, 10) as usize]);
+        set_str(l, c"kind", e.kind.name());
         set_int(l, c"unit", e.unit);
         set_int(l, c"time", e.time);
         match e.kind {
-            EV_ATTACKED => {
+            UnitEventKind::Attacked => {
                 if e.other != 0 {
                     set_int(l, c"attacker", e.other);
                 }
                 set_int(l, c"player", e.unit_type);
                 set_int(l, c"damage", e.amount);
             }
-            EV_DIED | EV_CONVERTED => {
+            UnitEventKind::Died | UnitEventKind::Converted => {
                 if e.other != 0 {
                     set_int(l, c"killer", e.other);
                 }
@@ -1914,17 +1915,17 @@ fn lua_events(l: LuaCtx<'_>) -> i32 {
                     set_type_str(l, s, c"type", e.unit_type);
                 }
             }
-            EV_ATTACK_PLAYER | EV_DEFEND_PLAYER => set_int(l, c"player", e.other),
-            EV_FLARE => {
+            UnitEventKind::AttackPlayer | UnitEventKind::DefendPlayer => set_int(l, c"player", e.other),
+            UnitEventKind::Flare => {
                 set_int(l, c"player", e.other);
                 set_int(l, c"x", e.unit_type);
                 set_int(l, c"y", e.amount);
             }
-            EV_SWAPPED => {
+            UnitEventKind::Swapped => {
                 set_int(l, c"new", e.other);
                 set_type_str(l, s, c"type", e.unit_type);
             }
-            _ => {
+            UnitEventKind::Created | UnitEventKind::Built | UnitEventKind::Idle => {
                 if e.unit_type >= 0 {
                     set_type_str(l, s, c"type", e.unit_type);
                 }
