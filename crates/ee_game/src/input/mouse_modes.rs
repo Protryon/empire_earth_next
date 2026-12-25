@@ -14,7 +14,7 @@
 
 use crate::commands::game_actions_host::PointedTile;
 use crate::rts::mouse::PointerShape;
-use ee_sim::ids::FamilyId;
+use ee_sim::ids::{FamilyId, SavedUnitId};
 
 use crate::hud::main_form::*;
 use ee_base::lle_enums::KeyCode;
@@ -55,11 +55,12 @@ impl MouseButtons {
     }
 }
 
-/// A key the input knows (`gISKeyboard->GetEntity`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeyState {
-    pub held: bool,
-    pub just_pressed: bool,
+pub use ee_base::input::devices::KeyState;
+
+/// The MdKey record stores presence, held and press in the low three bits.
+#[cfg(test)]
+pub(crate) fn recorded_key(bits: i64) -> Option<KeyState> {
+    (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
 }
 
 /// `EEGetFirstSelectedUnit(first)`: its answer, and whether it gave a unit.
@@ -128,8 +129,8 @@ pub(crate) trait MouseHost: FormHost {
 
     /// `gUnitPicker.PickUnit(at, 0)`, held: whether a unit was picked.
     fn pick(&mut self, at: [f32; 2], world: &mut World) -> bool;
-    /// `unit_id`.
-    fn picked_id(&mut self, world: &mut World) -> i32;
+    /// The selected target's record ID, copied before releasing the pick.
+    fn picked_id(&mut self, world: &mut World) -> Option<SavedUnitId>;
     /// Another player's unit, the current player's enemy, seen (`EEIsSeenBy(unit, player, true)`).
     fn picked_hostile_seen(&mut self, world: &mut World) -> bool;
     /// Its class's `family`.
@@ -171,8 +172,8 @@ pub(crate) trait MouseHost: FormHost {
 
     // ---- the orders (`ProcessLocalUserInput`)
 
-    /// The airport command `command` at `at` on the unit `target` (-1 none), queued.
-    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: i32, queued: bool);
+    /// The airport command `command` at a point with an optional unit target.
+    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: Option<SavedUnitId>, queued: bool);
     fn send_attack_ground(&mut self, at: [f32; 2]);
     /// Load the first unit's complex unit into the picked unit.
     fn send_load_garrison(&mut self, world: &mut World);
@@ -182,8 +183,8 @@ pub(crate) trait MouseHost: FormHost {
     fn send_heal(&mut self, world: &mut World);
     /// Attack (convert) it.
     fn send_convert(&mut self, queued: bool, world: &mut World);
-    /// The first unit's rally goal at `at` on the unit `target` (-1 none).
-    fn send_rally(&mut self, at: [f32; 2], target: i32, queued: bool, world: &mut World);
+    /// The first unit's rally goal at a point with an optional unit target.
+    fn send_rally(&mut self, at: [f32; 2], target: Option<SavedUnitId>, queued: bool, world: &mut World);
     fn send_flare(&mut self, tile: [i32; 2]);
     /// `EEOrderAtCursor(at, unit)`: the order's marker.
     fn show_order(&mut self, at: [f32; 2], target: OrderTarget, world: &mut World);
@@ -533,7 +534,7 @@ impl Modes {
 
     /// Target a unit or a point. Holding Shift keeps the current mode.
     fn airport(&self, h: &mut impl MouseHost, command: AirportCommand, world: &mut World) {
-        let mut target = -1;
+        let mut target = None;
         h.set_cursor_locked(true);
         if h.mode_captured() || !h.in_view(self.at) {
             h.set_pointer(PointerShape::Normal);
@@ -928,7 +929,7 @@ impl Modes {
                     h.release_picked(world);
                     id
                 } else {
-                    -1
+                    None
                 };
                 h.send_rally([x, y], target, shift, world);
             }

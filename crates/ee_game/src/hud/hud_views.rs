@@ -10,8 +10,10 @@
 
 use crate::hud::resource::Resource;
 use ee_data::known;
-use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{ButtonHandle, ClassId, FamilyId, GroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::game_ids::{ArmorKind, EEImprovementKind};
+use ee_sim::ids::{
+    ButtonHandle, ClassId, FamilyId, GroupId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitHandle,
+};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -21,9 +23,10 @@ use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::computer_menu::ComputerChoice;
-use crate::hud::attributes::EeScreensHudUnit;
+use crate::hud::attributes::{EeScreensHudUnit, ARMOR_KINDS};
 use crate::hud::icon_bar::{IconUnit, UNKNOWN_ICON};
 use crate::hud::main_group::{PanelUnit, UnitTraits};
+use crate::hud::status_box::ArmorValues;
 
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
@@ -409,8 +412,14 @@ impl<'a> Targets<'a, '_> {
         u.class().map_or(0, |c| c.unit_class().fields.garrison_capacity)
     }
 
-    pub(crate) fn picked_id(&self) -> i32 {
-        self.picked().map_or(0, |u| u.id() as i32)
+    pub(crate) fn picked_id(&self) -> Option<SavedUnitId> {
+        SavedUnitId::from_record(self.picked()?.id() as i32)
+    }
+    pub(crate) fn picked_complex_id(&self) -> Option<SavedUnitId> {
+        Some(SavedUnitId::new(self.picked_complex()?.id()))
+    }
+    pub(crate) fn first_complex_id(&self) -> Option<SavedUnitId> {
+        Some(SavedUnitId::new(self.first()?.complex_unit()?.id()))
     }
     pub(crate) fn picked_family(&self) -> FamilyId {
         self.picked().and_then(|u| u.class()).map(|c| c.family()).unwrap_or_default()
@@ -682,6 +691,21 @@ pub(crate) fn civilization_chosen(sim_world: &ee_sim::World) -> bool {
     current(sim_world).is_some_and(|p| p.player().saved.civilization_chosen)
 }
 
+/// The displayed class supplies the base. The upgrade and its own class
+/// supply the bonus independently of the displayed class.
+pub(crate) fn status_box_armor(id: ee_sim::ids::UnitId, kind: ArmorKind, world: &ee_sim::World) -> ArmorValues {
+    let unit = world.units().get(id).expect("live status box unit");
+    let class = unit.unit.unit_class.and_then(|id| world.class(id)).expect("live unit class");
+    let stats = unit.unit.stats.and_then(|handle| world.upgrade(handle));
+    let stats_class = stats.and_then(|s| world.class(s.class_id()?));
+    let i = kind.index();
+    ArmorValues {
+        class: class.fields.armor[i],
+        stat: stats.map_or(0., |s| s.fields.armor[i]),
+        stats_class: stats_class.map_or(0, |c| c.fields.armor[i]),
+    }
+}
+
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth
 /// bars; `fill`: the owner's friendliness is read, only when the class carries or garrisons).
 pub(crate) fn status_box_view(
@@ -733,14 +757,7 @@ pub(crate) fn status_box_view(
                 v.upgrades_range = c.upgrades_range;
                 v.upgrades_area_effect = c.upgrades_area_effect;
                 v.upgrades_repair = c.upgrades_repair;
-                v.upgrades_armor = [
-                    c.upgrades_shock_armor,
-                    c.upgrades_pierce_armor,
-                    c.upgrades_arrow_armor,
-                    c.upgrades_gun_armor,
-                    c.upgrades_missile_armor,
-                    c.upgrades_laser_armor,
-                ];
+                v.upgrades_armor = ARMOR_KINDS.map(|kind| c.upgrades_armor(kind));
                 v.class_transport = c.transport_capacity;
                 v.class_flight_time = c.flight_time;
                 v.class_garrison = c.garrison_capacity;

@@ -102,7 +102,8 @@ impl WorldInput {
 /// A shortcut is offered only while a world form is active.
 /// A saved game load suppresses F9. A screenshot consumes just the keyboard pass.
 pub(crate) fn screenshot_shortcut(c: &mut impl Cpp, sim_world: &ee_sim::World) -> bool {
-    if c.loading_saved_game(sim_world) || !c.key_just_pressed(ee_base::lle_enums::KeyCode::F9 as u32) {
+    if c.loading_saved_game(sim_world) || !c.key_state(ee_base::lle_enums::KeyCode::F9).is_some_and(|s| s.just_pressed)
+    {
         return false;
     }
     post_f9(c);
@@ -147,13 +148,13 @@ mod tests {
     #[test]
     fn screenshot_shortcut_skips_loading_and_requires_a_fresh_press() {
         let mut f = Fake::default();
-        f.answer("loading_saved_game", &[1, 0, 0]).answer("key_just_pressed", &[0, 1]);
+        f.answer("loading_saved_game", &[1, 0, 0]).answer("key_state", &[3, 5]);
         assert!(!screenshot_shortcut(&mut f, &ee_sim::World::new()));
         assert_eq!(f.calls(), "loading_saved_game()");
         assert!(!screenshot_shortcut(&mut f, &ee_sim::World::new()));
         assert!(!f.calls().contains("uh_post_screen_shot"));
         assert!(screenshot_shortcut(&mut f, &ee_sim::World::new()));
-        assert_eq!(f.calls().matches("key_just_pressed(67)").count(), 2);
+        assert_eq!(f.calls().matches("key_state(F9)").count(), 2);
         assert_eq!(f.calls().matches("uh_post_screen_shot(-1, true)").count(), 1);
     }
 

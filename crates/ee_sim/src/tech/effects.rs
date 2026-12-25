@@ -3,7 +3,7 @@
 //! the current value, a factor of the class's base value added to the current value, or a value set outright; with
 //! all three 0 the float form gives 0 and the integer form 0.
 
-use crate::game_ids::TerrainType;
+use crate::game_ids::{ArmorKind, TerrainType};
 use crate::ids::{ClassId, TechnologyId};
 use crate::tech::{ftol, um_ceil};
 use crate::tech_tree_ids::EETechEffectKind;
@@ -99,21 +99,44 @@ pub fn terrain_mask(mask: u32, terrain: TerrainType, allowed: bool) -> u32 {
     }
 }
 
-/// What an attribute effect (`ApplyEventAttribute`, kind 2) changes. The player's attributes (23, 38, 39) apply once,
-/// the others to the upgrade of every unit class the effect names.
-#[repr(u32)]
+/// An index into the seven gather times of a class or its upgrade.
+/// These slots have their own numbering in the effects table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeTechAttributeOp {
-    /// an attribute no case names: the result 9
-    Unknown = 0,
-    /// 22, 24, 25, 34, 35: nothing
-    Nothing,
+pub struct GatherSlot(u8);
+
+impl GatherSlot {
+    pub(super) fn new(index: i32) -> Option<Self> {
+        (0..7).contains(&index).then_some(Self(index as u8))
+    }
+
+    pub(crate) fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// A player effect applies once. Class effects apply to each selected upgrade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectAttribute {
+    Player(PlayerAttribute),
+    Class(ClassAttributeOp),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerAttribute {
     /// 23: the population limit bonus ([`population_bonus`])
     PopulationBonus,
     /// 38: the tribute fee, set to the factor
     TributeFee,
     /// 39: the player's flag `bb44`
     PlayerFlag,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassAttributeOp {
+    /// An unrecognized attribute returns 9.
+    Unknown,
+    /// Attributes 22, 24, 25, 34 and 35 do nothing.
+    Nothing,
     /// 1: attack (float; the class's integer attack as the base value)
     Attack,
     /// 2: reload time (integer)
@@ -132,10 +155,10 @@ pub enum EeTechAttributeOp {
     FlightTime,
     /// 11: leadership (float; the class's integer leadership as the base value)
     Leadership,
-    /// 16..21: one armour (float; the class's integer armour as the base); `index` is the armour's slot
-    Armor,
-    /// 26..29, 31..33: one gather time ([`gather_time`]); `index` is the resource's slot
-    GatherTime,
+    /// Attributes 16 through 21 use the integer class armor as the base.
+    Armor(ArmorKind),
+    /// Attributes 26 through 29 and 31 through 33 change one [`gather_time`].
+    GatherTime(GatherSlot),
     /// 36: converts priests
     ConvertsPriests,
     /// 37: converts buildings
@@ -154,61 +177,46 @@ pub enum EeTechAttributeOp {
     Name,
 }
 
-/// An attribute's operation and slot (the armour or gather time index; 0 otherwise).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeTechAttribute {
-    pub op: EeTechAttributeOp,
-    pub index: i32,
-}
-
-/// `ApplyEventAttribute`'s switch: what attribute `attribute` changes.
-pub fn attribute(attribute: i32) -> EeTechAttribute {
-    use EeTechAttributeOp as Op;
-    let (op, index) = match attribute {
-        1 => (Op::Attack, 0),
-        2 => (Op::ReloadTime, 0),
-        3 => (Op::Range, 0),
-        4 => (Op::LineOfSight, 0),
-        5 => (Op::AreaEffect, 0),
-        6 => (Op::MaxHitPoints, 0),
-        9 => (Op::MaxVelocity, 0),
-        10 => (Op::FlightTime, 0),
-        11 => (Op::Leadership, 0),
-        // the armour slots in the record's order of the attributes
-        16 => (Op::Armor, 0),
-        17 => (Op::Armor, 2),
-        18 => (Op::Armor, 1),
-        19 => (Op::Armor, 3),
-        20 => (Op::Armor, 5),
-        21 => (Op::Armor, 4),
-        22 | 24 | 25 | 34 | 35 => (Op::Nothing, 0),
-        23 => (Op::PopulationBonus, 0),
-        26 => (Op::GatherTime, 0),
-        27 => (Op::GatherTime, 1),
-        28 => (Op::GatherTime, 2),
-        29 => (Op::GatherTime, 3),
-        31 => (Op::GatherTime, 4),
-        32 => (Op::GatherTime, 5),
-        33 => (Op::GatherTime, 6),
-        36 => (Op::ConvertsPriests, 0),
-        37 => (Op::ConvertsBuildings, 0),
-        38 => (Op::TributeFee, 0),
-        39 => (Op::PlayerFlag, 0),
-        40 => (Op::AreaEffectTemplate, 0),
-        41 => (Op::PowerRegeneration, 0),
-        42 => (Op::Terrain, 0),
-        43 => (Op::Regeneration, 0),
-        44 => (Op::Power, 0),
-        45 => (Op::Name, 0),
-        _ => (Op::Unknown, 0),
-    };
-    EeTechAttribute { op, index }
-}
-
-/// Whether the operation applies to the player rather than to unit classes (`ApplyEventAttribute` builds no class list
-/// for these).
-pub fn attribute_is_player(op: EeTechAttributeOp) -> bool {
-    matches!(op, EeTechAttributeOp::PopulationBonus | EeTechAttributeOp::TributeFee | EeTechAttributeOp::PlayerFlag)
+/// Resolve the attribute number in a table record before selecting its targets.
+pub fn attribute(attribute: i32) -> EffectAttribute {
+    use ClassAttributeOp::*;
+    EffectAttribute::Class(match attribute {
+        1 => Attack,
+        2 => ReloadTime,
+        3 => Range,
+        4 => LineOfSight,
+        5 => AreaEffect,
+        6 => MaxHitPoints,
+        9 => MaxVelocity,
+        10 => FlightTime,
+        11 => Leadership,
+        16 => Armor(ArmorKind::Shock),
+        17 => Armor(ArmorKind::Pierce),
+        18 => Armor(ArmorKind::Arrow),
+        19 => Armor(ArmorKind::Gun),
+        20 => Armor(ArmorKind::Missile),
+        21 => Armor(ArmorKind::Laser),
+        22 | 24 | 25 | 34 | 35 => Nothing,
+        23 => return EffectAttribute::Player(PlayerAttribute::PopulationBonus),
+        26 => GatherTime(GatherSlot(0)),
+        27 => GatherTime(GatherSlot(1)),
+        28 => GatherTime(GatherSlot(2)),
+        29 => GatherTime(GatherSlot(3)),
+        31 => GatherTime(GatherSlot(4)),
+        32 => GatherTime(GatherSlot(5)),
+        33 => GatherTime(GatherSlot(6)),
+        36 => ConvertsPriests,
+        37 => ConvertsBuildings,
+        38 => return EffectAttribute::Player(PlayerAttribute::TributeFee),
+        39 => return EffectAttribute::Player(PlayerAttribute::PlayerFlag),
+        40 => AreaEffectTemplate,
+        41 => PowerRegeneration,
+        42 => Terrain,
+        43 => Regeneration,
+        44 => Power,
+        45 => Name,
+        _ => Unknown,
+    })
 }
 
 /// `EEEvent::RunEffect`'s dispatch: which handler runs an effect of a kind.
@@ -478,26 +486,31 @@ mod tests {
 
     #[test]
     fn attributes_map_to_the_stats() {
-        use EeTechAttributeOp as Op;
-        assert_eq!(attribute(1), EeTechAttribute { op: Op::Attack, index: 0 });
-        assert_eq!(attribute(17), EeTechAttribute { op: Op::Armor, index: 2 });
-        assert_eq!(attribute(18), EeTechAttribute { op: Op::Armor, index: 1 });
-        assert_eq!(attribute(20), EeTechAttribute { op: Op::Armor, index: 5 });
-        assert_eq!(attribute(21), EeTechAttribute { op: Op::Armor, index: 4 });
-        assert_eq!(attribute(29), EeTechAttribute { op: Op::GatherTime, index: 3 });
-        assert_eq!(attribute(30).op, Op::Unknown);
-        assert_eq!(attribute(31), EeTechAttribute { op: Op::GatherTime, index: 4 });
-        assert_eq!(attribute(33), EeTechAttribute { op: Op::GatherTime, index: 6 });
-        for a in [7, 8, 12, 13, 14, 15, 46, -1, 0] {
-            assert_eq!(attribute(a).op, Op::Unknown, "{a}");
+        use ClassAttributeOp as Op;
+        use EffectAttribute::{Class, Player};
+        assert_eq!(attribute(1), Class(Op::Attack));
+        let slots = [0, 2, 1, 3, 5, 4];
+        for (number, slot) in (16..=21).zip(slots) {
+            let Class(Op::Armor(kind)) = attribute(number) else { panic!("missing armor {number}") };
+            assert_eq!(kind.index(), slot);
+        }
+        for (slot, number) in [26, 27, 28, 29, 31, 32, 33].into_iter().enumerate() {
+            let Class(Op::GatherTime(kind)) = attribute(number) else { panic!("missing gather time {number}") };
+            assert_eq!(kind.index(), slot);
+            assert_eq!(GatherSlot::new(slot as i32), Some(kind));
+        }
+        for n in [-1, 7, 256, i32::MAX] {
+            assert_eq!(GatherSlot::new(n), None);
+        }
+        for a in [7, 8, 12, 13, 14, 15, 30, 46, -1, 0] {
+            assert_eq!(attribute(a), Class(Op::Unknown), "{a}");
         }
         for a in [22, 24, 25, 34, 35] {
-            assert_eq!(attribute(a).op, Op::Nothing);
+            assert_eq!(attribute(a), Class(Op::Nothing));
         }
-        assert!(attribute_is_player(attribute(23).op));
-        assert!(attribute_is_player(attribute(38).op));
-        assert!(attribute_is_player(attribute(39).op));
-        assert!(!attribute_is_player(attribute(1).op));
+        assert_eq!(attribute(23), Player(PlayerAttribute::PopulationBonus));
+        assert_eq!(attribute(38), Player(PlayerAttribute::TributeFee));
+        assert_eq!(attribute(39), Player(PlayerAttribute::PlayerFlag));
     }
 
     #[test]

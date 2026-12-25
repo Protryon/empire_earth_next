@@ -143,6 +143,16 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
     }
 }
 
+#[cfg(test)]
+impl ShimArg for ee_base::lle_enums::KeyCode {}
+
+#[cfg(test)]
+impl ShimRet for Option<ee_base::input::devices::KeyState> {
+    fn from_fake(v: i64) -> Self {
+        crate::input::mouse_modes::recorded_key(v)
+    }
+}
+
 impl ShimArg for FamilyId {
     #[cfg(test)]
     fn shown(&self) -> String {
@@ -1262,9 +1272,7 @@ shims! {
     fn mouse_right_just_unpressed() -> bool = input_direct::mouse_right_just_unpressed;
     fn key_shift_value() -> i32 = input_direct::key_shift_value;
     fn map_shift_value() -> i32 = input_direct::map_shift_value;
-    fn key_exists(key: u32) -> bool = input_direct::key_exists;
-    fn key_value(key: u32) -> bool = input_direct::key_value;
-    fn key_just_pressed(key: u32) -> bool = input_direct::key_just_pressed;
+    fn key_state(key: ee_base::lle_enums::KeyCode) -> Option<ee_base::input::devices::KeyState> = input_direct::key_state;
     fn rasterizer_view_contains(x: f32, y: f32) -> bool = obj_direct::rasterizer_view_contains;
     fn view_contains(x: f32, y: f32) -> bool = obj_direct::view_contains;
     @sim_world: &ee_sim::World; fn picked_owned_by_current(rec: &FormCallHead) -> bool = hud_controls::picked_owned_by_current;
@@ -1413,9 +1421,6 @@ shims! {
     @sim_world: &ee_sim::World; fn sb_text_civ(call: &mut BoxCallHead) = screen_actions::sb_text_civ;
     fn sb_verify_armor_count() = screen_actions::sb_verify_armor_count;
     fn sb_verify_count() = screen_actions::sb_verify_count;
-    @sim_world: &ee_sim::World; fn sb_class_armor(call: &BoxCallHead, index: i64) -> i64 = hud_controls::sb_class_armor;
-    @sim_world: &ee_sim::World; fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 = uit_direct::sb_stats_class_armor;
-    @sim_world: &ee_sim::World; fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 = uit_direct::sb_stats_armor;
     @sim_world: &ee_sim::World; fn sb_complex_unit_type(call: &BoxCallHead) -> Option<ClassId> = hud_controls::sb_complex_unit_type;
     @sim_world: &ee_sim::World; fn sb_count_queued(call: &BoxCallHead, unit_type: ClassId, improvement: EEImprovementKind) -> i64 = hud_controls::sb_count_queued;
     // EEUIFMGStatusButton.cpp's (status_button_calls.rs)
@@ -1761,11 +1766,6 @@ shims! {
     @sim_world: &ee_sim::World; fn md_damage(rec: &FormCallHead, family: FamilyId, column: i64) -> f32 = uit_direct::md_damage;
     @sim_world: &ee_sim::World; fn md_is_caster(rec: &FormCallHead) -> bool = uit_direct::md_is_caster;
     @sim_world: &mut ee_sim::World; fn md_can_convert(rec: &FormCallHead, unit: i64) -> (bool, Option<bool>) = screen_actions::md_can_convert;
-    @sim_world: &ee_sim::World; fn md_send_load_garrison(rec: &FormCallHead) = hud_controls::md_send_load_garrison;
-    @sim_world: &ee_sim::World; fn md_send_unload(rec: &FormCallHead, tile: [i32; 2]) = hud_controls::md_send_unload;
-    @sim_world: &ee_sim::World; fn md_send_heal(rec: &FormCallHead) = hud_controls::md_send_heal;
-    @sim_world: &ee_sim::World; fn md_send_convert(rec: &FormCallHead, shielded: bool) = hud_controls::md_send_convert;
-    @sim_world: &ee_sim::World; fn md_send_rally(rec: &FormCallHead, x: f32, y: f32, kind: i64, flag: i64) = hud_controls::md_send_rally;
     @sim_world: &mut ee_sim::World; fn md_order_at_none(x: f32, y: f32) = uit_globals::md_order_at_none;
     @sim_world: &mut ee_sim::World; fn md_order_at_picked(rec: &FormCallHead, x: f32, y: f32) = screen_actions::md_order_at_picked;
     @sim_world: &mut ee_sim::World; fn md_order_at_complex(rec: &FormCallHead, x: f32, y: f32) = screen_actions::md_order_at_complex;

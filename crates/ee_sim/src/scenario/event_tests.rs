@@ -416,6 +416,19 @@ fn an_attack_effect_changes_the_upgrade_and_records_evat_then_evrn() {
 }
 
 #[test]
+fn a_sequence_of_class_effects_uses_each_armor_and_gather_slot() {
+    let mut world = crate::World::new();
+    let mut h = Fake::new();
+    h.effects = [16, 17, 18, 19, 20, 21, 26, 27, 28, 29, 31, 32, 33]
+        .map(|attribute| EeScenarioEvEffect { value: attribute as f32, ..effect(2, attribute) })
+        .to_vec();
+    h.events = vec![(0..13).collect()];
+    assert_eq!(trigger(&mut h, 0, 4, TechnologyId::new(77), None, None, &mut world), 0);
+    assert_eq!(h.upgrade.armor, [16., 18., 17., 19., 21., 20.]);
+    assert_eq!(h.upgrade.gather_times, [26, 27, 28, 29, 31, 32, 33]);
+}
+
+#[test]
 fn a_missing_upgrade_records_both_empty_blocks_without_mutating_stats() {
     let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
@@ -1210,7 +1223,8 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     let mut record = Record::for_recording(tag(b"EVAT"), Default::default());
     let mut result = 0;
     let values = EeTechEffectValues { value: 0., offset: effect.offset, factor: 0. };
-    let input = ClassTargetInput { class: Some(handle), player, effect: &effect, key: 42 };
+    let input =
+        ClassTargetInput { class: Some(handle), player, effect: &effect, op: ClassAttributeOp::Attack, key: 42 };
     let follow = apply_class(&mut world, input, &values, &mut result, Some(&mut record));
     assert!(follow.is_none());
     let after = &world.upgrade(stats).unwrap().fields;
@@ -1238,7 +1252,13 @@ fn an_effect_may_name_an_area_effect_that_the_data_lacks() {
 
     for (number, radius) in [(1, Some(6.)), (-1, None), (0, None), (2, None), (i32::MAX, None)] {
         let named = EeScenarioEvEffect { area_effect: AreaEffectId::new(number), ..effect(2, 40) };
-        let input = ClassTargetInput { class: Some(class), player, effect: &named, key: 0 };
+        let input = ClassTargetInput {
+            class: Some(class),
+            player,
+            effect: &named,
+            op: ClassAttributeOp::AreaEffectTemplate,
+            key: 0,
+        };
         let values = EeTechEffectValues { value: 0., offset: 0., factor: 0. };
         let work = apply_class(&mut world, input, &values, &mut 0, None);
         assert!(matches!(work, Some((_, _, run::UnitWork::Area))));

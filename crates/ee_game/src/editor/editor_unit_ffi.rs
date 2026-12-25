@@ -360,10 +360,10 @@ impl UnitHost for Host<'_> {
     }
 
     fn delete_pressed(&mut self) -> Option<bool> {
-        use crate::input::input_direct::key;
-        use ee_base::input::hotkey::HotKeyEvent;
-        let pressed = key(0xd3).is_some_and(|delete| delete.test(HotKeyEvent::JustPressed));
-        pressed.then(|| key(0xe1).is_some_and(|shift| shift.value() != 0))
+        use ee_base::input::system::key_state;
+        use ee_base::lle_enums::KeyCode;
+        let pressed = key_state(KeyCode::Delete)?.just_pressed;
+        pressed.then(|| key_state(KeyCode::Shift).is_some_and(|shift| shift.held))
     }
 
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World) {

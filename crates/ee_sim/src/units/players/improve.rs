@@ -10,6 +10,7 @@
 //! Determinism (RUST_PLAN 2.1): the original's `f32` sums one step at a time, its truncating casts (`(long)` of the
 //! step and of the gain's rounded values, in range), the step factor 0.1 when the table leaves it 0.
 
+use crate::game_ids::ArmorKind;
 use crate::game_ids::EEImprovementKind::{self, *};
 #[cfg(test)]
 use crate::ids::ClassId;
@@ -17,20 +18,12 @@ use crate::unit_ids::EEUnitCategory;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 
-/// The armour index (`armor[k]`) of the armour kinds: arrow, gun, laser, missile, pierce, shock.
-const ARMOR_INDEX: [usize; 6] = [1, 3, 4, 5, 2, 0];
+/// The class's six improvement flags in improvement table order.
+const ARMOR_IMPROVEMENTS: [ArmorKind; 6] =
+    [ArmorKind::Arrow, ArmorKind::Gun, ArmorKind::Laser, ArmorKind::Missile, ArmorKind::Pierce, ArmorKind::Shock];
 
-/// An armour kind's place in [`ARMOR_INDEX`]; `None` for the other kinds.
-const fn armor_place(improvement: EEImprovementKind) -> Option<usize> {
-    Some(match improvement {
-        kImprovementArrowArmor => 0,
-        kImprovementGunArmor => 1,
-        kImprovementLaserArmor => 2,
-        kImprovementMissileArmor => 3,
-        kImprovementPierceArmor => 4,
-        kImprovementShockArmor => 5,
-        _ => return None,
-    })
+fn armor_place(improvement: EEImprovementKind) -> Option<usize> {
+    ARMOR_IMPROVEMENTS.iter().position(|kind| kind.improvement() == improvement)
 }
 
 /// `kRoundUp` (0x449ad0): added before the gain's float values are truncated
@@ -51,7 +44,7 @@ pub struct EeUnitsImproveClass {
     pub max_velocity: f32,
     pub carry_amount: i32,
     pub transport_capacity: i32,
-    /// the class's `upgrades_area_effect`, `upgrades_arrow_armor` .. `upgrades_shock_armor` (in [`ARMOR_INDEX`]'s order),
+    /// the class's `upgrades_area_effect`, `upgrades_arrow_armor` .. `upgrades_shock_armor` (in [`ARMOR_IMPROVEMENTS`]'s order),
     /// `upgrades_repair`
     pub upgrades_area_effect: bool,
     pub upgrades_armor: [bool; 6],
@@ -102,7 +95,7 @@ pub fn can_upgrade(c: &EeUnitsImproveClass, improvement: EEImprovementKind) -> b
 /// `GetBaseValue`: the class's base stat (flight time when it has one, else power).
 pub fn base_value(c: &EeUnitsImproveClass, improvement: EEImprovementKind) -> f32 {
     if let Some(armor) = armor_place(improvement) {
-        return c.armor[ARMOR_INDEX[armor]] as f32;
+        return c.armor[ARMOR_IMPROVEMENTS[armor].index()] as f32;
     }
     match improvement {
         kImprovementAreaEffect => c.area_effect,
@@ -186,7 +179,7 @@ pub fn add_float_steps(
 /// The float improvements' stat, minimum step and display scale (area effect in tenths, speed in twentieths).
 fn float_stat(s: &EeUnitsImproveStats, improvement: EEImprovementKind) -> Option<(f32, f32, f32)> {
     if let Some(armor) = armor_place(improvement) {
-        return Some((s.armor[ARMOR_INDEX[armor]], 1.0, 1.0));
+        return Some((s.armor[ARMOR_IMPROVEMENTS[armor].index()], 1.0, 1.0));
     }
     Some(match improvement {
         kImprovementAreaEffect => (s.area_effect, 0.1, 10.0),
@@ -220,7 +213,7 @@ pub fn change_level(
     if let Some((value, minimum, _)) = float_stat(s, improvement) {
         let v = add_float_steps(c, improvement, value, minimum, count, negative);
         if let Some(armor) = armor_place(improvement) {
-            s.armor[ARMOR_INDEX[armor]] = v;
+            s.armor[ARMOR_IMPROVEMENTS[armor].index()] = v;
             return true;
         }
         match improvement {
@@ -295,18 +288,13 @@ pub fn gain(
 // ---- the records in place (round 28): the class's record and the upgrade's (stats.rs) read and written by the
 // C++'s `ChangeLevel`, `GetGainText` and `CanUpgrade` through the calls below; `SetRange` with them
 
-/// A `bool` member's value.
-fn flag(b: &bool) -> bool {
-    *b
-}
-
 /// The class's fields the improvements read ([`EeUnitsImproveClass`], the C++'s old `ClassRecord`): its record and
 /// its improvement table's step factors (None: no table).
 pub fn improve_class(c: &EeUnitsUnitClassFields, step_factors: Option<&[f32; 16]>) -> EeUnitsImproveClass {
     EeUnitsImproveClass {
         area_effect: c.area_effect,
         attack: c.attack,
-        armor: c.armor.map(|a| a),
+        armor: c.armor,
         flight_time: c.flight_time,
         power: c.power,
         hit_points: c.hit_points,
@@ -316,17 +304,9 @@ pub fn improve_class(c: &EeUnitsUnitClassFields, step_factors: Option<&[f32; 16]
         max_velocity: c.max_velocity,
         carry_amount: c.carry_amount,
         transport_capacity: c.transport_capacity,
-        upgrades_area_effect: flag(&c.upgrades_area_effect),
-        // arrow, gun, laser, missile, pierce, shock
-        upgrades_armor: [
-            flag(&c.upgrades_arrow_armor),
-            flag(&c.upgrades_gun_armor),
-            flag(&c.upgrades_laser_armor),
-            flag(&c.upgrades_missile_armor),
-            flag(&c.upgrades_pierce_armor),
-            flag(&c.upgrades_shock_armor),
-        ],
-        upgrades_repair: flag(&c.upgrades_repair),
+        upgrades_area_effect: c.upgrades_area_effect,
+        upgrades_armor: ARMOR_IMPROVEMENTS.map(|kind| c.upgrades_armor(kind)),
+        upgrades_repair: c.upgrades_repair,
         has_table: step_factors.is_some(),
         step_factors: step_factors.copied().unwrap_or_default(),
     }
@@ -510,6 +490,33 @@ mod tests {
         c.step_factors[1] = 0.25;
         c.upgrades_armor[0] = true;
         c
+    }
+
+    #[test]
+    fn each_armor_improvement_changes_only_its_own_slot() {
+        let improvements = [
+            kImprovementShockArmor,
+            kImprovementArrowArmor,
+            kImprovementPierceArmor,
+            kImprovementGunArmor,
+            kImprovementLaserArmor,
+            kImprovementMissileArmor,
+        ];
+        for (slot, improvement) in improvements.into_iter().enumerate() {
+            let kind = ArmorKind::from_id(slot as u32).unwrap();
+            assert_eq!(kind.improvement(), improvement);
+            let c = class();
+            assert_eq!(base_value(&c, improvement), (slot + 3) as f32);
+            let mut expected = [10., 11., 12., 13., 14., 15.];
+            let mut stats = EeUnitsImproveStats { armor: expected, ..Default::default() };
+            let mut levels = [0; 16];
+            let mut total = 0;
+            assert!(change_level(&c, &mut stats, &mut levels, &mut total, improvement, 1));
+            expected[slot] += 1.;
+            assert_eq!(stats.armor, expected);
+            assert_eq!((levels[improvement as usize], total), (1, 1));
+        }
+        assert_eq!(ArmorKind::from_id(6), None);
     }
 
     #[test]

@@ -243,6 +243,39 @@ pub enum EESoundID {
 }
 
 with_from_id! {
+/// Slots in the armor arrays of a unit class and its upgrades. Scenario
+/// attributes use the same order for the six bonuses and the six totals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmorKind {
+    Shock = 0,
+    Arrow = 1,
+    Pierce = 2,
+    Gun = 3,
+    Laser = 4,
+    Missile = 5,
+}
+}
+
+impl ArmorKind {
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The improvement for this armor in the class's table of sixteen levels.
+    pub const fn improvement(self) -> EEImprovementKind {
+        use EEImprovementKind::*;
+        match self {
+            Self::Shock => kImprovementShockArmor,
+            Self::Arrow => kImprovementArrowArmor,
+            Self::Pierce => kImprovementPierceArmor,
+            Self::Gun => kImprovementGunArmor,
+            Self::Laser => kImprovementLaserArmor,
+            Self::Missile => kImprovementMissileArmor,
+        }
+    }
+}
+
+with_from_id! {
 /// Unit-class improvement kinds (the EEUnitClassImprovement switches, EEUIBUpgrade::mAttribute): names from
 /// EEUnitClassImprovement::GetName (Language.rc strings); the armour kinds as setrilo unit_class_upgrade.h UpgradeKind.
 /// The number is the improvement's place among a class's 16 levels; 13 has none.

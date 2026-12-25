@@ -216,34 +216,6 @@ pub(crate) fn md_in_wonder_set(rec: &FormCallHead, sim_world: &ee_sim::World) ->
         })
         .unwrap_or(false)
 }
-pub(crate) fn md_send_load_garrison(rec: &FormCallHead, sim_world: &ee_sim::World) {
-    let (picked, first) = (unit_of(rec.o.picked, sim_world), unit_of(rec.o.first, sim_world));
-    send(
-        M::LoadGarrison,
-        &[id_of(picked, sim_world), id_of(r::complex_unit(first, sim_world), sim_world), V::integer(0)],
-    );
-}
-pub(crate) fn md_send_unload(rec: &FormCallHead, [x, y]: [i32; 2], sim_world: &ee_sim::World) {
-    send(
-        M::UnloadTransport,
-        &[
-            id_of(r::complex_unit(unit_of(rec.o.first, sim_world), sim_world), sim_world),
-            V::integer(x.into()),
-            V::integer(y.into()),
-        ],
-    );
-}
-pub(crate) fn md_send_heal(rec: &FormCallHead, sim_world: &ee_sim::World) {
-    send(M::HealUnit, &[id_of(r::complex_unit(unit_of(rec.o.picked, sim_world), sim_world), sim_world)]);
-}
-pub(crate) fn md_send_convert(rec: &FormCallHead, shielded: bool, sim_world: &ee_sim::World) {
-    let target = id_of(r::complex_unit(unit_of(rec.o.picked, sim_world), sim_world), sim_world);
-    send(M::AttackUnit, &[target, V::integer(shielded as i64), V::integer(1)]);
-}
-pub(crate) fn md_send_rally(rec: &FormCallHead, x: f32, y: f32, kind: i64, flag: i64, sim_world: &ee_sim::World) {
-    let first = id_of(r::complex_unit(unit_of(rec.o.first, sim_world), sim_world), sim_world);
-    send(M::SetRallyGoal, &[point(x, y), long(kind), first, V::integer(flag as u8 as i64)]);
-}
 pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
     crate::ui_host::obj_direct::view_contains(x, y) && !crate::iced_ui::hud_model::unit_info_contains(x, y)
 }
@@ -289,13 +261,6 @@ pub(crate) fn sb_is_gate(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool 
         |rec| rec.fields.category,
         sim_world,
     ) == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate
-}
-pub(crate) fn sb_class_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::with_class(
-        r::class_of(unit_of(call.o.unit, sim_world), sim_world),
-        |rec| rec.fields.armor,
-        sim_world,
-    )[index as usize] as i64
 }
 pub(crate) fn sb_complex_unit_type(call: &BoxCallHead, sim_world: &ee_sim::World) -> Option<ClassId> {
     r::try_with_unit_class_in(unit_of(call.o.complex, sim_world)?, |class| class.id(), sim_world)

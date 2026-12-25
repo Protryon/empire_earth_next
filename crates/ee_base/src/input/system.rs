@@ -11,7 +11,7 @@
 //! that could take another lock or wait. So a shutdown waits for the call that is using a device instead of freeing it
 //! under it (PORT_LEARNINGS "The ee_base heap corruption"). The window's pointer mode changes without the lock.
 
-use super::devices::{Keyboard, Mouse};
+use super::devices::{KeyState, Keyboard, Mouse};
 use super::{Device, DeviceEvent};
 use parking_lot::Mutex;
 
@@ -149,6 +149,12 @@ pub fn handle_event(event: DeviceEvent) {
     with_system(|system| {
         super::handle_event(Some(&mut system.keyboard_device), Some(&mut system.mouse_device), event);
     });
+}
+
+/// Test the named key and read both transition bits under one device lock.
+/// Missing keys and a keyboard outside its lifetime give no sample.
+pub fn key_state(key: crate::lle_enums::KeyCode) -> Option<KeyState> {
+    with_keyboard(|keyboard| keyboard.state(key)).flatten()
 }
 
 /// The system keyboard (`gISKeyboard`), `None` outside [`initialize`]..[`shutdown`].

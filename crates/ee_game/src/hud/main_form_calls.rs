@@ -19,8 +19,8 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
 use ee_base::lle_enums::KeyCode;
-use ee_sim::ids::FamilyId;
 use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
+use ee_sim::ids::{FamilyId, SavedUnitId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -686,10 +686,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         self.write(|r| edit(&mut r.shift_orders));
     }
     fn key(&mut self, key: KeyCode) -> Option<KeyState> {
-        let code = key as u32;
-        self.c
-            .key_exists(code)
-            .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
+        self.c.key_state(key)
     }
     fn set_pointer(&mut self, pointer: PointerShape) {
         if let Some(owner) = self.rec.owner {
@@ -752,7 +749,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn pick(&mut self, [x, y]: [f32; 2], world: &mut World) -> bool {
         self.c.md_pick(self.rec, x, y, world)
     }
-    fn picked_id(&mut self, world: &mut World) -> i32 {
+    fn picked_id(&mut self, world: &mut World) -> Option<SavedUnitId> {
         self.targets(world).picked_id()
     }
     fn picked_hostile_seen(&mut self, world: &mut World) -> bool {
@@ -828,26 +825,37 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
 
     // ---- the orders
 
-    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: i32, queued: bool) {
+    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: Option<SavedUnitId>, queued: bool) {
         self.c.hud_send(&hud_sends::airport(command, at, target, queued));
     }
     fn send_attack_ground(&mut self, at: [f32; 2]) {
         self.c.hud_send(&hud_sends::attack_ground(at));
     }
     fn send_load_garrison(&mut self, world: &mut World) {
-        self.c.md_send_load_garrison(self.rec, world);
+        let units = self.targets(world);
+        if let (Some(picked), Some(first)) = (units.picked_id(), units.first_complex_id()) {
+            self.c.hud_send(&hud_sends::load_garrison(picked, first));
+        }
     }
     fn send_unload(&mut self, tile: [i32; 2], world: &mut World) {
-        self.c.md_send_unload(self.rec, tile, world);
+        if let Some(first) = self.targets(world).first_complex_id() {
+            self.c.hud_send(&hud_sends::unload(first, tile));
+        }
     }
     fn send_heal(&mut self, world: &mut World) {
-        self.c.md_send_heal(self.rec, world);
+        if let Some(picked) = self.targets(world).picked_complex_id() {
+            self.c.hud_send(&hud_sends::heal(picked));
+        }
     }
     fn send_convert(&mut self, queued: bool, world: &mut World) {
-        self.c.md_send_convert(self.rec, queued, world);
+        if let Some(picked) = self.targets(world).picked_complex_id() {
+            self.c.hud_send(&hud_sends::convert(picked, queued));
+        }
     }
-    fn send_rally(&mut self, [x, y]: [f32; 2], target: i32, queued: bool, world: &mut World) {
-        self.c.md_send_rally(self.rec, x, y, target.into(), queued.into(), world);
+    fn send_rally(&mut self, at: [f32; 2], target: Option<SavedUnitId>, queued: bool, world: &mut World) {
+        if let Some(building) = self.targets(world).first_complex_id() {
+            self.c.hud_send(&hud_sends::rally(building, at, target, queued));
+        }
     }
     fn send_flare(&mut self, tile: [i32; 2]) {
         self.c.hud_send(&hud_sends::flare(tile));

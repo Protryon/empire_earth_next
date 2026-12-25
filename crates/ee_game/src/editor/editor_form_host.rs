@@ -19,8 +19,6 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
-use ee_base::input::entity::Entity;
-use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_sim::ids::UnitHandle;
@@ -169,11 +167,7 @@ impl EditorFormHost for Host {
         crate::commands::game_actions_ffi::scroll_update(scroll, x, y, sim_world);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
-        let key = Entity::key(ScanCode(key_code(key) as u32)).ok().flatten();
-        KeyState {
-            just_pressed: key.is_some_and(|key| key.test(HotKeyEvent::JustPressed)),
-            held: key.is_some_and(|key| key.value() != 0),
-        }
+        ee_base::input::system::key_state(key_code(key)).unwrap_or_default()
     }
     fn step_grid(&mut self, back: bool) {
         if let Some(owner) = owner_or_ui() {

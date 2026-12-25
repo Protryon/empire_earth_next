@@ -95,11 +95,37 @@ fn the_tribute_and_the_hud_sends() {
     assert_eq!(ints(&status_button(ButtonMessage::Patrol).unwrap()), vec![-1]);
     assert!(status_button(ButtonMessage::Unload).is_none());
     assert!(status_button(ButtonMessage::Research { five: false }).is_none());
-    let m = airport(AirportCommand::Bomber, [1.5, 2.5], 3, true);
+    let m = airport(AirportCommand::Bomber, [1.5, 2.5], Some(SavedUnitId::new(3)), true);
     assert_eq!(m.values[0], ActionValue::Point([1.5, 2.5]));
     assert_eq!(ints(&m)[1..], [9, 3, 1]);
     let m = attack_ground([1.5, -2.5]);
     assert_eq!((m.kind, m.values), (Kind::AttackGround, vec![ActionValue::Float(1.5), ActionValue::Float(-2.5)]));
     let m = flare([4, -5]);
     assert_eq!((m.kind, ints(&m)), (Kind::SendFlare, vec![4, -5]));
+}
+
+#[test]
+fn a_point_target_is_distinct_from_unit_zero() {
+    let at = [1.5, -4.25];
+    let high = SavedUnitId::new(0x8000_0001);
+    for (target, signed) in [(None, -1), (Some(SavedUnitId::new(0)), 0), (Some(high), -2147483647)] {
+        let m = rally(high, at, target, false);
+        assert_eq!(m.kind, Kind::SetRallyGoal);
+        assert_eq!(m.values, [ActionValue::Point(at), int(signed), int(2147483649), int(0)]);
+        let air = airport(AirportCommand::Bomber, at, target, true);
+        assert_eq!(air.values, [ActionValue::Point(at), int(9), int(signed), int(1)]);
+    }
+}
+
+#[test]
+fn mouse_target_numbers_keep_the_high_bit() {
+    let first = SavedUnitId::new(0xffff_fffe);
+    let picked = SavedUnitId::new(0x8000_0001);
+    let part = int(2_147_483_649);
+    let parent = int(4_294_967_294);
+    assert_eq!(load_garrison(picked, first), Msg { kind: Kind::LoadGarrison, values: vec![part, parent, int(0)] });
+    assert_eq!(unload(first, [-7, 8]), Msg { kind: Kind::UnloadTransport, values: vec![parent, int(-7), int(8)] });
+    assert_eq!(heal(picked), Msg { kind: Kind::HealUnit, values: vec![part] });
+    assert_eq!(convert(picked, false), Msg { kind: Kind::AttackUnit, values: vec![part, int(0), int(1)] });
+    assert_eq!(convert(picked, true), Msg { kind: Kind::AttackUnit, values: vec![part, int(1), int(1)] });
 }

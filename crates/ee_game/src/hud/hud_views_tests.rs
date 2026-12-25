@@ -42,6 +42,32 @@ fn a_panels_call_finds_the_local_players_unit() {
     assert_eq!(current_player_index(&world), 1);
 }
 
+#[test]
+fn armor_uses_the_stats_own_class_when_available() {
+    let mut world = ee_sim::World::new();
+    let class_id = ClassId::new(10);
+    let base_id = ClassId::new(11);
+    let mut class = FakeClass::new();
+    class.fields.armor = [1, 2, 3, 4, 5, 6];
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(Unit::new(true));
+    unit.unit.unit_class = Some(class_id);
+    let (id, _) = world.units_mut().insert(unit, false);
+    let read = |world: &ee_sim::World| status_box_armor(id, ArmorKind::Missile, world);
+    assert_eq!(read(&world), ArmorValues { class: 6, stat: 0., stats_class: 0 });
+
+    let mut stats = FakeStats::new(Some(base_id));
+    stats.fields.armor = [10., 20., 30., 40., 50., 60.5];
+    let handle = world.register_upgrade(stats);
+    world.units_mut().get_mut(id).unwrap().unit.stats = Some(handle);
+    assert_eq!(read(&world), ArmorValues { class: 6, stat: 60.5, stats_class: 0 });
+
+    let mut base = FakeClass::new();
+    base.fields.armor = [7, 8, 9, 10, 11, 12];
+    world.unit_classes_mut().insert(base_id, base);
+    assert_eq!(read(&world), ArmorValues { class: 6, stat: 60.5, stats_class: 12 });
+}
+
 /// A two-unit selection of the local player (1): a land citizen (complex, on the map, cargo of one, a queue of two)
 /// and an enemy's airport (player 2) without a complex unit.
 #[test]
@@ -330,12 +356,13 @@ fn hud_reads_over_the_views() {
         form.o.first = Some(citizen_id);
         ee_sim::world::game_hooks::with_world(|world| {
             form.o.picked = None;
-            assert_eq!(Targets { call: &form, world }.picked_id(), 0);
+            assert_eq!(Targets { call: &form, world }.picked_id(), None);
             form.o.picked = Some(airport_id);
             assert!(!Targets { call: &form, world }.picked_has_complex());
             form.o.picked = Some(citizen_id);
             let targets = Targets { call: &form, world };
-            assert_eq!(targets.picked_id(), 77);
+            assert_eq!(targets.picked_id(), Some(SavedUnitId::new(77)));
+            assert_eq!(targets.first_complex_id(), Some(SavedUnitId::new(77)));
             assert_eq!(targets.picked_tile(), [5, -3]);
             assert!(targets.picked_has_complex());
             assert!(!targets.picked_built());
@@ -557,7 +584,7 @@ fn hud_reads_over_the_views() {
     // Nested callbacks may have removed the picked object while the action
     // remains live. The old ID must not be converted into a replacement handle.
     form.o.picked = Some(cargo_id);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|world| Targets { call: &form, world }.picked_id()), 0);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|world| Targets { call: &form, world }.picked_id()), None);
     ee_sim::world::game_hooks::with_world_mut(|w| w.remove_upgrade(stats_handle)).unwrap();
     assert!(
         ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(Some(citizen_unit), true, true, sim_world))

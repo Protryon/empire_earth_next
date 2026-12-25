@@ -17,8 +17,8 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_audio::sound::managerobj::SampleId;
 use ee_base::lle_enums::KeyCode;
 use ee_sim::game_ids::EESoundID;
-use ee_sim::ids::FamilyId;
 use ee_sim::ids::{CalamityId, ClassId, PlayerHandle, PlayerId, TechnologyId};
+use ee_sim::ids::{FamilyId, SavedUnitId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -938,8 +938,7 @@ impl<T: Trace> MouseHost for T {
         edit(self.orders());
     }
     fn key(&mut self, key: KeyCode) -> Option<KeyState> {
-        let bits = self.a(Op::MdKey, key as i64);
-        (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
+        crate::input::mouse_modes::recorded_key(self.a(Op::MdKey, key as i64))
     }
     fn set_pointer(&mut self, pointer: PointerShape) {
         self.a(Op::MdPointer, pointer as i64);
@@ -975,8 +974,8 @@ impl<T: Trace> MouseHost for T {
     fn pick(&mut self, at: [f32; 2], _: &mut World) -> bool {
         self.op(Op::MdPick, 0, 0, &mut Io::at(at)) != 0
     }
-    fn picked_id(&mut self, _: &mut World) -> i32 {
-        self.a(Op::MdUnit, 0) as i32
+    fn picked_id(&mut self, _: &mut World) -> Option<SavedUnitId> {
+        SavedUnitId::from_record(self.a(Op::MdUnit, 0) as i32)
     }
     fn picked_hostile_seen(&mut self, _: &mut World) -> bool {
         self.a(Op::MdUnit, 1) != 0
@@ -1041,8 +1040,8 @@ impl<T: Trace> MouseHost for T {
         let bits = self.ab(Op::MdCanConvert, unit.into(), in_range.into());
         ConversionCheck { converts: bits & 1 != 0, in_range: bits & 2 != 0 }
     }
-    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: i32, queued: bool) {
-        let io = Io { n: [target.into(), queued.into()], ..Io::at(at) };
+    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: Option<SavedUnitId>, queued: bool) {
+        let io = Io { n: [SavedUnitId::to_record(target).into(), queued.into()], ..Io::at(at) };
         self.io(Op::MdSend, 0, command as i64, io);
     }
     fn send_attack_ground(&mut self, at: [f32; 2]) {
@@ -1060,8 +1059,8 @@ impl<T: Trace> MouseHost for T {
     fn send_convert(&mut self, queued: bool, _: &mut World) {
         self.ab(Op::MdSend, 5, queued.into());
     }
-    fn send_rally(&mut self, at: [f32; 2], target: i32, queued: bool, _: &mut World) {
-        let io = Io { n: [target.into(), queued.into()], ..Io::at(at) };
+    fn send_rally(&mut self, at: [f32; 2], target: Option<SavedUnitId>, queued: bool, _: &mut World) {
+        let io = Io { n: [SavedUnitId::to_record(target).into(), queued.into()], ..Io::at(at) };
         self.io(Op::MdSend, 6, 0, io);
     }
     fn send_flare(&mut self, tile: [i32; 2]) {

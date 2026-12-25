@@ -56,9 +56,12 @@ fn the_mouse_and_the_keys() {
     assert_eq!(buttons.right, ButtonState { released: true, ..Default::default() });
     assert_eq!(f.log.len(), 6);
     let mut f = Fake::default();
-    f.answer("key_exists", &[1]).answer("key_just_pressed", &[1]);
+    f.answer("key_state", &[5, 0, 3, 7]);
     assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), Some(KeyState { held: false, just_pressed: true }));
     assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), None);
+    assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), Some(KeyState { held: true, just_pressed: false }));
+    assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), Some(KeyState { held: true, just_pressed: true }));
+    assert_eq!(f.log.len(), 4);
     let mut f = Fake::default();
     f.answer("mf_mouse_x", &[5]);
     // (a form that is gone has the normal mode)
@@ -74,7 +77,7 @@ fn the_mouse_modes_reads() {
     let mut f = Fake::default();
     f.answer("picked_owner_hostile", &[1]).answer("picked_seen_by_current", &[1]);
     assert!(run(&mut f, |h, world| h.picked_hostile_seen(world)));
-    assert_eq!(run(&mut Fake::default(), |h, world| h.picked_id(world)), 0);
+    assert_eq!(run(&mut Fake::default(), |h, world| h.picked_id(world)), None);
     let mut f = Fake::default();
     f.answer("mf_first_selected", &[1]).answer("mf_has_first", &[1]);
     assert_eq!(run(&mut f, |h, world| h.hold_first(world)), FirstSelected { found: true, present: true });
@@ -118,9 +121,6 @@ fn the_mouse_modes_actions() {
     assert_eq!(calls(|h, world| h.switch_ui_state(MouseMode::Unload, world)), "mf_set_ui_state(form, Unload)");
     assert_eq!(calls(|h, world| h.cancel_placement(world)), "mf_has_wall(form)\nmf_gate_cancel(form)");
     assert_eq!(calls(|h, world| h.add_event([7, 8], 5, world)), "player_add_event([7, 8], 5)");
-    assert_eq!(calls(|h, world| h.send_unload([7, 8], world)), "md_send_unload(form, [7, 8])");
-    assert_eq!(calls(|h, world| h.send_rally(AT, 7, true, world)), "md_send_rally(form, 1.0, 2.0, 7, 1)");
-    assert_eq!(calls(|h, world| h.send_convert(true, world)), "md_send_convert(form, true)");
     assert_eq!(
         calls(|h, world| h.show_order(AT, OrderTarget::PickedComplex, world)),
         "md_has_picked(form)\nmd_order_at_none(1.0, 2.0)"
@@ -308,9 +308,70 @@ fn the_messages_the_host_builds() {
     use crate::hud::hud_sends::{airport, attack_ground, flare};
     let sent = |message| format!("hud_send({message:?})");
     assert_eq!(
-        calls(|h, _| h.send_airport(AirportCommand::Bomber, AT, 3, true)),
-        sent(airport(AirportCommand::Bomber, AT, 3, true))
+        calls(|h, _| h.send_airport(AirportCommand::Bomber, AT, Some(SavedUnitId::new(3)), true)),
+        sent(airport(AirportCommand::Bomber, AT, Some(SavedUnitId::new(3)), true))
     );
     assert_eq!(calls(|h, _| h.send_attack_ground(AT)), sent(attack_ground(AT)));
     assert_eq!(calls(|h, _| h.send_flare([4, -5])), sent(flare([4, -5])));
+}
+
+#[test]
+fn rally_uses_the_first_complex_unit_and_rejects_a_reused_slot() {
+    let mut f = Fake::default();
+    let target = Some(SavedUnitId::new(7));
+    run(&mut f, |h, world| {
+        let (first, building) = unit_and_parent(world, 1, 25);
+        h.rec.o.first = Some(first);
+        h.send_rally(AT, target, true, world);
+        world.units_mut().remove(building).unwrap();
+        let (_, replacement) = unit_and_parent(world, 2, 91);
+        assert_ne!(replacement, building);
+        h.send_rally(AT, None, false, world);
+    });
+    let order = hud_sends::rally(SavedUnitId::new(25), AT, target, true);
+    assert_eq!(f.calls(), format!("hud_send({order:?})"));
+}
+
+fn unit_and_parent(world: &mut World, part: u32, parent: u32) -> (ee_sim::ids::UnitId, ee_sim::ids::UnitId) {
+    use ee_sim::units::kinds::ObjectKind;
+    use ee_sim::world::Unit;
+    let mut root = Box::new(Unit::new(true));
+    root.rts.object_kind = ObjectKind::ComplexUnit;
+    root.rts.unit_id = parent;
+    let (complex, _) = world.units_mut().insert(root, false);
+    let mut child = Box::new(Unit::new(false));
+    child.rts.object_kind = ObjectKind::Unit;
+    child.rts.unit_id = part;
+    child.unit.complex_unit = Some(complex);
+    let (unit, _) = world.units_mut().insert(child, false);
+    (unit, complex)
+}
+
+#[test]
+fn garrison_uses_the_part_but_heal_and_conversion_follow_its_parent() {
+    let mut f = Fake::default();
+    run(&mut f, |h, world| {
+        let (first, _) = unit_and_parent(world, 1, 25);
+        let (picked, parent) = unit_and_parent(world, 0, 91);
+        h.rec.o.first = Some(first);
+        h.rec.o.picked = Some(picked);
+        h.send_load_garrison(world);
+        h.send_unload([7, -8], world);
+        h.send_heal(world);
+        h.send_convert(true, world);
+        world.units_mut().remove(parent).unwrap();
+        h.send_heal(world);
+        h.send_convert(false, world);
+        h.rec.o.first = None;
+        h.send_load_garrison(world);
+        h.send_unload([7, 8], world);
+    });
+    let unit = SavedUnitId::new;
+    let orders = [
+        hud_sends::load_garrison(unit(0), unit(25)),
+        hud_sends::unload(unit(25), [7, -8]),
+        hud_sends::heal(unit(91)),
+        hud_sends::convert(unit(91), true),
+    ];
+    assert_eq!(f.calls(), orders.map(|order| format!("hud_send({order:?})")).join("\n"));
 }

@@ -13,6 +13,14 @@ use super::{Device, InputError, InputRecord, MouseState, NotAcquired, RecordsRea
 
 include!("keytable.rs");
 
+/// Both answers from one keyboard refresh. A tap can start and end in that
+/// refresh, leaving a new press even though the key is already up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyState {
+    pub held: bool,
+    pub just_pressed: bool,
+}
+
 /// The either-side keys: (index, left key, right key) for Control, Shift and Alt.
 pub(crate) const EXTENDED: [(usize, usize, usize); 3] = [(0xe0, 0x1d, 0x9d), (0xe1, 0x2a, 0x36), (0xe2, 0x38, 0xb8)];
 
@@ -158,6 +166,13 @@ impl Keyboard {
         } else {
             Err(InputError::BeyondEnd)
         }
+    }
+
+    pub(super) fn state(&self, key: crate::lle_enums::KeyCode) -> Option<KeyState> {
+        let index = key as usize;
+        self.entity(key as u32)
+            .ok()?
+            .then(|| KeyState { held: self.value(index) != 0, just_pressed: self.just_pressed(index) })
     }
 
     pub fn modifiers(&self) -> u32 {
@@ -609,6 +624,25 @@ mod tests {
         let k = Keyboard::new(Some(&names), None, 0, 250);
         assert_eq!(k.name(0x01).unwrap(), b"k0");
         assert_eq!(k.name(0xe0).unwrap(), b"k28 and k102");
+    }
+
+    #[test]
+    fn a_keyboard_sample_distinguishes_taps_holds_and_an_absent_key() {
+        use crate::lle_enums::KeyCode;
+        let mut d = Device::new();
+        let mut k = Keyboard::new(None, Some(&mut d), 0, 250);
+        k.resume(Some(&mut d), 0, 250);
+        assert_eq!(k.state(KeyCode::NoKey), None);
+        assert_eq!(k.state(KeyCode::F9), Some(KeyState::default()));
+        d.key(KeyCode::F9 as u32, true);
+        d.key(KeyCode::F9 as u32, false);
+        d.key(0x2a, true);
+        k.refresh(Some(&mut d), 1000, 250);
+        assert_eq!(k.state(KeyCode::F9), Some(KeyState { held: false, just_pressed: true }));
+        assert_eq!(k.state(KeyCode::Shift), Some(KeyState { held: true, just_pressed: true }));
+        k.refresh(Some(&mut d), 1100, 250);
+        assert_eq!(k.state(KeyCode::F9), Some(KeyState::default()));
+        assert_eq!(k.state(KeyCode::Shift), Some(KeyState { held: true, just_pressed: false }));
     }
 
     #[test]

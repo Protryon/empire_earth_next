@@ -1,7 +1,7 @@
 //! What the conditions and effects of a trigger do. The records keep the number of the file, also one no version
 //! of the game knew (a save writes it back unchanged); everything that acts on a record reads its kind from here.
 
-use crate::game_ids::ResourceType;
+use crate::game_ids::{ArmorKind, ResourceType};
 use crate::ids::CalamityId;
 use crate::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 use crate::units::player_stats::Statistic;
@@ -389,7 +389,7 @@ pub enum UnitAttribute {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClassAttribute {
     /// One of the six kinds of armor: shock, arrow, pierce, gun, laser, missile.
-    Armor(usize),
+    Armor(ArmorKind),
     ReloadTime,
     Attack,
     WorkRate,
@@ -412,7 +412,7 @@ impl ClassAttribute {
     /// The attribute `index` lines after the first armor.
     fn from_index(index: u32) -> Option<Self> {
         Some(match index {
-            0..=5 => Self::Armor(index as usize),
+            0..=5 => Self::Armor(ArmorKind::from_id(index)?),
             6 => Self::ReloadTime,
             7 => Self::Attack,
             8 => Self::WorkRate,
@@ -611,9 +611,13 @@ mod tests {
         assert_eq!([12, 16, 17, 19].map(of), [U::ReloadTime, U::Built, U::Variable(0), U::Variable(2)].map(Some));
         assert_eq!(
             [20, 25, 26, 36, 41].map(of),
-            [C::Armor(0), C::Armor(5), C::ReloadTime, C::Range, C::CameraFocus].map(|a| Some(U::Bonus(a)))
+            [C::Armor(ArmorKind::Shock), C::Armor(ArmorKind::Missile), C::ReloadTime, C::Range, C::CameraFocus]
+                .map(|a| Some(U::Bonus(a)))
         );
-        assert_eq!([42, 48, 61].map(of), [C::Armor(0), C::ReloadTime, C::Power].map(|a| Some(U::Total(a))));
+        assert_eq!(
+            [42, 48, 61].map(of),
+            [C::Armor(ArmorKind::Shock), C::ReloadTime, C::Power].map(|a| Some(U::Total(a)))
+        );
         assert_eq!([64, 72, 74].map(of), [U::TransportCapacity, U::EntersFortresses, U::Placeholder].map(Some));
         assert_eq!([62, 63, 75, u32::MAX].map(of), [None; 4]);
         assert_eq!([19, 20, u32::MAX].map(U::is_of_classes), [false, true, true]);

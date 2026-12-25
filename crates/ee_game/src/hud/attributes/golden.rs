@@ -55,7 +55,7 @@ fn replays_the_cpp_golden() {
                 if icon == -1 {
                     continue;
                 }
-                let kind = ARMOR_KINDS[slot] as usize;
+                let kind = ARMOR_KINDS[slot].index();
                 let stats_class = if same { class[kind] } else { other[kind] };
                 let (base, bonus) = armor_attribute(stat[kind], class[kind], stats_class);
                 out.push(format!("  cost {} {}", 10 + icon, text(base, bonus)));

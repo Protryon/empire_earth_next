@@ -111,7 +111,8 @@ fn apply_change(upgrade: &mut Upgrade, class: Option<&Class>, projectile: Option
     // An unknown attribute still queues a pending effect.
     let Some(UnitAttribute::Bonus(attribute)) = UnitAttribute::from_number(change.attribute) else { return };
     match attribute {
-        ClassAttribute::Armor(i) => {
+        ClassAttribute::Armor(kind) => {
+            let i = kind.index();
             upgrade.armor[i] = a.armor(class.map_or(0., |c| c.armor[i] as f32), upgrade.armor[i]);
         }
         ClassAttribute::ReloadTime => {
@@ -386,6 +387,7 @@ impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::ArmorKind;
     use crate::scenario::lists::ScenarioElementKind::Pending;
     fn change(attribute: ClassAttribute, percent: bool, amount: i32) -> AttributeChange {
         let bonus = Some(UnitAttribute::Bonus(attribute));
@@ -401,12 +403,12 @@ mod tests {
         for c in [
             change(ClassAttribute::Power, false, 11),
             change(ClassAttribute::Attack, false, 2),
-            change(ClassAttribute::Armor(2), true, 100),
+            change(ClassAttribute::Armor(ArmorKind::Pierce), true, 100),
             change(ClassAttribute::ReloadTime, true, 100),
             change(ClassAttribute::CameraFocus, false, 150),
             change(ClassAttribute::HitPoints, false, 450),
-            change(ClassAttribute::Armor(0), false, 2),
-            change(ClassAttribute::Armor(5), true, 50),
+            change(ClassAttribute::Armor(ArmorKind::Shock), false, 2),
+            change(ClassAttribute::Armor(ArmorKind::Missile), true, 50),
         ] {
             apply_change(&mut u, Some(&class), None, c);
         }
