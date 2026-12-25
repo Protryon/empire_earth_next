@@ -21,6 +21,7 @@ pub(crate) mod protocol;
 pub(super) mod server_details;
 pub(super) mod server_list;
 pub(crate) mod service_backend;
+mod services;
 pub(super) mod skin;
 
 #[cfg(not(test))]
