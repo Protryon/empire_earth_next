@@ -113,3 +113,11 @@ Moving and stationary units now use the same footprint to pick a point to face.
 They take the centre of the middle tile. An even side chooses the tile on the
 positive side of the midpoint. Tests cover odd and even sizes across zero and
 check the resulting pose. All 442 tests in the focused run passed on Linux.
+
+## Graph node locations (batch 69)
+
+A graph node keeps its location as a `TilePoint` during flood fill, graph
+search and save restoration. Each saved location still ends in two signed
+coordinates, x followed by y. A test checks those words with unequal values
+on opposite sides of zero. The fuzz seed generator uses the same constructor
+as the game. The focused runs passed 561 simulation and 36 fuzz tests.
