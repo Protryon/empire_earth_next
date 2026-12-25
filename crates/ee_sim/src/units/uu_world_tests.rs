@@ -125,7 +125,7 @@ impl SearchHost for World {
     fn position(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         self.u(obj.unwrap()).location
     }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32, _sim_world: &crate::World) -> bool {
+    fn line_blocked(&mut self, _from: Tile, _to: Tile, _sim_world: &crate::World) -> bool {
         false
     }
 }
@@ -943,7 +943,7 @@ fn the_path_length_is_the_straight_distance_when_the_path_arrives() {
     let unit = w.add(2, 2, ClassId::new(1), 1, |_| {});
     let mut tile = [8, 10];
     let record = w.record(Some(unit));
-    let origin = [record.tile_x(), record.tile_y()];
+    let origin = record.tile();
     let map = w.published_map(sim_world);
     w.path = Some([8, 10]);
     assert_eq!(path_length_to(&mut w, Some(unit), map, origin, &mut tile, 100, false, sim_world), 10.0);

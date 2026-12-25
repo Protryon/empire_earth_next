@@ -40,7 +40,6 @@ pub(crate) enum Approach {
 fn adjacent_tiles(
     reader: &mut super::super::uu_cases::View<'_>,
     actors: (Option<UnitHandle>, Option<UnitHandle>),
-    sim_world: &crate::World,
 ) -> Vec<Tile> {
     let (unit, target) = actors;
     let world = reader.0;
@@ -51,7 +50,7 @@ fn adjacent_tiles(
     let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.tile_size);
     let n = Note::begin(world, 5);
     n.i(actor).i(destination).i(1).i(0).b(false);
-    let tiles = uu::surrounding(reader, actors, [x as i32, y as i32], size, (1, 0), false, sim_world);
+    let tiles = uu::surrounding(reader, actors, uu_tiles::TileSquare::new([x as i32, y as i32], size), 1, 0, false);
     n.t(&tiles);
     tiles
 }
@@ -67,7 +66,7 @@ pub(crate) fn pick_tile_near_in(
         owner,
         |reader| {
             let tiles = match approach {
-                Approach::Adjacent => adjacent_tiles(reader, (unit, container), sim_world),
+                Approach::Adjacent => adjacent_tiles(reader, (unit, container)),
                 Approach::Firing => {
                     let (origin, range) = crate::combat::leaves::firing_ring_in(reader.0, unit, container);
                     firing_tiles(reader, origin, container, range)

@@ -6,7 +6,8 @@
 #![cfg_attr(test, allow(unused_variables, unused_mut, unreachable_code))]
 
 use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::units::uu_tiles::Tile;
+use crate::units::uu_note::RingQuery;
+use crate::units::uu_tiles::{Tile, TileFootprint};
 use crate::world::game_hooks::GameWorld;
 
 #[cfg(not(test))]
@@ -41,8 +42,8 @@ pub(super) fn can_stand_on(world: &crate::World, tile: Tile, unit: Option<UnitHa
 }
 
 /// `EEIsLineBlocked` with its outputs dropped.
-pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32, sim_world: &crate::World) -> bool {
-    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile([x1, y1]), [x2, y2], sim_world))
+pub fn line_blocked(owner: &dyn GameWorld, from: Tile, to: Tile, sim_world: &crate::World) -> bool {
+    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile(from), to, sim_world))
 }
 
 /// `EEDepositLoad`.
@@ -188,53 +189,32 @@ pub fn player_units_of_type(
     })
 }
 
-/// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
-pub(crate) fn square_ring(world: &crate::World, x: i32, y: i32, width: i32, height: i32, square: bool) -> Vec<Tile> {
-    let n = super::uu_note::Note::begin(world, if square { 20 } else { 19 });
-    n.i(x.into()).i(y.into()).i(width.into());
-    if !square {
-        n.i(height.into());
-    }
-    let tiles = super::uu_tiles::square_ring(x, y, width, height);
+pub(crate) fn square_ring(world: &crate::World, footprint: TileFootprint) -> Vec<Tile> {
+    let n = RingQuery::Sides.begin(world, footprint);
+    let tiles = super::uu_tiles::square_ring(footprint);
     n.t(&tiles);
     tiles
 }
 
-pub(super) fn corners_in(
-    world: &crate::World,
-    corners: i32,
-    [x, y]: Tile,
-    [width, height]: Tile,
-    square: bool,
-) -> Vec<Tile> {
-    let n = super::uu_note::Note::begin(world, if square { 25 } else { 24 });
-    n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
-    if !square {
-        n.i(height.into());
-    }
-    let tiles = super::uu::ring_corners_in(&mut super::uu_cases::View(world), corners, [x, y], [width, height]);
+pub(super) fn corners_in(world: &crate::World, corners: i32, footprint: TileFootprint) -> Vec<Tile> {
+    let n = RingQuery::Corners(corners).begin(world, footprint);
+    let tiles = super::uu::ring_corners_in(&mut super::uu_cases::View(world), corners, footprint);
     n.t(&tiles);
     tiles
 }
 
-/// `EEGetRingCorners` (`square` false) and `EEGetCornerTiles` (true, a square of `width`).
-#[allow(clippy::too_many_arguments)]
 pub fn ring_corners(
     owner: &dyn GameWorld,
     corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    square: bool,
+    footprint: TileFootprint,
     sim_world: &crate::World,
 ) -> Vec<Tile> {
-    game!(ffi::ring_corners(owner, corners, x, y, width, height, square, sim_world))
+    game!(super::uu_cases::read_records_in(owner, |reader| corners_in(reader.0, corners, footprint), sim_world,))
 }
 
 /// `EEGetSquareRingTiles`.
-pub fn square_ring_tiles(world: &crate::World, x: i32, y: i32, radius: i32) -> Vec<Tile> {
-    game!(ffi::square_ring_tiles(world, x, y, radius))
+pub fn square_ring_tiles(world: &crate::World, center: Tile, radius: i32) -> Vec<Tile> {
+    game!(ffi::square_ring_tiles(world, center, radius))
 }
 
 /// `EEAIRandomShuffle(first, last)`: Dinkum's `random_shuffle` with the AI's generator (`GetRandom(0, count - 1)`

@@ -34,7 +34,8 @@ use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu_tiles::{
-    jitter_heading, square_ring, sub_tile_steps, turn_direction, Tile, RING_ORDER_12, RING_ORDER_9,
+    jitter_heading, square_ring, sub_tile_steps, turn_direction, Tile, TileFootprint, TileSquare, RING_ORDER_12,
+    RING_ORDER_9,
 };
 use crate::world::{ClassView, UnitView};
 use ee_base::math::transform::RotationOrder;
@@ -319,11 +320,11 @@ impl UuView {
     pub fn id(&self) -> u32 {
         self.rts().unit_id
     }
-    pub fn tile_x(&self) -> i32 {
-        self.rts().tile_or_far()[0]
+    pub fn tile(&self) -> Tile {
+        self.rts().tile_or_far()
     }
-    pub fn tile_y(&self) -> i32 {
-        self.rts().tile_or_far()[1]
+    pub(super) fn square(&self) -> TileSquare {
+        TileSquare::new(self.tile(), self.class().tile_size())
     }
     pub fn is_valid(&self) -> bool {
         self.rts().is_valid
@@ -746,7 +747,7 @@ pub trait SearchTerrain: PlacementReader {
     /// The unit's tile, and whether it stands on the map there.
     fn unit_tile(&mut self, obj: Option<UnitHandle>) -> (bool, Tile) {
         let unit = self.record(obj);
-        (unit.on_map(), [unit.tile_x(), unit.tile_y()])
+        (unit.on_map(), unit.tile())
     }
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3];
     fn crosses_trees(&mut self, actor: super::unit_queries::UnitQueries) -> bool;
@@ -755,7 +756,7 @@ pub trait SearchTerrain: PlacementReader {
 pub trait SearchHost: UuHost {
     fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R;
     fn position(&mut self, obj: Option<UnitHandle>) -> [f32; 3];
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, sim_world: &crate::World) -> bool;
+    fn line_blocked(&mut self, from: Tile, to: Tile, sim_world: &crate::World) -> bool;
 }
 
 /// Wall and goal actions can change a model. Terrain searches cannot.
@@ -1055,9 +1056,8 @@ pub fn footprint_tiles<H: UuHost + ?Sized>(
 
 pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<Tile>) {
     let cls = unit.class();
-    let y = unit.tile_y() as u32;
+    let [x, y] = unit.tile().map(|v| v as u32);
     let mut size = cls.tile_size() as u32;
-    let x = unit.tile_x() as u32;
     if cls.category() == EEUnitCategory::kUnitCategoryGate {
         let mut piece = unit.0.complex;
         loop {
@@ -1069,7 +1069,7 @@ pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out
         }
         loop {
             let p = reader.record(piece);
-            out.push([p.tile_x(), p.tile_y()]);
+            out.push(p.tile());
             let next = reader.linked_part(piece, true);
             if next.is_none() {
                 break;

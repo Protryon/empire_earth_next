@@ -17,6 +17,7 @@ use crate::astar::kinds::ContinentCategory;
 use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::units::player::PlayerMutation;
+use crate::units::uu_tiles::TileFootprint;
 use ee_data::known;
 use ee_data::unit_roles::Role;
 impl Selection for AreaSite {
@@ -520,24 +521,24 @@ impl PlaceHost for Game<'_> {
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring_tiles(self.world, t[0], t[1], radius);
+            return crate::units::uu_ffi::square_ring_tiles(self.world, t, radius);
         }
-        crate::units::uu_tiles::square_ring_tiles(t[0], t[1], radius)
+        crate::units::uu_tiles::square_ring_tiles(t, radius)
     }
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
         super::resource_center::block_ring(self.capture().then_some(&*self.world), t, size, tiles);
     }
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(self.world, t[0], t[1], w, h, false);
+            return crate::units::uu_ffi::square_ring(self.world, TileFootprint::rectangle(t, [w, h]));
         }
-        crate::units::uu_tiles::square_ring(t[0], t[1], w, h)
+        crate::units::uu_tiles::square_ring(TileFootprint::rectangle(t, [w, h]))
     }
     fn side_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(self.world, t[0], t[1], size, size, true);
+            return crate::units::uu_ffi::square_ring(self.world, TileFootprint::square(t, size));
         }
-        crate::units::uu_tiles::square_ring(t[0], t[1], size, size)
+        crate::units::uu_tiles::square_ring(TileFootprint::square(t, size))
     }
     fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         let corners = super::place_host::corner_tiles_all(t[0], t[1], size);
@@ -657,9 +658,9 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, town: Opt
             shore,
             |[x, y]| {
                 if ctx.capture {
-                    crate::units::uu_ffi::square_ring_tiles(world, x, y, 1)
+                    crate::units::uu_ffi::square_ring_tiles(world, [x, y], 1)
                 } else {
-                    crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+                    crate::units::uu_tiles::square_ring_tiles([x, y], 1)
                 }
             },
             |tile| grid.terrain(tile),
@@ -949,9 +950,9 @@ pub(super) fn group_resources(
         // and its PathAreaAt captures. Only different regions need connectivity.
         let id = grid.path_region(&[town]);
         let tiles = if capture {
-            crate::units::uu_ffi::square_ring_tiles(world, x, y, 1)
+            crate::units::uu_ffi::square_ring_tiles(world, [x, y], 1)
         } else {
-            crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+            crate::units::uu_tiles::square_ring_tiles([x, y], 1)
         };
         id == grid.path_region(&tiles)
             || pw::citizen_connected(

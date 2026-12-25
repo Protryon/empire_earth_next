@@ -393,7 +393,7 @@ impl FootprintNote {
         let note = super::uu_note::Note::begin(world, tag);
         note.i(if record.obj().is_none() { -2 } else { i64::from(record.id()) });
         let size = record.0.class_fields.as_ref().map(|class| i64::from(class.tile_size));
-        (record, Self { note: note.pause(), at: [record.tile_x(), record.tile_y()], size })
+        (record, Self { note: note.pause(), at: record.tile(), size })
     }
 
     /// Note the occupants of the footprint. The call stays open.

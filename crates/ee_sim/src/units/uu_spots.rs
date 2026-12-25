@@ -27,7 +27,8 @@ pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f3
     units.retain(|&u| {
         let unit = h.record(Some(u));
         let p = if unit.0.complex.is_none() {
-            Ge2DPoint { x: unit.tile_x() as f32 + 0.5, y: unit.tile_y() as f32 + 0.5 }
+            let [x, y] = unit.tile();
+            Ge2DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5 }
         } else {
             let at = h.record(unit.0.complex).0.location;
             Ge2DPoint { x: at[0], y: at[1] }
@@ -158,7 +159,7 @@ pub fn find_open_spot<H: SearchHost + ?Sized>(
                 }
                 let o = h.record(Some(u));
                 let oc = o.class();
-                if oc.is_tree() && o.tile_x() == floor(p[0]) && o.tile_y() == floor(p[1]) {
+                if oc.is_tree() && o.tile() == [floor(p[0]), floor(p[1])] {
                     free = false;
                 } else if o.hit_points() > 0 && (oc.blocks_tile() || oc.is_collidable()) {
                     let q = h.unit_point(Some(u));
@@ -199,11 +200,10 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
         return find_open_spot(h, unit, target, out, sim_world);
     }
     let me = UuView(h.unit(unit, sim_world));
-    let size = other.class().tile_size();
-    let mut tiles = tiles_around(h, unit, target, other.tile_x(), other.tile_y(), size, 1, 0, true, sim_world);
+    let mut tiles = tiles_around(h, (unit, target), other.square(), 1, 0, true);
     h.search_terrain(|reader| {
         let mut keyed: Vec<(bool, Tile)> = {
-            let area = reader.path_area([me.tile_x(), me.tile_y()]);
+            let area = reader.path_area(me.tile());
             tiles.iter().map(|&t| (reader.path_area(t) != area, t)).collect()
         };
         // std::stable_sort by "in the area, the other not": the area's tiles first, each part in order
@@ -212,7 +212,7 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
         if me.class().category() != EEUnitCategory::kUnitCategoryNavalCitizen {
             let kind =
                 if me.class().domains().has(Domains::SEA) { PathRegion::WaterBody } else { PathRegion::LandMass };
-            let continent = reader.continent_of([me.tile_x(), me.tile_y()], kind);
+            let continent = reader.continent_of(me.tile(), kind);
             let mut others = Vec::new();
             let mut i = tiles.len() as i64 - 1;
             while i >= 0 {
@@ -221,7 +221,7 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
                     i -= 1;
                     continue;
                 }
-                let from = reader.tile_continent([me.tile_x(), me.tile_y()]);
+                let from = reader.tile_continent(me.tile());
                 let to = reader.tile_continent(t);
                 if reader.connected_for(unit, [to, from]) {
                     others.push(t);
@@ -272,7 +272,7 @@ pub(super) fn find_next_free_tile<H: SearchHost + ?Sized>(
     sim_world: &crate::World,
 ) -> bool {
     let FreeTileTarget { piece, outer, record: p } = target;
-    let tiles = tiles_around(h, unit, piece, p.tile_x(), p.tile_y(), p.class().tile_size(), 1, 0, outer, sim_world);
+    let tiles = tiles_around(h, (unit, piece), p.square(), 1, 0, outer);
     pick_tile_near(h, &tiles, unit, piece, false, out, sim_world)
 }
 
@@ -302,14 +302,7 @@ pub fn wall_side_tiles<H: SearchHost + ?Sized>(
         (ends[0], ends[1])
     } else {
         let mut line = Vec::new();
-        crate::units::uu::extend_wall_line(
-            h,
-            &[[t.tile_x(), t.tile_y()]],
-            t.0.player,
-            cls.unit_type(),
-            &mut line,
-            sim_world,
-        );
+        crate::units::uu::extend_wall_line(h, &[t.tile()], t.0.player, cls.unit_type(), &mut line, sim_world);
         if line.len() <= 3 {
             return;
         }
@@ -334,8 +327,7 @@ pub fn wall_spot<H: SearchHost + ?Sized>(
     sim_world: &crate::World,
 ) -> bool {
     if t.0.stats_max_velocity <= 0.0 {
-        let mut tiles =
-            tiles_around(h, unit, target, t.tile_x(), t.tile_y(), t.class().tile_size(), 1, 0, false, sim_world);
+        let mut tiles = tiles_around(h, (unit, target), t.square(), 1, 0, false);
         wall_side_tiles(h, unit, t.0.complex, &mut tiles, sim_world);
         pick_tile_near(h, &tiles, unit, target, false, out, sim_world)
     } else {

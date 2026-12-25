@@ -224,7 +224,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: MapHandle, 
     for i in 0..all.len() {
         let p = all[i];
         for radius in 1..=2 {
-            all.extend(crate::units::uu_ffi::square_ring_tiles(sim_world, p[0], p[1], radius));
+            all.extend(crate::units::uu_ffi::square_ring_tiles(sim_world, p, radius));
         }
     }
     // U2DPoint's order: lower y first, then larger x

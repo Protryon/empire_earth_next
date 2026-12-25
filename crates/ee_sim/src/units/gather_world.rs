@@ -409,8 +409,9 @@ impl super::step::UnitStep<'_> {
             return users < 1;
         }
         let (x, y, size) = (r.tile_x, r.tile_y, r.tile_size);
-        let sides = super::uu_direct::square_ring(self.world, x, y, size, size, true);
-        let corners = super::uu_direct::corners_in(self.world, 0, [x, y], [size, size], true);
+        let footprint = super::uu_tiles::TileFootprint::square([x, y], size);
+        let sides = super::uu_direct::square_ring(self.world, footprint);
+        let corners = super::uu_direct::corners_in(self.world, 0, footprint);
         let mut space = GatherSpace::around(sides.len(), corners.len());
         for [x, y] in sides.into_iter().chain(corners) {
             let occupants = super::rec::TileSource::Order(x.into(), y.into()).unit_handles_in(self.world);

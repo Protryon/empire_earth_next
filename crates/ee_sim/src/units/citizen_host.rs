@@ -8,6 +8,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
+use crate::units::uu_tiles::TileFootprint;
 use std::ops::Deref;
 
 use crate::units::{unit_geom, uu_direct};
@@ -36,14 +37,11 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
         )
         .is_some()
     }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0.deref(), x, y, size, size, true);
+    fn side_tiles(&mut self, footprint: TileFootprint, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(self.0.deref(), footprint);
     }
-    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::corners_in(&self.0, corners, [x, y], [width, height], false);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0.deref(), x, y, width, height, false);
+    fn ring_corners(&mut self, corners: i32, footprint: TileFootprint, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::corners_in(&self.0, corners, footprint);
     }
     fn unit(&mut self, u: UnitHandle) -> EeUnitsCzUnit {
         unit_geom::geometry_in(&self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()

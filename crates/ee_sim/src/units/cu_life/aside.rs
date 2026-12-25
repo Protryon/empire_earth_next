@@ -193,8 +193,9 @@ pub(in crate::units) fn next_to_tile(world: &crate::World, [x, y]: [i32; 2], siz
         return true;
     }
     let matches = |p: &[i32; 2]| p.map(i64::from) == tile;
-    super::super::uu_direct::square_ring(world, x, y, size, size, true).iter().any(matches)
-        || super::super::uu_direct::corners_in(world, 0, [x, y], [size, size], true).iter().any(matches)
+    let footprint = crate::units::uu_tiles::TileFootprint::square([x, y], size);
+    super::super::uu_direct::square_ring(world, footprint).iter().any(matches)
+        || super::super::uu_direct::corners_in(world, 0, footprint).iter().any(matches)
 }
 
 /// `IsNextToTile(x, y)`: the unit's tile, or one of the side or corner tiles around its footprint.

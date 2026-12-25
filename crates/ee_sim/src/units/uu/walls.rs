@@ -66,13 +66,14 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
         return result;
     }
     let [x, y] = tiles[0];
-    let mut around = ring_corners(h, 0, x, y, 1, 1, sim_world);
-    around.extend(square_ring(x, y, 1, 1));
+    let footprint = TileFootprint::square([x, y], 1);
+    let mut around = ring_corners(h, 0, footprint, sim_world);
+    around.extend(square_ring(footprint));
     let mut units = Vec::new();
     units_of_type_on_tiles(h, &around, Some(player), unit_type, &mut units, sim_world);
     let tile_of = |h: &mut H, u: Option<UnitHandle>| {
         let unit = UuView(h.unit(u, sim_world));
-        [unit.tile_x(), unit.tile_y()]
+        unit.tile()
     };
     if units.len() == 2 {
         let to = tile_of(h, Some(units[0]));
@@ -317,8 +318,7 @@ pub(in crate::units) fn wall_junction(
     map: Option<MapHandle>,
 ) -> bool {
     let unit = reader.record(u);
-    let x = unit.tile_x() as u32;
-    let y = unit.tile_y() as u32;
+    let [x, y] = unit.tile().map(|v| v as u32);
     let mut count = 0u32;
     let mut nx = x.wrapping_sub(1);
     while nx <= x.wrapping_add(1) {

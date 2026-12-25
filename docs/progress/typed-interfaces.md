@@ -78,3 +78,16 @@ The editor, random map adapter and simulation share these types. Terrain changes
 `TilePoint` and vertex color changes take a `ColorSetId`. The capture still writes the same
 coordinate fields in the same order. All 15 simulation map tests and 41 game map and editor
 tests passed on Linux.
+
+## Tiles, footprints and line tests (batches 56–59)
+
+A unit view reads both tile coordinates together. A tile can have negative coordinates
+before clipping. A compass step retains the original wrapping arithmetic and direction order.
+
+A `TileSquare` carries its origin and side length. A `TileFootprint` distinguishes squares from
+rectangles, including a rectangle whose sides happen to be equal. This distinction selects the
+record type and fields in a capture. Rings keep their original order at equal distances.
+
+Line tests pass the candidate tile first and the container second. The next candidate sees
+any terrain changes made by a failed line test. The tests check both the direction of the
+query and when it reads the terrain. All 813 tests in the focused run passed on Linux.

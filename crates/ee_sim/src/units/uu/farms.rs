@@ -9,9 +9,10 @@ pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: Option<Map
         return;
     }
     let size = unit.class().tile_size() + 2;
-    let (x, y) = (unit.tile_x() - 1, unit.tile_y() - 1);
-    let mut tiles = ring_corners_in(h, 0, [x, y], [size, size]);
-    tiles.extend(square_ring(x, y, size, size));
+    let [x, y] = unit.tile().map(|v| v - 1);
+    let footprint = TileFootprint::square([x, y], size);
+    let mut tiles = ring_corners_in(h, 0, footprint);
+    tiles.extend(square_ring(footprint));
     for t in tiles {
         if h.tile_handle(map, t).is_none() {
             continue;
@@ -38,7 +39,7 @@ pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<
     if size <= 0 {
         return false;
     }
-    let (x, y) = (unit.tile_x(), unit.tile_y());
+    let [x, y] = unit.tile();
     let mut tiles = Vec::new();
     let mut dx = -size;
     while dx <= size {
@@ -158,7 +159,7 @@ pub(in crate::units) fn find_free_farm<H: FarmScan + ?Sized>(
 ) -> Option<UnitHandle> {
     let mut r = *ring;
     let last = h.placement(town_center_last_ring);
-    let from = [unit.tile_x(), unit.tile_y()];
+    let from = unit.tile();
     let mut units = Vec::new();
     let mut result = None;
     let mut found = false;

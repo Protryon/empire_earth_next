@@ -397,9 +397,9 @@ pub(super) fn nearest_target_building(world: &crate::World, unit: Option<UnitHan
     let map = rec::MapSource::Active(None).select(world);
     search_rings(|radius| {
         #[cfg(test)]
-        let tiles = super::uu_tiles::square_ring_tiles(x, y, radius);
+        let tiles = super::uu_tiles::square_ring_tiles([x, y], radius);
         #[cfg(not(test))]
-        let tiles = super::uu_ffi::square_ring_tiles(world, x, y, radius);
+        let tiles = super::uu_ffi::square_ring_tiles(world, [x, y], radius);
         tiles.into_iter().find_map(|[i, j]| {
             map?.tile(i.into(), j.into())?.units().iter().copied().find(|&unit| targetable_building(world, Some(unit)))
         })

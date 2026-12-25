@@ -70,7 +70,7 @@ pub(in crate::units) fn place_on_tile(
     }
     let mut units = Vec::new();
     units_on_in(h, &[[to_x, to_y]], &mut units);
-    let steps = sub_tile_steps(clamped, size, to_x - x, to_y - y, square != 0);
+    let steps = sub_tile_steps(clamped, size, [to_x - x, to_y - y], square != 0);
     let mut sx = steps.start_x;
     let mut sy = steps.start_y;
     let mut found = false;
@@ -153,42 +153,33 @@ pub(in crate::units) fn place_on_tile(
     found
 }
 
-/// `EEGetTilesAround` (0x24119a): the target's surrounding tiles (its class's, through the vtable when
-/// `virtual_call`), or the square ring of `range` around (`x`, `y`), sorted nearer to the unit first (MSVC's
-/// `std::sort` by `DistanceSquaredToTile`); the centre tile first for a small or passable target that is no tree
-/// nor farm, and with no target.
-#[allow(clippy::too_many_arguments)]
+/// Nearby tiles for an approach to a target. With no target, search the ring of
+/// the supplied square. Sort closer tiles first, preserving the game's tie order.
 pub fn tiles_around<H: SearchHost + ?Sized>(
     h: &mut H,
-    obj: Option<UnitHandle>,
-    target: Option<UnitHandle>,
-    x: i32,
-    y: i32,
-    size: i32,
+    actors: (Option<UnitHandle>, Option<UnitHandle>),
+    square: TileSquare,
     range: i32,
     corners: i32,
     virtual_call: bool,
-    sim_world: &crate::World,
 ) -> Vec<Tile> {
-    h.search_terrain(|reader| {
-        surrounding(reader, (obj, target), [x, y], size, (range, corners), virtual_call, sim_world)
-    })
+    h.search_terrain(|reader| surrounding(reader, actors, square, range, corners, virtual_call))
 }
 
 pub(in crate::units) fn surrounding(
     h: &mut dyn SearchTerrain,
     (obj, target): (Option<UnitHandle>, Option<UnitHandle>),
-    [x, y]: Tile,
-    size: i32,
-    (range, corners): (i32, i32),
+    square: TileSquare,
+    range: i32,
+    corners: i32,
     virtual_call: bool,
-    _sim_world: &crate::World,
 ) -> Vec<Tile> {
     let mut out = if target.is_some() {
         h.surrounding_tiles(target, virtual_call)
     } else {
         let mut ring = Vec::new();
-        block_ring_in(h, corners, [x - range + 1, y - range + 1], [size + range * 2 - 2; 2], &mut ring, false);
+        let footprint = TileFootprint::Square(square.inside_ring(range));
+        block_ring_in(h, corners, footprint, &mut ring, false);
         ring
     };
     let me = h.record(obj);
@@ -203,7 +194,7 @@ pub(in crate::units) fn surrounding(
         (!tc.is_collidable() || tc.inner() < 0.6) && !tc.is_tree() && tc.unit_type() != known::unit::B_FARM
     };
     if first {
-        out.insert(0, [x, y]);
+        out.insert(0, square.origin);
     }
     out
 }
@@ -266,20 +257,11 @@ pub(in crate::units) fn pick_near<H: SearchHost + ?Sized>(
                     return false;
                 }
                 let actor = PlacementActor::read(reader, me.0.complex, None);
-                place_on_tile(
-                    reader,
-                    actor,
-                    [box_.tile_x(), box_.tile_y()],
-                    box_.class().tile_size(),
-                    t,
-                    0,
-                    out,
-                    sim_world,
-                )
+                place_on_tile(reader, actor, box_.tile(), box_.class().tile_size(), t, 0, out, sim_world)
             })
         });
-        let Some([x, y]) = next else { return false };
-        if ignore_blocked_line || !h.line_blocked(x, y, box_.tile_x(), box_.tile_y(), sim_world) {
+        let Some(tile) = next else { return false };
+        if ignore_blocked_line || !h.line_blocked(tile, box_.tile(), sim_world) {
             return true;
         }
     }
@@ -307,13 +289,14 @@ pub(in crate::units) fn nearest_footprint_tile_from(
 ) -> (f32, Tile) {
     let size = unit.class().tile_size();
     let mut best = f32::MAX;
-    let mut at = [unit.tile_x(), unit.tile_y()];
+    let mut at = unit.tile();
+    let [x, y] = at;
     let p = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
     if size > 1 {
-        let right = unit.tile_x() + size;
-        let bottom = unit.tile_y() + size;
-        for tx in unit.tile_x()..right {
-            for ty in unit.tile_y()..bottom {
+        let right = x + size;
+        let bottom = y + size;
+        for tx in x..right {
+            for ty in y..bottom {
                 let cx = tx as f32 + 0.5;
                 let cy = ty as f32 + 0.5;
                 let c = Ge3DPoint { x: cx, y: cy, z: ground(cx, cy) };
@@ -326,7 +309,7 @@ pub(in crate::units) fn nearest_footprint_tile_from(
             }
         }
     } else {
-        let c = Ge3DPoint { x: unit.tile_x() as f32 + 0.5, y: unit.tile_y() as f32 + 0.5, z: 0.0 };
+        let c = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 };
         best = p.distance_to_squared(c);
     }
     (best, at)
@@ -385,6 +368,7 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
         ..
     } = request;
     let class_obj = cls.1;
+    let square = TileSquare::new([x as i32, y as i32], size);
     let mut ring = i32::from(!include_center);
     let mut searching = true;
     let mut location = [0.0f32; 3];
@@ -393,9 +377,9 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
             break;
         }
         let tiles = if face_point {
-            sorted_ring_tiles(h, point, x as i32, y as i32, size, ring, i32::from(corners), sim_world)
+            sorted_ring_tiles(h, point, square, ring, i32::from(corners), sim_world)
         } else {
-            ring_tiles(h, x as i32, y as i32, size, ring, i32::from(corners), sim_world)
+            ring_tiles(h, square, ring, i32::from(corners), sim_world)
         };
         let mut i = 0;
         while searching && i < tiles.len() {
@@ -431,7 +415,7 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
             }) else {
                 continue;
             };
-            if !corners && rings > 1 && h.line_blocked(tx, ty, to_x, to_y, sim_world) {
+            if !corners && rings > 1 && h.line_blocked([tx, ty], [to_x, to_y], sim_world) {
                 continue;
             }
             let (from_x, from_y) = if include_center { (tx, ty) } else { (x as i32, y as i32) };
