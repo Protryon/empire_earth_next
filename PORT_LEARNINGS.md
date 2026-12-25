@@ -49337,6 +49337,9 @@ A single run says little about a race. Thirty rounds of the same few steps in on
   `a_name_outside_ascii_is_listed_opened_saved_and_deleted` runs on Windows too.
 - **Where else:** a Win32 call that ends in `A` and takes or gives a name. None that is left opens or lists a file.
   `MessageBoxA` (`plat_core/message.rs`) can still show such a name with wrong letters.
+- **After it (2026-12-25):** the shared search took every name for `*.`, where Windows takes the names without an
+  extension. No search of the game asks for that; the Windows-only replay `fs/golden_spec.rs` showed it on GitHub.
+  What runs only on Windows has to be seen on GitHub before a change of the file layer counts as proven.
 
 ## A LAN scenario stopped at its first tick when a person took a computer player's seat (2026-12-25)
 
