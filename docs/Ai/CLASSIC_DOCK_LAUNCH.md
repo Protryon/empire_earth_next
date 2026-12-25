@@ -11,7 +11,7 @@ had no orders for another. We tested those decisions separately.
 On [1263 P2](results/classic_roll_dock_1263.csv) Classic
 paid for the first boat at minute 20.5 and two more at 21.3.
 The first boat was working fish at (20,44) next to its dock
-at (22,47). The [launch search](../../crates/ee_sim/src/units/uu_place.rs)
+at (22,47). The [launch search](../../crates/ee_sim/src/units/searches/uu_place.rs)
 can reject a channel occupied by another boat. The
 [production code](../../crates/ee_sim/src/units/classes/uc_body/mod.rs)
 retries after five seconds. On this coast the second boat

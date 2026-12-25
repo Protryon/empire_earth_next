@@ -15,7 +15,7 @@ Classic can send an entire batch of citizens to one tree.
 On 511 the first affected tree already had 19 assignments.
 An [assignment](../../crates/ee_sim/src/ai/units_bind.rs)
 counts a worker with that gathering goal, including workers
-on the way. The [simulation](../../crates/ee_sim/src/units/uu_gather_tree.rs)
+on the way. The [simulation](../../crates/ee_sim/src/units/searches/uu_gather_tree.rs)
 can change a worker's tree again if it cannot find room.
 
 The [wood experiment](../../tools/classic_ai/pilots/recovery/splitlog.patch)

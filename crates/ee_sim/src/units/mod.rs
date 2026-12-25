@@ -219,6 +219,7 @@ pub mod location;
 pub mod map_save;
 #[path = "movement/motion.rs"]
 pub mod motion;
+#[path = "searches/msvc_sort.rs"]
 pub mod msvc_sort;
 pub mod notes;
 #[path = "unit/obj_fields.rs"]
@@ -240,6 +241,7 @@ pub mod physics_save;
 #[path = "movement/physics_tick.rs"]
 pub mod physics_tick;
 pub mod pick_sweep;
+#[path = "searches/placement.rs"]
 pub mod placement;
 #[path = "players/player/mod.rs"]
 pub mod player;
@@ -443,28 +445,48 @@ pub mod upgrade_media;
 pub mod us_check;
 #[path = "saving/us_fill.rs"]
 pub mod us_fill;
+#[path = "searches/uu/mod.rs"]
 pub mod uu;
+#[path = "searches/uu_adapt.rs"]
 pub mod uu_adapt;
+#[path = "searches/uu_body/mod.rs"]
 pub mod uu_body;
+#[path = "searches/uu_cases.rs"]
 pub mod uu_cases;
+#[path = "searches/uu_cloak.rs"]
 pub mod uu_cloak;
+#[path = "searches/uu_direct.rs"]
 pub mod uu_direct;
+#[path = "searches/uu_ffi/mod.rs"]
 pub mod uu_ffi;
+#[path = "searches/uu_fill.rs"]
 pub mod uu_fill;
+#[path = "searches/uu_gather_tree.rs"]
 pub mod uu_gather_tree;
+#[path = "searches/uu_host.rs"]
 pub mod uu_host;
+#[path = "searches/uu_line.rs"]
 pub mod uu_line;
 pub mod uu_note;
+#[path = "searches/uu_place.rs"]
 pub mod uu_place;
+#[path = "searches/uu_reads.rs"]
 pub mod uu_reads;
+#[path = "searches/uu_search.rs"]
 pub mod uu_search;
+#[path = "searches/uu_spots.rs"]
 pub mod uu_spots;
 #[cfg(test)]
+#[path = "searches/uu_tests.rs"]
 mod uu_tests;
+#[path = "searches/uu_tiles.rs"]
 pub mod uu_tiles;
+#[path = "searches/uu_world/mod.rs"]
 pub mod uu_world;
+#[path = "searches/uu_world_ops.rs"]
 pub mod uu_world_ops;
 #[cfg(test)]
+#[path = "searches/uu_world_tests.rs"]
 mod uu_world_tests;
 #[path = "goals/waypoints.rs"]
 pub mod waypoints;
