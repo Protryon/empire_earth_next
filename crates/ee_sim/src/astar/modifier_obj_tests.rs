@@ -1,6 +1,7 @@
 use super::*;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::MachineType;
+use crate::astar::machine::test_step;
 
 use std::sync::Mutex;
 
@@ -76,11 +77,11 @@ fn the_flat_costs() {
     let a = query(Kind::Attackable { unit: UnitHandle::fixture(1), range_squared: 0.0 });
     let w = query(Kind::WallsDoNotBlock);
     let p = query(Kind::WallPather);
-    assert_eq!(a.cost(0, 0, 1, 1, 0, 0), 10);
-    assert_eq!(w.cost(0, 0, 1, 0, 0, 0), 10);
-    assert_eq!(w.cost(0, 0, 1, 1, 0, 0), 14);
-    assert_eq!(p.cost(3, 3, 3, 4, 0, 0), 10);
-    assert_eq!(p.cost(3, 3, 4, 4, 0, 0), 14);
+    assert_eq!(a.cost(test_step((0, 0), (1, 1), Some((0, 0)))), 10);
+    assert_eq!(w.cost(test_step((0, 0), (1, 0), Some((0, 0)))), 10);
+    assert_eq!(w.cost(test_step((0, 0), (1, 1), Some((0, 0)))), 14);
+    assert_eq!(p.cost(test_step((3, 3), (3, 4), Some((0, 0)))), 10);
+    assert_eq!(p.cost(test_step((3, 3), (4, 4), Some((0, 0)))), 14);
     assert!(GraphPlanner::storm(true).graph_can_enter(
         &crate::World::new(),
         &crate::astar::graph_search::EeAStarGraphGoalRec::new(),

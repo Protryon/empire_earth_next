@@ -12,6 +12,7 @@ use super::search_pool::{ArenaOrigin, Machine, Pool, TileSearchId};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::{view, EeAStarNodeView};
 use crate::astar::kinds::MachineType;
+use crate::astar::machine::TileStep;
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::modifier_obj;
 use crate::astar::path_goals::{self, EeAStarPathGoal};
@@ -185,19 +186,20 @@ impl Host for PathHost<'_> {
         let result = path_goals::accept_tile(&s, &mut self.view, x, y, flag);
         self.view.notes.flag(NoteKind::Accept, [x, y, i32::from(flag), 0, 0], result)
     }
-    fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, parent: Option<(i32, i32)>) -> i32 {
-        let s = self.goal_state();
-        let cost = path_goals::get_cost(&s, &mut self.view, from_x, from_y, x, y, parent);
-        self.view.notes.answer(NoteKind::Cost, [from_x, from_y, x, y, 0], cost)
+    fn get_cost(&mut self, step: TileStep) -> i32 {
+        let goal = self.goal_state();
+        let cost = path_goals::get_cost(&goal, &mut self.view, step);
+        self.view.notes.answer(NoteKind::Cost, [step.from.x, step.from.y, step.to.x, step.to.y, 0], cost)
     }
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        // EEAIAStarPathfindingGoalBase::Estimate: the Manhattan distance times 10
-        let e = from_x
-            .wrapping_sub(to_x)
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
+        // EEAIAStarPathfindingGoalBase::Estimate uses ten times the Manhattan distance.
+        let estimate = from
+            .x
+            .wrapping_sub(to.x)
             .wrapping_abs()
-            .wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs())
+            .wrapping_add(from.y.wrapping_sub(to.y).wrapping_abs())
             .wrapping_mul(10);
-        self.view.notes.answer(NoteKind::Estimate, [from_x, from_y, to_x, to_y, 0], e)
+        self.view.notes.answer(NoteKind::Estimate, [from.x, from.y, to.x, to.y, 0], estimate)
     }
     fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
         let s = self.goal_state();

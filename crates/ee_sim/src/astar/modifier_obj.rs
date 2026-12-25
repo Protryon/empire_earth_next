@@ -11,6 +11,7 @@ use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::kinds::MachineType;
 use crate::astar::kinds::{mask_index, TileKind};
+use crate::astar::machine::TileStep;
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm};
 use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
@@ -143,8 +144,7 @@ impl TileQuery<'_> {
 }
 
 /// `GetStepCost(sea, ..)` over `goal`.
-#[allow(clippy::too_many_arguments)]
-fn step_cost(r: &TileQuery, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+fn step_cost(r: &TileQuery, sea: bool, step: TileStep) -> i32 {
     let g = &r.modifier;
     let goal = EeAStarStepGoal {
         walker: r.walker(),
@@ -152,7 +152,7 @@ fn step_cost(r: &TileQuery, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32
         is_bounded: g.is_bounded,
         goal_bounds: g.goal_bounds,
     };
-    r.with_view(|v| modifiers::step_cost(v, &goal, sea, fx, fy, x, y, px, py))
+    r.with_view(|v| modifiers::step_cost(v, &goal, sea, step))
 }
 
 fn storm_state(s: &StormShaper, start: crate::astar::continent_grid::TilePoint) -> EeAStarStorm {
@@ -175,18 +175,17 @@ pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
 }
 
 impl TileQuery<'_> {
-    /// The tile modifier's `GetCost` (slot +0x04).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+    /// The tile modifier’s `GetCost` (slot +0x04).
+    pub(crate) fn cost(&self, step: TileStep) -> i32 {
         match self.modifier.kind {
-            Kind::PlainSea => step_cost(self, true, fx, fy, x, y, px, py),
+            Kind::PlainSea => step_cost(self, true, step),
             // the bounded ones share the space slot (ICF): GetStepCost(false, ..) at sea too
-            Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => step_cost(self, false, fx, fy, x, y, px, py),
+            Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => step_cost(self, false, step),
             Kind::Attackable { .. } => 10,
-            Kind::WallsDoNotBlock | Kind::WallPather => modifiers::straight_or_diagonal(fx, fy, x, y),
+            Kind::WallsDoNotBlock | Kind::WallPather => step.base_cost(),
             Kind::Storm(s) => {
                 let st = storm_state(&s, self.modifier.start);
-                self.with_view(|v| modifiers::storm_cost(v, &st, x, y))
+                self.with_view(|v| modifiers::storm_cost(v, &st, step.to.x, step.to.y))
             }
         }
     }

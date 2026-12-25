@@ -2,6 +2,8 @@
 //! quirks the port keeps. The C++ equality is the capture gate's (tools/sim_capture.py); these pin the behaviour
 //! in `cargo test`.
 
+use crate::astar::continent_grid::TilePoint;
+use crate::astar::machine::TileStep;
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::storage::*;
 use crate::game_ids::TerrainType;
@@ -304,20 +306,20 @@ impl Host for World {
         }
         ok
     }
-    fn get_cost(&mut self, fx: i32, fy: i32, x: i32, y: i32, _parent: Option<(i32, i32)>) -> i32 {
+    fn get_cost(&mut self, step: TileStep) -> i32 {
         if self.flood {
             1
-        } else if fx == x || fy == y {
+        } else if step.from.x == step.to.x || step.from.y == step.to.y {
             10
         } else {
             14
         }
     }
-    fn estimate(&mut self, fx: i32, fy: i32, tx: i32, ty: i32) -> i32 {
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
         if self.flood {
             1
         } else {
-            ((fx - tx).abs() + (fy - ty).abs()) * 10
+            ((from.x - to.x).abs() + (from.y - to.y).abs()) * 10
         }
     }
     fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {

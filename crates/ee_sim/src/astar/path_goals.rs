@@ -3,6 +3,8 @@
 //! because its modifier can move the destination between calls.
 
 use super::modifier_obj::TileModifier;
+use crate::astar::continent_grid::TilePoint;
+use crate::astar::machine::TileStep;
 use crate::astar::modifiers::{contains, tile_in_direction, ModView, Skip};
 use crate::astar::storage::AStarRect;
 use crate::ids::UnitId;
@@ -16,18 +18,8 @@ pub trait PathView: ModView {
     fn rank_probe_blocked(&mut self, walker: Option<UnitId>, continent_id: u16, x: i32, y: i32) -> bool;
     /// the modifier's `CanEnter` (one noted query)
     fn can_enter(&mut self, modifier: TileModifier, x: i32, y: i32, at_goal: bool) -> bool;
-    /// the modifier's `GetCost` (one noted query; the parent -10000, -10000 when there is none)
-    #[allow(clippy::too_many_arguments)]
-    fn modifier_cost(
-        &mut self,
-        modifier: TileModifier,
-        from_x: i32,
-        from_y: i32,
-        x: i32,
-        y: i32,
-        px: i32,
-        py: i32,
-    ) -> i32;
+    /// One recorded cost query, including the previous tile if the search has one.
+    fn modifier_cost(&mut self, modifier: TileModifier, step: TileStep) -> i32;
 }
 
 /// A path goal's state (`EEAIAStarGoalBase` and `EEAIAStarPathfindingGoalBase` members, the bounded goal's
@@ -83,16 +75,10 @@ pub fn accept_tile<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, x
 
 /// 0x19595 / 0xee51 (`GetDefaultCost`): 10 straight or 14 diagonal, plus the crowd off the goal tile; doubled for a
 /// wide ranked walker when a probe a rank away is blocked (the probe's continent test uses the walker's continent).
-pub fn default_cost<V: PathView + ?Sized>(
-    goal: &EeAStarPathGoal,
-    view: &mut V,
-    from_x: i32,
-    from_y: i32,
-    x: i32,
-    y: i32,
-) -> i32 {
+pub fn default_cost<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, step: TileStep) -> i32 {
     const DIRECTIONS: [i32; 4] = [4, 3, 1, 6];
-    let mut cost: i32 = if from_x == x || from_y == y { 10 } else { 14 };
+    let TilePoint { x, y } = step.to;
+    let mut cost = step.base_cost();
     if x != goal.goal_x || y != goal.goal_y {
         cost = cost.wrapping_add(view.crowd_cost(goal.walker, x, y));
     }
@@ -112,22 +98,12 @@ pub fn default_cost<V: PathView + ?Sized>(
     cost
 }
 
-/// 0x19528 / 0xede4 (`GetCost`): the modifier's cost (given the current node's parent, or -10000s), else the default.
-#[allow(clippy::too_many_arguments)]
-pub fn get_cost<V: PathView + ?Sized>(
-    goal: &EeAStarPathGoal,
-    view: &mut V,
-    from_x: i32,
-    from_y: i32,
-    x: i32,
-    y: i32,
-    parent: Option<(i32, i32)>,
-) -> i32 {
-    let Some(modifier) = goal.modifier else {
-        return default_cost(goal, view, from_x, from_y, x, y);
-    };
-    let (px, py) = parent.unwrap_or((-10000, -10000));
-    view.modifier_cost(modifier, from_x, from_y, x, y, px, py)
+/// `GetCost` (0x19528 and 0xede4) asks the modifier when present, otherwise it uses the default cost.
+pub fn get_cost<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, step: TileStep) -> i32 {
+    match goal.modifier {
+        Some(modifier) => view.modifier_cost(modifier, step),
+        None => default_cost(goal, view, step),
+    }
 }
 
 /// 0x191d1 / 0xeb14 (`IsGoalNode`, without the bounded goal's `CheckNode`, which the caller calls after): no node, the

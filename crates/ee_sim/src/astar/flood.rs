@@ -9,6 +9,7 @@ use crate::astar::goals::{self, EeAStarChokeFill, EeAStarContinentFill, EeAStarH
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphList, GraphMachineState, GraphNodeView, GraphStorage, Obj};
 use crate::astar::kinds::ContinentCategory;
 use crate::astar::kinds::MachineType;
+use crate::astar::machine::TileStep;
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::path_search::capture_storage;
 use crate::astar::search_note::*;
@@ -164,11 +165,11 @@ impl Host for FloodHost<'_> {
         let result = self.accept(x, y);
         self.view.notes.flag(NoteKind::Accept, [x, y, i32::from(flag), 0, 0], result)
     }
-    fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, _parent: Option<(i32, i32)>) -> i32 {
-        self.view.notes.answer(NoteKind::Cost, [from_x, from_y, x, y, 0], 1)
+    fn get_cost(&mut self, step: TileStep) -> i32 {
+        self.view.notes.answer(NoteKind::Cost, [step.from.x, step.from.y, step.to.x, step.to.y, 0], 1)
     }
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        self.view.notes.answer(NoteKind::Estimate, [from_x, from_y, to_x, to_y, 0], 1)
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
+        self.view.notes.answer(NoteKind::Estimate, [from.x, from.y, to.x, to.y, 0], 1)
     }
     fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
         let (x, y) = node.unwrap_or((0, 0));

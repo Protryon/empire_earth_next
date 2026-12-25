@@ -1,4 +1,5 @@
 use super::*;
+use crate::astar::machine::test_step;
 use crate::game_ids::TerrainType;
 use crate::ids::ClassId;
 use crate::unit_ids::EEUnitActionID;
@@ -249,7 +250,7 @@ fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
         let mut view = search.bind(world);
         // The modifier checks the edge, terrain and walker. No walker is present.
         assert!(!view.can_enter(walls, 3, 4, true));
-        assert_eq!(view.modifier_cost(walls, 2, 3, 3, 4, 1, 2), 14);
+        assert_eq!(view.modifier_cost(walls, test_step((2, 3), (3, 4), Some((1, 2)))), 14);
     });
     assert_eq!(
         search.notes.take(),
