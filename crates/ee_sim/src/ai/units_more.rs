@@ -2271,7 +2271,7 @@ fn route_request(
         flags,
         kind: MachineType::WATER,
         revs: -1,
-        modifier: Some(GraphPlanner::wall(enemy.raw().into(), 0)),
+        modifier: Some(GraphPlanner::wall(enemy, PlayerId::GAIA)),
         unlimited: true,
     };
     let r = s.command().execute(|sim_world| pm::call(s.command().state().owner, route, sim_world).request());

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, PlayerId};
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> EeCpRect {
     EeCpRect { left, top, right, bottom }
@@ -58,13 +58,24 @@ fn sums_clip_the_start_corner_only_for_the_others_and_the_enemies() {
 }
 
 #[test]
+fn war_uses_the_player_number_and_influence_uses_the_slot() {
+    let slot = |i| match i {
+        1 => Some((PlayerHandle::fixture(0x2001), PlayerId::new(16).unwrap())),
+        2 => Some((PlayerHandle::fixture(0x2002), PlayerId::new(1).unwrap())),
+        _ => None,
+    };
+    let result = enemy_indices(3, true, Some(PlayerHandle::fixture(0x2002)), slot, |id| id.index() == 16);
+    assert_eq!(result, Some(vec![1]));
+}
+
+#[test]
 fn the_enemies_are_the_other_players_at_war_from_slot_one_unless_asked() {
     // slots: 0 nature (id 0), 1 me (id 1), 2 at war (id 2), 3 an ally (id 3), 4 empty
     let slot = |i: usize| match i {
-        0..=3 => Some((PlayerHandle::fixture(0x1000 + i), i as u32)),
+        0..=3 => Some((PlayerHandle::fixture(0x1000 + i), PlayerId::from_index(i).unwrap())),
         _ => None,
     };
-    let war = |id: u32| id == 0 || id == 2;
+    let war = |id: PlayerId| id == PlayerId::GAIA || id == PlayerId::new(2).unwrap();
     assert_eq!(enemy_indices(5, false, Some(PlayerHandle::fixture(0x1001)), slot, war), Some(vec![2]));
     assert_eq!(enemy_indices(5, true, Some(PlayerHandle::fixture(0x1001)), slot, war), Some(vec![0, 2]));
     // me at war with myself counts nothing
@@ -151,7 +162,7 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
 #[test]
 fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     use crate::{
-        ids::{ClassId, PlayerId, TilePos, UnitId},
+        ids::{ClassId, TilePos, UnitId},
         world::{Map, Player, Unit, UnitClass},
     };
     let mut world = crate::World::new();
@@ -189,9 +200,9 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
         EeCpInfluence::ensure_installed(w).unwrap();
         let table = w.map().unwrap().standalone_influence.as_deref().unwrap();
         let area = rect(0, 0, 1, 0);
-        assert_eq!(table.installed_enemy_sum(w, 5, area), 0);
+        assert_eq!(table.installed_enemy_sum(w, PlayerId::new(5).unwrap(), area), 0);
         let values = (table.value(5, 0, 0), table.value(5, 1, 0));
-        assert_eq!(table.installed_enemy_sum(w, 1, area), values.0 + values.1);
+        assert_eq!(table.installed_enemy_sum(w, PlayerId::new(1).unwrap(), area), values.0 + values.1);
         values
     };
     assert_eq!(snapshot(&mut world), (0, 0));

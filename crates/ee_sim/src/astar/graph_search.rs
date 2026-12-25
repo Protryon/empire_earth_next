@@ -1317,7 +1317,7 @@ pub(super) mod tests {
             row.session().update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
         let args = GraphStart {
             target: GraphTarget { unit: Some(unit), request: None },
-            modifier: Some(GraphPlanner::wall(3, 4)),
+            modifier: Some(GraphPlanner::wall(PlayerId::new(3).unwrap(), PlayerId::new(4).unwrap())),
             tiles: [(-2, 4), (8, 9)],
             player: PlayerId::new(3).unwrap().into(),
             unlimited: false,
@@ -1508,7 +1508,7 @@ pub(super) mod tests {
         let handles = row.session().update(|world| install_row(world, 5));
         search.goal.from = handles[0];
         search.goal.to = handles[4];
-        let mut weights = modifier_obj::Influence { player: 4, enemy: 3, ..Default::default() };
+        let mut weights = modifier_obj::Influence::new(PlayerId::new(4).unwrap(), PlayerId::new(3).unwrap());
         weights.weights[6] = 9.5;
         let kind = GraphPlanner::EnemyAvoidance(weights);
         search.modifier = Some(kind);
@@ -1830,7 +1830,7 @@ pub(super) mod tests {
         map.init_unit_regions(12, 3);
         world.install_map(map);
         let mut search = GraphSearch::new(MachineType::LAND, 3);
-        let planner = GraphPlanner::enemy_avoidance(1);
+        let planner = GraphPlanner::enemy_avoidance(PlayerId::new(1).unwrap());
         search.bind_planner(&mut world, Some(planner));
         assert_eq!(EeCpInfluence::region_size_in(&world), 0);
         assert!(world.map().unwrap().standalone_influence.is_none());

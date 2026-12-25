@@ -13,7 +13,7 @@ pub const EE_CP_LEGACY_LAST_VERSION: u32 = 250;
 pub fn influence_enemies(
     t: &EeCpInfluence,
     world: &crate::world::ArenaView<'_>,
-    player: u32,
+    player: crate::ids::PlayerId,
     r: EeCpRect,
     with_first: bool,
     sum: bool,

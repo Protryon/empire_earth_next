@@ -20,17 +20,23 @@ use crate::astar::storage::AStarRect;
 use crate::astar::sub_sector_pass::GateCheck;
 use crate::astar::world_view::view_hill_at;
 use crate::astar::world_view::{EeAStarWorldView, SearchView};
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerId, RecordedPlayer, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 use crate::world::WorldView;
 
 /// `EECPASGWeights` and the player and enemy of an influence-cost route planner
 /// (`EEAIGPGModiferUseInfluenceCostsBase`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Influence {
     pub weights: [f32; 15],
-    pub player: u32,
-    pub enemy: u32,
+    pub player: RecordedPlayer,
+    pub enemy: RecordedPlayer,
+}
+
+impl Influence {
+    pub(super) fn new(player: PlayerId, enemy: PlayerId) -> Self {
+        Self { weights: [0.0; 15], player: player.into(), enemy: enemy.into() }
+    }
 }
 
 /// `EEAIBPGModifierStormShaper`'s members.
@@ -324,7 +330,7 @@ fn planner_can_enter(
     sector: Obj,
     from: Obj,
     check: GateCheck,
-    player: Option<crate::ids::PlayerId>,
+    player: Option<PlayerId>,
 ) -> bool {
     let areas = world.areas();
     let Some(dest) = areas.sub_object(sector) else { return false };
@@ -346,22 +352,12 @@ impl GraphPlanner {
         from: Obj,
     ) -> bool {
         match *self {
-            GraphPlanner::EnemyAvoidance(i) => planner_can_enter(
-                world,
-                goal,
-                sector,
-                from,
-                GateCheck::Path,
-                crate::ids::PlayerId::from_index(i.player as usize),
-            ),
-            GraphPlanner::WallPlanner(i) => planner_can_enter(
-                world,
-                goal,
-                sector,
-                from,
-                GateCheck::Wall,
-                crate::ids::PlayerId::from_index(i.player as usize),
-            ),
+            GraphPlanner::EnemyAvoidance(i) => {
+                planner_can_enter(world, goal, sector, from, GateCheck::Path, i.player.slot())
+            }
+            GraphPlanner::WallPlanner(i) => {
+                planner_can_enter(world, goal, sector, from, GateCheck::Wall, i.player.slot())
+            }
             GraphPlanner::StormRain | GraphPlanner::StormSnow => true,
         }
     }
@@ -373,16 +369,18 @@ impl GraphPlanner {
             GraphPlanner::EnemyAvoidance(i) => {
                 // Evaluate this world's influence against the step's own sector snapshot.
                 let route = step();
+                // No matching slot means an empty enemy set, so there is no influence penalty.
+                let Some(player) = i.player.slot() else { return route.cost() };
                 if let Some(view) = WorldView::from_world(world) {
                     let Some(table) = world.live_influence.as_ref() else { return route.cost() };
                     route.avoidance_cost(table.region_size(), |rect| {
-                        crate::cp::ffi::influence_enemies(table, &view, i.player, rect, true, true)
+                        crate::cp::ffi::influence_enemies(table, &view, player, rect, true, true)
                     })
                 } else if world.standalone_match() {
                     let Some(table) = world.map().and_then(|map| map.standalone_influence.as_deref()) else {
                         return route.cost();
                     };
-                    route.avoidance_cost(table.region_size(), |rect| table.installed_enemy_sum(world, i.player, rect))
+                    route.avoidance_cost(table.region_size(), |rect| table.installed_enemy_sum(world, player, rect))
                 } else {
                     route.cost()
                 }
@@ -413,15 +411,19 @@ impl GraphPlanner {
             GraphPlanner::StormSnow => return SAVED_STORM_SNOW,
         };
         out.weights = i.weights;
-        out.modifier_player = i.player;
-        out.modifier_enemy = i.enemy;
+        out.modifier_player = i.player.number();
+        out.modifier_enemy = i.enemy.number();
         kind
     }
 }
 
 /// A saved route planner back, none for a kind that cannot be made.
 pub(crate) fn from_saved(s: &EePathSavedGraph) -> Option<GraphPlanner> {
-    let i = Influence { weights: s.weights, player: s.modifier_player, enemy: s.modifier_enemy };
+    let i = Influence {
+        weights: s.weights,
+        player: RecordedPlayer::from_record(s.modifier_player),
+        enemy: RecordedPlayer::from_record(s.modifier_enemy),
+    };
     match i64::from(s.modifier) {
         SAVED_ENEMY_AVOIDANCE => Some(GraphPlanner::EnemyAvoidance(i)),
         SAVED_WALL_PLANNER => Some(GraphPlanner::WallPlanner(i)),
@@ -512,12 +514,12 @@ impl TilePlan {
 }
 
 impl GraphPlanner {
-    pub fn enemy_avoidance(player: u32) -> Self {
-        Self::EnemyAvoidance(Influence { player, ..Default::default() })
+    pub fn enemy_avoidance(player: PlayerId) -> Self {
+        Self::EnemyAvoidance(Influence::new(player, PlayerId::GAIA))
     }
 
-    pub fn wall(player: u32, enemy: u32) -> Self {
-        Self::WallPlanner(Influence { player, enemy, ..Default::default() })
+    pub fn wall(player: PlayerId, enemy: PlayerId) -> Self {
+        Self::WallPlanner(Influence::new(player, enemy))
     }
 
     pub fn storm(rain: bool) -> Self {
