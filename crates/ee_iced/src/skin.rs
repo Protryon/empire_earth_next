@@ -229,6 +229,11 @@ impl Rgba {
     pub fn handle(&self) -> image::Handle {
         image::Handle::from_rgba(self.width, self.height, self.pixels.clone())
     }
+
+    /// The picture as an iced image, its pixels moved (a full-screen one is 48 MB at 4x).
+    pub fn into_handle(self) -> image::Handle {
+        image::Handle::from_rgba(self.width, self.height, self.pixels)
+    }
 }
 
 /// One frame of a button, cut in three.
