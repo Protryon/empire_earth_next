@@ -37,6 +37,38 @@ class Columns(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(c.tower_columns(rows*2, bad, 2, b.GUNS, []))
 
+    def test_exchange_melee_slots_only(self):
+        troops = (b.GUN,)+(b.PIKE,)*8+(b.LANCER, b.SWORD, b.BOW, b.SWORD)
+        one_third = (b.GUN,)+(b.PIKE,)*7+(b.BOW, b.LANCER)+(b.BOW,)*3
+        half = (b.GUN,)+(b.PIKE,)*5+(b.BOW,)*3+(b.LANCER,)+(b.BOW,)*3
+        self.assertEqual(c.rebalance(troops, b.BOW, 3), one_third)
+        self.assertEqual(c.rebalance(troops, b.BOW, 2), half)
+        # Five melee units at 60 pay for four bowmen at 70. Remove
+        # the empty slot without shifting the gun, riders or old bow.
+        cheap = c.rebalance(troops, b.BOW, 2, budget=True)
+        self.assertEqual(cheap, (b.GUN,)+(b.PIKE,)*5+(b.BOW,)*2+(b.LANCER,)+(b.BOW,)*3)
+        self.assertEqual(b.cost(troops)-b.cost(cheap), 20)
+        for unchanged in ((b.GUN,)+(b.PIKE,)*9, (b.GUN,)+(b.LANCER,)*12, half):
+            self.assertEqual(c.rebalance(unchanged, b.BOW, 2), unchanged)
+        rows = [column(troops=force) for force in (troops, one_third, half)]
+        self.assertEqual(list(c.candidates(rows)), rows[:1])
+        for args in (dict(balance=True, budget=True), dict(support=True, budget=True)):
+            with self.assertRaises(ValueError):
+                c.schedule(rows[:1], **args)
+        for args in (dict(balance=True), dict(budget=True)):
+            panel = c.schedule(rows[:1], **args)
+            self.assertEqual(len(panel), 12)
+            for start in (0, 6):
+                group = panel[start:start+6]
+                self.assertEqual(tuple(t.label for t in group[::2]), c.REBALANCE)
+                self.assertEqual(len({t.footprint for t in group}), 1)
+                self.assertEqual(len({t.defense for t in group}), 1)
+                self.assertEqual(group[0].attack, troops)
+                if args.get("budget"):
+                    self.assertTrue(all(b.cost(t.attack) <= b.cost(troops) for t in group))
+                else:
+                    self.assertTrue(all(len(t.attack) == len(troops) for t in group))
+
     def test_ranged_support_uses_the_same_ceiling_and_terrain(self):
         for stamp in (1000, 4000, 5000, 6000):
             row = column(stamp)
