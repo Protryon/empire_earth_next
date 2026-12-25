@@ -617,7 +617,7 @@ mod tests {
     fn transferring_a_formation_preserves_the_shared_owner() {
         let mut w = crate::World::new();
         let first = replace_in(&mut w, None, FormationSource::New(FormationKind::StaggeredLine));
-        let shared = formation_new_in(&mut w, FormationKind::InwardCircle);
+        let shared = Some(formation_new_in(&mut w, FormationKind::InwardCircle));
         assert_eq!(replace_in(&mut w, first, FormationSource::Shared(shared)), shared);
         assert!(!w.formations.entries.contains_key(&first.unwrap()));
         replace_in(&mut w, shared, FormationSource::Shared(shared));
@@ -689,8 +689,11 @@ mod tests {
             .collect();
         let center = [16., 28., 0.];
         let f = formation_new_in(&mut w, FormationKind::ShortLine);
-        let group =
-            w.groups_mut().alloc(crate::world::Group { formation: f, units: members.clone(), ..Default::default() });
+        let group = w.groups_mut().alloc(crate::world::Group {
+            formation: Some(f),
+            units: members.clone(),
+            ..Default::default()
+        });
         let slots = place_at_in(&mut w, center, group, Some(0.75));
         let path = PathFormation::new(&w, f, &members).positions(center);
         assert_eq!(slots.iter().map(|s| s.position).collect::<Vec<_>>(), path);
@@ -714,7 +717,7 @@ mod tests {
     #[test]
     fn active_group_uses_its_own_formation_and_preserves_unset_yaw() {
         let mut w = crate::World::new();
-        let f = formation_new_in(&mut w, FormationKind::InwardCircle);
+        let f = Some(formation_new_in(&mut w, FormationKind::InwardCircle));
         let g = w.groups_mut().alloc(crate::world::Group { formation: f, ..Default::default() });
         place_at_in(&mut w, [0.0; 3], g, Some(0.25));
         let orientation = formation_fields_in(&w, f).orientation;

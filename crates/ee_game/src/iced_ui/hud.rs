@@ -47,6 +47,7 @@ use crate::hud::main_game::{MainGameEvent, RallyTimer};
 use crate::hud::main_group::Behavior;
 use crate::input::hot_keys::IdleUnit;
 use crate::menu::main_game_options::OptionsEvent;
+use ee_sim::formations::FormationKind;
 
 pub(super) use assets::cut_button_cell;
 #[cfg(test)]
@@ -232,7 +233,7 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
         CTL_BEHAVIOR_AGGRESSIVE => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::Aggressive)),
         CTL_BEHAVIOR_STAND_GROUND => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::StandGround)),
         CTL_FORMATION_FIRST..=CTL_FORMATION_LAST => {
-            Action::MainGameEvent(MainGameEvent::Formation(control - CTL_FORMATION_FIRST))
+            Action::MainGameEvent(MainGameEvent::Formation(FormationKind::from_id(control - CTL_FORMATION_FIRST)?))
         }
         CTL_OPTIONS => Action::MainGameEvent(MainGameEvent::Options),
         CTL_DIPLOMACY => Action::MainGameEvent(MainGameEvent::Diplomacy),

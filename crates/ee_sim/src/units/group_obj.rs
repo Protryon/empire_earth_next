@@ -4497,20 +4497,6 @@ fn menu_and_network_formations_target_distinct_live_selections() {
 }
 
 #[test]
-fn an_order_without_a_formation_keeps_the_group_s() {
-    let mut world = World::new();
-    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    let active = ResetGroups(player).apply_in(&mut world).active.unwrap();
-    FormationOrder::Network { kind: FormationKind::ShallowWedge, b5c: true }.apply_in(&mut world, player);
-    let formation = formation_of_in(&world, active);
-    assert_eq!(formations::formation_fields_in(&world, formation).kind, FormationKind::ShallowWedge);
-    for kind in [i32::MIN, -1, 8, i32::MAX] {
-        FormationOrder::Network { kind, b5c: false }.apply_in(&mut world, player);
-        assert_eq!(formation_of_in(&world, active), formation, "type {kind}");
-    }
-}
-
-#[test]
 fn reset_installs_two_selections_then_saved_groups_with_distinct_formations() {
     let mut world = World::new();
     let p = world.register_unplaced_player(Box::new(crate::world::Player::new()));
@@ -4595,7 +4581,7 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     simple.unit.unit_class = Some(id);
     simple.unit.complex_unit = Some(link);
     let (_, s) = w.units_mut().insert(simple, false);
-    let g = w.groups_mut().alloc(Group { formation: f, units: [c, s, c].to_vec(), ..Default::default() });
+    let g = w.groups_mut().alloc(Group { formation: Some(f), units: [c, s, c].to_vec(), ..Default::default() });
     let layout = Arrange { group: g, center: [8., 9., 0.], facing: super::ag::FormationFacing::Current }
         .apply_in(&mut w)
         .unwrap();

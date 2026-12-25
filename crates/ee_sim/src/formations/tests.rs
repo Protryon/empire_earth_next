@@ -16,9 +16,9 @@ fn the_recorded_cpp_calls_replay_bit_for_bit() {
     for &(tag, text) in crate::formations::golden::CALLS {
         let payload = hex(text);
         let call = decode(&Record { tag, payload: &payload }).expect("a formation tag").expect("a whole record");
-        assert!(constructed_as_preset(&call), "type {}", call.kind);
+        assert!(constructed_as_preset(&call), "{:?}", call.kind);
         assert!(!call.slots.is_empty());
-        assert!(slots_eq(&replay(&call), &call.slots), "type {}: {:?}", call.kind, replay(&call));
+        assert!(slots_eq(&replay(&call), &call.slots), "{:?}: {:?}", call.kind, replay(&call));
         kinds.push(call.kind);
     }
     assert_eq!(kinds, [&FormationKind::ALL[..], &[FormationKind::OutwardCircle]].concat());
