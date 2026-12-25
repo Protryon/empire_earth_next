@@ -374,6 +374,13 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             let [seed, slot] = [seed, place.raw().into()].map(|v| v as u32 as u64);
             let choice = crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, player_id);
             let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer).expect("new computer player");
+            // (a scenario's names are its author's, "Computer" too)
+            let default_name = local_engine.is_none() && !crate::ui_runtime::ui_objects::in_scenario_editor();
+            super::records::with_player_mut(
+                computer,
+                |p| p.computer_mut().expect("new computer player").objects.default_name = default_name,
+                sim_world,
+            );
             crate::ai_host::engine_set(owner, cp, choice, sim_world);
             engines[place.index()] = Some(choice);
             if let Some(difficulty) = seat.computer_difficulty {

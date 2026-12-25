@@ -588,12 +588,11 @@ pub(crate) fn diplomacy_player(
         let human = human();
         // port: a computer's AI, as the lobby's engine choice (an AI the manifest does not list: the classic's), and
         // its difficulty (its own, else the game's)
-        let game_difficulty = || u8::try_from(sim_world.lobby_options.fields.difficulty).unwrap_or(0);
         let computer = (!human && p.player().computer.is_some()).then(|| {
             let ai = ee_sim::ai::next_game::engine_ai_of(p.player());
             ComputerChoice {
                 engine: crate::cp_engine::choice_of(&ai).unwrap_or_default(),
-                difficulty: Some(ee_sim::cp::difficulty::own(p.player()).unwrap_or_else(game_difficulty)),
+                difficulty: Some(ee_sim::cp::difficulty::shown(sim_world, p.player())),
             }
         });
         Some(EeScreensDiplomacyPlayer {
@@ -607,6 +606,7 @@ pub(crate) fn diplomacy_player(
             send_chat: saved.send_chat_message,
             tribute_fee: p.player().fields.tribute_fee,
             computer,
+            default_name: p.player().computer().is_some_and(|cp| cp.objects.default_name),
         })
     }
 }

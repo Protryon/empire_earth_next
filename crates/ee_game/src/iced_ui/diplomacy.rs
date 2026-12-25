@@ -7,6 +7,7 @@
 use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
+use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::ids::PlayerId;
 use iced_core::{Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{image, Stack};
@@ -148,6 +149,8 @@ pub struct OpponentRow {
     pub computer: Option<ComputerChoice>,
     /// port: the dialog's choice of them (OK sends it where it differs)
     pub chosen: Option<ComputerChoice>,
+    /// The game named this computer: its AI is shown in place of the name.
+    pub default_name: bool,
     /// Tint for the player's name.
     pub color: Option<[u8; 3]>,
 }
@@ -189,12 +192,14 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// port: a computer row's name cell: "<name> (<difficulty>)" for the classic, "<AI> (<difficulty>)" for another
-    /// AI (the lobby's names, the player's name for the classic's); a human's name.
+    /// port: a computer row's name cell: "<AI> (<difficulty>)" (the lobby's names), "<name> (<difficulty>)" for the
+    /// classic with a name of its own; a human's name.
     fn name_label(&self, row: &OpponentRow) -> String {
         let Some(c) = row.chosen else { return row.name.clone() };
         let difficulty = c.difficulty.and_then(|d| self.difficulties.get(usize::from(d))).map_or("", String::as_str);
-        computer_menu::label(&self.computer_ais, c.engine, &row.name, difficulty)
+        let own_name = c.engine == ComputerEngine::Classic && !row.default_name;
+        let ais = if own_name { &[][..] } else { &self.computer_ais };
+        computer_menu::label(ais, c.engine, &row.name, difficulty)
     }
 
     /// port: the computers a computer row's menu offers (each AI at each of its difficulties)
@@ -288,6 +293,7 @@ impl Snapshot {
                         tributes,
                         computer: p.computer,
                         chosen: p.computer,
+                        default_name: p.default_name,
                         color: host.player_color(opponent, sim_world).map(color_bytes),
                     });
                 }

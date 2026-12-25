@@ -11,6 +11,11 @@ pub fn own(player: &Player) -> Option<u8> {
     player.computer.as_deref().and_then(|cp| cp.objects.own_difficulty)
 }
 
+/// The difficulty that texts show for a computer player: its own, else the game's.
+pub fn shown(world: &crate::World, player: &Player) -> u8 {
+    own(player).unwrap_or_else(|| u8::try_from(world.lobby_options.fields.difficulty).unwrap_or(0))
+}
+
 /// The difficulty of the damage table's scale for a hit (`game` the game's; the attacker and the target: whether
 /// human, their own difficulty): when exactly one side is human, the other side's own, else the game's.
 pub fn of_hit(game: usize, attacker: (bool, Option<u8>), target: (bool, Option<u8>)) -> usize {

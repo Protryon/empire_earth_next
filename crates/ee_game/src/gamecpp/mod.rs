@@ -187,6 +187,11 @@ pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl, sim_world)
 }
 
+/// The player's name for the chat and the screens: a computer player that the game named goes by its AI.
+pub fn shown_player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
+    sim_world.player_by_handle(pl).map(|p| sim_world.shared.shown_name(p)).unwrap_or_default()
+}
+
 /// Quits the data preloading thread.
 pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);

@@ -16,6 +16,9 @@ pub struct EeCpObjects {
     pub units_state: Option<crate::ai::units_state::UnitsStateId>,
     /// port: its own difficulty (an index into gameoptions.yaml `difficulties`; None the game's): [`super::difficulty`]
     pub own_difficulty: Option<u8>,
+    /// The game named this player, not a person or a scenario: texts show the AI in place of the stored name
+    /// ([`SharedWorld::shown_name`](crate::world::game_hooks::SharedWorld::shown_name)).
+    pub default_name: bool,
 }
 
 impl EeCpObjects {
@@ -34,5 +37,6 @@ mod tests {
         assert!(o.placement.is_none());
         assert!(!o.has_strategy());
         assert!(o.units_state.is_none());
+        assert!(!o.default_name);
     }
 }

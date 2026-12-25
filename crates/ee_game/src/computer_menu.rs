@@ -4,8 +4,8 @@
 use crate::cp_engine;
 use ee_sim::ai::seat::ComputerEngine;
 
-/// A computer player's AI and difficulty (a lobby slot's options 6 and 7; the default: the lobby's plain computer,
-/// the classic at the game's difficulty).
+/// A computer player's AI and difficulty (a lobby slot's options 6 and 7; the default: the classic at the
+/// game's difficulty).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ComputerChoice {
     /// the AI: the lobby's engine choice
@@ -19,8 +19,7 @@ pub struct ComputerChoice {
 pub struct ComputerAi {
     /// its engine choice ([`ComputerChoice::engine`])
     pub engine: ComputerEngine,
-    /// its name (None: the classic, named by the menu's owner: the lobby's Computer, Diplomacy's player name)
-    pub name: Option<String>,
+    pub name: String,
     /// its difficulties in the menu's order (indices into gameoptions.yaml `difficulties`)
     pub difficulties: Vec<u8>,
 }
@@ -45,11 +44,20 @@ pub fn ais() -> Vec<ComputerAi> {
         .into_iter()
         .map(|(engine, ai)| ComputerAi {
             engine,
-            name: (engine != ComputerEngine::Classic).then(|| String::from_utf8_lossy(&ai.name).into_owned()),
+            name: ai_name(&ai.id).map(|name| String::from_utf8_lossy(&name).into_owned()).unwrap_or_default(),
             difficulties: ai.lobby_difficulties.iter().filter_map(difficulty).collect(),
         })
         .filter(|ai| !ai.difficulties.is_empty())
         .collect()
+}
+
+/// An AI's name by its id, as the AI lists show it: the classic's is a text of the game, another's the manifest's.
+/// None for an AI that the manifest does not list.
+pub fn ai_name(id: &[u8]) -> Option<Vec<u8>> {
+    match cp_engine::choice_of(id)? {
+        ComputerEngine::Classic => Some(crate::gamecpp::wstr::text(ee_base::string_ids::IDS_AI_CLASSIC)),
+        other => cp_engine::choice_name(other),
+    }
 }
 
 /// The menu's computers: each AI at each of its difficulties, in the menu's order.
@@ -59,11 +67,11 @@ pub fn choices(ais: &[ComputerAi]) -> Vec<ComputerChoice> {
         .collect()
 }
 
-/// A computer as the menu names it, "<AI> (<difficulty>)": `classic` names the classic (and an AI the menu does not
-/// offer), `difficulty` is the difficulty's name.
-pub fn label(ais: &[ComputerAi], engine: ComputerEngine, classic: &str, difficulty: &str) -> String {
-    let ai = ais.iter().find(|ai| ai.engine == engine).and_then(|ai| ai.name.as_deref());
-    format!("{} ({difficulty})", ai.unwrap_or(classic))
+/// A computer as the menu names it, "<AI> (<difficulty>)": `other` names an AI the menu does not offer, `difficulty` is
+/// the difficulty's name.
+pub fn label(ais: &[ComputerAi], engine: ComputerEngine, other: &str, difficulty: &str) -> String {
+    let ai = ais.iter().find(|ai| ai.engine == engine).map(|ai| ai.name.as_str());
+    format!("{} ({difficulty})", ai.unwrap_or(other))
 }
 
 #[cfg(test)]
@@ -73,9 +81,9 @@ mod tests {
 
     fn menu() -> Vec<ComputerAi> {
         vec![
-            ComputerAi { engine: Classic, name: None, difficulties: vec![0, 1, 2] },
-            ComputerAi { engine: Listed(1), name: Some("Age of AI".into()), difficulties: vec![2] },
-            ComputerAi { engine: Listed(0), name: Some("Boom".into()), difficulties: vec![0] },
+            ComputerAi { engine: Classic, name: "Classic".into(), difficulties: vec![0, 1, 2] },
+            ComputerAi { engine: Listed(1), name: "Age of AI".into(), difficulties: vec![2] },
+            ComputerAi { engine: Listed(0), name: "Boom".into(), difficulties: vec![0] },
         ]
     }
 
@@ -90,9 +98,8 @@ mod tests {
     }
 
     #[test]
-    fn the_classic_is_named_by_the_menu_s_owner() {
-        assert_eq!(label(&menu(), Classic, "Computer", "Hard"), "Computer (Hard)");
-        assert_eq!(label(&menu(), Classic, "Napoleon", "Easy"), "Napoleon (Easy)");
+    fn each_ai_of_the_menu_goes_by_its_name() {
+        assert_eq!(label(&menu(), Classic, "Computer", "Hard"), "Classic (Hard)");
         assert_eq!(label(&menu(), Listed(1), "Computer", "Hard"), "Age of AI (Hard)");
         assert_eq!(
             label(&menu(), Listed(7), "Computer", "Medium"),

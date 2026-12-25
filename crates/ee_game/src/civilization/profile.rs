@@ -36,7 +36,12 @@ impl Change<'_> {
             let Some(p) = world.player_by_handle_mut(player) else { return };
             let civ = &mut p.civilization;
             match self {
-                Self::Name(name) => p.names.name.assign_bytes(name),
+                Self::Name(name) => {
+                    p.names.name.assign_bytes(name);
+                    if let Some(cp) = p.computer_mut() {
+                        cp.objects.default_name = false;
+                    }
+                }
                 Self::File(file) => ee_sim::units::player_objects::assign_civ_file(p, file),
                 Self::Civilization(name) => {
                     civ.name.assign_bytes(name);
@@ -67,6 +72,21 @@ pub(crate) fn points(player: impl PlayerKey, sim_world: &ee_sim::World) -> (u32,
 mod tests {
     use super::*;
     use ee_sim::ids::CivUpgrade;
+
+    /// A scenario's author may choose the very name that the game gives.
+    #[test]
+    fn a_name_given_to_a_computer_is_its_own() {
+        let sim_world = &mut ee_sim::World::new();
+        let mut player = Box::new(ee_sim::world::Player::new_computer());
+        player.names.name = ee_sim::wide_text::WideText::from_bytes(b"Computer");
+        player.computer_mut().unwrap().objects.default_name = true;
+        let handle = sim_world.register_unplaced_player(player);
+        Change::Name(b"Computer").apply(handle, sim_world);
+        let player = sim_world.player_by_handle(handle).unwrap();
+        assert!(!player.computer().unwrap().objects.default_name);
+        assert_eq!(sim_world.shared.shown_name(player), b"Computer");
+    }
+
     #[test]
     fn a_removed_player_ignores_profile_edits() {
         let sim_world = &mut ee_sim::World::new();

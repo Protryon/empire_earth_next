@@ -1005,7 +1005,7 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
 }
 
 pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: PlayerHandle, seconds: u32, sim_world: &ee_sim::World) {
-    let name = crate::gamecpp::player_name(player, sim_world);
+    let name = crate::gamecpp::shown_player_name(player, sim_world);
     let text = format_str_ulong(str_direct::wonder_format(), &name, seconds);
     call.text.assign_bytes(&text);
 }

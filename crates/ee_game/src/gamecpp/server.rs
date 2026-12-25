@@ -485,7 +485,7 @@ impl SessHost for session_objs::Frame {
     }
     fn chat_player(&mut self, text_id: i64, player: Option<PlayerHandle>, sim_world: &ee_sim::World) {
         // Format the lobby line using the player's name.
-        let name = super::player_name(player, sim_world);
+        let name = super::shown_player_name(player, sim_world);
         wstr::add_chat_game_line(&wstr::formatted(&wstr::text(text_id), &[Arg::Text(&name)]));
     }
     fn chat_text(&mut self, text_id: i64) {

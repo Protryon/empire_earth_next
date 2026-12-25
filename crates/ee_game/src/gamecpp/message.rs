@@ -23,11 +23,10 @@ use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids::{
-    IDS_CARBON, IDS_CHANGES_DIPLOMATIC_STANCE_TO, IDS_COMPUTER, IDS_COMPUTER_AI_CHANGED,
-    IDS_COMPUTER_DIFFICULTY_CHANGED, IDS_FRIENDLY, IDS_HOSTILE, IDS_NEW_HOST_ESTABLISHED,
-    IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, IDS_PLAYER_HAS_RESIGNED_FROM_GAME, IDS_RESOURCE_NAME_FOOD,
-    IDS_RESOURCE_NAME_GOLD, IDS_RESOURCE_NAME_IRON, IDS_RESOURCE_NAME_STONE, IDS_RESOURCE_NAME_WOOD,
-    IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU, IDS_YOU_TRIBUTE,
+    IDS_CARBON, IDS_CHANGES_DIPLOMATIC_STANCE_TO, IDS_COMPUTER_AI_CHANGED, IDS_COMPUTER_DIFFICULTY_CHANGED,
+    IDS_FRIENDLY, IDS_HOSTILE, IDS_NEW_HOST_ESTABLISHED, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME,
+    IDS_PLAYER_HAS_RESIGNED_FROM_GAME, IDS_RESOURCE_NAME_FOOD, IDS_RESOURCE_NAME_GOLD, IDS_RESOURCE_NAME_IRON,
+    IDS_RESOURCE_NAME_STONE, IDS_RESOURCE_NAME_WOOD, IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU, IDS_YOU_TRIBUTE,
 };
 use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::app::options_fields::SlotField;
@@ -264,7 +263,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
     if NetSlot::from_wire(migration.slot).is_none() {
         let slot = super::records::player_rts(super::records::player_in(sim_world, seat.index()), sim_world).slot;
         if NetSlot::from_wire(slot).is_some_and(|slot| slot != NetSlot::Host) {
-            let name = crate::gamecpp::player_name(super::records::player_in(sim_world, seat.index()), sim_world);
+            let name = crate::gamecpp::shown_player_name(super::records::player_in(sim_world, seat.index()), sim_world);
             wstr::add_chat_text(&format_texts(&wstr::text(IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME), &[&name]));
         }
     }
@@ -333,7 +332,7 @@ fn flare_tile(m: &NetMessage) -> Option<(i32, i32)> {
 /// Read the displayed stance after redraw and team reconciliation, since
 /// a synchronous handler can edit the original record.
 pub(super) fn announce_stance(player: PlayerHandle, m: &NetMessage, sim_world: &ee_sim::World) {
-    let name = crate::gamecpp::player_name(player, sim_world);
+    let name = crate::gamecpp::shown_player_name(player, sim_world);
     let is_now = wstr::text(IDS_CHANGES_DIPLOMATIC_STANCE_TO);
     let stance = wstr::text(if get_i32(m, 2) == 0 { IDS_FRIENDLY } else { IDS_HOSTILE });
     let text = format_texts(b"%s %s %s", &[&name, &is_now, &stance]);
@@ -411,10 +410,10 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
     }
     let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
     let player_name =
-        if civilization.is_empty() { crate::gamecpp::player_name(player, sim_world) } else { civilization };
+        if civilization.is_empty() { crate::gamecpp::shown_player_name(player, sim_world) } else { civilization };
     let difficulty_name = wstr::text(difficulty_id as u32);
     let text = if switched {
-        let ai_name = if choice == ComputerEngine::Classic { wstr::text(IDS_COMPUTER) } else { ai.name.clone() };
+        let ai_name = crate::computer_menu::ai_name(&ai.id).unwrap_or_default();
         format_texts(&wstr::text(IDS_COMPUTER_AI_CHANGED), &[&player_name, &ai_name, &difficulty_name])
     } else {
         format_texts(&wstr::text(IDS_COMPUTER_DIFFICULTY_CHANGED), &[&player_name, &difficulty_name])
@@ -632,10 +631,10 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         WorldCommand::TributeText { from, to_player, viewer, order, amounts } => {
             // "<you tribute> <to> " (viewer 1) or "<from> <tributes you> ", the amounts
             let mut text = if viewer == 1 {
-                let to = crate::gamecpp::player_name(to_player, sim_world);
+                let to = crate::gamecpp::shown_player_name(to_player, sim_world);
                 format_texts(b"%s %s ", &[&wstr::text(IDS_YOU_TRIBUTE), &to])
             } else {
-                let from = crate::gamecpp::player_name(from, sim_world);
+                let from = crate::gamecpp::shown_player_name(from, sim_world);
                 format_texts(b"%s %s ", &[&from, &wstr::text(IDS_TRIBUTES_YOU)])
             };
             for resource in order {
@@ -655,7 +654,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         }
         WorldCommand::ResignText { player } => {
             // "<name> has resigned" for the others
-            let name = crate::gamecpp::player_name(player, sim_world);
+            let name = crate::gamecpp::shown_player_name(player, sim_world);
             wstr::add_chat_game_line(&format_texts(&wstr::text(IDS_PLAYER_HAS_RESIGNED_FROM_GAME), &[&name]));
         }
     }

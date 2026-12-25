@@ -299,8 +299,8 @@ fn snapshot_read_pads_slots_and_keeps_the_hosts_observers() {
 /// The shipped AI menu offers Classic at three difficulties and Age of AI at Hard.
 fn computer_ais() -> Vec<ComputerAi> {
     vec![
-        ComputerAi { engine: ComputerEngine::Classic, name: None, difficulties: vec![0, 1, 2] },
-        ComputerAi { engine: ComputerEngine::Listed(1), name: Some("Age of AI".into()), difficulties: vec![2] },
+        ComputerAi { engine: ComputerEngine::Classic, name: "Classic".into(), difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: ComputerEngine::Listed(1), name: "Age of AI".into(), difficulties: vec![2] },
     ]
 }
 
@@ -329,17 +329,14 @@ fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
     ];
     assert_eq!(kinds, menu);
     let labels: Vec<String> = menu.iter().map(|k| host.snapshot().slot_label(k)).collect();
-    assert_eq!(
-        labels,
-        ["Computer (Easy)", "Computer (Medium)", "Computer (Hard)", "Age of AI (Hard)", "Closed", "Open"]
-    );
+    assert_eq!(labels, ["Classic (Easy)", "Classic (Medium)", "Classic (Hard)", "Age of AI (Hard)", "Closed", "Open"]);
 }
 
 #[test]
 fn a_computer_the_menu_does_not_offer_shows_the_game_s_difficulty_and_steps_to_its_first() {
     let snap = Snapshot { computer_ais: computer_ais(), ..sample_host_snapshot(false, true) };
     // the sample game's difficulty is Hard
-    assert_eq!(snap.slot_label(&computer(ComputerEngine::Classic, None)), "Computer (Hard)");
+    assert_eq!(snap.slot_label(&computer(ComputerEngine::Classic, None)), "Classic (Hard)");
     assert_eq!(snap.slot_label(&computer(ComputerEngine::Listed(1), Some(0))), "Age of AI (Easy)");
     assert_eq!(
         snap.next_slot_kind(&computer(ComputerEngine::Classic, None)),
@@ -1325,8 +1322,8 @@ fn lobby_combos_open_a_dropdown_list_and_pick_directly() {
     theme::load_test_fonts();
     let mut snap = sample_host_snapshot(false, true);
     snap.computer_ais = vec![
-        ComputerAi { engine: ComputerEngine::Classic, name: None, difficulties: vec![0, 1, 2] },
-        ComputerAi { engine: ComputerEngine::Listed(0), name: Some("Age of AI".into()), difficulties: vec![2] },
+        ComputerAi { engine: ComputerEngine::Classic, name: "Classic".into(), difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: ComputerEngine::Listed(0), name: "Age of AI".into(), difficulties: vec![2] },
     ];
     snap.slots[3].kind = SlotKind::Open;
     let screen = LobbyStagingScreen::new(Assets::synthetic(), snap);

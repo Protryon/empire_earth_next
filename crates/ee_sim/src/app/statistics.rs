@@ -99,6 +99,9 @@ pub struct ScoreHistory {
 
 pub struct PlayerScore {
     pub name: Vec<u8>,
+    /// the difficulty of a computer that the game named, shown after its AI (an index into gameoptions.yaml
+    /// `difficulties`)
+    pub difficulty: Option<u8>,
     pub suffix: Option<i32>,
     pub statistics: EeUnitsPlayerStats,
     pub statistics_end_time: u32,
@@ -115,13 +118,16 @@ impl ScoreSheet {
             .map(|&handle| {
                 let pl = world.player_by_handle(handle).expect("score player");
                 let name = &pl.names.name;
+                let named_by_game = pl.computer().is_some_and(|cp| cp.objects.default_name);
                 let player = StatsPlayer {
                     id: pl.raw_id(),
                     human: pl.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Human,
-                    default_name: match settings.default_name {
-                        Some(text) => !name.is_null() && name.bytes() == text,
-                        None => name.is_null(),
-                    },
+                    // (a save before 0.305 does not tell who named a computer: its text does)
+                    default_name: named_by_game
+                        || match settings.default_name {
+                            Some(text) => !name.is_null() && name.bytes() == text,
+                            None => name.is_null(),
+                        },
                     observer: pl.rts.observer_mode,
                     disconnected: pl.saved.disconnected,
                     result: pl.saved.game_result,
@@ -185,6 +191,7 @@ impl FinalScores {
                 if let Some(played) = score.play_time {
                     statistics.set(Statistic::TilesExplored, played as u32, time, archive.recording.recording());
                 }
+                let named_by_game = pl.computer().is_some_and(|cp| cp.objects.default_name);
                 let statistics_end_time = pl.statistics.end_time;
                 let color = pl.objects.color;
                 let mut resources = [0; 7];
@@ -192,7 +199,8 @@ impl FinalScores {
                     *out = cap as u32;
                 }
                 PlayerScore {
-                    name: pl.names.name.bytes_vec(),
+                    name: world.shared.shown_name(pl),
+                    difficulty: named_by_game.then(|| crate::cp::difficulty::shown(world, pl)),
                     suffix: score.suffix,
                     statistics,
                     statistics_end_time,
@@ -225,7 +233,7 @@ pub(super) struct StatsPlayer {
     pub id: u32,
     /// `IsHuman()`
     pub human: bool,
-    /// a computer whose name is the resource's "Computer" (numbered " #n")
+    /// a computer that the game named, or whose name is the resource's "Computer" (numbered " #n")
     pub default_name: bool,
     /// `observer_mode`
     pub observer: bool,

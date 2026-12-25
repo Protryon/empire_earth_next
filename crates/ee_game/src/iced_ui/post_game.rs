@@ -146,6 +146,7 @@ pub enum Message {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerStats {
     pub name: String,
+    pub human: bool,
     pub colour: [f32; 3],
     pub team: u32,
     pub result: i32,
@@ -166,6 +167,15 @@ pub struct PlayerStats {
 }
 
 impl PlayerStats {
+    /// The team after the name.
+    fn team_label(&self) -> String {
+        if self.team > 0 {
+            format!(" (T{})", self.team)
+        } else {
+            String::new()
+        }
+    }
+
     /// Computes all tab statistics from a raw `EeScreensPgsRecord` and `EeScreensPgsHistory`, matching
     /// `menu::post_game::build_graphs` and `open`.
     pub fn from_record(name: String, rec: &EeScreensPgsRecord, history: &EeScreensPgsHistory) -> Self {
@@ -194,6 +204,7 @@ impl PlayerStats {
 
         PlayerStats {
             name,
+            human: rec.human,
             colour: rec.colour,
             team: rec.team,
             result: rec.result,
@@ -1286,6 +1297,15 @@ impl PostGameScreen {
         self.assets.fonts.of(ScreenId::PostGame, control.number())
     }
 
+    /// One font for every player's name, small enough for the computers' "<AI> (<difficulty>) #<n>" and their teams.
+    fn name_font(&self, tk: &TextLayout<'_>, size: Size) -> ControlFont {
+        let players = self.texts.players.iter().take(MAX_PLAYERS);
+        let labels: Vec<_> = players.filter(|p| !p.human).map(|p| p.name.clone() + &p.team_label()).collect();
+        let (top, bottom) = player_row_y(0);
+        let rect = theme::scale_frac_rect([0.0929, top, 0.2385, bottom], size);
+        tk.table_name_font(labels.iter().map(String::as_str), rect, self.font(Control::PlayerName(0)))
+    }
+
     /// Lays out form 25 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
@@ -1338,6 +1358,7 @@ impl PostGameScreen {
         }
 
         // Player name rows (controls 1..=16: tinted by player colour on Time Line tab, transparent elsewhere)
+        let name_font = self.name_font(&tk, size);
         for (i, player) in self.texts.players.iter().take(player_count).enumerate() {
             let (top, bottom) = player_row_y(i);
             let nr = theme::scale_frac_rect([0.0929, top, 0.2385, bottom], size);
@@ -1349,19 +1370,15 @@ impl PostGameScreen {
                     .style(move |_| container::Style { background: Some(tint.into()), ..Default::default() });
                 layers.push(theme::place(bg, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
             }
-            let font = self.font(Control::PlayerName(i));
             // Keep the team visible even when a long name needs an ellipsis.
             let mut name_rect = nr;
-            let mut team = String::new();
-            if player.team > 0 {
-                team = format!(" (T{})", player.team);
-                if let Some(face) = tk.font(font, nr, 0.0) {
-                    name_rect.width -= face.measure(&team) as f32;
-                }
+            let team = player.team_label();
+            if let Some(face) = tk.font(name_font, nr, 0.0) {
+                name_rect.width -= face.measure(&team) as f32;
             }
-            let mut display_name = tk.ellipsized_name(&player.name, name_rect, font);
+            let mut display_name = tk.ellipsized_name(&player.name, name_rect, name_font);
             display_name.push_str(&team);
-            let name_el = placed(tk.label(&display_name, nr, font, 0.0, Align::Left, false, Color::WHITE));
+            let name_el = placed(tk.label(&display_name, nr, name_font, 0.0, Align::Left, false, Color::WHITE));
             layers.push(theme::place(name_el, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
         }
 

@@ -22,7 +22,7 @@ impl SaveVersion {
     /// the engine for each computer slot in 0.251, its state and script memory
     /// in 0.252, and its AI identifier and revised lobby choices in 0.253.
     /// See [`SaveFeature`] for changes from 0.254 onward.
-    pub const CURRENT: Self = Self::minor(304);
+    pub const CURRENT: Self = Self::minor(305);
 
     pub const fn new(major: u32, minor: u32) -> SaveVersion {
         SaveVersion { major, minor }
@@ -180,6 +180,8 @@ pub enum SaveFeature {
     /// From 0.304 a save of a game with several people has the lengths of its scenario's voices, and who the queued
     /// messages are for.
     SharedMessages,
+    /// From 0.305 a save tells whether the game named a computer player. In an older one every name is the player's own.
+    DefaultNames,
 }
 
 impl SaveFeature {
@@ -227,6 +229,7 @@ impl SaveFeature {
             Self::TextureLayers => 302,
             Self::RememberedParts => 303,
             Self::SharedMessages => 304,
+            Self::DefaultNames => 305,
         };
         SaveVersion::minor(minor)
     }
@@ -283,6 +286,7 @@ mod tests {
             (TextureLayers, 302),
             (RememberedParts, 303),
             (SharedMessages, 304),
+            (DefaultNames, 305),
         ] {
             assert!(!SaveVersion::minor(first - 1).has(feature), "{feature:?}");
             assert!(SaveVersion::minor(first).has(feature), "{feature:?}");

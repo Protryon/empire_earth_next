@@ -142,7 +142,7 @@ impl Snapshot {
     }
 
     /// port: a computer as the slot list names it: the lobby's plain Computer, or with an AI menu
-    /// "<AI> (<difficulty>)" (the classic's AI is the lobby's Computer; no own difficulty: the game's).
+    /// "<AI> (<difficulty>)" (no own difficulty: the game's).
     fn computer_label(&self, computer: ComputerChoice) -> String {
         let t = &self.texts;
         if self.computer_ais.is_empty() {

@@ -48,6 +48,8 @@ pub struct EeScreensDiplomacyPlayer {
     pub tribute_fee: f32,
     /// port: a computer's AI (its lobby engine choice) and difficulty (its own, else the game's); None for a human
     pub computer: Option<crate::computer_menu::ComputerChoice>,
+    /// The game named this computer: the screen shows its AI in place of the name.
+    pub default_name: bool,
 }
 
 #[cfg(test)]
@@ -65,6 +67,7 @@ impl EeScreensDiplomacyPlayer {
             send_chat: [false; 17],
             tribute_fee: 0.0,
             computer: None,
+            default_name: false,
         }
     }
 }
