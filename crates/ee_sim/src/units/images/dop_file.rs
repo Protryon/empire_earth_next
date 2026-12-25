@@ -19,7 +19,7 @@ pub(super) struct NativeImage {
     pub(super) installed: Option<DoppelgangerId>,
 }
 
-pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'static str> {
+pub(super) fn read_image(input: &mut &[u8], tile: u32, version: SaveVersion) -> Result<NativeImage, &'static str> {
     use super::save_prim::NativeFields;
     let mut file = NativeFields(input);
     let complex = file.flag()?;
@@ -37,11 +37,13 @@ pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'
                 .map_err(|_| "invalid native image transform")?,
             ..Default::default()
         };
-        let (major, minor) = crate::save_versions::CURRENT;
-        read_fixed_tail(&mut fields, &mut state, major, minor).map_err(|_| "invalid native image tail")?;
-        for angles in part_lists(&mut state) {
-            for _ in 0..file.number()? {
-                angles.push(f32::from_bits(file.number()?));
+        read_fixed_tail(&mut fields, &mut state, version.major, version.minor)
+            .map_err(|_| "invalid native image tail")?;
+        if version.has(SaveFeature::RememberedParts) {
+            for angles in part_lists(&mut state) {
+                for _ in 0..file.number()? {
+                    angles.push(f32::from_bits(file.number()?));
+                }
             }
         }
         let model = std::mem::take(&mut state.model).saved();

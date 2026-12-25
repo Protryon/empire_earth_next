@@ -345,11 +345,14 @@ fn header(minor: u32) -> Vec<u8> {
         text(&mut out, b"sound");
     }
     words(&mut out, &[77]);
+    if SaveVersion::minor(minor).has(SaveFeature::Rows) {
+        text(&mut out, b"dbobjects\n 32 citizen\n");
+    }
     out
 }
 
 pub fn save_header() -> Vec<Vec<u8>> {
-    vec![header(283), header(293)]
+    vec![header(283), header(293), header(294), header(SaveVersion::CURRENT.minor)]
 }
 
 struct Bytes(Vec<u8>);
@@ -486,7 +489,7 @@ pub fn save_terrain() -> Vec<Vec<u8>> {
 }
 
 pub fn save_file() -> Vec<Vec<u8>> {
-    [283, 293]
+    [283, 293, 294]
         .map(|minor| {
             let (map, types) = terrain(2, 2);
             let mut checksum = vec![0];

@@ -249,6 +249,27 @@ fn saved_image(complex: bool) -> Vec<u8> {
 }
 
 #[test]
+fn the_next_tile_follows_the_foundation_before_303_and_the_angle_lists_afterwards() {
+    let bytes = saved_image(true);
+    let tail = 1 + 2 * 4 + 16 * 4 + 7 * 4 + 1;
+    let next = saved_image(false);
+    for minor in [283, 302, 303, 304] {
+        let version = SaveVersion::minor(minor);
+        let first = if minor < 303 { &bytes[..tail] } else { &bytes[..] };
+        let data = [first, next.as_slice()].concat();
+        let mut input = data.as_slice();
+        let image = read_image(&mut input, 7, version).unwrap();
+        let (model, fields) = image.appearance.unwrap();
+        assert_eq!(model, 64);
+        assert!(fields.is_foundation);
+        assert_eq!(fields.parts, if minor < 303 { PartAngles::default() } else { sample().parts });
+        assert_eq!(input, next);
+        assert!(read_image(&mut input, 8, version).unwrap().appearance.is_none());
+        assert!(input.is_empty());
+    }
+}
+
+#[test]
 fn native_images_preserve_file_order_and_complex_footprint_without_loading_media() {
     let mut world = image_world();
     let kind = crate::ids::ClassId::new(3);
@@ -262,8 +283,8 @@ fn native_images_preserve_file_order_and_complex_footprint_without_loading_media
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
     let bytes = [saved_image(false), saved_image(true)].concat();
     let mut input = bytes.as_slice();
-    let mut simple = read_image(&mut input, 0).unwrap();
-    let mut complex = read_image(&mut input, 0).unwrap();
+    let mut simple = read_image(&mut input, 0, SaveVersion::CURRENT).unwrap();
+    let mut complex = read_image(&mut input, 0, SaveVersion::CURRENT).unwrap();
     assert!(input.is_empty());
     assert_eq!(complex.appearance.as_ref().unwrap().0, 64);
     simple.install(&mut world).unwrap();
@@ -290,7 +311,7 @@ fn missing_native_sources_leave_no_tile_image_or_ghost() {
     let mut world = image_world();
     for complex in [true, false] {
         let bytes = saved_image(complex);
-        let mut image = read_image(&mut bytes.as_slice(), 0).unwrap();
+        let mut image = read_image(&mut bytes.as_slice(), 0, SaveVersion::CURRENT).unwrap();
         image.install(&mut world).unwrap();
         assert_eq!(image.installed, None);
     }
@@ -303,7 +324,7 @@ fn malformed_native_images_leave_the_stream_untouched() {
     let mut bytes = saved_image(true);
     for n in 0..bytes.len() {
         let mut input = &bytes[..n];
-        assert!(read_image(&mut input, 0).is_err());
+        assert!(read_image(&mut input, 0, SaveVersion::CURRENT).is_err());
         assert_eq!(input.len(), n);
     }
     // the foundation flag behind the head, the transformation and the seven words, then the first list's length
@@ -313,7 +334,7 @@ fn malformed_native_images_leave_the_stream_untouched() {
     {
         let old = std::mem::replace(&mut bytes[at], value);
         let mut input = bytes.as_slice();
-        let refused = read_image(&mut input, 0).err().expect("a malformed image");
+        let refused = read_image(&mut input, 0, SaveVersion::CURRENT).err().expect("a malformed image");
         assert!(refused.contains(error), "{refused}");
         assert_eq!(input, bytes);
         bytes[at] = old;

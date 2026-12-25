@@ -17,6 +17,7 @@
 //! the format's own are 2^20 held units and forwards, 256 hurt spots, 64 marks.
 
 use crate::numbered::with_from_id;
+pub(crate) mod checkpoint;
 use std::ffi::CStr;
 
 /// The version the encoder writes.

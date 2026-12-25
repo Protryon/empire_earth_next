@@ -7,6 +7,7 @@ use crate::{
     ids::PlayerId,
     units::save_prim::NativeFields,
 };
+use ee_data::saved_rows::Rows;
 
 pub struct NativeHeader {
     pub version: SaveVersion,
@@ -15,6 +16,8 @@ pub struct NativeHeader {
     pub maximum: usize,
     pub tags: Vec<i32>,
     pub checksum: u32,
+    /// File ids for the numbered rows, empty in saves older than 0.294.
+    pub rows: Rows,
 }
 
 impl NativeHeader {
@@ -24,8 +27,22 @@ impl NativeHeader {
         version.has(SaveFeature::TileTypes) && version <= SaveVersion::CURRENT
     }
 
+    /// A saved id has to resolve to the same row in this game's tables.
+    /// Extra rows are harmless. Check this before reconstructing any players.
+    pub fn check_rows(&self, current: &Rows) -> Result<(), &'static str> {
+        // As in the game, a missing mod can explain a row mismatch. The
+        // names alone do not make an otherwise compatible table invalid.
+        if self.rows.misplaced(current).is_empty() {
+            Ok(())
+        } else if self.rows.missing_mods(current).is_empty() {
+            Err("incompatible native save rows")
+        } else {
+            Err("missing native save mods")
+        }
+    }
+
     /// Read after the outer file length. Advances to the first chunk only
-    /// after every option, tag and media string has been consumed.
+    /// after every option, tag, media string and row id has been consumed.
     pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
         let mut file = NativeFields(bytes);
         file.text()?; // name
@@ -103,8 +120,17 @@ impl NativeHeader {
             file.text()?;
         }
         let checksum = file.number()?;
+        let rows = if version.has(SaveFeature::Rows) {
+            let text = file.text()?;
+            if text.contains(&0) {
+                return Err("embedded zero in native save rows");
+            }
+            std::str::from_utf8(text).ok().and_then(Rows::from_text).ok_or("invalid native save rows")?
+        } else {
+            Rows::default()
+        };
         *bytes = file.0;
-        Ok(Self { version, slots, options, maximum, tags, checksum })
+        Ok(Self { version, slots, options, maximum, tags, checksum, rows })
     }
 }
 
@@ -136,13 +162,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn saved_options_and_media_determine_the_first_chunk_boundary() {
-        fn text(out: &mut Vec<u8>, bytes: &[u8]) {
-            out.extend((bytes.len() as u32 + 1).to_le_bytes());
-            out.extend(bytes);
-            out.push(0);
-        }
+    fn text(out: &mut Vec<u8>, bytes: &[u8]) {
+        out.extend((bytes.len() as u32 + 1).to_le_bytes());
+        out.extend(bytes);
+        out.push(0);
+    }
+
+    fn sample() -> (Vec<u8>, usize, usize) {
         let mut data = Vec::new();
         // A possible chunk header inside text must not end the directory.
         text(&mut data, &[0, 0, 0, 0, 27, 1, 0, 0, 1, 0, 0, 0]);
@@ -171,6 +197,67 @@ mod tests {
             text(&mut data, b"sound");
         }
         data.extend(77u32.to_le_bytes());
+        (data, version_start, after_map)
+    }
+
+    fn with_rows(minor: u32, rows: &[u8]) -> Vec<u8> {
+        let (mut data, start, map) = sample();
+        data[start + 4..start + 8].copy_from_slice(&minor.to_le_bytes());
+        data.insert(map, 1);
+        if minor >= 294 {
+            text(&mut data, rows);
+        }
+        data
+    }
+
+    #[test]
+    fn rows_between_the_checksum_and_the_first_chunk_start_at_294() {
+        let table = "+tools 1\ndbobjects\n 32 citizen\n";
+        for minor in [293, 294, 303, 304] {
+            let mut data = with_rows(minor, table.as_bytes());
+            let first_chunk = [0u32.to_le_bytes(), minor.to_le_bytes(), 1u32.to_le_bytes()].concat();
+            data.extend(&first_chunk);
+            let mut input = data.as_slice();
+            let header = NativeHeader::read(&mut input).unwrap();
+            assert_eq!(input, first_chunk, "0.{minor}");
+            assert_eq!(header.checksum, 77);
+            let expected = if minor < 294 { "" } else { table };
+            assert_eq!(header.rows.to_text(), expected);
+            let more = Rows::from_text("+tools 1\ndbobjects\n 32 citizen\n 33 farm\n").unwrap();
+            assert_eq!(header.check_rows(&more), Ok(()));
+            let same_ids = Rows::from_text("dbobjects\n 32 citizen\n").unwrap();
+            assert_eq!(header.check_rows(&same_ids), Ok(()));
+            if minor >= 294 {
+                let moved = Rows::from_text("+tools 1\ndbobjects\n 33 citizen\n").unwrap();
+                assert_eq!(header.check_rows(&moved), Err("incompatible native save rows"));
+                assert_eq!(header.check_rows(&Rows::default()), Err("missing native save mods"));
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_or_truncated_rows_leave_the_caller_at_the_header() {
+        let good = with_rows(294, b"dbobjects\n 32 citizen\n");
+        for len in with_rows(294, b"").len() - 5..good.len() {
+            let mut input = &good[..len];
+            assert!(NativeHeader::read(&mut input).is_err(), "length {len}");
+            assert_eq!(input, &good[..len]);
+        }
+        for bad in [b" 1 unit\n".as_slice(), b"dbobjects\n x unit", b"db\0objects", b"dbobjects\n 1 \xff"] {
+            let data = with_rows(294, bad);
+            let mut input = data.as_slice();
+            assert!(NativeHeader::read(&mut input).is_err());
+            assert_eq!(input, data);
+        }
+        let empty = with_rows(294, b"");
+        let mut input = empty.as_slice();
+        assert_eq!(NativeHeader::read(&mut input).unwrap().rows, Rows::default());
+        assert!(input.is_empty());
+    }
+
+    #[test]
+    fn saved_options_and_media_determine_the_first_chunk_boundary() {
+        let (mut data, version_start, after_map) = sample();
         let mut truncated = &data[..data.len() - 1];
         assert!(NativeHeader::read(&mut truncated).is_err());
         assert_eq!(truncated.len(), data.len() - 1);

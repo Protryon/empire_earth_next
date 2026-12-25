@@ -44,7 +44,9 @@ fn saved_game_seeds_are_whole() {
         }),
         data("save_terrain", seeds::save_terrain(), |s| {
             let length = u32::from_le_bytes(s[..4].try_into().unwrap()) as usize;
-            NativeTerrain::from_suffix(&s[4..4 + length], &s[4 + length..]).map(drop).map_err(Into::into)
+            NativeTerrain::from_suffix(&s[4..4 + length], &s[4 + length..], SaveVersion::CURRENT)
+                .map(drop)
+                .map_err(Into::into)
         }),
         data("save_regions", seeds::save_regions(), |s| {
             let mut file = ee_base::fs::MemoryBuffer::over(s.to_vec().into(), 1024, true);

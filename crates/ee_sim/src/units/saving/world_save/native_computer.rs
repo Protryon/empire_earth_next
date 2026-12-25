@@ -4,7 +4,7 @@
 use super::{NativeCatalog, NativeHeader, NativePlayerState, NativeRoster, NativeSeats, NativeTechnologies};
 use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::{
-    ai::{manifest, next_save, next_value, units_state::UnitsState},
+    ai::{manifest, next_save, next_value, units_save::checkpoint::Checkpoint, units_state::UnitsState},
     cp::{
         fields::EeCpFields,
         file::{SaveFile, FAILED, OK},
@@ -68,7 +68,9 @@ pub struct NativeComputer {
     pub engine: Option<Vec<u8>>,
     pub strategy: Option<next_save::NextSave>,
     pub strategy_len: usize,
-    pub units: Option<UnitsState>,
+    /// Validated bytes including the scan and wall planner, when present.
+    /// The map and request arena are not available until all seats are linked.
+    pub units: Option<Box<[u8]>>,
     /// From 0.286, the seat may override the match difficulty.
     pub own_difficulty: Option<u8>,
 }
@@ -137,7 +139,7 @@ impl NativeComputer {
         }
         let handle = CpHandle::from(seat.handle());
         if let Some(units) = &self.units {
-            if !units_bind::units_load(world, handle, &units.save()) {
+            if !units_bind::checkpoint::restore_player(world, handle, units) {
                 return Err("invalid native controller unit memory");
             }
         }
@@ -196,11 +198,14 @@ impl NativeComputer {
         let units = if units.is_empty() {
             None
         } else {
-            let mut state = UnitsState::default();
-            if !state.load(units) {
+            let saved = Checkpoint::read(units).ok_or("invalid saved AI scan")?;
+            if !version.has(SaveFeature::DangerLayers) && (saved.next > 0 || saved.size != (0, 0)) {
+                return Err("unexpected saved AI scan");
+            }
+            if !UnitsState::default().load(saved.units) {
                 return Err("invalid saved AI unit state");
             }
-            Some(state)
+            Some(Box::from(units))
         };
         let own_difficulty = if version.has(SaveFeature::ComputerDifficulty) {
             let [value] = file.take().ok_or("truncated computer difficulty")?;
@@ -285,6 +290,42 @@ mod tests {
             let loaded = NativeComputer::read(&mut input, SaveVersion::minor(minor), sim_world).unwrap();
             assert_eq!(loaded.own_difficulty, expected);
             assert_eq!(input, &[99]);
+        }
+        // After 0.292 an unsampled controller may still carry just EENU.
+        // The planner can also be saved before a scan has run.
+        let plain = UnitsState::default().save();
+        let mut scan = b"EADG\x01".to_vec();
+        for value in [1_i32, 1, 6, 8, -8] {
+            scan.extend(value.to_le_bytes());
+        }
+        scan.extend(&plain);
+        let mut route = b"EADG\x02".to_vec();
+        route.extend(3_i32.to_le_bytes());
+        route.extend([0; 9]);
+        route.extend(&plain);
+        let record = |payload: &[u8]| {
+            let mut out = data[..end].to_vec();
+            out.extend(0_u32.to_le_bytes());
+            out.extend((payload.len() as u32).to_le_bytes());
+            out.extend(payload);
+            out.extend([2, 99]);
+            out
+        };
+        for (minor, payload) in [(291, &plain), (292, &plain), (292, &scan), (303, &route), (304, &scan)] {
+            let saved = record(payload);
+            let mut rest = saved.as_slice();
+            let decoded = NativeComputer::read(&mut rest, SaveVersion::minor(minor), sim_world).unwrap();
+            assert_eq!(decoded.units.as_deref(), Some(payload.as_slice()));
+            assert_eq!(decoded.own_difficulty, Some(2));
+            assert_eq!(rest, &[99]);
+        }
+        for (minor, payload) in
+            [(291, &scan[..]), (291, &route[..]), (292, &scan[..22]), (304, &route[..route.len() - 1])]
+        {
+            let saved = record(payload);
+            let mut rest = saved.as_slice();
+            assert!(NativeComputer::read(&mut rest, SaveVersion::minor(minor), sim_world).is_err());
+            assert_eq!(rest, saved);
         }
         assert_eq!(ai.fields.lists().history, [(ClassId::new(42), 7)]);
         assert_eq!(ai.town, [32, -5]);

@@ -8,6 +8,7 @@ use super::{
 };
 use crate::game_ids::TerrainType;
 use crate::rmap::kinds::MapCharacteristics;
+use crate::save_versions::SaveVersion;
 use crate::{
     astar::{cm::EeAStarCmRecord, pm},
     ids::PlayerId,
@@ -29,20 +30,24 @@ pub struct NativeTerrain {
 impl NativeTerrain {
     /// Decode chunk 4 and the TileTypes suffix of chunk 7. The suffix may
     /// follow the entire chunk or just the unsampled tail after NativeRoster.
-    pub fn decode(map_chunk: &[u8], world_chunk: &[u8]) -> Result<Self, &'static str> {
-        Self::read_map(map_chunk, |map| restore_types(map, world_chunk))
+    pub fn decode(map_chunk: &[u8], world_chunk: &[u8], version: SaveVersion) -> Result<Self, &'static str> {
+        Self::read_map(map_chunk, version, |map| restore_types(map, world_chunk))
     }
 
     /// NativeRoster consumed the variable-length world prefix. Campaign
     /// messages can follow TileTypes, so the grid must be read forwards.
-    pub fn from_suffix(map_chunk: &[u8], suffix: &[u8]) -> Result<Self, &'static str> {
-        Self::read_map(map_chunk, |map| restore_suffix(map, suffix))
+    pub fn from_suffix(map_chunk: &[u8], suffix: &[u8], version: SaveVersion) -> Result<Self, &'static str> {
+        Self::read_map(map_chunk, version, |map| restore_suffix(map, suffix))
     }
 
     fn read_map(
         map_chunk: &[u8],
+        version: SaveVersion,
         types: impl FnOnce(&mut Map) -> Result<(), &'static str>,
     ) -> Result<Self, &'static str> {
+        if !super::NativeHeader::supports(version) {
+            return Err("unsupported native terrain version");
+        }
         let mut input = NativeFields(map_chunk);
         let width = input.number()? as i32;
         let height = input.number()? as i32;
@@ -80,7 +85,7 @@ impl NativeTerrain {
                     *word = input.number()?;
                 }
                 for _ in 0..input.number()? {
-                    images.push(read_image(&mut input.0, index)?);
+                    images.push(read_image(&mut input.0, index, version)?);
                 }
             }
         }
