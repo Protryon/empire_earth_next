@@ -128,7 +128,8 @@ impl Control {
             Self::ChatLine(line) => 101 + line,
             Self::Clock => 108,
             Self::Briefing => 109,
-            Self::Research(slot) => 110 + slot,
+            // (a button's position in the database can be negative)
+            Self::Research(slot) => slot.wrapping_add(110),
             Self::Idle(IdleUnit::Citizen) => 206,
             Self::Idle(IdleUnit::Military) => 207,
             Self::Rally(RallyTimer::Fighter) => 208,
