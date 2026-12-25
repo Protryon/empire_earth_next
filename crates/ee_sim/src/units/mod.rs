@@ -31,6 +31,7 @@ mod ag_destinations;
 pub mod ag_fields;
 #[path = "groups/ag_host.rs"]
 pub mod ag_host;
+#[path = "captures/ag_sweep.rs"]
 pub mod ag_sweep;
 #[path = "orders/ai.rs"]
 pub mod ai;
@@ -138,6 +139,7 @@ mod dop_records;
 pub mod dop_repair;
 #[path = "images/dop_save.rs"]
 pub mod dop_save;
+#[path = "captures/dry.rs"]
 pub mod dry;
 #[path = "unit/eu_body.rs"]
 pub mod eu_body;
@@ -190,11 +192,13 @@ pub mod group_obj;
 #[cfg(test)]
 #[path = "groups/group_obj_tests.rs"]
 mod group_obj_tests;
+#[path = "captures/group_sweep.rs"]
 pub mod group_sweep;
 #[path = "groups/grp_fwd_view.rs"]
 mod grp_fwd_view;
 #[path = "orders/hack.rs"]
 pub mod hack;
+#[path = "captures/header_consts.rs"]
 mod header_consts;
 #[path = "unit/hidden.rs"]
 pub mod hidden;
@@ -221,6 +225,7 @@ pub mod map_save;
 pub mod motion;
 #[path = "searches/msvc_sort.rs"]
 pub mod msvc_sort;
+#[path = "captures/notes/mod.rs"]
 pub mod notes;
 #[path = "unit/obj_fields.rs"]
 pub mod obj_fields;
@@ -240,6 +245,7 @@ pub mod physics;
 pub mod physics_save;
 #[path = "movement/physics_tick.rs"]
 pub mod physics_tick;
+#[path = "captures/pick_sweep.rs"]
 pub mod pick_sweep;
 #[path = "searches/placement.rs"]
 pub mod placement;
@@ -297,6 +303,7 @@ pub mod pm_flight;
 pub mod pm_ground;
 #[path = "movement/pm_host.rs"]
 pub mod pm_host;
+#[path = "captures/pm_note.rs"]
 pub mod pm_note;
 #[cfg(test)]
 #[path = "movement/pm_tests.rs"]
@@ -329,6 +336,7 @@ pub mod stats;
 pub mod step;
 #[path = "unit/store.rs"]
 pub mod store;
+#[path = "captures/sweep_game.rs"]
 pub mod sweep_game;
 #[path = "saving/sync_checksum.rs"]
 pub mod sync_checksum;
@@ -382,6 +390,7 @@ pub mod uca_air;
 pub mod ucb_gate;
 #[path = "classes/ucb_release.rs"]
 pub mod ucb_release;
+#[path = "captures/ucbd_note.rs"]
 pub mod ucbd_note;
 #[path = "classes/ucg_ground.rs"]
 pub mod ucg_ground;
@@ -428,6 +437,7 @@ pub mod shared_formations;
 pub mod unit_save;
 #[path = "saving/unit_save_views.rs"]
 pub mod unit_save_views;
+#[path = "captures/unit_sweep.rs"]
 pub mod unit_sweep;
 #[path = "goals/unload.rs"]
 pub mod unload;
@@ -467,6 +477,7 @@ pub mod uu_gather_tree;
 pub mod uu_host;
 #[path = "searches/uu_line.rs"]
 pub mod uu_line;
+#[path = "captures/uu_note.rs"]
 pub mod uu_note;
 #[path = "searches/uu_place.rs"]
 pub mod uu_place;

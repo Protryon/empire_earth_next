@@ -38,7 +38,7 @@ The unit-store and influence tests cover generation reuse, current field reads, 
 
 ## Unit command host migration from `91c1c9c002`
 
-[Unit orders](../../crates/ee_sim/src/units/goals/host/mod.rs), the [dry host](../../crates/ee_sim/src/units/dry.rs), the mock host and their callers use distinct roles for command references. Handles still cross callback boundaries by value. Decisions resolve them against the host each time, so a command can replace a group or goal without retaining a Rust reference into the old one.
+[Unit orders](../../crates/ee_sim/src/units/goals/host/mod.rs), the [dry host](../../crates/ee_sim/src/units/captures/dry.rs), the mock host and their callers use distinct roles for command references. Handles still cross callback boundaries by value. Decisions resolve them against the host each time, so a command can replace a group or goal without retaining a Rust reference into the old one.
 
 | Previous representation | Current representation |
 |---|---|

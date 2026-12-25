@@ -311,7 +311,7 @@ external work that affects gameplay.
 The EE-SIM units profile creates producers and issues orders to exercise
 the engine. The [driver](../../crates/ee_game/src/sim_driver/unit_sweep.rs)
 owns the scan cadence, placement requests, order delivery and reporting.
-The [simulation](../../crates/ee_sim/src/units/unit_sweep.rs) decides which
+The [simulation](../../crates/ee_sim/src/units/captures/unit_sweep.rs) decides which
 classes qualify, what a producer can build and which target to use. Those
 decisions can be tested with ordinary borrowed records.
 
