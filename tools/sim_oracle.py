@@ -773,7 +773,21 @@ def missing_native_tapes(saves, required):
 def native(a):
     """Exercise native reconstruction on the selected seed-2 archives."""
     build = a.root.resolve() / "build"
+    if a.data is not None:
+        # Match sim.py's checkout overlay for saveload, including the AI
+        # scripts. A private directory keeps concurrent checks independent.
+        sys.path.insert(0, str(ROOT / "tools"))
+        import sim
+        tree = sim.data_tree(a.data)
+        STAGES.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=STAGES, prefix="native-") as tmp:
+            stage = sim.stage_tree(tree, pathlib.Path(tmp) / "stage")
+            return replay_native(a, build, stage / "Data")
     data = a.data_root.resolve() if a.data_root else build / "data-root" / "Data"
+    return replay_native(a, build, data)
+
+
+def replay_native(a, build, data):
     saves = native_saves(build, a.name, a.setting, a.at)
     if not saves:
         sys.exit("native: no saves selected")
@@ -865,8 +879,8 @@ def main():
     t = sub.add_parser("native-trace", help="compare native_match output with continued and reloaded EE-SIM traces")
     for path in ("trace", "continued", "reload"):
         t.add_argument(path, type=pathlib.Path)
-    n = sub.add_parser("native", help="check eight retained seed-2 saves with standalone ee_sim")
-    n.add_argument("name", help="saveload name for oracle,late,space,next at 1000,1900")
+    n = sub.add_parser("native", help="check selected seed-2 saves with standalone ee_sim")
+    n.add_argument("name", help="saveload name for saves at 1000 and 1900 seconds")
     n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
     n.add_argument("--setting", choices=NATIVE_SETTINGS, help="select one profile (default: oracle, late, space and next)")
     n.add_argument("--at", choices=NATIVE_TIMES, type=int, help="limit replay to one save time in game seconds")
@@ -881,7 +895,9 @@ def main():
     n.add_argument("--check-portable", action="store_true",
                    help="capture and decode a portable checkpoint after the selected batch, then continue replay")
     n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
-    n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
+    source = n.add_mutually_exclusive_group()
+    source.add_argument("--data", help="stage open or DIR with this checkout's scripts, tables and languages, as for saveload")
+    source.add_argument("--data-root", type=pathlib.Path, help="use this already staged Data directory unchanged")
     s = sub.add_parser("saveload")
     s.add_argument("name")
     s.add_argument("--exe", default=str(ROOT / "build" / "game" / ("EE-SIM.exe" if sys.platform == "win32" else "ee-sim")))
