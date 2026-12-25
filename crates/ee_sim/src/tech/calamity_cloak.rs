@@ -24,6 +24,20 @@ use std::sync::Arc;
 /// The area effect of a cloaked capitol.
 const CLOAK_TEMPLATE: AreaEffectId = ee_data::known::area_effect::CLOAKING_FROM_CAPITOL;
 
+/// A restored order may already have its area from the unit archive.
+/// Match the same list and kind that expiration will release.
+pub(super) fn generated<'a>(
+    world: &'a crate::World,
+    unit: &'a crate::world::Unit,
+) -> impl Iterator<Item = AreaEffectHandle> + 'a {
+    unit.complex
+        .area_effects
+        .items
+        .iter()
+        .copied()
+        .filter(|&e| world.area_effects.fields(e).kind == Some(EEAreaEffectKind::kAreaEffectCloaking))
+}
+
 pub(super) struct Cloak {
     caster: UnitId,
     records: Arc<AreaRecords>,
@@ -113,10 +127,7 @@ impl Stop {
         let link = match self.phase {
             Phase::Find => {
                 let link = rec::UnitKey::from(self.caster).resolve(world).and_then(|(key, unit)| {
-                    let effect =
-                        unit.complex.area_effects.items.iter().copied().find(|&e| {
-                            world.area_effects.fields(e).kind == Some(EEAreaEffectKind::kAreaEffectCloaking)
-                        })?;
+                    let effect = generated(world, unit).next()?;
                     Some((key, effect))
                 });
                 if let Some((key, effect)) = link {
