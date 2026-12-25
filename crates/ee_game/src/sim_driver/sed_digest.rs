@@ -1782,7 +1782,8 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>, sim_world: &mut ee_sim
     if setup {
         Setup::Report.run(sim_world);
     }
-    out.push(format!("  saved {}", x::save_triggers(sim_world)));
+    // (0 when saved, as the script's expected output has it)
+    out.push(format!("  result {}", i32::from(!x::save_triggers(sim_world))));
     let startup =
         [ee_base::ustring::startup_path(false).bytes(), ee_base::ustring::startup_path(true).bytes()].concat();
     let game_path = String::from_utf8_lossy(&startup).into_owned() + "ScenarioTriggers.txt";
