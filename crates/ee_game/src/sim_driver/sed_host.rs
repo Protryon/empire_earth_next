@@ -229,7 +229,7 @@ pub fn save_text_name(text: &str, keep_extension: bool) -> Vec<u8> {
 
 /// The file of the editor's own quick save.
 pub fn editor_save_name() -> Vec<u8> {
-    gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes())
+    gc::persist_text::quick_save_name(gc::global_objects::SCENARIO_EXTENSION)
 }
 
 /// The C++'s `Num`: an unsigned long printed as a long.
