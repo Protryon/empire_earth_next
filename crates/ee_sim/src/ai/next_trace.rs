@@ -476,12 +476,11 @@ impl Activity {
                 && f != Some(known::family::FISH)
                 && !matches!(t, Some(known::unit::RES_FISH | known::unit::B_FARM | known::unit::B_ROBOTIC_FARM))
             {
-                let (x, y) = xy(r);
+                let tile = r.rts_fields().tile_or_far();
                 let ready = if rtype == ResourceType::WOOD {
-                    drop_in(&ready_drops.regular, x, y, WOOD_SLACK)
+                    ready_drops.reaches(rtype, tile, WOOD_SLACK)
                 } else {
-                    let sites = if rtype == ResourceType::FOOD { &ready_drops.food } else { &ready_drops.regular };
-                    r.tile_in(world).is_some() && drop_in(sites, x, y, DROP_SLACK)
+                    r.tile_in(world).is_some() && ready_drops.reaches(rtype, tile, DROP_SLACK)
                 };
                 if !ready {
                     no_drop[rtype.index()] += 1;
