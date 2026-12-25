@@ -142,7 +142,7 @@ pub trait Game: Send + Sync {
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::Header>,
-        n: i32,
+        orders: ee_sim::tech::calamity_cast_world::CastSweep,
         sim_world: &mut ee_sim::World,
     );
     fn capture_minute(
@@ -333,11 +333,11 @@ impl Game for CppGame {
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::Header>,
-        n: i32,
+        orders: ee_sim::tech::calamity_cast_world::CastSweep,
         sim_world: &mut ee_sim::World,
     ) {
         if let Some(env) = world.and_then(|_| crate::gamecpp::persist_parts::calamity_owner(sim_world)) {
-            crate::gamecpp::calamity_capture::capture_cast_calamities(owner, &env, n, sim_world);
+            crate::gamecpp::calamity_capture::capture_cast_calamities(owner, &env, orders, sim_world);
         }
     }
     fn capture_minute(

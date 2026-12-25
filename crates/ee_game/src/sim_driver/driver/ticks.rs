@@ -245,20 +245,10 @@ impl Driver {
                     self.game.capture_messages(&shared.recording);
                 }
             }
-            // --calamities: every calamity class in turn, every five game minutes (a loaded game on the continued
-            // game's schedule)
-            if !ticks.casts_aligned {
-                ticks.casts_aligned = true;
-                if !options.load_save.is_empty() {
-                    ticks.casts = time / 300000;
-                    ticks.next_cast_ms = (ticks.casts + 1) * 300000;
+            if options.calamities {
+                if let Some(orders) = ticks.casts.after_tick(time) {
+                    self.game.cast_calamities(owner, scope.header(), orders, sim_world);
                 }
-            }
-            if options.calamities && time >= ticks.next_cast_ms {
-                ticks.next_cast_ms += 300000;
-                let n = ticks.casts;
-                ticks.casts += 1;
-                self.game.cast_calamities(owner, scope.header(), n, sim_world);
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;

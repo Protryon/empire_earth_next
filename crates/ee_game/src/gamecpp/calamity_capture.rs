@@ -920,10 +920,10 @@ impl OrderCapture {
 pub fn capture_cast_calamities(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     env: &ee_sim::world::environment::Environment,
-    call: i32,
+    mut orders: ee_sim::tech::calamity_cast_world::CastSweep,
     sim_world: &mut ee_sim::World,
 ) {
-    if call == 0 {
+    if orders.is_first() {
         capture_calamity_classes(env, sim_world); // CALI (ee/EECalamityCapture.h)
     }
     let db = &env.calamities;
@@ -931,7 +931,6 @@ pub fn capture_cast_calamities(
     if !sim_world.calamity_classes.loaded() {
         return;
     }
-    let mut orders = ee_sim::tech::calamity_cast_world::CastSweep::new(call);
     while let Some(admission) = owner.update_in(sim_world, |world| orders.advance(world)) {
         let _ = admission.finish(owner, sim_world);
     }
