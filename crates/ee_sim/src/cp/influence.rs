@@ -64,24 +64,24 @@ impl EeCpInfluence {
     }
 
     /// The first entry of region (x, y) (`GetRegion`: None off the grid).
-    fn region(&self, x: u32, y: u32) -> Option<usize> {
+    fn region(&self, [x, y]: [u32; 2]) -> Option<usize> {
         (x < self.regions_x && y < self.regions_y)
             .then(|| (x as usize * self.regions_y as usize + y as usize) * (self.players as usize + 1))
     }
 
     /// `GetValue`: `player`'s value in region (x, y); 0 off the grid or past the entries.
-    pub fn value(&self, player: u32, x: u32, y: u32) -> i32 {
-        match self.region(x, y) {
+    pub fn value(&self, player: u32, region: [u32; 2]) -> i32 {
+        match self.region(region) {
             Some(at) if player <= self.players => self.values[at + player as usize],
             _ => 0,
         }
     }
 
     /// `GetOthersValue`: the total minus `player`'s; 0 off the grid.
-    pub fn others_value(&self, player: u32, x: u32, y: u32) -> i32 {
-        match self.region(x, y) {
+    pub fn others_value(&self, player: PlayerId, region: [u32; 2]) -> i32 {
+        match self.region(region) {
             Some(at) => {
-                let own = if player <= self.players { self.values[at + player as usize] } else { 0 };
+                let own = if player.index() <= self.players as usize { self.values[at + player.index()] } else { 0 };
                 self.values[at + self.players as usize].wrapping_sub(own)
             }
             None => 0,
@@ -93,46 +93,54 @@ impl EeCpInfluence {
         let mut total = 0i32;
         for x in r.left..=r.right {
             for y in r.top..=r.bottom {
-                total = total.wrapping_add(self.value(player, x as u32, y as u32));
+                total = total.wrapping_add(self.value(player, [x as u32, y as u32]));
             }
         }
         total
     }
 
     /// `SumOthersValue`: the others' values over the regions of `r`, its start corner clipped at 0.
-    pub fn sum_others_value(&self, player: u32, r: EeCpRect) -> i32 {
+    pub fn sum_others_value(&self, player: PlayerId, r: EeCpRect) -> i32 {
         let mut total = 0i32;
         for x in r.left.max(0)..=r.right {
             for y in r.top.max(0)..=r.bottom {
-                total = total.wrapping_add(self.others_value(player, x as u32, y as u32));
+                total = total.wrapping_add(self.others_value(player, [x as u32, y as u32]));
             }
         }
         total
     }
 
-    /// `AddUnit`: `influence` added to `player`'s and the total entry of the region of tile (x, y).
-    pub fn add(&mut self, player: u32, influence: i32, x: i32, y: i32) {
-        if let Some(at) = self.region((x / self.region_size) as u32, (y / self.region_size) as u32) {
-            let own = at + player as usize;
-            self.values[own] = self.values[own].wrapping_add(influence);
-            let total = at + self.players as usize;
-            self.values[total] = self.values[total].wrapping_add(influence);
+    /// The last column holds the total. It can be read directly but
+    /// cannot be a unit's owner, even when the world has more player slots.
+    fn entries(&self, player: PlayerId, [x, y]: [i32; 2]) -> Option<[usize; 2]> {
+        if player.index() >= self.players as usize {
+            return None;
+        }
+        let at = self.region([(x / self.region_size) as u32, (y / self.region_size) as u32])?;
+        Some([at + player.index(), at + self.players as usize])
+    }
+
+    /// Add the unit's influence to its owner and the region total.
+    pub fn add(&mut self, player: PlayerId, influence: i32, tile: [i32; 2]) {
+        if let Some(entries) = self.entries(player, tile) {
+            for i in entries {
+                self.values[i] = self.values[i].wrapping_add(influence);
+            }
         }
     }
 
-    /// `RemoveUnit`: the same subtracted, each clamped at 0.
-    pub fn remove(&mut self, player: u32, influence: i32, x: i32, y: i32) {
-        if let Some(at) = self.region((x / self.region_size) as u32, (y / self.region_size) as u32) {
-            for i in [at + player as usize, at + self.players as usize] {
-                let v = self.values[i].wrapping_sub(influence);
-                self.values[i] = v.max(0);
+    /// Subtract the same contribution, clamping each column independently.
+    pub fn remove(&mut self, player: PlayerId, influence: i32, tile: [i32; 2]) {
+        if let Some(entries) = self.entries(player, tile) {
+            for i in entries {
+                self.values[i] = self.values[i].wrapping_sub(influence).max(0);
             }
         }
     }
 
     /// `GetEnemyValue`: the values in region (x, y) of the players `enemies` lists ([`enemy_indices`]).
     pub fn enemy_value(&self, enemies: &[usize], x: i32, y: i32) -> i32 {
-        let Some(at) = self.region(x as u32, y as u32) else {
+        let Some(at) = self.region([x as u32, y as u32]) else {
             return 0;
         };
         let mut total = 0i32;
@@ -148,7 +156,7 @@ impl EeCpInfluence {
         for x in r.left.max(0)..=r.right {
             for y in r.top.max(0)..=r.bottom {
                 for &i in enemies {
-                    total = total.wrapping_add(self.value(i as u32, x as u32, y as u32));
+                    total = total.wrapping_add(self.value(i as u32, [x as u32, y as u32]));
                 }
             }
         }
@@ -204,15 +212,15 @@ pub fn world_enemies(
 #[derive(Clone, Copy)]
 pub(crate) enum InfluenceChange {
     Place,
-    Enter(i32, i32),
+    Enter([i32; 2]),
     Leave,
     Remove,
 }
 
 struct UnitInfluence {
-    player: u32,
+    player: PlayerId,
     value: i32,
-    tile: (i32, i32),
+    tile: [i32; 2],
     add: bool,
 }
 
@@ -222,10 +230,10 @@ impl InfluenceChange {
         if value == 0 && !matches!(self, Self::Remove) {
             return None;
         }
-        let player = unit.player_in(world)?.id();
+        let player = unit.player_in(world)?.player_id();
         let tile = match self {
-            Self::Enter(x, y) => (x, y),
-            _ => unit.rts_fields().tile_or_far().into(),
+            Self::Enter(tile) => tile,
+            _ => unit.rts_fields().tile_or_far(),
         };
         Some(UnitInfluence { player, value, tile, add: matches!(self, Self::Place | Self::Enter(..)) })
     }
@@ -241,7 +249,7 @@ impl InfluenceChange {
         } else {
             world.map_mut().and_then(|m| m.standalone_influence.as_deref_mut())
         };
-        let Some(table) = table.filter(|t| movement.player < t.players()) else { return false };
+        let Some(table) = table.filter(|t| movement.player.index() < t.players() as usize) else { return false };
         movement.apply(table);
         true
     }
@@ -313,7 +321,7 @@ impl EeCpInfluence {
             let Some(unit) = crate::world::UnitView::from_world_id(world, id).filter(|u| u.is_unit()) else {
                 continue;
             };
-            if let Some(change) = InfluenceChange::Place.read(world, unit).filter(|v| v.player < table.players()) {
+            if let Some(change) = InfluenceChange::Place.read(world, unit) {
                 change.apply(&mut table);
             }
         }
@@ -338,11 +346,10 @@ impl EeCpInfluence {
 
 impl UnitInfluence {
     fn apply(self, table: &mut EeCpInfluence) {
-        let (x, y) = self.tile;
         if self.add {
-            table.add(self.player, self.value, x, y);
+            table.add(self.player, self.value, self.tile);
         } else {
-            table.remove(self.player, self.value, x, y);
+            table.remove(self.player, self.value, self.tile);
         }
     }
 }
