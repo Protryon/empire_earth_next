@@ -210,7 +210,7 @@ These stay, because more than one thread uses the value:
 
 | Static | File | Way out |
 |---|---|---|
-| `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | stay: no other thread can reach them, so nothing waits (base-globals.md says why they are not one value) |
+| `MENUS`, `SETTINGS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | stay: no other thread can reach them, so nothing waits (base-globals.md says why they are not one value) |
 | `ARCHIVES` | `menu/file_archive.rs` | an archive is a value of the load that reads it |
 | the 7 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
 | (gone) `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | done: the grab scrolls are in the session's `UiRegistration` |
@@ -481,7 +481,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `DATA_PATH` | `gamecpp` | mostly UI | stays for now: held for one copy. A search of the data path locks nothing: the path is shared read only, and a change puts a changed copy in its place |
 | `FORMS`, `STATE`, `EVENTS`, `MANAGER`, `UI`, `SCREENS_UI_EVENT_STATE` | `ui_runtime` | UI; P and others post events | the forms are UI state; an event is owned by its message |
 | `LIVE`, `HOT_KEYS`, `STATE` (`cu_direct.rs`), `GRABS`, `EDITOR_TOOLS` | `input` | UI | UI state |
-| the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
+| the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
 | `BOUNDS`; `OBJECTS` | `hud` | UI, G; UI | published with the HUD; UI state |
 | `EDITORS`, `ACTIONS`, `SAVED_MAIN_FORM` | `editor` | UI | the open editors, and which one is current. An editor has its own tabs and its loader's queue now (`TABS` and the loaders' `REGISTRY` are gone) |
 | (gone) `CIV_BUILDER`, `STATE`, `EDITABLE`, `CHUNK`, `BYTES`, `PDCS_UPGRADES`, `CB_PLAYERS` | `civilization` | - | done: the builder's state is a field of its forms' model, the edited civilization of the screens' mailbox; the rest are arguments and results. The end of a campaign's scenario (the physics thread) saves the player's civilization from an edit of its own, no longer through the one the screen edits |
@@ -594,3 +594,17 @@ the LAN. The joiner's Escape changed nothing at either end for 8 seconds. After 
 at both ends within 0.7 seconds, and the checksums were equal at all 2572 ticks compared. F1 and a change of host during
 a cinematic were not tried. While a message box with an OK button lies over the game it takes the keys, the host's Escape
 too: the cinematic cannot be skipped until the box is closed. That was so before.
+
+## Per-screen menu state (batch 43)
+
+The save guard, the Play Scenario button's first-press flag and the playing briefing sound belong to
+the screen that created them. Pushing another screen of the same kind leaves the first one intact.
+A posted Play Scenario action can still run after the pause menu closes.
+
+The UI takes the scenario intro out of its stack before running its close event. Stop the recording
+and release the backdrop from that entry. Looking up the screen again could affect a different intro
+underneath it. The close path and recorded events use the same cleanup order. The UI releases its
+model lock before calling the game or sound manager.
+
+The game statics report counted 21 thread locals before this pass and 18 afterwards. Run
+`python3 -I tools/port/game_statics.py` to repeat the count.
