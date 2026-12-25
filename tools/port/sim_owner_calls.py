@@ -182,6 +182,24 @@ def without_imports(root, sites):
             yield site
 
 
+def unit_source(src, file):
+    """Locate a probe in either the original units directory or a subject folder.
+
+    A parent with implicit Rust submodules moves from name.rs to name/mod.rs
+    so Rust continues to find the same children next to the parent.
+    """
+    if not file.startswith("units/") or (src / file).is_file():
+        return file
+    name = file.removeprefix("units/")
+    directory = src / "units"
+    paths = list(directory.glob(f"*/{name}"))
+    if "/" not in name:
+        paths.extend(directory.glob(f"*/{name.removesuffix('.rs')}/mod.rs"))
+    if len(paths) > 1:
+        raise ValueError(f"ambiguous unit probe {file}: {paths}")
+    return paths[0].relative_to(src).as_posix() if paths else file
+
+
 def probes_for(src, direct, boundaries):
     """Select the definitions present in the requested revision, before marking any of them."""
     hooks = (src / HOOKS).read_text(encoding="utf-8")
@@ -193,8 +211,9 @@ def probes_for(src, direct, boundaries):
         return probes
 
     for file, header, group, methods in BOUNDARIES:
+        file = unit_source(src, file)
         if file in ("units/cu_body/host.rs", "units/uc_body/host.rs") and not (src / file).is_file():
-            file = file.removesuffix("/host.rs") + ".rs"
+            file = unit_source(src, file.removesuffix("/host.rs") + ".rs")
         if group == "store" and "fn commit_at" in hooks and "fn commit_phase" not in hooks:
             methods = tuple("commit_at" if m == "commit_phase" else m for m in methods)
         if group == "clock":
@@ -202,13 +221,16 @@ def probes_for(src, direct, boundaries):
             if "fn saved(" not in clock and "fn saved_physics(" in clock:
                 header = "impl crate::World {"
                 methods = ("saved_physics", "published_physics", "standalone_daylight")
-        if group == "player" and header is None and (src / "units/player/queries.rs").is_file():
-            file = "units/player/queries.rs"
+        if group == "player" and header is None:
+            queries = unit_source(src, "units/player/queries.rs")
+            if (src / queries).is_file():
+                file = queries
         probes.append((file, header, group, methods))
     if "fn prepare_update<R, F: FnOnce(&mut Self)" in hooks:
         probes.append((HOOKS, "impl crate::World {", "world", ("prepare_update",)))
-    if (src / "units/cu_transition.rs").exists():
-        probes.append(("units/cu_transition.rs", "trait UnitTransition {", "transition", ("run",)))
+    transition = unit_source(src, "units/cu_transition.rs")
+    if (src / transition).is_file():
+        probes.append((transition, "trait UnitTransition {", "transition", ("run",)))
     if "fn charged_query" in (src / "ai/units_bind.rs").read_text(encoding="utf-8"):
         probes.append(("ai/units_bind.rs", "impl<'a> StateRef<'a> {", "lua", ("charged_query",)))
     return probes

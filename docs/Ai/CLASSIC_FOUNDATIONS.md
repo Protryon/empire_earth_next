@@ -54,7 +54,7 @@ All were away from the anchor.
 The normal [placement query](../../crates/ee_sim/src/units/uu_ffi.rs)
 checks the map boundary for the whole building but runs the ordinary
 [site checks](../../crates/ee_sim/src/units/uu_place.rs) on the anchor.
-The worker checks [occupancy](../../crates/ee_sim/src/units/world.rs)
+The worker checks [occupancy](../../crates/ee_sim/src/units/goals/world.rs)
 on all its tiles.
 
 ## Check the footprint

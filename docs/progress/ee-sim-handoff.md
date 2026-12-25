@@ -320,7 +320,7 @@ before an ordinary purchase, CVMG may appear later than before.
 
 The goal arena no longer stores a game function pointer. Three production
 call sites for `GoalService` at `65e6a5b0c4` handled five operations.
-All three are gone. The [goal implementation](../../crates/ee_sim/src/units/goal_obj.rs)
+All three are gone. The [goal implementation](../../crates/ee_sim/src/units/goals/goal_obj/mod.rs)
 creates, clones, runs and retires orders with the caller's World. Only unit
 tests with incomplete fixtures can disable execution. The standalone tests
 exercise production behavior, including independent worlds using equal IDs,

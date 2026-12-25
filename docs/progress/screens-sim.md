@@ -38,7 +38,7 @@ The unit-store and influence tests cover generation reuse, current field reads, 
 
 ## Unit command host migration from `91c1c9c002`
 
-[Unit orders](../../crates/ee_sim/src/units/host.rs), the [dry host](../../crates/ee_sim/src/units/dry.rs), the mock host and their callers use distinct roles for command references. Handles still cross callback boundaries by value. Decisions resolve them against the host each time, so a command can replace a group or goal without retaining a Rust reference into the old one.
+[Unit orders](../../crates/ee_sim/src/units/goals/host/mod.rs), the [dry host](../../crates/ee_sim/src/units/dry.rs), the mock host and their callers use distinct roles for command references. Handles still cross callback boundaries by value. Decisions resolve them against the host each time, so a command can replace a group or goal without retaining a Rust reference into the old one.
 
 | Previous representation | Current representation |
 |---|---|
@@ -73,7 +73,7 @@ A gate has five indexed pieces. `GatePart` identifies the two posts, two doors a
 
 ## World-owned group IDs
 
-[Group storage](../../crates/ee_sim/src/world/group.rs), [orders](../../crates/ee_sim/src/units/group_obj.rs), formations, path requests, markers and the running, pending and finished lists now take `GroupId`. Player selection slots, hot keys and scenario state use `Option<GroupId>`. The old pointer alias and casts are gone. The [order host](../../crates/ee_sim/src/units/host.rs) distinguishes a live ID from a missing selection and a dry run's local index. Resolving a live ID requires the owning world. Two worlds can issue identical IDs.
+[Group storage](../../crates/ee_sim/src/world/group.rs), [orders](../../crates/ee_sim/src/units/group_obj.rs), formations, path requests, markers and the running, pending and finished lists now take `GroupId`. Player selection slots, hot keys and scenario state use `Option<GroupId>`. The old pointer alias and casts are gone. The [order host](../../crates/ee_sim/src/units/goals/host/mod.rs) distinguishes a live ID from a missing selection and a dry run's local index. Resolving a live ID requires the owning world. Two worlds can issue identical IDs.
 
 `SelectionPair`, `PlayerGroupSlots`, network selection transactions and view replacements keep optional IDs through callbacks. A missing selection skips its membership change. View updates and any pending release still run. The missing-selection test checks this behavior and an invalid hot-key index.
 

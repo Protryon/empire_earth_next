@@ -1,5 +1,5 @@
---- a/crates/ee_sim/src/units/goal_calls.rs
-+++ b/crates/ee_sim/src/units/goal_calls.rs
+--- a/crates/ee_sim/src/units/goals/goal_calls.rs
++++ b/crates/ee_sim/src/units/goals/goal_calls.rs
 @@ -45,5 +45,35 @@
      pub(crate) fn site_taken(&self, world: &crate::World) -> bool {
          self.site.is_some_and(|(player, ty)| {

@@ -34,9 +34,13 @@ pub mod atc_save;
 pub mod atc_views;
 pub mod audio;
 pub mod boarding;
+#[path = "goals/build.rs"]
 pub mod build;
+#[path = "goals/calamity.rs"]
 pub mod calamity;
+#[path = "goals/citizen.rs"]
 pub mod citizen;
+#[path = "goals/citizen_host.rs"]
 pub mod citizen_host;
 pub mod cls_air;
 pub mod cls_answers;
@@ -86,21 +90,31 @@ pub mod eu_body;
 pub mod eu_describe;
 pub mod eu_hit;
 pub mod eu_more;
+#[path = "goals/explore/mod.rs"]
 pub mod explore;
 pub mod ffi;
 pub mod game_over;
+#[path = "goals/gather/mod.rs"]
 pub mod gather;
+#[path = "goals/gather_spot.rs"]
 pub mod gather_spot;
+#[path = "goals/gather_world.rs"]
 pub mod gather_world;
 pub mod ghost_body;
 pub mod ghost_make;
 pub mod ghost_more;
 mod ghost_view;
+#[path = "goals/goal_calls.rs"]
 pub mod goal_calls;
+#[path = "goals/goal_obj/mod.rs"]
 pub mod goal_obj;
+#[path = "goals/goal_spec.rs"]
 pub mod goal_spec;
+#[path = "goals/goal_split.rs"]
 pub mod goal_split;
+#[path = "goals/goal_view.rs"]
 pub(crate) mod goal_view;
+#[path = "goals/goals/mod.rs"]
 pub mod goals;
 pub mod graphics_needed;
 pub mod group;
@@ -113,14 +127,18 @@ mod grp_fwd_view;
 pub mod hack;
 mod header_consts;
 pub mod hidden;
+#[path = "goals/host/mod.rs"]
 pub mod host;
 #[cfg(not(test))]
+#[path = "goals/host_fwd.rs"]
 pub mod host_fwd;
 pub mod improve;
 pub mod improvement;
 pub mod kinds;
 pub mod landing;
+#[path = "goals/load/mod.rs"]
 pub mod load;
+#[path = "goals/location.rs"]
 pub mod location;
 pub mod map_save;
 pub mod motion;
@@ -130,6 +148,7 @@ pub mod obj_fields;
 pub(crate) mod offline_units;
 pub mod order;
 pub mod order_log;
+#[path = "goals/patrol.rs"]
 pub mod patrol;
 pub mod patrol_group;
 pub mod physics;
@@ -172,6 +191,7 @@ pub mod rally;
 pub mod rec;
 pub mod research;
 pub mod rts_player_save;
+#[path = "goals/rust_goal/mod.rs"]
 pub mod rust_goal;
 pub mod save_prim;
 pub mod script;
@@ -222,6 +242,7 @@ pub mod ucp_people;
 pub mod ucs_impact;
 pub mod ucs_shots;
 pub mod ucx_transports;
+#[path = "goals/uh_body.rs"]
 pub mod uh_body;
 pub mod unit_bulk;
 pub mod unit_calls;
@@ -237,6 +258,7 @@ pub mod shared_formations;
 pub mod unit_save;
 pub mod unit_save_views;
 pub mod unit_sweep;
+#[path = "goals/unload.rs"]
 pub mod unload;
 pub mod upd_entry;
 pub mod update;
@@ -268,6 +290,8 @@ pub mod uu_world;
 pub mod uu_world_ops;
 #[cfg(test)]
 mod uu_world_tests;
+#[path = "goals/waypoints.rs"]
 pub mod waypoints;
+#[path = "goals/world.rs"]
 pub mod world;
 pub mod world_save;
