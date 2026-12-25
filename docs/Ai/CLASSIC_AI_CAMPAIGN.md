@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+The [hiring comparison](CLASSIC_HIRING_CENTERS.md) follows workers
+from payment to their first delivery. From Bronze onward, when
+Classic has more idle centers than hires, it prefers exits away
+from visible armed enemies. Nine of twenty test games changed.
+More workers made a delivery, although two late battles left
+substantially smaller armies.
+
 The [emergency reserve study](CLASSIC_MINE_RESERVES.md) follows
 one surviving miner through the next training decision. From
 Bronze, a weaker army can now pay for a single replacement while

@@ -66,6 +66,20 @@ class Combat(unittest.TestCase):
             cf.policies("stockWave", "meetTrees", ("resource.lua",), 0, True, False)
 
     def test_factory_queue_and_relief_replacements_are_independent(self):
+        unit = ("units.lua",)
+        for arm in ("clearIdle", "clearSingle"):
+            self.assertEqual(cf.policies("clearHire", arm, unit, 0, False, False, replace_after="units.lua"),
+                             (unit, unit))
+            self.assertEqual(cf.passive_marker("clearHire", arm, unit), "defense.thin")
+            self.assertIsNone(cf.passive_marker("clearHire", arm, ("militia.lua",)))
+        for arm in ("clearSingle", "visibleSingle", "visibleFree"):
+            self.assertEqual(cf.policies("oreSingle", arm, unit, 0, False, False, replace_after="units.lua"),
+                             (unit, unit))
+            self.assertIsNone(cf.passive_marker("oreSingle", arm, unit))
+        self.assertEqual(cf.policies("oreSlot", "guardHire", unit, 0, False, False, replace_after="units.lua"),
+                         (unit, unit))
+        with self.assertRaises(ValueError):
+            cf.policies("oreSlot", "guardHire", ("militia.lua",), 0, False, False, replace_after="militia.lua")
         pair = ("militia.lua", "units.lua")
         for base, arm, file in (("oreSlot", "queueSlot", "units.lua"),
                                 ("queueSlot", "coverSlot", "militia.lua")):
