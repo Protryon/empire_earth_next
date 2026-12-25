@@ -108,3 +108,44 @@ both sides, included the following.
 - Direct comparisons with the preceding Rust build matched all 2,608 capture digests. The counts were
   636 for ordinary games, 644 for late games, 18 for effects, 682 for calamities and 628 for scenarios.
   Both builds failed the older C++ comparisons. The reference files and thresholds are unchanged.
+
+## Batches 37 through 41
+
+The [worker and statistics pass](rust-base1.md#player-statistics-and-worker-messages-batch-37) gave the
+loader and physics separate message types. The simulation and the match report now use the same 31
+statistics. [Save errors](rust-base1.md#save-errors-batch-38) propagate through field reads and writes,
+including short reads. [Physics](rust-base1.md#physics-timing-and-save-errors-batch-40) distinguishes
+a timeout from a signalled event. Both [civilization loaders](rust-base1.md#civilization-file-and-builder-errors-batch-41)
+now share one implementation. A failed load leaves the current edit alone.
+
+[Batch 39](shared-messages.md#change-of-host) added a three-player check for a host leaving during a
+cinematic. On the batch 41 run the old host exited in 0.52 s. Only the new host could skip the next
+cinematic with F1. The survivors matched at 2,465 ticks. After a crash between turns, they waited about
+91 seconds and matched at 1,947 ticks. A [crash during a broadcast](rust-game1.md#losing-part-of-the-last-turn-25-december-2026)
+can still split a turn. The protocol and retry policy have not changed. The [weather runs](rust-dx1.md#rain-and-snow)
+also covered rain and snow separately, with a clear-sky control.
+
+| Linux check | 37 | 38 | 41 |
+| --- | ---: | ---: | ---: |
+| Rust tests passed, with 10 ignored | 10,640 | 10,644 | 10,649 |
+| Matched command ticks plus late-game ticks | 18,516 + 2,744 | 18,516 + 2,744 | 18,516 + 2,744 |
+| Matched AI trace lines | 31,675 | 31,675 | 31,675 |
+| Save continuations matched | 32 | 32 | 32 |
+| Live exercises passed | 8 | 8 | 8 |
+| Core render views passed | 27 | 27 | 27 |
+
+Each column compares the preceding and current Rust builds with the same scripts. The 32 restores
+include 18 ordinary saves, 12 across six settings and two at 2,401 seconds with calamities. Each build
+also passed all 28 scenarios, the 9,358-line editor replay, crossings and the game without weather.
+The older C++ comparisons failed on both sides. The direct comparisons matched all 636 ordinary and
+644 late capture digests at each step. Batch 41 and batch 35 matched on the 102 direct UI checks.
+The frozen images still differ on Linux. The images and limits are unchanged.
+
+With the loopback test fix and the newer Classic scripts, the integration build passed 10,650 tests
+with 10 ignored. It matched batch 36 on all six games and 30,508 AI trace lines, both late games
+and the editor replay. The 28 scenarios and eight live exercises passed.
+
+After merging Classic's pursuit checks at `0cc0aa3ece`, both game profiles built again and
+10,652 tests passed with 10 ignored. The same six games matched on all 18,516 ticks and
+30,508 AI trace lines. Both late games, the editor replay, the 28 scenarios and the eight
+live exercises passed again.
