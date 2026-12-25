@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+In the [ranged escort study](CLASSIC_RANGED_ESCORTS.md), Classic
+marched with a median of two engines and 14 escorts. In the
+10–14 escort band, adding shooters cleared 63 of 88 positions.
+Extra melee cleared 56 and extra siege cleared 40. With at least
+15 escorts, extra siege cleared the most positions. The advantage
+of ranged recruits was largest in the Middle Ages.
+
 The [siege muster study](CLASSIC_SIEGE_MUSTER.md) found a free
 Basilisk left behind when an army asked for Trebuchets. Classic
 now takes available replacements and gives the first two siege
