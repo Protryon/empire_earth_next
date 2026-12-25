@@ -93,7 +93,7 @@ pub fn save_calamities(data: &[u8]) {
         let mut loaded = CalamityHelper::new(None);
         let mut file = MemoryFile::new(MemoryBuffer::over(data.into(), 1024, true));
         file.state_mut().rewind();
-        if persist_parts::pch_load(&store, &mut loaded, CURRENT.0, CURRENT.1, file.as_mut(), world).is_ok() {
+        if persist_parts::pch_load(&store, &mut loaded, SaveVersion::CURRENT, file.as_mut(), world).is_ok() {
             let helper = world.calamity_helpers.insert(loaded);
             persist_parts::pch_repair(&store, helper, world);
         }

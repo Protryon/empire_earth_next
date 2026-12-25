@@ -1,8 +1,8 @@
 //! The chunks of a saved game and their typed I/O. File tags and scalar widths follow the existing save format. A save
 //! owns the list of its chunks, a load one chunk at a time, so nothing here is shared or locked.
 
-use ee_render::effects::state::SaveVersion;
 use ee_sim::ids::{EffectManagerHandle, EnvironmentHandle};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::Arc;
@@ -232,28 +232,31 @@ impl SaveChunk {
         }
     }
 
-    fn save(&self, major: u32, minor: u32, file: &mut GameFile, world: &mut ee_sim::World) -> fs::Result<()> {
+    fn save(&self, version: SaveVersion, file: &mut GameFile, world: &mut ee_sim::World) -> fs::Result<()> {
         use super::{map_more, persist_parts as parts, persist_world, weather};
         match self {
             Self::Checksum(set) => parts::save_checksum(set, file),
             Self::Seed(seed) => file.write_text(&seed.to_le_bytes()).and_then(whole_seed),
             Self::Camera(point) => point_3d_save(point, file),
-            Self::Players(players) => parts::save_players(players, major, minor, file, world),
-            Self::World(chunk) => persist_world::save(&chunk.snapshot, major, minor, file, chunk.source, world),
-            Self::Multiplayer(physics) => parts::pmh_save(physics.as_ref(), major, minor, file, world),
-            Self::Calamities(_) => parts::pch_save(major, minor, file, world),
+            Self::Players(players) => parts::save_players(players, version, file, world),
+            Self::World(chunk) => persist_world::save(&chunk.snapshot, version, file, chunk.source, world),
+            Self::Multiplayer(physics) => parts::pmh_save(physics.as_ref(), version, file, world),
+            Self::Calamities(_) => parts::pch_save(version, file, world),
             Self::Object(chunk) => {
                 let owner = chunk.world_owner;
                 match chunk.object {
-                    SavedObject::Map(object) => map_more::save(owner, object, file, major, minor, world),
-                    SavedObject::Scenario(object) => {
-                        Error::check(ee_sim::scenario::entry::manager_save_for(world, object, file, (major, minor)))
-                    }
+                    SavedObject::Map(object) => map_more::save(owner, object, file, world),
+                    SavedObject::Scenario(object) => Error::check(ee_sim::scenario::entry::manager_save_for(
+                        world,
+                        object,
+                        file,
+                        (version.major, version.minor),
+                    )),
                     SavedObject::Effects(object) => fx_world::save_effects(
                         owner,
                         object.and_then(|object| fx_world::manager(owner, object)).as_deref(),
                         file,
-                        SaveVersion::new(major, minor),
+                        version,
                         world,
                     ),
                     SavedObject::Environment(manager) => weather::save(owner, manager, file, world),
@@ -264,8 +267,7 @@ impl SaveChunk {
 
     fn load(
         &mut self,
-        major: u32,
-        minor: u32,
+        version: SaveVersion,
         file: &mut GameFile,
         destination: LoadDestination<'_>,
         world: &mut ee_sim::World,
@@ -280,22 +282,26 @@ impl SaveChunk {
                 result.and_then(whole_seed)
             }
             Self::Camera(point) => point_3d_load(file).map(|v| *point = v),
-            Self::Players(players) => parts::load_players(destination, players, major, minor, file, world),
-            Self::World(chunk) => persist_world::load(&mut chunk.snapshot, major, minor, file, destination, world),
-            Self::Multiplayer(_) => parts::pmh_load(major, minor, file, destination, world),
+            Self::Players(players) => parts::load_players(destination, players, version, file, world),
+            Self::World(chunk) => persist_world::load(&mut chunk.snapshot, version, file, destination, world),
+            Self::Multiplayer(_) => parts::pmh_load(version, file, destination, world),
             Self::Calamities(helper) => {
                 let helper = helper.as_mut().expect("a chunk made for loading");
-                parts::pch_load(destination.owner, helper, major, minor, file, world)
+                parts::pch_load(destination.owner, helper, version, file, world)
             }
             Self::Object(chunk) => match chunk.object {
-                SavedObject::Map(object) => map_more::load(destination.owner, object, file, major, minor, world),
-                SavedObject::Scenario(object) => {
-                    Error::check(load_scenario_manager(object, file, (major, minor), destination.source, world))
-                }
+                SavedObject::Map(object) => map_more::load(destination.owner, object, file, version, world),
+                SavedObject::Scenario(object) => Error::check(load_scenario_manager(
+                    object,
+                    file,
+                    (version.major, version.minor),
+                    destination.source,
+                    world,
+                )),
                 SavedObject::Effects(object) => fx_world::load_effects(
                     object.and_then(|object| fx_world::manager(destination.owner, object)).as_deref(),
                     file,
-                    SaveVersion::new(major, minor),
+                    version,
                     world,
                 ),
                 SavedObject::Environment(manager) => weather::load(destination.owner, manager, file, world),
@@ -391,14 +397,13 @@ impl Drop for ChunkFile<'_> {
 /// The borrowed file is always dropped before the chunk is finalized.
 pub(super) fn save_chunk(
     chunk: &mut fs::Chunk,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     item: &SaveChunk,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
-    chunk.save_persistent(major, minor, |payload| {
+    chunk.save_persistent(version.major, version.minor, |payload| {
         let mut file = ChunkFile::new(payload);
-        item.save(major, minor, file.file(), sim_world).map(|()| item.tag())
+        item.save(version, file.file(), sim_world).map(|()| item.tag())
     })
 }
 
@@ -413,7 +418,7 @@ pub(super) fn load_chunk(
         let mut item = kind.create(destination, sim_world);
         let loaded = {
             let mut file = ChunkFile::new(payload);
-            item.load(major, minor, file.file(), destination, sim_world)
+            item.load(SaveVersion::new(major, minor), file.file(), destination, sim_world)
         };
         match loaded {
             Ok(()) => Ok(item),
@@ -583,7 +588,7 @@ mod tests {
     fn seed_chunk_keeps_the_tag_version_and_little_endian_payload() {
         let sim_world = &mut ee_sim::World::new();
         let mut chunk = fs::Chunk::new();
-        assert_eq!(save_chunk(&mut chunk, 3, 4, &SaveChunk::Seed(0x1234_5678), sim_world), Ok(()));
+        assert_eq!(save_chunk(&mut chunk, SaveVersion::new(3, 4), &SaveChunk::Seed(0x1234_5678), sim_world), Ok(()));
         assert_eq!((chunk.major, chunk.minor, chunk.tag), (3, 4, EEPersistentTag::kPersistentSeed as i32));
         assert_eq!(chunk.chunk_size, 4);
         assert_eq!(chunk.payload().unwrap().contents(), &[0x78, 0x56, 0x34, 0x12]);
