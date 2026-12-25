@@ -148,6 +148,8 @@ pub struct OpponentRow {
     pub computer: Option<ComputerChoice>,
     /// port: the dialog's choice of them (OK sends it where it differs)
     pub chosen: Option<ComputerChoice>,
+    /// Tint for the player's name.
+    pub color: Option<[u8; 3]>,
 }
 
 impl OpponentRow {
@@ -172,6 +174,8 @@ pub struct Snapshot {
     pub hostile_label: String,
     pub local_name: String,
     pub local_civ: String,
+    /// Tint for the local player's name.
+    pub local_color: Option<[u8; 3]>,
     pub local_resources: [i32; 5],
     pub teams_locked: bool,
     pub rows: Vec<OpponentRow>,
@@ -284,6 +288,7 @@ impl Snapshot {
                         tributes,
                         computer: p.computer,
                         chosen: p.computer,
+                        color: host.player_color(opponent, sim_world).map(color_bytes),
                     });
                 }
             }
@@ -303,6 +308,7 @@ impl Snapshot {
             hostile_label,
             local_name,
             local_civ,
+            local_color: host.player_color(current, sim_world).map(color_bytes),
             local_resources,
             teams_locked,
             rows,
@@ -603,6 +609,30 @@ impl DiplomacyDialog {
         // Local player row (controls 11..=18: `tahoma_14`, white, centered, `mBackgroundOpacity = 0.3`)
         let row_font = theme::sans(iced_core::font::Weight::Normal);
         let cell_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.3);
+        // Keep one size for every row. Only an editable computer has an arrow beside its name.
+        let name_rect = theme::scale_frac_rect([COL_NAME[0], LOCAL_Y0, COL_NAME[1], LOCAL_Y1], size);
+        let arrow_w = if self.menu_offered() { (20.0 * sy).round() } else { 0.0 };
+        let name_text_rect = Rectangle { width: name_rect.width - arrow_w, ..name_rect };
+        let names: Vec<_> = self.snapshot.rows.iter().map(|row| self.snapshot.name_label(row)).collect();
+        let name_font = tk.table_name_font(
+            self.snapshot
+                .rows
+                .iter()
+                .zip(&names)
+                .filter(|(row, _)| row.computer.is_some())
+                .map(|(_, name)| name.as_str()),
+            name_text_rect,
+            cell_font(&tk, font(Control::Name), name_rect),
+        );
+        let place_name = |label: &str, color: Option<[u8; 3]>, y0: f32, y1: f32| -> Element<'_, Message, R> {
+            let r = theme::scale_frac_rect([COL_NAME[0], y0, COL_NAME[1], y1], size);
+            let label = tk.ellipsized_name(label, r, name_font);
+            let text = tk.label(&label, r, name_font, 0.0, Align::Center, false, readable_name_color(color));
+            let c = iced_widget::container(placed(text)).width(Length::Fill).height(Length::Fill).style(move |_| {
+                iced_widget::container::Style { background: Some(cell_bg.into()), ..Default::default() }
+            });
+            theme::place(c, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
+        };
         let place_cell =
             |label: String, control: Control, cols: [f32; 2], y0: f32, y1: f32| -> Element<'_, Message, R> {
                 let r = theme::scale_frac_rect([cols[0], y0, cols[1], y1], size);
@@ -644,7 +674,7 @@ impl DiplomacyDialog {
         // Local status indicator (`textures\Network.sst`, control 11)
         layers.push(place_status(LOCAL_Y0, LOCAL_Y1, human_bg));
 
-        layers.push(place_cell(self.snapshot.local_name.clone(), Control::Name, COL_NAME, LOCAL_Y0, LOCAL_Y1));
+        layers.push(place_name(&self.snapshot.local_name, self.snapshot.local_color, LOCAL_Y0, LOCAL_Y1));
         layers.push(place_cell(self.snapshot.local_civ.clone(), Control::Civilization, COL_CIV, LOCAL_Y0, LOCAL_Y1));
         for (k, amount) in self.snapshot.local_resources.iter().enumerate() {
             layers.push(place_cell(
@@ -679,7 +709,7 @@ impl DiplomacyDialog {
             // Name, Civilization, and Stance (`tahoma_14`, white, centered); port: a computer's name with its AI and
             // difficulty, for a player who may change them a box with the combo arrow that opens their menu
             // (highlighted when changed)
-            let name = self.snapshot.name_label(row);
+            let name = &names[idx];
             if row.computer.is_some() && self.menu_offered() {
                 let nr = theme::scale_frac_rect([COL_NAME[0], y0, COL_NAME[1], y1], size);
                 let mut skin = tribute_skin.clone();
@@ -688,13 +718,13 @@ impl DiplomacyDialog {
                     skin.border_color = theme::BUTTON_FOCUS_COLOR;
                 }
                 let key = COMPUTER_KEYS.get(row.row_index).copied().unwrap_or("computer");
-                let arrow_w = (20.0 * sy).round();
                 let text_rect = Rectangle { width: nr.width - arrow_w, ..nr };
-                // port: in the names' font at their size (the cell's height, no border), centred as they are
-                let name_font = cell_font(&tk, font(row.control(Cell::Name)), nr);
-                let label = tk.label(&name, text_rect, name_font, 0.0, Align::Center, false, skin.text_color);
-                let button =
-                    FlatButton::new(skin, key, name).placed_label(label).on_press(Message::ToggleComputerMenu(idx));
+                let color = if row.chosen != row.computer { skin.text_color } else { readable_name_color(row.color) };
+                let shown = tk.ellipsized_name(name, text_rect, name_font);
+                let label = tk.label(&shown, text_rect, name_font, 0.0, Align::Center, false, color);
+                let button = FlatButton::new(skin, key, name.clone())
+                    .placed_label(label)
+                    .on_press(Message::ToggleComputerMenu(idx));
                 layers.push(theme::place(button, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
                 let arrow = image(self.assets.combo_arrow.clone())
                     .width(Length::Fill)
@@ -703,7 +733,7 @@ impl DiplomacyDialog {
                 let ax = nr.x + nr.width - arrow_w;
                 layers.push(theme::place(arrow, ax, nr.y, Length::Fixed(arrow_w), Length::Fixed(nr.height)));
             } else {
-                layers.push(place_cell(name, row.control(Cell::Name), COL_NAME, y0, y1));
+                layers.push(place_name(name, row.color, y0, y1));
             }
             layers.push(place_cell(row.civilization.clone(), row.control(Cell::Civilization), COL_CIV, y0, y1));
             let stance_text = if row.their_stance_friendly {
@@ -824,6 +854,24 @@ impl DiplomacyDialog {
         )
     }
 }
+
+fn color_bytes(color: [f32; 3]) -> [u8; 3] {
+    color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// port: a name's text in its player's colour, lifted toward white (the hue kept) until its weighted sRGB brightness is at
+/// least [`NAME_BRIGHTNESS`]: dark blue, red or purple text stays readable on the dialog's near-black cells. White
+/// when the colour is not known.
+fn readable_name_color(color: Option<[u8; 3]>) -> Color {
+    let Some(rgb) = color else { return Color::WHITE };
+    let c = rgb.map(|v| f32::from(v) / 255.0);
+    let brightness = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let mix = if brightness < NAME_BRIGHTNESS { (NAME_BRIGHTNESS - brightness) / (1.0 - brightness) } else { 0.0 };
+    Color::from_rgb(c[0] + (1.0 - c[0]) * mix, c[1] + (1.0 - c[1]) * mix, c[2] + (1.0 - c[2]) * mix)
+}
+
+/// The least weighted sRGB brightness of a player's name in the dialog (white is 1).
+const NAME_BRIGHTNESS: f32 = 0.6;
 
 /// port: `font` fixed at the size a name cell `rect` (no border) gives it, so a computer's menu box and its list draw
 /// as large as the players' names whatever their own boxes' heights.

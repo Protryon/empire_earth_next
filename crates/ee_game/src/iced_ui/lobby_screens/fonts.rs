@@ -72,6 +72,13 @@ pub fn lobby_label(
     Some((lobby_text(cache, font, scale, content, color)?, size))
 }
 
+/// port: `content` as it fits `width` pixels in the lobby's `font`: whole, or cut where "..." after it still fits (a
+/// long player name ran into the next column).
+pub fn lobby_fitting(cache: &FontCache, font: LobbyFont, scale: f32, content: &str, width: f32) -> String {
+    let Some(f) = cache.get(Face::Sans, font.px(scale), font.bold) else { return content.to_owned() };
+    f.fit_name(content, width)
+}
+
 /// [`lobby_label`] as an element its own size (the text's width, the font's line height), so a container places it
 /// as the lobby's `Label` places its text in a taller control (`VertAlign: Center`, `HorzAlign: Center`).
 pub fn lobby_sized_label(
