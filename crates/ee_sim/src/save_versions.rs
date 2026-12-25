@@ -11,7 +11,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 303);
+pub const CURRENT: (u32, u32) = (0, 304);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -271,6 +271,12 @@ pub fn EESaveHasRememberedParts(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 303
 }
 
+/// From 0.304 a save of a game with several people has the lengths of its scenario's voices, and who the queued
+/// messages are for.
+pub fn EESaveHasSharedMessages(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 304
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,6 +335,7 @@ mod tests {
         assert!(
             !EESaveHasRememberedParts(0, 302) && EESaveHasRememberedParts(0, 303) && EESaveHasRememberedParts(1, 0)
         );
+        assert!(!EESaveHasSharedMessages(0, 303) && EESaveHasSharedMessages(0, 304) && EESaveHasSharedMessages(1, 0));
         assert!(!EESaveHasTextureLayers(0, 301) && EESaveHasTextureLayers(0, 302) && EESaveHasTextureLayers(1, 0));
         assert!(!EESaveHasHealGoals(0, 296) && EESaveHasHealGoals(0, 297) && EESaveHasHealGoals(1, 0));
         assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));

@@ -217,6 +217,9 @@ pub struct ScenarioManager {
     pub timed: EeScenarioTimedQueue,
     pub data: EeScenarioManagerData,
     pub messages: EeScenarioMessages,
+    /// how long the voices are, as the host measured them (`shared_messages`)
+    pub(super) voices: std::collections::BTreeMap<u32, u32>,
+    pub(super) voices_restored: bool,
     pub media_strings: EESMMediaStrings,
 }
 
@@ -244,6 +247,8 @@ impl ScenarioManager {
                 import_errors: EeScenarioStrings { items: Vec::new() },
             },
             messages: EeScenarioMessages { items: Vec::new() },
+            voices: Default::default(),
+            voices_restored: false,
             media_strings: EESMMediaStrings::new(),
         }
     }
@@ -270,6 +275,9 @@ pub struct ScenarioStore {
     capture_rounds: u32,
     /// Presentation order across manager replacements and scenario resets.
     pub(super) dialog_serial: u64,
+    pub(super) shared_manager: Option<ScenarioManagerId>,
+    /// A loaded world's queue until the scenario chunk is available.
+    pub(super) saved_messages: super::shared_messages::SavedMessages,
     managers: Arena<ScenarioManagerId, ScenarioManager>,
     elements: Arena<ScenarioElementId, ScenarioElement>,
     cond_entries: Arena<ScenarioCondEntryId, EeScenarioTConditionWrapper>,
@@ -305,6 +313,9 @@ impl ScenarioStore {
     }
 
     pub fn remove_manager(&mut self, id: ScenarioManagerId) {
+        if self.shared_manager == Some(id) {
+            self.shared_manager = None;
+        }
         if let Some(mut m) = self.managers.remove(id) {
             for list in &mut m.lists.lists {
                 for eid in std::mem::take(list) {

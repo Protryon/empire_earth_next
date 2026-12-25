@@ -363,6 +363,10 @@ impl WorldCell {
         *self.dialog.lock().unwrap() = key.map(|key| (key, id));
     }
 
+    pub(crate) fn retire_dialog(&self) -> bool {
+        self.dialog.lock().unwrap().take().is_some()
+    }
+
     pub(crate) fn dialog_for(&self, key: usize) -> Option<ee_sim::scenario::round::DialogId> {
         self.dialog.lock().unwrap().filter(|(current, _)| key == *current).map(|(_, id)| id)
     }
@@ -1636,7 +1640,8 @@ mod tests {
         assert_ne!(id, next);
         assert_eq!(first.dialog_for(41), None);
         assert_eq!(first.dialog_for(43), Some(next));
-        first.route_dialog(None, next);
+        assert!(first.retire_dialog());
+        assert!(!first.retire_dialog());
         assert_eq!(first.dialog_for(43), None);
     }
 

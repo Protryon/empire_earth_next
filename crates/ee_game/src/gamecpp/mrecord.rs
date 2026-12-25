@@ -253,6 +253,17 @@ pub(crate) fn rectangle(m: &NetMessage) -> ee_base::math::types::GeRectangle {
     ee_base::math::types::GeRectangle { bottom: number(0), left: number(4), right: number(8), top: number(12) }
 }
 
+pub(super) fn voice_orders(
+    voices: &[ee_sim::scenario::shared_messages::Voice],
+) -> impl Iterator<Item = NetMessage> + '_ {
+    use ee_sim::scenario::shared_messages::Voice;
+    voices.chunks(Voice::PER_ORDER).map(|part| {
+        let mut message = new_record(GameMessageKind::VoiceLengths, &[]);
+        list_assign_slice(&mut message, &Voice::write_all(part));
+        message
+    })
+}
+
 impl EeGamecppMrValue<'_> {
     fn numeric(&self) -> NumericValue {
         if self.is_float {
@@ -579,8 +590,12 @@ mod tests {
             nemsg::set_for_specific_slot(&mut m, Some(NetSlot::Client(3)));
             m
         };
-        // (the digest was taken when the end of a cinematic was no message of the network)
-        let kinds = || GameMessageKind::ALL.into_iter().filter(|&kind| kind != GameMessageKind::EndCinematic);
+        // This digest predates the two scenario messages. Each has its own wire test.
+        let kinds = || {
+            GameMessageKind::ALL
+                .into_iter()
+                .filter(|kind| !matches!(kind, GameMessageKind::EndCinematic | GameMessageKind::VoiceLengths))
+        };
         for kind in kinds() {
             add(nemsg::export_msg_bytes(&order(kind)));
         }
@@ -609,6 +624,30 @@ mod tests {
             add(nemsg::export_msg_bytes(&m));
         }
         assert_eq!((count, digest), (130, 0xf78c_b3a4_d185_a0f0));
+    }
+
+    #[test]
+    fn voice_lengths_fit_each_packet_and_reassemble_in_order() {
+        use crate::lle::nemsg;
+        use ee_sim::scenario::shared_messages::Voice;
+        assert!(voice_orders(&[]).next().is_none());
+        let voices: Vec<_> =
+            (0..(Voice::PER_ORDER as u32 * 2 + 1)).map(|effect| Voice { effect, ms: 256 + effect }).collect();
+        let mut received = Vec::new();
+        let mut lengths = Vec::new();
+        for order in voice_orders(&voices) {
+            let wire = nemsg::export_msg_bytes(&order);
+            assert_eq!(wire.len(), export_size(&order) as usize);
+            assert!(wire.len() <= 0x200);
+            assert_eq!(wire[1], 0xb1);
+            assert!(import(&wire[..wire.len() - 1]).is_none());
+            let copy = import(&wire).unwrap();
+            let part = Voice::read_all(list(&copy)).unwrap();
+            lengths.push(part.len());
+            received.extend(part);
+        }
+        assert_eq!(lengths, [Voice::PER_ORDER, Voice::PER_ORDER, 1]);
+        assert_eq!(received, voices);
     }
 
     #[test]

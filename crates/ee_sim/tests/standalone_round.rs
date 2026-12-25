@@ -502,3 +502,114 @@ fn partially_consumed_duplicate_timers_keep_their_queue_positions() {
     assert_eq!(dest.scenario().manager(copy.victory.manager).unwrap().timed.entries, expected);
     assert_eq!(copy.checkpoint(&mut dest).unwrap(), bytes);
 }
+
+#[test]
+fn private_then_broadcast_dialogue_runs_on_every_seat_and_survives_a_checkpoint() {
+    use ee_sim::{
+        scenario::{effect::apply_offline, lists::ScenarioElementKind::Effects, shared_messages::Voice},
+        units::player_kind::EeUnitsPlayerKindTag,
+        world::{game_hooks::WorldStore, outputs::Output},
+    };
+
+    fn roster() -> World {
+        let mut world = World::new();
+        for number in [1, 2] {
+            let seat = PlayerId::new(number).unwrap();
+            let mut player = Box::new(Player::new());
+            player.rts.player_id = seat;
+            player.kind.kind = EeUnitsPlayerKindTag::Human;
+            world.set_player(seat, player);
+        }
+        world.set_standalone_rate(2, 1.);
+        world
+    }
+
+    for number in [1, 2] {
+        let mut world = roster();
+        let manager = new_offline_manager(world.scenario_mut());
+        world.world_record.scenario_manager = Some(manager);
+        world.begin_scenario_messages(true, false);
+        let mut round = OfflineRound {
+            victory: OfflineVictory {
+                manager,
+                enabled: false,
+                cinematic: false,
+                scenario: true,
+                local: PlayerId::new(number),
+                wonders: 0,
+            },
+            difficulty: 1,
+            time_of_day: 0.,
+            speed: 1.,
+        };
+        let ids = [(7, "For the first player."), (3, "For everyone.")].map(|(recipient, line)| {
+            let store = world.scenario_mut();
+            let id = store.new_element(Effects);
+            store.manager_mut(manager).unwrap().lists.list_mut(Effects).push(id);
+            let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+            effect.fields.id = recipient;
+            effect.fields.kind = 4;
+            effect.fields.media_action = 2;
+            effect.fields.message_player = recipient;
+            effect.fields.duration = 1;
+            effect.message.assign_bytes(line.as_bytes());
+            if recipient == 7 {
+                effect.file_name.assign_bytes(b"host-only.wav");
+            }
+            id
+        });
+        assert_eq!(world.speaking_effects(), [(7, b"host-only.wav".to_vec())]);
+        // Even the guest without the file receives the host's timing. The
+        // first message lasts 700 + 300 + 1000 ms, the second lasts 1000.
+        world.set_voices(vec![Voice { effect: 7, ms: 700 }]);
+        let session = WorldStore::new(world);
+        for id in ids {
+            session.update(|world| apply_offline(&session, &mut round.victory, id, false, &mut 0., world)).unwrap();
+        }
+        let step = |session: &WorldStore, round: &mut OfflineRound| {
+            session.update(|world| {
+                assert_eq!(round.run(session, world), Ok(0));
+                world
+                    .take_outputs()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|output| match output {
+                        Output::ScenarioDialog { message, .. } => Some(message.text.bytes_vec()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        let private = step(&session, &mut round);
+        if number == 1 {
+            assert_eq!(private, [b"For the first player.".to_vec()]);
+        } else {
+            assert!(private.is_empty());
+        }
+        let receipt =
+            session.inspect(|world| world.scenario().manager(manager).unwrap().fields.showing_dialog.unwrap());
+        assert!(!session.update(|world| round.complete_dialog(world, receipt, false)));
+        assert!(step(&session, &mut round).is_empty());
+        let saved = session.update(|world| round.checkpoint(world).unwrap());
+        let mut resumed = roster();
+        let mut copy = OfflineRound::restore(&mut resumed, &saved).unwrap();
+        assert_eq!(copy.checkpoint(&mut resumed).unwrap(), saved);
+        assert!(resumed.speaking_effects().is_empty());
+        let resumed = WorldStore::new(resumed);
+        for (session, round) in [(&session, &mut round), (&resumed, &mut copy)] {
+            for _ in 0..2 {
+                assert!(step(session, round).is_empty());
+            }
+            assert_eq!(step(session, round), [b"For everyone.".to_vec()]);
+            assert!(!session.update(|world| round.complete_dialog(world, receipt, false)));
+            for _ in 0..2 {
+                assert!(step(session, round).is_empty());
+            }
+            session.inspect(|world| {
+                let manager = world.scenario().manager(round.victory.manager).unwrap();
+                assert!(manager.messages.items.is_empty());
+                assert!(manager.fields.showing_dialog.is_none());
+            });
+        }
+    }
+}

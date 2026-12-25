@@ -791,6 +791,7 @@ fn restore_persistents(
     let session = owner.shared();
     let destination = super::persistent::LoadDestination { owner, session: &session, source };
     let mut tile_types = None;
+    sim_world.scenario_mut().stage_messages(Default::default());
     let n = tags.len();
     for i in 0..n {
         crate::ui_runtime::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
@@ -829,6 +830,7 @@ fn restore_persistents(
         }
     }
     let staged = sim_world.staged_game.fields;
+    sim_world.scenario_mut().install_staged_messages(staged.scenario_manager).map_err(|_| Error::Failed)?;
     if let Some(types) = tile_types {
         super::persist_world::install_tile_types(sim_world, staged.map, types);
     }

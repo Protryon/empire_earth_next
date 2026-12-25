@@ -19,6 +19,7 @@ use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::record_member;
 use crate::netmsg::units;
+use crate::scenario::shared_messages::Voice;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_body::Replacement;
 use ee_data::known;
@@ -270,6 +271,9 @@ pub struct LoadingReplies {
     main_slots: Vec<u8>,
     main_count: u8,
     loading_slots: Vec<u8>,
+    /// Local measurements for this load only. Even the host applies them
+    /// through its broadcast orders, in the same sequence as the clients.
+    pub voices: Vec<Voice>,
 }
 
 impl LoadingReplies {
@@ -555,6 +559,13 @@ fn accepted_edit<'r>(
     }
     if message_type == Kind::ModCommand {
         return Some(AcceptedEdit::Mod(AcceptedModCommand { slot, bytes: list.to_vec() }));
+    }
+    if message_type == Kind::VoiceLengths {
+        // (the server stamps its clients' orders with their own slots)
+        if slot != crate::ids::NetSlot::Host.raw() {
+            return None;
+        }
+        return Voice::read_all(list).map(AcceptedEdit::Voices);
     }
     if message_type == Kind::Resign {
         return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));

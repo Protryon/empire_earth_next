@@ -16,6 +16,7 @@ pub enum AcceptedEdit<'r> {
     Cheat(AcceptedCheat),
     /// port: a mod's command, for the mods' handlers
     Mod(AcceptedModCommand),
+    Voices(Vec<Voice>),
 }
 
 /// A mod's command. The slot is the one the message came from; what the bytes say is checked when it runs.

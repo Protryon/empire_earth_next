@@ -1909,7 +1909,6 @@ pub(crate) struct ScenarioContext<'w> {
     /// The live physics driver supplies this at scenario admission. Legacy
     /// standalone saves reconstruct it from tick duration and speed.
     pub(super) physics: Option<super::entry::ScenarioPhysics>,
-    #[cfg(not(test))]
     pub(super) offline_local: Option<crate::ids::PlayerId>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     // Only live triggers and pending effects access the unit arena.
