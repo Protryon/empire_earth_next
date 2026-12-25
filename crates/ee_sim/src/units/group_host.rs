@@ -81,8 +81,7 @@ mod live {
             u.scale = s.scale();
             u.attack = f.attack;
             u.max_velocity = f.max_velocity;
-            let t = f.area_effect_templates;
-            u.ae_templates = [t[0] as i64, t[1] as i64, t[2] as i64, t[3] as i64];
+            u.ae_templates = f.area_effect_templates;
             u.ae_scale = f.area_effect_scale;
         }
         u
@@ -224,8 +223,8 @@ mod live {
                 pl.objects.groups.get(index).copied().flatten()
             })?
         }
-        fn area_effect_radius(&self, template: i64) -> f32 {
-            self.area_template(template as u32).expect("live area template").fields.radius
+        fn area_effect_radius(&self, template: i32) -> Option<f32> {
+            self.area_radius(template)
         }
         fn current_selection(&self) -> Option<(PlayerHandle, Option<crate::ids::GroupId>)> {
             let p = WorldView::from_world(self)?.current_player()?;

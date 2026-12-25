@@ -450,6 +450,12 @@ impl crate::World {
         self.area_templates.get(index as usize)?.as_ref()
     }
 
+    /// The radius of the area effect that a unit type names. A unit type may name none (0 or -1) or one that the data
+    /// does not have: the effect of an event or a mod sets any number, and a save keeps it.
+    pub fn area_radius(&self, index: i32) -> Option<f32> {
+        Some(self.area_template(u32::try_from(index).ok()?)?.fields.radius)
+    }
+
     /// The template references own only graphic records. Actual effects
     /// retain their own templates until the effect destructor runs.
     pub fn release_area_templates(&mut self) {

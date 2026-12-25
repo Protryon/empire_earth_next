@@ -34,6 +34,8 @@ fn native_area_templates_preserve_disabled_slots_and_reject_truncated_rows() {
     world.install_native_area_templates(&bytes).unwrap();
     assert!(world.area_template(0).is_none());
     assert_eq!(world.area_template(1).unwrap().fields.id, 7);
+    // a unit type may name no area effect, or one that the data does not have
+    assert_eq!([-1, 0, 1, 2].map(|index| world.area_radius(index)), [None, None, Some(0.0), None]);
     assert!(world.install_native_area_templates(&bytes).is_err());
 }
 

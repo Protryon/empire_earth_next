@@ -227,8 +227,8 @@ impl GroupRecords for World {
     fn selection_pair(&self, _player: impl PlayerKey) -> SelectionPair {
         SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
-    fn area_effect_radius(&self, _template: i64) -> f32 {
-        2.0
+    fn area_effect_radius(&self, template: i32) -> Option<f32> {
+        (1..=3).contains(&template).then_some(2.0)
     }
     fn current_selection(&self) -> Option<(PlayerHandle, Option<GroupId>)> {
         Some((self.current?, self.selected))
@@ -2481,6 +2481,13 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
     w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
     w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
     assert_eq!(&w.log[1..], ["clear outlines"]);
+    // an event's effect may set a number that names no area effect
+    w.u(building).ae_templates = [-1, 9, 0, 0];
+    w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
+    assert_eq!(&w.log[1..], ["clear outlines"]);
+    w.u(building).ae_templates[2] = 3;
+    w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
+    assert!(w.log[2].starts_with("outlines "));
     w.arena.clone().edit(|sim_world| dereference(&mut w, g, sim_world));
 }
 

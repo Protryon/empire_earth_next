@@ -220,7 +220,7 @@ pub struct GroupUnit {
     pub scale: f32,
     pub attack: f32,
     pub max_velocity: f32,
-    pub ae_templates: [i64; 4],
+    pub ae_templates: [i32; 4],
     pub ae_scale: f32,
 }
 
@@ -340,7 +340,8 @@ pub trait GroupRecords {
     fn viewed_unit(&self, player: impl PlayerKey) -> Option<UnitHandle>;
     fn saved_group_at(&self, player: impl PlayerKey, index: i64) -> Option<GroupId>;
     fn current_selection(&self) -> Option<(PlayerHandle, Option<GroupId>)>;
-    fn area_effect_radius(&self, template: i64) -> f32;
+    /// None for no area effect, or one that the data does not have
+    fn area_effect_radius(&self, template: i32) -> Option<f32>;
 }
 
 /// The previous reference is released first, outside the membership edit,
@@ -2970,12 +2971,11 @@ pub(super) fn selection_outlines(
             {
                 return None;
             }
-            let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;
-            Some((u.unit_type, u.ae_scale, template))
+            let radius = u.ae_templates.iter().find_map(|&t| records.area_effect_radius(t))?;
+            Some((u.unit_type, u.ae_scale * radius))
         })
     });
-    let Some((unit_type, scale, template)) = building else { return Outlines::Clear };
-    let radius = scale * records.area_effect_radius(template);
+    let Some((unit_type, radius)) = building else { return Outlines::Clear };
     let mut areas = Vec::new();
     let mut continents = Vec::new();
     for other in records.player_units(player) {
