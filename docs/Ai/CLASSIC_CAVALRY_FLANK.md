@@ -32,3 +32,27 @@ predict how often the new standing army will have riders available.
 
 The [militia test](../../tools/classic_ai/flank_tests.lua) exercises
 visibility, staging, commitments, false alarms and return orders.
+
+## Reproduce the response comparison
+
+Use the [battle setup](CLASSIC_BATTLES.md) with the old defenders
+from `a32414effa`, the current runner and `sim` set to a profile-guided
+executable. Each matchup includes the ordinary hunt response and
+the new flank on the same starting roster.
+
+```bash
+b=tools/classic_ai/battles
+out=$(mktemp -d)
+git show 27927bb664:data/ai/classic_lua/militia.lua >"$out/wing.lua"
+for suite in columns relief patrol; do
+    secs=300
+    seeds=(1913 1917 1926 1934 1936 1949)
+    by=label
+    if [[ $suite == relief ]]; then seeds=(1843 1858 1860 1874); by=defense; fi
+    if [[ $suite == patrol ]]; then seeds=(1843 1858); secs=180; fi
+    python3 -IB "$b"/run.py "$out/$suite" --suite "$suite" --exe "$sim" --both-seats \
+        --seeds "${seeds[@]}" --draws 12 --trial-militia "$out/wing.lua" --seconds "$secs" --jobs 2
+    python3 -IB "$b"/report.py "$out/$suite" --responses hunt trial --by "$by" \
+        --metrics clear guns_lost towers_down formations launched riders_hit hit_first rider_losses military_net total_net
+done
+```

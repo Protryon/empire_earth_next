@@ -81,6 +81,10 @@ can stage to the side of an approaching column and turn on visible guns.
 
 ### Getting siege to the battle
 
+In [matched town attacks](CLASSIC_TOWN_BATTERIES.md), four engines
+were the best of three sizes at a fixed budget. Six worked better
+when the attack could afford to keep the same infantry.
+
 Of 66 requested guns, only one left with the first attack. The
 [factory and purchase checks](CLASSIC_ARMY_MARCH.md) found
 interrupted searches and unaffordable orders. Classic now fits a

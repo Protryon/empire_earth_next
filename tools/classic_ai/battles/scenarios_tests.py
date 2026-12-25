@@ -16,6 +16,117 @@ import run
 
 
 class Tables(unittest.TestCase):
+    def test_town_budget_replaces_soldiers_at_current_prices(self):
+        games = list(s.cases("town-budget", 1913, 8))
+        starts = list(s.cases("town-varied", 1913, 8))
+        for fixed, original in zip(games, starts, strict=True):
+            self.assertEqual(fixed, replace(original, attack=fixed.attack, footprint=fixed.footprint))
+            guns = sum(u in s.GUNS for u in fixed.attack)
+            gun, foot = fixed.attack[0], fixed.attack[-1]
+            budget = s.cost((gun,)*4+(foot,)*35)
+            self.assertLessEqual(s.cost(fixed.attack), budget)
+            self.assertGreater(s.cost(fixed.attack+(foot,)), budget)
+            if guns == 4:
+                self.assertEqual(fixed.attack, (gun,)*4 + (foot,)*35)
+            self.assertIn(guns, (2, 4, 6))
+
+    def test_every_member_checks_all_tiles_needed_by_the_comparison(self):
+        for suite in ("town-budget", "town-varied"):
+            games = list(s.cases(suite, 1971, 8))
+            for i in range(0, len(games), 3):
+                triple = games[i:i+3]
+                tiles = {(x, y) for game in triple for _, _, x, y in game.slots()}
+                for game in triple:
+                    self.assertEqual(set(game.settings()["footprint"]), tiles)
+                    self.assertEqual(game, s.Battle.read(json.loads(json.dumps(game.record()))))
+                    with self.assertRaises(ValueError):
+                        replace(game, footprint=((0, 0),))
+
+    def test_varied_towns_hold_the_approach_constant_per_triple(self):
+        groups = list(s.cases("town-varied", 1913, 8))
+        self.assertEqual(len(groups), 6*8*3)
+        self.assertEqual(groups, list(s.cases("town-varied", 1913, 8)))
+        for two, four, six in zip(groups[::3], groups[1::3], groups[2::3], strict=True):
+            self.assertTrue(30 <= len(two.attack)-2 <= 40)
+            self.assertEqual(two, replace(four, attack=four.attack[2:]))
+            self.assertEqual(two, replace(six, attack=six.attack[4:]))
+            slots = lambda b: [p for p in b.slots() if p[1] not in s.GUNS]
+            self.assertEqual(slots(two), slots(six))
+            self.assertEqual(sum(p[1] in s.GUNS for p in four.slots()), 4)
+
+    def test_town_raids_use_period_equipment_on_both_sides(self):
+        games = list(s.cases("town-ages", 1843))
+        self.assertEqual(len({b.encounter() for b in games}), 96)
+        seen = Counter()
+        for b in games:
+            self.assertEqual(b, s.Battle.read(b.record()))
+            self.assertEqual(b.epoch, b.start_epoch)
+            self.assertGreaterEqual(b.epoch, b.minimum_epoch)
+            d = Counter(u for _, u, _, _ in b.slots())
+            self.assertEqual(d, Counter(b.attack + b.defense))
+            self.assertEqual(sum(d[n] for n in s.TOWERS), 3)
+            self.assertEqual(sum(d[n] for n in s.WALLS), 9 if b.label.startswith("wall") else 0)
+            guns = sum(u in s.GUNS for u in b.attack)
+            self.assertEqual(len(b.attack)-guns, 35)
+            seen[b.epoch, guns] += 1
+        self.assertEqual(seen, {(e, g): 4 for e in range(3, 9) for g in (0, 2, 4, 6)})
+
+    def test_start_epoch_is_explicit_only_when_needed(self):
+        b = s.siege(1843)
+        self.assertNotIn("start_epoch", b.record())
+        later = replace(b, start_epoch=4)
+        self.assertEqual((b.epoch, later.epoch), (3, 4))
+        self.assertNotEqual(b.encounter(), later.encounter())
+        self.assertNotEqual(b.settings()["token"], later.settings()["token"])
+        for invalid in (3, 4, 5, 6, 7, 9, True, 8.0):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                replace(b, attack=(s.SERPENTINE,), start_epoch=invalid)
+
+    def test_town_has_separate_artillery_guard_and_wall_controls(self):
+        games = list(s.cases("town", 1843))
+        self.assertEqual(len(games), 52)
+        self.assertEqual(len({b.encounter() for b in games}), len(games))
+        for label in ("wall-guard", "wall-static", "open-guard", "open-static"):
+            panel = [b for b in games if b.label == label]
+            [defense] = {b.defense for b in panel}
+            self.assertEqual(defense.count(s.BARRACKS), 1)
+            self.assertEqual(defense.count(s.TOWER), 3)
+            self.assertEqual(defense.count(s.WALL), 9 if label.startswith("wall") else 0)
+            self.assertEqual(sum(u in s.TROOPS for u in defense), 18 if label.endswith("-guard") else 0)
+            self.assertEqual({(b.attack.count(s.PIKE), b.attack.count(s.GUN)) for b in panel},
+                             {(n, g) for n in (30, 35, 40) for g in (0, 2, 4, 6)} | {(20, 4)})
+            self.assertEqual({b.attack for b in panel if s.cost(b.attack) == 2400},
+                             {s.army(0, 40), s.army(2, 30), s.army(4, 20)})
+
+    def test_escort_sizes_include_the_same_number_of_fighters(self):
+        games = list(s.cases("escort-size", 1843))
+        self.assertEqual(len({b.encounter() for b in games}), 60)
+        counts = Counter((b.label, len(b.attack)-b.attack.count(s.GUN), b.attack.count(s.GUN)) for b in games)
+        self.assertEqual(counts, {(label, size, guns): 2 for label in ("mixed", "pike")
+                                  for size in (6, 9, 12, 15, 18) for guns in (2, 4, 6)})
+
+    def test_muster_controls_one_constraint_per_series(self):
+        games = list(s.cases("muster", 1843))
+        self.assertEqual(len(games), 38)
+        self.assertEqual(len({b.encounter() for b in games}), 38)
+        for label, key, expect in (("members", len, 16), ("escort", lambda a: a.count(s.PIKE), 13),
+                                   ("small", s.cost, 1500), ("large", s.cost, 2100)):
+            panel = [b for b in games if b.label == label]
+            self.assertEqual({key(b.attack) for b in panel}, {expect})
+            self.assertEqual(len({b.defense for b in panel}), 2)
+            self.assertEqual({b.attack.count(s.GUN) for b in panel}, {0,1,2,4} if label == "small" else {0,1,2,4,6})
+
+    def test_patrol_changes_only_the_size_of_the_battery(self):
+        games = list(s.cases("patrol", 1843, 12))
+        self.assertEqual(len(games), 36)
+        self.assertEqual(games, list(s.cases("patrol", 1843, 12)))
+        self.assertEqual({len(x.attack) for x in games[::3]}, {6, 12, 20, 28})
+        for raid, single, battery in zip(games[::3], games[1::3], games[2::3], strict=True):
+            self.assertEqual(raid.defense.count(s.CATAPHRACT), 6)
+            self.assertNotIn(s.GUN, raid.attack)
+            for b, n in [(single, 1), (battery, 5)]:
+                self.assertEqual(b, replace(raid, label=b.label, attack=(s.GUN,)*n+raid.attack))
+
     def test_extra_frontage_and_labels_do_not_duplicate_the_same_fight(self):
         a = s.Battle("one", 1, (s.PIKE,)*6, (s.HORSE,)*7, width=8)
         self.assertEqual(a.encounter(), replace(a, width=12, label="two").encounter())
@@ -71,7 +182,7 @@ class Tables(unittest.TestCase):
 class Roster(unittest.TestCase):
     def test_all_presets_match_rosters_and_replay(self):
         for name in ("smoke", "battery", "field", "frontage", "escorts", "siege", "breach",
-                     "flank", "relief", "few", "mixed", "fuzz"):
+                     "flank", "relief", "few", "columns", "feint", "mixed", "fuzz"):
             games = list(s.cases(name, 1851))
             self.assertTrue(games)
             for b in games:
@@ -81,6 +192,15 @@ class Roster(unittest.TestCase):
                     self.assertEqual(Counter(u for seat,u,_,_ in b.slots() if seat != b.seat), Counter(b.defense))
                     self.assertEqual(b.settings()["orders"][b.seat-1], b.order)
                     self.assertEqual(b.epoch, 4 if name == "battery" else 3)
+
+    def test_non_siege_attacks_offer_no_gun_to_chase(self):
+        games = list(s.cases("feint", 6))
+        self.assertEqual(len({b.encounter() for b in games}),16)
+        self.assertEqual({b.defense.count(s.TOWER) for b in games},{0,2})
+        for b in games:
+            self.assertNotIn(s.GUN,b.attack)
+            self.assertEqual(b.response, "hunt")
+            self.assertEqual(s.cost(b.attack),s.cost([u for u in b.defense if u != s.TOWER]))
 
     def test_fixed_budgets(self):
         self.assertEqual(len(list(s.cases("field", 1))), 36)
@@ -117,6 +237,17 @@ class Roster(unittest.TestCase):
             return [x for _,u,x,_ in b.slots() if u == name]
         self.assertLess(max(xs(s.GUN)), min(xs(s.PIKE)))
         self.assertLess(max(xs(s.TOWER)), min(xs(s.WALL)))
+
+    def test_columns_change_only_the_guns_behind_the_same_approach(self):
+        games = list(s.cases("columns", 1843, 18))
+        self.assertEqual(len(games), 36)
+        self.assertEqual(games, list(s.cases("columns", 1843, 18)))
+        self.assertNotEqual(games, list(s.cases("columns", 1858, 18)))
+        self.assertEqual(Counter(g.attack.count(s.GUN) for g in games), {0:18, 4:6, 5:6, 6:6})
+        for a, b in zip(games[::2], games[1::2], strict=True):
+            self.assertEqual(tuple(a.slots()), tuple(r for r in b.slots() if r[1] != s.GUN))
+            self.assertEqual(a.response, "hunt")
+            self.assertEqual(a.defense, b.defense)
 
     def test_fuzz_is_deterministic_and_pairs_are_identical_before_treatment(self):
         for i in range(1, 101):

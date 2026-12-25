@@ -30,6 +30,7 @@ to its own [result tables](results/).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).
+* [How many guns should leave with an attack on a town?](CLASSIC_TOWN_BATTERIES.md)
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
 * [Check the home guard and the roster actually sent on a raid](CLASSIC_RAID_MUSTER.md).
 * [Refill infantry, cavalry and gun targets after losses](CLASSIC_STANDING_FORCE.md).
