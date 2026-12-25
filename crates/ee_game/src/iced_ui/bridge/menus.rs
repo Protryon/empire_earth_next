@@ -445,7 +445,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
 #[cfg(not(test))]
 fn run_save_load_event(event: SaveLoadEvent, sim_world: &mut ee_sim::World) {
     let mut host = crate::menu::menus_ffi::Form::model();
-    crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world);
+    crate::menu::save_load::dispatch(&mut host, event, sim_world);
 }
 
 /// Execute an iced command on the UI thread without synthesizing a form event.

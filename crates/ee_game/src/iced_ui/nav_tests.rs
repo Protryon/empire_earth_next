@@ -15,6 +15,27 @@ const CIV_BUILDER: ScreenId = ScreenId::CivBuilder;
 const EDITOR: ScreenId = ScreenId::ScenarioEditor;
 
 #[test]
+fn only_the_save_form_that_submitted_its_name_blocks_another_save() {
+    use crate::menu::save_load::NAME_BOX;
+    let mut nav = Nav::default();
+    nav.push(ScreenId::SaveGame, &[]);
+    let first = nav.model_of(ScreenId::SaveGame).unwrap();
+    assert_eq!(first.pending_save_name(), Some(Vec::new()));
+    first.set_edit_text(NAME_BOX, b"islands");
+    first.set_save_submitted(true);
+
+    nav.push(ScreenId::SaveGame, &[]);
+    let second = nav.model_of(ScreenId::SaveGame).unwrap();
+    second.set_edit_text(NAME_BOX, b"plains");
+    assert_eq!(second.pending_save_name(), Some(b"plains".to_vec()));
+    assert_eq!(nav.pop(&[]), Some(ScreenId::SaveGame));
+    let first = nav.model_of(ScreenId::SaveGame).unwrap();
+    assert_eq!(first.pending_save_name(), None);
+    first.set_save_submitted(false);
+    assert_eq!(first.pending_save_name(), Some(b"islands".to_vec()));
+}
+
+#[test]
 fn the_main_menu_is_the_root_under_every_form() {
     // pushed on an empty toolkit stack: every form the menus open lies over it, and it is up again when they close
     let mut nav = Nav::default();

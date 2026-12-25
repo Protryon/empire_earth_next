@@ -288,7 +288,7 @@ pub(crate) fn dispatch_screen_event(event: MenuEvent, form: Option<FormKey>, sim
             crate::menu::scenario_screens_ffi::run_intro_event(event, sim_world);
         }
         MenuEvent::SaveLoad(event) => {
-            crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world);
+            crate::menu::save_load::dispatch(&mut host, event, sim_world);
         }
         MenuEvent::CampaignEditor(event) => crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
         MenuEvent::Settings(event) => crate::menu::settings_form_ffi::dispatch(event, sim_world),

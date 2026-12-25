@@ -37,7 +37,7 @@ pub(crate) fn submit_save(save: PendingSave, sim_world: &mut ee_sim::World) {
         PendingSave::Message(message) => crate::editor::es_direct::save_send_wait(message),
         PendingSave::Action(action) => crate::commands::runtime::post(action),
     }
-    crate::menu::save_load_ffi::dispatch(&mut Form::model(), SaveLoadEvent::Saved, sim_world);
+    crate::menu::save_load::dispatch(&mut Form::model(), SaveLoadEvent::Saved, sim_world);
 }
 
 /// The events a question's Yes and No run. Campaign deletion deliberately has no negative action.

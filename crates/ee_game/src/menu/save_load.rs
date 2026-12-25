@@ -4,7 +4,6 @@
 
 use crate::iced_ui::ScreenId;
 use ee_base::string_ids;
-use std::cell::RefCell;
 
 use ee_sim::World;
 
@@ -125,12 +124,6 @@ crate::menu::menu_event::screen_events! {
     }
 }
 
-/// The screens' state: a save was handed on (`sSaved`).
-#[derive(Default)]
-pub struct SaveLoad {
-    pub saved: bool,
-}
-
 /// What a screen saves or loads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
@@ -188,8 +181,9 @@ pub(crate) trait SaveLoadHost {
 
     // ---- the controls
 
-    /// The name typed in the save form.
-    fn typed(&mut self) -> Vec<u8>;
+    /// The name can be empty. None means the form has already submitted its save.
+    fn pending_save_name(&mut self) -> Option<Vec<u8>>;
+    fn set_save_submitted(&mut self, submitted: bool);
     fn show_name(&mut self, name: &[u8]);
     /// The selected line of a list, of the event's form without `screen`.
     fn selected(&mut self, screen: Option<ScreenId>, list: FileList) -> Option<Vec<u8>>;
@@ -316,13 +310,10 @@ fn hand_on<H: SaveLoadHost>(host: &mut H, save: H::Save, overwrites: bool, world
 
 /// Save under the typed name: in a running game the host's save message (asking before an overwrite), in the
 /// editor (or before the game screen) a save action; a name is required; ignored after a save was handed on.
-fn save(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, kind: FileKind, world: &mut World) {
-    if state.borrow().saved {
-        return;
-    }
+fn save(host: &mut impl SaveLoadHost, kind: FileKind, world: &mut World) {
+    let Some(name) = host.pending_save_name() else { return };
     // (a saved game's message names the file alone)
     let directory = if kind == FileKind::Scenario { kind.directory() } else { b"" };
-    let name = host.typed();
     if name.is_empty() {
         message(host, string_ids::IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE, world);
         return;
@@ -361,15 +352,10 @@ fn over_options(host: &mut impl SaveLoadHost, world: &World) -> bool {
 }
 
 /// One of the screens' events. No lock is held across a host call.
-pub(crate) fn dispatch(
-    host: &mut impl SaveLoadHost,
-    state: &RefCell<SaveLoad>,
-    event: SaveLoadEvent,
-    world: &mut World,
-) {
+pub(crate) fn dispatch(host: &mut impl SaveLoadHost, event: SaveLoadEvent, world: &mut World) {
     match event {
-        SaveLoadEvent::Activate => state.borrow_mut().saved = false,
-        SaveLoadEvent::Saved => state.borrow_mut().saved = true,
+        SaveLoadEvent::Activate => host.set_save_submitted(false),
+        SaveLoadEvent::Saved => host.set_save_submitted(true),
         SaveLoadEvent::Delete | SaveLoadEvent::SavedGames(PickerEvent::Delete) => delete(host, FileList::Files, world),
         SaveLoadEvent::Scenarios(PickerEvent::Delete) => delete(host, FileList::Scenarios, world),
         SaveLoadEvent::Load(kind) => {
@@ -380,7 +366,7 @@ pub(crate) fn dispatch(
                 host.set_last_name(last, &name);
             }
         }
-        SaveLoadEvent::Save(kind) => save(host, state, kind, world),
+        SaveLoadEvent::Save(kind) => save(host, kind, world),
         SaveLoadEvent::OpenLoad(kind) => {
             // single player only: over the in-game options, the game paused
             if !host.is_multiplayer(world) {
@@ -402,7 +388,7 @@ pub(crate) fn dispatch(
             host.pause_server();
             let name = last_name(host, world);
             fill(host, ScreenId::SaveGame, FileList::Files, kind, &name, world);
-            state.borrow_mut().saved = false;
+            host.set_save_submitted(false);
         }
         SaveLoadEvent::ShowSelected => {
             if let Some(name) = host.selected(Some(ScreenId::SaveGame), FileList::Files) {
