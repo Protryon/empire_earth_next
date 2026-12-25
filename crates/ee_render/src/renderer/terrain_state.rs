@@ -139,7 +139,8 @@ pub struct TerrainRender {
     water_texture_indices: Vec<u32>,
     /// `mTerrainMaterialMap` (texture -> first list index) in its order, and the textures.
     terrain_map: Vec<(Option<AnimatedTextureId>, u32)>,
-    terrain_materials: Vec<Option<AnimatedTextureId>>,
+    /// Scratch space reused for each visible plan, drained into the draw order.
+    material_index: terrain_visible::MaterialIndex,
     /// `mWaterAnimationMaterialList`'s textures (one per water frame) and `mWaterMaterialList`'s.
     water_animation: Vec<Option<AnimatedTextureId>>,
     water_materials: Vec<Option<AnimatedTextureId>>,
@@ -166,7 +167,7 @@ impl TerrainRender {
             terrain_visibility: vec![0.0; SIDE * SIDE],
             water_texture_indices: vec![0; WATER_GRID * WATER_GRID],
             terrain_map: Vec::new(),
-            terrain_materials: Vec::new(),
+            material_index: HashMap::new(),
             water_animation: Vec::new(),
             water_materials: Vec::new(),
             space_cliff_textures: Vec::new(),
@@ -312,18 +313,13 @@ impl TerrainRender {
             side: SIDE as u32,
             order,
         };
-        let plan = terrain_visible::update_visible_terrain(&input, viewport, orthographic);
+        let plan = terrain_visible::build_visible_plan(&input, viewport, orthographic, &mut self.material_index);
         terrain.set_visible_tile_count(plan.num_visible_tiles);
         // the lists rebuilt (the water list from the animation frames)
         self.water_materials.clone_from(&self.water_animation);
-        // the terrain materials: the plan's textures in order (the map keeps a repeated texture's first index); the map
-        // runs in the draw order: by id, or by rank when the order is pinned
-        self.terrain_materials.clone_from(&plan.materials);
-        let mut first = HashMap::new();
-        for (k, &texture) in plan.materials.iter().enumerate() {
-            first.entry(texture).or_insert(k as u32);
-        }
-        self.terrain_map = first.into_iter().collect();
+        // Each texture draws at the first slot assigned while building the plan.
+        self.terrain_map.clear();
+        self.terrain_map.extend(self.material_index.drain());
         self.terrain_map.sort_by_key(|&(texture, _)| (order.key(texture), TextureOrder::Id.key(texture)));
         self.plan = Arc::new(plan);
         terrain.set_visible_window(ee_sim::terrain::field::VisibleWindow {

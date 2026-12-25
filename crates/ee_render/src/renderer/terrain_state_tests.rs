@@ -133,17 +133,21 @@ fn a_frame_lists_its_materials_by_texture() {
         }
     }
     r.update_visible_terrain(&terrain, &v, false);
-    assert!(!r.terrain_materials.is_empty() && r.plan().num_visible_tiles > 0);
-    assert_eq!(r.terrain_materials, r.plan().materials);
+    assert!(!r.plan().materials.is_empty() && r.plan().num_visible_tiles > 0);
     assert_eq!(r.visible_rows().len(), r.plan().rows.len());
     assert!(!r.visible_rows().is_empty());
     assert_eq!(r.visible_bottom_left(), (r.plan().bottom_left_x, r.plan().bottom_left_y));
     // the map: one entry per texture, in id order, at its first index
+    let mut expected = HashMap::new();
+    for (i, &texture) in r.plan().materials.iter().enumerate() {
+        expected.entry(texture).or_insert(i as u32);
+    }
     let entries = r.material_map_in_order().to_vec();
+    assert_eq!(entries.iter().copied().collect::<HashMap<_, _>>(), expected);
     let keys: Vec<u64> = entries.iter().map(|&(t, _)| TextureOrder::Id.key(t)).collect();
     assert!(!entries.is_empty() && keys.windows(2).all(|w| w[0] < w[1]));
     for &(t, i) in &entries {
-        assert_eq!(r.terrain_materials.iter().position(|&m| m == t), Some(i as usize));
+        assert_eq!(r.plan().materials.iter().position(|&m| m == t), Some(i as usize));
     }
     // the fog of war writes the visible points' visibility
     r.update_fog_of_war(&terrain, true);
@@ -151,9 +155,15 @@ fn a_frame_lists_its_materials_by_texture() {
     let TileRow { y, first, .. } = r.visible_rows()[0];
     let (x0, y0) = r.visible_bottom_left();
     assert_eq!(r.point_visibility(first as u32 - x0, y as u32 - y0), Some(1.0));
-    // the next frame rebuilds the lists
+    // The next frame cannot inherit an old material, even if the previous
+    // plan is still held by the renderer.
+    let previous = r.plan().clone();
+    r.material_index.insert(tex(12345), 345);
+    r.terrain_map.push((tex(12345), 345));
     r.update_visible_terrain(&terrain, &v, false);
     assert_eq!(r.material_map_in_order(), entries);
+    assert_eq!(previous.materials, r.plan().materials);
+    assert!(r.material_index.is_empty());
 }
 
 #[test]
