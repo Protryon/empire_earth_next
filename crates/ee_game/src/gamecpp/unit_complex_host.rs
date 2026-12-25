@@ -1,5 +1,5 @@
 //! The pooled-unit leak report.
-#![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
+#![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use ee_base::fs::spec::FileSpec;

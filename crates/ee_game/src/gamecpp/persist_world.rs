@@ -7,7 +7,7 @@
 //! The helper's plain members from `time_of_day` to `using_carbon` are read in place ([`EePWorldHelperFields`]).
 
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
-#![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
+#![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
 use ee_base::fs::{self, Error, FsFile as _, FsWrite as _, GameFile, ResultCode as _};
 use ee_sim::ai::next_game::schedule;

@@ -2,8 +2,6 @@
 //! map, and what the working map ([`crate::rts::minimap`]) reads from the world for them: the local player's sight of
 //! the tiles, a tile's items, the terrain's colours. The cells, their dots and pixels are [`crate::app::minimap`].
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use ee_base::math::types::GeVector;
 use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle};
 

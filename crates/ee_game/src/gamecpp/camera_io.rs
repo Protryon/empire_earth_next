@@ -3,7 +3,6 @@
 //!
 //! The camera runs on the UI thread and the physics thread's update (the tour draws it; the app capture profile
 //! compares CAMU).
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_render::camera::GameCamera;
 

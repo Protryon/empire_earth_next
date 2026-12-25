@@ -4,7 +4,6 @@
 //! and mini map applied, and the TEST ONLY record of the camera's whole state at the update's start and end.
 //!
 //! The camera runs on the UI thread (the tour exercises it; the app capture profile compares CAMU).
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use super::camera_io::CameraIoHost;
 use ee_sim::world::game_hooks::SharedWorld;

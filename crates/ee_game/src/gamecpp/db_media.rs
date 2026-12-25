@@ -8,8 +8,6 @@
 //! textures, files and media are ee_base's and ee_render's functions on their parts. The use counts' lock is one Rust
 //! section (was that unit's `sDatabaseLock`).
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use std::cell::Cell;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicI32, Ordering};

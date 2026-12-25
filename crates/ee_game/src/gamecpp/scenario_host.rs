@@ -1,5 +1,5 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
-#![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
+#![allow(clippy::unnecessary_cast)]
 
 use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
