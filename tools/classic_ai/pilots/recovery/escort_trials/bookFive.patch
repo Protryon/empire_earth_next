@@ -1,0 +1,11 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -87,7 +87,7 @@
+     local tech = U.class_tech(view, C.university)
+     if tech and tech.producible and not tech.researched and tech.counts_toward_epoch then
+         require("classic_lua.build").queue(view, memory, C.university, false, true)
+-        plan.university_until = view.time + 180000
++        plan.university_until = view.time + 300000
+         print("classic_lua bronze.university")
+     end
+ end

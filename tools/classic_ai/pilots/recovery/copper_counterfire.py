@@ -24,6 +24,7 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "pikeLine": ("army.lua",), "saveTown": ("militia.lua",), "steadyLabor": ("militia.lua",),
              "turnMiner": ("militia.lua",), "logRiders": ("militia.lua",),
              "earlyChase": ("militia.lua",), "lightTower": ("militia.lua",),
+             "oreSlot": ("militia.lua", "units.lua"), "queueSlot": ("militia.lua", "units.lua"),
              "buyPair": ("army.lua", "build.lua", "units.lua"),
              "battery": ("army.lua", "build.lua", "units.lua"),
              "receipt": ("army.lua", "build.lua", "units.lua"),
@@ -256,10 +257,25 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
     if trial == baseline or set(modules) & set(original) or len(set(modules)) != len(modules):
         raise ValueError("expected a separate treatment on top of the reference policy")
     general_orders = set(modules) - {"siege.lua"} == {"lib/groups.lua"}
-    defense = baseline == "home" and tuple(modules) == ("militia.lua",)
-    if from_start and (offset or not (general_orders or defense or tuple(modules) == ("army.lua",))):
-        raise ValueError("only test general group orders, militia or army planning from the opening without extra draws")
+    opening = baseline == "home" and tuple(modules) in (
+        ("militia.lua",), ("resource.lua", "econ.lua", "militia.lua"))
+    if from_start and (offset or not (general_orders or opening or tuple(modules) == ("army.lua",))):
+        raise ValueError("only test general group orders, militia, mine staffing or army planning from the opening "
+                         "without extra draws")
     return original, original + tuple(modules)
+
+
+def passive_marker(baseline, trial, modules):
+    """An affordability check can fire without an accepted training order."""
+    if tuple(modules) == ("units.lua",):
+        if baseline == "pikeLine" and trial == "bankWood":
+            return "fort.lumber"
+        if baseline == "lightTower" and trial in ("oreStand", "oreIdle", "oreStep", "oreSlot",
+                                                   "idleStep", "oreHead", "oreSingle"):
+            return "defense.thin"
+        if baseline == "home" and trial in ("oreSlot", "oreStand"):
+            return "defense.thin"
+    return None
 
 
 def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_contact, from_start=False,
@@ -285,8 +301,7 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
         else:
             # An unaffordable order may not have started even without
             # the hold. Keep all commands and simulation checks exact.
-            held = trial == "bankWood" and baseline == "pikeLine" and tuple(modules) == ("units.lua",)
-            audit.check_replay(runs[1], runs[0].path, observation="fort.lumber" if held else None)
+            audit.check_replay(runs[1], runs[0].path, observation=passive_marker(baseline, trial, modules))
     anchor, pilot = [audit.verified_modules(g.path/"scripts", seat) for g in runs]
     if "lib/groups.lua" in modules:
         anchor = audit.private_reference(runs[0].path/"scripts"/audit.bank.duel.ENGINES[seat-1], anchor)
@@ -365,7 +380,8 @@ def main():
                    help="require the same configured horizon for both policies")
     p.add_argument("--baseline", choices=tuple(BASELINES), default="livegun")
     p.add_argument("--modules", nargs="+", required=True,
-                   choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua", "lib/groups.lua"))
+                   choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua",
+                            "spears.lua", "resource.lua", "econ.lua", "lib/groups.lua"))
     p.add_argument("--require-contact", action="store_true")
     p.add_argument("--from-start", action="store_true", help="test groups, militia or army planning from Prehistoric without extra draws")
     p.add_argument("--replace-army", action="store_true", help="compare two private army.lua planners from the start")

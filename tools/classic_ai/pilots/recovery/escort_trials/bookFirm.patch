@@ -1,0 +1,11 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -94,7 +94,7 @@
+
+ function M.save_materials(view, memory, class, cost, n)
+     local until_ms = memory.spears.university_until
+-    if not until_ms or view.time >= until_ms or class == C.university or view.threat_strength ~= 0
++    if not until_ms or view.time >= until_ms or class == C.university or view.threat_strength > view.army_strength
+         or #R.of_type(C.university) > 0 then return false end
+     local hold = U.cost(C.university)
+     for _, r in ipairs({"wood", "stone"}) do
