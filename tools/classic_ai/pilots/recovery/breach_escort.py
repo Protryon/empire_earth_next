@@ -305,12 +305,20 @@ def field(lines, seat, group, gun, at, until, costs, roster):
                                           "party_damage", "party_losses", "party_cost", "party_guns", "party_tower")})
 
 
-def verify_scripts(info, detail, seat, scripts, groups=None):
+def verify_scripts(info, detail, seat, scripts, groups=None, *, militia=False):
     """Only declared changes on the selected seat may differ from the original."""
     expected = info["scripts"].copy()
     engine = duel.ENGINES[seat-1]
     group = f"{engine}/trial_groups.lua"
-    if (groups and group not in expected) or not (groups or detail.get("siege_code")):
+    if militia:
+        path = f"{engine}/militia.lua"
+        if (groups or path not in expected or not detail.get("militia_code") or
+                "raid_code" in detail or "siege_code" in detail):
+            raise ValueError("expected a militia-only branch")
+        expected[path] = detail["militia_code"]
+    elif "militia_code" in detail:
+        raise ValueError("unexpected militia patch for an escort trial")
+    elif (groups and group not in expected) or not (groups or detail.get("siege_code")):
         raise ValueError("missing private groups module or change declaration")
     if groups:
         expected[group] = duel.copper.digest(groups)
@@ -331,7 +339,7 @@ def verified_prefix(shorter, longer):
     start, finish = [json.loads((p/"branch.json").read_text()) for p in (shorter, longer)]
     if (start["end_ms"] >= finish["end_ms"]
             or any(start[k] != finish[k] for k in ("seed", "seat", "save", "at_ms", "group_code"))
-            or any(start.get(k) != finish.get(k) for k in ("siege_code", "raid_code"))
+            or any(start.get(k) != finish.get(k) for k in ("siege_code", "raid_code", "militia_code"))
             or duel.pair.fingerprint(shorter/"scripts") != duel.pair.fingerprint(longer/"scripts")):
         raise ValueError("not a longer run of the same branch")
     for name in ("ticks", "game.log"):

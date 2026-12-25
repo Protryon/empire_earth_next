@@ -237,6 +237,32 @@ class Lane(unittest.TestCase):
             with self.assertRaises(ValueError):
                 resume.copy_scripts(root/"start", root/"bad", None, "classic_alt", digest, [trial])
 
+    def test_militia_patch_uses_only_the_selected_defense_and_checks_hashes(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+            seats = ("classic_alt", "classic_lua")
+            for seat in seats:
+                f = root/"start"/seat/"militia.lua"
+                f.parent.mkdir(parents=True)
+                f.write_text("local R=require('" + seat + ".resource')\nreturn 2\n")
+            original = root/"start/classic_lua/militia.lua"
+            hashes = {f"{seat}/militia.lua": digest(original) for seat in seats}
+            (root/"start/sources.json").write_text(json.dumps(dict(hashes=hashes)))
+            trial = root/"trial.patch"
+            trial.write_text("--- a/militia.lua\n+++ b/militia.lua\n@@ -1,2 +1,2 @@\n"
+                             " local R=require('classic_lua.resource')\n-return 2\n+return require('classic_lua.units')\n")
+            resume.copy_scripts(root/"start", root/"out", None, "classic_alt", digest, militia_patch=[trial])
+            self.assertEqual((root/"out/classic_lua/militia.lua").read_bytes(), original.read_bytes())
+            script = (root/"out/classic_alt/militia.lua").read_text()
+            self.assertEqual(script, "local R=require('classic_alt.resource')\nreturn require('classic_alt.units')\n")
+            stored = json.loads((root/"out/sources.json").read_text())["hashes"]
+            self.assertEqual(stored["classic_alt/militia.lua"],
+                             hashlib.sha256(script.replace("classic_alt.", "classic_lua.").encode()).hexdigest())
+            (root/"start/classic_alt/militia.lua").write_text("stale\n")
+            with self.assertRaisesRegex(ValueError, "stale"):
+                resume.copy_scripts(root/"start", root/"bad", None, "classic_alt", digest, militia_patch=[trial])
+
     def test_probe_and_branch_validate_namespaced_siege_orders(self):
         sample = probe.measure(lane(), "outside")
         with tempfile.TemporaryDirectory() as name:

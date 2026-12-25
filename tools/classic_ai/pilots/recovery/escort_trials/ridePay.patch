@@ -1,0 +1,52 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -590,6 +590,49 @@
+     if not target then return end
+
+     local troops = ai.units{category = "soldier", near = {target.x, target.y, SIEGE_RANGE}}
++    do
++        local U = require("classic_lua.units")
++        local share, must = U.reserve_share(view, memory)
++        must = must or {}
++        local log = {}
++        for _, c in ipairs(view.costs or {}) do
++            if c.military and not c.building then
++                local k, tech = ai.class(c.type), U.class_tech(view,c.type)
++                if k and k.domain == "land" and k.category == "soldier" and (k.speed or 0) > 0 and (k.attack or 0) > 0
++                        and not siege_weapon(k) and not k.converts and not k.medic and tech and tech.producible
++                        and not tech.obsolete and ai.can_hurt(c.type, target.type) then
++                    local cost = U.cost(c.type)
++                    -- In Copper an extra affordability check can consume
++                    -- the first reserve.release diagnostic. Mark the policy
++                    -- as unknown there. Always check physical affordability.
++                    local pay = view.era < ERA.bronze and 3 or U.can_afford(view,memory,cost,1,c.type) and 2 or 1
++                    for _, k in ipairs({"food","wood","stone","gold","iron"}) do
++                        if (cost[k] or 0) > view.stock[k] then pay = 0 end
++                    end
++                    local nr, free, close, new = 0, 0, 0, 0
++                    for _, b in ipairs(U.producers(view,c.type,true)) do
++                        nr = nr+1
++                        if b.queue==0 then
++                            free = free+1
++                            if ai.reach(b.x,b.y,target.x,target.y) then
++                                if near(b,target.x,target.y,22) then close = close+1 end
++                                new = new+1
++                            end
++                        end
++                    end
++                    if MOUNTED[k.family] or nr>0 then
++                        log[#log+1] = string.format("%s:%d:%d:%d:%d:%d:%d",c.type,pay,nr,free,new,close,k.range or 0)
++                    end
++                end
++            end
++        end
++        print(string.format("classic_lua siege.budget target=%d type=%s count=%d share=%d hold=%d/%d/%d/%d/%d troops=%d ranged=%d retry=%d",
++            target.id,target.type,#log,share,must.food or 0,must.wood or 0,must.stone or 0,must.gold or 0,must.iron or 0,#troops,
++            ranged and 1 or 0,math.max(0,(memory[ranged and "siege_ranged" or "siege_relief"] or 0)-view.time)))
++        for j=1,#log,5 do
++            print("classic_lua siege.offers units="..table.concat(log,",",j,math.min(j+4,#log)))
++        end
++    end
+     if #troops < 4 and not ranged then reinforce(view, memory, target) end
+     local available = {}
+     for _, id in ipairs(troops) do

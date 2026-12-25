@@ -1,0 +1,62 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -539,6 +539,47 @@
+     return screened, true
+ end
+
++local function emergency_pair(view, memory, target)
++    -- At most two fast riders per epoch, only if normal payment failed
++    -- and visible artillery threatens home. Preserve food for workers.
++    if memory.pair_age == view.epoch or view.era < ERA.bronze or (target.range or 0) < RANGED_REACH
++            or not near(target,view.town_x,view.town_y,16) then return end
++    local U = require("classic_lua.units")
++    local share, reserve = U.reserve_share(view, memory)
++    if not reserve or share <= 0 then return end
++    local power, line, stable
++    for _, c in ipairs(view.costs or {}) do
++        if c.military and not c.building then
++            local k = ai.class(c.type)
++            if k and MOUNTED[k.family] and k.domain == "land" and (k.attack or 0) > 0 and (k.speed or 0) > 0
++                    and (k.range or 0) < RANGED_REACH and ai.can_hurt(c.type, target.type) then
++                local t, cost = U.class_tech(view,c.type), U.cost(c.type)
++                local score = k.attack*k.speed
++                if t and t.producible and not t.obsolete and (not power or score > power)
++                        and view.stock.food >= 100+2*(cost.food or 0)
++                        and view.stock.iron >= 2*(cost.iron or 0) and view.stock.gold >= 2*(cost.gold or 0)
++                        and view.stock.wood >= 2*(cost.wood or 0) and view.stock.stone >= 2*(cost.stone or 0) then
++                    for _, b in ipairs(U.producers(view,c.type,true)) do
++                        if b.queue==0 and near(b,target.x,target.y,SIEGE_RANGE)
++                                and ai.reach(b.x,b.y,target.x,target.y) then
++                            stable, line, power = b.id, c.type, score
++                            break
++                        end
++                    end
++                end
++            end
++        end
++    end
++    if not line then return end
++    local code, _, n = ai.train(stable,line,2)
++    if code == "ok" and (n or 0)>0 then
++        R.touch(stable)
++        memory.pair_age, memory.siege_relief = view.epoch, view.time+90000
++        print(string.format("classic_lua siege.pair target=%d age=%d type=%s stable=%d n=%d",
++            target.id,view.epoch,line,stable,n))
++    end
++end
++
+ -- At most two ordinary replacements and one ranged specialist every
+ -- 90 seconds, from idle producers, subject to normal epoch reserves.
+ local function reinforce(view, memory, target, ranged)
+@@ -568,7 +609,10 @@
+             end
+         end
+     end
+-    if not best then return end
++    if not best then
++        if not ranged then emergency_pair(view,memory,target) end
++        return
++    end
+     local count = not ranged and U.can_afford(view, memory, U.cost(best), 2, best) and 2 or 1
+     local code, _, n = ai.train(producer, best, count)
+     if code == "ok" and (n or 0) > 0 then

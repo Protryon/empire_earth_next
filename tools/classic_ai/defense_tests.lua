@@ -394,6 +394,62 @@ respond(m, 102000)
 assert(#trained == 2 and updates == 2)
 R.touch = touch
 
+-- A siege gun at the town gets one pair per age even if all ordinary
+-- troop purchases are blocked by the epoch reserve.
+do
+    local original = {afford=U.can_afford, share=U.reserve_share, train=ai.train, stock=ai.stock, cost=U.cost}
+    local buy, share, allow = {}, 1000, false
+    local funds = {food=220, wood=0, stone=0, gold=0, iron=120}
+    function ai.stock() return funds end
+    function U.cost() return {food=60, iron=60} end
+    function U.reserve_share() return share, {food=3000, iron=2000} end
+    function U.can_afford(_, _, _, n, kind) return allow and kind == "sword" and n == 1 end
+    function ai.train(id, kind, n)
+        assert(id == 22)
+        buy[#buy+1] = kind .. n
+        if rejected then return "refused", nil, 0 end
+        return "ok", nil, n
+    end
+    local mem = fresh(10)
+    view.era = ERA.copper
+    respond(mem, 0)
+    view.era, share = ERA.bronze, 0
+    respond(mem, 6000)
+    share, records[11].x = 1000, 27
+    respond(mem, 12000)
+    records[11].x, records[11].range = 18, 130
+    respond(mem, 18000)
+    records[11].range, classes.horse.range = 700, 400
+    respond(mem, 24000)
+    classes.horse.range, funds.food = 100, 219
+    respond(mem, 30000)
+    funds.food, funds.iron = 220, 119
+    respond(mem, 36000)
+    funds.iron, queue = 120, 1
+    respond(mem, 42000)
+    queue, blocked[15] = 0, true
+    respond(mem, 48000)
+    blocked[15] = nil
+    assert(#buy == 0 and not mem.siege_pair_epoch)
+    allow = true
+    respond(mem, 54000)
+    assert(buy[1] == "sword1" and not mem.siege_pair_epoch, "normal relief takes priority")
+    allow, rejected = false, true
+    respond(mem, 144000)
+    assert(buy[2] == "horse2" and not mem.siege_pair_epoch, "failed orders must not consume the pair")
+    rejected = false
+    respond(mem, 150000)
+    assert(buy[3] == "horse2" and mem.siege_pair_epoch == 3)
+    respond(mem, 240000)
+    assert(#buy == 3, "do not spend the advance a second time")
+    view.epoch = 4
+    respond(mem, 246000)
+    assert(buy[4] == "horse2" and mem.siege_pair_epoch == 4)
+    view.epoch, classes.horse.range = 3, nil
+    ai.train, ai.stock = original.train, original.stock
+    U.can_afford, U.reserve_share, U.cost = original.afford, original.share, original.cost
+end
+
 -- Give the other guns priority when a rider has failed to make contact.
 -- For the last screened gun, switch to an archer instead of resending it.
 class("archer", 8, 6)

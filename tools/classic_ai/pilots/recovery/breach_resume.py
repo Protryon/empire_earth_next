@@ -1,4 +1,4 @@
-"""Branch a verified Classic checkpoint with private siege, group or raid orders."""
+"""Branch a verified Classic checkpoint with private siege, group, raid or militia orders."""
 import argparse
 from collections import Counter
 import csv
@@ -84,7 +84,7 @@ def compare_branches(folders, output, gun, tower, wall):
         w.writerows(records)
 
 
-def copy_scripts(src, out, groups, engine, digest, raid_patch=None, siege_patch=None):
+def copy_scripts(src, out, groups, engine, digest, raid_patch=None, siege_patch=None, militia_patch=None):
     """Change only the candidate's staged orders and corresponding provenance."""
     shutil.copytree(src, out)
     target = out / engine / "trial_groups.lua"
@@ -116,15 +116,22 @@ def copy_scripts(src, out, groups, engine, digest, raid_patch=None, siege_patch=
         if not path.is_file() or original_hash() != record["hashes"].get(rel):
             raise ValueError(f"missing or stale private {module} module")
         for diff in changes:
+            # The patches name modules as in the source tree. Match the
+            # staged seat for both context lines and new imports.
+            patch = diff.read_bytes()
+            if engine == "classic_alt":
+                patch = patch.replace(b"classic_lua.", b"classic_alt.")
             subprocess.run(["patch", "--batch", "--no-backup-if-mismatch", "--forward", "-F0", str(path)],
-                           input=diff.read_bytes(), check=True)
+                           input=patch, check=True)
         record["hashes"][rel] = original_hash()
 
     if raid_patch:
         apply_patches("army", raid_patch)
     if siege_patch:
         apply_patches("siege", siege_patch)
-    if groups or raid_patch or siege_patch:
+    if militia_patch:
+        apply_patches("militia", militia_patch)
+    if groups or raid_patch or siege_patch or militia_patch:
         (out / "sources.json").write_text(json.dumps(record, indent=2)+"\n")
     return digest(target) if private else None
 
@@ -170,7 +177,7 @@ def replay(args, duel):
         args.seconds = args.stop_seconds
     out.mkdir(parents=True)
     code = copy_scripts(base/"scripts", out/"scripts", args.groups, duel.ENGINES[seat-1], duel.copper.digest,
-                        args.raid_patch, args.siege_patch)
+                        args.raid_patch, args.siege_patch, args.militia_patch)
     result = duel.simulate(args, out, out/"scripts", load=saved)
     if result["game_ms"] < min(args.seconds*1000, original["game_ms"]) and result["outcome"] == "time-cap":
         raise ValueError("incomplete branch")
@@ -181,7 +188,7 @@ def replay(args, duel):
             with (origin/"trace").open("wb") as f:
                 subprocess.run(["zstd", "-qdc", str(base/"trace.zst")], stdout=f, check=True)
         duel.copper.check_load(origin, out, verified["at_ms"], seats=(1, 2), engines=duel.ENGINES)
-    changed = bool(args.groups or args.raid_patch or args.siege_patch)
+    changed = bool(args.groups or args.raid_patch or args.siege_patch or args.militia_patch)
     if cutoff is None:
         ticks = duel.copper.compare(base, out, allow_drift=changed)
     else:
@@ -201,6 +208,8 @@ def replay(args, duel):
         summary["raid_code"] = duel.copper.digest(out/"scripts"/duel.ENGINES[seat-1]/"army.lua")
     if args.siege_patch:
         summary["siege_code"] = duel.copper.digest(out/"scripts"/duel.ENGINES[seat-1]/"siege.lua")
+    if args.militia_patch:
+        summary["militia_code"] = duel.copper.digest(out/"scripts"/duel.ENGINES[seat-1]/"militia.lua")
     duel.copper.write(out/"branch.json", summary)
     print(summary)
 
@@ -226,6 +235,7 @@ def main():
     parser.add_argument("--stop-seconds", type=int, help="absolute game time for a shorter combat replay")
     parser.add_argument("--raid-patch", action="append", type=Path, help="unified diff for the private army script")
     parser.add_argument("--siege-patch", action="append", type=Path, help="unified diff for the private siege orders")
+    parser.add_argument("--militia-patch", action="append", type=Path, help="unified diff for the private defenders")
     parser.add_argument("--harness", type=Path, default=Path(__file__).resolve().parents[2],
                         help="tools/classic_ai from the same checkout used to make the save")
     args = parser.parse_args()

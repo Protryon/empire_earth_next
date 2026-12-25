@@ -1,0 +1,48 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -583,6 +583,45 @@
+     local x, y = R.town(view)
+     if not x or view.time < (memory.next_siege_check or 0) then return end
+     memory.next_siege_check = view.time + 3000
++    -- Observe only locally visible enemies and land troops. No memory or orders.
++    do
++        local guns, threats, armed, front = 0, 0, 0, nil
++        for _, id in ipairs(ai.seen{enemy=true, armed=true, near={x,y,22}}) do
++            local u = ai.unit(id)
++            if u and u.category ~= "building" and not u.inside and ai.reach(x,y,u.x,u.y) then
++                threats = threats + 1
++                if siege_weapon(u) and (u.range or 0) >= 300 then
++                    guns = guns + 1
++                    if not front or R.d2(x,y,u.x,u.y) < R.d2(x,y,front.x,front.y) then front = u end
++                end
++            end
++        end
++        local riders, ready, home, nearby, melee, melee_ready = 0, 0, 0, 0, 0, 0
++        for _, id in ipairs(ai.units{category="soldier", near={x,y,30}}) do
++            local u = ai.unit(id)
++            if u and not u.inside and (u.attack or 0)>0 and (u.speed or 0)>0 then
++                local c = ai.class(u.type)
++                if c.domain == "land" and not siege_weapon(u) and ai.reach(x,y,u.x,u.y) then
++                    if near(u,x,y,14) then armed = armed+1 end
++                    if MOUNTED[c.family] then
++                        riders = riders+1
++                        if (u.range or 0)<300 then melee = melee+1 end
++                        if near(u,x,y,14) then
++                            home = home+1
++                            if u.action ~= "attack" then
++                                ready = ready+1
++                                if (u.range or 0)<300 then melee_ready = melee_ready+1 end
++                            end
++                        end
++                        if front and near(u,front.x,front.y,22) and ai.reach(u.x,u.y,front.x,front.y)
++                                and ai.can_hurt(u.type,front.type) then nearby = nearby+1 end
++                    end
++                end
++            end
++        end
++        print(string.format("classic_lua siege.eyes enemy=%d guns=%d target=%d guard=%d riders=%d melee=%d home=%d free=%d close=%d idle=%d",
++            threats,guns,front and front.id or 0,armed,riders,melee,home,ready,nearby,melee_ready))
++    end
+     local blocked = memory.siege_blocked
+     if blocked and view.time >= blocked.retry then memory.siege_blocked = nil end
+     local target, ranged = siege_target(x, y, memory.siege_target, memory.siege_blocked)

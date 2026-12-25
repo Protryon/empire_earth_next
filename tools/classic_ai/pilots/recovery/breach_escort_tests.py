@@ -150,12 +150,20 @@ class SiegeRaid(unittest.TestCase):
             scripts = Path(temp)
             for engine in escort.duel.ENGINES:
                 (scripts/engine).mkdir()
-                for module in ("siege", "army", "trial_groups"):
+                for module in ("siege", "army", "trial_groups", "militia"):
                     (scripts/engine/(module+".lua")).write_text("-- base")
             (scripts/"ais.json").write_text("{}")
             digest = escort.duel.copper.digest
             info = dict(scripts=escort.duel.pair.fingerprint(scripts), manifest=digest(scripts/"ais.json"))
             enemy, us = [scripts/name for name in escort.duel.ENGINES]
+            (us/"militia.lua").write_text("-- dispatch")
+            guard = dict(militia_code=digest(us/"militia.lua"), group_code=digest(us/"trial_groups.lua"))
+            escort.verify_scripts(info, guard, 2, scripts, militia=True)
+            with self.assertRaises(ValueError):
+                escort.verify_scripts(info, guard, 2, scripts)
+            with self.assertRaises(ValueError):
+                escort.verify_scripts(info, guard | dict(siege_code=digest(us/"siege.lua")), 2, scripts, militia=True)
+            (us/"militia.lua").write_text("-- base")
             (us/"siege.lua").write_text("-- new")
             detail = dict(siege_code=digest(us/"siege.lua"), group_code=digest(us/"trial_groups.lua"))
             escort.verify_scripts(info, detail, 2, scripts)

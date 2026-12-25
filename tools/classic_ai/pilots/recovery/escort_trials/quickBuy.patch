@@ -1,0 +1,81 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -539,6 +539,66 @@
+     return screened, true
+ end
+
++local function emergency_pair(view, memory, target)
++    -- Just one simultaneous response. The maximum is two riders'
++    -- list price. Keep room to replace two workers.
++    if memory.pair_age == view.epoch or view.era < ERA.bronze or (target.range or 0)<RANGED_REACH
++            or not near(target, view.town_x, view.town_y, 16) then return end
++    local U = require("classic_lua.units")
++    local share, reserve = U.reserve_share(view, memory)
++    if not reserve or share <= 0 then return end
++    local sources = {}
++    for _, c in ipairs(view.costs or {}) do
++        if c.military and not c.building then
++            local k, t = ai.class(c.type), U.class_tech(view,c.type)
++            if k and k.domain == "land" and (k.attack or 0)>0 and (k.speed or 0)>0
++                    and t and t.producible and not t.obsolete and ai.can_hurt(c.type,target.type) then
++                local rank = MOUNTED[k.family] and (k.range or 0)<RANGED_REACH and 4
++                    or ({[40]=3,[10]=2,[13]=1,[29]=1})[k.family]
++                if rank then
++                    for _, b in ipairs(U.producers(view,c.type,true)) do
++                        if b.queue==0 and near(b,target.x,target.y,SIEGE_RANGE)
++                                and ai.reach(b.x,b.y,target.x,target.y) then
++                            sources[#sources+1] = {id=b.id, name=c.type, rank=rank, score=k.attack*k.speed,
++                                d=R.d2(b.x,b.y,target.x,target.y)}
++                        end
++                    end
++                end
++            end
++        end
++    end
++    table.sort(sources,function(a,b)
++        if a.rank~=b.rank then return a.rank>b.rank end
++        if a.score~=b.score then return a.score>b.score end
++        if a.d~=b.d then return a.d<b.d end
++        if a.id~=b.id then return a.id<b.id end
++        return a.name<b.name
++    end)
++    local budget, used, spent = 240, {}, {food=100}
++    local keys = {"food","wood","stone","gold","iron"}
++    for _, c in ipairs(sources) do
++        if not used[c.id] then
++            local cost, pay = U.cost(c.name), 0
++            for _, r in ipairs(keys) do
++                local n = cost[r] or 0
++                if n+(spent[r] or 0)>view.stock[r] then pay=budget+1 end
++                pay=pay+n
++            end
++            if pay>0 and pay<=budget then
++                local code, _, n = ai.train(c.id,c.name,1)
++                if code=="ok" and n==1 then
++                    budget, used[c.id] = budget-pay,true
++                    for _, r in ipairs(keys) do spent[r]=(spent[r] or 0)+(cost[r] or 0) end
++                    R.touch(c.id)
++                    memory.pair_age, memory.siege_relief = view.epoch, view.time+90000
++                    print(string.format("classic_lua siege.quick target=%d age=%d type=%s place=%d price=%d",
++                        target.id,view.epoch,c.name,c.id,pay))
++                end
++            end
++        end
++    end
++end
++
+ -- At most two ordinary replacements and one ranged specialist every
+ -- 90 seconds, from idle producers, subject to normal epoch reserves.
+ local function reinforce(view, memory, target, ranged)
+@@ -568,7 +628,10 @@
+             end
+         end
+     end
+-    if not best then return end
++    if not best then
++        if not ranged then emergency_pair(view,memory,target) end
++        return
++    end
+     local count = not ranged and U.can_afford(view, memory, U.cost(best), 2, best) and 2 or 1
+     local code, _, n = ai.train(producer, best, count)
+     if code == "ok" and (n or 0) > 0 then

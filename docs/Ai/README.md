@@ -27,6 +27,7 @@ to its own [result tables](results/).
 * [Follow the original assault party through a retreat and a second attempt](CLASSIC_SIEGE_SORTIES.md).
 * [Replay the cavalry sortie that caught a Trebuchet after a breach](CLASSIC_GUN_ESCAPE.md).
 * [Follow infantry out of tower fire and measure what happens to the siege gun](CLASSIC_ESCORT_COVER.md).
+* [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).
 * [Price the first Catapult range upgrade and follow the gun that paid](CLASSIC_CATAPULT_RANGE.md).
 * [Time a breach and trace every melee helper's losses](CLASSIC_WALL_HELP.md).

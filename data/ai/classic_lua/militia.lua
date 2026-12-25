@@ -539,8 +539,28 @@ local function siege_target(x, y, previous, blocked)
     return screened, true
 end
 
--- At most two ordinary replacements and one ranged specialist every
--- 90 seconds, from idle producers, subject to normal epoch reserves.
+-- Prefer any normal replacement over drawing on the next age. If
+-- artillery is already at home, allow one pair of melee riders per
+-- epoch and leave enough food to replace two citizens.
+local function relief_rank(U, view, memory, target, ranged, class, name)
+    local cost = U.cost(name)
+    if U.can_afford(view, memory, cost, 1, name) then
+        return MOUNTED[class.family] and 3 or class.ai_kind == SWORD_LINE and 2 or 1
+    end
+    if ranged or view.era < ERA.bronze or memory.siege_pair_epoch == view.epoch
+            or not MOUNTED[class.family] or (class.range or 0) >= RANGED_REACH
+            or (target.range or 0) < RANGED_REACH or not near(target, view.town_x, view.town_y, 16) then return end
+    local share, reserve = U.reserve_share(view, memory)
+    if not reserve or share <= 0 then return end
+    local stock = ai.stock()
+    if stock.food < 100 + 2*(cost.food or 0) or stock.wood < 2*(cost.wood or 0)
+            or stock.stone < 2*(cost.stone or 0) or stock.gold < 2*(cost.gold or 0)
+            or stock.iron < 2*(cost.iron or 0) then return end
+    return 0
+end
+
+-- At most two replacements and one ranged specialist every
+-- 90 seconds, from idle producers within reach of the gun.
 local function reinforce(view, memory, target, ranged)
     local timer = ranged and "siege_ranged" or "siege_relief"
     if view.time < (memory[timer] or 0) then return end
@@ -553,10 +573,10 @@ local function reinforce(view, memory, target, ranged)
             if k and k.domain == "land" and k.category == "soldier" and (k.speed or 0) > 0 and (k.attack or 0) > 0
                 and (not ranged or (k.range or 0) >= RANGED_REACH)
                 and not siege_weapon(k) and not k.converts and not k.medic and tech and tech.producible and not tech.obsolete
-                and ai.can_hurt(c.type, target.type) and U.can_afford(view, memory, U.cost(c.type), 1, c.type) then
-                local rank = MOUNTED[k.family] and 3 or k.ai_kind == SWORD_LINE and 2 or 1
+                and ai.can_hurt(c.type, target.type) then
+                local rank = relief_rank(U, view, memory, target, ranged, k, c.type)
                 local score = k.attack * k.speed
-                if not best or rank > priority or (rank == priority and score > power) then
+                if rank and (not best or rank > priority or (rank == priority and score > power)) then
                     for _, b in ipairs(U.producers(view, c.type, true)) do
                         if b.queue == 0 and near(b, target.x, target.y, SIEGE_RANGE)
                                 and ai.reach(b.x, b.y, target.x, target.y) then
@@ -569,12 +589,19 @@ local function reinforce(view, memory, target, ranged)
         end
     end
     if not best then return end
-    local count = not ranged and U.can_afford(view, memory, U.cost(best), 2, best) and 2 or 1
+    local pair = priority == 0
+    local count = (pair or not ranged and U.can_afford(view, memory, U.cost(best), 2, best)) and 2 or 1
     local code, _, n = ai.train(producer, best, count)
     if code == "ok" and (n or 0) > 0 then
         R.touch(producer)
         memory[timer] = view.time + 90000
-        print(string.format("classic_lua siege.relief type=%s sent=%d", best, n))
+        if pair then
+            memory.siege_pair_epoch = view.epoch
+            print(string.format("classic_lua siege.pair target=%d age=%d type=%s stable=%d n=%d",
+                target.id, view.epoch, best, producer, n))
+        else
+            print(string.format("classic_lua siege.relief type=%s sent=%d", best, n))
+        end
     end
 end
 

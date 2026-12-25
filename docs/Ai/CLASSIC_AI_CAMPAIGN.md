@@ -50,6 +50,14 @@ of tower fire, cover the guns and use the opening. The first full
 match to use them finished 23 minutes 44 seconds earlier.
 Both versions won it. Six other matchups never used the orders.
 
+### Defending the town against artillery
+
+Classic can [buy two riders from the age reserve](CLASSIC_SIEGE_RELIEF.md)
+if the town is under artillery fire and no ordinary reinforcement
+can start. In six attacks the next three minutes cost 76 citizens
+instead of 130. The defenders lost more military value in those
+minutes. Three towns lasted longer and still fell.
+
 ## One request while saving for the next age
 
 After the last Town Center or Capitol fell, the town

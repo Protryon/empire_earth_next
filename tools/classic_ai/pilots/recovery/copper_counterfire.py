@@ -340,7 +340,8 @@ def main():
     p.add_argument("output", type=Path)
     p.add_argument("--trial", required=True)
     p.add_argument("--baseline", choices=tuple(BASELINES), default="livegun")
-    p.add_argument("--modules", nargs="+", choices=("siege.lua", "army.lua", "units.lua", "lib/groups.lua"), required=True)
+    p.add_argument("--modules", nargs="+", required=True,
+                   choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "lib/groups.lua"))
     p.add_argument("--require-contact", action="store_true")
     p.add_argument("--from-start", action="store_true", help="test groups or army planning from Prehistoric without extra draws")
     p.add_argument("--replace-army", action="store_true", help="compare two private army.lua planners from the start")

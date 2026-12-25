@@ -64,6 +64,34 @@ independent map to the analysis.
 
 ## Inference and shipping
 
+### Resolve the engagement before judging the game
+
+For a local tactic, the first matched fight is the primary test.
+Define the objective and the time needed to act before comparing
+outcomes. In an artillery defense, count damage by the same guns,
+completed buildings lost, workers hit or killed, military losses
+by price on both sides and how many defenders remain. A retreating
+gun can spare the settlement without dying. Follow it for long
+enough to distinguish a retreat from an immediate second salvo.
+Record who paid for replacements and when the next age was funded.
+
+Keep the whole-game result beside this comparison. Random draws,
+new destinations and other decisions can diverge after the first
+changed order. A later defeat alone does not undo a repeatable
+local gain. Trace suspected downstream harm to an action, for
+example spending the last iron for an advance or stripping the
+home garrison. Measure it again on matched starts. Preserve the
+better tactic when a separate failure needs its own fix.
+
+Report inactive cases too. If the army never had a second rider,
+that game tests whether the strategy supplies a detachment. A
+test with the riders already present answers how to use them.
+When fixing a count, retain the accurate count. Reproduce any
+useful behavior of the old policy as an explicit tactical or
+production choice and compare it against the corrected baseline.
+
+### Summarize the variation
+
 Show the average gain with equal weight per map, the median
 of map averages, the median across matched pairs and the median
 when a command changed before the common cutoff. Keep all
@@ -105,10 +133,10 @@ search set and final test as independent evidence of a selected policy.
 * **Freeze and confirm.** Use fresh maps. Claim a consistent general
   improvement only if both the average and the weak games improve,
   the result survives removing any one map, and the outcome and
-  citizen checks support it. For a narrow correction, show the direct
-  effect across maps, document uncertainty in the game result and
-  resolve material regressions before promotion. Leave inconclusive or
-  risky changes in the pilots. If the final test inspires another edit,
+  citizen checks support it. A narrow tactic can ship on a robust
+  improvement in the affected fights. Document uncertainty in the
+  game result and resolve demonstrated costs of the tactic itself.
+  If the final test inspires another edit,
   it has become development data. Reserve new maps for that edit.
 
 ## Campaign registered after the first roll study
