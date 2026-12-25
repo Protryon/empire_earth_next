@@ -1,8 +1,9 @@
 //! A detached tile lookup does not make a retained unit a spatial member.
 //! A live unit, an activity list or a saved terrain image must hold its ID.
 use super::{worker, Row, SavedUnitId, UnitArchive, World};
+use crate::game_ids::ResourceType;
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 type Rows = BTreeMap<SavedUnitId, Row>;
 
@@ -105,7 +106,8 @@ impl UnitArchive {
         &self,
         image_sources: impl IntoIterator<Item = SavedUnitId>,
     ) -> Result<(), &'static str> {
-        let mut ghosts = std::collections::BTreeSet::new();
+        let mut ghosts = BTreeSet::new();
+        let mut fallen = BTreeSet::new();
         for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
             let b = &row.binding;
             if self.player.is_some()
@@ -143,13 +145,33 @@ impl UnitArchive {
                             && row.spent_food()
                             && idle.worker.as_deref().is_some_and(worker::Worker::dead) => {}
                     (kUnitCategoryResource, None) => {}
+                    (kUnitCategoryLand, Some(idle))
+                        if idle.retired_from_combat()
+                            && row.hit_points == 0
+                            && row.amount == 0
+                            && ResourceType::from_saved(row.resource) == ResourceType::NONE =>
+                    {
+                        // A victim may still name the dead attacker after
+                        // its removal from the arena's live index.
+                        fallen.insert(id);
+                        continue;
+                    }
                     _ => return Err("invalid retired unit class"),
                 }
             }
             ghosts.insert(id);
         }
-        if ghosts.is_empty() {
+        if ghosts.is_empty() && fallen.is_empty() {
             return Ok(());
+        }
+        // Only a victim's last-attacker link can justify a fallen fighter.
+        // In particular a resource link or a fog image cannot stand in for it.
+        for target in self.rows.values().filter_map(Row::last_attacker) {
+            fallen.remove(&target);
+            ghosts.remove(&target);
+        }
+        if !fallen.is_empty() {
+            return Err("unretained retired attacker");
         }
         // An ID lookup alone cannot retain a unit. Every detached row
         // needs a link that the paired archives can reconstruct.
@@ -168,9 +190,6 @@ impl UnitArchive {
         for target in self.launches.targets() {
             ghosts.remove(&target);
         }
-        for target in self.rows.values().filter_map(Row::last_attacker) {
-            ghosts.remove(&target);
-        }
         for (owner, attack) in self.queued.attacks().chain(self.selections.attacks()) {
             if !self.rows[&owner].is_ghost() {
                 ghosts.remove(&attack.target);
@@ -178,10 +197,11 @@ impl UnitArchive {
         }
         // In fog, a viewer's last observation can outlive even the final
         // gather order on a depleted tree. The image restores its own hold.
-        if !ghosts.is_empty() {
-            for id in image_sources {
-                ghosts.remove(&id);
-            }
+        if ghosts.is_empty() {
+            return Ok(());
+        }
+        for id in image_sources {
+            ghosts.remove(&id);
         }
         if !ghosts.is_empty() {
             return Err("unretained ghost");

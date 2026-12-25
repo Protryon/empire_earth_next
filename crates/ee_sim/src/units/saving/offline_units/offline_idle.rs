@@ -254,6 +254,14 @@ pub(super) struct Idle {
 }
 
 impl Idle {
+    pub(super) fn retired_from_combat(&self) -> bool {
+        !self.status.ghost
+            && !self.commandable
+            && self.detached
+            && self.deletable
+            && self.worker.as_deref().is_some_and(Worker::dead)
+    }
+
     pub(super) fn check_behavior(&self, world: &crate::World) -> std::result::Result<(), &'static str> {
         if let Some(saved) = self.status.behavior {
             if Behavior::capture(world, saved.id)? != saved {
