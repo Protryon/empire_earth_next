@@ -1219,6 +1219,35 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     assert_eq!(&record.data[16 + before.len()..], upgrade_bytes(after).as_slice());
 }
 
+/// A mod's effect gives a unit type any number for its area effect: none, or one of a row that is no longer there (a
+/// save of a game with another mod). Whoever asks for the radius then has none, and the game goes on.
+#[test]
+fn an_effect_may_name_an_area_effect_that_the_data_lacks() {
+    use crate::tech::area_effect::EeAreaEffectData;
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = ClassId::new(0);
+    let class = world.unit_classes_mut().insert(id, UnitClass::new());
+    let stats = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    let mut player = Box::new(Player::new());
+    player.objects.upgrades = vec![Some(stats)];
+    let player = world.register_unplaced_player(player);
+    let row = EeAreaEffectData { id: 7, radius: 6., ..Default::default() };
+    let template = world.shared.areas.make_template(&row, None);
+    world.area_templates = vec![None, template];
+
+    for (number, radius) in [(1, Some(6.)), (-1, None), (0, None), (2, None), (i32::MAX, None)] {
+        let named = EeScenarioEvEffect { area_effect: AreaEffectId::new(number), ..effect(2, 40) };
+        let input = ClassTargetInput { class: Some(class), player, effect: &named, key: 0 };
+        let values = EeTechEffectValues { value: 0., offset: 0., factor: 0. };
+        let work = apply_class(&mut world, input, &values, &mut 0, None);
+        assert!(matches!(work, Some((_, _, UnitWork::Area))));
+        let templates = world.upgrade(stats).unwrap().fields.area_effect_templates;
+        assert_eq!(templates[0], AreaEffectId::new(number));
+        assert_eq!(templates.map(|id| world.area_radius(id)), [radius, None, None, None], "{number}");
+    }
+}
+
 #[test]
 fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
     let mut world = crate::World::new();
