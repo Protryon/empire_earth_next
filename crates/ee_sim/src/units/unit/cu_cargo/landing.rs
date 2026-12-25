@@ -146,7 +146,7 @@ pub(super) struct UnloadSearch {
 }
 
 impl UnloadSearch {
-    fn placement(self, range: f32, linked: bool, mut read: impl FnMut(Query) -> i64) -> Placement {
+    fn placement(self, range: f32, linked: bool, mut read: impl FnMut(Query) -> i64) -> FindPlacement {
         let (x, y, size, corners) = match self.at {
             Some((x, y, corners)) => (x, y, 1, corners),
             None => (
@@ -156,11 +156,12 @@ impl UnloadSearch {
                 read(Query::InUnitSet(99)) != 0,
             ),
         };
-        Placement {
+        FindPlacement {
+            point: [0.0; 3],
             unit: self.cargo,
-            x: x as u32,
-            y: y as u32,
-            size,
+            class: None,
+            target: None,
+            footprint: crate::units::uu_tiles::TileSquare::new([x as i32, y as i32], size),
             rings: ee_base::math::um::lrintf(range),
             corners,
             include_center: true,
@@ -171,7 +172,7 @@ impl UnloadSearch {
 }
 
 impl super::super::cu_records::RecordQuery for UnloadSearch {
-    type Value = Option<Placement>;
+    type Value = Option<FindPlacement>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         if long(Query::HitPoints.get(world, self.cargo)) <= 0 {
             return None;
@@ -373,7 +374,7 @@ struct CargoPass {
 #[cfg(not(test))]
 pub(super) enum Callback {
     Transfer(TransferCallback),
-    Search { placement: Placement, cargo: Option<UnitHandle>, index: usize },
+    Search { placement: FindPlacement, cargo: Option<UnitHandle>, index: usize },
     Arrival(super::super::uu_cases::Attachment),
     Event(super::super::player_events::EventBoundary),
     Publish,
@@ -469,7 +470,7 @@ impl Transfer {
                     if !matches!(pass.manifest, Some(Manifest::Tile { .. })) {
                         matrix = identity();
                     }
-                    if placement.find(owner, &mut matrix, sim_world) {
+                    if crate::units::uu_ffi::find_placement_of_in(owner, &placement, &mut matrix, sim_world) {
                         pass.phase = Some(pass.manifest.as_mut().expect("passenger scan").placed(cargo, index, matrix));
                     }
                 }
@@ -610,7 +611,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(
 pub(crate) struct ImmediateUnload {
     cargo: Option<UnitHandle>,
     index: i64,
-    placement: Option<Placement>,
+    placement: Option<FindPlacement>,
 }
 
 impl ImmediateUnload {

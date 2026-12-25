@@ -107,7 +107,7 @@ impl CuHost for Mock {
 impl crate::units::cu_cargo::CuCargoHost for Mock {
     fn find_placement(
         &mut self,
-        _p: &crate::units::cu_cargo::Placement,
+        _p: &crate::units::uc_produce::FindPlacement,
         _m: &mut [[f32; 4]; 4],
         _sim_world: &crate::World,
     ) -> bool {

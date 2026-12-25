@@ -14,11 +14,11 @@ impl<'a> Game<'a> {
 impl crate::units::cu_cargo::CuCargoHost for Game<'_> {
     fn find_placement(
         &mut self,
-        p: &crate::units::cu_cargo::Placement,
+        p: &crate::units::uc_produce::FindPlacement,
         m: &mut [[f32; 4]; 4],
         sim_world: &crate::World,
     ) -> bool {
-        p.find(self.world_owner(), m, sim_world)
+        crate::units::uu_ffi::find_placement_of_in(self.world_owner(), p, m, sim_world)
     }
 }
 
