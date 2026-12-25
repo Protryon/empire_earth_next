@@ -79,7 +79,12 @@ never offered more than one.
 
 In [game five](CLASSIC_GAME_5.md), Classic reached Bronze before the
 human despite an early metal deficit. Repeated withdrawals disrupted
-work during sustained attacks. Classic now keeps workers on their
+work during sustained attacks. A replay in the human seat also found
+that the [university reserve](CLASSIC_BRONZE_MATERIALS.md) could
+expire seconds before the materials arrived. It now lasts up to
+five minutes and still yields to threats.
+
+Classic now keeps workers on their
 jobs. A miner taking a close hit can [dodge near a defender](CLASSIC_MINER_DEFENSE.md)
 while the rest of the crew keeps working.
 Against up to four visible raiders, [a completed tower](CLASSIC_TOWER_DODGE.md)

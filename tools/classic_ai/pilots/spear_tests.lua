@@ -272,6 +272,26 @@ assert(not S.save_materials(view, m, spear, {food=24,iron=24}, 3))
 view.threat_strength = 20
 assert(not S.save_materials(view, m, C.house, {wood=120}, 2))
 view.threat_strength, view.time = 0, view.time + 180000
+assert(S.save_materials(view, m, C.house, {wood=120}, 2))
+-- The request doesn't slide when the planner tries again. A threat or
+-- a foundation frees the wood and stone even before the five minutes.
+local expiry = m.spears.university_until
+assert(expiry == view.time + 120000)
+S.prepare_bronze(view, m)
+assert(m.spears.university_until == expiry)
+view.time = expiry - 1
+local prior = view.stock
+view.stock = {wood=215, stone=60}
+assert(not S.save_materials(view, m, C.house, {wood=40, stone=10}, 1))
+assert(S.save_materials(view, m, C.house, {wood=41}, 1))
+assert(S.save_materials(view, m, C.house, {stone=11}, 1))
+view.threat_strength = 1
+assert(not S.save_materials(view, m, C.house, {wood=41}, 1))
+view.threat_strength, units[C.university] = 0, {71}
+R.begin_step(view)
+assert(not S.save_materials(view, m, C.house, {wood=41}, 1))
+view.stock, view.time, units[C.university] = prior, expiry, nil
+R.begin_step(view)
 assert(not S.save_materials(view, m, C.house, {wood=120}, 2))
 
 -- Check the first builders and the one-tower limit without any purchases.

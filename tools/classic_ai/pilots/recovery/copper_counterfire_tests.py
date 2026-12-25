@@ -15,6 +15,26 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_only_known_checks_can_print_without_changing_an_order(self):
+        marker = cf.passive_marker
+        self.assertEqual(marker("lightTower", "oreIdle", ("units.lua",)), "defense.thin")
+        self.assertEqual(marker("home", "oreSlot", ["units.lua"]), "defense.thin")
+        self.assertEqual(marker("home", "oreStand", ["units.lua"]), "defense.thin")
+        self.assertEqual(marker("lightTower", "oreHead", ["units.lua"]), "defense.thin")
+        self.assertIsNone(marker("home", "oreSingle", ["units.lua"]))
+        self.assertEqual(marker("pikeLine", "bankWood", ["units.lua"]), "fort.lumber")
+        self.assertIsNone(marker("lightTower", "oreIdle", ("militia.lua",)))
+        self.assertIsNone(marker("lightTower", "other", ("units.lua",)))
+        self.assertIsNone(marker("other", "oreStand", ("units.lua",)))
+
+    def test_factory_queue_and_relief_replacements_are_independent(self):
+        pair = ("militia.lua", "units.lua")
+        for base, arm, file in (("oreSlot", "queueSlot", "units.lua"),
+                                ("queueSlot", "coverSlot", "militia.lua")):
+            self.assertEqual(cf.policies(base, arm, (file,), 0, False, False, replace_after=file), (pair, pair))
+            with self.assertRaises(ValueError):
+                cf.policies(base, arm, pair, 0, False, False, replace_after=file)
+
     def test_factory_placement_keeps_recruitment_fixed(self):
         self.assertEqual(cf.policies("pikeLine", "compact", ("build.lua",), 0, False, False),
                          (("army.lua",), ("army.lua", "build.lua")))
@@ -103,6 +123,14 @@ class Combat(unittest.TestCase):
                                     ("livegun", module, 0)):
             with self.assertRaises(ValueError):
                 cf.policies(base, "stay", names, offset, True, False)
+
+    def test_mine_jobs_use_an_unmodified_reference_from_pre(self):
+        modules = ("resource.lua", "econ.lua", "militia.lua")
+        self.assertEqual(cf.policies("home", "walkMine", modules, 0, True, False), ((), modules))
+        for base, names, offset in (("home", modules, 1), ("livegun", modules, 0),
+                                    ("home", modules + ("army.lua",), 0), ("home", modules[:-1], 0)):
+            with self.assertRaises(ValueError):
+                cf.policies(base, "walkMine", names, offset, True, False)
 
     def test_miner_and_counterattack_policies_require_matched_openings(self):
         module = ("militia.lua",)
