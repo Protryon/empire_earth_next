@@ -881,13 +881,13 @@ pub fn players_send(message_type: MessageKind) -> bool {
         | Kind::SendFlare
         | Kind::CheatCode
         | Kind::MakeWorldVisible => true,
-        // the game's course: loading, speed, a cinematic skipped, the answers to the host, the end
+        // the game's course: loading, speed, the answers to the host, the end. A cinematic is the host's alone to skip:
+        // it ends for everybody.
         Kind::StartLoadingResponse
         | Kind::LoadPercent
         | Kind::LoadMainScreenResponse
         | Kind::LoadOrSaveGameResponse
         | Kind::GameSpeed
-        | Kind::EndCinematic
         | Kind::ReportStatistics
         | Kind::Resign => true,
         _ => false,
@@ -2125,7 +2125,7 @@ mod tests {
             0x61, 0x66, 0x67, 0x68,
             0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7b, 0x7d, 0x7e,
             0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8e, 0x8f,
-            0x90, 0x92, 0x93, 0x94, 0x95, 0x96, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f,
+            0x90, 0x92, 0x93, 0x94, 0x95, 0x96, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9e, 0x9f,
             0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xab, 0xac, 0xad, 0xae,
             0xb0,
         ];
@@ -2140,6 +2140,7 @@ mod tests {
             Game(Kind::AttackPlayers),
             Game(Kind::LoadMainScreen),
             Game(Kind::ComputerAi),
+            Game(Kind::EndCinematic),
         ] {
             let mut h = script();
             (h.message_type, h.origin) = (message_type, Some(NetSlot::Host));

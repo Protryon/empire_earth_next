@@ -62,7 +62,7 @@ pub fn build(kind: Kind, data: &[u8], recording: Option<&ee_sim::app::capture::R
                     if rest.len() < 4 {
                         return None;
                     }
-                    let Some(input) = nemsg::received_kind(rest[1]) else { break };
+                    let Some(input) = MessageKind::from_byte(rest[1]) else { break };
                     // Only the host makes ticks and only a client answers them: neither is ever an input. Each level
                     // would copy all that is inside it.
                     if carries_inputs(input) {
@@ -316,12 +316,12 @@ mod tests {
     fn a_received_type_that_names_no_message_is_dropped() {
         for byte in 0..=u8::MAX {
             if received(&[0, byte, 0, 0]).is_some() {
-                assert!(nemsg::received_kind(byte).is_some(), "type {byte:#x}");
+                assert!(MessageKind::from_byte(byte).is_some(), "type {byte:#x}");
             }
         }
-        // one unassigned byte in each range, and the message that only the machine itself makes
-        for byte in [0x2c, 0xc2, 0x9d] {
-            assert_eq!(nemsg::received_kind(byte), None, "type {byte:#x}");
+        // one unassigned byte in each range
+        for byte in [0x2c, 0xc2] {
+            assert_eq!(MessageKind::from_byte(byte), None, "type {byte:#x}");
             assert!(received(&[0, byte, 0xff, 0xff, 0, 0, 0, 0, 0]).is_none());
         }
     }
@@ -329,9 +329,24 @@ mod tests {
     #[test]
     fn unknown_input_preserves_the_preceding_inputs_only() {
         // outside both factories' ranges, and unassigned inside each
-        for unknown in [0xfe, 0x2c, 0xc2, 0x9d] {
+        for unknown in [0xfe, 0x2c, 0xc2] {
             keeps_the_input_before(unknown);
         }
+    }
+
+    /// A cinematic ended with Escape ends on every machine, and the orders after it in the same tick arrive.
+    #[test]
+    fn the_end_of_a_cinematic_travels_in_a_tick_with_the_orders_after_it() {
+        use ee_sim::message_ids::GameMessageKind::{EndCinematic, GameSpeed};
+        let mut tick = new_filled(Kind::CommunicationsTick, &[], &[]);
+        for kind in [EndCinematic, GameSpeed] {
+            assert!(add_player_input(&mut tick, &crate::gamecpp::mrecord::new_record(kind, &[])));
+        }
+        let wire = nemsg::export_msg_bytes(&tick);
+        let arrived = received(&wire).expect("a tick");
+        let kinds: Vec<_> = (0..input_count(&arrived)).map(|i| nemsg::message_type(input_at(&arrived, i))).collect();
+        assert_eq!(kinds, [EndCinematic, GameSpeed].map(MessageKind::from));
+        assert_eq!(nemsg::export_msg_bytes(&arrived), wire);
     }
 
     #[test]

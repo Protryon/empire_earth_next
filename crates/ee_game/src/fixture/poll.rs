@@ -254,6 +254,7 @@ fn telemetry(
         i32::from(map),
         local
     ));
+    out.push_str(&format!("cinematic {}\n", i32::from(sim_world.world_record.in_cinematic)));
     let comms = game::comms();
     if let Some(comms) = &comms {
         out.push_str(&format!(
