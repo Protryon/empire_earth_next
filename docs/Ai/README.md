@@ -48,6 +48,7 @@ to its own [result tables](results/).
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
 * [Check the home guard and the roster actually sent on a raid](CLASSIC_RAID_MUSTER.md).
 * [Refill infantry, cavalry and gun targets after losses](CLASSIC_STANDING_FORCE.md).
+* [Keep land recruitment moving when the preferred unit needs a siege factory](CLASSIC_LAND_RECRUITS.md).
 * [Send home cavalry around an approaching escort](CLASSIC_CAVALRY_FLANK.md).
 * [Follow a requested battery from the factory to the first five minutes of fighting](CLASSIC_ARMY_MARCH.md).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).

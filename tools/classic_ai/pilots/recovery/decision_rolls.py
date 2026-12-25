@@ -37,6 +37,13 @@ def event(row):
         if not original or original[0] != "move" or "result=ok" not in original:
             raise ValueError("expected a move by the original group")
         return HOOKS["march"]
+    if policy == "fieldLine":
+        # A preceding purchase can consume the last iron on this update.
+        # Replay the failed attempt too. first_change checks its exact receipt.
+        cmd = row["changed"].split()
+        if (cmd[:2] == ["train", "n=0"] and {"a=4029", "a=6022"}.intersection(cmd)
+                and {"result=refused", "reason=cannot_afford"}.issubset(cmd)):
+            return HOOKS["train"]
     if policy == "lineTwo":
         # The trial leaves this order unpaid. The next command on the
         # same turn can be an unrelated gather, attack or purchase.
@@ -147,10 +154,48 @@ def write_arm(folder, arm, data):
                 f.write(content)
 
 
-def first_change(actual, template, start):
+def purchase_insert(control, trial):
+    """Identify a pure block of extra hires. Keep their order, unit IDs and trainers."""
+    pos = 0
+    for old, new in zip(control, trial):
+        if old != new:
+            break
+        pos += 1
+    count = len(trial) - len(control)
+    if count <= 0 or trial[pos+count:] != control[pos:]:
+        return None
+    added = trial[pos:pos+count]
+    if any(not cmd.startswith("train ") or "result=ok" not in cmd.split() for cmd in added):
+        return None
+    return control[:pos], added
+
+
+def turn_orders(runs, start):
+    for run in runs:
+        commands = []
+        for ms, cmd in cf.audit.orders(cf.audit.LOG.path_lines(run.path/"game.log"), run.seat):
+            if ms > start:
+                break
+            if ms == start:
+                commands.append(cmd)
+        yield commands
+
+
+def first_change(actual, template, start, *, runs=None, original=None):
     expected = (start, template["original"], template["changed"])
-    if (actual["order_ms"], actual["original"], actual["changed"]) != expected:
-        raise ValueError("did not repeat the same first order")
+    observed = (actual["order_ms"], actual["original"], actual["changed"])
+    if observed == expected:
+        return
+    # first_order zips complete streams. For a pure insertion it can pair
+    # the new hire with an unrelated order several seconds later. A draw
+    # might instead add a move after the hire on BOTH sides. Accept that
+    # only if removing the same paid orders restores the entire control turn.
+    if (template.get("policy") == "fieldLine" and observed[0] == start
+            and observed[2] == expected[2] and runs and original):
+        inserted = purchase_insert(*turn_orders(original, start))
+        if inserted and inserted[1][0] == expected[2] and purchase_insert(*turn_orders(runs, start)) == inserted:
+            return
+    raise ValueError(f"did not repeat the same first order, expected {expected}, got {observed}")
 
 
 def measure(root, seed, seat, time, a, b, counts, seconds=9000):
@@ -170,7 +215,7 @@ def measure(root, seed, seat, time, a, b, counts, seconds=9000):
         bundle = records[n]
         runs = [r for _, r, _ in bundle]
         rows = cf.opening_rows(runs)
-        first_change(rows[1], b, time)
+        first_change(rows[1], b, time, runs=runs, original=[run for _, run, _ in records[0]] if n else None)
         if screen:
             expected = f"EE-AI {time} p{seat} - next.print classic_lua militia.assemble "
             if not any(line.startswith(expected) for line in rolls.economy.log.path_lines(runs[1].path/"game.log")):

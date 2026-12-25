@@ -5065,6 +5065,20 @@ end
 
 function M.step(view, memory)
     local a = army(memory)
+    -- Keep the normal land draw. If it chose a field weapon, try
+    -- a trainable escort before the standing army and attack groups
+    -- can put the whole order on one siege factory. Explicit requests
+    -- for field weapons and the separate siege slots are unchanged.
+    local favorite = memory.cp and memory.cp.favorite_land
+    local field_weapon = 0x0a
+    if favorite and view.era >= ERA.bronze and view.era <= ERA.industrial
+            and cls(favorite).ai_kind == field_weapon and U.hire_for_jobs(memory) then
+        local line = escort_class(view)
+        if line and cls(line).ai_kind ~= field_weapon then
+            memory.cp.favorite_land = line
+            print(string.format("classic_lua army.favorite from=%s to=%s", favorite, line))
+        end
+    end
     G.init(a)
     refresh_members(view, memory, a)
     pool_step(view, memory)

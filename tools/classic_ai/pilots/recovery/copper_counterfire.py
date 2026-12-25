@@ -25,9 +25,9 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "turnMiner": ("militia.lua",), "logRiders": ("militia.lua",),
              "earlyChase": ("militia.lua",), "lightTower": ("militia.lua",),
              "oreSlot": ("militia.lua", "units.lua"), "queueSlot": ("militia.lua", "units.lua"),
-             "clearHire": ("units.lua",), "oreSingle": ("units.lua",),
-             "visibleFree": ("units.lua",), "freeFoot": ("units.lua",),
-             "steadyIron": ("econ.lua",),
+             "clearHire": ("units.lua",), "oreSingle": ("units.lua",), "visibleSingle": ("units.lua",),
+             "lineTwo": ("units.lua",), "visibleFree": ("units.lua",), "freeFoot": ("units.lua",),
+             "steadyIron": ("econ.lua",), "fieldLine": ("army.lua", "units.lua"),
              "stockField": ("units.lua",), "stockWave": ("units.lua",),
              "stoneField": ("econ.lua", "units.lua"), "stoneWave": ("econ.lua", "units.lua"),
              "stockWaveMeet": ("units.lua", "militia.lua"),
@@ -207,6 +207,40 @@ def old_group_line(line, seat):
     return line[:m.start(1)] + m[4] + tail
 
 
+def same_battery(reference, trial, seat, seconds=None):
+    """Allow a smaller escort count and unpaid requests on the final update only."""
+    if len(reference) != len(trial):
+        return False
+    plan = re.compile(rf"EE-AI \d+ p{seat} next next\.print classic_lua fort\.mix crew=(\d+) "
+                      r"had=(\d+) held=(\d+) rams=(\d+) want=(\d+) changes=\d+ ")
+    # A different favorite can change the last unpaid request. A unit
+    # purchase, stock change or earlier update must still fail this check.
+    forecast = re.compile(rf"EE-AI (\d+) p{seat} next next\.print classic_lua t={seconds} e=\d+ "
+                          r".*? centres=\d+ need=(-?\d+(?:/-?\d+){4}) adv=")
+    changed_forecast = False
+    for old, new in zip(reference, trial, strict=True):
+        if old == new:
+            continue
+        if seconds and not changed_forecast and (before := forecast.match(old)):
+            after = forecast.match(new)
+            if (not after or int(before[1]) // 1000 != seconds
+                    or new[:after.start(2)] + before[2] + new[after.end(2):] != old):
+                return False
+            changed_forecast = True
+            continue
+        a, b = plan.match(old), plan.match(new)
+        if not a or not b or int(a[1]) <= int(b[1]):
+            return False
+        if new[:b.start(1)] + a[1] + new[b.end(1):] != old:
+            return False
+        for row in (a, b):
+            crew, had, held, rams, want = map(int, row.groups())
+            if (crew < max(12, had+held+rams)
+                    or want != max(0, min(6, (crew+3)//6)-held)):
+                return False
+    return True
+
+
 def opening_rows(runs, army_logs=None):
     """A change to group orders can affect the game before anyone reaches Copper."""
     base, trial = runs
@@ -241,7 +275,7 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
         if baseline == "oreSlot" and trial == "guardHire":
             original = ("units.lua",)
         # The post-Copper planner trials use the typed departure log on both sides.
-        orders = replace_after == "army.lua" and baseline in ("receipt", "crewGuns", "crewLate")
+        orders = replace_after == "army.lua" and baseline in ("receipt", "crewGuns", "crewLate", "fieldLine")
         opening = (baseline in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower", "stockWaveMeet")
                    and replace_after == "militia.lua")
         if (trial == baseline or replace_siege or replace_army or from_start != opening or (opening and offset) or
@@ -286,7 +320,7 @@ def stone_receipt(baseline, trial, modules):
 def stone_screen(baseline, trial, modules):
     return (tuple(modules) == ("militia.lua",)
             and baseline in ("home", "stockField", "stockWave", "stoneField", "stoneWave")
-            and trial in (baseline+"Pause", baseline+"Meet", baseline+"Post"))
+            and trial in (baseline+"Pause", baseline+"Meet", baseline+"Post", baseline+"Shield"))
 
 
 def passive_marker(baseline, trial, modules):
@@ -307,6 +341,10 @@ def passive_marker(baseline, trial, modules):
             return "defense.thin"
         if baseline == "oreSingle" and trial in ("copperSync", "copperForce"):
             return "defense.copper"
+        if (baseline, trial) in (("lightTower", "workerPace"), ("earlyChase", "payPace")):
+            return ("budget.target", "budget.offer")
+        if baseline == "freeFoot" and trial in ("wagePace", "wageMines", "wageVacancy"):
+            return ("budget.target", "budget.offer")
     return None
 
 
@@ -385,6 +423,12 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
             if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes() or
                     logs[0] != [old_group_line(line, seat) for line in logs[1]]):
                 raise ValueError("army control failed to repeat")
+        elif (tuple(modules) == ("army.lua",) and
+              (baseline, trial) in (("visibleSingle", "noMachine"), ("lineTwo", "linePair"),
+                                    ("freeFoot", "fieldGuard"), ("freeFoot", "fieldLine"))):
+            if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
+                    or not same_battery(*logs, seat, seconds)):
+                raise ValueError("favorite trial changed more than the crew count or final unpaid demand")
         elif (tuple(modules) == ("units.lua",) and (
                 baseline == "oreSingle" and trial in ("landTrainers", "backTrainers", "lineBarracks", "trainFoot")
                 or baseline == "visibleFree" and trial in ("freeTrainers", "freeFoot"))):

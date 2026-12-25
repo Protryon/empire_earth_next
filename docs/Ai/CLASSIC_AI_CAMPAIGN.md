@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+In the [land recruitment study](CLASSIC_LAND_RECRUITS.md), a preference
+for a field weapon could send much of the land army's work to the siege
+factory. Classic now tries a trainable escort in that case. In 15 of
+16 repeats it had more troops about 15 minutes later. The median
+military exchange fell by 508 resources, with many losses to towers
+during and after raids.
+
 The [shoreline study](CLASSIC_SHORELINE.md) tracks a town that kept
 replacing woodcutters within range of a ship. When nearby trees run
 out and wood is plentiful, Classic now looks farther inland or skips
