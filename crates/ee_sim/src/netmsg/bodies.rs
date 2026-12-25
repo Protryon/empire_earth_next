@@ -817,14 +817,13 @@ impl PlacementMap {
                 Self::Active => tile,
             };
             map.tile(x, y).is_some()
-                && crate::units::uu_adapt::can_place_at(
+                && crate::units::uu_ffi::can_place_at(
                     world,
                     free_camera,
-                    (player, class.fields.unit_type),
+                    player,
+                    class.fields.unit_type,
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
-                    false,
-                    0,
                 )
         })
     }

@@ -64,7 +64,7 @@ impl CuHost for Game<'_> {
     }
 
     fn line_blocked(&mut self, unit: Option<UnitHandle>, x: i64, y: i64, sim_world: &crate::World) -> bool {
-        use crate::units::uu_adapt::{line_blocked_in, LineOrigin};
+        use crate::units::uu_direct::{line_blocked_in, LineOrigin};
         line_blocked_in(self.world_owner(), LineOrigin::Unit(unit), [x as i32, y as i32], sim_world)
     }
 

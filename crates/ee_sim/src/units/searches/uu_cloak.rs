@@ -397,15 +397,7 @@ pub mod game {
             tile: [i32; 2],
             point: [f32; 3],
         ) -> bool {
-            crate::units::uu_adapt::can_place_at(
-                self,
-                free_camera,
-                (player, known::unit::B_SPACE_DOCK),
-                point,
-                tile,
-                false,
-                0,
-            )
+            crate::units::uu_ffi::can_place_at(self, free_camera, player, known::unit::B_SPACE_DOCK, point, tile)
         }
     }
 }

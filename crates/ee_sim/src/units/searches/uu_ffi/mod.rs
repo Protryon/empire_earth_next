@@ -40,8 +40,8 @@ pub(crate) use placement::{
     block_takes_at, block_takes_in, can_place_unit_on_tile_in, footprint_distance_in, pick_tile_near_in, Approach,
 };
 pub use placement::{
-    can_build_at, dock_ship_placement_in, find_next_free_tile_in, find_place_on_tile_in, find_placement_of_in,
-    find_resource_spot_in, wall_spot_in,
+    can_build_at, can_place_at, dock_ship_placement_in, find_next_free_tile_in, find_place_on_tile_in,
+    find_placement_of_in, find_resource_spot_in, wall_spot_in,
 };
 pub(super) use placement::{place_at, PlacementSource};
 pub(super) use walls::WallShape;

@@ -148,7 +148,8 @@ pub(in crate::units) fn place_at(
 pub(crate) fn footprint_distance_in(world: &crate::World, unit: Option<UnitHandle>, tile: (i32, i32)) -> f32 {
     let record = super::super::uu_cases::View(world).record(unit);
     let map = super::super::rec::MapSource::Order.select(world);
-    let point = super::super::uu_adapt::tile_center(tile);
+    let (x, y) = tile;
+    let point = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
 
@@ -174,6 +175,24 @@ pub(crate) fn can_place_unit_on_tile_in(
     let result = uu_place::check_site(reader, site, rules);
     n.b(result.allowed());
     result
+}
+
+/// `EECanPlace` tests the editor's exact position under the free camera.
+/// All normal previews check a new unit on the requested tile with the
+/// player's visibility, reachability and ownership rules.
+pub fn can_place_at(
+    world: &crate::World,
+    free_camera: bool,
+    player: Option<PlayerHandle>,
+    unit_type: ClassId,
+    at: [f32; 3],
+    tile: Tile,
+) -> bool {
+    if free_camera {
+        return editor_can_place_in(world, player, unit_type, at, tile);
+    }
+    let rules = uu_place::PlacementRules { player, ..Default::default() };
+    can_place_unit_on_tile_in(world, unit_type, tile, rules).allowed()
 }
 
 /// Check a new building without an existing unit or blocker flag.
