@@ -690,7 +690,7 @@ fn save_load_and_repair() {
     let sim_world = &mut crate::World::new();
     let mut w = gather_world();
     let g = goal(&mut w, sim_world);
-    assert_eq!(save(g, 0, 272, &mut w, sim_world), 0);
+    assert_eq!(save(g, SaveVersion::minor(272), &mut w, sim_world), 0);
     assert_eq!(w.file, ["u1000003", "u1000001", "b0", "f5", "f6", "f0", "b0", "f5", "f6", "f0"]);
     destroy(g, &mut w, sim_world);
     // the resource gone from the world: its loaded ghost; the storage found

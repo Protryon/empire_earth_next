@@ -15,6 +15,7 @@ use super::player_save::SavedUnit;
 #[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
+use crate::save_versions::SaveVersion;
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
 use crate::world::{game_hooks::GameWorld, Player};
@@ -76,11 +77,11 @@ pub(super) const BUCKETS: u32 = 0x80;
 
 /// Scalar reads update the live field even on a short read. Stop before
 /// touching any later member, including shade when the colour read fails.
-fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, major: u32, minor: u32) -> ee_base::fs::Result<()> {
+fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, version: SaveVersion) -> ee_base::fs::Result<()> {
     let s = &mut player.rts;
     s.save_vis_map = h.read_bool()?;
     s.sees_all = h.read_bool()?;
-    if major == 0 && minor <= 0xcf {
+    if version <= SaveVersion::minor(0xcf) {
         s.sees_all = false;
     }
     s.next_unique_id = h.read_ulong()?;
@@ -95,9 +96,9 @@ fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, major: u32, min
 
 /// A skipped path point has no complexity bit or nested record. Before
 /// 0.223 all entries have a body and the saved flag is absent.
-fn unit_header(h: &mut impl PlayerRecordIo, major: u32, minor: u32) -> ee_base::fs::Result<Option<(u32, bool)>> {
+fn unit_header(h: &mut impl PlayerRecordIo, version: SaveVersion) -> ee_base::fs::Result<Option<(u32, bool)>> {
     let ty = h.read_ulong()?;
-    if !(major == 0 && minor < 0xdf) && !h.read_bool()? {
+    if version >= SaveVersion::minor(0xdf) && !h.read_bool()? {
         return Ok(None);
     }
     let complex = h.read_bool()?;
@@ -157,7 +158,7 @@ enum LoadAction {
 
 struct RosterLoad<'a, S> {
     stream: &'a mut S,
-    version: (u32, u32),
+    version: SaveVersion,
     read_header: bool,
     buckets: u32,
     remaining: u32,
@@ -175,8 +176,7 @@ impl<S: PlayerRecordIo> RecordUpdate<PlayerHandle> for &mut RosterLoad<'_, S> {
     fn apply(self, world: &mut crate::World, player: PlayerHandle) -> LoadAction {
         let stream = &mut *self.stream;
         if std::mem::take(&mut self.read_header) {
-            let (major, minor) = self.version;
-            let header = load_header(stream, world.player_by_handle_mut(player).expect("loading player"), major, minor);
+            let header = load_header(stream, world.player_by_handle_mut(player).expect("loading player"), self.version);
             if let Err(e) = header {
                 return LoadAction::Done(e.code());
             }
@@ -362,8 +362,7 @@ impl PlayerRecordIo for PlayerRecord<'_> {
         player.names.name.save(self.stream())
     }
     fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>> {
-        let (major, minor) = (self.0.major, self.0.minor);
-        unit_header(self, major, minor)
+        unit_header(self, self.0.version)
     }
     fn load_unit(
         &mut self,
@@ -442,7 +441,7 @@ pub(super) fn rts_player_load(
     file: SaveFile<'_>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let version = (file.major, file.minor);
+    let version = file.version;
     load_player(owner, player, &mut PlayerRecord(file), version, sim_world)
 }
 
@@ -450,7 +449,7 @@ fn load_player(
     owner: &dyn GameWorld,
     player: PlayerHandle,
     stream: &mut impl PlayerRecordIo,
-    version: (u32, u32),
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut roster = RosterLoad {
@@ -593,8 +592,8 @@ mod tests {
 
     fn load(file: &mut File, fields: &mut EeUnitsRtsPlayerFields, major: u32, minor: u32) -> i32 {
         let (owner, player, _) = roster(*fields, 0);
-        let result =
-            (&owner as &dyn GameWorld).update(|sim_world| load_player(&owner, player, file, (major, minor), sim_world));
+        let result = (&owner as &dyn GameWorld)
+            .update(|sim_world| load_player(&owner, player, file, SaveVersion::new(major, minor), sim_world));
         *fields = owner.0.lock().unwrap().player_by_handle(player).unwrap().rts;
         result
     }
@@ -832,14 +831,14 @@ mod tests {
     #[test]
     fn unit_headers_consume_the_saved_flag_only_from_0_223() {
         let mut file = File { data: VecDeque::from([(42, 0), (0, 1), (0, 1)]), ..Default::default() };
-        assert_eq!(unit_header(&mut file, 0, 0xe0), Ok(Some((42, true))));
+        assert_eq!(unit_header(&mut file, SaveVersion::minor(0xe0)), Ok(Some((42, true))));
         file.data = VecDeque::from([(42, 0), (0, 0), (0, 1)]);
-        assert_eq!(unit_header(&mut file, 0, 0xe0), Ok(None));
+        assert_eq!(unit_header(&mut file, SaveVersion::minor(0xdf)), Ok(None));
         assert_eq!(file.data.len(), 1);
         file.data = VecDeque::from([(42, 0), (0, 0)]);
-        assert_eq!(unit_header(&mut file, 0, 0xde), Ok(Some((42, false))));
+        assert_eq!(unit_header(&mut file, SaveVersion::minor(0xde)), Ok(Some((42, false))));
         file.data = VecDeque::from([(42, 0)]);
-        assert_eq!(unit_header(&mut file, 0, 0xe0), Err(Error::NotFound));
+        assert_eq!(unit_header(&mut file, SaveVersion::minor(0xe0)), Err(Error::NotFound));
     }
 
     #[test]
@@ -850,7 +849,10 @@ mod tests {
         let (owner, player, _) = roster(Default::default(), 0);
         let session: &dyn GameWorld = &owner;
         session.update(|world| world.player_by_handle_mut(player).unwrap().lists = Some(Box::default()));
-        assert_eq!(session.update(|sim_world| load_player(session, player, &mut f, (0, 0x118), sim_world)), 7);
+        assert_eq!(
+            session.update(|sim_world| load_player(session, player, &mut f, SaveVersion::minor(0x118), sim_world)),
+            7
+        );
         assert!(f.log.ends_with(&[LoadUnit, Repair, AddPending]));
         session.inspect(|world| {
             let pl = world.player_by_handle(player).unwrap();
@@ -891,11 +893,11 @@ mod tests {
         for number in [PlayerId::MAX_SLOTS as u32, 256, u32::MAX] {
             let mut bad = File { data: file.data.clone(), ..Default::default() };
             bad.data[3].0 = number.into();
-            assert_eq!(load_header(&mut bad, &mut player, 0, 0x118), Err(Error::Failed));
+            assert_eq!(load_header(&mut bad, &mut player, SaveVersion::minor(0x118)), Err(Error::Failed));
             assert_eq!(player.player_id(), PlayerId::GAIA);
             assert_eq!(bad.log, [ReadBool, ReadBool, ReadId, ReadId]);
         }
-        load_header(&mut file, &mut player, 0, 0x118).unwrap();
+        load_header(&mut file, &mut player, SaveVersion::minor(0x118)).unwrap();
         assert_eq!(player.player_id(), last);
     }
 

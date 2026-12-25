@@ -220,7 +220,7 @@ fn save_repair_pauses_only_for_eligible_buildings_before_the_blink() {
     }
     w.body_answers.insert("next_unit", [0x10, 0x20, 0x30, 0].into());
     w.body_answers.insert("civ_points", [1].into());
-    let mut repair = crate::units::player_body::begin_repair(PLAYER, (0, 254));
+    let mut repair = crate::units::player_body::begin_repair(PLAYER, crate::save_versions::SaveVersion::minor(254));
     assert!(matches!(w.repair_links(&mut repair, sim_world), crate::units::player_body::RepairCallback::Blink));
     let trace: Vec<_> = w
         .log

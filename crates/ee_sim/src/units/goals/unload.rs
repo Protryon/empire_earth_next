@@ -543,8 +543,7 @@ fn save(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, s
 fn load(
     state: &mut impl UnloadState,
     goal: GoalId,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     host: &mut dyn UnloadHost,
     sim_world: &mut crate::World,
 ) -> i32 {
@@ -558,7 +557,7 @@ fn load(
             result = host.read_i32(&mut u.destination.1);
         }
     }
-    if !(major == 0 && minor <= VERSION_TILES) && result == 0 {
+    if version > SaveVersion::minor(VERSION_TILES) && result == 0 {
         result = load_tile(&mut u.first, host);
         if result == 0 {
             result = load_tile(&mut u.unload, host);
@@ -609,7 +608,7 @@ fn body_with(
 ) -> i64 {
     use crate::units::rust_goal::*;
     let BodyReq { op, goal, args } = req;
-    let (major, minor) = args.version();
+    let version = args.version();
     match (op, args.unit()) {
         (GoalAction::NewUnload, Some(unit)) => {
             create(state, goal, unit, io.i[0] as i32, io.i[1] as i32, host, sim_world)
@@ -638,8 +637,8 @@ fn body_with(
         (GoalAction::Step, Some(unit)) => step(state, goal, unit, host, sim_world),
         (GoalAction::Start, Some(unit)) => start(state, goal, unit, host, sim_world),
         (GoalAction::Save, _) => return i64::from(save(state, goal, host, sim_world)),
-        (GoalAction::Load, _) => return i64::from(load(state, goal, major, minor, host, sim_world)),
-        (GoalAction::Repair, _) => return i64::from(state.repair(goal, SaveVersion { major, minor }, sim_world)),
+        (GoalAction::Load, _) => return i64::from(load(state, goal, version, host, sim_world)),
+        (GoalAction::Repair, _) => return i64::from(state.repair(goal, version, sim_world)),
         (GoalAction::Evaluate, Some(unit)) => {
             return i64::from(evaluate(state, goal, unit, args.event(), host, sim_world))
         }
@@ -1127,7 +1126,7 @@ mod tests {
         let other = GoalId::fixture(0x0a10_0006);
         create_empty(&mut sim, other, sim_world);
         w.reads = w.file.clone();
-        assert_eq!(load(&mut sim, other, 0, 0x10c, &mut w, sim_world), 0);
+        assert_eq!(load(&mut sim, other, SaveVersion::minor(0x10c), &mut w, sim_world), 0);
         w.log.clear();
         w.range = 2.5;
         assert_eq!(repair(&mut sim, other, SaveVersion { major: 0, minor: 0x10c }, &mut w), 0);
@@ -1138,7 +1137,7 @@ mod tests {
         let old = GoalId::fixture(0x0a10_0007);
         create_empty(&mut sim, old, sim_world);
         w.reads = vec![0x77, 3, 4, 99];
-        assert_eq!(load(&mut sim, old, 0, 0xda, &mut w, sim_world), 0);
+        assert_eq!(load(&mut sim, old, SaveVersion::minor(0xda), &mut w, sim_world), 0);
         assert_eq!(w.reads, [99]);
         repair(&mut sim, old, SaveVersion { major: 0, minor: 0xda }, &mut w);
         let u = sim.get(old, sim_world);
@@ -1147,11 +1146,11 @@ mod tests {
         let gone = GoalId::fixture(0x0a10_0008);
         create_empty(&mut sim, gone, sim_world);
         w.reads = vec![0xffff_ffff, 1, 2, 3, 4, 5, 6];
-        load(&mut sim, gone, 0, 0x10c, &mut w, sim_world);
+        load(&mut sim, gone, SaveVersion::minor(0x10c), &mut w, sim_world);
         assert_eq!(repair(&mut sim, gone, SaveVersion { major: 0, minor: 0x10c }, &mut w), 0);
         assert_eq!(fields(&mut sim, gone, sim_world).0, None);
         w.reads = vec![0x77, 1];
-        assert_eq!(load(&mut sim, gone, 0, 0x10c, &mut w, sim_world), 5);
+        assert_eq!(load(&mut sim, gone, SaveVersion::minor(0x10c), &mut w, sim_world), 5);
         // no transport: the id saved as -1
         w.file.clear();
         create_empty(&mut sim, gone, sim_world);

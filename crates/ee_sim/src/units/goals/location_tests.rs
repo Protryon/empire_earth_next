@@ -391,14 +391,14 @@ fn save_and_load_by_version() {
     let mut w = new(g, [1.0, 2.0, 3.0], 0.5, [1, 1, 1, 7], sim_world);
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { group_movement: true, ..get(g, sim_world) }, sim_world);
-    assert_eq!(run(GoalAction::Save, g, GoalArgs::Version(0, 0x10c), &mut w, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Save, g, GoalArgs::Version(SaveVersion::minor(0x10c)), &mut w, sim_world).0, 0);
     let all = [1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits(), 1, 0.5f32.to_bits(), 1, 1, 1, 7];
     assert_eq!(w.file, all);
     // the current version reads everything back, the group path state too (from 0.282)
     let g2 = GoalId::fixture(0x75_0002);
     let mut w2 = new(g2, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w2.reads = all.to_vec();
-    assert_eq!(run(GoalAction::Load, g2, GoalArgs::Version(0, GROUP_PATH_STATE_MINOR), &mut w2, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Load, g2, GoalArgs::Version(SaveVersion::minor(282)), &mut w2, sim_world).0, 0);
     assert!(w2.reads.is_empty());
     assert_eq!(get(g2, sim_world), get(g, sim_world));
     // a 0.281 file has no group path state: the goal keeps its own (0 for a loaded goal)
@@ -406,7 +406,7 @@ fn save_and_load_by_version() {
     let mut w7 = new(g6, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w7.reads = all[..8].to_vec();
     w7.reads.push(0xdead);
-    assert_eq!(run(GoalAction::Load, g6, GoalArgs::Version(0, 281), &mut w7, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Load, g6, GoalArgs::Version(SaveVersion::minor(281)), &mut w7, sim_world).0, 0);
     assert_eq!(w7.reads, [0xdead]);
     assert_eq!(get(g6, sim_world), EeUnitsLocationGoal { group_path_state: 0, ..get(g, sim_world) });
     run(GoalAction::Destroy, g6, GoalArgs::None, &mut w7, sim_world);
@@ -416,7 +416,7 @@ fn save_and_load_by_version() {
         let mut w3 = new(g3, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
         w3.reads = all[..count].to_vec();
         w3.reads.push(0xdead);
-        assert_eq!(run(GoalAction::Load, g3, GoalArgs::Version(0, minor), &mut w3, sim_world).0, 0);
+        assert_eq!(run(GoalAction::Load, g3, GoalArgs::Version(SaveVersion::minor(minor)), &mut w3, sim_world).0, 0);
         assert_eq!(w3.reads, [0xdead], "minor {minor}");
         let x = get(g3, sim_world);
         assert_eq!(x.forced_move, count >= 4);
@@ -429,20 +429,20 @@ fn save_and_load_by_version() {
     let g4 = GoalId::fixture(0x75_0003);
     let mut w4 = new(g4, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w4.reads = all.to_vec();
-    assert_eq!(run(GoalAction::Load, g4, GoalArgs::Version(1, 0), &mut w4, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Load, g4, GoalArgs::Version(SaveVersion::new(1, 0)), &mut w4, sim_world).0, 0);
     assert!(w4.reads.is_empty());
     // a failing read stops the rest, keeping what was read before it
     let g5 = GoalId::fixture(0x75_0004);
     let mut w5 = new(g5, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w5.reads = all.to_vec();
     w5.fail_read_at = Some(1);
-    assert_eq!(run(GoalAction::Load, g5, GoalArgs::Version(0, 0x10c), &mut w5, sim_world).0, 2);
+    assert_eq!(run(GoalAction::Load, g5, GoalArgs::Version(SaveVersion::minor(0x10c)), &mut w5, sim_world).0, 2);
     assert_eq!(get(g5, sim_world).location, [1.0, 0.0, 0.0]);
     // a closed file: 4, nothing read or written
     let mut w6 = new(g5, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w6.closed = true;
-    assert_eq!(run(GoalAction::Save, g5, GoalArgs::Version(0, 0x10c), &mut w6, sim_world).0, 4);
-    assert_eq!(run(GoalAction::Load, g5, GoalArgs::Version(0, 0x10c), &mut w6, sim_world).0, 4);
+    assert_eq!(run(GoalAction::Save, g5, GoalArgs::Version(SaveVersion::minor(0x10c)), &mut w6, sim_world).0, 4);
+    assert_eq!(run(GoalAction::Load, g5, GoalArgs::Version(SaveVersion::minor(0x10c)), &mut w6, sim_world).0, 4);
     assert!(w6.file.is_empty());
     for goal in [g, g2, g4, g5] {
         run(GoalAction::Destroy, goal, GoalArgs::None, &mut w, sim_world);
@@ -485,47 +485,47 @@ fn base_goal_record() {
         inactive: false,
     };
     let mut w = World::default();
-    assert_eq!(base_save(&mut w, 0, 283, &f), 0);
+    assert_eq!(base_save(&mut w, SaveVersion::minor(283), &f), 0);
     assert_eq!(w.file, vec![5000, 1, 42, 0, 1000, 900]);
 
     // The legacy version reads all six back
     let mut w = World { reads: vec![5000, 1, 42, 0, 1000, 900], ..Default::default() };
     let mut g = GoalBase::default();
-    assert_eq!(base_load(&mut w, 0, 0x10c, &mut g), 0);
+    assert_eq!(base_load(&mut w, SaveVersion::minor(0x10c), &mut g), 0);
     assert_eq!(g, f);
     assert!(w.reads.is_empty());
 
     // up to minor 14: the action only
     let mut w = World { reads: vec![5000, 9], ..Default::default() };
     let mut g = GoalBase { id: 5, ..Default::default() };
-    assert_eq!(base_load(&mut w, 0, 14, &mut g), 0);
+    assert_eq!(base_load(&mut w, SaveVersion::minor(14), &mut g), 0);
     assert_eq!((g.action, g.id, w.reads.len()), (EEUnitActionID::kActionIdle, 5, 1));
 
     // minor 99: the flag, no id (cleared), nothing more
     let mut w = World { reads: vec![5000, 1, 8], ..Default::default() };
     let mut g = GoalBase { id: 5, ..Default::default() };
-    assert_eq!(base_load(&mut w, 0, 99, &mut g), 0);
+    assert_eq!(base_load(&mut w, SaveVersion::minor(99), &mut g), 0);
     assert_eq!((g.b1c, g.id, w.reads.len()), (true, 0, 1));
 
     // minor 134: the flag and the id
     let mut w = World { reads: vec![5000, 1, 8, 1], ..Default::default() };
     let mut g = GoalBase::default();
-    assert_eq!(base_load(&mut w, 0, 134, &mut g), 0);
+    assert_eq!(base_load(&mut w, SaveVersion::minor(134), &mut g), 0);
     assert_eq!((g.id, g.b1d, w.reads.len()), (8, false, 1));
 
     // minor 157: no creation time; minor 164: both times
     let mut w = World { reads: vec![5000, 0, 8, 1, 50, 60], ..Default::default() };
     let mut g = GoalBase { creation_time: 11, ..Default::default() };
-    assert_eq!(base_load(&mut w, 0, 157, &mut g), 0);
+    assert_eq!(base_load(&mut w, SaveVersion::minor(157), &mut g), 0);
     assert_eq!((g.b1d, g.start_time, g.creation_time, w.reads.len()), (true, 50, 11, 1));
     let mut w = World { reads: vec![5000, 0, 8, 1, 50, 60, 7, 1], ..Default::default() };
-    assert_eq!(base_load(&mut w, 1, 100, &mut g), 0); // (a later major reads the id by its minor alone)
+    assert_eq!(base_load(&mut w, SaveVersion::new(1, 100), &mut g), 0); // (a later major reads the id by its minor alone)
     assert_eq!((g.creation_time, g.path_attempts, g.inactive), (60, 7, true));
 
     // a failed flag read: the id is cleared and nothing more is read
     let mut w = World { reads: vec![5000, 1, 8, 1, 50, 60], fail_read_at: Some(1), ..Default::default() };
     let mut g = GoalBase { id: 5, ..Default::default() };
-    assert_eq!(base_load(&mut w, 0, 200, &mut g), 2);
+    assert_eq!(base_load(&mut w, SaveVersion::minor(200), &mut g), 2);
     assert_eq!((g.action, g.id, w.reads.len()), (EEUnitActionID::kActionIdle, 0, 5));
 }
 
@@ -556,11 +556,11 @@ fn an_inactive_goal_stays_inactive_across_a_save() {
         let saved = GoalBase { inactive, ..Default::default() };
         for (minor, expected) in [(294, false), (295, inactive)] {
             let mut w = World::default();
-            assert_eq!(base_save(&mut w, 0, minor, &saved), 0);
+            assert_eq!(base_save(&mut w, SaveVersion::minor(minor), &saved), 0);
             w.reads = std::mem::take(&mut w.file);
             w.reads.push(0xabcdef); // first kind-specific field
             let mut loaded = GoalBase::default();
-            assert_eq!(base_load(&mut w, 0, minor, &mut loaded), 0);
+            assert_eq!(base_load(&mut w, SaveVersion::minor(minor), &mut loaded), 0);
             assert_eq!(loaded.inactive, expected);
             assert_eq!(w.reads, [0xabcdef]);
         }
@@ -572,9 +572,10 @@ fn path_attempts_survive_save_without_consuming_legacy_goal_data() {
     // A gatherer with three attempts can still try to move. Four forces idle.
     for attempts in [3, 4, -1] {
         let saved = GoalBase { path_attempts: attempts, creation_time: 123, ..Default::default() };
-        for (major, minor) in [(0, 283), crate::save_versions::CURRENT] {
+        for version in [SaveVersion::minor(283), SaveVersion::minor(284), SaveVersion::CURRENT] {
+            let minor = version.minor;
             let mut w = World::default();
-            assert_eq!(base_save(&mut w, major, minor, &saved), 0);
+            assert_eq!(base_save(&mut w, version, &saved), 0);
             let mut expected = vec![0, 0, 0, 0, 0, 123];
             if minor >= 284 {
                 expected.push(attempts as u32);
@@ -586,13 +587,13 @@ fn path_attempts_survive_save_without_consuming_legacy_goal_data() {
             w.reads = std::mem::take(&mut w.file);
             w.reads.push(0xabcdef); // first kind-specific field
             let mut loaded = GoalBase { path_attempts: 99, ..Default::default() };
-            assert_eq!(base_load(&mut w, major, minor, &mut loaded), 0);
+            assert_eq!(base_load(&mut w, version, &mut loaded), 0);
             assert_eq!(loaded.path_attempts, if minor >= 284 { attempts } else { 0 });
             assert_eq!(w.reads, [0xabcdef]);
         }
     }
     let mut w = World { reads: vec![0, 0, 0, 0, 0, 123, 4], fail_read_at: Some(6), ..Default::default() };
     let mut loaded = GoalBase::default();
-    assert_eq!(base_load(&mut w, 0, 284, &mut loaded), 2);
+    assert_eq!(base_load(&mut w, SaveVersion::minor(284), &mut loaded), 2);
     assert_eq!(w.reads, [4]);
 }

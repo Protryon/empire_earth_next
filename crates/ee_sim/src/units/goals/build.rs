@@ -18,6 +18,7 @@ use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
@@ -44,15 +45,8 @@ pub use steps::{step, BuildAction, BuildStep, FoundationRefund, RefundPrice};
 use work::{abandon, start, WorkEffect};
 pub use work::{work, Foundation, WorkPause, WorkPhase, WorkReceipt};
 
-/// the save version from which the goal keeps its own site (`EESaveHasLiveState`: 0.254)
-const VERSION_LIVE_STATE: u32 = 254;
-/// the saves up to which the builder-counted flag is cleared on load (0.76)
+/// The worker counter depends on the minor word alone, even in a later major version.
 const VERSION_WORKER_COUNT: u32 = 0x4c;
-
-/// `EESaveHasLiveState`
-pub fn save_has_live_state(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= VERSION_LIVE_STATE
-}
 
 /// One build/repair goal's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -325,9 +319,8 @@ pub trait BuildHost: GoalHost {
     fn create_build(&mut self, goal: GoalId, site: BuildSite, sim_world: &mut crate::World) {
         super::goal_obj::GoalLinks::Build(site).run(self.world_owner(), goal, sim_world);
     }
-    fn restore_build(&mut self, goal: GoalId, version: (u32, u32), sim_world: &mut crate::World) -> i32 {
-        let (major, minor) = version;
-        super::goal_obj::GoalLinks::SavedBuild { major, minor }.run(self.world_owner(), goal, sim_world)
+    fn restore_build(&mut self, goal: GoalId, version: SaveVersion, sim_world: &mut crate::World) -> i32 {
+        super::goal_obj::GoalLinks::SavedBuild(version).run(self.world_owner(), goal, sim_world)
     }
     fn check_site(&mut self, check: SiteCheck, sim_world: &mut crate::World) -> bool {
         use super::goal_obj::GoalMutation;
@@ -472,16 +465,16 @@ impl Build {
         }
         b
     }
-    fn repair_links(&mut self, links: &mut impl BuildingLinks, (major, minor): (u32, u32)) -> i32 {
+    fn repair_links(&mut self, links: &mut impl BuildingLinks, version: SaveVersion) -> i32 {
         let id = self.target.saved_id();
         let target = if id == u32::MAX { None } else { links.saved_site(id) };
         self.target = Held::of(target);
         if let Some(target) = target {
             let u = links.site_fields(target, true);
             self.player = u.player;
-            self.bind(links, u, !save_has_live_state(major, minor));
+            self.bind(links, u, !version.has(SaveFeature::LiveState));
         }
-        if minor <= VERSION_WORKER_COUNT {
+        if version.minor <= VERSION_WORKER_COUNT {
             self.worker_counted = false;
         }
         if target.is_some() && self.technology.is_some() {
@@ -496,7 +489,7 @@ pub(super) fn install(world: &mut crate::World, goal: GoalId, site: BuildSite) {
     let build = Build::at_site(world, site);
     GoalUpdate::Build(build).apply_in(world.goals_mut(), goal);
 }
-pub(super) fn restore(world: &mut crate::World, goal: GoalId, version: (u32, u32)) -> i32 {
+pub(super) fn restore(world: &mut crate::World, goal: GoalId, version: SaveVersion) -> i32 {
     let mut b = state_in(world, goal);
     let result = b.repair_links(world, version);
     GoalUpdate::Build(b).apply_in(world.goals_mut(), goal);
@@ -1105,7 +1098,7 @@ pub fn body(
     if let Some(read) = BuildRead::for_action(op) {
         return read.run(state(host, goal, sim_world), goal, args, io, host, sim_world);
     }
-    let (major, minor) = args.version();
+    let version = args.version();
     match (op, args.unit()) {
         (GoalAction::NewBuild, _) => {
             let (player, building) = args.site();
@@ -1121,9 +1114,9 @@ pub fn body(
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
         (GoalAction::Work, Some(unit)) => work(goal, unit, host, sim_world),
         (GoalAction::Start, Some(unit)) => start(goal, unit, host, sim_world),
-        (GoalAction::Save, _) => return i64::from(save(goal, major, minor, host, sim_world)),
-        (GoalAction::Load, _) => return i64::from(load(goal, major, minor, host, sim_world)),
-        (GoalAction::Repair, _) => return i64::from(repair(goal, major, minor, host, sim_world)),
+        (GoalAction::Save, _) => return i64::from(save(goal, version, host, sim_world)),
+        (GoalAction::Load, _) => return i64::from(load(goal, version, host, sim_world)),
+        (GoalAction::Repair, _) => return i64::from(repair(goal, version, host, sim_world)),
         (GoalAction::Evaluate, Some(unit)) => return i64::from(evaluate(goal, unit, args.event(), host, sim_world)),
         (GoalAction::ReplaceUnit, _) => {
             let [old, new, _] = args.replace();

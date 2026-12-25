@@ -400,7 +400,7 @@ fn save_and_checksum_distinguish_absent_and_unresolved_handles() {
         );
         assert_eq!(checksum(&mut w, goal, sim_world), 0);
         w.file.fields.clear();
-        assert_eq!(save(&mut w, goal, false, true, sim_world), 0);
+        assert_eq!(save(&mut w, goal, SaveVersion::minor(275), sim_world), 0);
         assert_eq!(&w.file.fields[..2], &[Field::U32(expected), Field::U32(expected)]);
     }
 }
@@ -418,8 +418,12 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| put(w.session.as_ref(), goal, a, sim_world));
     assert_eq!(
-        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| save(&mut w, goal, true, false, sim_world)),
+        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| save(
+            &mut w,
+            goal,
+            SaveVersion::minor(272),
+            sim_world
+        )),
         0
     );
     assert_eq!(
@@ -440,8 +444,12 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create_empty(w.session.as_ref(), loaded, sim_world));
     assert_eq!(
-        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| load(&mut w, loaded, 0, 0x110, true, sim_world)),
+        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| load(
+            &mut w,
+            loaded,
+            SaveVersion::minor(0x110),
+            sim_world
+        )),
         0
     );
     let b = (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -461,10 +469,27 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     assert_eq!(w.attackers(), 1, "repair restores the saved count without incrementing it");
     // a dead target without the ghosts' format: -1, and RepairPointers clears both
     w.session().update(|world| rec::unit_mut_in(world, target).unwrap().unit.hit_points = 0);
+    for (version, expected_id) in [
+        (SaveVersion::minor(254), u32::MAX),
+        (SaveVersion::minor(274), u32::MAX),
+        (SaveVersion::minor(275), 22),
+        (SaveVersion::new(1, 0), 22),
+    ] {
+        w.file.fields.clear();
+        let status = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
+            .update(|world| save(&mut w, goal, version, world));
+        assert_eq!(status, 0);
+        assert_eq!(w.file.fields.len(), 9);
+        assert_eq!(w.file.fields[0], Field::U32(expected_id), "{version:?}");
+    }
     w.file.fields.clear();
     assert_eq!(
-        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| save(&mut w, goal, false, false, sim_world)),
+        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| save(
+            &mut w,
+            goal,
+            SaveVersion::minor(253),
+            sim_world
+        )),
         0
     );
     assert_eq!(w.file.fields.len(), 5, "no live state");
@@ -476,8 +501,12 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     // a save before 0.238 has no convert flag
     w.file.fields.remove(4);
     assert_eq!(
-        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| load(&mut w, old, 0, 0xed, false, sim_world)),
+        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| load(
+            &mut w,
+            old,
+            SaveVersion::minor(0xed),
+            sim_world
+        )),
         0
     );
     assert_eq!(
@@ -509,8 +538,12 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create_empty(w.session.as_ref(), failed, sim_world));
     assert_eq!(
-        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| load(&mut w, failed, 0, 0x110, false, sim_world)),
+        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| load(
+            &mut w,
+            failed,
+            SaveVersion::minor(0x110),
+            sim_world
+        )),
         3
     );
     assert_eq!(
@@ -571,18 +604,11 @@ fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
     }
 }
 
-fn save(h: &mut impl GoalHost, goal: Option<GoalId>, live: bool, ghosts: bool, sim_world: &crate::World) -> i32 {
+fn save(h: &mut impl GoalHost, goal: Option<GoalId>, version: SaveVersion, sim_world: &crate::World) -> i32 {
     let snapshot = read_goal(h.session(), goal, AttackSnapshot::from_record, sim_world);
-    save_snapshot(h, snapshot, live, ghosts)
+    save_snapshot(h, snapshot, version)
 }
-fn load(
-    h: &mut impl GoalHost,
-    goal: Option<GoalId>,
-    major: u32,
-    minor: u32,
-    live: bool,
-    sim_world: &mut crate::World,
-) -> i32 {
+fn load(h: &mut impl GoalHost, goal: Option<GoalId>, version: SaveVersion, sim_world: &mut crate::World) -> i32 {
     let state = attack_of_for(h.session(), goal, sim_world);
-    load_snapshot(h, goal, state, (major, minor), live, sim_world)
+    load_snapshot(h, goal, state, version, sim_world)
 }

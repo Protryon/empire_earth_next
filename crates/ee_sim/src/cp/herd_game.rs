@@ -183,7 +183,7 @@ pub fn transfer(
 pub fn repair_pointers_in(
     owner: &dyn GameWorld,
     herd: HerdHandle,
-    (major, minor): (u32, u32),
+    version: crate::save_versions::SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     AreaEdit::<EeHerdFields>::run_phase(
@@ -195,7 +195,7 @@ pub fn repair_pointers_in(
         },
         |fields, (runtime, inputs), sim_world| {
             let mut game = Game::for_herd(owner, Some(herd), runtime, inputs);
-            Herd::new(&mut game, fields).finish_repair(major, minor, sim_world)
+            Herd::new(&mut game, fields).finish_repair(version.major, version.minor, sim_world)
         },
         sim_world,
     )

@@ -49,7 +49,7 @@ impl PlayerMutation for UpgradeRecord<'_> {
             let classes = upgrade.linked_classes(table);
             let mut record = improvement::Record { upgrade, data, file: &mut *self.file.file, classes };
             if loading {
-                improvement::upgrade_load(&mut record, self.file.major, self.file.minor)
+                improvement::upgrade_load(&mut record, self.file.version.major, self.file.version.minor)
             } else {
                 improvement::upgrade_save(&mut record)
             }
@@ -145,7 +145,12 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
     }
     fn load_copied_tech(&mut self) -> i32 {
         let tree = ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree");
-        crate::tech::nodes::load_player_tree_in(self.owner, tree, self.file.file, (self.file.major, self.file.minor))
+        crate::tech::nodes::load_player_tree_in(
+            self.owner,
+            tree,
+            self.file.file,
+            (self.file.version.major, self.file.version.minor),
+        )
     }
     fn save_tech(&mut self, tree: Self::Tree) -> i32 {
         crate::tech::nodes::save_player_tree_in(self.owner, tree, self.file.file)

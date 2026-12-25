@@ -30,8 +30,8 @@ pub(super) fn save_base(
     file: SaveFile<'_>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let (major, minor) = (file.major, file.minor);
-    player_save::save(&mut Driver::new(owner, player, file), major, minor, sim_world)
+    let version = file.version;
+    player_save::save(&mut Driver::new(owner, player, file), version, sim_world)
 }
 
 pub(super) fn load_base(
@@ -40,8 +40,8 @@ pub(super) fn load_base(
     file: SaveFile<'_>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let (major, minor) = (file.major, file.minor);
-    player_save::load(&mut Driver::new(owner, player, file), major, minor, sim_world)
+    let version = file.version;
+    player_save::load(&mut Driver::new(owner, player, file), version, sim_world)
 }
 
 /// Resolve the controller before the base transfer, and append its block even
@@ -92,8 +92,8 @@ impl PlayerArchive for Driver<'_> {
         ee_sim::cp::herd_game::new_default(self.owner, sim_world)
     }
     fn transfer_herd(&mut self, herd: Self::HerdSnapshot, sim_world: &mut ee_sim::World) -> i32 {
-        let SaveFile { major, minor, file, .. } = self.archive.file();
-        ee_sim::cp::herd_game::transfer(self.owner, herd, major, minor, file, sim_world)
+        let SaveFile { version, file, .. } = self.archive.file();
+        ee_sim::cp::herd_game::transfer(self.owner, herd, version.major, version.minor, file, sim_world)
     }
     fn missing_upgrade(&mut self, line: u32) {
         ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line, "false");
@@ -111,16 +111,16 @@ impl PlayerArchive for Driver<'_> {
         tree::copy_database(sim_world, id);
     }
     fn load_patrol(&mut self, sim_world: &mut ee_sim::World) -> ee_base::fs::Result<()> {
-        let SaveFile { major, minor, file, .. } = self.archive.file();
-        let route = patrol_group::read_route(self.owner, major, minor, file);
+        let SaveFile { version, file, .. } = self.archive.file();
+        let route = patrol_group::read_route(self.owner, version, file);
         self.records(|records, _| records.publish_route(route), sim_world).map_err(|(group, status)| {
             patrol_group::game_dereference(self.owner, group, sim_world);
             status
         })
     }
     fn save_patrol(&mut self, patrol: PatrolSave) -> ee_base::fs::Result<()> {
-        let SaveFile { major, minor, file, .. } = self.archive.file();
-        patrol_group::game_save(self.owner, patrol, major, minor, file)
+        let SaveFile { version, file, .. } = self.archive.file();
+        patrol_group::game_save(self.owner, patrol, version, file)
     }
     fn release_wonders(&mut self, mut releases: WonderReleases, sim_world: &mut ee_sim::World) {
         while releases.run(self.owner, sim_world) {
@@ -145,8 +145,11 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
         world.register_unplaced_player(record)
     };
     let mut memory = super::persistent::MemFile::new(1, 1);
-    let file =
-        SaveFile { file: memory.file(), major: 0, minor: 280, source: ee_sim::save_versions::LoadSource::SavedGame };
+    let file = SaveFile {
+        file: memory.file(),
+        version: ee_sim::save_versions::SaveVersion::minor(280),
+        source: ee_sim::save_versions::LoadSource::SavedGame,
+    };
     let mut driver = Driver::new(&owner, player, file);
     let status = driver.records(
         |records, saved| {

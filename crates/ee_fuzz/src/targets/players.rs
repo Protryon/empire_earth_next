@@ -8,7 +8,7 @@ use ee_game::gamecpp::player_alloc::{self, NewKind};
 use ee_game::gamecpp::{persist_parts, player_archive};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{PlayerHandle, PlayerId, TechnologyId};
-use ee_sim::save_versions::{LoadSource, CURRENT};
+use ee_sim::save_versions::{LoadSource, SaveVersion, CURRENT};
 use ee_sim::tech::calamity_class::{CalamityClassRecord, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::contagion_functor::ContagionFunctor;
@@ -54,7 +54,8 @@ fn load(store: &WorldStore, world: &mut World, computer: bool, minor: u32, data:
     file.state_mut().rewind();
     // as a saved game is once it is decompressed
     file.state_mut().close().expect("an open file");
-    let file = SaveFile { source: LoadSource::SavedGame, file: file.as_mut(), major: CURRENT.0, minor };
+    let file =
+        SaveFile { source: LoadSource::SavedGame, file: file.as_mut(), version: SaveVersion::new(CURRENT.0, minor) };
     (player, player_archive::load_player(store, player, file, world))
 }
 
@@ -146,7 +147,7 @@ pub fn saved_with_units() -> Vec<Vec<u8>> {
 
 fn save(store: &WorldStore, player: PlayerHandle, world: &mut World) -> Vec<u8> {
     let mut out = MemoryFile::new(MemoryBuffer::new(1024, true, 1));
-    let file = SaveFile { source: LoadSource::SavedGame, file: out.as_mut(), major: CURRENT.0, minor: CURRENT.1 };
+    let file = SaveFile { source: LoadSource::SavedGame, file: out.as_mut(), version: SaveVersion::CURRENT };
     assert_eq!(player_archive::save_player(store, player, file, world), 0, "the player is saved");
     out.state().contents().to_vec()
 }

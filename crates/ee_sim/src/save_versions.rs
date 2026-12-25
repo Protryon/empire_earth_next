@@ -124,10 +124,11 @@ pub enum SaveFeature {
     UnitsLuaState,
     /// From 0.282 a save holds each player's tech nodes that are not allowed (EETechTreeNode::mIsAllowed false: a
     /// one-off technology queued or researched; EEPWorldHelper.cpp EESaveTechAllowed, after the graph searches): a load
-    /// allowed every node again, and a researched one-off technology could be researched a second time. Also from 0.282
-    /// each location goal holds its group path state (ee_units location.rs GROUP_PATH_STATE_MINOR; the original never
-    /// saved it)
+    /// allowed every node again, and a researched one-off technology could be researched a second time.
     TechAllowed,
+    /// A location goal waiting on its group path must keep waiting. Resetting
+    /// this field made it request an individual route after loading.
+    GroupPathState,
     /// From 0.283 a save holds every map tile's terrain type (EEPWorldHelper.cpp EESaveTileTypes, after the tech
     /// flags). EEMap::Load re-types each tile from the terrain table of its mesh vertex's texture, which is not the type the
     /// random map's painting gave it (a painted vertex types the four tiles around it): a loaded map had about 1,000 tiles
@@ -209,7 +210,7 @@ impl SaveFeature {
             Self::GraphSearches => 278,
             Self::ActiveGroups => 279,
             Self::UnitsLuaState => 280,
-            Self::TechAllowed => 282,
+            Self::TechAllowed | Self::GroupPathState => 282,
             Self::TileTypes => 283,
             Self::GoalPathAttempts => 284,
             Self::GhostScale => 285,
@@ -265,6 +266,7 @@ mod tests {
             (ActiveGroups, 279),
             (UnitsLuaState, 280),
             (TechAllowed, 282),
+            (GroupPathState, 282),
             (TileTypes, 283),
             (GoalPathAttempts, 284),
             (GhostScale, 285),
