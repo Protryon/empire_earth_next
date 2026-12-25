@@ -1,0 +1,14 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4053,6 +4053,11 @@
+                 a.hits[e.unit] = {x = u.x, y = u.y, t = view.time}
+             end
+             local by = e.attacker ~= nil and ai.unit(e.attacker) or nil
++            if view.era >= ERA.copper and (not u or u.category == "soldier" or u.category == "siege") then
++                print(string.format("classic_lua fort.notice id=%d hit_ms=%d hp=%d amount=%d src=%d by=%s"
++                    .. " owner=%d kind=%s alive=%d", e.unit, e.time, u and u.hp or 0, e.damage or 0,
++                    e.attacker or 0, by and by.type or "-", e.player or 0, u and u.type or "-", u and 1 or 0))
++            end
+             if by ~= nil and by.player ~= nil and by.player ~= memory.me then
+                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)
+                 if u and by.armed and (TAC.SIEGE[u.type] or by.category == "building") then

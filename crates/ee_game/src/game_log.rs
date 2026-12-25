@@ -213,7 +213,9 @@ fn upgrades(p: &PlayerView, world: &ee_sim::World) -> String {
         .as_slice()
         .iter()
         .map(|&id| {
-            table.upgrade_key(rules, id).map_or_else(|| id.to_string(), |key| narrow(&String::from_utf8_lossy(&key)))
+            table
+                .upgrade_key(rules, id)
+                .map_or_else(|| id.to_record().to_string(), |key| narrow(&String::from_utf8_lossy(&key)))
         })
         .collect();
     if keys.is_empty() {

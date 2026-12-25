@@ -1189,7 +1189,7 @@ pub(super) struct CamouflageSet;
 impl RecordQuery for CamouflageSet {
     type Value = Option<UnitSetHandle>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
-        let power = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
+        let power = known::civ_power::CAMOUFLAGE;
         if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power) {
             return None;
         }
@@ -1213,7 +1213,7 @@ impl RecordQuery for CamouflageSet {
 struct Insurance;
 
 impl Insurance {
-    const POWER: i32 = crate::tech_consts::EECivPowerID::kCivPowerInsurance as i32;
+    const POWER: crate::ids::CivPower = known::civ_power::INSURANCE;
 
     fn coverage(power: &crate::tech::civ::EeTechCivPower, mut query: impl FnMut(Query) -> i64) -> Option<f32> {
         (query(Query::InUnitSet(power.unit_set as u32)) != 0

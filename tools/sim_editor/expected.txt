@@ -8390,7 +8390,7 @@ digest mapseed
   chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=55399 a34cabc5a6a90c22
+  chunk 7 result=0 bytes=55548 27b01b474ccf8bea
   chunk 8 result=0 (differs by run)
   chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1386 radio 0x6e
@@ -8488,7 +8488,7 @@ digest mapblank
   chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49922 f307ec687d856b66
+  chunk 7 result=0 bytes=50071 9fabc9604261468d
   chunk 8 result=0 (differs by run)
   chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1402 radio 0x6f
@@ -8887,7 +8887,7 @@ digest maprandom
   chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=53289 532c6fc98a6b04a8
+  chunk 7 result=0 bytes=53437 06faba05fd76bb36
   chunk 8 result=0 (differs by run)
   chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1407 tab 3
@@ -9210,7 +9210,7 @@ digest terrain8
   chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49890 6982d5d4178a4467
+  chunk 7 result=0 bytes=50039 48f321ebbe9c489c
   chunk 8 result=0 (differs by run)
   chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1512 radio 0xca                         # bulldozer: the terrain controls hidden
@@ -9239,7 +9239,7 @@ digest bulldoze8
   chunk 10 result=0 bytes=28 91f31af450a7f711
   chunk 12 result=0 (differs by run)
   chunk 5 result=0 (differs by run)
-  chunk 7 result=0 bytes=49890 6982d5d4178a4467
+  chunk 7 result=0 bytes=50039 48f321ebbe9c489c
   chunk 8 result=0 (differs by run)
   chunk 11 result=0 bytes=28 afc65f1228707e40
 step 1516 radio 0xc8

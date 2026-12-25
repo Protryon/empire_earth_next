@@ -4,32 +4,32 @@
 //! are ee_game civilization.rs's; the lists' storage is here, freed by the class's destructor
 //! ([`civ_free`]).
 
-use crate::ids::ClassId;
+use crate::ids::{CivPower, CivUpgrade, ClassId};
 use crate::wide_text::WideText;
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
-pub fn has_power(data: &ee_data::tables::SimulationData, player: &crate::world::Player, id: i32) -> bool {
-    crate::tech::civ::has_power(&data.rules, player.civilization.purchased_upgrades.as_slice(), id)
+pub fn has_power(data: &ee_data::tables::SimulationData, player: &crate::world::Player, power: CivPower) -> bool {
+    crate::tech::civ::has_power(&data.rules, player.civilization.purchased_upgrades.as_slice(), power)
 }
 
-pub(super) fn has_power_in(world: &crate::World, player: impl Into<super::player::PlayerLookup>, id: i32) -> bool {
-    super::player::with_player_in(world, player, |pl| has_power(world.data(), pl, id)).unwrap_or(false)
+pub(super) fn has_power_in(
+    world: &crate::World,
+    player: impl Into<super::player::PlayerLookup>,
+    power: CivPower,
+) -> bool {
+    super::player::with_player_in(world, player, |pl| has_power(world.data(), pl, power)).unwrap_or(false)
 }
 
 #[cfg(test)]
-pub(super) fn grant_for_test(world: &mut crate::World, player: crate::ids::PlayerHandle, power: i32) {
+pub(super) fn grant_for_test(world: &mut crate::World, player: crate::ids::PlayerHandle, power: CivPower) {
     use ee_data::generated::rules_gen::{CivApply, CivAttribute, K_CIV_STAT_POWER};
     let attribute = CivAttribute {
-        level: power,
-        applies: vec![CivApply {
-            stat: K_CIV_STAT_POWER,
-            power: power - crate::tech::civ::POWER_FIRST,
-            ..Default::default()
-        }],
+        level: power.raw(),
+        applies: vec![CivApply { stat: K_CIV_STAT_POWER, power: power.row(), ..Default::default() }],
         ..Default::default()
     };
     std::sync::Arc::make_mut(&mut world.data).rules.civ_builder.attributes.insert(0, attribute);
-    let upgrade = crate::tech::civ::make_upgrade(2, power as u32);
+    let upgrade = CivUpgrade::new(2, power.raw() as u32);
     world.player_by_handle_mut(player).unwrap().civilization.purchased_upgrades.push(upgrade);
 }
 
@@ -46,33 +46,33 @@ pub fn variant_factor(world: &crate::World, unit_type: ClassId) -> f32 {
 /// A civilization's upgrade list: its elements and count.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeCivUpgradeList {
-    items: Vec<u32>,
+    items: Vec<CivUpgrade>,
     pub count: usize,
 }
 
 impl EeCivUpgradeList {
     /// The upgrades in order.
-    pub fn as_slice(&self) -> &[u32] {
+    pub fn as_slice(&self) -> &[CivUpgrade] {
         &self.items
     }
 
     /// Native and portable loads both require definitions for future
     /// power queries and replays after a class reset.
     pub(super) fn known_in(&self, world: &crate::World) -> bool {
-        use crate::tech::civ::{find_attribute, level_powers, LEVEL_BITS, LEVEL_MASK};
+        use crate::tech::civ::{find_attribute, level_powers};
         let tables = world.tech().civ_tables();
         let rules = &world.data().rules;
         self.items.iter().all(|&upgrade| {
-            let level = upgrade & LEVEL_MASK;
+            let level = upgrade.level();
             level != 0
-                && level <= tables.level_count(upgrade >> LEVEL_BITS)
+                && level <= tables.level_count(upgrade.category())
                 && find_attribute(rules, level as i32).is_some()
                 && level_powers(rules, level).all(|power| tables.power(power).is_some())
         })
     }
 
     /// `push_back`.
-    pub fn push(&mut self, upgrade: u32) {
+    pub fn push(&mut self, upgrade: CivUpgrade) {
         self.items.push(upgrade);
         self.count = self.items.len();
     }
@@ -114,8 +114,8 @@ impl EeGameCivFields {
     pub(crate) fn load(&mut self, major: u32, minor: u32, f: &mut impl ee_base::fs::FileIo) -> ee_base::fs::Result<()> {
         let count = f.read_u32()?;
         for _ in 0..count {
-            let value = f.read_u32()?;
-            self.purchased_upgrades.push(value);
+            let upgrade = CivUpgrade::from_record(f.read_u32()?);
+            self.purchased_upgrades.push(upgrade);
         }
         self.available_points = f.read_u32()?;
         self.max_points = f.read_u32()?;
@@ -143,7 +143,7 @@ impl EeGameCivFields {
         let list = self.purchased_upgrades.as_slice();
         f.write_u32(list.len() as u32)?;
         for &u in list {
-            f.write_u32(u)?;
+            f.write_u32(u.to_record())?;
         }
         f.write_u32(self.available_points)?;
         f.write_u32(self.max_points)?;
@@ -202,8 +202,8 @@ mod tests {
             unchanged: true,
             ..Default::default()
         };
-        civ.purchased_upgrades.push(0x10017);
-        civ.purchased_upgrades.push(0x30001);
+        civ.purchased_upgrades.push(CivUpgrade::new(1, 0x17));
+        civ.purchased_upgrades.push(CivUpgrade::new(3, 1));
         civ.name.assign_bytes(b"Rome");
         civ.replaced_units.push(crate::tech::traits::ReplacedUnit::from_numbers(27, 412).unwrap());
         let file = GameFile::of_memory(&mut data);
@@ -218,7 +218,7 @@ mod tests {
         let mut older = EeGameCivFields { name: WideText::new(), ..Default::default() };
         assert_eq!(older.load(0, 295, file), Ok(()));
         assert!(older.replaced_units.is_empty() && older.name.bytes() == b"Rome");
-        assert_eq!(loaded.purchased_upgrades.as_slice(), &[0x10017, 0x30001]);
+        assert_eq!(loaded.purchased_upgrades.as_slice(), &[CivUpgrade::new(1, 0x17), CivUpgrade::new(3, 1)]);
         assert_eq!((loaded.available_points, loaded.max_points), (u32::MAX, 31));
         assert!(loaded.unchanged && !loaded.no_points_added);
         assert_eq!(loaded.name.bytes(), civ.name.bytes());
@@ -228,14 +228,14 @@ mod tests {
     fn a_list_keeps_its_upgrades_and_frees_its_buffer() {
         let mut l = EeCivUpgradeList::default();
         assert!(l.as_slice().is_empty());
-        l.push(7);
-        l.push(0x30001);
-        assert_eq!(l.as_slice(), &[7, 0x30001]);
+        l.push(CivUpgrade::new(0, 7));
+        l.push(CivUpgrade::new(3, 1));
+        assert_eq!(l.as_slice(), &[CivUpgrade::new(0, 7), CivUpgrade::new(3, 1)]);
         assert_eq!(l.count, 2);
         l.clear();
         assert!(l.as_slice().is_empty() && l.count == 0);
-        l.push(3);
-        assert_eq!(l.as_slice(), &[3]);
+        l.push(CivUpgrade::new(0, 3));
+        assert_eq!(l.as_slice(), &[CivUpgrade::new(0, 3)]);
         l.free();
         assert!(l.as_slice().is_empty() && l.count == 0);
     }

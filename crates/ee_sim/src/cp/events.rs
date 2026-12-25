@@ -332,7 +332,7 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
     }
 }
 
-pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: Domain, selected: Option<u32>) -> u32 {
+pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: Domain, selected: Option<ClassId>) -> ClassId {
     let slot = match domain {
         Domain::Land => &mut fields.favorite_land_type,
         Domain::Sea => &mut fields.favorite_sea_type,
@@ -350,7 +350,7 @@ pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: Domain, selected: 
 pub(super) struct FavoriteChoice {
     pub player: PlayerHandle,
     pub domain: Domain,
-    pub selected: Option<u32>,
+    pub selected: Option<ClassId>,
 }
 
 impl crate::units::player::PlayerMutation for FavoriteChoice {

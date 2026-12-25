@@ -106,7 +106,7 @@ impl Driver {
         EeSimDriverSwitches {
             seed: o.load_save.is_empty().then_some(o.seed as u32),
             port_offset: if o.port_offset >= 0 { o.port_offset as i32 } else { -1 },
-            scenario_dialogs: !o.scenario.is_empty() || !o.campaign.is_empty(),
+            scenario_dialogs: o.answers_dialogs(),
         }
     }
 
@@ -260,14 +260,35 @@ impl Driver {
         self.observe_ticks.store(true, std::sync::atomic::Ordering::Release);
         self.game.set_run(true);
         {
-            let run = lock(&self.run);
+            let started = Instant::now();
             let timeout = Duration::from_secs_f64(options.wall_timeout.max(0.0));
-            let (mut run, result) =
-                self.done.wait_timeout_while(run, timeout, |r| !r.finished).unwrap_or_else(|e| e.into_inner());
-            if result.timed_out() && !run.finished {
+            let mut standing = StandingMessage::default();
+            loop {
+                let left = timeout.saturating_sub(started.elapsed());
+                let look = left.min(Duration::from_secs(1));
+                let run = lock(&self.run);
+                let (run, _) =
+                    self.done.wait_timeout_while(run, look, |r| !r.finished).unwrap_or_else(|e| e.into_inner());
+                if run.finished {
+                    break;
+                }
+                drop(run);
+                let waits = self.game.top_form().and_then(screen_for_a_player).map(str::to_owned);
+                let outcome = if left.is_zero() {
+                    "wall-timeout"
+                } else if let Some(screen) = standing.seen(waits, Instant::now()) {
+                    self.note(&format!("the game stands still: {screen} is open, and there is no player to answer it"));
+                    "waits-for-player"
+                } else {
+                    continue;
+                };
                 self.game.set_run(false);
-                run.outcome = "wall-timeout".into();
-                code = 3;
+                let mut run = lock(&self.run);
+                if !run.finished {
+                    run.outcome = outcome.into();
+                    code = 3;
+                }
+                break;
             }
         }
         self.game.set_run(false);

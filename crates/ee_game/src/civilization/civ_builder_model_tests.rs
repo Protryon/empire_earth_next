@@ -37,7 +37,7 @@ fn the_forms_screens_and_their_lists() {
     assert_eq!([ScreenId::CivChoice, ScreenId::Hud].map(BuilderForm::of_screen), [None; 2]);
     assert_eq!([FileDialog::Save, FileDialog::Load].map(FileDialog::form), [BuilderForm::Save, BuilderForm::Load]);
     let mut m = CivBuilderForms::default();
-    m.upgrades(UpgradeList::Available).lines.push(UpgradeLine::Upgrade(Default::default()));
+    m.upgrades(UpgradeList::Available).lines.push(UpgradeLine::Category { name: Vec::new(), cost: 0 });
     assert_eq!((m.available.lines.len(), m.bought.lines.len()), (1, 0));
 }
 
