@@ -20,6 +20,9 @@ pub struct SaveVersion {
 }
 
 impl SaveVersion {
+    /// The default for newly created files. Readers always use the header.
+    pub const CURRENT: Self = Self::new(CURRENT.0, CURRENT.1);
+
     pub const fn new(major: u32, minor: u32) -> SaveVersion {
         SaveVersion { major, minor }
     }

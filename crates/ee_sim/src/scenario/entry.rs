@@ -432,7 +432,7 @@ pub mod game {
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
                 &args,
                 s,
-                crate::save_versions::CURRENT,
+                crate::save_versions::SaveVersion::CURRENT,
                 sim_world,
             );
         }
@@ -480,7 +480,7 @@ pub mod game {
                     &mut cap::Files,
                     self.host.manager,
                     scene.header,
-                    crate::save_versions::CURRENT,
+                    crate::save_versions::SaveVersion::CURRENT,
                 )
             } else {
                 sm_capture::RoundRecords::default()
@@ -594,7 +594,7 @@ pub mod game {
                 mode,
                 amount,
                 s,
-                crate::save_versions::CURRENT,
+                crate::save_versions::SaveVersion::CURRENT,
                 sim_world,
             )
         }
@@ -611,7 +611,7 @@ pub mod game {
         let seed = scene.capturing().then(|| scene.seed(sim_world));
         with_run(effect.id, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic, sim_world));
         if let Some(s) = seed {
-            cap::capture_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT, sim_world)
+            cap::capture_effect(scene, effect.id, cinematic, s, crate::save_versions::SaveVersion::CURRENT, sim_world)
         }
     }
 
@@ -673,18 +673,19 @@ pub mod game {
         world: &mut crate::World,
         manager: crate::ids::ScenarioManagerId,
         file: &mut ee_base::fs::GameFile,
-        (major, minor): (u32, u32),
+        version: (u32, u32),
         source: crate::save_versions::LoadSource,
     ) -> ManagerLoad {
         let current = current_manager_in(world);
         let store = world.scenario_mut();
         lists::reset(store, manager, current);
-        let result = manager_load_in(store, manager, file, (major, minor), source);
+        let version = version.into();
+        let result = manager_load_in(store, manager, file, version, source);
         let record = world
             .shared
             .recording
             .active()
-            .then(|| sm_capture::loaded_in(world, &mut cap::Files, manager, result, (major, minor)));
+            .then(|| sm_capture::loaded_in(world, &mut cap::Files, manager, result, version));
         ManagerLoad { record, result }
     }
 
@@ -695,7 +696,7 @@ pub mod game {
         file: &mut ee_base::fs::GameFile,
         version: (u32, u32),
     ) -> i32 {
-        manager_save_in(world.scenario_mut(), mid, file, version)
+        manager_save_in(world.scenario_mut(), mid, file, version.into())
     }
 
     pub(crate) fn capture_class_change(
@@ -711,7 +712,7 @@ pub mod game {
             crate::scenario::sm_capture::ChangeTarget::Class { player, upgrade },
             args,
             seed,
-            crate::save_versions::CURRENT,
+            crate::save_versions::SaveVersion::CURRENT,
             sim_world,
         );
     }
