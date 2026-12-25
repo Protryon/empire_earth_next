@@ -2,7 +2,7 @@
 //! have, the tags of the premade ones, and the premade ones that mods add. `ee_mods` fills it, the simulation reads it.
 //! Without mods it is empty. The texture layers are here too, since a trait may have some: only the drawing reads them.
 
-use crate::ids::ClassId;
+use crate::ids::{CivUpgrade, ClassId};
 
 /// Everything of it, in the order the mods declared it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub struct CivilizationMods {
     pub declared: Vec<DeclaredCivilization>,
     /// Each premade civilization's file name and its upgrades' numbers, sorted: by them the game knows which one a
     /// player has. The game reads them from the files, when a mod says something of civilizations.
-    pub premades: Vec<(String, Vec<u32>)>,
+    pub premades: Vec<(String, Vec<CivUpgrade>)>,
     /// The civilization builder's categories that mods add, after the game's own.
     pub categories: Vec<AddedCategory>,
 }
@@ -230,7 +230,7 @@ impl CivilizationMods {
     }
 
     /// The file name of the premade civilization with exactly these upgrades, in any order.
-    pub fn premade_of(&self, upgrades: &[u32]) -> Option<&str> {
+    pub fn premade_of(&self, upgrades: &[CivUpgrade]) -> Option<&str> {
         let mut sorted = upgrades.to_vec();
         sorted.sort_unstable();
         self.premades.iter().find(|(_, own)| !own.is_empty() && *own == sorted).map(|(file, _)| file.as_str())

@@ -10,6 +10,7 @@ use core::cmp::Ordering;
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::{CivCatalog, LevelValues};
 use ee_base::string_ids::IDS_SPECIAL_POWERS;
+use ee_sim::ids::CivUpgrade;
 
 /// A line of a list with headings.
 pub trait ListLine {
@@ -28,14 +29,14 @@ pub enum UpgradeLine {
     Upgrade(UpgradeEntry),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpgradeEntry {
     /// The category's name in the player's language, as its heading has it.
     pub category: Vec<u8>,
     pub name: Vec<u8>,
     /// The bonus in percent.
     pub bonus: i32,
-    pub upgrade: u32,
+    pub upgrade: CivUpgrade,
     /// The category's.
     pub cost: i32,
     /// The price, or the refund.
@@ -65,7 +66,7 @@ impl UpgradeLine {
         }
     }
 
-    pub fn upgrade(&self) -> Option<u32> {
+    pub fn upgrade(&self) -> Option<CivUpgrade> {
         self.entry().map(|entry| entry.upgrade)
     }
 
@@ -120,6 +121,7 @@ fn compare_names(left: &[u8], right: &[u8]) -> Ordering {
 pub fn line_order(special: &[u8], left: &UpgradeLine, right: &UpgradeLine) -> Ordering {
     let start = lower(special);
     let is_special = |line: &UpgradeLine| prefix(&lower(line.category()), char_count(special)) == start.as_slice();
+    let number = |entry: &UpgradeEntry| entry.upgrade.to_record().to_string();
     is_special(right)
         .cmp(&is_special(left))
         .then_with(|| compare_names(left.category(), right.category()))
@@ -127,7 +129,7 @@ pub fn line_order(special: &[u8], left: &UpgradeLine, right: &UpgradeLine) -> Or
         .then_with(|| match (left.entry(), right.entry()) {
             (Some(left), Some(right)) => compare_names(&left.name, &right.name)
                 .then_with(|| left.bonus.to_string().cmp(&right.bonus.to_string()))
-                .then_with(|| left.upgrade.to_string().cmp(&right.upgrade.to_string())),
+                .then_with(|| number(left).cmp(&number(right))),
             _ => Ordering::Equal,
         })
 }
@@ -191,7 +193,7 @@ fn search<L: ListLine>(l: &mut CivListBox<L>, from: i64, step: i64, fire: bool) 
 pub fn set_upgrades<H: CivCatalog>(
     h: &mut H,
     l: &mut CivListBox<UpgradeLine>,
-    upgrades: &[u32],
+    upgrades: &[CivUpgrade],
     buy: bool,
     sim_world: &ee_sim::World,
 ) {
@@ -238,15 +240,14 @@ pub fn reformat<H: CivCatalog>(h: &mut H, l: &mut CivListBox<UpgradeLine>, buy: 
 /// category's cost per place before it; `None` for an upgrade without a level or names.
 pub fn format_upgrade<H: CivCatalog>(
     h: &mut H,
-    upgrade: u32,
+    upgrade: CivUpgrade,
     buy: bool,
     index: i32,
     sim_world: &ee_sim::World,
 ) -> Option<UpgradeEntry> {
-    let (category, level) = (upgrade >> 16, upgrade & 0xffff);
     let LevelValues { value, bonus } = h.level(upgrade, sim_world).filter(|l| l.value != 0.0)?;
     let cost = h.extra_cost(upgrade, sim_world);
-    let name_id = h.category_name_id(category, sim_world)?;
+    let name_id = h.category_name_id(upgrade.category(), sim_world)?;
     let category_name = h.string(name_id).found()?;
     let points = h.edited().map_or(0, |e| {
         if buy {
@@ -255,7 +256,7 @@ pub fn format_upgrade<H: CivCatalog>(
             e.refund(h, upgrade, sim_world).wrapping_sub(cost.wrapping_mul(index))
         }
     });
-    let name_id = h.level_name_id(level, sim_world);
+    let name_id = h.level_name_id(upgrade.level(), sim_world);
     let upgrade_name = h.string(name_id);
     let value_text = h.percent(value * 100.0);
     Some(UpgradeEntry {
@@ -280,22 +281,31 @@ pub fn is_entry<L: ListLine>(l: &CivListBox<L>, index: u32) -> bool {
 }
 
 /// `FindUpgrade`: the line of an upgrade.
-pub fn find_upgrade(l: &CivListBox<UpgradeLine>, upgrade: u32) -> Option<u32> {
+pub fn find_upgrade(l: &CivListBox<UpgradeLine>, upgrade: CivUpgrade) -> Option<u32> {
     l.lines.iter().position(|line| line.upgrade() == Some(upgrade)).map(|i| i as u32)
 }
 
-/// `GetSelectedUpgrade`: the selected line's upgrade, 0 for a heading's; `None` without a selection or on the first
-/// line.
-pub fn selected_upgrade(l: &CivListBox<UpgradeLine>) -> Option<u32> {
-    let selection = l.current().filter(|&s| s != 0)?;
-    Some(l.lines.get(selection as usize).and_then(UpgradeLine::upgrade).unwrap_or(0))
+/// What the selection of an upgrade list is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectedLine {
+    /// Nothing is selected, or the first line.
+    None,
+    Heading,
+    Upgrade(CivUpgrade),
+}
+
+/// `GetSelectedUpgrade`.
+pub fn selected_line(l: &CivListBox<UpgradeLine>) -> SelectedLine {
+    let Some(selection) = l.current().filter(|&s| s != 0) else { return SelectedLine::None };
+    let upgrade = l.lines.get(selection as usize).and_then(UpgradeLine::upgrade);
+    upgrade.map_or(SelectedLine::Heading, SelectedLine::Upgrade)
 }
 
 /// `SetUpgradesExcept`: every upgrade but the excluded ones, at their costs.
 pub fn set_upgrades_except<H: CivCatalog>(
     h: &mut H,
     l: &mut CivListBox<UpgradeLine>,
-    excluded: &[u32],
+    excluded: &[CivUpgrade],
     sim_world: &ee_sim::World,
 ) {
     let mut upgrades = h.upgrades(sim_world);
@@ -307,7 +317,7 @@ pub fn set_upgrades_except<H: CivCatalog>(
 pub fn set_civilization_upgrades<H: CivCatalog>(
     h: &mut H,
     l: &mut CivListBox<UpgradeLine>,
-    upgrades: &[u32],
+    upgrades: &[CivUpgrade],
     sim_world: &ee_sim::World,
 ) {
     set_upgrades(h, l, upgrades, false, sim_world);

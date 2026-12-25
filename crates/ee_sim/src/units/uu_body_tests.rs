@@ -1,6 +1,6 @@
 use super::*;
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{CivUpgrade, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
 use ee_data::known;
@@ -45,7 +45,7 @@ struct Mock {
     source: Purchases,
     recipient: Purchases,
     grants: Vec<(Option<PlayerHandle>, u32, usize)>,
-    shuffled: Vec<Vec<u32>>,
+    shuffled: Vec<Vec<CivUpgrade>>,
     acquired: Vec<Acquisition>,
     restored: Vec<(Option<PlayerHandle>, u32, usize)>,
     announcements: Vec<(Option<UnitHandle>, Acquired)>,
@@ -133,12 +133,12 @@ impl ConstructionHost for Mock {
         self.acquired.push(kind);
         let upgrade = match kind {
             Acquisition::Power { .. } => 77,
-            Acquisition::Upgrade(u) => u,
+            Acquisition::Upgrade(u) => u.level(),
         };
         self.grants.push((grant.player, upgrade, self.log.len()));
         self.restored.push((grant.player, grant.points, self.log.len()));
         if self.local == grant.player {
-            self.announcements.push((grant.source, Acquired::Power(42)));
+            self.announcements.push((grant.source, Acquired::Power(known::civ_power::FANATICISM)));
         }
     }
     fn copy_from(&mut self, new: Option<UnitHandle>, source: Option<UnitHandle>, _sim_world: &mut crate::World) {
@@ -493,15 +493,15 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
         .with_health(UNIT, |v| v.built = true)
         .local(PLAYER)
         .with_class_at(known::unit::B_SETTLEMENT, UnitClassHandle::fixture(32));
-    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    h.recipient.powers.push(known::civ_power::ADAPTATION);
     h.recipient.points = 12;
-    h.source.powers.push(0x27);
+    h.source.powers.push(known::civ_power::SLAVERY);
     convert_unit(&mut h, UNIT, 1, true, sim_world);
-    assert_eq!(h.acquired, [Acquisition::Power { power: 0x27, category: 5 }]);
+    assert_eq!(h.acquired, [Acquisition::Power { power: known::civ_power::SLAVERY, category: 5 }]);
     assert_eq!(h.grants[0].1, 77);
     assert_eq!(h.restored, [(Some(PLAYER), 12, h.grants[0].2)]);
     assert!(h.shuffled.is_empty());
-    assert_eq!(h.announcements, [(UNIT, Acquired::Power(42))]);
+    assert_eq!(h.announcements, [(UNIT, Acquired::Power(known::civ_power::FANATICISM))]);
     assert_eq!(h.created[0].class, Some(UnitClassHandle::fixture(32)));
     // the conversion's statistics: the new owner's series 5, then the building series of the old owner
     assert_eq!(h.stats[0], (Some(PLAYER), 5));
@@ -515,13 +515,13 @@ fn adaptation_draws_only_for_multiple_upgrade_candidates_without_a_power() {
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_SETTLEMENT, ..Default::default() })
         .with_health(UNIT, |v| v.built = true);
-    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    h.recipient.powers.push(known::civ_power::ADAPTATION);
     assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
-    h.source.upgrades.push(1);
+    h.source.upgrades.push(CivUpgrade::new(0, 1));
     assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
-    h.source.upgrades.push(2);
+    h.source.upgrades.push(CivUpgrade::new(0, 2));
     assert!(ConversionPlan::read(&h, UNIT, 1).needs_draw());
-    h.source.powers.push(crate::tech::civ::POWER_FIRST);
+    h.source.powers.push(known::civ_power::FLAMING_ARROWS);
     assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
 }
 
@@ -533,12 +533,13 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_SETTLEMENT, ..Default::default() })
         .with_health(UNIT, |v| v.built = true);
-    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
-    h.source.upgrades = vec![56, 55, 54];
-    h.recipient.upgrades = vec![54];
+    h.recipient.powers.push(known::civ_power::ADAPTATION);
+    let level = |level| CivUpgrade::new(0, level);
+    h.source.upgrades = [56, 55, 54].map(level).to_vec();
+    h.recipient.upgrades = vec![level(54)];
     convert_unit(&mut h, UNIT, 1, false, sim_world);
-    assert_eq!(h.shuffled, [vec![56, 55, 54]]);
-    assert_eq!(h.acquired, [Acquisition::Upgrade(55)]);
+    assert_eq!(h.shuffled, [[56, 55, 54].map(level)]);
+    assert_eq!(h.acquired, [Acquisition::Upgrade(level(55))]);
     assert_eq!(h.grants[0].1, 55);
     assert!(h.announcements.is_empty());
 }
@@ -1028,27 +1029,6 @@ fn rejected_target_reloads_the_link_before_preparing_the_search() {
 }
 
 #[test]
-fn the_constants_are_the_headers() {
-    // CIV_POWER_* are checked here (header_consts.rs does not know the prefix)
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tech_consts.rs")).unwrap();
-    for (name, value) in [
-        ("kCivPowerFlamingArrows", CIV_POWER_FLAMING_ARROWS),
-        ("kCivPowerCrusaders", CIV_POWER_CRUSADERS),
-        ("kCivPowerEmissaries", CIV_POWER_EMISSARIES),
-        ("kCivPowerAdaptation", CIV_POWER_ADAPTATION),
-    ] {
-        let line = text.lines().find(|l| l.trim_start().starts_with(&format!("{name} ="))).unwrap();
-        let v = line.split('=').nth(1).unwrap().split(',').next().unwrap().trim();
-        let parsed = if let Some(hex) = v.strip_prefix("0x") {
-            i64::from_str_radix(hex, 16).unwrap()
-        } else {
-            v.parse().unwrap()
-        };
-        assert_eq!(parsed, value, "{name}");
-    }
-}
-
-#[test]
 fn priest_destination_preserves_the_callers_point_until_a_technology_is_available() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
@@ -1096,11 +1076,6 @@ fn influence_regions_use_search_order_and_signed_truncation() {
     assert_eq!([rect.left, rect.top, rect.right, rect.bottom], [-1, 1, 5, 7]);
     assert!(influence_rect(area, 0).is_none());
     assert!(influence_rect(area, -1).is_none());
-}
-
-#[test]
-fn an_upgrade_splits_into_its_category_and_level() {
-    assert_eq!(split_upgrade(0x0003_0002), (3, 2));
 }
 
 #[test]
@@ -1289,12 +1264,12 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
         grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), Some(recipient)).unwrap();
     assert_eq!((colour[0], name), (0.25, b"after".to_vec()));
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), None).is_none());
-    let kind = Acquisition::Upgrade(1);
+    let kind = Acquisition::Upgrade(CivUpgrade::new(0, 1));
     let (acquired, ready) = grant.advance(&mut world, kind, None).unwrap();
     assert!(ready.is_some());
     assert_eq!(acquired, Acquired::Unknown);
     let civ = &mut world.player_mut(owner).unwrap().civilization;
-    assert_eq!(civ.purchased_upgrades.as_slice(), &[1]);
+    assert_eq!(civ.purchased_upgrades.as_slice(), &[CivUpgrade::new(0, 1)]);
     // A nested effect can change the budget and remove the source owner.
     civ.unchanged = true;
     civ.available_points = 19;
@@ -1438,7 +1413,7 @@ fn group_transfer_skips_foreign_owners_and_resumes_after_each_matching_slot() {
 fn refused_adaptation_yields_only_for_pending_outputs() {
     let mut world = crate::World::new();
     let grant = AdaptationGrant { source: None, player: None, points: 42 };
-    let kind = Acquisition::Upgrade(1);
+    let kind = Acquisition::Upgrade(CivUpgrade::new(0, 1));
     assert!(grant.advance(&mut world, kind, None).is_none());
     world.announce_result(false, vec![]);
     let (acquired, ready) = grant.advance(&mut world, kind, None).unwrap();

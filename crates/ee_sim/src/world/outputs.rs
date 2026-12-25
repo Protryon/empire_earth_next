@@ -2,7 +2,7 @@
 //! after releasing the World. A bounded phase may collect owned notifications.
 
 use super::effects::{EffectHandle, EffectRequest};
-use crate::ids::{PlayerHandle, PlayerId, UnitHandle, UnitHandleKey, UnitId};
+use crate::ids::{CivPower, PlayerHandle, PlayerId, UnitHandle, UnitHandleKey, UnitId};
 use crate::units::ag::GroupMarker;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -56,7 +56,7 @@ pub enum ContagionEvent {
 /// Numeric localization inputs captured before granting a civilization upgrade.
 #[derive(Debug, PartialEq)]
 pub enum Acquired {
-    Power(u32),
+    Power(CivPower),
     Upgrade { value: f32, category: i32, attribute: i32, power: bool },
     Unknown,
 }

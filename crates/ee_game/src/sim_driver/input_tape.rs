@@ -222,7 +222,7 @@ impl Extra {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_sim::ids::NetSlot;
+    use ee_sim::ids::{CivUpgrade, NetSlot};
     use ee_sim::units::tick_driver::offline::RestoredBatch;
 
     #[test]
@@ -239,7 +239,12 @@ mod tests {
         };
         let request = snapshot(
             Kind::CivUpgradesRequested,
-            &[V::integer(2), V::integer(-19), V::ids(Ids::Upgrades(&[0x8000_002a, 7])), V::string(b"R\xffme\0extra")],
+            &[
+                V::integer(2),
+                V::integer(-19),
+                V::ids(Ids::Upgrades(&[0x8000_002a, 7].map(CivUpgrade::from_record))),
+                V::string(b"R\xffme\0extra"),
+            ],
         );
         let save = snapshot(
             Kind::LoadOrSaveGame,

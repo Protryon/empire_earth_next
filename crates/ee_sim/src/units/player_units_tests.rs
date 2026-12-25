@@ -157,7 +157,7 @@ impl PlayerHost for World {
     fn obsolete(&mut self, _: TechnologyId) -> bool {
         self.obsolete
     }
-    fn civ_power(&mut self, _: i32) -> bool {
+    fn civ_power(&mut self, _: crate::ids::CivPower) -> bool {
         false
     }
     fn allow(&mut self, tech: TechnologyId, on: bool) {
@@ -739,7 +739,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.free_unit_counter, 0);
-    crate::units::player_civ::grant_for_test(&mut world, player, POWER_SLAVERY);
+    crate::units::player_civ::grant_for_test(&mut world, player, known::civ_power::SLAVERY);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.free_unit_counter, 1);
     use std::ops::ControlFlow::{Break, Continue};

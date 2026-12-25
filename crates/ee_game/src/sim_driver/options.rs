@@ -70,6 +70,15 @@ pub struct Options {
     pub id: String,
 }
 
+impl Options {
+    /// Whether the driver closes a scenario's messages, one a communications tick. A saved game may hold a scenario
+    /// too. Left to the HUD's timer, a message closes by the wall clock, and an effect that waits for the end of the
+    /// dialogue then runs at another tick in every run.
+    pub fn answers_dialogs(&self) -> bool {
+        !self.scenario.is_empty() || !self.campaign.is_empty() || !self.load_save.is_empty()
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
         Options {

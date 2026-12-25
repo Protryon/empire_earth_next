@@ -146,8 +146,8 @@ impl PlayerHost for World {
     fn scale_cost(&mut self, cost: i32) -> i32 {
         cost * self.scale
     }
-    fn civ_power(&mut self, power: i32) -> bool {
-        assert_eq!(power, crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32);
+    fn civ_power(&mut self, power: crate::ids::CivPower) -> bool {
+        assert_eq!(power, ee_data::known::civ_power::METALLURGY);
         self.metallurgy
     }
     fn take(&mut self, resource: ResourceType, amount: i32) {

@@ -2,6 +2,7 @@
 //! Save files and the CPEV capture each encode their own sequence of fields.
 
 use super::lists::EeCpLists;
+use crate::ids::ClassId;
 
 /// `EEComputerPlayer`'s plain members, `lbd4` (+0xbd4) to `attack_started` (+0xf56), in the class's order.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -10,10 +11,10 @@ pub struct EeCpFields {
     pub lbd4: u32,
     /// +0xbd8 0 or 2 (GetResearchFrequencyModifier; CheckBuildingCounts picks +0xe14/+0xe24/+0xe1c by it) (provisional name; unsigned: Load)
     pub difficulty: u32,
-    pub favorite_land_type: u32,
-    pub favorite_sea_type: u32,
-    pub favorite_air_type: u32,
-    pub favorite_space_type: u32,
+    pub favorite_land_type: ClassId,
+    pub favorite_sea_type: ClassId,
+    pub favorite_air_type: ClassId,
+    pub favorite_space_type: ClassId,
     pub unit_cost_medium: f32,
     /// +0xbf0 (fld at 0x47346f)
     pub computer_aggression: f32,
@@ -334,13 +335,13 @@ mod tests {
         let first = live.lists().handle_at(0);
         let mut loaded = live.clone();
         loaded.difficulty = 3;
-        loaded.lists_mut().history.push((2, 4));
+        loaded.lists_mut().history.push((ClassId::new(2), 4));
         live.lists_mut().centers.push(new_center());
         let second = live.lists().handle_at(1);
         live.lists_mut().kill.push(45);
         live.apply_load(loaded);
         assert_eq!(live.difficulty, 3);
-        assert_eq!(live.lists().history, [(2, 4)]);
+        assert_eq!(live.lists().history, [(ClassId::new(2), 4)]);
         assert_eq!(live.lists().kill, [45]);
         assert_eq!(live.lists().handles().collect::<Vec<_>>(), [first, second]);
     }
