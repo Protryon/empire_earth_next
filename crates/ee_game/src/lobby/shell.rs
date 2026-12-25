@@ -447,10 +447,12 @@ pub(crate) fn lobby_pointer(
     Some(ee_base::math::types::Ge2DPoint { x: x as f32 * w as f32 / cw as f32, y: y as f32 * h as f32 / ch as f32 })
 }
 
-/// Input before the screens see it: the window's close leaves the lobby.
+/// Input before the screens see it: the window's close leaves the lobby, unless this player is in a game's room. That is
+/// left first (`UiSignal::QuitAfterGoodbye`), and the lobby is closed when the program ends.
 pub fn observe_input(event: &ee_base::plat_ui::event::Event) {
     use ee_base::plat_ui::event::Event;
     match event {
+        Event::Close if crate::iced_ui::in_lobby_game() => {}
         Event::Close => exit(),
         // port: the screens hit-test where the game's pointer is, which the lobby's suspended game input leaves
         // where the lobby opened: it follows the system pointer while the lobby is shown

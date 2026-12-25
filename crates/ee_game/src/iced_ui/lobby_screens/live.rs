@@ -197,6 +197,30 @@ fn leave_game() {
     }
 }
 
+/// This player is in a game's room, shown or behind the game that is played.
+pub fn in_room() -> bool {
+    super::protocol_live::active() && super::protocol_live::with(|l| l.in_staging())
+        || super::lan_protocol_live::in_staging()
+}
+
+/// Leaves the room this player is in, without a question.
+pub fn leave_room() {
+    if in_room() {
+        leave_game();
+    }
+}
+
+/// Takes the lobby service's answers, which nothing else does while a game is played. Whether this player is still in
+/// the room.
+pub fn poll_room() -> bool {
+    if super::protocol_live::active() {
+        super::protocol_live::poll();
+    } else if super::lan_protocol_live::active() {
+        super::lan_protocol_live::poll();
+    }
+    in_room()
+}
+
 /// Logs out, which leaves the game this player is in and gives up its launch: the Internet page goes to its login,
 /// the LAN page, which has none, to the main menu.
 fn log_out() {

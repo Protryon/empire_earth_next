@@ -81,6 +81,12 @@ impl<T: Trace> WindowHost for Numbered<'_, T> {
     fn post_quit(&mut self) {
         self.o(Op::PostQuit);
     }
+    fn others_play(&mut self) -> bool {
+        false
+    }
+    fn post_goodbye(&mut self) {
+        unreachable!("nobody else plays")
+    }
     fn has_conductor(&mut self) -> bool {
         self.has(CONDUCTOR)
     }
