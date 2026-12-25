@@ -4,6 +4,7 @@
 //! Slot ping values remain part of the game data checked after a player change. The texts and the visibility of the
 //! setup's own controls ([`crate::lobby::recorded`]) are the iced screen's now.
 
+use ee_sim::ai::seat::ComputerEngine;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -138,7 +139,7 @@ fn header_of(f: &[u8]) -> Header {
                 color: hk(f, 110 + j) % 16,
                 team: hk(f, 130 + j) % 5,
                 b36: !hk(f, 150 + j).is_multiple_of(2),
-                engine: hk(f, 170 + j) % 4,
+                engine: ComputerEngine::from_number(hk(f, 170 + j) % 4),
                 slot: j,
                 ..Default::default()
             },
@@ -166,7 +167,7 @@ fn player_text(p: &LobbyPlayer) -> String {
         r.is_local as i32,
         r.is_ready as i32,
         r.b36 as i32,
-        r.engine
+        r.engine.number()
     )
 }
 fn print_player(what: &str, p: &LobbyPlayer) -> String {
@@ -185,7 +186,7 @@ fn print_player(what: &str, p: &LobbyPlayer) -> String {
         r.is_local as i32,
         r.is_ready as i32,
         r.b36 as i32,
-        r.engine
+        r.engine.number()
     )
 }
 fn flags(o: &EeScreensLobbyOptionsRecord) -> String {
@@ -237,7 +238,7 @@ fn print_options(what: &str, o: &Options) -> String {
 /// The driver's world.
 #[derive(Default)]
 struct World {
-    engine_choices: Option<&'static [u32]>,
+    engine_choices: Option<&'static [ComputerEngine]>,
     out: Vec<String>,
     players: Vec<LobbyPlayer>,
     options: Options,
@@ -350,8 +351,9 @@ fn set_option(o: &mut EeScreensLobbyOptionsRecord, option: LobbyOption, v: u32) 
 }
 
 impl SetupValues for World {
-    fn engine_choices(&self) -> &'static [u32] {
-        self.engine_choices.unwrap_or(&[0, 1, 2, 3])
+    fn engine_choices(&self) -> &'static [ComputerEngine] {
+        use ComputerEngine::{Classic, Listed, Random};
+        self.engine_choices.unwrap_or(&[Classic, Random, Listed(0), Listed(1)])
     }
     fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
         ee_sim::tech::tech_ids::EpochTitles::sequential(6, 600)
@@ -377,8 +379,8 @@ impl SetupValues for World {
     fn string(&mut self, id: u32) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
-    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
-        match choice {
+    fn engine_name(&mut self, choice: ComputerEngine) -> Vec<u8> {
+        match choice.number() {
             2 => b"AI one".to_vec(),
             3 => "Zo\u{eb} AI".as_bytes().to_vec(),
             1 => b"S33171".to_vec(),
@@ -675,7 +677,7 @@ fn parse_player(w: &[String]) -> LobbyPlayer {
             is_local: n(8) != 0,
             is_ready: n(9) != 0,
             b36: n(10) != 0,
-            engine: n(11) as u32,
+            engine: ComputerEngine::from_number(n(11) as u32),
         },
         name: w[2].as_bytes().to_vec(),
     }
@@ -833,10 +835,11 @@ fn golden_lobby_form() {
 /// message order, option values and per-seat mutations.
 #[test]
 fn a_filtered_engine_line_sets_the_stored_choice() {
+    use ComputerEngine::{Classic, Listed, Random};
     let mut world = ee_sim::World::new();
     let state = RefCell::new(LobbyForm::new());
     let mut host = World {
-        engine_choices: Some(&[0, 1, 3]),
+        engine_choices: Some(&[Classic, Random, Listed(1)]),
         server: true,
         players: vec![LobbyPlayer::default(); 16],
         ..Default::default()
@@ -845,7 +848,7 @@ fn a_filtered_engine_line_sets_the_stored_choice() {
     host.players[1].r.slot = 1;
     host.players[1].r.kind = PlayerKind::Computer;
     let choice = Choice::Engine(crate::lobby::setup::Seat::new(1).unwrap());
-    for (line, saved) in [(2, 3), (0, 0), (3, 0), (1, 1)] {
+    for (line, saved) in [(2, Listed(1)), (0, Classic), (3, Classic), (1, Random)] {
         host.selections.insert(Control::from(choice).number(), line);
         apply_setup(&mut host, &state, Command::Select { choice, line }, &mut world);
         assert_eq!(host.players[1].r.engine, saved);

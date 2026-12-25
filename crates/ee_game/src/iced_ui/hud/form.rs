@@ -23,7 +23,7 @@ pub enum BgFillSpec {
 /// Static definition of one form 11 background (`dbuiback.csv`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BgDef {
-    pub id: u32,
+    pub id: Background,
     pub priority: u32,
     pub rect_frac: [f32; 4],
     pub fill: BgFillSpec,
@@ -79,7 +79,7 @@ pub enum ControlRole {
 /// Static definition of one form 11 control (`dbuicontrols.csv`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlDef {
-    pub index: u32,
+    pub control: Control,
     pub role: ControlRole,
     pub rect_frac: [f32; 4],
     pub normal: Option<SpriteCut>,
@@ -104,8 +104,8 @@ pub struct ControlDef {
 pub struct Form11Db {
     pub backgrounds: Vec<BgDef>,
     pub controls: Vec<ControlDef>,
-    pub(super) initial_labels: HashMap<u32, InitialLabel>,
-    pub(in crate::iced_ui) blink_rates: HashMap<u32, u64>,
+    pub(super) initial_labels: HashMap<Control, InitialLabel>,
+    pub(in crate::iced_ui) blink_rates: HashMap<Control, u64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -114,9 +114,12 @@ pub(super) enum InitialLabel {
     StringId(u32),
 }
 
-pub(super) fn control_role_for_type(index: u32, control_type: u32) -> Option<ControlRole> {
+pub(super) fn control_role_for_type(control: Control, control_type: u32) -> Option<ControlRole> {
     // Skip transparent 3D world click-catchers and debug overlays.
-    if matches!(index, CTL_SELECT_UNITS | CTL_COMMAND_UNITS | CTL_ERROR_LOG | 224 | 254 | 98 | 99 | 1) {
+    if matches!(
+        control,
+        Control::SelectUnits | Control::CommandUnits | Control::ErrorLog | Control::Unused(224 | 254 | 98 | 99 | 1)
+    ) {
         return None;
     }
     match control_type {
@@ -131,11 +134,20 @@ pub(super) fn control_role_for_type(index: u32, control_type: u32) -> Option<Con
     }
 }
 
-pub(super) fn blocks_world_clicks(index: u32, role: ControlRole) -> bool {
+pub(super) fn blocks_world_clicks(control: Control, role: ControlRole) -> bool {
     match role {
         ControlRole::Label => {
             // Floating overlays over the 3D world (win/lose, countdowns, chat lines) must NOT block clicks.
-            !matches!(index, CTL_WIN_LOSE | 14..=23 | CTL_CHAT_LINE_FIRST..=107 | CTL_DIALOG_MESSAGE | 95..=97)
+            !matches!(
+                control,
+                Control::Result
+                    | Control::WonderCountdown(_)
+                    | Control::ChatLine(_)
+                    | Control::DialogMessage
+                    | Control::Conversions
+                    | Control::WondersToWin
+                    | Control::WondersAvailable
+            )
         }
         _ => true,
     }
@@ -162,8 +174,8 @@ pub(super) fn csv_col<'a>(hdr: &HashMap<String, usize>, row: &'a [String], name:
 }
 
 impl Form11Db {
-    pub(crate) fn initial_label(&self, index: u32, string: impl FnOnce(u32) -> String) -> String {
-        match self.initial_labels.get(&index) {
+    pub(crate) fn initial_label(&self, control: Control, string: impl FnOnce(u32) -> String) -> String {
+        match self.initial_labels.get(&control) {
             Some(InitialLabel::Number(value)) => value.to_string(),
             Some(InitialLabel::StringId(id)) => string(*id),
             None => String::new(),
@@ -174,7 +186,7 @@ impl Form11Db {
     /// font keeps none.
     pub fn resolve_fonts(&mut self, db: &UiDb) {
         for c in &mut self.controls {
-            c.font = db.control_at(ScreenId::Hud, c.index).ok().and_then(|r| db.record_font(r));
+            c.font = db.control_at(ScreenId::Hud, c.control.number()).ok().and_then(|r| db.record_font(r));
         }
     }
 
@@ -199,7 +211,10 @@ impl Form11Db {
                 continue;
             }
             let id_raw = csv_col(&bh, row, "mBackgroundID");
-            let id: u32 = id_raw.parse().map_err(|e| format!("dbuiback.csv: bad mBackgroundID {id_raw:?}: {e}"))?;
+            let id = id_raw
+                .parse()
+                .map(Background::from_number)
+                .map_err(|e| format!("dbuiback.csv: bad mBackgroundID {id_raw:?}: {e}"))?;
             let priority: u32 = csv_col(&bh, row, "mDrawPriority").parse().unwrap_or(0);
             let btype: u32 = csv_col(&bh, row, "mBackgroundType").parse().unwrap_or(0);
             let rect_frac = [
@@ -235,7 +250,7 @@ impl Form11Db {
             };
             backgrounds.push(BgDef { id, priority, rect_frac, fill, default_visible });
         }
-        backgrounds.sort_by_key(|b| (b.priority, b.id));
+        backgrounds.sort_by_key(|b| (b.priority, b.id.number()));
 
         let (ch, crows) = parse_eedata_csv(ctl_csv, "dbuicontrols.csv")?;
         let mut controls = Vec::new();
@@ -245,12 +260,10 @@ impl Form11Db {
             if csv_col(&ch, row, "mFormID") != "scott_main_game_form" {
                 continue;
             }
-            let index: u32 = match csv_col(&ch, row, "mFormIndex").parse() {
-                Ok(i) => i,
-                Err(_) => continue,
-            };
+            let Ok(number) = csv_col(&ch, row, "mFormIndex").parse() else { continue };
+            let control = Control::from_number(number);
             let control_type: u32 = csv_col(&ch, row, "mControlType").parse().unwrap_or(0);
-            let Some(role) = control_role_for_type(index, control_type) else {
+            let Some(role) = control_role_for_type(control, control_type) else {
                 continue;
             };
             let rect_frac = [
@@ -261,15 +274,15 @@ impl Form11Db {
             ];
             if control_type == 27 {
                 let rate = csv_col(&ch, row, "mBlinkRate").parse::<u32>().unwrap_or_default();
-                blink_rates.insert(index, if rate == 0 { 250 } else { rate.clamp(50, 5000) as u64 });
+                blink_rates.insert(control, if rate == 0 { 250 } else { rate.clamp(50, 5000) as u64 });
             }
             if control_type == 20 {
                 let value = csv_col(&ch, row, "mCurrentRange").parse().unwrap_or(0);
-                initial_labels.insert(index, InitialLabel::Number(value));
+                initial_labels.insert(control, InitialLabel::Number(value));
             } else if control_type == 15 {
                 let id = csv_col(&ch, row, "mStringTableBegin").parse().unwrap_or(0);
                 if id != 0 {
-                    initial_labels.insert(index, InitialLabel::StringId(id));
+                    initial_labels.insert(control, InitialLabel::StringId(id));
                 }
             }
             let norm_raw = csv_col(&ch, row, "mNormalFileName");
@@ -302,7 +315,7 @@ impl Form11Db {
             };
             let bg_op = csv_col(&ch, row, "mBackgroundOpacity").parse::<f32>().unwrap_or(0.0).clamp(0.0, 1.0);
             // Help info (`12`) only shows a dark strip when it actually has text, handled in `view`.
-            let backdrop = if bg_op > 0.001 && index != CTL_HELP_INFO {
+            let backdrop = if bg_op > 0.001 && control != Control::Help {
                 Some([
                     csv_col(&ch, row, "mBackgroundRed").parse().unwrap_or(0),
                     csv_col(&ch, row, "mBackgroundGreen").parse().unwrap_or(0),
@@ -321,7 +334,7 @@ impl Form11Db {
             ];
             let align = TextAlign::from_db(csv_col(&ch, row, "mTextAlignment").parse().unwrap_or(0));
             controls.push(ControlDef {
-                index,
+                control,
                 role,
                 rect_frac,
                 normal,
@@ -333,13 +346,13 @@ impl Form11Db {
                 align,
                 group: csv_col(&ch, row, "mGroup").parse().unwrap_or(0),
                 // The form installs its help label hidden, even when the row is visible.
-                default_visible: index != CTL_HELP_INFO && csv_col(&ch, row, "mIsVisible") == "1",
+                default_visible: control != Control::Help && csv_col(&ch, row, "mIsVisible") == "1",
                 help_id: csv_col(&ch, row, "mStringTableID").parse().unwrap_or(0),
                 fit_text: csv_col(&ch, row, "mFitRectToText") == "1",
-                blocks_world_clicks: blocks_world_clicks(index, role),
+                blocks_world_clicks: blocks_world_clicks(control, role),
             });
         }
-        controls.sort_by_key(|c| c.index);
+        controls.sort_by_key(|c| c.control);
         if backgrounds.is_empty() || controls.is_empty() {
             return Err("form 11 tables contain no scott_main_game_form backgrounds or controls".to_owned());
         }

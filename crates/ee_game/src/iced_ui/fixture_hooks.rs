@@ -151,9 +151,8 @@ pub(super) fn hud_mouseover(m: &mailbox::Mailbox, point: Point) -> Option<i64> {
     }
     let key = m.probed.iter().rev().find(|p| !p.key.is_empty() && p.bounds.contains(point)).map(|p| p.key);
     // -1 is the game view. -2 is a HUD panel without its own numeric slot.
-    let slot =
-        key.and_then(|key| m.hud_db.as_ref()?.controls.iter().find(|c| hud::probe_key_for_control(c.index) == key));
-    Some(slot.map_or(-2, |c| i64::from(c.index)))
+    let slot = key.and_then(|key| m.hud_db.as_ref()?.controls.iter().find(|c| c.control.probe_key() == key));
+    Some(slot.map_or(-2, |c| i64::from(c.control.number())))
 }
 
 /// Extended iced probed editor state: `(tab, trigger_sub, players_page, ui_hidden)`.
@@ -342,7 +341,7 @@ pub fn fixture_click(screen: ScreenId, n: usize) -> bool {
 
 /// The numeric `click` command on the HUD must hit a widget actually shown for this selection.
 pub(crate) fn fixture_hud_click(screen: ScreenId, slot: u32) -> bool {
-    let key = hud::probe_key_for_control(slot);
+    let key = hud::Control::from_number(slot).probe_key();
     screen == ScreenId::Hud && !key.is_empty() && click_probe(screen, |probes| probes.iter().find(|p| p.key == key))
 }
 

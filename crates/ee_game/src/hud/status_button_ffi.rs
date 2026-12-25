@@ -240,7 +240,7 @@ impl ButtonHost for LiveHost<'_, '_> {
         self.form(|form| form.switch_ui_state(mode, world));
     }
     fn show_cancel(&mut self) {
-        hud_model::record_visible(crate::iced_ui::hud::CTL_CANCEL_UI_MODE, true);
+        hud_model::record_visible(crate::iced_ui::hud::Control::CancelMode, true);
     }
     fn start_targeting(&mut self, mode: MouseMode, world: &mut World) {
         self.form(|form| main_form::start_targeting(form, mode, world));

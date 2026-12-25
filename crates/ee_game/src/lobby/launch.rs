@@ -19,6 +19,7 @@
 //! - civilizations: a game player record (`EEGameOptionsPlayer`) has no civilization; the game's own civilization
 //!   choice at the start (custom civilizations allowed or not) stands, as on the LAN.
 
+use ee_sim::ai::seat::ComputerEngine;
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -73,7 +74,7 @@ pub struct Player {
     pub team: Option<u32>,
     pub is_local: bool,
     /// port: a computer's AI (the lobby's engine choice) and own difficulty (None: the game's).
-    pub engine: u32,
+    pub engine: ComputerEngine,
     pub computer_difficulty: Option<u8>,
 }
 
@@ -85,7 +86,7 @@ impl Player {
             color: None,
             team: None,
             is_local: false,
-            engine: 0,
+            engine: ComputerEngine::Classic,
             computer_difficulty: None,
         }
     }
@@ -243,7 +244,10 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
             (SlotKind::Computer, _) => Player {
                 kind: PlayerKind::Computer,
                 team: Some(u32::from(slot.team)),
-                engine: slot.computer_engine.map_or(0, u32::from),
+                engine: slot
+                    .computer_engine
+                    .map(|number| ComputerEngine::from_number(number.into()))
+                    .unwrap_or_default(),
                 computer_difficulty: slot.computer_difficulty,
                 ..Player::none()
             },

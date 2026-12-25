@@ -1,5 +1,4 @@
 //! The settings, the last game's options, the save's version and the names of the original's files and campaigns.
-#![allow(non_upper_case_globals)]
 
 use ee_sim::app::options::GameOptions;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
@@ -9,17 +8,16 @@ use crate::app::settings::{self, EeAppSettingsFields, SettingsTexts};
 
 use super::record::Record;
 
-pub const gSavedGameExtension: &[u8] = b".ees";
-pub const gScenarioExtension: &[u8] = b".scn";
-pub const gCampaignExtension: &[u8] = b".ssa";
-pub const gU530B88: &[u8] = gCampaignExtension;
-pub const gU530BC8: &[u8] = b"";
-pub const gCampaignAOCRoman: &[u8] = b"AOCRoman";
-pub const gCampaignAOCPacific: &[u8] = b"AOCPacific";
-pub const gCampaignAOCAsian: &[u8] = b"AOCAsian";
-pub const gCampaignEEDemo: &[u8] = b"EEDemo";
-pub const gCampaignEELearning: &[u8] = b"EELearningCampaign";
-pub const gU52A280: &[u8] = b"een1ve1s_";
+pub const SAVED_GAME_EXTENSION: &[u8] = b".ees";
+pub const SCENARIO_EXTENSION: &[u8] = b".scn";
+pub const CAMPAIGN_EXTENSION: &[u8] = b".ssa";
+pub const CAMPAIGN_ROMAN: &[u8] = b"AOCRoman";
+pub const CAMPAIGN_PACIFIC: &[u8] = b"AOCPacific";
+pub const CAMPAIGN_ASIAN: &[u8] = b"AOCAsian";
+pub const CAMPAIGN_DEMO: &[u8] = b"EEDemo";
+pub const CAMPAIGN_LEARNING: &[u8] = b"EELearningCampaign";
+/// What the names of the files inside a campaign's archive begin with.
+pub const CAMPAIGN_FILE_PREFIX: &[u8] = b"een1ve1s_";
 
 /// The save-game version (.rdata 0x4420ac/0x4420b0; the original wrote 0/250). The port's minor versions:
 /// 251 the computer slots' engine (EEGameOptionsPlayer, EEPPlayerHelper; docs/Ai/AI_LUA_PLAN.md S0); 252 the next
@@ -63,9 +61,9 @@ pub const gU52A280: &[u8] = b"een1ve1s_";
 /// Version 299 keeps which groups hold one formation together.
 /// Version 300 keeps the exact floating-point stats of improved unit classes.
 /// Version 301 keeps what the mods keep in the game.
-pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
-/// See [`kSaveGameMajorVersion`].
-pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
+pub const SAVE_MAJOR_VERSION: u32 = ee_sim::save_versions::CURRENT.0;
+/// See [`SAVE_MAJOR_VERSION`].
+pub const SAVE_MINOR_VERSION: u32 = ee_sim::save_versions::CURRENT.1;
 
 #[derive(Default)]
 struct Settings {

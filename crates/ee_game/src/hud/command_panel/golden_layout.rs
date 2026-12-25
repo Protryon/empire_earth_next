@@ -86,12 +86,14 @@ fn replays_the_cpp_golden() {
         for button in &buttons {
             match button.action {
                 PanelAction::Research(research) => {
-                    out.push(format!("  tech {} {} {unit_type} {}", button.control, ids[research], one("id")))
+                    out.push(format!("  tech {} {} {unit_type} {}", button.control.number(), ids[research], one("id")))
                 }
-                PanelAction::Command(command) => out.push(format!("  command {} {}", button.control, command.button())),
-                PanelAction::Stop => out.push(format!("  command {} 3", button.control)),
+                PanelAction::Command(command) => {
+                    out.push(format!("  command {} {}", button.control.number(), command.button()))
+                }
+                PanelAction::Stop => out.push(format!("  command {} 3", button.control.number())),
             }
-            shown.push(button.control);
+            shown.push(button.control.number());
         }
         shown.retain(|&c| (0x4e..0x57).contains(&c) || (0x6e..0xce).contains(&c));
         shown.sort_unstable();

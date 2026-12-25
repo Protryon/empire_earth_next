@@ -455,18 +455,20 @@ pub(crate) fn show_panels(show: bool) {
     }
 }
 
+pub(crate) fn save_triggers(sim_world: &mut ee_sim::World) -> bool {
+    EditorForm::save_triggers(&mut Host, sim_world)
+}
+
 /// The editor may have closed between enqueue and delivery.
-pub(crate) fn deliver(event: EditorEvent, sim_world: &mut ee_sim::World) -> i32 {
-    let Some(form) = current_editor() else { return 0 };
+pub(crate) fn deliver(event: EditorEvent, sim_world: &mut ee_sim::World) {
+    let Some(form) = current_editor() else { return };
     match event {
-        EditorEvent::ModKey(key) => {
-            crate::mods::editor::key(sim_world, key);
-            0
+        EditorEvent::ModKey(key) => crate::mods::editor::key(sim_world, key),
+        EditorEvent::SaveTriggers => {
+            save_triggers(sim_world);
         }
-        EditorEvent::SaveTriggers => EditorForm::save_triggers(&mut Host, sim_world),
         EditorEvent::Viewport { rectangle, hidden } => {
             form.run(&mut Host, FormCommand::SetView { rectangle, hidden }, sim_world);
-            0
         }
     }
 }

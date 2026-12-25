@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use super::database;
 use ee_base::fs::spec::FileSpec;
-use ee_base::fs::{FsFile as _, GameFile, ResultCode as _};
+use ee_base::fs::{self, FsFile as _, GameFile};
 use ee_base::math::types::GeColor;
 use ee_base::ustring::ByteText;
 use ee_data::db_tables::Button;
@@ -116,7 +116,7 @@ pub(super) fn read_records(
     lead: &mut dyn FnMut(&mut GameFile, u32),
     each: &mut dyn FnMut(u32, &[u8]),
     stop_on_error: bool,
-) -> ee_base::fs::Result<()> {
+) -> fs::Result<()> {
     let mut record = vec![0u8; size];
     let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
     let count = file.read_u32();
@@ -348,7 +348,7 @@ fn texture_at(t: TerrainIndex, i: i32) -> Option<AnimatedTextureId> {
 pub fn terrain_load(
     file: &mut GameFile,
     library: &std::sync::Arc<ee_render::renderer::textures::TextureLibrary>,
-) -> i32 {
+) -> fs::Result<()> {
     database::edit_terrains(|tables| tables.default_terrain = -1);
     let base = Cell::new(0 as i32);
     // the terrain being read: owned by the load until its record is in, then published
@@ -391,7 +391,6 @@ pub fn terrain_load(
         },
         false,
     )
-    .code()
 }
 
 /// EETerrainTable::Unload: every terrain's textures released, the terrains destroyed, the table emptied.
@@ -561,7 +560,7 @@ pub fn terrain_textures(t: TerrainIndex) {
 // ---- the cliff terrains
 
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index).
-pub fn cliff_load(file: &mut GameFile) -> i32 {
+pub fn cliff_load(file: &mut GameFile) -> fs::Result<()> {
     read_records(
         file,
         ee_data::tables::DbCliffTerrain::SIZE,
@@ -587,13 +586,10 @@ pub fn cliff_load(file: &mut GameFile) -> i32 {
         },
         false,
     )
-    .code()
 }
 
-pub fn cliff_unload() -> i32 {
+pub fn cliff_unload() {
     database::edit_terrains(|tables| tables.cliffs.clear());
-
-    0
 }
 
 // ---- the button images
@@ -609,7 +605,7 @@ fn new_button(record: &[u8]) -> EeGameButton {
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
-pub fn button_load(file: &mut GameFile) -> i32 {
+pub fn button_load(file: &mut GameFile) -> fs::Result<()> {
     let mut images: Vec<std::sync::Arc<dyn Button>> = Vec::new();
     let status = read_records(
         file,
@@ -620,7 +616,7 @@ pub fn button_load(file: &mut GameFile) -> i32 {
         true,
     );
     database::set_buttons(images);
-    status.code()
+    status
 }
 
 /// EEButtonObject::Unload: every button image destroyed, the table emptied.
@@ -640,7 +636,7 @@ impl Button for EeGameButton {
 // ---- the animal types
 
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one with the handle of its graphic.
-pub fn animal_load(file: &mut GameFile) -> i32 {
+pub fn animal_load(file: &mut GameFile) -> fs::Result<()> {
     animal_unload();
     let mut animals = Vec::new();
     let status = read_records(
@@ -658,7 +654,7 @@ pub fn animal_load(file: &mut GameFile) -> i32 {
         false,
     );
     database::edit(|data| data.animals = animals);
-    status.code()
+    status
 }
 
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.
@@ -679,15 +675,12 @@ fn verify(ok: bool, line: u32) {
 }
 
 /// EETerrainColorTable::Load: the terrain colours from the pixels of the colour palette picture (16 per row; each
-/// component / 255); the picture's load status.
-pub fn colors_load() -> i32 {
+/// component / 255).
+pub fn colors_load() -> fs::Result<()> {
     // the original's .tga as PNG (RUST_PLAN D9)
     let palette = data_picture(DB_PALETTE, DB_PALETTE_SIDE);
     verify(palette.is_ok(), 81);
-    let pixels = match palette {
-        Ok(pixels) => pixels,
-        Err(status) => return status,
-    };
+    let pixels = palette?;
     let component = |unpack: fn(ee_data::pixel::PixelFormatId, u32) -> u8, pixel| {
         unpack(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE
     };
@@ -700,17 +693,17 @@ pub fn colors_load() -> i32 {
     });
     let colors = colors.collect();
     database::edit_terrains(|tables| tables.colors = colors);
-    0
+    Ok(())
 }
 
-/// A picture on the data path read as `side` x `side` pixels (0xAARRGGBB), or the original's status: 3 for a missing
-/// file, 9 for one that does not decode or fit.
-pub(crate) fn data_picture(name: &str, side: usize) -> Result<Vec<u32>, i32> {
+/// A picture on the data path read as `side` x `side` pixels (0xAARRGGBB): `NotFound` for a missing file, `Failed` for
+/// one that does not decode or fit.
+pub(crate) fn data_picture(name: &str, side: usize) -> fs::Result<Vec<u32>> {
     use ee_render::openformats::find::{find_data_picture, FindError, FsPathHost};
     let path = super::startup::data_path();
     find_data_picture(&FsPathHost(path.as_deref()), name.as_bytes(), side).map_err(|error| match error {
-        FindError::NotFound => ee_base::fs::Error::NotFound.code(),
-        FindError::Invalid { .. } => 9,
+        FindError::NotFound => fs::Error::NotFound,
+        FindError::Invalid { .. } => fs::Error::Failed,
     })
 }
 

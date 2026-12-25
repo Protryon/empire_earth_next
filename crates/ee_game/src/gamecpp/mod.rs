@@ -232,9 +232,9 @@ pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags:
     ee_base::plat_core::message::show_message(title, text, flags);
 }
 /// Whether the campaign file loads.
-pub(crate) fn campaign_loads(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
+pub(crate) fn campaign_loads(file: &[u8]) -> bool {
     let mut campaign = crate::campaign::Campaign::new();
-    crate::campaign::campaign_load(&mut campaign, file, &mut None, false, sim_world)
+    crate::campaign::campaign_load(&mut campaign, file, &mut None, false)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)

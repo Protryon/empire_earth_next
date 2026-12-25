@@ -102,11 +102,10 @@ impl SeHost for Editor {
         turn.set_orientation(RotationOrder::Ypr, core::f32::consts::FRAC_PI_4, -0.610_865_24, 0.0);
         crate::gamecpp::camera_io::set_offset_turn(&turn, false, sim_world, owner);
     }
-    fn open_civ_builder(&mut self) -> i32 {
+    fn open_civ_builder(&mut self) {
         if let Some(form) = self.0 {
             crate::ui_runtime::ui_objects_ffi::post_editor_civ_builder(form);
         }
-        0
     }
     fn load_triggers(&mut self, sim_world: &mut ee_sim::World) {
         crate::editor::editor_form_host::load_triggers(sim_world);
@@ -141,8 +140,8 @@ impl SeHost for Editor {
     }
 }
 
-pub(crate) fn dispatch(form: Option<FormKey>, event: ScenarioEvent, sim_world: &mut ee_sim::World) -> i32 {
-    crate::editor::scenario_editor::dispatch(&mut Editor(form), event, sim_world)
+pub(crate) fn dispatch(form: Option<FormKey>, event: ScenarioEvent, sim_world: &mut ee_sim::World) {
+    crate::editor::scenario_editor::dispatch(&mut Editor(form), event, sim_world);
 }
 
 /// Repeated clicks on the same row still center the camera.

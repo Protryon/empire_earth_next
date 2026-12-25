@@ -1195,7 +1195,7 @@ pub(crate) fn update_command(
     sim_world: &mut ee_sim::World,
 ) {
     use crate::hud::hud_views;
-    use crate::iced_ui::{hud::CTL_COMMAND_UNITS, hud_model};
+    use crate::iced_ui::{hud::Control, hud_model};
     use crate::input::input_direct;
     use crate::input::{command_units::gesture::Gesture, cu_direct as cu};
     use crate::ui_host::obj_direct;
@@ -1235,7 +1235,7 @@ pub(crate) fn update_command(
             };
             if let Some(camera) = begin.filter(|_| drag.slot.is_none()) {
                 drag = Gesture::new(
-                    CTL_COMMAND_UNITS,
+                    Control::CommandUnits.number(),
                     owner.camera.viewport().view_rectangle,
                     #[cfg(not(test))]
                     camera,

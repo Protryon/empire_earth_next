@@ -18,7 +18,7 @@ use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::TechnologyId;
 use std::collections::BTreeMap;
 
-use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
+use super::hud::{Background, CommandFace, Control, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
 use crate::hud::command_panel::Command;
 use crate::hud::status_button::CommandTarget;
 
@@ -26,27 +26,27 @@ use crate::hud::status_button::CommandTarget;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BoxVisuals {
     /// Final range, value labels and enabled flag after the status box writes the bar.
-    bars: BTreeMap<u32, StatusBarDetail>,
-    /// Bar control (`30, 31, 50, 51`) -> unit-improvement icon index (`0..50`).
-    pub(crate) bar_icons: BTreeMap<u32, usize>,
-    /// Bar control -> bar colour code (`1` blue, `2` yellow, `3` green).
-    pub(crate) bar_colors: BTreeMap<u32, u8>,
+    bars: BTreeMap<Control, StatusBarDetail>,
+    /// A bar's unit-improvement icon (`0..50`).
+    pub(crate) bar_icons: BTreeMap<Control, usize>,
+    /// A bar's colour code (`1` blue, `2` yellow, `3` green).
+    pub(crate) bar_colors: BTreeMap<Control, u8>,
     /// The cost label bound to an improvement button for this selection.
-    cost_labels: BTreeMap<u32, u32>,
+    cost_labels: BTreeMap<Control, Control>,
     /// Current selection's improvement IDs, independent of the two sprite indices.
     improvements: [Option<EEImprovementKind>; IMPROVEMENT_COUNT],
-    /// Improvement button (`69..=77`) -> `(normal icon, pressed icon)`.
-    pub(crate) attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
+    /// Improvement button -> `(normal icon, pressed icon)`.
+    pub(crate) attr_icons: BTreeMap<Control, (Option<usize>, Option<usize>)>,
 }
 
 /// The last complete command panel while `ShowCommands` hides, rebinds and shows the buttons one by one.
 /// Input uses the new bindings immediately. The next draw keeps the old panel until the faces are ready.
 #[derive(Clone, Debug, PartialEq)]
 struct PreviousCommands {
-    faces: BTreeMap<u32, CommandFace>,
-    sprites: BTreeMap<u32, u32>,
-    targets: BTreeMap<u32, CommandTarget>,
-    shown: BTreeMap<u32, bool>,
+    faces: BTreeMap<Control, CommandFace>,
+    sprites: BTreeMap<Control, Control>,
+    targets: BTreeMap<Control, CommandTarget>,
+    shown: BTreeMap<Control, bool>,
 }
 
 /// The HUD's model (see the module).
@@ -54,33 +54,33 @@ struct PreviousCommands {
 pub(crate) struct HudModel {
     pub(crate) command_drag: crate::input::command_units::gesture::Gesture,
     pub(crate) selection: crate::editor::editor_object::selection::Selection,
-    /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
-    labels: BTreeMap<u32, String>,
+    /// Line zero of each label. A missing entry uses the database initial value. An empty line is an explicit clear.
+    labels: BTreeMap<Control, String>,
     /// F11 cycles through no clock, game time and FPS.
     clock_mode: crate::hud::main_form::ClockMode,
-    pub(crate) blinking: BTreeMap<u32, u64>,
-    pub(crate) player_colors: BTreeMap<u32, [f32; 3]>,
+    pub(crate) blinking: BTreeMap<Control, u64>,
+    pub(crate) player_colors: BTreeMap<Control, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
-    pub(crate) help_ids: BTreeMap<u32, u32>,
+    pub(crate) help_ids: BTreeMap<Control, u32>,
     /// Visibility changes made after the form was loaded. Groups gate, but never erase, a control's own mode.
-    shown: BTreeMap<u32, bool>,
+    shown: BTreeMap<Control, bool>,
     pub(super) groups: BTreeMap<u32, bool>,
-    backgrounds: BTreeMap<u32, bool>,
-    commands: BTreeMap<u32, CommandFace>,
-    command_sprites: BTreeMap<u32, u32>,
-    targets: BTreeMap<u32, CommandTarget>,
+    backgrounds: BTreeMap<Background, bool>,
+    commands: BTreeMap<Control, CommandFace>,
+    command_sprites: BTreeMap<Control, Control>,
+    targets: BTreeMap<Control, CommandTarget>,
     previous_commands: Option<Box<PreviousCommands>>,
-    pressed_commands: std::collections::BTreeSet<u32>,
-    command_refusals: BTreeMap<u32, u32>,
+    pressed_commands: std::collections::BTreeSet<Control>,
+    command_refusals: BTreeMap<Control, u32>,
     /// The research buttons' queued counts as the group's `Update` recounts them (every count reset, then each run
     /// added), published with the command faces at the end of the same frame's work: the HUD, which reads the model
     /// at any time from the UI thread, never sees the counts between the reset and the adds.
-    staged_counts: BTreeMap<u32, i32>,
+    staged_counts: BTreeMap<Control, i32>,
     /// The mods' numbers for the buttons, in the place of their counts.
-    staged_numbers: BTreeMap<u32, i32>,
+    staged_numbers: BTreeMap<Control, i32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
-    pub(crate) saved_groups: [crate::menu::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
+    pub(crate) saved_groups: [crate::menu::shells_saved::SavedGroup; Control::SAVED_GROUPS as usize],
     pub(crate) chat: chat::Chat,
     pub(crate) portrait: SelectedPortrait,
     /// The scenario narrator is independent of selection changes.
@@ -104,13 +104,13 @@ pub(crate) fn close() {
 }
 
 #[cfg(not(test))]
-pub(crate) fn record_blink(index: u32, blinking: bool) {
+pub(crate) fn record_blink(control: Control, blinking: bool) {
     let now = ee_base::plat_core::time::milliseconds64();
-    super::mailbox::mailbox(|m| m.hud.set_blink(index, blinking, now));
+    super::mailbox::mailbox(|m| m.hud.set_blink(control, blinking, now));
 }
 
-pub(crate) fn record_visible(index: u32, shown: bool) {
-    super::mailbox::mailbox(|m| m.hud.shown.insert(index, shown));
+pub(crate) fn record_visible(control: Control, shown: bool) {
+    super::mailbox::mailbox(|m| m.hud.shown.insert(control, shown));
 }
 
 pub(crate) fn record_group(group: ControlGroup, enabled: bool) {
@@ -122,36 +122,13 @@ pub(crate) fn group_enabled(group: ControlGroup) -> bool {
     super::mailbox::mailbox(|m| m.hud.group_enabled(group as u32))
 }
 
-pub(crate) fn record_background(id: u32, shown: bool) {
+pub(crate) fn record_background(id: Background, shown: bool) {
     super::mailbox::mailbox(|m| m.hud.backgrounds.insert(id, shown));
 }
 
 pub(crate) fn close_menu(menu: UnitMenu) {
     record_group(menu.controls(), false);
     record_background(menu.background(), false);
-}
-
-/// The box's controls differ from both the form indices and the order in which the panel binds them.
-pub(crate) fn box_index(control: BoxControl) -> Option<u32> {
-    use super::hud::*;
-    match control {
-        BoxControl::Icon(i) => (i < CTL_UPGRADE_COUNT as u32).then_some(CTL_UPGRADE_FIRST + i),
-        BoxControl::Label(i) => (i < CTL_STAT_COUNT as u32).then_some(CTL_STAT_FIRST + i),
-        BoxControl::Bar(bar) => Some(bar_index(bar)),
-        BoxControl::Portrait => Some(CTL_PORTRAIT),
-        BoxControl::Name => Some(CTL_UNIT_NAME),
-        BoxControl::Civilization => Some(CTL_CIV_NAME),
-        BoxControl::ArmorTitle => Some(CTL_ARMOR_TITLE),
-    }
-}
-
-pub(crate) fn bar_index(bar: BoxBar) -> u32 {
-    match bar {
-        BoxBar::HitPoints => 30,
-        BoxBar::Middle => 31,
-        BoxBar::Third => 51,
-        BoxBar::Fourth => 50,
-    }
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.
@@ -208,40 +185,35 @@ pub(crate) fn with_status_model<R>(editor: Option<&mut HudModel>, f: impl FnOnce
 }
 
 // Nine icon buttons and four status bars each keep their own refusal timer.
-const IMPROVEMENT_COUNT: usize = super::hud::CTL_UPGRADE_COUNT + 4;
-fn improvement_slot(index: u32) -> Option<usize> {
-    use super::hud::{status_bar_slot, CTL_UPGRADE_COUNT, CTL_UPGRADE_FIRST};
-    if let Some(slot) = status_bar_slot(index) {
-        return Some(CTL_UPGRADE_COUNT + slot);
+const IMPROVEMENT_COUNT: usize = Control::ICONS as usize + 4;
+fn improvement_slot(control: Control) -> Option<usize> {
+    match control {
+        Control::Box(BoxControl::Icon(icon)) => Some(icon as usize).filter(|&icon| icon < Control::ICONS as usize),
+        Control::Box(BoxControl::Bar(bar)) => Some(Control::ICONS as usize + bar as usize),
+        _ => None,
     }
-    let slot = index.checked_sub(CTL_UPGRADE_FIRST)? as usize;
-    (slot < CTL_UPGRADE_COUNT).then_some(slot)
 }
 
 /// The colour code a bar has before the status box set one (green).
 const DEFAULT_BAR_COLOR: u8 = 3;
 
-/// The control of the status box that is a label (the names of both the unit and the civilization).
-pub(crate) fn box_label_index(control: BoxControl) -> Option<u32> {
-    box_index(control).filter(|&index| status_label(index))
-}
-
-pub(crate) fn status_label(index: u32) -> bool {
-    use super::hud::{CTL_ARMOR_TITLE, CTL_CIV_NAME, CTL_STAT_FIRST, CTL_UNIT_NAME};
-    matches!(index, CTL_STAT_FIRST..=CTL_ARMOR_TITLE | CTL_UNIT_NAME | CTL_CIV_NAME)
+/// A label of the status box.
+pub(crate) fn status_label(control: Control) -> bool {
+    use BoxControl::{ArmorTitle, Civilization, Label, Name};
+    matches!(control, Control::Box(Label(_) | ArmorTitle | Name | Civilization))
 }
 
 #[cfg(not(test))]
-pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
-    super::mailbox::mailbox(|m| m.hud.player_colors.insert(index, rgb));
+pub(crate) fn record_player_color(control: Control, rgb: [f32; 3]) {
+    super::mailbox::mailbox(|m| m.hud.player_colors.insert(control, rgb));
 }
 
-pub(crate) fn has_control(index: u32) -> bool {
+pub(crate) fn has_control(control: Control) -> bool {
     #[cfg(not(test))]
     let db = Some(layout());
     #[cfg(test)]
     let db = super::mailbox::mailbox(|m| m.hud_db.clone());
-    db.is_some_and(|db| db.controls.iter().any(|c| c.index == index))
+    db.is_some_and(|db| db.controls.iter().any(|c| c.control == control))
 }
 
 pub(crate) fn record_dialog_portrait(id: i64) {
@@ -271,23 +243,26 @@ pub(crate) fn world_selection() -> crate::editor::editor_object::selection::Sele
     super::mailbox::mailbox(|m| m.hud.selection)
 }
 
-pub(crate) fn owns_control(index: u32) -> bool {
+pub(crate) fn owns_control(control: Control) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
     matches!(
-        index,
-        super::hud::CTL_COMMAND_UNITS
-            | super::hud::CTL_SELECT_UNITS
-            | super::hud::CTL_MINIMAP
-            | super::hud::CTL_ERROR_LOG
-            | 95..=99 | 224 | 254
-    ) || matches!(
-        index,
-        super::hud::CTL_DIALOG_PORTRAIT | super::hud::CTL_DIALOG_MESSAGE | super::hud::CTL_UNIT_ICON_BAR
-    ) || chat::slot(index).is_some()
-        || fixed_label(index)
-        || super::hud::fits_text(index)
-        || super::hud::is_lag_icon(index)
-        || super::hud::model_button(index)
+        control,
+        Control::CommandUnits
+            | Control::SelectUnits
+            | Control::MiniMap
+            | Control::ErrorLog
+            | Control::Conversions
+            | Control::WondersToWin
+            | Control::WondersAvailable
+            | Control::Unused(1 | 98 | 99 | 224 | 254)
+            | Control::DialogPortrait
+            | Control::DialogMessage
+            | Control::UnitIcons
+            | Control::ChatLine(_)
+            | Control::LagIcon(_)
+    ) || fixed_label(control)
+        || super::hud::fits_text(control)
+        || super::hud::model_button(control)
 }
 
 /// The HUD hotkey and the periodic label refresh share this mode, even behind a dialog.
@@ -303,35 +278,27 @@ pub(crate) fn clock_mode(set: Option<crate::hud::main_form::ClockMode>) -> crate
 /// Command generation is suppressed while targeting. The cancel button starts hidden.
 #[cfg(not(test))]
 pub(crate) fn cancel_hidden() -> bool {
-    super::mailbox::mailbox(|m| !m.hud.shown.get(&super::hud::CTL_CANCEL_UI_MODE).copied().unwrap_or(false))
+    super::mailbox::mailbox(|m| !m.hud.shown.get(&Control::CancelMode).copied().unwrap_or(false))
 }
 
 /// Resource counters, population, epoch and status labels have fixed bounds.
-pub(crate) fn fixed_label(index: u32) -> bool {
-    use super::hud::{CTL_FOOD, CTL_POPULATION, CTL_TITLE};
-    matches!(index, CTL_FOOD..=11 | CTL_POPULATION | CTL_TITLE) || status_label(index)
+pub(crate) fn fixed_label(control: Control) -> bool {
+    matches!(control, Control::Resource(_) | Control::Unused(11) | Control::Population | Control::Title)
+        || status_label(control)
 }
 
 /// RefreshStatus compares the last rendered counter before writing. All counters start at zero.
-pub(crate) fn resource_count(index: u32) -> i32 {
-    super::mailbox::mailbox(|m| m.hud.label(index).and_then(|s| s.parse().ok()).unwrap_or_default())
+pub(crate) fn resource_count(control: Control) -> i32 {
+    super::mailbox::mailbox(|m| m.hud.label(control).and_then(|s| s.parse().ok()).unwrap_or_default())
 }
 
-pub(crate) fn label_changed(index: u32, text: &[u8]) -> bool {
-    super::mailbox::mailbox(|m| m.hud.label(index).unwrap_or_default().as_bytes() != text)
+pub(crate) fn label_changed(control: Control, text: &[u8]) -> bool {
+    super::mailbox::mailbox(|m| m.hud.label(control).unwrap_or_default().as_bytes() != text)
 }
 
-/// The writer knows the form slot. A control's index can differ.
-pub(crate) fn record_label(index: u32, line: &[u8]) {
+pub(crate) fn record_label(control: Control, line: &[u8]) {
     let text = String::from_utf8_lossy(line).into_owned();
-    super::mailbox::mailbox(|m| m.hud.set_label(index, text));
-}
-
-/// The form table has separate ranges for actions and research. Other buttons have different records.
-pub(crate) fn command_slot(index: u32) -> Option<u32> {
-    use super::hud::{CTL_ACTION_COUNT, CTL_ACTION_FIRST};
-    let action = (CTL_ACTION_FIRST..CTL_ACTION_FIRST + CTL_ACTION_COUNT as u32).contains(&index);
-    (action || (110..=205).contains(&index)).then_some(index)
+    super::mailbox::mailbox(|m| m.hud.set_label(control, text));
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -347,7 +314,7 @@ pub(crate) fn set_chat_offset(offset: i32) {
 }
 
 /// Applied both while building a command card and on choosing a new behavior or formation.
-pub(crate) fn copy_command_sprites(slot: u32, source: u32) {
+pub(crate) fn copy_command_sprites(slot: Control, source: Control) {
     super::mailbox::mailbox(|m| m.hud.copy_command_sprites(slot, source));
 }
 
@@ -357,12 +324,12 @@ pub(crate) fn clear_commands() {
 }
 
 /// Bind on ShowCommands, before the first frame's work. A copied icon alone cannot identify its action.
-pub(crate) fn bind_command(slot: u32, target: CommandTarget) {
+pub(crate) fn bind_command(slot: Control, target: CommandTarget) {
     super::mailbox::mailbox(|m| m.hud.bind_command(slot, target));
 }
 
 #[cfg(not(test))]
-pub(crate) fn command_snapshot() -> Vec<(u32, CommandTarget, CommandFace)> {
+pub(crate) fn command_snapshot() -> Vec<(Control, CommandTarget, CommandFace)> {
     super::mailbox::mailbox(|m| {
         let face =
             |slot| CommandFace { queue_count: m.hud.queue_count(slot), ..m.hud.command(slot).unwrap_or_default() };
@@ -371,7 +338,7 @@ pub(crate) fn command_snapshot() -> Vec<(u32, CommandTarget, CommandFace)> {
 }
 
 #[cfg(not(test))]
-pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>) {
+pub(crate) fn publish_commands(commands: Vec<(Control, CommandTarget, CommandFace)>) {
     super::mailbox::mailbox(|m| {
         for (slot, target, face) in commands {
             m.hud.publish_command(slot, target, face);
@@ -381,26 +348,26 @@ pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>)
 }
 
 /// The technology a slot researches, `None` for a command.
-pub(crate) fn research_technology(slot: u32) -> Option<TechnologyId> {
+pub(crate) fn research_technology(slot: Control) -> Option<TechnologyId> {
     super::mailbox::mailbox(|m| m.hud.research_technology(slot))
 }
 
-pub(crate) fn reset_queued(slot: u32) {
+pub(crate) fn reset_queued(slot: Control) {
     super::mailbox::mailbox(|m| m.hud.reset_queued(slot));
 }
 
-pub(crate) fn add_queued(slot: u32, count: i32) {
+pub(crate) fn add_queued(slot: Control, count: i32) {
     super::mailbox::mailbox(|m| m.hud.add_queued(slot, count));
 }
 
 /// The queued count of a slot as counted so far.
 #[cfg(not(test))]
-pub(crate) fn queued(slot: u32) -> i32 {
+pub(crate) fn queued(slot: Control) -> i32 {
     super::mailbox::mailbox(|m| m.hud.queue_count(slot))
 }
 
 #[cfg(not(test))]
-pub(crate) fn number_command(slot: u32, number: i32) {
+pub(crate) fn number_command(slot: Control, number: i32) {
     super::mailbox::mailbox(|m| m.hud.staged_numbers.insert(slot, number));
 }
 
@@ -411,12 +378,12 @@ pub(crate) fn has_commands() -> bool {
 }
 
 /// Key releases for a different selection must not invoke its new command.
-pub(crate) fn command_hot_key(slot: u32, down: bool) -> bool {
+pub(crate) fn command_hot_key(slot: Control, down: bool) -> bool {
     super::mailbox::mailbox(|m| m.hud.command_key(slot, down))
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_command(control: u32, right_button: bool, shift: bool, sim_world: &mut ee_sim::World) {
+pub(crate) fn dispatch_command(control: Control, right_button: bool, shift: bool, sim_world: &mut ee_sim::World) {
     let Some((target, mut last)) = super::mailbox::mailbox(|m| m.hud.command_input(control)) else { return };
     let previous = last;
     crate::hud::status_button::dispatch_live_click(
@@ -467,7 +434,7 @@ pub(crate) fn refresh_icons(sim_world: &ee_sim::World) -> bool {
     let Some([left, top, right, bottom]) = layout()
         .controls
         .iter()
-        .find(|c| c.index == super::hud::CTL_UNIT_ICON_BAR)
+        .find(|c| c.control == Control::UnitIcons)
         .map(|c| super::hud::layout_pixels(c.rect_frac, size))
     else {
         return false;
@@ -498,7 +465,7 @@ impl HudModel {
     }
 
     fn unit_info_contains(&self, db: &super::hud::Form11Db, size: (f32, f32), x: f32, y: f32) -> bool {
-        let Some(bg) = db.backgrounds.iter().find(|bg| bg.id == super::hud::BG_UNIT_INFO_TRANSLUCENT) else {
+        let Some(bg) = db.backgrounds.iter().find(|bg| bg.id == Background::UnitInfo) else {
             return false;
         };
         let [left, top, right, bottom] = super::hud::layout_pixels(bg.rect_frac, size);
@@ -506,12 +473,12 @@ impl HudModel {
     }
 
     /// Turning blinking on shows the button. Turning it off preserves its explicit display mode.
-    fn set_blink(&mut self, index: u32, blinking: bool, now: u64) {
+    fn set_blink(&mut self, control: Control, blinking: bool, now: u64) {
         if !blinking {
-            self.blinking.remove(&index);
-        } else if let std::collections::btree_map::Entry::Vacant(entry) = self.blinking.entry(index) {
+            self.blinking.remove(&control);
+        } else if let std::collections::btree_map::Entry::Vacant(entry) = self.blinking.entry(control) {
             entry.insert(now);
-            self.shown.insert(index, true);
+            self.shown.insert(control, true);
         }
     }
 
@@ -525,22 +492,22 @@ impl HudModel {
     }
 
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
-        if let Some(slot) = chat::slot(ctl.index) {
+        if let Some(slot) = chat::slot(ctl.control) {
             return self.chat.lines[slot].expires > ee_base::plat_core::time::milliseconds64()
                 && self.groups.get(&ctl.group).copied().unwrap_or(true);
         }
-        if ctl.index == super::hud::CTL_HELP_INFO {
+        if ctl.control == Control::Help {
             // The hover strip is inserted by HudScreen only while resting on a button.
             return false;
         }
-        let own = self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible);
-        (own || self.drawn_by_its_button(ctl.index)) && self.group_enabled(ctl.group)
+        let own = self.shown.get(&ctl.control).copied().unwrap_or(ctl.default_visible);
+        (own || self.drawn_by_its_button(ctl.control)) && self.group_enabled(ctl.group)
     }
 
     /// An improvement button draws its cost label with itself (`EEUICUpgradeButton::CopyData`), whatever the
     /// label's own mode: `Fill` hides the nine attribute labels and shows only the buttons, so a bound label is
     /// shown while its button is.
-    fn drawn_by_its_button(&self, label: u32) -> bool {
+    fn drawn_by_its_button(&self, label: Control) -> bool {
         self.box_visuals
             .cost_labels
             .iter()
@@ -551,16 +518,13 @@ impl HudModel {
         self.backgrounds.get(&bg.id).copied().unwrap_or(bg.default_visible)
     }
 
-    fn copy_command_sprites(&mut self, slot: u32, source: u32) {
-        use super::hud::{command_sprite_source, CTL_ACTION_COUNT, CTL_ACTION_FIRST};
-        if (CTL_ACTION_FIRST..CTL_ACTION_FIRST + CTL_ACTION_COUNT as u32).contains(&slot)
-            && command_sprite_source(source)
-        {
+    fn copy_command_sprites(&mut self, slot: Control, source: Control) {
+        if matches!(slot, Control::Action(_)) && super::hud::command_sprite_source(source) {
             self.command_sprites.insert(slot, source);
         }
     }
 
-    pub(crate) fn command_sprite(&self, slot: u32) -> Option<u32> {
+    pub(crate) fn command_sprite(&self, slot: Control) -> Option<Control> {
         self.command_sprites.get(&slot).copied()
     }
 
@@ -572,7 +536,8 @@ impl HudModel {
             let shown = self
                 .shown
                 .iter()
-                .filter_map(|(&index, &shown)| command_slot(index).map(|slot| (slot, shown)))
+                .filter(|(control, _)| control.is_command())
+                .map(|(&control, &shown)| (control, shown))
                 .collect();
             Box::new(PreviousCommands { faces, sprites, targets, shown })
         });
@@ -587,28 +552,28 @@ impl HudModel {
             model.commands = previous.faces;
             model.command_sprites = previous.sprites;
             model.targets = previous.targets;
-            model.shown.retain(|&index, _| command_slot(index).is_none());
+            model.shown.retain(|control, _| !control.is_command());
             model.shown.extend(previous.shown);
         }
         model
     }
 
-    fn bind_command(&mut self, slot: u32, target: CommandTarget) {
-        if let Some(slot) = command_slot(slot) {
+    fn bind_command(&mut self, slot: Control, target: CommandTarget) {
+        if slot.is_command() {
             self.staged_counts.remove(&slot);
             self.targets.insert(slot, target);
             self.commands.insert(slot, CommandFace::default());
         }
     }
 
-    pub(crate) fn command_input(&self, slot: u32) -> Option<(CommandTarget, u32)> {
+    pub(crate) fn command_input(&self, slot: Control) -> Option<(CommandTarget, u32)> {
         Some((*self.targets.get(&slot)?, self.command_refusals.get(&slot).copied().unwrap_or_default()))
     }
 
     pub(crate) fn fixture_command_center(&self, button: u32, probes: &[ee_iced::Probed]) -> Option<(f32, f32)> {
-        use super::hud::{COMMAND_SLOT_KEYS, CTL_ACTION_FIRST};
-        COMMAND_SLOT_KEYS.iter().enumerate().find_map(|(index, key)| {
-            let slot = CTL_ACTION_FIRST + index as u32;
+        use super::hud::COMMAND_KEYS;
+        COMMAND_KEYS.iter().enumerate().find_map(|(index, key)| {
+            let slot = Control::Action(index as u32);
             if self.command_input(slot)?.0 != CommandTarget::Command(Command::from_button(button)) {
                 return None;
             }
@@ -617,11 +582,11 @@ impl HudModel {
         })
     }
 
-    pub(crate) fn command_refused(&mut self, slot: u32, time: u32) {
+    pub(crate) fn command_refused(&mut self, slot: Control, time: u32) {
         self.command_refusals.insert(slot, time);
     }
 
-    fn publish_command(&mut self, slot: u32, target: CommandTarget, face: CommandFace) {
+    fn publish_command(&mut self, slot: Control, target: CommandTarget, face: CommandFace) {
         if self.targets.get(&slot) == Some(&target) {
             // the count is the group's (staged until `finish_commands`), never the copy's
             let (queue_count, number) =
@@ -630,7 +595,7 @@ impl HudModel {
         }
     }
 
-    fn command_key(&mut self, slot: u32, down: bool) -> bool {
+    fn command_key(&mut self, slot: Control, down: bool) -> bool {
         if down {
             if self.targets.contains_key(&slot) {
                 self.pressed_commands.insert(slot);
@@ -641,7 +606,7 @@ impl HudModel {
         }
     }
 
-    fn research_technology(&self, slot: u32) -> Option<TechnologyId> {
+    fn research_technology(&self, slot: Control) -> Option<TechnologyId> {
         match self.targets.get(&slot) {
             Some(CommandTarget::Research(research)) => Some(research.technology),
             _ => None,
@@ -649,20 +614,20 @@ impl HudModel {
     }
 
     /// Only a research slot counts what is queued.
-    fn reset_queued(&mut self, slot: u32) {
+    fn reset_queued(&mut self, slot: Control) {
         if self.research_technology(slot).is_some() {
             self.staged_counts.insert(slot, 0);
         }
     }
 
-    fn add_queued(&mut self, slot: u32, count: i32) {
+    fn add_queued(&mut self, slot: Control, count: i32) {
         if self.research_technology(slot).is_some() {
             self.staged_counts.insert(slot, self.queue_count(slot).wrapping_add(count));
         }
     }
 
     /// A command's queued count as the group last counted it, staged or published.
-    fn queue_count(&self, slot: u32) -> i32 {
+    fn queue_count(&self, slot: Control) -> i32 {
         self.staged_counts
             .get(&slot)
             .copied()
@@ -683,78 +648,76 @@ impl HudModel {
 
     fn set_dialog_portrait(&mut self, id: i64) {
         self.dialog_portrait = i32::try_from(id).ok().filter(|id| *id >= 0);
-        self.shown.insert(super::hud::CTL_DIALOG_PORTRAIT, self.dialog_portrait.is_some());
+        self.shown.insert(Control::DialogPortrait, self.dialog_portrait.is_some());
     }
 
-    pub(crate) fn command(&self, slot: u32) -> Option<CommandFace> {
-        if slot == super::hud::CTL_DIALOG_PORTRAIT {
-            return Some(CommandFace { icon_id: self.dialog_portrait, ..Default::default() });
-        }
-        if let Some(group) =
-            slot.checked_sub(super::hud::CTL_CONTROL_GROUP_FIRST).and_then(|g| self.saved_groups.get(g as usize))
-        {
-            return Some(CommandFace { icon_id: group.icon_id, ..Default::default() });
-        }
-        self.commands.get(&slot).copied()
+    pub(crate) fn command(&self, slot: Control) -> Option<CommandFace> {
+        let icon_id = match slot {
+            Control::DialogPortrait => self.dialog_portrait,
+            Control::SavedGroup(group) => self.saved_groups[group as usize].icon_id,
+            _ => return self.commands.get(&slot).copied(),
+        };
+        Some(CommandFace { icon_id, ..Default::default() })
     }
 
-    pub(crate) fn set_label(&mut self, index: u32, text: String) {
-        self.labels.insert(index, text);
+    pub(crate) fn set_label(&mut self, control: Control, text: String) {
+        self.labels.insert(control, text);
     }
 
-    pub(crate) fn label(&self, index: u32) -> Option<&str> {
-        self.labels.get(&index).map(String::as_str)
+    pub(crate) fn label(&self, control: Control) -> Option<&str> {
+        self.labels.get(&control).map(String::as_str)
     }
 
     #[cfg(not(test))]
-    pub(crate) fn box_attribute(&self, index: u32) -> Option<EEImprovementKind> {
-        improvement_slot(index).and_then(|slot| self.box_visuals.improvements[slot])
+    pub(crate) fn box_attribute(&self, control: BoxControl) -> Option<EEImprovementKind> {
+        improvement_slot(Control::Box(control)).and_then(|slot| self.box_visuals.improvements[slot])
     }
 
-    pub(crate) fn box_shown(&self, index: u32) -> bool {
-        self.shown.get(&index).copied().unwrap_or(false)
+    pub(crate) fn box_shown(&self, control: BoxControl) -> bool {
+        self.shown.get(&Control::Box(control)).copied().unwrap_or(false)
     }
 
     pub(crate) fn write_box(&mut self, control: BoxControl, write: BoxWrite) {
-        let Some(index) = box_index(control) else { return };
+        if matches!(control, BoxControl::Icon(at) | BoxControl::Label(at) if at >= Control::ICONS) {
+            return;
+        }
+        let control = Control::Box(control);
         match write {
             BoxWrite::Reset => self.box_visuals = BoxVisuals::default(),
-            BoxWrite::CostLabel(label) => {
-                let label = label.and_then(|label| box_label_index(BoxControl::Label(label)));
-                if let Some(label) = label {
-                    self.box_visuals.cost_labels.insert(index, label);
-                } else {
-                    self.box_visuals.cost_labels.remove(&index);
-                }
+            BoxWrite::CostLabel(Some(label)) if label < Control::ICONS => {
+                self.box_visuals.cost_labels.insert(control, Control::Box(BoxControl::Label(label)));
+            }
+            BoxWrite::CostLabel(_) => {
+                self.box_visuals.cost_labels.remove(&control);
             }
             BoxWrite::Cost(text) => {
-                if let Some(label) = self.box_visuals.cost_labels.get(&index) {
+                if let Some(label) = self.box_visuals.cost_labels.get(&control) {
                     self.set_label(*label, text);
                 }
             }
             BoxWrite::Improvement(id) => {
-                if let Some(binding) = self.improvement_slot_mut(control) {
-                    *binding = Some(id);
+                if let Some(slot) = improvement_slot(control) {
+                    self.box_visuals.improvements[slot] = Some(id);
                 }
             }
-            BoxWrite::Icon { pressed, cell } => self.set_attr_icon(index, pressed, cell),
-            BoxWrite::Bar(update) => self.write_bar(index, update),
+            BoxWrite::Icon { pressed, cell } => self.set_attr_icon(control, pressed, cell),
+            BoxWrite::Bar(update) => self.write_bar(control, update),
             BoxWrite::BarIcon(cell) => {
-                self.box_visuals.bar_icons.insert(index, cell);
+                self.box_visuals.bar_icons.insert(control, cell);
             }
             BoxWrite::BarColor(color) => {
-                self.box_visuals.bar_colors.insert(index, color);
+                self.box_visuals.bar_colors.insert(control, color);
             }
             BoxWrite::Help(id) => {
-                self.help_ids.insert(index, id);
+                self.help_ids.insert(control, id);
             }
             BoxWrite::Visible(shown) => {
-                self.shown.insert(index, shown);
+                self.shown.insert(control, shown);
             }
         }
     }
 
-    fn write_bar(&mut self, control: u32, update: BarWrite) {
+    fn write_bar(&mut self, control: Control, update: BarWrite) {
         let bar = self
             .box_visuals
             .bars
@@ -769,29 +732,25 @@ impl HudModel {
         }
     }
 
-    pub(crate) fn bar(&self, control: u32) -> Option<StatusBarDetail> {
+    pub(crate) fn bar(&self, control: Control) -> Option<StatusBarDetail> {
         let mut detail = self.box_visuals.bars.get(&control)?.clone();
         self.bar_visuals(control, &mut detail);
         Some(detail)
     }
 
     /// The status box can change an icon or colour independently of a value write.
-    fn bar_visuals(&self, control: u32, detail: &mut StatusBarDetail) {
+    fn bar_visuals(&self, control: Control, detail: &mut StatusBarDetail) {
         detail.icon_index = self.box_visuals.bar_icons.get(&control).copied();
         detail.color_code = self.box_visuals.bar_colors.get(&control).copied().unwrap_or(DEFAULT_BAR_COLOR);
     }
 
-    pub(crate) fn bar_line_changed(&self, control: u32, top: bool, text: &[u8]) -> bool {
-        let Some(bar) = self.box_visuals.bars.get(&control) else { return true };
+    pub(crate) fn bar_line_changed(&self, bar: BoxBar, top: bool, text: &[u8]) -> bool {
+        let Some(bar) = self.box_visuals.bars.get(&Control::Box(BoxControl::Bar(bar))) else { return true };
         let held = if top { &bar.value_top } else { &bar.value_bottom };
         held.as_bytes() != text
     }
 
-    fn improvement_slot_mut(&mut self, control: BoxControl) -> Option<&mut Option<EEImprovementKind>> {
-        self.box_visuals.improvements.get_mut(improvement_slot(box_index(control)?)?)
-    }
-
-    pub(crate) fn improvement(&self, control: u32) -> Option<Improvement> {
+    pub(crate) fn improvement(&self, control: Control) -> Option<Improvement> {
         let slot = improvement_slot(control)?;
         if self.box_visuals.bars.get(&control).is_some_and(|bar| !bar.enabled) {
             return None;
@@ -800,19 +759,19 @@ impl HudModel {
         Some(Improvement { attribute, last_message: self.refusal_times[slot] })
     }
 
-    pub(crate) fn record_refusal(&mut self, control: u32, time: u32) {
+    pub(crate) fn record_refusal(&mut self, control: Control, time: u32) {
         if let Some(slot) = improvement_slot(control) {
             self.refusal_times[slot] = time;
         }
     }
 
     /// Improvement button `control`'s `(normal, pressed)` icons.
-    pub(crate) fn attr_icons(&self, control: u32) -> (Option<usize>, Option<usize>) {
+    pub(crate) fn attr_icons(&self, control: Control) -> (Option<usize>, Option<usize>) {
         self.box_visuals.attr_icons.get(&control).copied().unwrap_or((None, None))
     }
 
     /// The status box set an improvement button's icon (`pressed`: its pressed face).
-    pub(crate) fn set_attr_icon(&mut self, control: u32, pressed: bool, icon: usize) {
+    pub(crate) fn set_attr_icon(&mut self, control: Control, pressed: bool, icon: usize) {
         let entry = self.box_visuals.attr_icons.entry(control).or_insert((None, None));
         if pressed {
             entry.1 = Some(icon);

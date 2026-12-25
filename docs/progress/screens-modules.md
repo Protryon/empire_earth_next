@@ -128,7 +128,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `factories` | [`ui_runtime::factories`](../../crates/ee_game/src/ui_runtime/factories.rs) |
 | `file_archive` | [`menu::file_archive`](../../crates/ee_game/src/menu/file_archive.rs) |
 | `form_managers` | [`menu::form_managers`](../../crates/ee_game/src/menu/form_managers.rs) |
-| `frame` | [`ui_runtime::frame`](../../crates/ee_game/src/ui_runtime/frame.rs) |
+| `frame` | removed: only the original's recordings used it |
 | `fs_direct` | [`ui_host::fs_direct`](../../crates/ee_game/src/ui_host/fs_direct.rs) |
 | `game_actions` | [`commands::game_actions`](../../crates/ee_game/src/commands/game_actions.rs) |
 | `game_actions_cpp_consts_tests` | [`commands::game_actions_cpp_consts_tests`](../../crates/ee_game/src/commands/game_actions_cpp_consts_tests.rs) |
@@ -153,7 +153,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `hud_bodies` | [`hud::hud_bodies`](../../crates/ee_game/src/hud/hud_bodies.rs) |
 | `hud_bodies_ffi` | [`hud::hud_bodies_ffi`](../../crates/ee_game/src/hud/hud_bodies_ffi.rs) |
 | `hud_cpp_consts_tests` | [`hud::hud_cpp_consts_tests`](../../crates/ee_game/src/hud/hud_cpp_consts_tests.rs) |
-| `hud_ctl` | [`hud::hud_ctl`](../../crates/ee_game/src/hud/hud_ctl.rs) |
+| `hud_ctl` | removed: only the original's recordings used it |
 | `hud_direct` | [`hud::hud_direct`](../../crates/ee_game/src/hud/hud_direct.rs) |
 | `hud_fields` | [`hud::hud_fields`](../../crates/ee_game/src/hud/hud_fields.rs) |
 | `hud_more` | [`hud::hud_more`](../../crates/ee_game/src/hud/hud_more.rs) |
@@ -212,7 +212,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `scratch` | gone: what it kept are arguments and results |
 | `screens_calls` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) and [test replay](../../crates/ee_game/src/ui_host/screen_replay.rs) |
 | `screens_more_calls` | [`ui_host::screens_more_calls`](../../crates/ee_game/src/ui_host/screens_more_calls.rs) |
-| `select_units` | [`input::select_units`](../../crates/ee_game/src/input/select_units.rs) |
+| `select_units` | removed: only the original's recordings used it |
 | `select_units_ops` | [`input::select_units_ops`](../../crates/ee_game/src/input/select_units_ops.rs) |
 | `settings` | [`menu::settings`](../../crates/ee_game/src/menu/settings.rs) |
 | `settings_form` | [`menu::settings_form`](../../crates/ee_game/src/menu/settings_form.rs) |

@@ -259,20 +259,20 @@ pub fn preload_destruct(preload: &PreloadQueue) {
     }
 }
 
-/// `WaitForMessageQueue`: waits until the session's thread has handled every message posted so far -> the post's
-/// result. The queued media take the World, so the caller must not have it.
-pub fn wait_for_queue(queue: &PreloadQueue, _: &mut ReleasedWorld<'_>) -> i64 {
+/// `WaitForMessageQueue`: waits until the session's thread has handled every message posted so far -> whether
+/// there is one. The queued media take the World, so the caller must not have it.
+pub fn wait_for_queue(queue: &PreloadQueue, _: &mut ReleasedWorld<'_>) -> bool {
     let Some(loader) = queue.current() else {
-        return i64::from(crate::preload_queue::POST_NOT_FOUND);
+        return false;
     };
     // Serialize admission with quit, without holding the registry while waiting.
-    let result = i64::from(queue.barrier(&loader));
-    if result == 0 {
+    let posted = queue.barrier(&loader);
+    if posted {
         let ev = &loader.queue_done;
         ev.wait();
         ev.reset();
     }
-    result
+    posted
 }
 
 #[cfg(test)]
@@ -285,10 +285,7 @@ mod tests {
 
     #[test]
     fn queue_wait_rejects_a_missing_worker() {
-        assert_eq!(
-            wait_for_queue(&PreloadQueue::default(), &mut released()),
-            i64::from(crate::preload_queue::POST_NOT_FOUND)
-        );
+        assert!(!wait_for_queue(&PreloadQueue::default(), &mut released()));
     }
 
     #[test]
@@ -306,9 +303,9 @@ mod tests {
         };
         let other = first.start(start).unwrap();
         let waited = wait_for_queue(&second, &mut released());
-        assert_eq!(waited, i64::from(crate::preload_queue::POST_NOT_FOUND));
+        assert!(!waited);
         // The first session's thread got no barrier: its own post is the next message.
-        assert_eq!(first.load_game(true, false), crate::preload_queue::POST_OK);
+        assert!(first.load_game(true, false));
         assert_eq!(thread.receive().unwrap().message, MESSAGE_LOAD_GAME);
         preload_destruct(&second);
         assert!(first.current().is_some_and(|worker| std::sync::Arc::ptr_eq(&worker, &other)));
@@ -340,15 +337,15 @@ mod tests {
                 })
                 .unwrap();
             assert!(worker.created.wait_timeout(LIMIT));
-            assert_eq!(queue.barrier(&worker), crate::preload_queue::POST_OK);
+            assert!(queue.barrier(&worker));
             assert!(worker.queue_done.wait_timeout(LIMIT));
             assert!(!worker.done.wait_timeout(0));
             worker.queue_done.reset();
-            assert_eq!(queue.barrier(&worker), crate::preload_queue::POST_OK);
+            assert!(queue.barrier(&worker));
             queue.shutdown().unwrap();
             assert!(worker.done.wait_timeout(LIMIT));
             assert!(worker.queue_done.wait_timeout(LIMIT));
-            assert_eq!(queue.barrier(&worker), crate::preload_queue::POST_NOT_FOUND);
+            assert!(!queue.barrier(&worker));
             preload_destruct(&queue);
         }
     }

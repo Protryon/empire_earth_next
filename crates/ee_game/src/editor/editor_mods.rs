@@ -12,9 +12,7 @@ use ee_mods::ui::screens::Word;
 use parking_lot::Mutex;
 
 use super::editor_elevation::{ElevationRow, ElevationState, ElevationTool};
-use super::editor_form::{
-    EditorModel, CIV_LEFT, MINIMAP_RECT, TOOLBAR_BUTTONS, TOOLBAR_QUICK_LOAD, TOOLBAR_QUICK_SAVE,
-};
+use super::editor_form::{EditorModel, ToolbarAction, CIV_LEFT, MINIMAP_RECT, TOOLBAR_BUTTONS};
 use super::editor_groups::EditorPage;
 use super::editor_map::{MapChoice, MapDraft, MapEdit, MapLevel, MapMode, MapRow};
 use super::editor_terrain::{TerrainPaintMode, TerrainRow, TerrainSelection};
@@ -416,8 +414,8 @@ pub(crate) fn role_area(role: &str) -> Option<Area> {
     }
     let icon = |left: u32| Some(Area::new(left as f32, 735.0, 32.0, 32.0));
     let tab = |page: EditorPage| icon(page as u32 * 44);
-    let tool = |id: u32| {
-        let button = TOOLBAR_BUTTONS.iter().find(|button| button.id == id)?;
+    let tool = |action: ToolbarAction| {
+        let button = TOOLBAR_BUTTONS.iter().find(|button| button.action == action)?;
         Some(Area::new(button.x as f32, button.y as f32, 32.0, 32.0))
     };
     match role {
@@ -426,12 +424,12 @@ pub(crate) fn role_area(role: &str) -> Option<Area> {
             Some(Area::new(left, top, right - left, bottom - top))
         }
         "editor.player_list" => Some(Area::new(0.0, 72.0, 140.0, 19.0)),
-        "editor.load_button" => tool(10),
-        "editor.save_button" => tool(11),
-        "editor.quick_load_button" => tool(TOOLBAR_QUICK_LOAD),
-        "editor.quick_save_button" => tool(TOOLBAR_QUICK_SAVE),
-        "editor.test_button" => tool(14),
-        "editor.exit_button" => tool(15),
+        "editor.load_button" => tool(ToolbarAction::Load),
+        "editor.save_button" => tool(ToolbarAction::Save),
+        "editor.quick_load_button" => tool(ToolbarAction::QuickLoad),
+        "editor.quick_save_button" => tool(ToolbarAction::QuickSave),
+        "editor.test_button" => tool(ToolbarAction::Test),
+        "editor.exit_button" => tool(ToolbarAction::MenuExit),
         "editor.civ_builder_button" => icon(CIV_LEFT),
         "editor.map_tab" => tab(EditorPage::Map),
         "editor.elevation_tab" => tab(EditorPage::Elevation),
