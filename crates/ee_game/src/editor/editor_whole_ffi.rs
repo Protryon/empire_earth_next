@@ -240,7 +240,6 @@ impl ActionHost for Host<'_> {
             let interface = crate::gamecpp::records::user_interface();
             (interface.seed(), interface.generators.clone())
         };
-        let mut camera = [0.0; 3];
         crate::gamecpp::rmap_host::create_random_map(
             self.live_world(),
             plan.epoch.min(world.tech().epoch_count() - 1),
@@ -248,10 +247,9 @@ impl ActionHost for Host<'_> {
             plan.local,
             catalog.script_at(plan.style),
             (seed, installed(world)),
-            &mut camera,
             world,
-        );
-        camera
+        )
+        .unwrap_or_default()
     }
     fn add_pending(&mut self, slot: usize, world: &mut World) {
         use ee_sim::units::player_units::{pending_unit, EditorPending};

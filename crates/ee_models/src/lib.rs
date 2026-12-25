@@ -1,8 +1,6 @@
 //! Model records shared by simulation and rendering. The optional glTF
 //! decoder consumes bytes and a caller-supplied buffer resolver.
 
-#![forbid(unsafe_code)]
-
 pub mod model_store;
 
 /// A weapon mount is a named tag, never the mesh that owns it.

@@ -844,7 +844,6 @@ fn start(goal: GoalId, unit: UnitHandle, host: &mut dyn LoadHost, sim_world: &mu
 }
 
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
-#[allow(clippy::too_many_arguments)]
 pub fn body(
     op: GoalAction,
     kind: EEUnitGoalKind,

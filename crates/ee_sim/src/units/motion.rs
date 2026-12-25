@@ -44,7 +44,7 @@ pub struct EeUnitsPush {
 /// `Move`'s push arithmetic: the push velocity times the collision period, its sizes per axis (the signs kept), zero
 /// under the stop distance, the larger clamped to the speed (`max(max_velocity, kPMMinimumStep / tick_seconds)`) and
 /// the other scaled with it, then the point a tick's seconds along it from the location.
-#[allow(clippy::too_many_arguments, clippy::assign_op_pattern)] // the C++'s statements as written
+#[allow(clippy::assign_op_pattern)] // the C++'s statements as written
 pub fn push(
     push_x: f32,
     push_y: f32,

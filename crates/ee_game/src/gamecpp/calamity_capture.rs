@@ -9,8 +9,7 @@
     clippy::approx_constant,
     clippy::neg_multiply,
     clippy::assign_op_pattern,
-    clippy::needless_range_loop,
-    clippy::too_many_arguments
+    clippy::needless_range_loop
 )]
 
 use ee_base::fs::GameFile;

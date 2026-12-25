@@ -2,8 +2,6 @@
 //! game's datagram sockets, their cipher and the LAN game search. Its name is the original's: the only thing that went
 //! over TCP was its file transfer, which is gone (docs/progress/rust-base1.md).
 
-#![forbid(unsafe_code)]
-
 pub mod cipher;
 pub mod host;
 pub mod plugin;

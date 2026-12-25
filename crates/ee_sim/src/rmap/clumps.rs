@@ -77,7 +77,6 @@ impl Clumps {
     }
 
     /// `EETreeClumps`' constructor: draws the forest's tree type unless the map picks per tile.
-    #[allow(clippy::too_many_arguments)]
     pub fn new_tree(map: &mut Map, spread: f32, count: u32, target: u32, distances: Vec<u32>) -> Self {
         let centers_to_avoid = map.lands.iter().filter(|p| !p.is_neutral()).map(|p| p.position).collect();
         let radius = map.s.forest_free_radius;

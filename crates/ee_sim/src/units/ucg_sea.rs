@@ -210,7 +210,6 @@ pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
 
 /// `SubmergedNavalCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`)'s grounded height,
 /// yaw pi, then on the seabed.
-#[allow(clippy::too_many_arguments)]
 pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,

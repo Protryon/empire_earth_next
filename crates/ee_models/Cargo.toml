@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 # The simulation consumes decoded records. Only asset loaders need glTF.
 gltf = ["dep:gltf", "dep:serde_json"]

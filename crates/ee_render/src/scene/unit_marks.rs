@@ -204,7 +204,6 @@ pub struct PlacementLine {
 /// original drew them: the outline, then every edge with a cell that is not `usable[x][y]` on exactly one side.
 /// `heights[x][y]` are the grid's corner heights. A size past 11 would index past the 12 x 12 grid (the original's
 /// stack overrun): it draws no edges.
-#[allow(clippy::too_many_arguments)]
 pub fn placement_lines(
     vp: &GeViewport,
     orthographic: bool,

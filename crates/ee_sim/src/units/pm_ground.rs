@@ -823,19 +823,16 @@ pub(crate) fn sea_animal_accelerate(
     turn: f32,
     sim_world: &crate::World,
 ) -> f32 {
-    let sample = c.h.motion(u.obj, sim_world);
-    let speed = sample.speed;
-    let mut max_speed = sample.linear.max;
-    let mut accel = sample.linear.accel;
+    let mut input = c.h.motion(u.obj, sim_world).acceleration_input();
     if let Some(leg) =
         c.h.waypoint_leg(u.obj, sim_world).filter(|l| l.count > 1 && l.target.z > 0.0 && l.location.z() < 0.3)
     {
         let factor = leap_factor(leg.target.z - leg.location.z());
-        max_speed *= factor;
-        accel *= factor;
+        input.max_speed *= factor;
+        input.accel *= factor;
     }
     let mode = speed_mode(c, k, u, distance, turn, sim_world);
-    accelerate_with(c, u, speed, max_speed, accel, distance, mode, sim_world)
+    accelerate_with(c, u, input, distance, mode, sim_world)
 }
 
 /// `EEPMSeaAnimal::SpeedMode`: brakes for sharp turns, near the path's end and on steep terrain; heights above or

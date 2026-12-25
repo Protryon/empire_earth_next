@@ -1,7 +1,5 @@
 //! The Network Engine (its TCP plug-in is the crate ee_net_tcp).
 
-#![forbid(unsafe_code)]
-
 /// Asynchronous HTTP/HTTPS transport for the AI language model (`docs/progress/c2-tokio-plan.md` C2.6).
 pub mod llm;
 /// The Internet lobby service for the UI (docs/progress/lobby-protocol-plan.md P2).

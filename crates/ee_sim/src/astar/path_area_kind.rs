@@ -47,7 +47,6 @@ pub struct EePathAreaIDs {
 }
 
 /// One tile of `CreatePathAreaKind`'s loop: whether a fill of `kind` starts there.
-#[allow(clippy::too_many_arguments)]
 pub fn starts_fill(
     kind: PathRegion,
     terrain: TerrainType,
