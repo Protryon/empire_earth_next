@@ -2286,8 +2286,8 @@ def main():
     a.render_key_ms = 1000
     a.exe = a.exe.resolve()
     if a.check_citizens:
-        if (a.ai_players not in (0, 2) or a.lobby_only or a.leave_launch or a.leave_room or a.lost_client or a.lost_host
-                or a.close_window or a.share_file or a.scenario or a.mod_map or a.computer or a.joiner_without_mods):
+        if (a.ai_players not in (0, 2) or a.lobby_only or a.leave_launch or a.leave_room or a.lost_client
+                or a.lost_host or a.dialogue or a.close_window or a.share_file or a.scenario or a.mod_map or a.computer or a.joiner_without_mods):
             ap.error('--check-citizens needs a played random map with two humans and two computers')
         a.ai_players = 2
         a.checksums = a.checksums or 1
