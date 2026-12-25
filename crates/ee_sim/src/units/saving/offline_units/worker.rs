@@ -113,6 +113,11 @@ fn unscripted(class: &UnitClass) -> bool {
     class.fields.unit_type == known::unit::PATHPOINT || class.fields.category == EEUnitCategory::kUnitCategoryLand
 }
 
+fn has_ship_motion(category: EEUnitCategory) -> bool {
+    use EEUnitCategory::*;
+    matches!(category, kUnitCategoryNaval | kUnitCategoryNavalCitizen | kUnitCategorySubmergedNaval)
+}
+
 fn supports(class: &UnitClass) -> bool {
     // Native patrol points have complex state and a registered idle command
     // even though the database row is ambient and has no physics model.
@@ -129,6 +134,9 @@ fn supports(class: &UnitClass) -> bool {
         EEUnitCategory::kUnitCategoryProjectile => physics == Some(pm::Kind::Projectile),
         EEUnitCategory::kUnitCategoryBuilding | EEUnitCategory::kUnitCategoryGate => {
             physics == Some(pm::Kind::Building)
+        }
+        EEUnitCategory::kUnitCategorySubmergedNaval => {
+            class.fields.domains == Domains::SEA && physics == Some(pm::Kind::SubmergedNaval)
         }
         EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen => {
             class.fields.domains == Domains::SEA && physics == Some(pm::Kind::Naval)
@@ -222,10 +230,7 @@ impl Worker {
             angles: cx.turret_angles.clone(),
             ship: None,
         };
-        let ship = matches!(
-            class.fields.category,
-            EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen
-        );
+        let ship = has_ship_motion(class.fields.category);
         // An untouched ship already fits the legacy idle row.
         if value == Self::default()
             && (!ship || (cx.water_state == 0 && cx.f220.to_bits() == 0 && cx.exiting_unit_id != -1))
@@ -243,9 +248,7 @@ impl Worker {
     }
 
     pub(super) fn accepts_class(&self, unit_type: ClassId, category: EEUnitCategory) -> bool {
-        if self.ship.is_some()
-            != matches!(category, EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen)
-        {
+        if self.ship.is_some() != has_ship_motion(category) {
             return false;
         }
         if unit_type == known::unit::PATHPOINT {
@@ -302,7 +305,7 @@ impl Worker {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| matches!(kind, kActionIdle | kActionTrackEnemyUnit))
             }
-            EEUnitCategory::kUnitCategoryLandPriest => {
+            EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategoryLandPriest => {
                 !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle)
             }
             EEUnitCategory::kUnitCategoryGate => {
@@ -964,4 +967,44 @@ fn optional_worker_lists_follow_ship_data_and_reject_malformed_counts() {
     assert_eq!(SHIP_MOTION | BOUNDED_TILES | IGNORED_TARGETS | TURRETS | WEAPON_TAG | FIRING_HIGH | 3, 0xff);
     bytes[flags] |= FIRING_HIGH;
     assert_eq!(decode(&bytes).unwrap(), Worker { firing_high: true, ..worker });
+}
+
+#[test]
+fn a_submarine_binds_its_own_idle_script_and_water_state() {
+    use EEUnitActionID::*;
+    use EEUnitCategory::*;
+    let mut class = UnitClass::new();
+    let boat = ClassId::new(250);
+    class.fields.unit_type = boat;
+    class.fields.category = kUnitCategorySubmergedNaval;
+    class.fields.is_complex = 1;
+    class.fields.domains = Domains::SEA;
+    class.links.physics_model = Some(pm::Kind::SubmergedNaval);
+    assert!(supports(&class));
+    let mut world = World::new();
+    let mut commands = Box::<script::Script>::default();
+    commands.actions.insert(kActionIdle, Box::new(script::Action::new(kActionIdle)));
+    class.links.ai_script = Some(commands.install(&mut world, b"submarine"));
+    let mut unit = Unit::new(true);
+    unit.unit.unit_class = Some(boat);
+    unit.complex.command = script::class_action(&world, &class, kActionIdle);
+    unit.complex.water_state = 2;
+    world.unit_classes_mut().insert(boat, class);
+    let record = Worker::capture(&world, &unit).unwrap().unwrap();
+    assert!(record.accepts_class(boat, kUnitCategorySubmergedNaval));
+    assert!(!record.accepts_class(boat, kUnitCategoryLand));
+    assert!(!record.accepts_class(boat, kUnitCategorySeaAnimal));
+    let mut file = MemoryBuffer::new(256, true, 1);
+    record.write(&mut file).unwrap();
+    let mut bytes = MemoryBuffer::over(file.contents().into(), 256, true);
+    let mut saved = Worker::read(&mut bytes).unwrap();
+    assert_eq!(saved, *record);
+    let mut fields = Fields::default();
+    saved.apply(&mut fields);
+    assert_eq!(fields.water_state, 2);
+    assert_eq!(saved.resolve(&world, world.class(boat).unwrap()).unwrap(), unit.complex.command);
+    saved.command = Some((kActionGatherResource, 1));
+    assert!(!saved.accepts_class(boat, kUnitCategorySubmergedNaval));
+    saved.ship = None;
+    assert!(!saved.accepts_class(boat, kUnitCategorySubmergedNaval));
 }
