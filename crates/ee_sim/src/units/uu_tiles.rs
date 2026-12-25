@@ -72,7 +72,7 @@ pub struct EeUnitsUuSteps {
 /// tries on a tile entered from the neighbour (`dx`, `dy`) away, and how many (the square of the spots per side for
 /// `square`; one when `length` matches the leg). The C++ is one `switch` per `dx` with a case per `dy`; each arm
 /// here names its start (`h`: half the size, `o`: one less half), its step and its count.
-pub fn sub_tile_steps(size: f32, length: i32, dx: i32, dy: i32, square: bool) -> EeUnitsUuSteps {
+pub fn sub_tile_steps(size: f32, length: i32, [dx, dy]: [i32; 2], square: bool) -> EeUnitsUuSteps {
     let h = size * 0.5;
     let o = 1.0 - h;
     let per_side = || floor(1.0 / size);

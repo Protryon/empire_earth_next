@@ -318,8 +318,7 @@ pub(in crate::units) fn wall_junction(
     map: Option<MapHandle>,
 ) -> bool {
     let unit = reader.record(u);
-    let x = unit.tile_x() as u32;
-    let y = unit.tile_y() as u32;
+    let [x, y] = unit.tile().map(|v| v as u32);
     let mut count = 0u32;
     let mut nx = x.wrapping_sub(1);
     while nx <= x.wrapping_add(1) {

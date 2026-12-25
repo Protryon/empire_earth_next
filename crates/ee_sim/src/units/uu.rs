@@ -322,12 +322,6 @@ impl UuView {
     pub fn tile(&self) -> Tile {
         self.rts().tile_or_far()
     }
-    pub fn tile_x(&self) -> i32 {
-        self.tile()[0]
-    }
-    pub fn tile_y(&self) -> i32 {
-        self.tile()[1]
-    }
     pub fn is_valid(&self) -> bool {
         self.rts().is_valid
     }
@@ -758,7 +752,7 @@ pub trait SearchTerrain: PlacementReader {
 pub trait SearchHost: UuHost {
     fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R;
     fn position(&mut self, obj: Option<UnitHandle>) -> [f32; 3];
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, sim_world: &crate::World) -> bool;
+    fn line_blocked(&mut self, from: Tile, to: Tile, sim_world: &crate::World) -> bool;
 }
 
 /// Wall and goal actions can change a model. Terrain searches cannot.
@@ -1058,9 +1052,8 @@ pub fn footprint_tiles<H: UuHost + ?Sized>(
 
 pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<Tile>) {
     let cls = unit.class();
-    let y = unit.tile_y() as u32;
+    let [x, y] = unit.tile().map(|v| v as u32);
     let mut size = cls.tile_size() as u32;
-    let x = unit.tile_x() as u32;
     if cls.category() == EEUnitCategory::kUnitCategoryGate {
         let mut piece = unit.0.complex;
         loop {

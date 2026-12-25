@@ -102,7 +102,7 @@ pub(in crate::units) struct BuildingClearance {
 
 impl BuildingClearance {
     pub(in crate::units) fn register(world: &mut crate::World, u: UuView, add: bool) -> bool {
-        u.on_map() && world.change_footprint([u.tile_x(), u.tile_y()], u.class().tile_size(), u.0.complex, add)
+        u.on_map() && world.change_footprint(u.tile(), u.class().tile_size(), u.0.complex, add)
     }
 
     pub(in crate::units) fn begin(world: &mut crate::World, u: UuView, add: bool) -> Option<Self> {
@@ -122,7 +122,7 @@ impl BuildingClearance {
 
     fn piece(reader: &mut dyn PlacementReader, u: UuView) -> Self {
         Self {
-            site: SiteOccupants::new(reader, SiteTiles::square([u.tile_x(), u.tile_y()], u.class().tile_size())),
+            site: SiteOccupants::new(reader, SiteTiles::square(u.tile(), u.class().tile_size())),
             link: u.on_map().then_some(u.0.complex),
         }
     }

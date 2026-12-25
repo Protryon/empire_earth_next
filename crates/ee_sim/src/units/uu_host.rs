@@ -30,9 +30,9 @@ impl super::uu::SearchHost for &crate::World {
     fn position(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self, obj)
     }
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, _sim_world: &crate::World) -> bool {
+    fn line_blocked(&mut self, from: Tile, to: Tile, _sim_world: &crate::World) -> bool {
         let mut reader = super::uu_cases::View(self);
-        let endpoints = super::uu_world::LineEndpoints::read(&mut reader, [x1, y1], [x2, y2]);
+        let endpoints = super::uu_world::LineEndpoints::read(&mut reader, from, to);
         super::uu_world::check_line(&mut reader, endpoints).0
     }
 }

@@ -324,7 +324,7 @@ pub fn selection_bounds<H: UuHost + ?Sized>(
 ) {
     let Some(&first) = units.first() else { return };
     let mut include_tile = |v: UuView, start: bool| {
-        let (x, y) = (v.tile_x() as f32, v.tile_y() as f32);
+        let [x, y] = v.tile().map(|v| v as f32);
         if start {
             *bounds = [x, y, x, y];
             return;
@@ -486,8 +486,10 @@ pub fn unit_angle<H: WorldSearch + ?Sized>(
 ) -> f32 {
     let f = h.record(from);
     let t = h.record(to);
-    let dy = t.tile_y() as f32 - f.tile_y() as f32;
-    let dx = t.tile_x() as f32 - f.tile_x() as f32;
+    let [from_x, from_y] = f.tile();
+    let [to_x, to_y] = t.tile();
+    let dy = to_y as f32 - from_y as f32;
+    let dx = to_x as f32 - from_x as f32;
     let mut angle = um_arctan2(-dx, dy);
     if angle > PI {
         angle -= PI;
@@ -567,7 +569,8 @@ pub fn escape_point<H: WorldSearch + ?Sized>(
     let a = h.record(attackers[0].0);
     let direction = turn_direction(tile_direction(u.tile(), a.tile()), 4, true);
     let distance = if h.line_of_sight(complex) > 0.0 { h.line_of_sight(complex) * 0.5 } else { 1.0 };
-    *out = move_in_direction(u.tile_x() as f32, u.tile_y() as f32, direction, lrintf(distance));
+    let [x, y] = u.tile();
+    *out = move_in_direction(x as f32, y as f32, direction, lrintf(distance));
     let map = h.map_handle();
     h.tile_handle(map, [floor(out[0]), floor(out[1])]).is_some()
 }

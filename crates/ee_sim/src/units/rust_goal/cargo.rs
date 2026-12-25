@@ -210,7 +210,7 @@ impl LoadHost for OpHost<'_> {
         read_unit_for(self.owner, unit, |world, u| u.location_in(world), sim_world)
     }
     fn line_blocked(&mut self, from: (i32, i32), to: (i32, i32), sim_world: &crate::World) -> bool {
-        crate::units::uu_direct::line_blocked(self.owner, from.0, from.1, to.0, to.1, sim_world)
+        crate::units::uu_direct::line_blocked(self.owner, from.into(), to.into(), sim_world)
     }
     fn transport_kind(&mut self, unit: UnitHandle, sim_world: &crate::World) -> i64 {
         read_unit_for(self.owner, unit, |world, u| transport_kind(u.class_in(world).as_ref()), sim_world)

@@ -385,7 +385,7 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
     let mut count = 0;
     let kind = if facing_only { PathRegion::WaterBody } else { PathRegion::Space };
     let offset = me.class().tile_size().max(1) as f32 * 0.5;
-    let (mut x, mut y) = (me.tile_x() as f32 + offset, me.tile_y() as f32 + offset);
+    let [mut x, mut y] = me.tile().map(|v| v as f32 + offset);
     if !facing_only {
         let location = h.transform(complex);
         let facing = um_arctan2(location.m[1][0], location.m[0][0]);

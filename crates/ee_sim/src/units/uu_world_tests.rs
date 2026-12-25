@@ -125,7 +125,7 @@ impl SearchHost for World {
     fn position(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         self.u(obj.unwrap()).location
     }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32, _sim_world: &crate::World) -> bool {
+    fn line_blocked(&mut self, _from: Tile, _to: Tile, _sim_world: &crate::World) -> bool {
         false
     }
 }

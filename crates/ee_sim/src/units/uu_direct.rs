@@ -42,8 +42,8 @@ pub(super) fn can_stand_on(world: &crate::World, tile: Tile, unit: Option<UnitHa
 }
 
 /// `EEIsLineBlocked` with its outputs dropped.
-pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32, sim_world: &crate::World) -> bool {
-    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile([x1, y1]), [x2, y2], sim_world))
+pub fn line_blocked(owner: &dyn GameWorld, from: Tile, to: Tile, sim_world: &crate::World) -> bool {
+    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile(from), to, sim_world))
 }
 
 /// `EEDepositLoad`.

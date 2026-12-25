@@ -70,7 +70,7 @@ pub(in crate::units) fn place_on_tile(
     }
     let mut units = Vec::new();
     units_on_in(h, &[[to_x, to_y]], &mut units);
-    let steps = sub_tile_steps(clamped, size, to_x - x, to_y - y, square != 0);
+    let steps = sub_tile_steps(clamped, size, [to_x - x, to_y - y], square != 0);
     let mut sx = steps.start_x;
     let mut sy = steps.start_y;
     let mut found = false;
@@ -162,8 +162,7 @@ pub fn tiles_around<H: SearchHost + ?Sized>(
     h: &mut H,
     obj: Option<UnitHandle>,
     target: Option<UnitHandle>,
-    x: i32,
-    y: i32,
+    origin: Tile,
     size: i32,
     range: i32,
     corners: i32,
@@ -171,7 +170,7 @@ pub fn tiles_around<H: SearchHost + ?Sized>(
     sim_world: &crate::World,
 ) -> Vec<Tile> {
     h.search_terrain(|reader| {
-        surrounding(reader, (obj, target), [x, y], size, (range, corners), virtual_call, sim_world)
+        surrounding(reader, (obj, target), origin, size, (range, corners), virtual_call, sim_world)
     })
 }
 
@@ -270,8 +269,8 @@ pub(in crate::units) fn pick_near<H: SearchHost + ?Sized>(
                 place_on_tile(reader, actor, box_.tile(), box_.class().tile_size(), t, 0, out, sim_world)
             })
         });
-        let Some([x, y]) = next else { return false };
-        if ignore_blocked_line || !h.line_blocked(x, y, box_.tile_x(), box_.tile_y(), sim_world) {
+        let Some(tile) = next else { return false };
+        if ignore_blocked_line || !h.line_blocked(tile, box_.tile(), sim_world) {
             return true;
         }
     }
@@ -300,12 +299,13 @@ pub(in crate::units) fn nearest_footprint_tile_from(
     let size = unit.class().tile_size();
     let mut best = f32::MAX;
     let mut at = unit.tile();
+    let [x, y] = at;
     let p = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
     if size > 1 {
-        let right = unit.tile_x() + size;
-        let bottom = unit.tile_y() + size;
-        for tx in unit.tile_x()..right {
-            for ty in unit.tile_y()..bottom {
+        let right = x + size;
+        let bottom = y + size;
+        for tx in x..right {
+            for ty in y..bottom {
                 let cx = tx as f32 + 0.5;
                 let cy = ty as f32 + 0.5;
                 let c = Ge3DPoint { x: cx, y: cy, z: ground(cx, cy) };
@@ -318,7 +318,7 @@ pub(in crate::units) fn nearest_footprint_tile_from(
             }
         }
     } else {
-        let c = Ge3DPoint { x: unit.tile_x() as f32 + 0.5, y: unit.tile_y() as f32 + 0.5, z: 0.0 };
+        let c = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 };
         best = p.distance_to_squared(c);
     }
     (best, at)
@@ -423,7 +423,7 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
             }) else {
                 continue;
             };
-            if !corners && rings > 1 && h.line_blocked(tx, ty, to_x, to_y, sim_world) {
+            if !corners && rings > 1 && h.line_blocked([tx, ty], [to_x, to_y], sim_world) {
                 continue;
             }
             let (from_x, from_y) = if include_center { (tx, ty) } else { (x as i32, y as i32) };

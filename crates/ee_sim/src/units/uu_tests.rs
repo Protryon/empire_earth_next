@@ -23,23 +23,23 @@ use crate::units::uu_tiles::*;
 #[test]
 fn the_sub_tile_steps_follow_the_cases() {
     // the tile itself: four spots of a half-tile unit, the square always
-    let s = sub_tile_steps(0.5, 1, 0, 0, false);
+    let s = sub_tile_steps(0.5, 1, [0, 0], false);
     assert_eq!(s, EeUnitsUuSteps { start_x: 0.25, start_y: 0.25, step_x: 0.0, step_y: 0.5, count: 4 });
     // from the left (dx -1, dy 0): from the far side, down the tile, one side's spots
-    let s = sub_tile_steps(0.5, 1, -1, 0, false);
+    let s = sub_tile_steps(0.5, 1, [-1, 0], false);
     assert_eq!(s, EeUnitsUuSteps { start_x: 0.75, start_y: 0.75, step_x: 0.0, step_y: -0.5, count: 2 });
     // the leg's length matches: one spot
-    assert_eq!(sub_tile_steps(0.5, 2, -1, 2, false).count, 1);
-    assert_eq!(sub_tile_steps(0.5, 3, -1, 2, false).count, 2);
-    assert_eq!(sub_tile_steps(0.5, 3, -1, 2, true).count, 4);
+    assert_eq!(sub_tile_steps(0.5, 2, [-1, 2], false).count, 1);
+    assert_eq!(sub_tile_steps(0.5, 3, [-1, 2], false).count, 2);
+    assert_eq!(sub_tile_steps(0.5, 3, [-1, 2], true).count, 4);
     // the corner (1, 1): a half step
-    let s = sub_tile_steps(0.25, 1, 1, 1, false);
+    let s = sub_tile_steps(0.25, 1, [1, 1], false);
     assert_eq!(s, EeUnitsUuSteps { start_x: 0.125, start_y: 0.125, step_x: 0.0, step_y: 0.125, count: 1 });
     // an unlisted pair falls through to the truncated square
-    let s = sub_tile_steps(0.3, 1, 5, 5, false);
+    let s = sub_tile_steps(0.3, 1, [5, 5], false);
     assert_eq!((s.start_x, s.step_y, s.count), (0.15, 0.3, 9));
     // a zero size: the C++'s integer indefinite, squared (wrapping)
-    assert_eq!(sub_tile_steps(0.0, 1, 9, 9, false).count, 0);
+    assert_eq!(sub_tile_steps(0.0, 1, [9, 9], false).count, 0);
 }
 
 #[test]
@@ -169,6 +169,7 @@ struct Mock {
     scans: usize,
     selection: Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)>,
     block_once: Option<(i32, i32)>,
+    line_checks: Vec<(Tile, Tile)>,
     parts: Vec<UnitHandle>,
     tiles: BTreeMap<(i32, i32), MockTile>,
     units: Vec<MockUnit>,
@@ -247,7 +248,8 @@ impl SearchHost for Mock {
     fn position(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         self.u(obj.unwrap()).position
     }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32, _sim_world: &crate::World) -> bool {
+    fn line_blocked(&mut self, from: Tile, to: Tile, _sim_world: &crate::World) -> bool {
+        self.line_checks.push((from, to));
         if let Some(next) = self.block_once.take() {
             self.tiles.get_mut(&next).unwrap().0 = TerrainType::new(3);
             return true;
@@ -1503,6 +1505,22 @@ fn nearby_candidates_resume_after_a_blocked_line_on_fresh_terrain() {
     assert_eq!(out, [5.25, 5.25, 7.]);
     assert_eq!(map.scans, 2);
     assert_eq!(map.reads, 1, "only the initial actor pair precedes the scans");
+}
+
+#[test]
+fn nearby_candidates_check_the_line_from_each_tile_to_the_container() {
+    let world = crate::World::new();
+    let mut map = Mock::with_tiles(10, 10);
+    let unit = map.add(1, 1, ClassId::new(50), 1, |_| {});
+    let container = map.add(2, 3, ClassId::new(51), 1, |_| {});
+    map.block_once = Some((8, 7));
+    let mut out = [0.0; 3];
+    let candidates = [[4, 5], [6, 7]];
+    assert!(pick_tile_near(&mut map, &candidates, Some(unit), Some(container), false, &mut out, &world));
+    assert_eq!(map.line_checks, [([4, 5], [2, 3]), ([6, 7], [2, 3])]);
+    map.line_checks.clear();
+    assert!(pick_tile_near(&mut map, &candidates, Some(unit), Some(container), true, &mut out, &world));
+    assert!(map.line_checks.is_empty());
 }
 
 #[test]
