@@ -16,6 +16,9 @@ from full games and check splash damage to friendly troops.
 The [counterattack trials](CLASSIC_COUNTERATTACKS.md) vary how
 many riders are ready when the attack starts and follow the same
 soldiers from the rally to their first hit.
+The [mine raids](CLASSIC_MINER_DEFENSE.md) time pursuit of a miner.
+The [militia trials](CLASSIC_WORKER_PURSUIT.md) reverse the chase
+and test how far citizens follow raiders away from work.
 
 ## Open one passage
 

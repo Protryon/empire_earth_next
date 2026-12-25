@@ -143,6 +143,34 @@ def run_worker(args, shard):
                     dump(path / "run.json", dict(engine=name, wall=result["wall"], restarted=result["restarted"]))
 
 
+def policy_games(args, games, harness, scorer):
+    """Use the same private map and process pool for alternative militia controllers."""
+    labels = [label for label, _ in args.policy]
+    args.out = args.out.resolve()
+    args.out.mkdir(parents=True)
+    args.controller = {"engagement.lua": harness.read_bytes()}
+    for i, (_, path) in enumerate(args.policy):
+        script = f"mode{i}.lua"
+        args.controller[script] = Path(path).read_bytes()
+        (args.out / script).write_bytes(args.controller[script])
+    dump(args.out / "cases.json", [g.record() for g in games])
+    args.arena = arena_digest(ground_scripts(sim.data_tree(args.data)))
+    digest = duel.copper.digest
+
+    def setup():
+        return dict(exe=digest(args.exe), overlay=sim.overlay_hash(sim.data_tree(args.data)),
+                    arena=args.arena, policies=labels, seconds=args.seconds, jobs=args.jobs,
+                    inputs={p.name: digest(p) for p in [scorer, harness, HERE / "score.py",
+                            HERE / "run.py", HERE / "economy.civ", *args.out.glob("mode*.lua")]})
+
+    record = setup()
+    dump(args.out / "setup.json", record)
+    indexed = list(enumerate(games))
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        list(pool.map(lambda shard: run_worker(args, shard), [indexed[i::args.jobs] for i in range(args.jobs)]))
+    score.require(record == setup(), "inputs changed during the run")
+
+
 def schedule(args):
     if args.replay:
         record = json.loads(args.replay.read_text())

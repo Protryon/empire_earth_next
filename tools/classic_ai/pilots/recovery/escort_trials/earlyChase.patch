@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -279,7 +279,7 @@
+         -- only to defend the site of this hit. Remember the order
+         -- so a later change of job takes precedence.
+         local militia_ids
+-        if #mobilized > 0 and limited_militia(memory) then
++        if #mobilized > 0 and memory.cp and not memory.t.deathmatch then
+             militia_ids = {}
+             for _, id in ipairs(mobilized) do militia_ids[id] = true end
+         end

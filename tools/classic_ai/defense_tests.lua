@@ -209,9 +209,27 @@ do
     records[1].action, records[1].target = nil, nil
     records[2].action, records[2].target = nil, nil
 
-    for _, why in ipairs({"stone", "deathmatch", "rejected"}) do
+    -- A raid can draw the first workers across the map well before Copper.
+    -- The limit applies to their individual attacks, including mixed orders.
+    for _, era in ipairs({ERA.prehistoric, ERA.stone}) do
         test = fresh(10)
-        if why == "stone" then test.cp.epoch, test.cp.era = 1, ERA.stone end
+        test.cp.epoch, test.cp.era = era, era
+        assert(hit(test, 0) == "4,1>10")
+        records[1].action, records[1].target = "attack", 10
+        stopped = {}
+        records[10].x = 30
+        step(test, 1000)
+        assert(not next(stopped), "allow a local defense before Copper")
+        records[10].x = 31
+        step(test, 2000)
+        assert(stopped[1] and not stopped[2] and not stopped[4], "end only the worker's pursuit")
+        records[1].action, records[1].target = nil, nil
+        records[10].x = 16
+    end
+
+    for _, why in ipairs({"deathmatch", "rejected"}) do
+        test = fresh(10)
+        test.cp.epoch, test.cp.era = 1, ERA.stone
         test.t.deathmatch = why == "deathmatch"
         rejected = why == "rejected"
         hit(test, 0)

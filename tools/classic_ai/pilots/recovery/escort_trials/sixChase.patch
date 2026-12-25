@@ -1,0 +1,14 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -1012,8 +1012,9 @@
+                 active[id] = nil
+             else
+                 local enemy = R.unit(task.target)
+-                if not near(u, task.x, task.y, PURSUIT_RANGE)
+-                        or (enemy and not near(enemy, task.x, task.y, PURSUIT_RANGE)) then
++                local limit = memory.cp.era < ERA.copper and 6 or PURSUIT_RANGE
++                if not near(u, task.x, task.y, limit)
++                        or (enemy and not near(enemy, task.x, task.y, limit)) then
+                     first = first or task
+                     stop[#stop + 1] = id
+                 end

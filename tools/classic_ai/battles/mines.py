@@ -1,6 +1,5 @@
 """Compare local worker defenses in the battle runner's cleared Plains arena."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
@@ -65,32 +64,8 @@ def cases(seeds, labels):
 
 
 def run_games(args):
-    """Freeze the supplied modules and reuse the battle runner's private map and process pool."""
     labels = [label for label, _ in args.policy]
-    games = list(cases(args.seeds, labels))
-    args.out = args.out.resolve()
-    args.out.mkdir(parents=True)
-    args.controller = {"engagement.lua": (HERE / "miners.lua").read_bytes()}
-    for i, (_, path) in enumerate(args.policy):
-        script = f"mode{i}.lua"
-        args.controller[script] = Path(path).read_bytes()
-        (args.out / script).write_bytes(args.controller[script])
-    run.dump(args.out / "cases.json", [g.record() for g in games])
-    args.arena = run.arena_digest(run.ground_scripts(run.sim.data_tree(args.data)))
-    digest = run.duel.copper.digest
-
-    def setup():
-        return dict(exe=digest(args.exe), overlay=run.sim.overlay_hash(run.sim.data_tree(args.data)),
-                    arena=args.arena, policies=labels, seconds=args.seconds, jobs=args.jobs,
-                    inputs={p.name: digest(p) for p in [Path(__file__), HERE / "miners.lua", HERE / "score.py",
-                            HERE / "run.py", HERE / "economy.civ", *args.out.glob("mode*.lua")]})
-
-    record = setup()
-    run.dump(args.out / "setup.json", record)
-    indexed = list(enumerate(games))
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        list(pool.map(lambda shard: run.run_worker(args, shard), [indexed[i::args.jobs] for i in range(args.jobs)]))
-    require(record == setup(), "inputs changed during the run")
+    run.policy_games(args, list(cases(args.seeds, labels)), HERE / "miners.lua", Path(__file__))
     score_games(args.out)
 
 
