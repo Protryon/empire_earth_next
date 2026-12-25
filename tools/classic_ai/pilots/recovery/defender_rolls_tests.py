@@ -8,6 +8,18 @@ import defender_rolls as d
 
 
 class BranchTests(unittest.TestCase):
+    def test_live_militia_stays_in_both_seats(self):
+        a = dict(seed="105", seat="1", offset="0", policy="home", sample_ms="9000017", order_ms="")
+        b = a | dict(policy=d.SLOT, order_ms="72")
+        self.assertEqual(d.anchors([a, b], baseline="home"), {(105, 1): 72})
+        with self.assertRaises(ValueError):
+            d.anchors([a, b])
+        self.assertEqual(d.overlays("home", "home"), ())
+        self.assertEqual(d.overlays("home", d.SLOT), ("units.lua",))
+        self.assertEqual(d.overlays("home", d.branch("home", 72, 1)), ("units.lua",))
+        self.assertEqual(d.overlays(d.m.TOWER, d.m.TOWER), ("militia.lua",))
+        self.assertEqual(d.overlays(d.m.TOWER, d.SLOT), ("militia.lua", "units.lua"))
+
     def test_short_follow_up_excludes_censored_deaths(self):
         samples = [(t, {}) for t in range(0, 300_001, 30_000)]
         partial = d.windows(samples, {1: (200, None)}, 100, 300_000)
@@ -47,6 +59,19 @@ class BranchTests(unittest.TestCase):
         d.funding.before_order(iter(left), iter(right), 1, 211, 211, same_tick=True)
         with self.assertRaises(ValueError):
             d.funding.before_order(iter(left), iter(right), 1, 210, 211, same_tick=True)
+
+    def test_ignore_only_an_earlier_allowance_without_any_order_change(self):
+        prior = "EE-AI 210 p1 next next.print classic_lua defense.thin metal=gold army=3 class=sword n=1 | g=9\n"
+        current = prior.replace("210", "211")
+        order = "EE-AI 211 p1 next next.cmd train n=1 a=1 b=1 result=ok reason=none"
+        history = ["attack", "original"]
+        probe = [prior, "attack", current, order]
+        d.funding.before_order(iter(history), d.purchase_log(probe, 1, 211), 1, 211, 211, same_tick=True)
+        for extra in (prior.replace("p1", "p2"), prior.replace("n=1", "n=3"),
+                      order.replace("211", "210"), prior.replace("thin", "other"), current):
+            with self.assertRaises(ValueError):
+                d.funding.before_order(iter(history), d.purchase_log([extra, *probe], 1, 211),
+                                       1, 211, 211, same_tick=True)
 
 
 if __name__ == "__main__":

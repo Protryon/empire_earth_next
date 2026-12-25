@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+The [emergency reserve study](CLASSIC_MINE_RESERVES.md) follows
+one surviving miner through the next training decision. From
+Bronze, a weaker army can now pay for a single replacement while
+the last miner keeps working. The study measures when the soldier
+appeared and how many new workers made a delivery under pressure.
+
 ## Rechecking earlier choices
 
 The [strategy review](CLASSIC_STRATEGY_REVIEW.md) follows the

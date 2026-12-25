@@ -429,6 +429,26 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
     if memory.t.personality.claim_needed then
         local rm = R.state(memory)
+        -- A lone miner under attack cannot finance the advance by itself.
+        -- Keep the army rebuilding even if that worker resumed gathering.
+        if n == 1 and view.era >= ERA.bronze and class and not citizen and M.hire_for_jobs(memory)
+                and view.army_count < 16 and view.threat_strength > view.army_strength
+                and R.class_of(class).category == "soldier" and R.class_of(class).domain == "land"
+                and require("classic_lua.army").favorite_land_ok(class) then
+            for _, kind in ipairs({"iron", "gold"}) do
+                if #rm.lists[kind] == 1
+                        and (reserved[kind] or 0) > view.stock[kind] + 3 * (view.income[kind] or 0)
+                        and draws_on(view.stock, cost, n, reserved, share)
+                        and view.army_count + M.military_in_production_now(view) + n <= 16 then
+                    R.memo("metal_guard", function()
+                        print(string.format("classic_lua defense.thin metal=%s army=%d class=%s n=%d",
+                            kind, view.army_count, class, n))
+                        return true
+                    end)
+                    return true
+                end
+            end
+        end
         -- If the iron crew leaves while saving for Copper, keep paying
         -- for immediate defenders and workers. Only use the surplus to
         -- prepay a line of recruits. Spearmen need both food and iron.
