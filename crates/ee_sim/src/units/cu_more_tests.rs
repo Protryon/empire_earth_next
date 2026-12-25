@@ -222,8 +222,18 @@ fn facing_a_point_and_a_square() {
     assert_eq!(*h.ops().last().unwrap(), Trace::ApplyTransformation);
     // a 3x3 square at (4, 4): its centre tile (5, 5), facing from (5.5, 1.5)
     let mut h = Mock::default().float(Trace::LocationOut, [5.5, 1.5, 0.0, 0.0]);
-    face_toward_square(&mut h, Some(UnitHandle::fixture(1)), 4, 4, 3, sim_world);
+    face_toward_square(&mut h, Some(UnitHandle::fixture(1)), TileSquare::new([4, 4], 3), sim_world);
     assert_pose(&h, [5.5, 1.5, 0.0], um_arctan2(-0.0, 4.0), 0.0);
+}
+
+#[test]
+fn facing_uses_the_middle_tile_on_both_sides_of_zero() {
+    assert_eq!(TileSquare::new([-4, 1], 3).facing_point(), [-2.5, 2.5]);
+    assert_eq!(TileSquare::new([-4, 1], 4).facing_point(), [-1.5, 3.5]);
+    let sim_world = &mut crate::World::new();
+    let mut h = Mock::default().float(Trace::LocationOut, [-1.5, 1.5, 0.0, 0.0]);
+    face_toward_square(&mut h, Some(UnitHandle::fixture(1)), TileSquare::new([-4, 1], 4), sim_world);
+    assert_pose(&h, [-1.5, 1.5, 0.0], um_arctan2(-0.0, 2.0), 0.0);
 }
 
 #[test]

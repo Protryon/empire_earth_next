@@ -47,8 +47,13 @@ fn active_grid(world: &World) -> Option<&Map> {
 
 /// `CountTerrainRun`: how many tiles of `terrain` follow (x, y) in steps of (dx, dy), up to `length` (the tiles'
 /// coordinates are `unsigned long`s); whether all did.
-fn terrain_run(grid: Option<&Map>, x: u32, y: u32, dx: i32, dy: i32, length: i32, terrain: TerrainType) -> (bool, i32) {
-    let (mut tx, mut ty) = (x, y);
+fn terrain_run(
+    grid: Option<&Map>,
+    [mut tx, mut ty]: [u32; 2],
+    [dx, dy]: [i32; 2],
+    length: i32,
+    terrain: TerrainType,
+) -> (bool, i32) {
     let mut i = 0;
     while i < length {
         tx = tx.wrapping_add(dx as u32);
@@ -67,7 +72,7 @@ pub fn dock_facing(world: &World, x: u32, y: u32) -> i32 {
     let grid = active_grid(world);
     let mut counts = [0i32; 4];
     for (i, step) in SIDE_STEPS.iter().enumerate() {
-        counts[i] = terrain_run(grid, x, y, step[0], step[1], 6, TerrainType::SPACE).1;
+        counts[i] = terrain_run(grid, [x, y], *step, 6, TerrainType::SPACE).1;
     }
     let mut result = 0;
     let mut best = -1;
@@ -99,7 +104,7 @@ pub fn navy_yard_facing(world: &World, x: u32, y: u32) -> i32 {
         // (a quarter not in the table leaves the side at 4: the original read past its steps; the quarter is always
         // one of the four)
         let step = SIDE_STEPS[side & 3];
-        let (all, count) = terrain_run(grid, x, y, step[0], step[1], 5, TerrainType::DEEP_WATER);
+        let (all, count) = terrain_run(grid, [x, y], step, 5, TerrainType::DEEP_WATER);
         if all {
             break;
         }
@@ -128,7 +133,7 @@ pub fn facing_quarter(world: &World, x: i32, y: i32) -> i32 {
     } else {
         None
     };
-    quarter(x, y, size, center)
+    quarter([x, y], size, center)
 }
 
 fn continent_center(world: &World, x: i32, y: i32) -> Option<Tile> {
@@ -139,7 +144,7 @@ fn continent_center(world: &World, x: i32, y: i32) -> Option<Tile> {
     Some([c.x, c.y])
 }
 
-fn quarter(x: i32, y: i32, size: i32, center: Option<Tile>) -> i32 {
+fn quarter([x, y]: Tile, size: i32, center: Option<Tile>) -> i32 {
     let mut result = 2;
     let (fx, fy) = (x as f32, y as f32);
     let (center_x, center_y, middle_x, middle_y) = if let Some(c) = center {

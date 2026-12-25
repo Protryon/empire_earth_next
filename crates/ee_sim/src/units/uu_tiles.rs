@@ -24,6 +24,13 @@ impl TileSquare {
         Self { origin, side }
     }
 
+    /// Face the centre of the middle tile. For an even side this selects
+    /// the tile on the positive side of the midpoint on both axes.
+    pub(super) fn facing_point(self) -> [f32; 2] {
+        let half = self.side as f32 * 0.5;
+        self.origin.map(|corner| floor(corner as f32 + half) as f32 + 0.5)
+    }
+
     /// The perimeter is one tile outside the square passed to the ring helpers.
     pub(super) fn inside_ring(self, range: i32) -> Self {
         let [x, y] = self.origin;

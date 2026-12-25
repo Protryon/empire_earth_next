@@ -91,3 +91,25 @@ record type and fields in a capture. Rings keep their original order at equal di
 Line tests pass the candidate tile first and the container second. The next candidate sees
 any terrain changes made by a failed line test. The tests check both the direction of the
 query and when it reads the terrain. All 813 tests in the focused run passed on Linux.
+
+## Random map grids (batches 66 and 67)
+
+A generator `Cell` keeps both unsigned coordinates. The game converts them to one signed
+tile at the drawing and unit-placement boundary. The grid-size calculation reads the map's
+two dimensions in the same record. Out-of-range values retain their original bits.
+
+There are three ways to visit a square. Resource placement clips each end to the map,
+visiting x first and y inside each column. This order matters when a herd picks a random
+index. A test for space at the map edge includes the extra far corner on each axis.
+A claim starts at its corner and writes a square of the given side length.
+
+The 134 map tests include all twelve synthetic digests from the original generator.
+They also cover wrapping at the edge, an empty grid, painting in two passes, and a paint
+callback that changes the height before the next tile is read.
+
+## Facing a building (batch 68)
+
+Moving and stationary units now use the same footprint to pick a point to face.
+They take the centre of the middle tile. An even side chooses the tile on the
+positive side of the midpoint. Tests cover odd and even sizes across zero and
+check the resulting pose. All 442 tests in the focused run passed on Linux.
