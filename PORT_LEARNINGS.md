@@ -49388,3 +49388,13 @@ early on both machines. The sound query measured a playing instance. During load
 Use the host's decoded frame count and sample rate. Check both the tick trace and a lower bound on the end
 time with a known recording. The LAN driver builds seven seconds of silence on the host alone and plays the
 last of 130 effects, so the test also catches a lost final packet. See [the dialogue tests](docs/progress/shared-messages.md).
+
+## Restarting the physics timer concealed a failed load (2026-12-25)
+
+A truncated record read with the timer stopped gave end of file. Reading the same bytes with a running
+timer gave success, because the restart overwrote the first error. Both cases now report the read error.
+A running timer still restarts and its debt is cleared, even after a partial read.
+
+A record can also have a zero millisecond interval. The platform timer uses a minimum of one millisecond,
+but the worker divided elapsed time by the original zero to count missed ticks. The worker now applies the
+same minimum for that division. The value written back to the saved record stays unchanged.

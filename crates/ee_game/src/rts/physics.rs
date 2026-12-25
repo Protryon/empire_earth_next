@@ -373,13 +373,15 @@ fn load<P: PhysicsPlat>(
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let f = &physics.rts;
-    let mut r = read_record(physics, file, sim_world).code();
+    let read = read_record(physics, file, sim_world);
     f.clear_ticks_owed();
     f.stop_timer(p);
-    if f.timer_running() {
-        r = f.start_timer(p);
+    // A running game needs its timer back even when the record was truncated.
+    let restart = if f.timer_running() { f.start_timer(p) } else { OK };
+    match read {
+        Ok(()) => restart,
+        Err(e) => e.code(),
     }
-    r
 }
 
 /// The record's fields, each set as soon as it is read, the timer's together. A game that is saved has a timer that runs
@@ -583,7 +585,9 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                 }
             }
         } else if running() && !stop() {
-            let interval = f.timer_interval.get();
+            // SystemTimer rounds a zero period up to one millisecond. Count missed periods
+            // at that same rate, leaving the value in an older saved record alone.
+            let interval = f.timer_interval.get().max(1);
             let ticks = p.time().wrapping_sub(last_time) / interval;
             if ticks > 1 {
                 f.ticks_owed.fetch_add(ticks - 1, Ordering::Relaxed);
@@ -973,6 +977,29 @@ mod tests {
     }
 
     #[test]
+    fn a_timer_restart_keeps_the_failed_load_result() {
+        let mut world = ee_sim::World::new();
+        let worker = EePhysicsObject { shared: world.shared.clone(), ..Default::default() };
+        let f = &worker.rts;
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
+        f.timer_interval.set(3_600_000);
+        apply_timer(&mut p, &worker, PhysicsTimer::Start);
+        log.borrow_mut().clear();
+        f.ticks_owed.store(9, Ordering::Relaxed);
+        let mut file = MemFile::new(8, 1);
+        file.file().write_u32(77).unwrap();
+        file.with_state(|s| s.set_position(0, 0)).unwrap();
+        let result = load(&mut p, &worker, file.file(), &mut world);
+        assert_eq!(world.gameplay_seed(), 77);
+        assert_eq!(f.ticks_owed.load(Ordering::Relaxed), 0);
+        assert!(f.timer_running() && f.lock_timer().is_some());
+        assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_start(3600000)");
+        assert_eq!(result, ee_base::fs::Error::EndOfFile.code());
+    }
+
+    #[test]
     fn a_saved_timer_that_stands_still_is_an_error() {
         let log = std::cell::RefCell::new(Vec::new());
         let mut p =
@@ -1210,6 +1237,31 @@ mod tests {
         // 2 owed late + 1, two run: 1 left
         assert_eq!(f.ticks_owed.load(Ordering::Relaxed), 1);
         assert_eq!(pass.renders, 1);
+    }
+
+    #[test]
+    fn a_zero_millisecond_interval_uses_the_system_timer_minimum_without_changing_the_record() {
+        let object = record();
+        let f = &object.rts;
+        f.set_timer_running(true);
+        f.timer_interval.set(0);
+        let mut c = Fake::default();
+        c.answer("cts_processed", &[3]);
+        c.answer("current_ct", &[4]);
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut p = FakePlat {
+            log: &log,
+            waits: vec![],
+            receives: vec![None],
+            times: vec![3, 4],
+            sim: false,
+            abort_clear: false,
+        };
+        let mut pass = PassOnce { inner: c, ticks: 0, renders: 0 };
+        main_loop(&mut pass, &mut p, &Physics::from_worker(object.clone()));
+        assert_eq!((pass.ticks, pass.renders), (2, 1));
+        assert_eq!(f.ticks_owed.load(Ordering::Relaxed), 1, "three milliseconds elapsed");
+        assert_eq!(f.timer_interval.get(), 0);
     }
 
     /// As the driver ends a game: no server's run, so the loop reports that it is between two ticks.
