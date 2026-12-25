@@ -10,6 +10,10 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
+/// The original wrote 0.250 (.rdata 0x4420ac/0x4420b0). The port added
+/// the engine for each computer slot in 0.251, its state and script memory
+/// in 0.252, and its AI identifier and revised lobby choices in 0.253.
+/// See [`SaveFeature`] for changes from 0.254 onward.
 pub const CURRENT: (u32, u32) = (0, 304);
 
 /// The two unsigned words in a save header, ordered by major and then minor.

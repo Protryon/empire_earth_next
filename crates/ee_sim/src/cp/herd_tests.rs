@@ -1,6 +1,7 @@
 //! The herd over a fake world: the units by address, a scripted random stream, the calls recorded.
 
 use crate::ids::{AreaHandle, AreaRef, HerdHandle, PathRequestId, PlayerHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use std::collections::BTreeMap;
 
 use ee_data::tables::EeDataAnimalFields;
@@ -522,10 +523,10 @@ fn save_and_load_keep_the_record() {
     *world.areas_mut().herd_fields_mut(herd).unwrap() = f.clone();
     let record_to_write = SavedHerd::read(&world, Some(herd));
     world.units_mut().remove(key);
-    assert_eq!(record_to_write.write(0, 300, &mut test_file::file(&mut bytes)), 0);
+    assert_eq!(record_to_write.write(SaveVersion::minor(300), &mut test_file::file(&mut bytes)), 0);
     let mut g = record();
     bytes.at = 0;
-    assert_eq!(Herd::new(&mut w, &mut g).load(0, 300, &mut test_file::file(&mut bytes)), 0);
+    assert_eq!(Herd::new(&mut w, &mut g).load(SaveVersion::minor(300), &mut test_file::file(&mut bytes)), 0);
     assert_eq!(bytes.at, bytes.data.len());
     // the animal and player as their saved ids, the leader as its unit id
     assert_eq!(

@@ -93,7 +93,7 @@ impl PlayerArchive for Driver<'_> {
     }
     fn transfer_herd(&mut self, herd: Self::HerdSnapshot, sim_world: &mut ee_sim::World) -> i32 {
         let SaveFile { version, file, .. } = self.archive.file();
-        ee_sim::cp::herd_game::transfer(self.owner, herd, version.major, version.minor, file, sim_world)
+        ee_sim::cp::herd_game::transfer(self.owner, herd, version, file, sim_world)
     }
     fn missing_upgrade(&mut self, line: u32) {
         ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line, "false");

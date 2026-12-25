@@ -4,6 +4,7 @@
 //! The arithmetic is the C++'s in f32 (`long * 0.01f`), the roundings `UMFloatToLong` (`lrintf`), the times and the
 //! minutes wrapping 32-bit words.
 
+use crate::save_versions::SaveVersion;
 use ee_base::random::float_to_long;
 
 use super::fields::EeCpFields;
@@ -193,8 +194,8 @@ impl EeCpFields {
     }
 
     /// `RestoreManagers`' last step: a save before 0.229 had one expansion timer (never reached: `Load` refuses it).
-    pub fn old_expansion_timers(&mut self, major: u32, minor: u32) {
-        if major == 0 && minor < 0xe5 {
+    pub fn old_expansion_timers(&mut self, version: SaveVersion) {
+        if version < SaveVersion::minor(229) {
             self.expansion_timer_medium = self.expansion_timer_easy;
             self.expansion_timer_hard = self.expansion_timer_easy;
         }

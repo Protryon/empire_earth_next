@@ -195,7 +195,7 @@ pub(super) struct LoadDestination<'a> {
 pub(crate) fn load_scenario_manager(
     manager: ee_sim::ids::ScenarioManagerId,
     file: &mut GameFile,
-    version: (u32, u32),
+    version: SaveVersion,
     source: ee_sim::save_versions::LoadSource,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -246,12 +246,9 @@ impl SaveChunk {
                 let owner = chunk.world_owner;
                 match chunk.object {
                     SavedObject::Map(object) => map_more::save(owner, object, file, world),
-                    SavedObject::Scenario(object) => Error::check(ee_sim::scenario::entry::manager_save_for(
-                        world,
-                        object,
-                        file,
-                        (version.major, version.minor),
-                    )),
+                    SavedObject::Scenario(object) => {
+                        Error::check(ee_sim::scenario::entry::manager_save_for(world, object, file, version))
+                    }
                     SavedObject::Effects(object) => fx_world::save_effects(
                         owner,
                         object.and_then(|object| fx_world::manager(owner, object)).as_deref(),
@@ -291,13 +288,9 @@ impl SaveChunk {
             }
             Self::Object(chunk) => match chunk.object {
                 SavedObject::Map(object) => map_more::load(destination.owner, object, file, version, world),
-                SavedObject::Scenario(object) => Error::check(load_scenario_manager(
-                    object,
-                    file,
-                    (version.major, version.minor),
-                    destination.source,
-                    world,
-                )),
+                SavedObject::Scenario(object) => {
+                    Error::check(load_scenario_manager(object, file, version, destination.source, world))
+                }
                 SavedObject::Effects(object) => fx_world::load_effects(
                     object.and_then(|object| fx_world::manager(destination.owner, object)).as_deref(),
                     file,

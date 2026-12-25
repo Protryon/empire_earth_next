@@ -386,7 +386,7 @@ pub fn capture_contagion_save(
     if !db.recording.active() {
         return;
     }
-    let minor = super::global_objects::SAVE_MINOR_VERSION;
+    let version = ee_sim::save_versions::SaveVersion::CURRENT;
     let (m, casts) = (sim_world.contagions.archive(sim_world.units()), sim_world.active_casts.active_handles());
     let mut io = super::calamity_io::GameContagion;
     let mut r = Record::default();
@@ -398,11 +398,11 @@ pub fn capture_contagion_save(
     }
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.file();
-    r.i32(m.save(&mut io, file, true, &casts));
+    r.i32(m.save(&mut io, file, version, &casts));
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
-    r.i32(copy.load(&mut contagion(owner), file, 0, minor, true, sim_world));
+    r.i32(copy.load(&mut contagion(owner), file, version, sim_world));
     r.i32(copy.next_id);
     r.u32(copy.helpers().len() as u32);
     for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
@@ -424,7 +424,7 @@ pub fn capture_contagion_save(
         r.i32(first.save(&mut io, helper_file));
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
-        r.i32(old.load(&mut contagion(owner), helper_file, 0, 0xe6));
+        r.i32(old.load(&mut contagion(owner), helper_file, ee_sim::save_versions::SaveVersion::minor(0xe6)));
         r.i32(old.fields.helper_id);
         r.f32(old.fields.time_since_last_spread);
         r.f32(old.fields.time_since_last_update);

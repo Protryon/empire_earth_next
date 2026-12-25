@@ -1758,7 +1758,7 @@ impl PlayerMutation for RestoreRoster {
             .collect();
         crate::units::player_lists::append_stranded(world, self.player, stranded);
         let p = world.player_by_handle_mut(self.player).expect("registered player");
-        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version.major, self.version.minor);
+        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version);
     }
 }
 

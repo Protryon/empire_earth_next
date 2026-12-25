@@ -25,6 +25,7 @@ mod trees;
 use crate::ids::TechnologyId;
 use crate::ids::{CalamityId, ClassId};
 use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
+use crate::save_versions::SaveVersion;
 use crate::tech::store;
 use crate::tech::tree::{
     self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction, ResearchResult,
@@ -862,10 +863,10 @@ pub fn load_player_tree_in(
     world: &mut crate::World,
     id: TechTreeId,
     file: &mut ee_base::fs::GameFile,
-    (major, minor): (u32, u32),
+    version: SaveVersion,
 ) -> i32 {
     let tree = Tree(id);
-    tree_load(&mut Archive { tree, file }, tree, major, minor, world)
+    tree_load(&mut Archive { tree, file }, tree, version, world)
 }
 
 pub fn save_player_tree_in(world: &mut crate::World, id: TechTreeId, file: &mut ee_base::fs::GameFile) -> i32 {
