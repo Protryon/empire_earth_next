@@ -241,6 +241,12 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     assert_eq!(snapshot(&mut world), (0, 7));
     assert!(InfluenceChange::Remove.apply_in(&mut world, handle));
     assert_eq!(snapshot(&mut world), (0, 0));
+    // An attack victim still holds the dead attacker by ID. Its tile
+    // and private node survive, but it must no longer bias a route.
+    world.units_mut().get_mut(key).unwrap().rts.is_valid = false;
+    assert!(matches_placement(&world));
+    world.map_mut().unwrap().init_unit_regions(6, 3);
+    assert_eq!(snapshot(&mut world), (0, 0));
     let map = world.remove_map(map_handle).unwrap();
     world.install_map(map);
     assert!(world.map().unwrap().standalone_influence.is_none());
