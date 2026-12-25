@@ -9,6 +9,7 @@ use crate::tech_tree_ids::EETechKind;
 #[cfg(test)]
 use crate::units::player::PlayerBacking;
 use crate::units::player::PlayerQuery;
+use crate::units::player_stats::Statistic;
 use crate::units::player_views::{PlayerAt, Players};
 use crate::world::game_hooks::GameWorld;
 
@@ -104,7 +105,7 @@ impl Change {
             if let (Some(t), Some(u)) = (time, crate::units::rec::unit_mut_in(world, self.unit)) {
                 u.complex.cloaked = t;
             }
-            let wonders = crate::units::player_stats::series(player, 0x10);
+            let wonders = crate::units::player_stats::series(player, Statistic::Wonders);
             if self.add {
                 wonders.raise_in(world, 1);
             } else {
@@ -517,13 +518,13 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let mut p = Box::new(Player::new());
         p.stats_store.clear();
-        p.stats_store.set(0x10, 1, 1, crate::units::player_stats::Recording::On);
+        p.stats_store.set(Statistic::Wonders, 1, 1, crate::units::player_stats::Recording::On);
         let player = world.register_unplaced_player(p);
 
         assert!(Pending::added(player, unit, true).advance(&mut world).is_none());
         assert_eq!(world.units().holders(id), Some(1), "loaded list already owns its reference");
         let pl = world.player_by_handle(player).unwrap();
-        assert_eq!(pl.stats_store.last(0x10), 1);
+        assert_eq!(pl.stats_store.last(Statistic::Wonders), 1);
         assert_eq!(pl.fields.wonder_state.counts[&ClassId::new(77)], 1);
         assert!(pl.fields.area_conversion);
         assert_eq!(world.units().get_by_handle(unit).unwrap().complex.cloaked, 123);
@@ -531,7 +532,7 @@ mod tests {
         let remove = Change { unit, add: false, loading: false };
         assert!(remove.apply(&mut world, player).is_none());
         let pl = world.player_by_handle(player).unwrap();
-        assert_eq!(pl.stats_store.last(0x10), 0);
+        assert_eq!(pl.stats_store.last(Statistic::Wonders), 0);
         assert!(pl.fields.wonder_state.counts.is_empty());
         assert!(!pl.fields.area_conversion);
         assert_eq!(world.units().get_by_handle(unit).unwrap().complex.cloaked, 0);

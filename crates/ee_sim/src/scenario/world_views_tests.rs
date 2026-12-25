@@ -3,6 +3,7 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::scenario::host::ScenarioRead;
+use crate::units::player_stats::Statistic;
 
 use super::*;
 use crate::world::view_tests::{fixture, Fixture};
@@ -339,7 +340,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| {
         w.player_by_handle_mut(f.player_key).unwrap().stats_store.raise(
-            5,
+            Statistic::Conversions,
             19,
             1,
             crate::units::player_stats::Recording::On,
@@ -348,8 +349,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     write_world(|w| w.player_by_handle_mut(f.player_key).unwrap().saved.population_count = 13);
     assert_eq!(rd(ScenarioRead::Population(p(1))), Some(13));
     assert_eq!(rd(ScenarioRead::Population(p(16))), Some(0));
-    assert_eq!(rd(ScenarioRead::Statistic(p(1), 5)), Some(19));
-    assert_eq!(rd(ScenarioRead::Statistic(p(0), 5)), Some(0));
+    assert_eq!(rd(ScenarioRead::Statistic(p(1), Statistic::Conversions)), Some(19));
+    assert_eq!(rd(ScenarioRead::Statistic(p(0), Statistic::Conversions)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));

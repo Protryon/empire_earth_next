@@ -229,7 +229,7 @@ pub fn player_value<H: Host>(host: &mut H, player: PlayerId, kind: u32, sim_worl
         Some(PlayerValue::Variable(index)) => ScenarioRead::Variable(player, index as i32),
         Some(PlayerValue::Sent(r)) => tribute(r, 0),
         Some(PlayerValue::Received(r)) => tribute(r, 5),
-        Some(PlayerValue::Statistic(index)) => ScenarioRead::Statistic(player, index as i32),
+        Some(PlayerValue::Statistic(index)) => ScenarioRead::Statistic(player, index),
         Some(PlayerValue::MiningLimit) => ScenarioRead::MiningLimit(player),
     };
     host.read(read, sim_world) as u32
@@ -599,7 +599,7 @@ mod tests {
         assert_eq!(player_value(&mut w, p(1), 26, sim_world), 77);
         w.values.insert(ScenarioRead::Variable(p(1), 9), 99);
         assert_eq!(player_value(&mut w, p(1), 20, sim_world), 99);
-        w.values.insert(ScenarioRead::Statistic(p(1), 30), 5);
+        w.values.insert(ScenarioRead::Statistic(p(1), crate::units::player_stats::Statistic::Reserved6), 5);
         assert_eq!(player_value(&mut w, p(1), 60, sim_world), 5);
         // each resource's tribute: sent, then received
         for (kind, tribute) in (21..=30).zip([0, 5, 1, 6, 2, 7, 3, 8, 4, 9]) {

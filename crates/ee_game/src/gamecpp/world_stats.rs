@@ -5,13 +5,14 @@ use ee_sim::app::statistics::{ArchiveSettings, ArchivedPlayer, PlayerScore, Scor
 use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::units::player::with_player_in;
 use ee_sim::units::player_stats::RecordContext;
+use ee_sim::units::player_stats::Statistic;
 
 /// Sample related series from the same player record. Missing players
 /// and series have initial value zero.
 pub(crate) fn player_last<const N: usize>(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: impl PlayerKey,
-    series: [usize; N],
+    series: [Statistic; N],
     sim_world: &ee_sim::World,
 ) -> [u32; N] {
     with_player_in(sim_world, player.key(), |pl| series.map(|index| pl.stats_store.last(index))).unwrap_or([0; N])
@@ -109,7 +110,10 @@ mod tests {
     #[test]
     fn absent_players_have_no_statistics() {
         let sim_world = &mut ee_sim::World::new();
-        assert_eq!(super::player_last(crate::sim_world::cell(), None::<PlayerHandle>, [5], sim_world), [0]);
+        assert_eq!(
+            super::player_last(crate::sim_world::cell(), None::<PlayerHandle>, [Statistic::Conversions], sim_world),
+            [0]
+        );
     }
 
     #[test]
@@ -117,8 +121,8 @@ mod tests {
         use ee_sim::world::game_hooks::WorldStore;
         let mut world = ee_sim::World::new();
         let mut player = Box::new(ee_sim::world::Player::new());
-        player.stats_store.set(0x15, 9, 1, ee_sim::units::player_stats::Recording::On);
-        player.stats_store.set(0x14, 7, 1, ee_sim::units::player_stats::Recording::On);
+        player.stats_store.set(Statistic::MouseClicks, 9, 1, ee_sim::units::player_stats::Recording::On);
+        player.stats_store.set(Statistic::HotKeys, 7, 1, ee_sim::units::player_stats::Recording::On);
         let handle = world.name_player(&mut player);
         world.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
         let owner = WorldStore::new(world);
@@ -126,7 +130,7 @@ mod tests {
             (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| super::player_last(
                 &owner,
                 handle,
-                [0x14, 0x15],
+                [Statistic::HotKeys, Statistic::MouseClicks],
                 sim_world
             )),
             [7, 9]
@@ -136,7 +140,7 @@ mod tests {
             (&other as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| super::player_last(
                 &other,
                 handle,
-                [0x14, 0x15],
+                [Statistic::HotKeys, Statistic::MouseClicks],
                 sim_world
             )),
             [0, 0]

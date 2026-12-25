@@ -512,8 +512,8 @@ impl UuWorld for World {
     fn credit_deposit(&mut self, _container: Option<UnitHandle>, unit: Option<UnitHandle>, credit: DepositCredit) {
         let DepositCredit { amount, carried, near, bonus, series } = credit;
         self.acts.push(format!("resource {amount} {carried} {near} {bonus}"));
-        if series != 0 {
-            self.acts.push(format!("statistic {series} {amount}"));
+        if let Some(series) = series {
+            self.acts.push(format!("statistic {} {amount}", series as u8));
         }
         let u = &mut self.units[h_of(unit.unwrap())];
         if u.unit.resource_amount != 0 {
@@ -996,7 +996,7 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     unit.unit.resource_type = ResourceType::ANY;
     unit.unit.resource_amount = 9;
     let (id, carrier) = world.units_mut().insert(unit, false);
-    let credit = DepositCredit { amount: 13, carried: 9, near: false, bonus: 0., series: 0 };
+    let credit = DepositCredit { amount: 13, carried: 9, near: false, bonus: 0., series: None };
     // These records can change between planning and applying the credit.
     world.units_mut().get_by_handle_mut(container).unwrap().rts.player = Some(player);
     world.units_mut().get_by_handle_mut(carrier).unwrap().unit.resource_type = ResourceType::FOOD;

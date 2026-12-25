@@ -21,7 +21,7 @@ enum Event {
     Blood,
     Points(i32),
     Timers,
-    Loss(u32, i32),
+    Loss(u32, Statistic),
     Kill,
     Explosion,
     Ping,
@@ -205,7 +205,7 @@ fn a_killing_hit_kills_and_counts_the_loss() {
             Taken(2, 200),
             Dealt(2, 200),
             From(10, 11),
-            Event::Loss(2, 2),
+            Event::Loss(2, Statistic::BuildingsRazed),
             Kill,
             Points(0),
             Explosion,
@@ -289,7 +289,7 @@ fn resource_and_friendly_losses_never_credit_an_attacker() {
     loss.complex_category = Some(EEUnitCategory::kUnitCategoryGate);
     assert_eq!(loss.credit(1, true), None);
     assert_eq!(loss.credit(2, false), None);
-    assert_eq!(loss.credit(2, true), Some((Some(PlayerHandle::fixture(10)), 2)));
+    assert_eq!(loss.credit(2, true), Some((Some(PlayerHandle::fixture(10)), Statistic::BuildingsRazed)));
     loss.first = 1;
     assert_eq!(loss.credit(2, true), None);
 }

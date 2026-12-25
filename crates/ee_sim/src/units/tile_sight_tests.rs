@@ -89,7 +89,7 @@ fn a_tile_counts_each_player_in_its_half() {
     assert_eq!(word(&w), (1 << 16) | 256);
     apply(&mut w, Change::count_only(true, tile, Some(p[2])));
     assert_eq!(word(&w), (1 << 16) | 2);
-    assert_eq!(w.player_by_handle(p[3]).unwrap().stats_store.last(0x18), 0);
+    assert_eq!(w.player_by_handle(p[3]).unwrap().stats_store.last(Statistic::TilesExplored), 0);
 }
 
 #[test]
@@ -105,8 +105,8 @@ fn shared_sight_reaches_the_allies_that_share_it_in_reverse_order() {
     assert_eq!(w.map().unwrap().tile(4, 4).unwrap().visibility_words(), &[2 << 16, 2, 2]);
     assert_eq!(apply(&mut w, change(true, true)), [p[1], p[4], p[2]]);
     assert_eq!(apply(&mut w, change(false, false)), [p[1]]);
-    assert_eq!(w.player_by_handle(p[1]).unwrap().stats_store.last(0x18), 1);
-    assert_eq!(w.player_by_handle(p[2]).unwrap().stats_store.last(0x18), 0);
+    assert_eq!(w.player_by_handle(p[1]).unwrap().stats_store.last(Statistic::TilesExplored), 1);
+    assert_eq!(w.player_by_handle(p[2]).unwrap().stats_store.last(Statistic::TilesExplored), 0);
     assert!(apply(&mut w, Change::player(true, true, Some(p[1]), Some(None), [0, 0])).is_empty());
 }
 

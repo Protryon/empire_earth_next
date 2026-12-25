@@ -6,6 +6,8 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
+#[cfg(test)]
+use crate::units::player_stats::Statistic;
 use crate::wide_text::WideText;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::{load_text, save_wide_text};
@@ -218,10 +220,10 @@ mod tests {
         let mut player = crate::world::Player::new();
         player.statistics.name = crate::wide_text::WideText::from_bytes(b"player");
         player.statistics.end_time = 12;
-        player.stats_store.set(3, 17, 5, crate::units::player_stats::Recording::On);
-        assert_eq!(player.stats_store.last(3), 17);
+        player.stats_store.set(Statistic::UnitsKilled, 17, 5, crate::units::player_stats::Recording::On);
+        assert_eq!(player.stats_store.last(Statistic::UnitsKilled), 17);
         clear_statistics(&mut player);
-        assert_eq!(player.stats_store.last(3), 0);
+        assert_eq!(player.stats_store.last(Statistic::UnitsKilled), 0);
         assert_eq!(player.statistics.name.length(), 0);
         assert_eq!(player.statistics.end_time, 0);
     }

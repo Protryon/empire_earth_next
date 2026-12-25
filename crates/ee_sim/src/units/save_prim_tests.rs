@@ -75,10 +75,10 @@ fn levels_are_0x40_raw_bytes() {
 /// what is left.
 #[test]
 fn an_intact_record_loads_from_a_decompressed_file() {
-    use crate::units::player_stats::{load, save, EeUnitsPlayerStats, Recording};
+    use crate::units::player_stats::{load, save, EeUnitsPlayerStats, Recording, Statistic};
     use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     let mut stats = EeUnitsPlayerStats::default();
-    stats.set(13, 4, 10, Recording::On);
+    stats.set(Statistic::ArmySize, 4, 10, Recording::On);
     let mut out = MemoryFile::new(MemoryBuffer::new(1024, true, 1));
     assert_eq!(save(&stats, 1234, out.as_mut()), 0);
     out.state_mut().compress(0x1000).expect("compressed");

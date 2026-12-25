@@ -4,6 +4,7 @@ use super::*;
 use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, TechNodeId};
 use crate::tech::pricing::{producer_number, PreparedCost};
+use crate::units::player_stats::Statistic;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
 #[derive(Clone, Copy)]
@@ -111,7 +112,7 @@ pub(super) trait Funds {
     fn metals(&self) -> Metals;
     fn metallurgy(&mut self) -> bool;
     fn node_info(&mut self) -> Node;
-    fn stats_last(&self, series: usize) -> u32;
+    fn stats_last(&self, series: Statistic) -> u32;
     /// The mods' word on whether the player can pay.
     fn after_mods(&self, _check: Afford, _count: i32, affordable: bool) -> bool {
         affordable
@@ -179,7 +180,7 @@ pub(super) trait Funds {
             }
         }
         if result {
-            let last = usize::try_from(n.required_statistic).map_or(0, |s| self.stats_last(s));
+            let last = n.required_statistic.map_or(0, |s| self.stats_last(s));
             if last < n.required_value as u32 {
                 result = false;
             }
@@ -191,7 +192,7 @@ pub(super) trait Funds {
 pub(super) trait Ledger: Funds {
     fn take(&mut self, resource: ResourceType, amount: i32);
     fn add(&mut self, resource: ResourceType, amount: i32);
-    fn lower_stat(&mut self, series: i32, value: i32);
+    fn lower_stat(&mut self, series: Statistic, value: i32);
     /// `TakeResource` of iron and gold for `cost`, the larger of the two paying what the other cannot.
     fn take_gold_and_iron(&mut self, cost: i32, metals: Metals) {
         let (larger, smaller, balance) = if metals.gold >= metals.iron {
@@ -236,7 +237,9 @@ pub(super) trait Ledger: Funds {
                     self.take(resource, cost);
                 }
             }
-            self.lower_stat(n.required_statistic, n.required_value);
+            if let Some(stat) = n.required_statistic {
+                self.lower_stat(stat, n.required_value);
+            }
             return;
         }
         let mut insufficient = false;
@@ -346,7 +349,7 @@ impl<W: std::borrow::Borrow<crate::World>> Funds for Account<W> {
     fn node_info(&mut self) -> Node {
         self.price.node.and_then(|id| NodeInfo(id).read(self.world.borrow(), self.player)).unwrap_or_default()
     }
-    fn stats_last(&self, series: usize) -> u32 {
+    fn stats_last(&self, series: Statistic) -> u32 {
         self.player().stats_store.last(series)
     }
     fn after_mods(&self, check: Afford, count: i32, affordable: bool) -> bool {
@@ -378,7 +381,7 @@ impl Ledger for Account<&mut crate::World> {
             crate::units::player_kind::add_resource_in(self.world, player, resource, amount);
         }
     }
-    fn lower_stat(&mut self, series: i32, value: i32) {
+    fn lower_stat(&mut self, series: Statistic, value: i32) {
         crate::units::player_stats::series(self.player, series).lower_in(self.world, value);
     }
 }
@@ -411,7 +414,7 @@ impl<H: PlayerHost + ?Sized> Funds for TestAccount<'_, '_, H> {
     fn node_info(&mut self) -> Node {
         self.player.h.node_info(self.price.node)
     }
-    fn stats_last(&self, series: usize) -> u32 {
+    fn stats_last(&self, series: Statistic) -> u32 {
         let PlayerBacking::Test { stats, .. } = &self.player.backing else { unreachable!() };
         stats.map_or(0, |s| s.last(series))
     }
@@ -425,7 +428,7 @@ impl<H: PlayerHost + ?Sized> Ledger for TestAccount<'_, '_, H> {
     fn add(&mut self, resource: ResourceType, amount: i32) {
         self.player.h.add(resource, amount);
     }
-    fn lower_stat(&mut self, series: i32, value: i32) {
+    fn lower_stat(&mut self, series: Statistic, value: i32) {
         self.player.h.lower_stat(series, value);
     }
 }

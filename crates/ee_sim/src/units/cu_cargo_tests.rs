@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitGoalKind;
+use crate::units::player_stats::Statistic;
 use ee_data::known;
 
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
@@ -216,9 +217,9 @@ fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
     world.units_mut().get_mut(key).unwrap().complex.cargo[0] = Some(second);
     let resume = CargoLoss::Passengers { killed: Some(Some(passenger)) };
     assert_eq!(resume.advance(UnitStep::for_tick(&mut world, unit)), Some(Some(replacement)));
-    assert_eq!(world.player(slot).unwrap().stats_store.last(4), 1);
+    assert_eq!(world.player(slot).unwrap().stats_store.last(Statistic::UnitsLost), 1);
     assert_eq!(CargoLoss::Garrison(Some(passenger)).advance(UnitStep::for_tick(&mut world, unit)), None);
-    assert_eq!(world.player(slot).unwrap().stats_store.last(4), 1);
+    assert_eq!(world.player(slot).unwrap().stats_store.last(Statistic::UnitsLost), 1);
 }
 
 #[test]

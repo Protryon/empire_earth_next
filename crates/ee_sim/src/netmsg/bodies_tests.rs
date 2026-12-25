@@ -1,5 +1,6 @@
 use super::*;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+use crate::units::player_stats::Statistic;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnitField {
     HitPoints,
@@ -1253,7 +1254,7 @@ fn queued_player_changes_resolve_the_slot_at_execution_and_ignore_missing_seats(
     assert!(!first.fields.shift_mode && !first.rts.sees_all);
     let moved = world.player(b).unwrap();
     assert!(moved.fields.shift_mode && moved.rts.sees_all);
-    assert_eq!((moved.stats_store.last(0x14), moved.stats_store.last(0x15)), (9, 8));
+    assert_eq!((moved.stats_store.last(Statistic::HotKeys), moved.stats_store.last(Statistic::MouseClicks)), (9, 8));
     decode(1, Kind::ExitShiftMode).apply_in(&mut world);
     assert!(!world.player(b).unwrap().fields.shift_mode);
 }
@@ -1307,7 +1308,10 @@ fn player_edits_commit_before_feedback_and_jit_visits_units_first() {
         assert!(!player.fields.shift_mode);
         assert_eq!(player.saved.chat_type, 4);
         assert!(player.saved.send_chat_message[2]);
-        assert_eq!((player.stats_store.last(0x14), player.stats_store.last(0x15)), (5, 6));
+        assert_eq!(
+            (player.stats_store.last(Statistic::HotKeys), player.stats_store.last(Statistic::MouseClicks)),
+            (5, 6)
+        );
     });
     assert_eq!(
         h.player_commands,
