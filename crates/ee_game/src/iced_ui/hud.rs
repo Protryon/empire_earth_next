@@ -17,8 +17,8 @@
 
 mod assets;
 mod builtin;
+mod controls;
 mod form;
-mod ids;
 mod minimap;
 mod snapshot;
 
@@ -38,16 +38,14 @@ use iced_widget::{container, text, Space};
 
 use ee_mods::ui::screens::Did;
 
-use super::hud_mods::{button_name, button_of};
 use super::mod_form_widgets::{Touch, Touched};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{ControlFont, FontCache, FontScale};
 use super::ui_db::UiDb;
-use crate::hud::main_game::{MainGameEvent, RallyTimer};
-use crate::hud::main_group::Behavior;
+use crate::hud::main_game::MainGameEvent;
+use crate::hud::status_box::{BoxBar, BoxControl};
 use crate::input::hot_keys::IdleUnit;
 use crate::menu::main_game_options::OptionsEvent;
-use ee_sim::formations::FormationKind;
 
 pub(super) use assets::cut_button_cell;
 #[cfg(test)]
@@ -55,11 +53,11 @@ use assets::filter_alert;
 use assets::upgrade_border;
 pub(crate) use assets::UnitArt;
 pub use assets::{cut_sprite, normalize_texture_stem, Assets, ButtonIconSpec};
+pub use controls::{Background, Control, COMMAND_KEYS};
 #[cfg(test)]
 use form::control_role_for_type;
 use form::{csv_col, parse_eedata_csv};
 pub use form::{BgDef, BgFillSpec, ControlDef, ControlRole, Form11Db, SpriteCut, TextAlign};
-pub use ids::*;
 pub use minimap::{MinimapSnapshot, MinimapSource};
 pub(crate) use snapshot::layout_pixels;
 use snapshot::normalize_rect;
@@ -79,14 +77,14 @@ pub use super::hud_model::dialog::Frame as DialogFrame;
 pub trait HudHost {
     /// Live form size `(width, height)` in pixels (`UIForm::GetRectangle`).
     fn form_size(&mut self) -> (f32, f32);
-    /// Live `(visible, [left, top, right, bottom])` of background `bg_id` in form pixels, if present.
+    /// Live `(visible, [left, top, right, bottom])` of background `bg` in form pixels, if present.
     fn background_state(&mut self, bg: &BgDef) -> Option<(bool, [f32; 4])>;
     /// Localized string table entry (`gResource->GetString`).
     fn string(&mut self, id: u32) -> String;
-    /// Current text of label control `control` (by `mFormIndex` on form 11).
-    fn label_text(&mut self, control: u32) -> String;
+    /// Current text of label control `control`.
+    fn label_text(&mut self, control: Control) -> String;
     /// Player colour for a wonder countdown or the corresponding network lag indicator.
-    fn player_color(&self, _control: u32) -> Option<[f32; 3]> {
+    fn player_color(&self, _control: Control) -> Option<[f32; 3]> {
         None
     }
     /// Whether control `control` is currently shown (`mDisplayMode != 0`).
@@ -94,28 +92,28 @@ pub trait HudHost {
     /// Live `[left, top, right, bottom]` rectangle of control `control` in form pixels, if present.
     fn control_rect(&mut self, control: &ControlDef) -> Option<[f32; 4]>;
     /// Status bar `(current, max)` for control `control`, if it is a status bar and visible.
-    fn status_bar(&mut self, control: u32) -> Option<(i32, i32)>;
+    fn status_bar(&mut self, control: Control) -> Option<(i32, i32)>;
     /// Detailed status bar state (`EEUIFMGStatusBar`: icon, values, color, enabled) if available.
-    fn status_bar_detail(&mut self, _control: u32) -> Option<StatusBarDetail> {
+    fn status_bar_detail(&mut self, _control: Control) -> Option<StatusBarDetail> {
         None
     }
-    fn blink_start(&self, _control: u32) -> Option<u64> {
+    fn blink_start(&self, _control: Control) -> Option<u64> {
         None
     }
-    fn command_sprite(&self, _control: u32) -> Option<u32> {
+    fn command_sprite(&self, _control: Control) -> Option<Control> {
         None
     }
-    fn command_face(&mut self, _control: u32) -> CommandFace {
+    fn command_face(&mut self, _control: Control) -> CommandFace {
         CommandFace::default()
     }
     /// Dynamic `(normal, pressed)` unit-improvement icon indices (`0..50`) for attribute/upgrade buttons (`69..=77`).
-    fn attr_icon_indices(&mut self, _control: u32) -> (Option<usize>, Option<usize>) {
+    fn attr_icon_indices(&mut self, _control: Control) -> (Option<usize>, Option<usize>) {
         (None, None)
     }
-    fn upgrade_available(&mut self, _control: u32, _sim_world: &mut ee_sim::World) -> bool {
+    fn upgrade_available(&mut self, _control: Control, _sim_world: &mut ee_sim::World) -> bool {
         false
     }
-    /// Live selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
+    /// Live selected-units icon bar (`Control::UnitIcons` = 222).
     fn unit_icon_bar(&mut self) -> UnitIconBarSnapshot {
         UnitIconBarSnapshot::default()
     }
@@ -130,14 +128,14 @@ pub trait HudHost {
         DialogFrame::default()
     }
 
-    fn chat_line(&mut self, _control: u32) -> Option<ChatLine> {
+    fn chat_line(&mut self, _control: Control) -> Option<ChatLine> {
         None
     }
     fn improvement_help(&mut self, _ctl: &ControlDef, _sim_world: &mut ee_sim::World) -> Option<String> {
         None
     }
     /// Dynamic help override. Zero keeps the database string.
-    fn control_help_id(&mut self, control: u32) -> u32;
+    fn control_help_id(&mut self, control: Control) -> u32;
     /// Live minimap pixels/texture and camera viewport trapezoid lines.
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> MinimapSnapshot;
     /// The areas `[left, top, right, bottom]`, as fractions of the frame, of the screens open over the HUD: no text
@@ -154,14 +152,14 @@ pub trait HudHost {
 /// Events produced by interacting with the HUD widgets.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
-    /// Clicked toolkit control `index` (`mFormIndex` on form 11) with mouse button + modifiers.
-    ControlClicked(u32, ButtonClick),
+    /// Clicked a control with mouse button + modifiers.
+    ControlClicked(Control, ButtonClick),
     PortraitClicked {
         top: bool,
     },
-    /// Left/right click or left-drag on the minimap (`CTL_MINIMAP`, normalized `[0..1]` coords).
+    /// Left/right click or left-drag on the minimap (`Control::MiniMap`, normalized `[0..1]` coords).
     Minimap(MinimapEvent),
-    /// Left/right click on a unit slot in the selected-units icon bar (`CTL_UNIT_ICON_BAR`).
+    /// Left/right click on a unit slot in the selected-units icon bar (`Control::UnitIcons`).
     UnitIconClicked(UnitIconClick),
     /// Finish selecting marked units when Shift is released.
     FinishIconSelection,
@@ -177,7 +175,7 @@ pub enum Action {
     /// Dispatch a `menu::main_game_options` event (`EE_SCREENS_GO_*`).
     OptionsEvent(OptionsEvent),
     /// Invoke the action or research slot with the modifiers captured by the HUD.
-    Command { control: u32, right_button: bool, shift: bool },
+    Command { control: Control, right_button: bool, shift: bool },
     /// Select the next idle citizen or military unit, adding it to the selection with Shift.
     SelectIdle { unit: IdleUnit, shift: bool },
     /// Group number in the saved-group table (0..10), with the HUD's captured modifiers.
@@ -185,7 +183,7 @@ pub enum Action {
     /// Cancel training or an improvement in the indicated half of the portrait.
     CancelPortrait { top: bool },
     /// Buy (left) or sell (right) the selected unit's improvement.
-    Upgrade { control: u32, right_button: bool },
+    Upgrade { control: Control, right_button: bool },
     /// The clicked point and layout of the minimap that received the event.
     Minimap { event: MinimapEvent, size_fraction: (f32, f32), border: f32 },
     /// Forward a unit-icon-bar left/right click (select / type-select / Shift-collect / right-deselect / unload).
@@ -197,53 +195,40 @@ pub enum Action {
 }
 
 /// The left-click action of a form 11 control, if bound.
-pub fn action_for_control(control: u32) -> Option<Action> {
+pub fn action_for_control(control: Control) -> Option<Action> {
     action_for_control_click(control, ButtonClick::default())
 }
 
 /// Commands, improvements, saved groups and cancel handle both buttons. Other form 11 events
 /// bind only to a left release. A right click on them must not trigger their left action.
-pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Action> {
-    if let Some(control) = super::hud_model::command_slot(control) {
-        return Some(Action::Command { control, right_button: click.right_button, shift: click.shift });
-    }
-    if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&control) {
-        return Some(Action::SavedGroup { group: control - CTL_CONTROL_GROUP_FIRST, click });
-    }
-    if status_bar_slot(control).is_some()
-        || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control)
-    {
-        return Some(Action::Upgrade { control, right_button: click.right_button });
-    }
-    if control == CTL_CANCEL_UI_MODE {
+pub fn action_for_control_click(control: Control, click: ButtonClick) -> Option<Action> {
+    match control {
+        Control::Action(_) | Control::Research(_) => {
+            return Some(Action::Command { control, right_button: click.right_button, shift: click.shift });
+        }
+        Control::SavedGroup(group) => return Some(Action::SavedGroup { group, click }),
+        Control::Box(BoxControl::Bar(_) | BoxControl::Icon(_)) => {
+            return Some(Action::Upgrade { control, right_button: click.right_button });
+        }
         // The original main form explicitly bound both releases when it opened.
-        return Some(Action::MainGameEvent(MainGameEvent::CancelMode));
-    }
-    if click.right_button {
-        return None;
+        Control::CancelMode => return Some(Action::MainGameEvent(MainGameEvent::CancelMode)),
+        _ if click.right_button => return None,
+        _ => {}
     }
     Some(match control {
-        CTL_IDLE_CITIZEN => Action::SelectIdle { unit: IdleUnit::Citizen, shift: click.shift },
-        CTL_IDLE_MILITARY => Action::SelectIdle { unit: IdleUnit::Military, shift: click.shift },
-        CTL_RALLY_FIGHTER => Action::MainGameEvent(MainGameEvent::Rally(RallyTimer::Fighter)),
-        CTL_RALLY_BOMBER => Action::MainGameEvent(MainGameEvent::Rally(RallyTimer::Bomber)),
-        CTL_RALLY_ATOMIC => Action::MainGameEvent(MainGameEvent::Rally(RallyTimer::Atomic)),
-        CTL_BEHAVIOR_SCOUT => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::Scout)),
-        CTL_BEHAVIOR_GUARD => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::Guard)),
-        CTL_BEHAVIOR_AGGRESSIVE => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::Aggressive)),
-        CTL_BEHAVIOR_STAND_GROUND => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::StandGround)),
-        CTL_FORMATION_FIRST..=CTL_FORMATION_LAST => {
-            Action::MainGameEvent(MainGameEvent::Formation(FormationKind::from_id(control - CTL_FORMATION_FIRST)?))
-        }
-        CTL_OPTIONS => Action::MainGameEvent(MainGameEvent::Options),
-        CTL_DIPLOMACY => Action::MainGameEvent(MainGameEvent::Diplomacy),
-        CTL_CIV_BUILDER | CTL_LARGE_CIV_BUILDER_ALERT => Action::MainGameEvent(MainGameEvent::CivBuilder),
-        CTL_GAME_CLOCK => Action::MainGameEvent(MainGameEvent::ToggleClock),
-        CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => Action::OptionsEvent(OptionsEvent::DisplayIntro),
-        CTL_PREV_MESSAGES => Action::MainGameEvent(MainGameEvent::PreviousMessages),
-        CTL_CHAT => Action::MainGameEvent(MainGameEvent::Chat),
-        CTL_HIDDEN_UNITS => Action::MainGameEvent(MainGameEvent::ToggleHidden),
-        CTL_MINIMAP_FLARE => Action::MainGameEvent(MainGameEvent::Flare),
+        Control::Idle(unit) => Action::SelectIdle { unit, shift: click.shift },
+        Control::Rally(timer) => Action::MainGameEvent(MainGameEvent::Rally(timer)),
+        Control::Behavior(behavior) => Action::MainGameEvent(MainGameEvent::Behavior(behavior)),
+        Control::Formation(formation) => Action::MainGameEvent(MainGameEvent::Formation(formation)),
+        Control::Options => Action::MainGameEvent(MainGameEvent::Options),
+        Control::Diplomacy => Action::MainGameEvent(MainGameEvent::Diplomacy),
+        Control::CivBuilder | Control::CivBuilderAlert => Action::MainGameEvent(MainGameEvent::CivBuilder),
+        Control::Clock => Action::MainGameEvent(MainGameEvent::ToggleClock),
+        Control::Briefing | Control::BriefingAlert => Action::OptionsEvent(OptionsEvent::DisplayIntro),
+        Control::PreviousMessages => Action::MainGameEvent(MainGameEvent::PreviousMessages),
+        Control::Chat => Action::MainGameEvent(MainGameEvent::Chat),
+        Control::HiddenUnits => Action::MainGameEvent(MainGameEvent::ToggleHidden),
+        Control::Flare => Action::MainGameEvent(MainGameEvent::Flare),
         _ => return None,
     })
 }
@@ -257,10 +242,10 @@ pub struct HudScreen {
     /// The pointer can leave a panel for the world without sending iced a mouse event.
     now_ms: u64,
     last_pointer: Option<Point>,
-    button_hover: Option<(u32, u64)>,
+    button_hover: Option<(Control, u64)>,
     button_help: Option<LiveControl>,
-    bg_by_id: HashMap<u32, usize>,
-    ctl_by_index: HashMap<u32, usize>,
+    bg_by_id: HashMap<Background, usize>,
+    ctl_by_control: HashMap<Control, usize>,
     /// The toolkit's fonts, for the sizes `SetupFont` gives the controls' fonts (`toolkit_text`).
     fonts: FontCache,
 }
@@ -275,50 +260,40 @@ fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
 }
 
 /// The behavior and formation menus supply both faces of the corresponding command button.
-pub(crate) fn command_sprite_source(slot: u32) -> bool {
-    matches!(
-        slot,
-        CTL_BEHAVIOR_STAND_GROUND
-            | CTL_BEHAVIOR_AGGRESSIVE
-            | CTL_BEHAVIOR_SCOUT
-            | CTL_BEHAVIOR_GUARD
-            | CTL_FORMATION_FIRST..=CTL_FORMATION_LAST
-    )
-}
-
-pub(crate) fn status_bar_slot(index: u32) -> Option<usize> {
-    [CTL_HP_BAR, CTL_MIDDLE_STATUS, CTL_SMALL_STATUS_BAR, CTL_SECONDARY_BAR].iter().position(|slot| *slot == index)
+pub(crate) fn command_sprite_source(control: Control) -> bool {
+    matches!(control, Control::Behavior(_) | Control::Formation(_))
 }
 
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
-pub(crate) fn model_button(slot: u32) -> bool {
-    if super::hud_model::command_slot(slot).is_some()
-        || slot == CTL_PORTRAIT
-        || status_bar_slot(slot).is_some()
-        || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&slot)
-        || button_of(slot).is_some()
-    {
-        return true;
-    }
-    if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&slot) {
-        return true;
-    }
+pub(crate) fn model_button(control: Control) -> bool {
     matches!(
-        slot,
-        CTL_OPTIONS | CTL_CIV_BUILDER | CTL_BRIEFING | CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT
-    ) || command_sprite_source(slot)
-        || matches!(slot, CTL_DIPLOMACY..=CTL_CHAT | CTL_IDLE_CITIZEN..=CTL_RALLY_ATOMIC
-        | CTL_HIDDEN_UNITS | CTL_MINIMAP_FLARE | CTL_CANCEL_UI_MODE | CTL_PREV_MESSAGES)
+        control,
+        Control::Action(_)
+            | Control::Research(_)
+            | Control::Box(BoxControl::Portrait | BoxControl::Bar(_) | BoxControl::Icon(_))
+            | Control::SavedGroup(_)
+            | Control::Diplomacy
+            | Control::Chat
+            | Control::Options
+            | Control::CivBuilder
+            | Control::CivBuilderAlert
+            | Control::Briefing
+            | Control::BriefingAlert
+            | Control::Behavior(_)
+            | Control::Formation(_)
+            | Control::Idle(_)
+            | Control::Rally(_)
+            | Control::HiddenUnits
+            | Control::Flare
+            | Control::CancelMode
+            | Control::PreviousMessages
+            | Control::Mod(_)
+    )
 }
 
-/// RefreshStatus visits player 1 through 8 in descending slot order.
-pub(crate) fn is_lag_icon(slot: u32) -> bool {
-    (CTL_LAG_ICON_FIRST..CTL_LAG_ICON_FIRST + 8).contains(&slot)
-}
-
-/// Form 11's help, countdowns, result and clock use the database's mFitRectToText.
-pub(crate) fn fits_text(index: u32) -> bool {
-    matches!(index, CTL_HELP_INFO..=23 | CTL_GAME_CLOCK)
+/// The help, the countdowns, the result and the clock use the database's mFitRectToText.
+pub(crate) fn fits_text(control: Control) -> bool {
+    matches!(control, Control::Help | Control::Result | Control::WonderCountdown(_) | Control::Clock)
 }
 
 /// Size the font from the original row and then fit the text, as label_fit::fit_line does.
@@ -359,7 +334,7 @@ impl HudScreen {
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         let bg_by_id = assets.db.backgrounds.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
-        let ctl_by_index = assets.db.controls.iter().enumerate().map(|(i, c)| (c.index, i)).collect();
+        let ctl_by_control = assets.db.controls.iter().enumerate().map(|(i, c)| (c.control, i)).collect();
         HudScreen {
             assets,
             snapshot,
@@ -369,7 +344,7 @@ impl HudScreen {
             button_hover: None,
             button_help: None,
             bg_by_id,
-            ctl_by_index,
+            ctl_by_control,
             fonts: FontCache::default(),
         }
     }
@@ -379,12 +354,12 @@ impl HudScreen {
         self.gpu_minimap.as_ref().map(|(rev, _)| *rev).unwrap_or(0)
     }
 
-    /// Fractional `(width, height)` of the HUD minimap control (`CTL_MINIMAP`) relative to the form.
+    /// Fractional `(width, height)` of the HUD minimap control (`Control::MiniMap`) relative to the form.
     pub fn minimap_rect_frac(&self) -> (f32, f32) {
         self.snapshot
             .controls
             .iter()
-            .find(|c| c.index == CTL_MINIMAP)
+            .find(|c| c.control == Control::MiniMap)
             .map(|c| (c.rect_frac[2] - c.rect_frac[0], c.rect_frac[3] - c.rect_frac[1]))
             .unwrap_or((128.0 / DESIGN.width, 128.0 / DESIGN.height))
     }
@@ -424,10 +399,10 @@ impl HudScreen {
         let hovered = active.then_some(point).and_then(|point| {
             self.snapshot.controls.iter().rev().find_map(|ctl| {
                 let rect = frac_to_rect(ctl.rect_frac, size);
-                if !model_button(ctl.index) || !rect.contains(point) {
+                if !model_button(ctl.control) || !rect.contains(point) {
                     return None;
                 }
-                let help = if ctl.index == CTL_PORTRAIT {
+                let help = if ctl.control == Control::PORTRAIT {
                     &self.snapshot.portrait_help[usize::from(point.y >= rect.y + rect.height * 0.5)]
                 } else {
                     &ctl.help
@@ -440,16 +415,16 @@ impl HudScreen {
             self.button_help = None;
             return;
         };
-        if self.button_hover.map(|(slot, _)| slot) != Some(ctl.index) {
-            self.button_hover = moved.then_some((ctl.index, now));
+        if self.button_hover.map(|(slot, _)| slot) != Some(ctl.control) {
+            self.button_hover = moved.then_some((ctl.control, now));
             self.button_help = None;
             return;
         }
         if self.button_hover.is_some_and(|(_, start)| now > start)
             && self.button_help.as_ref().is_none_or(|label| label.text != *help)
         {
-            self.button_help = self.ctl_by_index.get(&CTL_HELP_INFO).map(|&i| LiveControl {
-                index: CTL_HELP_INFO,
+            self.button_help = self.ctl_by_control.get(&Control::Help).map(|&i| LiveControl {
+                control: Control::Help,
                 rect_frac: self.assets.db.controls[i].rect_frac,
                 text: help.clone(),
                 ..Default::default()
@@ -460,7 +435,7 @@ impl HudScreen {
     /// A blink fades up over one poll period and back down over the next.
     /// The font of the first research button's count, its size and its shadow's distance: the cards' numbers have it.
     fn count_font(&self, viewport: Size) -> (iced_core::Font, f32, Option<f32>) {
-        let def = self.ctl_by_index.get(&CTL_RESEARCH_FIRST).map(|&i| &self.assets.db.controls[i]);
+        let def = self.ctl_by_control.get(&Control::Research(0)).map(|&i| &self.assets.db.controls[i]);
         let font = def.and_then(|def| def.font).unwrap_or(ControlFont::tahoma(12, false, FontScale::Table));
         let size = def.and_then(|def| {
             let rect = frac_to_rect(def.rect_frac, viewport);
@@ -475,7 +450,7 @@ impl HudScreen {
 
     fn button_opacity(&self, ctl: &LiveControl) -> f32 {
         let Some(start) = ctl.blink_start else { return 1.0 };
-        let Some(&rate) = self.assets.db.blink_rates.get(&ctl.index) else { return 1.0 };
+        let Some(&rate) = self.assets.db.blink_rates.get(&ctl.control) else { return 1.0 };
         let phase = self.now_ms.saturating_sub(start) % (2 * rate);
         let elapsed = phase.min(2 * rate - phase);
         ee_base::math::um::um_sin(elapsed as f32 / rate as f32 * std::f32::consts::FRAC_PI_2)
@@ -483,7 +458,7 @@ impl HudScreen {
 
     fn button_sprites<'a>(&'a self, ctl: &LiveControl, def: &'a ControlDef) -> &'a ControlDef {
         ctl.sprite_source
-            .and_then(|source| self.ctl_by_index.get(&source))
+            .and_then(|source| self.ctl_by_control.get(&source))
             .map(|&i| &self.assets.db.controls[i])
             .unwrap_or(def)
     }
@@ -501,9 +476,9 @@ impl HudScreen {
     pub fn update(&mut self, message: Message) -> Option<Action> {
         match message {
             Message::PortraitClicked { top } => Some(Action::CancelPortrait { top }),
-            Message::ControlClicked(index, click) => action_for_control_click(index, click),
+            Message::ControlClicked(control, click) => action_for_control_click(control, click),
             Message::Minimap(event) => {
-                let def = self.assets.db.controls.get(*self.ctl_by_index.get(&CTL_MINIMAP)?)?;
+                let def = self.assets.db.controls.get(*self.ctl_by_control.get(&Control::MiniMap)?)?;
                 Some(Action::Minimap { event, size_fraction: self.minimap_rect_frac(), border: def.border_width })
             }
             Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
@@ -524,7 +499,11 @@ impl HudScreen {
     }
 
     fn control_rect(&self, def: &ControlDef, ctl: &LiveControl, viewport: Size) -> Rectangle {
-        if def.fit_text && fits_text(ctl.index) && !ctl.text.is_empty() && viewport.width > 1.0 && viewport.height > 1.0
+        if def.fit_text
+            && fits_text(ctl.control)
+            && !ctl.text.is_empty()
+            && viewport.width > 1.0
+            && viewport.height > 1.0
         {
             let size = (viewport.width - 1.0, viewport.height - 1.0);
             if let Some(px) = fitted_label(&self.fonts, def, &ctl.text, size, self.assets.designed_height) {
@@ -545,7 +524,7 @@ impl HudScreen {
             }
         }
         for ctl in self.controls() {
-            let Some(&def_i) = self.ctl_by_index.get(&ctl.index) else { continue };
+            let Some(&def_i) = self.ctl_by_control.get(&ctl.control) else { continue };
             let def = &self.assets.db.controls[def_i];
             if !def.blocks_world_clicks {
                 continue;
@@ -566,9 +545,9 @@ impl HudScreen {
         let mut panel_underlay = Vec::with_capacity(6);
 
         // 1. Visible backgrounds in exact `mDrawPriority` order.
-        let unit_info_open = self.snapshot.backgrounds.iter().any(|b| b.id == BG_UNIT_INFO_TRANSLUCENT);
+        let unit_info_open = self.snapshot.backgrounds.iter().any(|b| b.id == Background::UnitInfo);
         for live_bg in &self.snapshot.backgrounds {
-            if unit_info_open && live_bg.id == BG_NO_UNIT_INFO && live_bg.across.is_none() {
+            if unit_info_open && live_bg.id == Background::NoUnitInfo && live_bg.across.is_none() {
                 continue;
             }
             let Some(&def_i) = self.bg_by_id.get(&live_bg.id) else { continue };
@@ -601,12 +580,12 @@ impl HudScreen {
                         // shadow, only the second pass should be visible.
                         if matches!(
                             live_bg.id,
-                            BG_UNIT_INFO_TOP_EDGE
-                                | BG_UNIT_INFO_TOP_RIGHT
-                                | BG_UNIT_INFO_BOTTOM_RIGHT
-                                | BG_MINIMAP_BOTTOM_LEFT
-                                | BG_MINIMAP_TOP_LEFT
-                                | BG_MINIMAP_TOP_EDGE
+                            Background::UnitInfoTopEdge
+                                | Background::UnitInfoTopRight
+                                | Background::UnitInfoBottomRight
+                                | Background::MinimapBottomLeft
+                                | Background::MinimapTopLeft
+                                | Background::MinimapTopEdge
                         ) {
                             panel_underlay.push((rect, TiledSprite::single(handle.clone()).into()));
                         }
@@ -630,7 +609,7 @@ impl HudScreen {
         let controls_start = items.len();
         let mut command_keys = Vec::new();
         for live_ctl in self.controls() {
-            let Some(&def_i) = self.ctl_by_index.get(&live_ctl.index) else { continue };
+            let Some(&def_i) = self.ctl_by_control.get(&live_ctl.control) else { continue };
             let def = &self.assets.db.controls[def_i];
             let rect = self.control_rect(def, live_ctl, viewport);
             if rect.width <= 0.0 || rect.height <= 0.0 {
@@ -693,17 +672,17 @@ impl HudScreen {
                         (n, p)
                     } else {
                         let sprite = |c: &SpriteCut| {
-                            self.assets.button_sprite(live_ctl.index, c, rect, self.fonts.render_scale())
+                            self.assets.button_sprite(live_ctl.control, c, rect, self.fonts.render_scale())
                         };
                         (faces.normal.as_ref().and_then(sprite), faces.pressed.as_ref().and_then(sprite))
                     };
                     let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
-                    let key = probe_key_for_control(live_ctl.index);
+                    let key = live_ctl.control.probe_key();
                     let backdrop = def
                         .backdrop
                         .map(rgba_color)
                         .filter(|_| live_ctl.attr_icons.0.is_none() || live_ctl.upgrade_available);
-                    let ctl_index = live_ctl.index;
+                    let control = live_ctl.control;
                     let mut btn = SpriteButton::new(key)
                         .face_opacity(self.button_opacity(live_ctl))
                         .underlay(underlay)
@@ -713,7 +692,7 @@ impl HudScreen {
                         .backdrop(backdrop)
                         .disabled(live_ctl.disabled)
                         .allow_cancel(live_ctl.queue_count > 0)
-                        .on_click(move |click| Message::ControlClicked(ctl_index, click));
+                        .on_click(move |click| Message::ControlClicked(control, click));
                     if let Some(face) = backdrop.filter(|_| live_ctl.upgrade_available) {
                         btn = btn.border(upgrade_border(face), def.border_width);
                     }
@@ -729,15 +708,19 @@ impl HudScreen {
                     }
                     // The portrait's progress bar and cancel buttons can appear between
                     // the next command's press and release. Keep the pressed slot by id.
-                    if let Some(slot) = super::hud_model::command_slot(ctl_index) {
-                        command_keys.push((slot, items.len()));
+                    let number = control.number();
+                    if control.is_command() {
+                        command_keys.push((number, items.len()));
                     }
-                    let mods = button_of(ctl_index);
-                    if mods.is_some() {
-                        command_keys.extend([(ctl_index, items.len()), (!ctl_index, items.len() + 1)]);
+                    let mod_button = match control {
+                        Control::Mod(button) => Some(button),
+                        _ => None,
+                    };
+                    if mod_button.is_some() {
+                        command_keys.extend([(number, items.len()), (!number, items.len() + 1)]);
                     }
                     items.push((rect, btn.into()));
-                    if let Some(button) = mods {
+                    if let Some(button) = mod_button {
                         // (the button under it takes the presses)
                         let touch = Touch::new(false, move |touched| Message::ModButton(button, touched));
                         items.push((rect, touch.into()));
@@ -761,15 +744,15 @@ impl HudScreen {
                         items.push((rect, bar.into()));
                         // The full bar, including its icon, accepts improvement purchases and cancellations.
                         if d.enabled {
-                            let index = live_ctl.index;
-                            let hit = SpriteButton::new(probe_key_for_control(index))
-                                .on_click(move |click| Message::ControlClicked(index, click));
+                            let control = live_ctl.control;
+                            let hit = SpriteButton::new(control.probe_key())
+                                .on_click(move |click| Message::ControlClicked(control, click));
                             items.push((rect, hit.into()));
                         }
                     } else {
                         let (cur, max) = live_ctl.status.unwrap_or((0, 0));
                         let frac = if max > 0 { (cur as f32 / max as f32).clamp(0.0, 1.0) } else { 0.0 };
-                        let fill_color = if live_ctl.index == CTL_HP_BAR {
+                        let fill_color = if live_ctl.control == Control::HP_BAR {
                             if frac > 0.35 {
                                 Color::from_rgb8(46, 186, 68)
                             } else {
@@ -798,8 +781,8 @@ impl HudScreen {
                         from_button.or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
                     if let Some(h) = sprite {
                         let h = match live_ctl.player_color {
-                            Some(rgb) if is_lag_icon(live_ctl.index) => {
-                                self.assets.network_icon(live_ctl.index, h, rgb)
+                            Some(rgb) if matches!(live_ctl.control, Control::LagIcon(_)) => {
+                                self.assets.network_icon(live_ctl.control, h, rgb)
                             }
                             _ => h,
                         };
@@ -854,7 +837,7 @@ impl HudScreen {
                     }
                 }
                 ControlRole::Label => {
-                    if live_ctl.index == CTL_DIALOG_MESSAGE && self.snapshot.dialog.line_height > 0 {
+                    if live_ctl.control == Control::DialogMessage && self.snapshot.dialog.line_height > 0 {
                         let panel = ClippedLabel::new("", font, text_size, text_color, def.align.to_iced(), Vec::new())
                             .background(def.backdrop.map(rgba_color))
                             .border(Color::from_rgb8(120, 112, 92), def.border_width);
@@ -889,7 +872,7 @@ impl HudScreen {
                         continue;
                     }
                     if let Some(line) =
-                        super::hud_model::chat::slot(live_ctl.index).and_then(|i| self.snapshot.chat[i].as_ref())
+                        super::hud_model::chat::slot(live_ctl.control).and_then(|i| self.snapshot.chat[i].as_ref())
                     {
                         let measure = |s: &str, bold: bool| {
                             let spec = ControlFont { bold, ..ctl_font };
@@ -950,7 +933,7 @@ impl HudScreen {
                     if content.is_empty() {
                         continue;
                     }
-                    let is_help = live_ctl.index == CTL_HELP_INFO;
+                    let is_help = live_ctl.control == Control::Help;
                     let bg_opt = if is_help {
                         // The strip can cover the portraits of a large selection. A layer draws its quads under its
                         // pictures, so the backdrop needs a layer of its own.

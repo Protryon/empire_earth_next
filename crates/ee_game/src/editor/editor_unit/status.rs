@@ -1,6 +1,7 @@
 //! Status panel shared by the editor renderer and the script adapter. The editor shows
 //! the first two bars of the game status box and has no civilization line.
-use crate::iced_ui::hud::{self, PortraitFace, StatusBarDetail};
+use crate::hud::status_box::{BoxBar, BoxControl};
+use crate::iced_ui::hud::{Control, PortraitFace, StatusBarDetail};
 use crate::iced_ui::hud_model::HudModel;
 
 pub const SLOTS: u32 = 23;
@@ -23,16 +24,17 @@ pub struct Stat {
 impl UnitStatus {
     pub(crate) fn read(model: &HudModel) -> Self {
         Self {
-            shown: model.box_shown(hud::CTL_PORTRAIT),
-            name: model.label(hud::CTL_UNIT_NAME).unwrap_or_default().into(),
+            shown: model.box_shown(BoxControl::Portrait),
+            name: model.label(Control::UNIT_NAME).unwrap_or_default().into(),
             portrait: model.portrait.face,
-            bars: [hud::CTL_HP_BAR, hud::CTL_MIDDLE_STATUS]
-                .map(|slot| model.box_shown(slot).then(|| model.bar(slot)).flatten()),
+            bars: [BoxBar::HitPoints, BoxBar::Middle]
+                .map(BoxControl::Bar)
+                .map(|bar| model.box_shown(bar).then(|| model.bar(Control::Box(bar))).flatten()),
             rows: std::array::from_fn(|i| {
-                let icon = hud::CTL_UPGRADE_FIRST + i as u32;
+                let icon = BoxControl::Icon(i as u32);
                 model.box_shown(icon).then(|| Stat {
-                    icon: model.attr_icons(icon).0,
-                    value: model.label(hud::CTL_STAT_FIRST + i as u32).unwrap_or_default().into(),
+                    icon: model.attr_icons(Control::Box(icon)).0,
+                    value: model.label(Control::Box(BoxControl::Label(i as u32))).unwrap_or_default().into(),
                 })
             }),
         }
@@ -64,7 +66,7 @@ fn the_editor_status_panel_keeps_the_two_bars_and_the_fixed_order_of_rows() {
     write(BoxControl::Icon(5), BoxWrite::Icon { pressed: false, cell: 42 });
     write(BoxControl::Icon(5), BoxWrite::CostLabel(Some(5)));
     write(BoxControl::Icon(5), BoxWrite::Cost("10+2".into()));
-    model.set_label(hud::CTL_UNIT_NAME, "Citizen".into());
+    model.set_label(Control::UNIT_NAME, "Citizen".into());
     let status = UnitStatus::read(&model);
     assert!(status.shown);
     assert_eq!(status.name, "Citizen");

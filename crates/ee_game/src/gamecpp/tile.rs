@@ -7,7 +7,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_base::fs::{FsFile, GameFile};
+use ee_base::fs::{FsFile as _, FsWrite as _, GameFile};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TileHandle;
 
@@ -17,17 +17,6 @@ use ee_sim::units::obj_fields::DoppelgangerView;
 use ee_sim::world::game_hooks::GameWorld;
 
 use crate::rts::tile as rts_tile;
-use ee_base::fs::ResultCode as _;
-
-/// The RTSTile base's bodies (rts tile.rs) over the FFI (a test build has no C++: its fake)
-#[cfg(not(test))]
-fn base<R>(f: impl FnOnce(&mut ee_base::seam::Live) -> R) -> R {
-    f(&mut ee_base::seam::Live)
-}
-#[cfg(test)]
-fn base<R>(f: impl FnOnce(&mut ee_base::seam::Fake) -> R) -> R {
-    f(&mut ee_base::seam::Fake::default())
-}
 
 /// The tile's building images.
 fn images(tile: TileHandle, sim_world: &ee_sim::World) -> Vec<ee_sim::ids::DoppelgangerId> {
@@ -52,25 +41,12 @@ fn image_unit_ids(_owner: &dyn GameWorld, tile: TileHandle, sim_world: &ee_sim::
     }
 }
 
-/// EETile::Load: the tile and its building images from the saved game; the image count's read result.
-pub fn tile_load(
-    _owner: &crate::sim_world::WorldCell,
-    t: TileHandle,
-    version: (u32, u32),
-    file: &mut GameFile,
-    players: u32,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
-    base(|c| rts_tile::load(c, t, file, players, sim_world));
-    let mut count: u32 = 0;
-    let result = file.read_u32().store_in(&mut count);
-    if result == 0 && count != 0 {
-        ({
-            let world = &mut *sim_world;
-            dm_body::load_tile(world, file, version, t, count)
-        });
+/// EETile::Load: the tile and its building images from the saved game. A short file leaves the rest as it was.
+pub fn tile_load(t: TileHandle, version: (u32, u32), file: &mut GameFile, players: u32, sim_world: &mut ee_sim::World) {
+    let _ = rts_tile::load(t, file, players, sim_world);
+    if let Ok(count @ 1..) = file.read_u32() {
+        dm_body::load_tile(sim_world, file, version, t, count);
     }
-    result
 }
 
 /// EETile::Dump: the building images' unit ids, then the base state, for the out-of-sync dump.
@@ -79,30 +55,24 @@ pub fn tile_dump(owner: &dyn GameWorld, t: TileHandle, players: u32, sim_world: 
     for (i, id) in image_unit_ids(owner, t, sim_world).into_iter().enumerate() {
         text += &format!("Doppelganger {} has unit id of {}\n", i as u32, id);
     }
-    text + &base(|c| rts_tile::dump(c, t, players, sim_world))
+    text + &super::global_objects::with_tile(t, |tile| rts_tile::dump(tile, players), sim_world)
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
 pub(super) fn tile_save(
-    _owner: &crate::sim_world::WorldCell,
     t: TileHandle,
     file: &mut GameFile,
     players: u32,
     sim_world: &ee_sim::World,
-) -> i32 {
-    let mut result = base(|c| rts_tile::save(c, t, file, players, sim_world));
-    if result == 0 {
-        let ids = images(t, sim_world);
-        let kept: Vec<_> = ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(sim_world, id, t)).collect();
-        result = ee_base::fs::FsWrite::write_i32(file, kept.len() as u32 as i32).code();
-        for image in kept {
-            if result != 0 {
-                break;
-            }
-            result = image.write(file).code();
-        }
+) -> ee_base::fs::Result<()> {
+    rts_tile::save(t, file, players, sim_world)?;
+    let ids = images(t, sim_world);
+    let kept: Vec<_> = ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(sim_world, id, t)).collect();
+    file.write_i32(kept.len() as i32)?;
+    for image in kept {
+        image.write(file)?;
     }
-    result
+    Ok(())
 }
 
 /// EETile::SetTerrainType: the terrain type and the mesh's space flag; a tile below sea level becomes deep water when

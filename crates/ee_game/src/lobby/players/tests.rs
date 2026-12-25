@@ -1,4 +1,5 @@
 use super::*;
+use ee_sim::ai::seat::ComputerEngine;
 use PlayerKind::{Closed, Computer, Human, Observer, Open};
 
 fn slot(kind: PlayerKind, n: u32, local: bool) -> EeScreensLobbyPlayerRecord {
@@ -61,5 +62,7 @@ fn a_client_changes_only_its_own_row() {
 
 #[test]
 fn a_saved_engine_has_its_line_or_the_first() {
-    assert_eq!([0, 1, 2, 3, 4, 9].map(|c| engine_line(c, &[0, 1, 3])), [0, 1, 0, 2, 0, 0]);
+    let choices = [0, 1, 3].map(ComputerEngine::from_number);
+    let line = |number| engine_line(ComputerEngine::from_number(number), &choices);
+    assert_eq!([0, 1, 2, 3, 4, 9].map(line), [0, 1, 0, 2, 0, 0]);
 }

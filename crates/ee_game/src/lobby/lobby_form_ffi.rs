@@ -3,6 +3,7 @@
 
 use crate::gamecpp::persist_parts::Header;
 use crate::lobby::setup::Command;
+use ee_sim::ai::seat::ComputerEngine;
 use std::cell::RefCell;
 
 use crate::lobby::lobby_form::*;
@@ -188,7 +189,7 @@ impl SetupValues for LobbyFormHost {
     fn string(&mut self, id: u32) -> Vec<u8> {
         game_calls::string(id)
     }
-    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
+    fn engine_name(&mut self, choice: ComputerEngine) -> Vec<u8> {
         texts_calls::engine_name(&mut Ffi, choice)
     }
     fn generator_display(&mut self, line: u32) -> Vec<u8> {

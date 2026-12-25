@@ -54,8 +54,8 @@ impl CampaignView for Form {
     fn scenarios(&mut self, _: &mut World) -> Vec<Vec<u8>> {
         texts_calls::campaign_scenarios(&mut Ffi)
     }
-    fn completed(&mut self, world: &mut World) -> Vec<Vec<u8>> {
-        texts_calls::completed_scenarios(&mut Ffi, world)
+    fn completed(&mut self) -> Vec<Vec<u8>> {
+        texts_calls::completed_scenarios(&mut Ffi)
     }
     fn progress(&mut self, completed: usize, scenarios: usize) -> Vec<u8> {
         texts_calls::campaign_progress(&mut Ffi, completed, scenarios)
@@ -148,23 +148,23 @@ impl CampaignHost for Form {
     fn set_scenario_name(&mut self, name: &[u8]) {
         Ffi.tp_cs_scenario_name(EeScreensShimText::of(name));
     }
-    fn campaign_extension(&mut self, _: &mut World) -> Vec<u8> {
+    fn campaign_extension(&mut self) -> Vec<u8> {
         game_view::campaign_extension(&mut Ffi)
     }
-    fn built_in(&mut self, name: &[u8], world: &mut World) -> Option<u32> {
-        Some(Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world)).filter(|&checksum| checksum != 0)
+    fn built_in(&mut self, name: &[u8]) -> Option<u32> {
+        Some(Ffi.cem_built_in(EeScreensShimText::of(name))).filter(|&checksum| checksum != 0)
     }
-    fn load_campaign(&mut self, name: &[u8], world: &mut World) -> Result<(), Vec<u8>> {
-        if game_texts::load_campaign(&mut Ffi, name, world) {
+    fn load_campaign(&mut self, name: &[u8]) -> Result<(), Vec<u8>> {
+        if game_texts::load_campaign(&mut Ffi, name) {
             Ok(())
         } else {
             Err(game_view::campaign_error(&mut Ffi))
         }
     }
-    fn update_checksum(&mut self, world: &mut World) {
-        game_calls::campaign_update_checksum(&mut Ffi, world);
+    fn update_checksum(&mut self) {
+        Ffi.campaign_update_checksum();
     }
-    fn checksum(&mut self, _: &World) -> u32 {
+    fn checksum(&mut self) -> u32 {
         game_view::campaign_checksum(&mut Ffi)
     }
     fn add_archive(&mut self, valid: bool, file: &[u8]) -> bool {

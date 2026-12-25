@@ -272,7 +272,7 @@ The `EE_*` constants went from 885 to 821 (`7b5928825a` to this round).
 
 December 23, on `rust-ops2-codes`.
 
-- The pointer's shapes, the HUD's modes and bars and the main form's controls (`HudControl`) have names. The control numbers of forms that no longer exist are gone.
+- The pointer's shapes, the HUD's modes and bars and the main form's controls (`iced_ui::hud::Control`) have names. The control numbers of forms that no longer exist are gone.
 - The unit hack is removed in a commit of its own, the last of the branch, so that it can be left out. The commit says why it could never place a unit.
 - `ee_game` has 1,382 lines with `const EE_` instead of 1,414 (`2f7977d870` to this round, unit hack removed).
 

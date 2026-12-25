@@ -6,7 +6,9 @@ use crate::hud::hud_views;
 use crate::hud::main_form_fields::{with_fields, with_group, PanelKey};
 use crate::hud::main_group::{self, BuildQueue, GroupHost, HotKeyStep, MissingFace, PanelUnit, UnitTraits};
 use crate::hud::main_group_calls;
+use crate::hud::status_box::BoxControl;
 use crate::hud::status_button::CommandTarget;
+use crate::iced_ui::hud::Control;
 use crate::iced_ui::hud_model;
 use crate::input::hud_shortcuts::live::Shortcuts;
 use crate::input::mouse_modes::MouseMode;
@@ -97,7 +99,7 @@ impl GroupHost for Panel {
     fn in_cinematic(&mut self, world: &World) -> bool {
         hud_views::in_cinematic(world)
     }
-    fn show_control(&mut self, control: u32, shown: bool) {
+    fn show_control(&mut self, control: Control, shown: bool) {
         hud_model::record_visible(control, shown);
     }
     fn close_unit_panels(&mut self) {
@@ -191,11 +193,11 @@ impl GroupHost for Panel {
         Ffi.mg_box_hide(self.group, world);
     }
     // Open verifies the database slots. The HUD binds these through its status box writers.
-    fn bind_box_control(&mut self, _index: usize, control: u32) {
-        debug_assert!(hud_model::owns_control(control));
+    fn bind_box_control(&mut self, _index: usize, control: BoxControl) {
+        debug_assert!(hud_model::owns_control(Control::Box(control)));
     }
     fn bind_box_icon(&mut self, index: u32) {
-        debug_assert!(hud_model::owns_control(crate::iced_ui::hud::CTL_UPGRADE_FIRST + index));
+        debug_assert!(hud_model::owns_control(Control::Box(BoxControl::Icon(index))));
     }
     fn fill_status_box(&mut self, unit: Option<PanelUnit>, world: &World) {
         Ffi.mg_box_fill(self.group, unit.map(|unit| unit.0), world);
@@ -221,10 +223,10 @@ impl GroupHost for Panel {
     fn button_exists(&mut self, command: Command) -> bool {
         Ffi.mg_button_exists(command.button())
     }
-    fn set_command(&mut self, control: u32, command: Command) {
+    fn set_command(&mut self, control: Control, command: Command) {
         hud_model::bind_command(control, CommandTarget::Command(command));
     }
-    fn copy_face(&mut self, control: u32, source: u32) {
+    fn copy_face(&mut self, control: Control, source: Control) {
         hud_model::copy_command_sprites(control, source);
     }
     fn missing_face(&mut self, face: MissingFace) {
@@ -240,19 +242,19 @@ impl GroupHost for Panel {
     fn has_hot_key(&mut self, command: Command) -> bool {
         Ffi.mg_object_has_hot_key(command.button())
     }
-    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: u32) {
+    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: Control) {
         if let Some(key) = Ffi.mg_object_hot_key(command.button()) {
-            main_group_calls::hot_key(&mut Ffi, self.group, key, control as usize, step);
+            main_group_calls::hot_key(&mut Ffi, self.group, key, control, step);
         }
     }
-    fn show_timer(&mut self, control: u32, time: u32, world: &World) {
+    fn show_timer(&mut self, control: Control, time: u32, world: &World) {
         main_group_calls::show_timer(&mut Ffi, control, time, world);
     }
 
-    fn reset_queued(&mut self, control: u32) {
+    fn reset_queued(&mut self, control: Control) {
         hud_model::reset_queued(control);
     }
-    fn add_queued(&mut self, control: u32, count: i32) {
+    fn add_queued(&mut self, control: Control, count: i32) {
         hud_model::add_queued(control, count);
     }
     fn number_buttons(&mut self, unit: PanelUnit, world: &World) {
@@ -260,7 +262,7 @@ impl GroupHost for Panel {
             return;
         }
         let Some(record) = world.units().get_by_handle(unit.0) else { return };
-        for control in main_group::RESEARCH_BUTTONS {
+        for control in Control::researches() {
             let Some(technology) = hud_model::research_technology(control) else { continue };
             let making = (record.complex.current_research)
                 .is_some_and(|current| ee_sim::units::uu_reads::is_same_research(current, technology));
@@ -276,7 +278,7 @@ impl GroupHost for Panel {
             hud_model::number_command(control, number);
         }
     }
-    fn research_technology(&mut self, control: u32) -> Option<ee_sim::ids::TechnologyId> {
+    fn research_technology(&mut self, control: Control) -> Option<ee_sim::ids::TechnologyId> {
         hud_model::research_technology(control)
     }
 }

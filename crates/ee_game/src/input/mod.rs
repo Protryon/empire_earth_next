@@ -26,5 +26,3 @@ pub(crate) mod cursor_calls;
 pub(crate) mod cursor_ffi;
 #[cfg(not(test))]
 pub(crate) mod placement_ffi;
-#[cfg(test)]
-pub mod select_units;

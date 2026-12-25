@@ -29,7 +29,7 @@ use super::sed_digest::{self as d, g, head_of, rect_text};
 use super::sed_host as x;
 use super::sed_run::EditorScript;
 use crate::commands::game_actions::ActionKind;
-use crate::editor::editor_form::FormCommand;
+use crate::editor::editor_form::{FirstRow, FormCommand};
 use crate::editor::editor_records::Edit;
 use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tsubs::TriggerSubScreen;
@@ -38,9 +38,9 @@ use crate::editor::editor_whole::{SewActionRef, SewKind};
 use crate::editor::editor_whole::{SewGate, SewWall};
 use crate::gamecpp::editor_actions_host::{post, sea_new};
 #[cfg(not(test))]
-use crate::hud::hud_ctl::EeScreensPoint;
-#[cfg(not(test))]
 use crate::input::placement_ffi;
+#[cfg(not(test))]
+use ee_base::math::types::Ge2DPoint;
 use ee_sim::scenario::lists::ScenarioElementKind;
 
 /// The editor's long-lived actions (the tabs keep one of each and post it again). They travel with the script: each step
@@ -1201,7 +1201,7 @@ fn with_command(
                     });
                 }
             }
-            if c == "combo" && x::player_selector(w1) {
+            if c == "combo" && x::first_row(w1) == Some(FirstRow::Player) {
                 return x::choose_player(l(2) as usize, sim_world);
             }
             #[cfg(not(test))]
@@ -1399,13 +1399,7 @@ fn with_command(
                     out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].name_shown)));
                     continue;
                 }
-                use crate::editor::editor_form::{
-                    HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
-                };
-                if word
-                    .strip_prefix('%')
-                    .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
-                {
+                if x::first_row(word) == Some(FirstRow::MiniMap) {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
                     continue;
                 }
@@ -1421,7 +1415,7 @@ fn with_command(
                     out.push(format!("  {word} mode={}", u8::from(shown)));
                     continue;
                 }
-                if x::player_selector(word) {
+                if x::first_row(word) == Some(FirstRow::Player) {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().player_selector.visible)));
                     continue;
                 }
@@ -1484,13 +1478,12 @@ fn with_command(
                     ));
                     continue;
                 }
-                if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == HELP_ID, |i| strtoul_0(i) == HELP_INDEX) {
+                if x::first_row(word) == Some(FirstRow::Help) {
                     let help = x::editor_snapshot().help;
                     out.push(format!("  {word} mode={} '{}'", u8::from(help.visible), help.text));
                     continue;
                 }
-                if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == STATUS_ID, |i| strtoul_0(i) == STATUS_INDEX)
-                {
+                if x::first_row(word) == Some(FirstRow::Status) {
                     let status = x::editor_snapshot().status;
                     out.push(format!("  {word} mode={} '{}'", u8::from(status.visible), status.text));
                     continue;
@@ -1599,8 +1592,8 @@ fn with_command(
                 let tools = &tab.tools;
                 match w1 {
                     "wall" => {
-                        let start = EeScreensPoint { x: f(2), y: f(3) };
-                        let end = EeScreensPoint { x: f(4), y: f(5) };
+                        let start = Ge2DPoint { x: f(2), y: f(3) };
+                        let end = Ge2DPoint { x: f(4), y: f(5) };
                         tools.wall.set(|w| {
                             w.start = start;
                             w.end = end;
@@ -1822,7 +1815,7 @@ fn with_command(
                     m.instructions_mut().files[file as usize].pick(l(2) as usize);
                 });
             }
-            if x::player_selector(w1) {
+            if x::first_row(w1) == Some(FirstRow::Player) {
                 return x::choose_player(l(2) as usize, sim_world);
             }
             if x::max_players(w1) {

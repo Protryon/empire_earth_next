@@ -90,19 +90,18 @@ pub trait DebugSoundHost {
 }
 
 /// The slider runs from loud (0) to quiet (100). A missing sound or slider
-/// returns false without changing the value label.
-pub fn execute(h: &mut impl DebugSoundHost, command: Command, sim_world: &mut ee_sim::World) -> bool {
+/// changes nothing, the value label included.
+pub fn execute(h: &mut impl DebugSoundHost, command: Command, sim_world: &mut ee_sim::World) {
     match command {
         Command::Close => h.close(sim_world),
         Command::Adjust { slider, range } => {
-            let Some(sound) = h.selected_sound(slider, sim_world) else { return false };
-            let Some(range) = range else { return false };
+            let Some(sound) = h.selected_sound(slider, sim_world) else { return };
+            let Some(range) = range else { return };
             let value = 100i32.wrapping_sub(range);
             h.set_volume(sound, value as f32 * 0.01, sim_world);
             h.show_value(slider, value);
         }
     }
-    true
 }
 
 #[cfg(test)]

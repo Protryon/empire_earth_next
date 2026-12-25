@@ -6,6 +6,7 @@
 //! and `fill_text` call is intercepted and checked against [`ee_iced::check_builtin_font`].
 
 use ee_iced::{audit_rendered_fonts, FontAuditRenderer, Rgba};
+use ee_sim::ai::seat::ComputerEngine;
 use iced_core::{font::Weight, Element, Font, Pixels, Size, Theme};
 
 use super::super::{
@@ -118,8 +119,8 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
 }
 
 impl crate::lobby::lobby_form::SetupValues for RealAuditHost {
-    fn engine_choices(&self) -> &'static [u32] {
-        &[0, 1]
+    fn engine_choices(&self) -> &'static [ComputerEngine] {
+        &[ComputerEngine::Classic, ComputerEngine::Random]
     }
 
     fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
@@ -140,8 +141,8 @@ impl crate::lobby::lobby_form::SetupValues for RealAuditHost {
             DefaultColour(_) | StartingCitizens => 0,
         }
     }
-    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
-        format!("Option {}", choice + 1).into_bytes()
+    fn engine_name(&mut self, choice: ComputerEngine) -> Vec<u8> {
+        format!("Option {}", choice.number() + 1).into_bytes()
     }
     fn generator_display(&mut self, line: u32) -> Vec<u8> {
         format!("Continental {}", line + 1).into_bytes()
@@ -287,15 +288,9 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
 
     fn resign(&mut self) {}
     fn restart(&mut self) {}
-    fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) -> i32 {
-        0
-    }
-    fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
-        0
-    }
-    fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
-        0
-    }
+    fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) {}
+    fn close_screen(&mut self, _: &mut ee_sim::World) {}
+    fn open_settings(&mut self, _: &mut ee_sim::World) {}
     fn is_server(&mut self, _: &ee_sim::World) -> bool {
         false
     }
@@ -368,7 +363,7 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
     fn campaign_name(&mut self) -> Vec<u8> {
         Vec::new()
     }
-    fn load_campaign(&mut self, _: &[u8], _: &mut ee_sim::World) -> bool {
+    fn load_campaign(&mut self, _: &[u8]) -> bool {
         false
     }
     fn set_campaign_name(&mut self, _: &[u8]) {}
@@ -671,7 +666,7 @@ fn audit_every_screen(
         controls: vec![
             hud::LiveControl {
                 player_color: None,
-                index: 0,
+                control: hud::Control::from_number(0),
                 rect_frac: [0.02, 0.01, 0.12, 0.04],
                 text: "Food: 500".into(),
                 disabled: false,
@@ -688,7 +683,7 @@ fn audit_every_screen(
             },
             hud::LiveControl {
                 player_color: None,
-                index: 1,
+                control: hud::Control::from_number(1),
                 rect_frac: [0.15, 0.01, 0.25, 0.04],
                 text: "Wood: 350".into(),
                 disabled: false,
@@ -705,7 +700,7 @@ fn audit_every_screen(
             },
             hud::LiveControl {
                 player_color: None,
-                index: 3,
+                control: hud::Control::from_number(3),
                 rect_frac: [0.28, 0.01, 0.38, 0.04],
                 text: "Gold: 200".into(),
                 disabled: false,
@@ -722,7 +717,7 @@ fn audit_every_screen(
             },
             hud::LiveControl {
                 player_color: None,
-                index: 4,
+                control: hud::Control::from_number(4),
                 rect_frac: [0.41, 0.01, 0.51, 0.04],
                 text: "Pop: 12/25".into(),
                 disabled: false,

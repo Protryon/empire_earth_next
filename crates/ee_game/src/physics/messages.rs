@@ -62,9 +62,8 @@ impl Physics {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn post_dialog_completion(&self, key: usize) -> u32 {
+    pub(crate) fn post_dialog_completion(&self, key: usize) {
         self.worker().post(WorkerMessage::Dialog(key));
-        0
     }
 }
 

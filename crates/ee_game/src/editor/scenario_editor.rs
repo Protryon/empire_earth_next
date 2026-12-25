@@ -81,7 +81,7 @@ pub(crate) trait SeHost {
     /// The camera's view turn the identity, its offset turn yaw 45 degrees, pitch -35.
     fn home_rotation(&mut self, sim_world: &mut ee_sim::World);
     /// `OpenCivilizationBuilder` on the editor's civilization; its result.
-    fn open_civ_builder(&mut self) -> i32;
+    fn open_civ_builder(&mut self);
     /// The scenario manager loaded from "ScenarioTriggers.scn" (when it opens).
     fn load_triggers(&mut self, sim_world: &mut ee_sim::World);
 
@@ -103,8 +103,8 @@ pub(crate) fn center_object_unit(h: &mut dyn SeHost, selection: Option<u32>, sim
     }
 }
 
-/// Every handler but the civilization builder's answers 0, `kErrorOK`.
-pub(crate) fn dispatch(h: &mut dyn SeHost, event: ScenarioEvent, sim_world: &mut ee_sim::World) -> i32 {
+/// Runs one of the editor's events.
+pub(crate) fn dispatch(h: &mut dyn SeHost, event: ScenarioEvent, sim_world: &mut ee_sim::World) {
     match event {
         ScenarioEvent::SelectEntry => h.trigger_tab(TriggerCommand::SelectEntry, sim_world),
         ScenarioEvent::NewEntry => h.trigger_tab(TriggerCommand::NewEntry, sim_world),
@@ -129,7 +129,7 @@ pub(crate) fn dispatch(h: &mut dyn SeHost, event: ScenarioEvent, sim_world: &mut
             h.fill_tech_lists(sim_world);
         }
         ScenarioEvent::HomeRotation => h.home_rotation(sim_world),
-        ScenarioEvent::OpenCivBuilder => return h.open_civ_builder(),
+        ScenarioEvent::OpenCivBuilder => h.open_civ_builder(),
         ScenarioEvent::LoadTriggersOnly => h.load_triggers(sim_world),
         ScenarioEvent::DisplayEpoch => h.rebuild_tech_lists(sim_world),
         ScenarioEvent::LoadScenario => {
@@ -145,7 +145,6 @@ pub(crate) fn dispatch(h: &mut dyn SeHost, event: ScenarioEvent, sim_world: &mut
         }
         ScenarioEvent::ExitWithoutSaving => h.post_action(EditorAction::Exit, sim_world),
     }
-    0
 }
 
 /// `atoi` of a run of decimal digits (the CRT's: past `i32::MAX` it answers `i32::MAX`; an empty run 0).

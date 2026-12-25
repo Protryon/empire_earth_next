@@ -98,8 +98,8 @@ pub(crate) trait MessageHost {
     fn hide_messages(&mut self, world: &mut World);
     /// The information shown paused, or resumed.
     fn pause_information(&mut self, paused: bool, world: &mut World);
-    /// The saved group's button, by its control.
-    fn refresh_saved_group(&mut self, control: u32, world: &mut World);
+    /// The button of the saved group `group`, which the simulation counts from 1.
+    fn refresh_saved_group(&mut self, group: i64, world: &mut World);
 
     // ---- the dialogs and the chat
 
@@ -135,8 +135,6 @@ pub(crate) trait MessageHost {
 /// The splash form's load status bar (`kSplashLoadStatus`), and the bar of the first loading player.
 const SPLASH_LOAD_STATUS: u32 = 2;
 const SPLASH_PLAYER_STATUS: i32 = 0x14;
-/// The main game form's first saved group button.
-const SAVED_GROUP_FIRST: i64 = 0xd3;
 
 /// `gUIManager != NULL && gUIManager->mMainGameForm != NULL`.
 fn has_main(h: &mut impl MessageHost) -> bool {
@@ -297,7 +295,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
                 return;
             }
             if h.main_form_visible() {
-                h.refresh_saved_group(group.wrapping_add(SAVED_GROUP_FIRST) as u32, world);
+                h.refresh_saved_group(group, world);
             }
         }
         UiSignal::Lobby(update) => h.update_lobby(update, world),

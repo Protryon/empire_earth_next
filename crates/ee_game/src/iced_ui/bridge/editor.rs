@@ -65,7 +65,7 @@ fn read_help_popup() -> Option<editor_subscreens::help::HelpPopup> {
     });
     let mut help = active?;
     if !help.visible {
-        let font = ControlFont::global(crate::gamecpp::startup::FONT_U531934);
+        let font = ControlFont::global(crate::gamecpp::startup::FONT_ARIAL12);
         let font = ToolkitFont::new(font.face, font.px, font.bold)?;
         let (_, text_rect) = location_rects(UiRect::new(0.0, 0.0, 399.0, 399.0), 0, false);
         let lines = font.wrap(&help.text, text_rect.width());

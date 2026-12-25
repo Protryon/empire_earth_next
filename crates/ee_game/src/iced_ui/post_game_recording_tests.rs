@@ -121,7 +121,7 @@ impl PostGameHost for Recorded {
     fn campaign_name(&mut self) -> Vec<u8> {
         self.campaign.clone()
     }
-    fn load_campaign(&mut self, name: &[u8], _: &mut ee_sim::World) -> bool {
+    fn load_campaign(&mut self, name: &[u8]) -> bool {
         self.did(format!("load {}", hex(name)));
         self.campaign_loads
     }

@@ -10,6 +10,7 @@ use ee_sim::ids::ClassId;
 use ee_sim::World;
 
 use crate::hud::attributes::{self as hud, ComplexBar, EeScreensHudIcon, EeScreensHudUnit};
+use crate::iced_ui::hud::Background;
 
 #[cfg(test)]
 mod golden;
@@ -155,15 +156,21 @@ pub trait StatusBoxHost {
     fn update_portrait(&mut self, world: &World);
     fn clear_portrait(&mut self, world: &World);
     /// A background panel of the main game form.
-    fn show_background(&mut self, id: u32, shown: bool);
+    fn show_background(&mut self, background: Background, shown: bool);
     /// More attributes than the box has icons.
     fn report_too_many(&mut self, which: IconCount);
 }
 
 // The improvements (`ee/EEImprovementIDs.h`) and string ids (`ee/EEStringIDs.h`) the box sets.
 
-/// The background panels `fill` and `hide_backgrounds` show or hide (the last, 124, is always shown).
-const BACKGROUNDS: [u32; 5] = [100, 111, 112, 113, 124];
+/// The background panels `fill` and `hide_backgrounds` show or hide (the last is always shown).
+const BACKGROUNDS: [Background; 5] = [
+    Background::UnitInfo,
+    Background::UnitInfoTopEdge,
+    Background::UnitInfoTopRight,
+    Background::UnitInfoBottomRight,
+    Background::NoUnitInfo,
+];
 const ICONS: u32 = 9;
 
 /// The name label (and the civilization's, when the box has it), set for a new selection or, on a refresh, when
@@ -271,8 +278,8 @@ pub fn fill<H: StatusBoxHost + ?Sized>(h: &mut H, unit: bool, world: &World) {
         fill_unit(h, world);
     }
     if !h.in_cinematic(world) {
-        for id in BACKGROUNDS {
-            h.show_background(id, unit || id == 124);
+        for background in BACKGROUNDS {
+            h.show_background(background, unit || background == Background::NoUnitInfo);
         }
         if !unit {
             h.clear_portrait(world);
@@ -343,10 +350,10 @@ fn fill_bar<H: StatusBoxHost + ?Sized>(
     h.enable_bar(bar, enabled);
 }
 
-/// The status box's panels hidden, all but 124.
+/// The status box's panels hidden, all but the plain stone.
 pub fn hide_backgrounds<H: StatusBoxHost + ?Sized>(h: &mut H) {
-    for id in BACKGROUNDS {
-        h.show_background(id, id == 124);
+    for background in BACKGROUNDS {
+        h.show_background(background, background == Background::NoUnitInfo);
     }
 }
 

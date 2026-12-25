@@ -4,29 +4,23 @@
 use ee_mods::ui::hud::{HudNow, Line, LineButton, RESOURCES};
 
 use super::hud::*;
+use crate::hud::resource::Resource;
 
-/// The index of the first of the mods' buttons on form 11.
-const FIRST_BUTTON: u32 = 0x1_0000;
 /// How many buttons a line takes at the game's distance. More stand closer, and are smaller where they would touch.
 const FREE_PLACES: f32 = 4.0;
 /// The control and the picture of each of [`RESOURCES`].
-const RESOURCE_CONTROLS: [(u32, u32); RESOURCES.len()] = [
-    (CTL_FOOD, BG_ICON_FOOD),
-    (CTL_WOOD, BG_ICON_WOOD),
-    (CTL_STONE, BG_ICON_STONE),
-    (CTL_GOLD, BG_ICON_GOLD),
-    (CTL_IRON, BG_ICON_IRON),
-    (CTL_POPULATION, BG_ICON_POPULATION),
+const RESOURCE_CONTROLS: [(Control, Background); RESOURCES.len()] = [
+    (Control::Resource(Resource::Food), Background::Food),
+    (Control::Resource(Resource::Wood), Background::Wood),
+    (Control::Resource(Resource::Stone), Background::Stone),
+    (Control::Resource(Resource::Gold), Background::Gold),
+    (Control::Resource(Resource::Iron), Background::Iron),
+    (Control::Population, Background::Population),
 ];
 
-/// The mods' button that a control of form 11 is.
-pub(crate) fn button_of(control: u32) -> Option<usize> {
-    control.checked_sub(FIRST_BUTTON).map(|at| at as usize)
-}
-
 /// The name of a mod's button, for the tests that click it.
-pub(super) fn button_name(control: u32) -> &'static str {
-    let button = button_of(control).and_then(|at| crate::mods::active().screens.line_buttons.get(at));
+pub(super) fn button_name(button: usize) -> &'static str {
+    let button = crate::mods::active().screens.line_buttons.get(button);
     button.map_or("", |b| &b.name)
 }
 
@@ -49,10 +43,10 @@ impl Form11Db {
     pub(super) fn add_buttons(&mut self, buttons: &[LineButton]) {
         for (at, button) in buttons.iter().enumerate() {
             let (last, before) = match button.line {
-                Line::Alerts => (CTL_LARGE_CIV_BUILDER_ALERT, CTL_LARGE_SCEN_BRIEFING_ALERT),
-                Line::TopBar => (CTL_CIV_BUILDER, CTL_DIPLOMACY),
+                Line::Alerts => (Control::CivBuilderAlert, Control::BriefingAlert),
+                Line::TopBar => (Control::CivBuilder, Control::Diplomacy),
             };
-            let control = |index| self.controls.iter().find(|c| c.index == index);
+            let control = |control| self.controls.iter().find(|c| c.control == control);
             let (Some(last), Some(before)) = (control(last), control(before)) else { continue };
             let of_line = |buttons: &[LineButton]| buttons.iter().filter(|b| b.line == button.line).count();
             let rect_frac =
@@ -61,9 +55,9 @@ impl Form11Db {
                 let uv = p.cut.map(|n| i32::try_from(n).unwrap_or_default());
                 Some(SpriteCut { texture: normalize_texture_stem(&p.texture), uv })
             });
-            let index = FIRST_BUTTON + at as u32;
+            let control = Control::Mod(at);
             let made = ControlDef {
-                index,
+                control,
                 rect_frac,
                 normal,
                 pressed,
@@ -73,7 +67,7 @@ impl Form11Db {
                 ..last.clone()
             };
             self.controls.push(made);
-            self.blink_rates.insert(index, button.blink_rate);
+            self.blink_rates.insert(control, button.blink_rate);
         }
     }
 }
@@ -86,7 +80,7 @@ impl Snapshot {
         if hidden == 0 {
             return;
         }
-        let control = |index| db.controls.iter().find(|c| c.index == index).map(|c| c.layout_pixels(size));
+        let control = |control| db.controls.iter().find(|c| c.control == control).map(|c| c.layout_pixels(size));
         let back = |id| db.backgrounds.iter().find(|b| b.id == id);
         let picture = |id| back(id).map(|b| layout_pixels(b.rect_frac, size));
         let places: Option<Vec<_>> =
@@ -99,25 +93,25 @@ impl Snapshot {
             (frac[0], frac[2]) = (frac[0] + by, frac[2] + by);
         };
         let mut rank = 0;
-        for (&(index, id), hidden) in RESOURCE_CONTROLS.iter().zip(now.hidden) {
+        for (&(control, id), hidden) in RESOURCE_CONTROLS.iter().zip(now.hidden) {
             if hidden {
-                self.controls.retain(|c| c.index != index);
+                self.controls.retain(|c| c.control != control);
                 self.backgrounds.retain(|b| b.id != id);
                 continue;
             }
             let (text, icon) = places[rank];
             rank += 1;
-            self.controls.iter_mut().filter(|c| c.index == index).for_each(|c| to(&mut c.rect_frac, text + moved));
+            self.controls.iter_mut().filter(|c| c.control == control).for_each(|c| to(&mut c.rect_frac, text + moved));
             self.backgrounds.iter_mut().filter(|b| b.id == id).for_each(|b| to(&mut b.rect_frac, icon + moved));
         }
-        let Some(at) = self.backgrounds.iter().position(|b| b.id == BG_RESOURCE_BAR) else { return };
+        let Some(at) = self.backgrounds.iter().position(|b| b.id == Background::ResourceBar) else { return };
         let tiles = |id| match back(id) {
             Some(BgDef { fill: BgFillSpec::Tiled { across, .. }, rect_frac, .. }) => {
                 Some(across / (rect_frac[2] - rect_frac[0]))
             }
             _ => None,
         };
-        let (Some(bar), Some(stone)) = (tiles(BG_RESOURCE_BAR), tiles(BG_NO_UNIT_INFO)) else { return };
+        let (Some(bar), Some(stone)) = (tiles(Background::ResourceBar), tiles(Background::NoUnitInfo)) else { return };
         let [left, top, right, bottom] = self.backgrounds[at].rect_frac;
         let (pixel, moved) = (1.0 / size.0, moved / size.0);
         let (first, last) = (left + moved, right + moved - step * hidden as f32 / size.0);
@@ -127,12 +121,12 @@ impl Snapshot {
             across: Some(tiles * (right - left)),
         };
         let parts = if hidden == RESOURCES.len() {
-            vec![part(BG_NO_UNIT_INFO, stone, left, right)]
+            vec![part(Background::NoUnitInfo, stone, left, right)]
         } else {
             vec![
-                part(BG_NO_UNIT_INFO, stone, left, first - pixel),
-                part(BG_RESOURCE_BAR, bar, first, last),
-                part(BG_NO_UNIT_INFO, stone, last + pixel, right),
+                part(Background::NoUnitInfo, stone, left, first - pixel),
+                part(Background::ResourceBar, bar, first, last),
+                part(Background::NoUnitInfo, stone, last + pixel, right),
             ]
         };
         self.backgrounds.splice(at..=at, parts);

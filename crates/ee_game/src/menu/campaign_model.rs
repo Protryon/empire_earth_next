@@ -38,14 +38,14 @@ pub trait CampaignModelHost {
     fn set_field(&mut self, field: Field, text: &[u8]);
     fn scenarios(&mut self) -> Vec<Vec<u8>>;
     fn set_scenarios(&mut self, lines: &[Vec<u8>]);
-    fn load(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> (bool, Vec<u8>);
+    fn load(&mut self, name: &[u8]) -> (bool, Vec<u8>);
     fn save(&mut self, sim_world: &mut ee_sim::World) -> (bool, Vec<u8>);
     fn list(&mut self, sim_world: &mut ee_sim::World) -> (bool, Vec<u8>, Vec<Vec<u8>>);
     fn delete(&mut self, name: &[u8]) -> bool;
     fn reset_begin(&mut self);
     fn files(&mut self, directory: Directory) -> Vec<Vec<u8>>;
     fn extension(&mut self, directory: Directory) -> Vec<u8>;
-    fn built_in(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> bool;
+    fn built_in(&mut self, name: &[u8]) -> bool;
     fn check(&mut self, quiet: bool, name: &[u8]) -> bool;
 }
 
@@ -239,14 +239,14 @@ impl CampaignModel {
 
     /// `Reset`: the user campaigns and the scenarios not in the campaign (sorted); a campaign scenario whose archived
     /// copy differs from the file warns once.
-    pub fn reset<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    pub fn reset<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H) -> bool {
         h.reset_begin();
         let files = h.files(Directory::Campaigns);
         let extension = h.extension(Directory::Campaigns);
         self.campaigns.clear();
         for file in &files {
             let name = strip_extension(file, &extension);
-            if !h.built_in(&name, sim_world) {
+            if !h.built_in(&name) {
                 self.campaigns.push(name);
             }
         }
@@ -292,25 +292,20 @@ impl CampaignModel {
         if !saved {
             return false;
         }
-        let r = self.reset(h, sim_world);
+        let r = self.reset(h);
         self.password_entered = false;
         r
     }
 
     /// `Load`: a campaign by name, the lists rescanned, locked until its password is entered.
-    pub fn load<H: CampaignModelHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        name: &[u8],
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
+    pub fn load<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, name: &[u8]) -> bool {
         self.error.clear();
-        let (loaded, error) = h.load(name, sim_world);
+        let (loaded, error) = h.load(name);
         self.error = error;
         if !loaded {
             return false;
         }
-        let r = self.reset(h, sim_world);
+        let r = self.reset(h);
         self.password_entered = false;
         self.is_new = false;
         self.password.clear();

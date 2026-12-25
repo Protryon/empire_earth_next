@@ -300,6 +300,7 @@ pub(crate) const NONE: u32 = u32::MAX;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::ai::seat::ComputerEngine;
 
     fn player(slot: u8) -> PlayerId {
         PlayerId::new(slot).unwrap()
@@ -320,7 +321,7 @@ mod tests {
         OptionCpuOnly(PlayerId, bool),
         AiFlags(PlayerId, [bool; EE_SCREENS_SEPL_AI_COUNT]),
         Citizens(PlayerId, i32),
-        ApplyEngine(PlayerId, u32),
+        ApplyEngine(PlayerId, ComputerEngine),
         Population(i32),
         Wonders(i32),
         Rule(Rule, bool),
@@ -338,7 +339,7 @@ mod tests {
         players: u32,
         computer: bool,
         current_epoch: u32,
-        engines: [u32; 17],
+        engines: [ComputerEngine; 17],
         on_post: Option<std::rc::Rc<Players>>,
         names: std::collections::HashMap<PlayerId, Vec<u8>>,
     }
@@ -435,10 +436,10 @@ mod tests {
         fn set_option_cpu_only(&mut self, player: PlayerId, cpu_only: bool, _: &mut ee_sim::World) {
             self.log.push(Event::OptionCpuOnly(player, cpu_only));
         }
-        fn option_engine(&mut self, player: PlayerId, _: &ee_sim::World) -> u32 {
+        fn option_engine(&mut self, player: PlayerId, _: &ee_sim::World) -> ComputerEngine {
             self.engines[player.index()]
         }
-        fn set_option_engine(&mut self, player: PlayerId, engine: u32, _: &mut ee_sim::World) {
+        fn set_option_engine(&mut self, player: PlayerId, engine: ComputerEngine, _: &mut ee_sim::World) {
             self.engines[player.index()] = engine;
         }
         fn ai_flags(&mut self, _: PlayerId, _: &ee_sim::World) -> [bool; EE_SCREENS_SEPL_AI_COUNT] {
@@ -453,7 +454,7 @@ mod tests {
         fn set_citizens(&mut self, player: PlayerId, percent: i32, _: &mut ee_sim::World) {
             self.log.push(Event::Citizens(player, percent));
         }
-        fn apply_engine(&mut self, player: PlayerId, engine: u32, _: &mut ee_sim::World) {
+        fn apply_engine(&mut self, player: PlayerId, engine: ComputerEngine, _: &mut ee_sim::World) {
             self.log.push(Event::ApplyEngine(player, engine));
         }
         fn unit_limits(&mut self, _: &ee_sim::World) -> UnitLimits {
@@ -725,38 +726,38 @@ mod tests {
         let (mut h, tab, _) = made(sim_world);
         let row = tab.rows[2];
         h.computer = true;
-        h.engines[2] = 1;
+        h.engines[2] = ComputerEngine::Random;
         row.load(&mut h, &tab.model, sim_world);
         row.show(&mut h, PlayerPage::Players, &tab.model, sim_world);
         assert!(tab.model.edit().player_engines[2].shown);
-        tab.model.edit().player_engines[2].select(3);
+        tab.model.edit().player_engines[2].select(ComputerEngine::Listed(1));
         tab.copy_first_to_all(&mut h, sim_world);
         row.show(&mut h, PlayerPage::Resources, &tab.model, sim_world);
         assert!(!tab.model.edit().player_engines[2].shown);
         tab.apply_row(&mut h, player(2), sim_world);
-        assert_eq!(h.engines[2], 3);
-        assert!(h.log.contains(&Event::ApplyEngine(player(2), 3)));
+        assert_eq!(h.engines[2], ComputerEngine::Listed(1));
+        assert!(h.log.contains(&Event::ApplyEngine(player(2), ComputerEngine::Listed(1))));
         row.load(&mut h, &tab.model, sim_world);
-        assert_eq!(tab.model.edit().player_engines[2].to_save(), Some(3));
+        assert_eq!(tab.model.edit().player_engines[2].to_save(), Some(ComputerEngine::Listed(1)));
 
         h.log.clear();
-        h.engines[2] = 99;
+        h.engines[2] = ComputerEngine::Listed(97);
         row.load(&mut h, &tab.model, sim_world);
         tab.apply_row(&mut h, player(2), sim_world);
-        assert_eq!(h.engines[2], 99);
+        assert_eq!(h.engines[2], ComputerEngine::Listed(97));
         assert!(!h.log.iter().any(|e| matches!(e, Event::ApplyEngine(..))));
-        tab.model.edit().player_engines[2].select(0);
+        tab.model.edit().player_engines[2].select(ComputerEngine::Classic);
         tab.apply_row(&mut h, player(2), sim_world);
-        assert_eq!(h.engines[2], 0);
+        assert_eq!(h.engines[2], ComputerEngine::Classic);
 
         h.log.clear();
         h.computer = false;
-        h.engines[2] = 4;
+        h.engines[2] = ComputerEngine::Listed(2);
         row.load(&mut h, &tab.model, sim_world);
         row.show(&mut h, PlayerPage::Players, &tab.model, sim_world);
         assert!(!tab.model.edit().player_engines[2].shown);
         tab.apply_row(&mut h, player(2), sim_world);
-        assert_eq!(h.engines[2], 4);
+        assert_eq!(h.engines[2], ComputerEngine::Listed(2));
         assert!(!h.log.iter().any(|e| matches!(e, Event::ApplyEngine(..))));
     }
 

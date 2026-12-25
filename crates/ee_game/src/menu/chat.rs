@@ -91,8 +91,8 @@ pub(crate) trait ChatInputHost: ChatInputView {
     fn keyboard_captured(&mut self) -> bool;
     fn set_tab_stop(&mut self, stop: u32);
     fn mouse_inside(&mut self) -> bool;
-    /// The main game form closed: the result.
-    fn close(&mut self) -> i32;
+    /// The main game form closed.
+    fn close(&mut self);
 
     fn has_player(&mut self, world: &World) -> bool;
     /// The number of the player's recipients ([`Recipient::chat_type`]).
@@ -202,14 +202,14 @@ fn open_log(h: &mut impl ChatLogHost, world: &mut World) {
     h.scroll_to_end();
 }
 
-/// An event of the chat's input -> its result.
-pub(crate) fn input_event(h: &mut impl ChatInputHost, event: ChatEvent, world: &mut World) -> i32 {
+/// An event of the chat's input.
+pub(crate) fn input_event(h: &mut impl ChatInputHost, event: ChatEvent, world: &mut World) {
     match event {
         ChatEvent::Open => open(h, world),
         ChatEvent::Close => h.clear_hot_keys(),
         ChatEvent::Cancel => {
             if !h.mouse_inside() {
-                return h.close();
+                h.close();
             }
         }
         ChatEvent::Send => {
@@ -222,14 +222,14 @@ pub(crate) fn input_event(h: &mut impl ChatInputHost, event: ChatEvent, world: &
                 }
                 h.send_chat(sent_part(&text));
             }
-            return h.close();
+            h.close();
         }
         ChatEvent::KeyboardFocus => {
             if !h.keyboard_captured() {
                 h.set_tab_stop(1);
             }
         }
-        ChatEvent::Escape => return h.close(),
+        ChatEvent::Escape => h.close(),
         ChatEvent::NextType => cycle(h, false),
         ChatEvent::PreviousType => cycle(h, true),
         ChatEvent::ToAll => h.send_recipient(Recipient::All),
@@ -237,7 +237,6 @@ pub(crate) fn input_event(h: &mut impl ChatInputHost, event: ChatEvent, world: &
         ChatEvent::ToEnemies => h.send_recipient(Recipient::Enemies),
         ChatEvent::ToCustom => h.send_recipient(Recipient::Custom),
     }
-    0
 }
 
 /// An event of the chat log.

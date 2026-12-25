@@ -15,7 +15,6 @@
 use crate::rts::mouse::PointerShape;
 use ee_sim::ids::FamilyId;
 
-use crate::hud::hud_ctl::EeScreensPoint;
 use crate::hud::main_form::*;
 use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
@@ -294,8 +293,8 @@ pub enum MouseMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBuildWallFields {
     pub state: u32,
-    pub start: EeScreensPoint,
-    pub end: EeScreensPoint,
+    pub start: Ge2DPoint,
+    pub end: Ge2DPoint,
     /// None until one is started.
     pub technology: Option<ee_sim::ids::TechnologyId>,
     pub player: Option<PlayerId>,
@@ -369,7 +368,7 @@ impl UnitTools {
 impl EeScreensBuildWallFields {
     /// `EEUIBuildWall()`: no start, no points (-99, -99), no technology.
     pub const fn new(editor: bool) -> Self {
-        let none = EeScreensPoint { x: -99.0, y: -99.0 };
+        let none = Ge2DPoint { x: -99.0, y: -99.0 };
         Self { state: 0, start: none, end: none, technology: None, player: None, editor }
     }
 }
@@ -958,8 +957,8 @@ impl Modes {
 }
 
 /// A tile's centre (`theTile.GetX() + 0.5f` of the tile's long).
-fn centre(tile: [i64; 2]) -> EeScreensPoint {
-    EeScreensPoint { x: tile[0] as i32 as f32 + 0.5, y: tile[1] as i32 as f32 + 0.5 }
+fn centre(tile: [i64; 2]) -> Ge2DPoint {
+    Ge2DPoint { x: tile[0] as i32 as f32 + 0.5, y: tile[1] as i32 as f32 + 0.5 }
 }
 
 /// `EEUIBuildWall::Update` (0x2564df): a left release in the view fixes the start (then builds each segment and
@@ -1002,7 +1001,7 @@ pub(crate) fn wall_update(
         }
         let (tx, ty) = (tile[0] as i32 as f32, tile[1] as i32 as f32);
         let (start, end) = wall.get(|w| (w.start, w.end));
-        let off = |p: EeScreensPoint| floor(p.x) as f32 != tx || floor(p.y) as f32 != ty;
+        let off = |p: Ge2DPoint| floor(p.x) as f32 != tx || floor(p.y) as f32 != ty;
         if off(start) && off(end) {
             if wall.get(|w| w.state) == 0 {
                 h.preview_wall(&[[tile[0] as i32, tile[1] as i32]], world);
@@ -1011,8 +1010,7 @@ pub(crate) fn wall_update(
                 wall.set(|w| w.end = centre(tile));
                 let (start, end) = wall.get(|w| (w.start, w.end));
                 let mut tiles = Vec::new();
-                Ge2DPoint::new(start.x, start.y)
-                    .interpolate_to(Ge2DPoint::new(end.x, end.y), 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
+                start.interpolate_to(end, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
                 h.preview_wall(&tiles, world);
             }
         }

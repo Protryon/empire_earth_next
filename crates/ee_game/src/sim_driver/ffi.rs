@@ -8,13 +8,10 @@ use super::driver;
 use super::host::{CppGame, Game};
 use super::options::{self, Command, Options, Process};
 
-/// The driver's answer to [`sim_driver_main`] when the game goes on (the game's own entry next).
-pub const EE_SIM_DRIVER_CONTINUE: i32 = -1;
-
 /// EE-SIM's entry: the command line parsed, the driver made over the host, the output files opened, the switches
-/// and the environment set -> [`EE_SIM_DRIVER_CONTINUE`], or the exit code (0 after --help, 64 a bad command
-/// line, 66 a file that cannot be opened).
-pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> i32 {
+/// and the environment set; then the game goes on with its own entry. Else the exit code (0 after --help, 64 a bad
+/// command line, 66 a file that cannot be opened).
+fn start(owner: &crate::sim_world::WorldCell, args: &[String]) -> Result<(), i32> {
     let start = Instant::now();
     let game = CppGame;
     let mut o = Options::default();
@@ -26,11 +23,11 @@ pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> 
         Command::Run => {}
         Command::Help => {
             game.write(1, options::USAGE.as_bytes(), true);
-            return 0;
+            return Err(0);
         }
         Command::Bad(e, code) => {
             error(e);
-            return code;
+            return Err(code);
         }
     }
     let games: Option<Box<dyn std::io::BufRead + Send>> = if p.games.is_empty() {
@@ -42,7 +39,7 @@ pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> 
             Ok(f) => Some(Box::new(BufReader::new(f))),
             Err(_) => {
                 error(format!("cannot read --games {}", p.games));
-                return 66;
+                return Err(66);
             }
         }
     };
@@ -58,7 +55,7 @@ pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> 
                 .as_bytes(),
                 true,
             );
-            return 66;
+            return Err(66);
         }
     };
     d.start_process(owner);
@@ -66,32 +63,29 @@ pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> 
     ee_base::plat_core::sim::set_debug_handler(sim_driver_debug);
     #[cfg(windows)]
     super::fault::install("EE-SIM");
-    EE_SIM_DRIVER_CONTINUE
+    Ok(())
 }
 
-/// EESimMain (was EESim.cpp's): EE-SIM's run. The driver's options and switches ([`sim_driver_main`]: the screens'
+/// EESimMain (was EESim.cpp's): EE-SIM's run. The driver's options and switches ([`start`]: the screens'
 /// the debug output, the Windows fault report and Linux's dummy video); then on Windows the game's own
 /// [`crate::gamecpp::entry::run`] (no command line), whose return ends the run; on POSIX the fault report (not under
-/// a sanitizer: its own report is better) and -1: the POSIX main goes on with the game (gamecpp posix_main.rs,
-/// `ee-aoc --sim`).
-pub fn sim_main(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 {
+/// a sanitizer: its own report is better), and the POSIX main goes on with the game (gamecpp posix_main.rs,
+/// `ee-aoc --sim`). `Err`: the exit code of a run that is over.
+pub fn sim_main(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> Result<(), i32> {
     let cli = if args.len() > 1 { &args[1..] } else { &[] };
-    let code = sim_driver_main(owner, cli);
-    if code != EE_SIM_DRIVER_CONTINUE {
-        return code;
-    }
+    start(owner, cli)?;
     #[cfg(windows)]
     {
         let result = crate::gamecpp::entry::run(owner, "");
         sim_driver_game_ended(result); // (does not return)
-        4
+        Err(4)
     }
     #[cfg(unix)]
     {
         if !super::fault::sanitized() {
             super::fault::install_posix();
         }
-        EE_SIM_DRIVER_CONTINUE
+        Ok(())
     }
 }
 

@@ -127,9 +127,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 
     let skip = sim_skip(&byte_args);
     let mut game_args = args;
     if skip >= 0 {
-        let result = crate::sim_driver::ffi::sim_main(owner, &args[skip as usize..]);
-        if result != -1 {
-            return result;
+        if let Err(code) = crate::sim_driver::ffi::sim_main(owner, &args[skip as usize..]) {
+            return code;
         }
         game_args = &args[..1.min(args.len())]; // the simulation's own options are not the game's command line
     }

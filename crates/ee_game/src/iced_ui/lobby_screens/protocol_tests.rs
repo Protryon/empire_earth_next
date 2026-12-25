@@ -891,7 +891,10 @@ fn dropdown_staging_choices_emit_network_lobby_actions() {
     let _ = l.staging_action(ws::Action::SetGameSpeed(3));
     let _ = l.staging_action(ws::Action::SetSlotKind {
         slot: 2,
-        kind: ws::SlotKind::Computer(ws::ComputerChoice { engine: 2, difficulty: Some(2) }),
+        kind: ws::SlotKind::Computer(ws::ComputerChoice {
+            engine: ee_sim::ai::seat::ComputerEngine::Listed(0),
+            difficulty: Some(2),
+        }),
     });
     let _ = l.staging_action(ws::Action::SetSlotTeam { slot: 1, team: ws::TeamChoice::Numbered(4) });
     let _ = l.staging_action(ws::Action::SetObserverKind { slot: 0, kind: ws::ObserverKind::Closed });

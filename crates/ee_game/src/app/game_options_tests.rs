@@ -2,6 +2,7 @@
 
 use crate::app::game_options::*;
 use crate::app::save_io::*;
+use ee_sim::ai::seat::ComputerEngine;
 
 #[test]
 fn stock_population_limits_match_the_pre_game_defaults() {
@@ -158,7 +159,7 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
         p.is_local = i == 0;
         p.is_ready = i % 2 == 1;
         p.b36 = i % 3 != 0;
-        p.engine = (i % 6) as _;
+        p.engine = ComputerEngine::from_number(i as u32 % 6);
     }
     let f = File {
         names: (0..ee_sim::ids::LobbySeat::COUNT).map(|i| format!("slot {i}")).collect(),
@@ -171,7 +172,7 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
 #[test]
 fn defaults_are_the_constructors() {
     let p = EeAppOptionsPlayerFields::open();
-    assert_eq!((p.kind, p.loaded_type, p.b36, p.engine), (3, 3, true, 0));
+    assert_eq!((p.kind, p.loaded_type, p.b36, p.engine), (3, 3, true, ComputerEngine::Classic));
     let o = options_default(&limits());
     assert_eq!((o.epoch_start, o.epoch_end, o.unit_limit, o.map_size, o.game_speed), (15, 14, 50, 1, 1));
     assert_eq!((o.wonders_for_victory, o.victory, o.b407, o.cheat_codes), (3, true, true, false));
@@ -240,7 +241,7 @@ fn old_saves_renumber_the_engine_and_lack_the_map_name() {
     let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
     let mut o2 = options_default(&limits());
     load(&mut g, &mut o2, &mut p2, 0, 252, &limits());
-    let engines: Vec<_> = p2.iter().map(|p| p.engine).collect();
+    let engines: Vec<_> = p2.iter().map(|p| p.engine.number()).collect();
     assert_eq!(&engines[..6], &[0, 2, 1, 0, 0, 0]);
     // before 0.200 the map name is not read (nor, before 0.251, the engine): the save without each slot's engine
     // and the map name
@@ -256,7 +257,7 @@ fn old_saves_renumber_the_engine_and_lack_the_map_name() {
     assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 199, &limits()), 0);
     assert_eq!(g.at, g.bytes.len());
     assert!(!g.loaded.contains(&Text::MapName));
-    assert_eq!((o2.campaign_checksum, p2[5].engine, p2[15].color), (0xdead_beef, 0, 0));
+    assert_eq!((o2.campaign_checksum, p2[5].engine, p2[15].color), (0xdead_beef, ComputerEngine::Classic, 0));
     assert!(g.loaded.contains(&Text::Scenario));
 }
 
