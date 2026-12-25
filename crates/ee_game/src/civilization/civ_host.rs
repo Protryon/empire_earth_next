@@ -9,7 +9,8 @@ use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
 use ee_sim::tech::civ_file::Civilization;
 
-use crate::civilization::civ_load::load_civilization;
+use crate::civilization::civ_builder::{BuilderError, BuilderResult};
+use crate::civilization::civ_load::load_with_fallback;
 use crate::civilization::civ_whole::*;
 use crate::civilization::saved_file::{self, SaveError};
 use crate::civilization::CivSource;
@@ -80,7 +81,7 @@ impl<C: Cpp> CivCatalog for Host<C> {
     fn string(&mut self, id: u32) -> LangString {
         let mut text = Vec::new();
         let error = self.io.cbh_string(id, EeScreensShimOut::of(&mut text));
-        LangString { error, text }
+        LangString { missing: error != 0, text }
     }
     fn percent(&mut self, value: f32) -> Vec<u8> {
         let format = self.string(string_ids::IDS_FORMAT_PERCENT_6_2G).text;
@@ -161,11 +162,17 @@ impl<C: Cpp> CivGame for Host<C> {
     fn is_multiplayer(&mut self) -> bool {
         self.io.cbh_multiplayer()
     }
-    fn game_result(&mut self, sim_world: &ee_sim::World) -> i32 {
-        self.io.cbh_game_result(sim_world)
+    fn has_game_result(&mut self, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_has_game_result(sim_world)
     }
-    fn pause(&mut self) -> i32 {
-        self.io.cbh_pause()
+    fn pause(&mut self) -> BuilderResult<bool> {
+        // The original permits opening with an existing pause or a refused pause,
+        // but the builder must not unpause the game on either path.
+        match self.io.cbh_pause() {
+            0 => Ok(true),
+            2 | 9 => Ok(false),
+            _ => Err(BuilderError::Pause),
+        }
     }
     fn unpause(&mut self) {
         self.io.cbh_unpause();
@@ -249,19 +256,9 @@ impl<C: Cpp> CivGame for Host<C> {
             c.cbh_reset_players(&players);
         }
     }
-    // the game's file, else (into the same name and upgrades) the user's
-    fn load_civilization_file(&mut self, name: &[u8], sim_world: &ee_sim::World) -> Result<Civilization, i32> {
-        let (mut civ_name, mut upgrades) = (Vec::new(), Vec::new());
+    fn load_civilization_file(&mut self, name: &[u8], sim_world: &ee_sim::World) -> ee_base::fs::Result<Civilization> {
         let files = self.files.get_or_init(|| CivilizationFiles::from_world(sim_world));
-        let mut result = load_civilization(&mut self.io, files, name, false, &mut civ_name, &mut upgrades);
-        if result != 0 {
-            result = load_civilization(&mut self.io, files, name, true, &mut civ_name, &mut upgrades);
-        }
-        if result == 0 {
-            Ok(Civilization { name: civ_name, upgrades })
-        } else {
-            Err(result)
-        }
+        load_with_fallback(&mut self.io, files, name).map(|(choice, _)| choice)
     }
 }
 
@@ -313,13 +310,24 @@ mod tests {
     }
 
     #[test]
+    fn only_a_successful_pause_needs_an_unpause() {
+        let mut fake = Fake::default();
+        fake.answer("cbh_pause", &[0, 2, 9, 6]);
+        let mut h = host(fake);
+        assert_eq!(h.pause(), Ok(true));
+        assert_eq!(h.pause(), Ok(false));
+        assert_eq!(h.pause(), Ok(false));
+        assert_eq!(h.pause(), Err(BuilderError::Pause));
+    }
+
+    #[test]
     fn the_load_tries_the_users_directory_after_the_games() {
         let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
         // the game's file does not open; the user's is read into the same name
         fake.answer("civl_file", &[3, 4]);
         let mut h = host(fake);
-        assert_eq!(h.load_civilization_file(b"x", sim_world), Err(4));
+        assert_eq!(h.load_civilization_file(b"x", sim_world), Err(ee_base::fs::Error::NotOpen));
         let calls = h.io.calls();
         let (game, user) = (calls.find("civl_directory(false, out)").unwrap(), calls.find("civl_directory(true, out)"));
         assert!(user.is_some_and(|u| u > game), "{calls}");

@@ -171,7 +171,7 @@ pub trait CivChoiceHost {
     fn civilization_name(&mut self, index: u32) -> Option<Vec<u8>>;
     fn civilization_file(&mut self, index: u32) -> Option<Vec<u8>>;
     /// A civilization file loaded from the civilizations' directory; the loader's error.
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32>;
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> ee_base::fs::Result<Civilization>;
     /// A civilization requested for the current player (`EEMCivUpgradesRequested`: to the server in a multiplayer
     /// session, else executed at once).
     fn request(&mut self, civilization: &Civilization, sim_world: &mut ee_sim::World);
@@ -304,7 +304,7 @@ pub trait ChoiceCalls<C: CivChoiceGame> {
     fn civilization_name(&mut self, catalog: &C, i: u32) -> Option<Vec<u8>>;
     fn civilization_file(&mut self, catalog: &C, i: u32) -> Option<Vec<u8>>;
     /// A civilization file loaded for the form; the loader's error.
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32>;
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> ee_base::fs::Result<Civilization>;
     /// A civilization requested for the current player.
     fn request(&mut self, civilization: &Civilization, sim_world: &mut ee_sim::World);
     /// `gWorld.PauseGame()`.
@@ -394,7 +394,7 @@ impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
     fn civilization_file(&mut self, index: u32) -> Option<Vec<u8>> {
         self.game.civilization_file(self.cb, index)
     }
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32> {
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> ee_base::fs::Result<Civilization> {
         self.game.load(file, sim_world)
     }
     fn request(&mut self, civilization: &Civilization, sim_world: &mut ee_sim::World) {

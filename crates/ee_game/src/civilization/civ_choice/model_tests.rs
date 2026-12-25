@@ -22,7 +22,7 @@ enum Call {
 struct Game {
     calls: Vec<Call>,
     /// the loader's error
-    load: Option<u32>,
+    load: Option<ee_base::fs::Error>,
     /// the civilizations' names and files
     civs: Vec<(&'static str, &'static str)>,
 }
@@ -41,7 +41,7 @@ impl ChoiceCalls<Tables> for Game {
     fn civilization_file(&mut self, _: &Tables, i: u32) -> Option<Vec<u8>> {
         self.civs.get(i as usize).map(|c| c.1.as_bytes().to_vec())
     }
-    fn load(&mut self, file: &[u8], _sim_world: &mut ee_sim::World) -> Result<Civilization, u32> {
+    fn load(&mut self, file: &[u8], _sim_world: &mut ee_sim::World) -> ee_base::fs::Result<Civilization> {
         self.calls.push(Call::Load(String::from_utf8_lossy(file).into()));
         self.load.map_or_else(|| Ok(loaded()), Err)
     }
@@ -83,9 +83,9 @@ impl CivCatalog for Tables {
             21 => "Romans",
             102 => "Cat 2",
             203 => "Lvl 3",
-            _ => return LangString { error: 3, text: Vec::new() },
+            _ => return LangString { missing: true, text: Vec::new() },
         };
-        LangString { error: 0, text: text.into() }
+        LangString { missing: false, text: text.into() }
     }
     fn percent(&mut self, _: f32) -> Vec<u8> {
         b"25%".to_vec()
@@ -181,7 +181,7 @@ fn a_posted_load_shows_the_upgrades_or_the_error() {
     );
     assert!(!state.form.label_shown);
     // a file that does not load: the selection back to the first civilization, the error in the label
-    game.load = Some(4);
+    game.load = Some(ee_base::fs::Error::NotOpen);
     let civs = &mut state.form.civs;
     civs.select(2, false);
     run(&mut game, &mut tables, &mut state, CivChoiceEvent::Select, sim_world);

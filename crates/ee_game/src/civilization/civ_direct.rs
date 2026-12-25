@@ -100,8 +100,8 @@ pub(crate) fn cbh_custom_civs(sim_world: &ee_sim::World) -> bool {
 }
 
 /// `gWorld.GetCurrentPlayer()->GetGameResult()`.
-pub(crate) fn cbh_game_result(sim_world: &ee_sim::World) -> i32 {
-    read_current_saved(sim_world, |saved| saved.game_result as i32)
+pub(crate) fn cbh_has_game_result(sim_world: &ee_sim::World) -> bool {
+    read_current_saved(sim_world, |saved| saved.game_result != 0)
 }
 
 /// Capture the live options once before validating an upgrade request.
@@ -180,12 +180,12 @@ pub(crate) fn cbh_civ_max(source: CivSource, sim_world: &ee_sim::World) -> i32 {
 
 /// `gWorld.PauseGame()`.
 pub(crate) fn cbh_pause() -> i32 {
-    crate::gamecpp::world::pause(true) as i32
+    crate::gamecpp::world::pause(true)
 }
 
 /// `gWorld.UnpauseGame()`.
-pub(crate) fn cbh_unpause() -> i32 {
-    crate::gamecpp::world::pause(false) as i32
+pub(crate) fn cbh_unpause() {
+    crate::gamecpp::world::pause(false);
 }
 
 /// The upgrades of `civ->GetPurchasedUpgrades()`.

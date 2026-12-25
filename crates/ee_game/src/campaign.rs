@@ -252,12 +252,8 @@ impl CampaignProgress {
         let file = civilization_file(&previous.key);
         extract_civilization(archive_member(&archive, &file)?, &file)?;
         let player = crate::gamecpp::map::local(sim_world);
-        let applied = Error::check(crate::civilization::civ_whole_ffi::apply_civilization_file(
-            owner,
-            &previous.key,
-            player,
-            sim_world,
-        ));
+        let applied =
+            crate::civilization::civ_whole_ffi::apply_civilization_file(owner, &previous.key, player, sim_world);
         if applied.is_ok() && previous.civ_points != 0 {
             crate::civilization::civ_add_points(crate::gamecpp::map::local(sim_world), previous.civ_points, sim_world);
         }

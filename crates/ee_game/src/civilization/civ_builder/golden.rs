@@ -59,12 +59,16 @@ impl World {
         self.results[RESULT_NAMES.iter().position(|n| *n == name).unwrap()]
     }
     /// The call `line` of the helper `name`, with its drawn result.
-    fn called(&mut self, name: &str, line: &str) -> i32 {
+    fn called(&mut self, name: &str, line: &str) -> BuilderResult {
         let r = self.result_of(name);
         self.out.push(format!("  {line} -> {r}"));
-        r
+        if r == 0 {
+            Ok(())
+        } else {
+            Err(BuilderError::Recorded(r))
+        }
     }
-    fn r(&mut self, name: &str) -> i32 {
+    fn r(&mut self, name: &str) -> BuilderResult {
         self.called(name, name)
     }
 }
@@ -81,32 +85,30 @@ impl CivBuilderHost for World {
     fn is_multiplayer(&mut self) -> bool {
         self.multi
     }
-    fn show_name_dialog(&mut self, _: &mut ee_sim::World) -> i32 {
+    fn show_name_dialog(&mut self, _: &mut ee_sim::World) -> BuilderResult {
         self.r("shownamedialog")
     }
-    fn typed_name(&mut self, field: NameField) -> Result<Vec<u8>, i32> {
+    fn typed_name(&mut self, field: NameField) -> BuilderResult<Vec<u8>> {
         let (name, text) = match field {
             NameField::Civilization => ("typedname", self.typed[0].clone()),
             NameField::File => ("typedfilename", self.typed[1].clone()),
         };
-        match self.called(name, &format!("{name} '{text}'")) {
-            0 => Ok(text.into_bytes()),
-            error => Err(error),
-        }
+        self.called(name, &format!("{name} '{text}'"))?;
+        Ok(text.into_bytes())
     }
-    fn accept_name(&mut self) -> i32 {
+    fn accept_name(&mut self) -> BuilderResult {
         self.r("acceptname")
     }
-    fn close(&mut self, apply: bool, _: &mut ee_sim::World) -> i32 {
+    fn close(&mut self, apply: bool, _: &mut ee_sim::World) -> BuilderResult {
         self.called("close", &format!("close {}", apply as i32))
     }
-    fn save_as(&mut self, _: &mut ee_sim::World) -> i32 {
+    fn save_as(&mut self, _: &mut ee_sim::World) -> BuilderResult {
         self.r("saveas")
     }
-    fn show_load(&mut self, _: &mut ee_sim::World) -> i32 {
+    fn show_load(&mut self, _: &mut ee_sim::World) -> BuilderResult {
         self.r("showload")
     }
-    fn show_save(&mut self, _: &mut ee_sim::World) -> i32 {
+    fn show_save(&mut self, _: &mut ee_sim::World) -> BuilderResult {
         self.r("showsave")
     }
     fn selected_file(&mut self, dialog: FileDialog) -> Result<Vec<u8>, NoFile> {
@@ -129,26 +131,26 @@ impl CivBuilderHost for World {
             Err(NoFile::NoSelection)
         }
     }
-    fn set_name_from_civilization(&mut self) -> i32 {
+    fn set_name_from_civilization(&mut self) -> BuilderResult {
         let civ = self.civ.clone().unwrap();
         self.out.push(format!("  civname '{civ}'"));
         self.set_name(civ.as_bytes())
     }
-    fn close_form(&mut self) -> i32 {
+    fn close_form(&mut self) -> BuilderResult {
         self.r("closeform")
     }
     fn is_unchanged(&mut self, _: &ee_sim::World) -> bool {
         self.out.push(format!("  unchanged -> {}", self.unchanged as i32));
         self.unchanged
     }
-    fn save_name_selected(&mut self) -> i32 {
+    fn save_name_selected(&mut self) -> BuilderResult {
         self.r("savenameselected")
     }
     fn can_change(&mut self, _: &ee_sim::World) -> bool {
         self.out.push(format!("  canchange -> {}", self.can_change as i32));
         self.can_change
     }
-    fn reset_selection(&mut self, list: UpgradeList) -> i32 {
+    fn reset_selection(&mut self, list: UpgradeList) -> BuilderResult {
         let name = match list {
             UpgradeList::Available => "resetavailable",
             UpgradeList::Bought => "resetbought",
@@ -158,22 +160,22 @@ impl CivBuilderHost for World {
     fn is_locked(&mut self) -> bool {
         self.locked
     }
-    fn buy(&mut self, _: &ee_sim::World) -> i32 {
+    fn buy(&mut self, _: &ee_sim::World) -> BuilderResult {
         self.called("buy", "buy 0")
     }
-    fn return_upgrade(&mut self, _: &ee_sim::World) -> i32 {
+    fn return_upgrade(&mut self, _: &ee_sim::World) -> BuilderResult {
         self.r("return")
     }
     fn points_left(&mut self) -> u32 {
         self.points
     }
-    fn ask_accept(&mut self) -> i32 {
+    fn ask_accept(&mut self) -> BuilderResult {
         self.called("askaccept", &format!("askaccept {}", self.form))
     }
     fn accept_changes(&mut self, _: &mut ee_sim::World) {
         self.out.push("  acceptchanges null".into());
     }
-    fn ask_delete(&mut self, _: FileDialog) -> i32 {
+    fn ask_delete(&mut self, _: FileDialog) -> BuilderResult {
         self.called("askdelete", &format!("askdelete {} {}", self.form, self.entity as i32))
     }
     fn clean_up(&mut self) {
@@ -193,7 +195,7 @@ impl CivBuilderHost for World {
     /// The original only ever hid them, and a builder opened later went without: a bug of its own, mended here.
     fn show_points(&mut self, shown: bool) {
         if !shown {
-            self.r("hidepoints");
+            let _ = self.r("hidepoints");
         }
     }
     fn set_naming_a_save(&mut self, on: bool) -> bool {
@@ -202,10 +204,10 @@ impl CivBuilderHost for World {
     fn set_civilization_name(&mut self, name: &[u8]) {
         self.out.push(format!("  setcivilizationname '{}'", str::from_utf8(name).unwrap()));
     }
-    fn set_name(&mut self, name: &[u8]) -> i32 {
+    fn set_name(&mut self, name: &[u8]) -> BuilderResult {
         self.called("setname", &format!("setname '{}'", str::from_utf8(name).unwrap()))
     }
-    fn load_civilization(&mut self, file: &[u8], _: &mut ee_sim::World) -> i32 {
+    fn load_civilization(&mut self, file: &[u8], _: &mut ee_sim::World) -> BuilderResult {
         self.called("loadcivilization", &format!("loadcivilization '{}'", str::from_utf8(file).unwrap()))
     }
 }
@@ -272,7 +274,15 @@ fn step_of(kind: &str) -> Step {
 
 fn run(w: &mut World, step: Step, sim_world: &mut ee_sim::World) -> i32 {
     match step {
-        Step::Event(event) => return dispatch(w, event, sim_world),
+        Step::Event(event) => {
+            return match dispatch(w, event, sim_world) {
+                Ok(()) => 0,
+                Err(BuilderError::NotFound) => 3,
+                Err(BuilderError::NotAllowed) => 0xd,
+                Err(BuilderError::Recorded(status)) => status,
+                Err(other) => panic!("unexpected live helper error in the event recording: {other:?}"),
+            }
+        }
         Step::Open(flags) => opened(
             w,
             OpenButtons {

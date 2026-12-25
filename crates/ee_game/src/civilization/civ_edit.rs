@@ -155,7 +155,7 @@ impl Editable {
         if h.is_multiplayer() {
             self.is_unchanged(h, sim_world)
         } else {
-            h.game_result(sim_world) == 0
+            !h.has_game_result(sim_world)
         }
     }
 
