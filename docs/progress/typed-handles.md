@@ -851,6 +851,18 @@ git grep -hE '\b(player|player_index|player_id|other|index|slot|sender|target)s?
 | A saved list of towns for a player past the 17 seats | Kept until the first tick, for a player who does not exist. A native save was refused | Read and left out |
 | A purchase by a player whose own number is no seat | Paid for, with no effect | Refused |
 
+### The lands of a random map
+
+- The generator called three numbers a player. A land mass's place in the map's list is a `LandId`. The game's player who starts there is a `PlayerId`. `LandOwner` says whose a land is: `Player(PlayerId)`, or `Neutral(n)` with a count over the lands without a player.
+- `LandOwner::tile_mark` gives the mark of an owner's cells. Before, each place that wrote or tested a mark added 1 or 0x400 itself, chosen by a separate flag.
+- `Map::players` is `Map::lands`, since most entries of a planets map are neutral islands and moons. `player_order`, the order of the neutral lands, is `neutral_order`.
+- The game passes make their units for a `PlayerId`; what stands on nobody's land is `PlayerId::GAIA`'s. A land's player is an `Option<PlayerId>` there, in place of a number and `is_neutral`.
+- One declared change: an "Age of AI" map with more than 1,023 neutral lands marked land 1,024 like land 0. The borrowed script has far fewer.
+
+| Integers for a player, a land or its mark, `rmap/{clumps,game,generator,grid,map,object,resources}.rs`, `rmap_host.rs`, `editor_whole.rs` | Before | After |
+|---|---:|---:|
+| `git grep -hE '\b(player\|owner\|index\|number\|local\|tile_index)s?: (Option<\|Vec<\|&\[)?(i32\|u32\|usize\|i64)\b' <commit> -- <files>` | 42 | 11 |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
