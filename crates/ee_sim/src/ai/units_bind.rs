@@ -721,7 +721,7 @@ fn remember(world: &crate::World, me: &PlayerView<'_>, s: &mut UnitsState, now: 
             }
             let r = s.memory.entry(id).or_default();
             r.player = p as i32;
-            r.unit_type = class.map_or(0, |c| c.unit_type().raw() as i32);
+            r.unit_type = class.map(|c| c.unit_type()).unwrap_or_default();
             r.x = x;
             r.y = y;
             r.hp = u.hit_points() as i32;
@@ -746,12 +746,12 @@ fn forget(
 
 /// The player `p`'s upgrade of class `t`'s attack (rounded) and floored range, if it has one
 fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> Option<(i32, i32)> {
-    world.unit_classes().handle_at(usize::try_from(r.unit_type).ok()?)?;
+    world.class(r.unit_type)?;
     if r.player <= 0 || r.player as u64 >= players {
         return None;
     }
     let owner = installed_player(world, r.player as usize)?;
-    let h = *owner.player().objects.upgrades.get(r.unit_type as usize)?;
+    let h = *owner.player().objects.upgrades.get(r.unit_type.index())?;
     let st = StatsView::from_world_handle(world, h)?;
     Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
 }
@@ -1775,7 +1775,7 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let observer = if f.armed >= 0 { me.view(world) } else { None };
         for (&id, r) in &st.memory {
             if (f.player >= 0 && r.player != f.player)
-                || !f.unit_type.takes(ClassId::from_record(r.unit_type))
+                || !f.unit_type.takes(Some(r.unit_type))
                 || r.seen < since
                 || (buildings >= 0 && r.building != buildings as i32)
             {
@@ -1784,14 +1784,14 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if f.armed >= 0 {
                 let stats = observer
                     .as_ref()
-                    .and_then(|p| p.player().objects.upgrades.get(r.unit_type as usize))
+                    .and_then(|p| p.player().objects.upgrades.get(r.unit_type.index()))
                     .and_then(|&upgrade| StatsView::from_world_handle(world, upgrade));
                 if stats.is_none_or(|st| i32::from(attack_of(&st) != 0.0) != f.armed) {
                     continue;
                 }
             }
             if let Some(cat) = f.category {
-                let class = class_at(world, ClassId::from_record(r.unit_type));
+                let class = class_at(world, Some(r.unit_type));
                 match class {
                     Some(c) if cat == category_class(&c, false) => {}
                     _ => continue,
@@ -1821,7 +1821,7 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let (id, r, name) = s.with(|st| {
             let id = st.sorted[k].id;
             let record = st.memory.get(&id).copied().unwrap_or_default();
-            (id, record, TypeName::read(st, record.unit_type))
+            (id, record, TypeName::read(st, record.unit_type.raw().into()))
         });
         l.create_table(0, 8);
         set_int(l, c"id", id);

@@ -1295,7 +1295,7 @@ impl super::step::UnitStep<'_> {
         if !flaming {
             return SpecialShot::Special;
         }
-        let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+        let power = known::civ_power::FLAMING_ARROWS;
         let ty = self.world.tech().civ.power(power).map(|p| p.unit_type).unwrap_or_default();
         let class = self.world.unit_classes().handle_at(ty as usize);
         let player = crate::world::view::UnitView::from_world_id(self.world, id)

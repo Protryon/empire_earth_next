@@ -131,6 +131,7 @@ pub fn wonder_load(major: u32, minor: u32, file: &mut ee_base::fs::GameFile) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::ids::CivUpgrade;
 
     #[test]
     fn staged_player_prices_use_the_captured_tables_and_reject_stale_purchases() {
@@ -144,32 +145,32 @@ mod tests {
         // A second World lookup while the player is borrowed would panic.
         owner.inspect(|world| {
             world.player_by_handle(player).unwrap();
-            assert_eq!(budget.quote(1, true), (true, 0));
-            assert!(budget.affords_all(&[1, 2], true));
+            assert_eq!(budget.quote(CivUpgrade::new(0, 1), true), (true, 0));
+            assert!(budget.affords_all(&[1, 2].map(|level| CivUpgrade::new(0, level)), true));
         });
         owner.update(|world| {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
-            assert!(budget.commit(civ, 1, 0));
+            assert!(budget.commit(civ, CivUpgrade::new(0, 1), 0));
         });
         assert!(owner.update(|sim_world| replay(owner, Some(player), ReplayKind::Refresh, sim_world)));
         owner.update(|world| {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
-            assert_eq!(civ.purchased_upgrades.as_slice(), &[1]);
+            assert_eq!(civ.purchased_upgrades.as_slice(), &[CivUpgrade::new(0, 1)]);
             assert!(!civ.unchanged);
-            assert!(!budget.commit(civ, 2, 7), "stale purchase list");
+            assert!(!budget.commit(civ, CivUpgrade::new(0, 2), 7), "stale purchase list");
             assert_eq!(civ.available_points, 50);
         });
         let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
         let mut player = owner.update(|world| world.take_player_by_addr(player)).unwrap();
         player.civilization.available_points = 49;
-        assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");
-        assert_eq!(player.civilization.purchased_upgrades.as_slice(), &[1]);
+        assert!(!budget.commit(&mut player.civilization, CivUpgrade::new(0, 2), 7), "stale balance");
+        assert_eq!(player.civilization.purchased_upgrades.as_slice(), &[CivUpgrade::new(0, 1)]);
     }
 
     #[test]
     fn player_and_editor_start_with_an_allocated_empty_civilization() {
         let mut civ = EeGameCivFields::default();
-        civ.deferred_upgrades.push(12);
+        civ.deferred_upgrades.push(CivUpgrade::new(0, 12));
         civ.available_points = 50;
         civ_init(&mut civ);
         assert!(!civ.name.is_null());

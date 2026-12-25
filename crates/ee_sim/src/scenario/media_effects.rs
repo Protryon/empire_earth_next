@@ -176,7 +176,7 @@ use super::{
     objeval::Start,
     store::{ScenarioCameraKey, ScenarioLists},
 };
-use crate::ids::ScenarioElementId;
+use crate::ids::{ClassId, ScenarioElementId};
 use crate::world::unit_arrays::VecMember;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -231,7 +231,7 @@ fn speaker(
     object: ScenarioElementId,
     view: Option<crate::world::WorldView<'_>>,
     installed: bool,
-) -> Option<(u32, u32)> {
+) -> Option<(ClassId, u32)> {
     let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
     let id = *o.units.as_slice().first()?;
     let unit = if installed {
@@ -241,7 +241,8 @@ fn speaker(
     };
     Some(
         crate::world::UnitView::from_world_handle(world, Some(unit?))
-            .map_or((0, 0), |u| (u.class_in(world).map_or(0, |k| k.unit_type().raw() as u32), u.id())),
+            .map(|u| (u.class_in(world).map(|k| k.unit_type()).unwrap_or_default(), u.id()))
+            .unwrap_or_default(),
     )
 }
 
@@ -270,7 +271,7 @@ impl Dialogue {
 
 /// The speaker and filename may both have changed during object evaluation.
 pub(super) struct DialogueMedia {
-    speaker: Option<(u32, u32)>,
+    speaker: Option<(ClassId, u32)>,
     file: Vec<u8>,
 }
 
@@ -511,7 +512,7 @@ mod tests {
             let mut message = EESMDialogMessage::new();
             assert!(DialogueMedia::read(w, Some(view), false, effect, object).apply(&mut message, -2).is_empty());
             let fields = &message.fields;
-            assert_eq!((fields.unit_type, fields.unit_id, fields.scroll_speed), (0x2e7, id, -2));
+            assert_eq!((fields.unit_type, fields.unit_id, fields.scroll_speed), (ClassId::new(0x2e7), id, -2));
             w.scenario_mut().remove_element(effect);
             w.scenario_mut().remove_element(object);
         });
@@ -615,13 +616,16 @@ mod tests {
             assert_eq!(first.text.bytes_vec(), b"inner");
             assert_eq!(first.fields.duration, u32::MAX.wrapping_mul(1000));
             assert!(!first.fields.is_cinematic);
-            assert_eq!((first.fields.unit_type, first.fields.scroll_speed), (0, -1));
+            assert_eq!((first.fields.unit_type, first.fields.scroll_speed), (ClassId::default(), -1));
             assert_eq!(second.text.bytes_vec(), b"outer");
             assert_eq!(first.sound.bytes_vec(), b"een1ve1s_talk.wav");
             assert_eq!(second.sound.bytes_vec(), b"een1ve1s_talk.wav");
             assert_eq!(second.fields.duration, 4000);
             assert!(second.fields.is_cinematic);
-            assert_eq!((second.fields.unit_type, second.fields.unit_id, second.fields.scroll_speed), (0, 0, -1));
+            assert_eq!(
+                (second.fields.unit_type, second.fields.unit_id, second.fields.scroll_speed),
+                (ClassId::default(), 0, -1)
+            );
         });
         owner.update(|world| world.scenario_mut().remove_manager(manager));
     }

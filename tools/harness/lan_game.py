@@ -1081,11 +1081,17 @@ LOST_WAIT = 80          # less than LAUNCH_WAIT: the host must not wait for a lo
 LOST_IN_PLAY_WAIT = 200 # the running game may stand still this long after a player is lost
 
 
+def ticks_since(rows, second):
+    """The ticks run after `second`, from the (second, tick) at which the tick count was seen to change."""
+    return rows[-1][1] - next((tick for at, tick in reversed(rows) if at <= second), rows[0][1])
+
+
 def lost_in_play(a, ends, player, lose):
     """Loses the `player` (its number in the game) by `lose()` and watches the others' ticks: their game may stand still
     for up to LOST_IN_PLAY_WAIT, then it must run for a.play_seconds with no pause over 5 s, and the lost player must be
     an observer in it, which is what a player removed from a running game becomes (the lobby's seats don't change then).
-    -> for each end the seconds after the loss at which its longest standstill began and ended, and the PTs after it."""
+    -> for each end the seconds after the loss at which its longest standstill began and ended, the PTs after it, and those
+    of the last a.play_seconds."""
     def removed(g):
         return bool(next(p for p in g.state()['telemetry']['players'] if p['index'] == player)['observer'])
 
@@ -1121,9 +1127,10 @@ def lost_in_play(a, ends, player, lose):
         rows = moved[g.label]
         (began, at), (ended, _) = max(zip(rows, rows[1:]), key=lambda pair: pair[1][0] - pair[0][0])
         out[g.label] = dict(began=round(began, 1), ended=round(ended, 1), seconds=round(ended - began, 1), at_pt=at,
-                            pts_after=rows[-1][1] - at, removed=gone.get(g.label))
+                            pts_after=rows[-1][1] - at, pts_last=ticks_since(rows, now - a.play_seconds),
+                            removed=gone.get(g.label))
         g.note(f'STALL after the loss {out[g.label]}')
-        if out[g.label]['pts_after'] < 10 * a.play_seconds:
+        if out[g.label]['pts_last'] < 10 * a.play_seconds:
             raise RuntimeError(f'the game of the {g.label} did not go on: {out[g.label]}')
         if g.label not in gone:
             raise RuntimeError(f'the {g.label} still has the lost player {player} in the game')

@@ -55,9 +55,8 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
     class.fields.max_velocity = 1.;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let edit = ScenarioEdit::new(&mut world, None);
-    assert_eq!(edit.favorite(Air, 1), None);
-    assert_eq!(edit.favorite(Land, 1), Some(1));
-    assert_eq!(edit.favorite(Sea, -1), None);
+    assert!(!edit.can_favor(Air, ClassId::new(1)));
+    assert!(edit.can_favor(Land, ClassId::new(1)));
 }
 
 fn effect_target(f: &Fixture, handle: crate::ids::UnitHandle) -> EffectUnit {
@@ -179,8 +178,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
     use crate::scenario::effect_types::Favorite;
     for slot in [Favorite::Air, Favorite::Land, Favorite::Sea] {
-        assert!(!read_world(|w| can_favor(w, slot, -1)));
-        assert!(!read_world(|w| can_favor(w, slot, 1)));
+        assert!(!read_world(|w| can_favor(w, slot, ClassId::new(1))));
     }
 }
 
@@ -373,7 +371,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::Resource(p(1), ResourceType::new(7))), None);
     assert_eq!(read_world(|arena| map_size(w.in_arena(arena).map().unwrap())), (7, 8));
     read_world(|arena| {
-        let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
+        let filter =
+            crate::scenario::object::EeScenarioObjectFilter { class: Some(ClassId::new(0x2e7)), ..Default::default() };
         assert_eq!(
             matching_player_units(arena, world, None, &[p(0), p(1), p(16), p(1)], &filter, sim_world),
             [SOLDIER as u32, SOLDIER as u32]

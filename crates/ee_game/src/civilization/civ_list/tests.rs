@@ -11,7 +11,15 @@ pub(crate) fn heading(name: &str, cost: i32) -> UpgradeLine {
 /// An upgrade that costs `points`, the first of its category.
 pub(crate) fn upgrade(category: &str, name: &str, bonus: i32, id: u32, points: i32, value: &str) -> UpgradeLine {
     let (category, name, value) = (category.into(), name.into(), value.into());
-    UpgradeLine::Upgrade(UpgradeEntry { category, name, bonus, upgrade: id, cost: points, points, value })
+    UpgradeLine::Upgrade(UpgradeEntry {
+        category,
+        name,
+        bonus,
+        upgrade: CivUpgrade::from_record(id),
+        cost: points,
+        points,
+        value,
+    })
 }
 
 /// A line as the original's text.
@@ -20,7 +28,7 @@ pub(crate) fn original_text(line: &UpgradeLine) -> String {
     match line {
         UpgradeLine::Category { name, cost } => format!("{}/{cost}/Category", text(name)),
         UpgradeLine::Upgrade(e) => {
-            let numbers = format!("{}/{}/{}/{}", e.bonus, e.upgrade.cast_signed(), e.cost, e.points);
+            let numbers = format!("{}/{}/{}/{}", e.bonus, e.upgrade.to_record().cast_signed(), e.cost, e.points);
             format!("{}/{}/{numbers}/{}", text(&e.category), text(&e.name), text(&e.value))
         }
     }
@@ -98,7 +106,7 @@ fn add_and_delete_keep_one_header_per_category() {
         ]
     );
     assert_eq!(find_category(&l, b"Cav"), Some(2));
-    assert_eq!(find_upgrade(&l, 65537), Some(4));
+    assert_eq!(find_upgrade(&l, CivUpgrade::new(1, 1)), Some(4));
     delete_line(&mut l, 4);
     assert_eq!(lines_of(&l).len(), 4, "the header stays while an armor line is left");
     delete_line(&mut l, 3);
@@ -116,7 +124,7 @@ fn add_and_delete_keep_one_header_per_category() {
 fn a_name_may_have_a_slash() {
     let mut l = CivListBox::new(false);
     add_line(&mut Fake::new(), &mut l, upgrade("Horse/Camel", "Hit/Miss", 5, 7, 2, " 1%"));
-    assert_eq!((find_category(&l, b"Horse/Camel"), find_upgrade(&l, 7)), (Some(0), Some(1)));
+    assert_eq!((find_category(&l, b"Horse/Camel"), find_upgrade(&l, CivUpgrade::new(0, 7))), (Some(0), Some(1)));
     delete_line(&mut l, 1);
     assert!(l.lines.is_empty());
 }
@@ -158,11 +166,11 @@ fn selection_moves_off_headers() {
 fn the_selected_upgrade_is_none_on_the_first_line() {
     let mut l = CivListBox::new(false);
     l.lines = vec![heading("A", 2), upgrade("A", "x", 25, 7, 2, " 1%"), heading("B", 2)];
-    assert_eq!(selected_upgrade(&l), None);
+    assert_eq!(selected_line(&l), SelectedLine::None);
     l.select(0, false);
-    assert_eq!(selected_upgrade(&l), None, "the first line");
+    assert_eq!(selected_line(&l), SelectedLine::None, "the first line");
     l.select(1, false);
-    assert_eq!(selected_upgrade(&l), Some(7));
+    assert_eq!(selected_line(&l), SelectedLine::Upgrade(CivUpgrade::new(0, 7)));
     l.select(2, false);
-    assert_eq!(selected_upgrade(&l), Some(0), "a heading");
+    assert_eq!(selected_line(&l), SelectedLine::Heading);
 }

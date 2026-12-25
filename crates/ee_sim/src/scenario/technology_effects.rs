@@ -3,8 +3,7 @@
 use super::aivar::AiWrite;
 use super::{effect_types::Favorite, kinds::AiToggle};
 use crate::cp::fields::EeCpFields;
-use crate::ids::PlayerId;
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, PlayerId, TechnologyId};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::tech::nodes::{active_tree, BoundTree};
 use crate::tech_tree_ids::EETechKind;
@@ -24,7 +23,7 @@ pub trait TechnologyEffects {
 #[derive(Clone, Copy)]
 pub enum ComputerEffect<'a> {
     Toggle(AiToggle, bool),
-    Favorites([(Favorite, i32); 3]),
+    Favorites([(Favorite, Option<ClassId>); 3]),
     Variables { writes: &'a [AiWrite], deferred: bool },
 }
 
@@ -70,7 +69,7 @@ fn update_toggle(fields: &mut EeCpFields, toggle: AiToggle, on: bool) {
     }
 }
 
-fn update_favorite(fields: &mut EeCpFields, slot: Favorite, class: u32) {
+fn update_favorite(fields: &mut EeCpFields, slot: Favorite, class: ClassId) {
     match slot {
         Favorite::Air => fields.favorite_air_type = class,
         Favorite::Land => fields.favorite_land_type = class,
@@ -80,7 +79,7 @@ fn update_favorite(fields: &mut EeCpFields, slot: Favorite, class: u32) {
 
 enum ComputerEdit {
     Toggle(AiToggle, bool),
-    Favorites([(Favorite, Option<u32>); 3]),
+    Favorites([(Favorite, Option<ClassId>); 3]),
     Variable(AiWrite),
 }
 
@@ -103,7 +102,7 @@ impl ComputerEdit {
     fn store(mut self, edit: &mut super::world_views::ScenarioEdit<'_, '_>, player: PlayerId) {
         if let Self::Favorites(choices) = &mut self {
             for (slot, class) in choices {
-                *class = class.and_then(|id| edit.favorite(*slot, id as i32));
+                *class = class.filter(|&class| edit.can_favor(*slot, class));
             }
         }
         if let Some(cp) = edit.player(player).and_then(|p| p.computer.as_deref_mut()) {
@@ -127,8 +126,7 @@ impl ComputerEffect<'_> {
                 Self::Toggle(AiToggle::Active, on) => edit.activate_computer(handle, on),
                 Self::Toggle(toggle, on) => ComputerEdit::Toggle(toggle, on).store(&mut edit, player),
                 Self::Favorites(choices) => {
-                    ComputerEdit::Favorites(choices.map(|(slot, class)| (slot, class.try_into().ok())))
-                        .store(&mut edit, player);
+                    ComputerEdit::Favorites(choices).store(&mut edit, player);
                 }
                 Self::Variables { writes, deferred } => {
                     for &write in writes {
@@ -376,8 +374,8 @@ impl<T: super::host::Host> TechnologyEffects for T {
                 }
                 ComputerEffect::Favorites(choices) => {
                     for (slot, class) in choices {
-                        if class >= 0 {
-                            self.record(Trace::AiFavorite, &[player.raw().into(), slot as i64, i64::from(class)]);
+                        if let Some(class) = class {
+                            self.record(Trace::AiFavorite, &[player.raw().into(), slot as i64, class.raw().into()]);
                         }
                     }
                 }
@@ -573,10 +571,14 @@ mod tests {
             assert_eq!(actual, std::array::from_fn(|j| i == j));
             ComputerEdit::Toggle(toggle, false).apply(&mut f);
         }
-        f.favorite_air_type = 8;
-        ComputerEdit::Favorites([(Favorite::Air, None), (Favorite::Land, Some(12)), (Favorite::Sea, Some(24))])
-            .apply(&mut f);
-        assert_eq!((f.favorite_air_type, f.favorite_land_type, f.favorite_sea_type), (8, 12, 24));
+        f.favorite_air_type = ClassId::new(8);
+        ComputerEdit::Favorites([
+            (Favorite::Air, None),
+            (Favorite::Land, Some(ClassId::new(12))),
+            (Favorite::Sea, Some(ClassId::new(24))),
+        ])
+        .apply(&mut f);
+        assert_eq!([f.favorite_air_type, f.favorite_land_type, f.favorite_sea_type], [8, 12, 24].map(ClassId::new));
     }
 
     #[test]

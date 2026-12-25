@@ -9,7 +9,7 @@
 //!   CVAF  after one `EEApplyCivilizationFile`: the name, the player's fields, the result, its civilization after
 
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut};
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{CivUpgrade, PlayerHandle};
 use ee_sim::tech::capture_rec::civilization_fields;
 #[cfg(not(test))]
 use ee_sim::tech::capture_rec::CivilizationFiles;
@@ -30,10 +30,10 @@ impl Record {
         self.u32(bytes.len() as u32);
         self.0.extend_from_slice(bytes);
     }
-    fn upgrades(&mut self, list: &[u32]) {
+    fn upgrades(&mut self, list: &[CivUpgrade]) {
         self.u32(list.len() as u32);
         for &u in list {
-            self.u32(u);
+            self.u32(u.to_record());
         }
     }
 }
@@ -52,7 +52,7 @@ pub(crate) fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
         let (m, id) = capture.tables().match_file(&file, &name, characters, &list);
         r.u32(m as u32);
         r.i32(id as i64);
-        list.push(1);
+        list.push(CivUpgrade::new(0, 1));
         let (m, id) = capture.tables().match_file(&file, &name, characters, &list);
         r.u32(m as u32);
         r.i32(id as i64);
@@ -70,7 +70,7 @@ pub(crate) fn load<C: Cpp + ?Sized>(
     user: bool,
     result: i32,
     civ_name: &[u8],
-    upgrades: &[u32],
+    upgrades: &[CivUpgrade],
 ) -> Vec<u8> {
     let mut r = Record::default();
     r.text(name);
@@ -127,7 +127,7 @@ mod tests {
     fn a_load_names_the_user_directory_by_a_flag() {
         let mut fake = Fake::default();
         fake.text("civl_directory", b"dir");
-        let user = load(&mut fake, b"ab", true, 3, b"N", &[7]);
+        let user = load(&mut fake, b"ab", true, 3, b"N", &[CivUpgrade::new(0, 7)]);
         assert_eq!(fake.calls(), "");
         let game = load(&mut fake, b"ab", false, 3, b"N", &[]);
         assert_eq!(user, [2, 0, 0, 0, b'a', b'b', 1, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, b'N', 1, 0, 0, 0, 7, 0, 0, 0]);
