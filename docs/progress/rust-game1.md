@@ -175,7 +175,7 @@ one thread alone uses it and a value of that thread can have it. Read again on 2
 | (gone) `MUTE_IN_BACKGROUND` | `gamecpp/preferences.rs` | UI | done: a second copy of a setting. The settings form no longer holds the settings while it calls the game |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | stay for now: each posted scroll changes the speed for the next one, and posted actions share nothing else. The replay of the old game's log fixes that the speed is worked out when the action runs, not when it is posted |
 | `CONNECTION` | `iced_ui/lobby_screens/lobby_launch.rs` | UI, N | stays: the server's answer, read once a pump. As a message, a late answer to the last try would arrive after the next try has begun |
-| `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G, F | stay: the graphics thread asks each frame whether the lobby has the window |
+| `WINDOW` | `lobby/shell.rs` | UI, G, F | stay: the graphics thread asks each frame whether the lobby has the window |
 | `ASKED` | `restart.rs` | UI, main | stays: one flag from the Mods page to the program's last lines |
 | (gone) `REDRAW` | `rts/graphics.rs` | main, G | with the graphics thread's state, in `WorldCell::graphics_thread` |
 | `REPORTED` | `rts/units.rs` | P | stays: one log line, once |
@@ -419,9 +419,9 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `AFTER_TICK` | `rts/physics.rs` | P | - | stays: set once by EE-SIM |
 | (gone) `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue): one lock, not three. Its undo and redo lists are gone (the owner's decision of 2026-12-22): they were always empty |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
-| `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
+| `WINDOW` | `lobby/shell.rs` | UI, G, F | - | One atomic value covers closed, hidden and shown |
 | `SHELL` | `lobby/shell.rs` | thread local, UI | - | done: no lock. It has `WIDTH` and `HEIGHT` now |
-| (gone) `LOCK` | `lobby/shell.rs` | - | - | done: it kept the lobby from opening in the middle of a scene. The graphics thread reads `SHOWN` before it draws and before it shows the frame |
+| (gone) `LOCK` | `lobby/shell.rs` | - | - | done: it kept the lobby from opening in the middle of a scene. The graphics thread checks whether `WINDOW` is shown before it draws and before it shows the frame |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | thread local, UI | - | done: no lock |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER` | `sim_driver` | driver, UI, P | - | stays: set once. `FIRST` is a field of it now, and it has three locks fewer (`chosen`, `game_index`, `left_game`) |
@@ -615,3 +615,13 @@ execute the client's move afterwards. F1 passed with 2,574 matching samples and 
 host closed in 0.59 and 0.39 seconds respectively. One earlier run took 2.53 seconds under load and
 failed the unchanged two-second limit. `--dialogue notice` covers the host's keys with an OK notice open.
 See [shared messages](shared-messages.md).
+
+## Lobby window (batch 48)
+
+The UI thread publishes one of three states. A launched game hides the lobby while its shell
+stays open. Returning shows it again. Only the closed state accepts a new open request, so a
+second request leaves the page and the current visibility alone. The graphics thread and test
+driver can check the state without opening the UI thread's shell.
+
+The window lifecycle test runs on its own atomic value. The 100 Linux lobby, window and drawing
+tests passed, including the LAN and Internet screen checks.
