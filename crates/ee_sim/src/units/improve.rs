@@ -11,6 +11,8 @@
 //! step and of the gain's rounded values, in range), the step factor 0.1 when the table leaves it 0.
 
 use crate::game_ids::EEImprovementKind::{self, *};
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -427,16 +429,6 @@ pub fn improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: EE
     can_upgrade(&improve_class(class, None), improvement)
 }
 
-/// `SetRange` ([`set_range`]).
-pub fn upgrade_set_range(
-    upgrade: &mut EeUnitsUnitClassUpgradeFields,
-    own: &EeUnitsUnitClassFields,
-    projectile: Option<&EeUnitsUnitClassFields>,
-    value: f32,
-) {
-    set_range(upgrade, own, projectile, value);
-}
-
 /// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
 /// improvement's NUL-terminated language string bytes (flight time or power by the class's flight time;
 /// `None` if the resource string is missing).
@@ -654,7 +646,7 @@ mod tests {
         assert_eq!(u.launch_speed, (9.8f32 * 7.0 / (cosine * cosine * 2.0)).sqrt());
         // the legionnaire aims for its heal range; a bomb falls at its top speed
         let mut legion = class_record();
-        legion.unit_type = 0x2dc;
+        legion.unit_type = ClassId::new(0x2dc);
         legion.heal_range = 3.0;
         set_range(&mut u, &legion, Some(&p), 7.0);
         assert_eq!((u.range, u.launch_speed), (7.0, (9.8f32 * 3.0 / (cosine * cosine * 2.0)).sqrt()));

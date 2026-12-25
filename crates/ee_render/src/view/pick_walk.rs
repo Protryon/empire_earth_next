@@ -8,11 +8,13 @@
 //! entry directly, including its temporary hit-test scale, and collects the chosen IDs.
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, GeTransformation, GeVector};
+use ee_data::known;
 use ee_sim::geom::catalog::{ModelCatalog, ModelId};
 use ee_sim::geom::collision::{WalkModel, WalkModels};
 use ee_sim::geom::farm::FieldMesh;
 use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::ids::ClassId;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::unit::ModelVolumes;
@@ -55,8 +57,8 @@ impl EeGfxPickEntry {
 pub struct EeGfxPickFindUnit {
     /// `GetUnitPickPriority`'s facts
     pub facts: EeGfxPickUnit,
-    /// `GetTileX()` (-10000: off the map)
-    pub tile_x: i32,
+    /// it has a tile
+    pub on_map: bool,
 }
 
 /// What the box selection reads of an entry's unit (its own class; a part's carrier's id and class).
@@ -69,7 +71,7 @@ pub struct EeGfxPickBoxUnit {
     /// `hit_points > 0`
     pub alive: bool,
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     /// the class has the role `player_missile`
     pub player_missile: bool,
     /// its player, if it has one
@@ -233,7 +235,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         let saved = entries[i].scale;
         let kind = priority(h, unit, &facts.facts, false);
         entries[i].scale = pick::pick_scale(kind == pick::PRIORITY_TREE, saved);
-        let hit = if facts.tile_x != -10000 { a.intersects(&entries[i], &line, 1) } else { None };
+        let hit = if facts.on_map { a.intersects(&entries[i], &line, 1) } else { None };
         if let Some(distance) = hit {
             let priority = priority(h, unit, &facts.facts, prefer_resources);
             hits.push(EeGfxPickHit {
@@ -271,10 +273,6 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     h.carrier(units[best], sim_world)
 }
 
-/// The unit types the box selection takes for one.
-const TYPE_CITIZEN: u32 = ee_data::known::unit::CITIZEN as u32;
-const TYPE_FEMALE_CITIZEN: u32 = ee_data::known::unit::FEMALE_CITIZEN as u32;
-
 /// Projectiles, bombs and missiles but those of the player (and with `torpedoes` the torpedoes) are never selected.
 fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {
     u.category == EEUnitCategory::kUnitCategoryProjectile
@@ -293,7 +291,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<PlayerHandle>,
-    unit_type: Option<u32>,
+    unit_type: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) {
     let mut units = Vec::new();
@@ -343,12 +341,12 @@ pub fn pick_units<H: PickHost, M: PickModels>(
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<PlayerHandle>,
-    unit_type: Option<u32>,
+    unit_type: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) {
-    if unit_type == Some(TYPE_CITIZEN) || unit_type == Some(TYPE_FEMALE_CITIZEN) {
-        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_CITIZEN), sim_world);
-        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_FEMALE_CITIZEN), sim_world);
+    if unit_type == Some(known::unit::CITIZEN) || unit_type == Some(known::unit::FEMALE_CITIZEN) {
+        pick_units_of_type(h, a, entries, planes, player, Some(known::unit::CITIZEN), sim_world);
+        pick_units_of_type(h, a, entries, planes, player, Some(known::unit::FEMALE_CITIZEN), sim_world);
     } else {
         pick_units_of_type(h, a, entries, planes, player, unit_type, sim_world);
     }
@@ -361,7 +359,7 @@ pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
     a: &M,
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
-    unit_type: Option<u32>,
+    unit_type: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) {
     let Some(planes) = planes else { return };
@@ -375,8 +373,8 @@ pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
         if is_shot(&u, false)
             || unit_type.is_some_and(|t| {
                 u.unit_type != t
-                    && (t != TYPE_CITIZEN || u.unit_type != TYPE_FEMALE_CITIZEN)
-                    && (t != TYPE_FEMALE_CITIZEN || u.unit_type != TYPE_CITIZEN)
+                    && (t != known::unit::CITIZEN || u.unit_type != known::unit::FEMALE_CITIZEN)
+                    && (t != known::unit::FEMALE_CITIZEN || u.unit_type != known::unit::CITIZEN)
             })
             || !a.entry_in_view(&entries[i], planes)
         {
@@ -579,7 +577,7 @@ mod tests {
             pickable: true,
             alive: true,
             category: EEUnitCategory::kUnitCategoryHelicopter,
-            unit_type: 0x20,
+            unit_type: ClassId::new(0x20),
             player_missile: false,
             player: None,
             outer_id: id,
@@ -606,11 +604,11 @@ mod tests {
         assert_eq!(h.pushed, [4]);
         h.pushed.clear();
         // a citizen type: both passes (male, then female: none here), units then buildings
-        pick_units(&mut h, &a, &entries, Some(&p), None, Some(0x20), sim_world);
+        pick_units(&mut h, &a, &entries, Some(&p), None, Some(ClassId::new(0x20)), sim_world);
         assert_eq!(h.pushed, [4, 1]);
         h.pushed.clear();
         // the lasso: no life test, either citizen type
-        pick_units_in_rectangle(&mut h, &a, &entries, Some(&p), Some(0x1e0), sim_world);
+        pick_units_in_rectangle(&mut h, &a, &entries, Some(&p), Some(ClassId::new(0x1e0)), sim_world);
         assert_eq!(h.pushed, [4, 2, 1]);
         h.pushed.clear();
         pick_units_in_rectangle(&mut h, &a, &entries, None, None, sim_world);
@@ -632,10 +630,9 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let unit = EeGfxPickFindUnit {
             facts: EeGfxPickUnit { complex: true, hit_points: 5, ..Default::default() },
-            tile_x: 1,
+            on_map: true,
         };
-        let mut h =
-            Host { facts: vec![unit, unit, EeGfxPickFindUnit { tile_x: -10000, ..unit }], ..Default::default() };
+        let mut h = Host { facts: vec![unit, unit, EeGfxPickFindUnit { on_map: false, ..unit }], ..Default::default() };
         let mut entries = [entry(1, 3.0), entry(99, 1.0), entry(1, 0.5)];
         let a = Triangles { radius: 1.0, hit: vec![(1, true), (2, true)] };
         let got = find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false, sim_world);
@@ -694,7 +691,7 @@ mod tests {
             units: vec![soldier(42, false)],
             facts: vec![EeGfxPickFindUnit {
                 facts: EeGfxPickUnit { complex: true, hit_points: 10, ..Default::default() },
-                tile_x: 1,
+                on_map: true,
             }],
             pixels: 1.0,
             ..Default::default()

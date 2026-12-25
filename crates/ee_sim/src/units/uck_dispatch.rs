@@ -1,10 +1,11 @@
 //! Unit-class behavior selected from the category's inherited kinds.
 
 use super::unit_queries::DispatchClass;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::*;
+use ee_data::known;
 
 #[derive(Debug, PartialEq, Eq)]
 enum TilePlacement {
@@ -154,7 +155,7 @@ pub(super) const SURFACE_SHIPS: ClassKinds =
 /// provide a terrain sampler, used only for submerged objects.
 pub fn project_ground(
     category: EEUnitCategory,
-    unit_type: u32,
+    unit_type: ClassId,
     cruise: f32,
     p: &mut [f32; 3],
     mesh_z: impl FnOnce(f32, f32) -> f32,
@@ -169,11 +170,11 @@ pub fn project_ground(
     } else if k.is(ClassKinds::SPACE_BUILDING) {
         p[2] = cruise;
     } else if k.is(ClassKinds::AMBIENT) {
-        if unit_type as i32 == ee_data::known::unit::AMB_CATTAILS_1 {
+        if unit_type == known::unit::AMB_CATTAILS_1 {
             p[2] = 0.;
         }
     } else if k.is(ClassKinds::BUILDING) {
-        if [ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD].contains(&(unit_type as i32)) {
+        if [known::unit::B_DOCK, known::unit::B_NAVY_YARD].contains(&unit_type) {
             p[2] = 0.;
         } else {
             p[2] += 0.001;
@@ -244,7 +245,8 @@ impl SpatialSound {
             let height = crate::world::UnitView::from_world_handle(world, unit)
                 .and_then(|view| view.tile_in(world))
                 .map_or(0., |t| t.height());
-            source.map_or([0., 0., height], |u| [u.rts.tile_x as f32, u.rts.tile_y as f32, height])
+            let [x, y] = source.map_or([0.; 2], |u| u.rts.tile_or_far().map(|v| v as f32));
+            [x, y, height]
         };
         let camera = super::audio::sound_camera(world, Some(point));
         let motion = match kind {
@@ -438,7 +440,7 @@ fn begin_tiles(
 ) -> TileWork<impl Iterator<Item = [i32; 2]>> {
     let placement = tile_placement(class_kinds(world, actor.class), add);
     let source = super::rec::unit_in(world, actor.unit);
-    let origin = source.map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+    let origin = source.map_or([0, 0], |u| u.rts.tile_or_far());
     let (handle, at, size) = match placement {
         TilePlacement::Footprint => {
             let (record, note) = FootprintNote::begin(world, actor.unit, if add { 66 } else { 67 });
@@ -687,7 +689,7 @@ pub mod game {
                     return None;
                 }
                 let rts = &u?.rts;
-                Some(ucg_ground::approach_tile([rts.tile_x, rts.tile_y], |i, j| {
+                Some(ucg_ground::approach_tile(rts.tile_or_far(), |i, j| {
                     world.map().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
                 }))
             },
@@ -826,7 +828,7 @@ pub mod game {
     enum Spawn<'a> {
         Unit(UnitSpawn),
         Death { class: Option<UnitClassHandle>, unit: Option<UnitHandle> },
-        Drop { links: &'a crate::tech::calamity_record::EeCalamityLinks, index: i32 },
+        Drop { links: &'a crate::tech::calamity_record::EeCalamityLinks, class: Option<crate::ids::ClassId> },
     }
 
     impl Spawn<'_> {
@@ -845,8 +847,8 @@ pub mod game {
                     };
                     Some((spawn, None))
                 }
-                Self::Drop { links, index } => {
-                    let drop = links.drop_site(world, index)?;
+                Self::Drop { links, class } => {
+                    let drop = links.drop_site(world, class)?;
                     let tile = [drop.at.x, drop.at.y].map(ee_base::math::um::floor);
                     let spawn = UnitSpawn {
                         class: drop.class,
@@ -875,10 +877,10 @@ pub mod game {
     pub(crate) fn create_drop(
         owner: &dyn crate::world::game_hooks::GameWorld,
         links: &crate::tech::calamity_record::EeCalamityLinks,
-        index: i32,
+        class: Option<crate::ids::ClassId>,
         sim_world: &mut crate::World,
     ) -> Option<(Created, DropSite)> {
-        let (created, drop) = spawn(owner, Spawn::Drop { links, index }, sim_world)?;
+        let (created, drop) = spawn(owner, Spawn::Drop { links, class }, sim_world)?;
         Some((created, drop?))
     }
 
@@ -1025,12 +1027,12 @@ pub mod game {
     /// Resolve size and creation category from the same class row.
     pub(crate) fn create_centered(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        index: i32,
+        class: crate::ids::ClassId,
         at: ee_base::math::types::Ge3DPoint,
         player: i32,
         sim_world: &mut crate::World,
     ) -> Option<Created> {
-        let class = crate::units::rec::ClassRef::at(usize::try_from(index).ok()?)?;
+        let class = crate::units::rec::ClassRef::Slot(class);
         create_resolved(
             owner,
             class,
@@ -1044,12 +1046,12 @@ pub mod game {
 
     pub(crate) fn create_for_gaia(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        index: i32,
+        class: crate::ids::ClassId,
         caster: Option<UnitHandle>,
         tile: [i32; 2],
         sim_world: &mut crate::World,
     ) -> Option<Created> {
-        let class = crate::units::rec::ClassRef::at(usize::try_from(index).ok()?)?;
+        let class = crate::units::rec::ClassRef::Slot(class);
         create_resolved(owner, class, caster, Placement::Exact(Site::Tile(tile)), CreationPlayer::Gaia, 0, sim_world)
     }
 

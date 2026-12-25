@@ -20,7 +20,7 @@ pub struct UnitTraits {
     /// The unit is the current player's.
     pub local: bool,
     pub land_citizen: bool,
-    /// The unit is a market (`kUnitTypeMarketCP`).
+    /// The unit is a market (`known::unit::B_MARKET_CP`).
     pub market: bool,
 }
 

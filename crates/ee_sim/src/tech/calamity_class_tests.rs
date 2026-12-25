@@ -265,7 +265,7 @@ fn the_earthquake_fill() {
 fn disaster_snapshots_keep_the_class_media_values_used_by_start_and_update() {
     for kind in [Calamity::kCalamityHurricane, Calamity::kCalamityMeteorStorm, Calamity::kCalamityVolcano] {
         let data = EeCalamityData {
-            unit_class_index: 71,
+            unit_class_index: Some(ClassId::new(71)),
             int_param1: 13,
             int_param2: 750,
             int_param3: 1300,
@@ -280,7 +280,7 @@ fn disaster_snapshots_keep_the_class_media_values_used_by_start_and_update() {
             initialize_base(&mut fields, &data);
             fill(&mut fields, &data, &media);
             let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(93)), &fields);
-            assert_eq!(class.unit_class, 71);
+            assert_eq!(class.unit_class, Some(ClassId::new(71)));
             match kind {
                 Calamity::kCalamityHurricane => {
                     assert_eq!(class.start_size, 7.25);
@@ -377,7 +377,7 @@ fn the_media_steps_keep_each_class_order() {
         kind: Some(kind),
         effects,
         sounds: [Some(s1), Some(s2)],
-        unit_class: 7,
+        unit_class: Some(ClassId::new(7)),
         ..Default::default()
     };
     let assets = |kind| snapshot(kind).assets().collect::<Vec<_>>();
@@ -385,9 +385,15 @@ fn the_media_steps_keep_each_class_order() {
     assert_eq!(assets(Calamity::kCalamityEarthquake), [e2, e1, Sound(s1)]);
     assert_eq!(assets(Calamity::kCalamityMorale), [e1, Sound(s1), Sound(s2)]);
     assert_eq!(assets(Calamity::kCalamityTeleport), [e2, e1, Sound(s1), Sound(s2)]);
-    assert_eq!(assets(Calamity::kCalamityHurricane), [e2, e3, Sound(s1), Unit(7), Buttons(7)]);
-    assert_eq!(assets(Calamity::kCalamityMeteorStorm), [Sound(s1), Unit(7)]);
-    assert_eq!(assets(Calamity::kCalamityVolcano), [e1, e2, e3, e4, Sound(s1), Unit(7), Buttons(7)]);
+    assert_eq!(
+        assets(Calamity::kCalamityHurricane),
+        [e2, e3, Sound(s1), Unit(Some(ClassId::new(7))), Buttons(Some(ClassId::new(7)))]
+    );
+    assert_eq!(assets(Calamity::kCalamityMeteorStorm), [Sound(s1), Unit(Some(ClassId::new(7)))]);
+    assert_eq!(
+        assets(Calamity::kCalamityVolcano),
+        [e1, e2, e3, e4, Sound(s1), Unit(Some(ClassId::new(7))), Buttons(Some(ClassId::new(7)))]
+    );
     assert!(assets(Calamity::kCalamityLineOfSight).is_empty());
     assert_eq!(release(Calamity::kCalamityMeteorStorm), None);
     assert_eq!(release(Calamity::kCalamityHurricane), None);
@@ -416,8 +422,7 @@ fn the_resets() {
     assert_eq!(r.int1, 0);
     let mut r = EeCalamityReset {
         has_target: true,
-        target_tile_x: 4,
-        target_tile_y: 6,
+        target_tile: Some([4, 6]),
         target_hit_points: 10,
         bool1: true,
         float1: 3.0,
@@ -425,8 +430,7 @@ fn the_resets() {
     };
     reset(Calamity::kCalamityTimeWarp, &mut r);
     assert_eq!((r.tile_x, r.tile_y, r.bool1, r.bool2, r.float1), (4, 6, false, false, 0.0));
-    let mut r =
-        EeCalamityReset { has_target: true, target_tile_x: -10000, target_hit_points: 10, ..Default::default() };
+    let mut r = EeCalamityReset { has_target: true, target_tile: None, target_hit_points: 10, ..Default::default() };
     reset(Calamity::kCalamityTimeWarp, &mut r);
     assert_eq!((r.int2, r.bool1, r.bool2), (-1, true, true));
     let mut r = EeCalamityReset { float1: 2.0, ..Default::default() };
@@ -459,14 +463,14 @@ fn the_cast_questions() {
         class_enum: Some(Calamity::kCalamityHurricane),
         over_water: true,
         area: 3,
-        unit_class_index: 77,
+        unit_class_index: Some(ClassId::new(77)),
         ..Default::default()
     };
-    assert_eq!(cast_fields(&f, &mut cast, TerrainType::CLIFF), 77);
+    assert_eq!(cast_fields(&f, &mut cast, TerrainType::CLIFF), Some(ClassId::new(77)));
     assert!(cast.over_water && cast.area == 3 && cast.space_terrain == TerrainType::LAND);
     let f =
         EeCalamityClassFields { class_enum: Some(Calamity::kCalamityLeprosy), radius_tiles: 5, ..Default::default() };
-    assert_eq!(cast_fields(&f, &mut cast, TerrainType::CLIFF), 0);
+    assert_eq!(cast_fields(&f, &mut cast, TerrainType::CLIFF), None);
     assert_eq!(cast.radius, 5);
     let f = EeCalamityClassFields { class_enum: Some(Calamity::kCalamityMeteorStorm), ..Default::default() };
     cast_fields(&f, &mut cast, TerrainType::CLIFF);

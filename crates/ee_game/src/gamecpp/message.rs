@@ -24,9 +24,11 @@ use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids::{
-    IDS_CARBON, IDS_CHANGES_DIPLOMATIC_STANCE_TO, IDS_COMPUTER, IDS_FRIENDLY, IDS_HOSTILE, IDS_NEW_HOST_ESTABLISHED,
-    IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, IDS_PLAYER_HAS_RESIGNED_FROM_GAME, IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU,
-    IDS_YOU_TRIBUTE,
+    IDS_CARBON, IDS_CHANGES_DIPLOMATIC_STANCE_TO, IDS_COMPUTER, IDS_COMPUTER_AI_CHANGED,
+    IDS_COMPUTER_DIFFICULTY_CHANGED, IDS_FRIENDLY, IDS_HOSTILE, IDS_NEW_HOST_ESTABLISHED,
+    IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, IDS_PLAYER_HAS_RESIGNED_FROM_GAME, IDS_RESOURCE_NAME_FOOD,
+    IDS_RESOURCE_NAME_GOLD, IDS_RESOURCE_NAME_IRON, IDS_RESOURCE_NAME_STONE, IDS_RESOURCE_NAME_WOOD,
+    IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU, IDS_YOU_TRIBUTE,
 };
 use ee_sim::app::options_fields::SlotField;
 use ee_sim::game_ids::ResourceType;
@@ -45,12 +47,16 @@ fn message_sound_id(sound: MessageSound) -> EESoundID {
 /// The original's debug display of collision spheres. Nothing ever turns it on, so the message that would show the
 /// selected unit's sphere always reads 0.
 pub(crate) const COLLISION_SPHERE_MODE: i32 = 0;
-/// port: "%s (computer): difficulty changed to %s" (%s the computer's civilization)
-const IDS_COMPUTER_DIFFICULTY: u32 = 33177;
-/// port: "%s (computer): AI changed to %s (%s)"
-const IDS_COMPUTER_AI: u32 = 33178;
 /// `kNames`: the tribute's resource names (food, wood, stone, gold, iron by resource 2..6)
-const RESOURCE_NAMES: [u32; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
+const RESOURCE_NAMES: [u32; 7] = [
+    0,
+    0,
+    IDS_RESOURCE_NAME_FOOD,
+    IDS_RESOURCE_NAME_WOOD,
+    IDS_RESOURCE_NAME_STONE,
+    IDS_RESOURCE_NAME_GOLD,
+    IDS_RESOURCE_NAME_IRON,
+];
 
 /// Use a single borrow for the player, the selection and its members.
 pub(crate) fn with_selected_members<R>(
@@ -181,7 +187,7 @@ pub(crate) fn civ_upgrades_requested(
             use super::mrecord::{new_record, EeGamecppMrValue as V};
             let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&upgrades));
             let message = new_record(
-                ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
+                ee_sim::message_ids::GameMessageKind::CivUpgradesPurchased,
                 &[V::integer(i64::from(index)), V::integer(i64::from(name_id)), list, V::string(name)],
             );
             if crate::civilization::civ_direct::cbh_multiplayer() {
@@ -192,7 +198,7 @@ pub(crate) fn civ_upgrades_requested(
         }
         Err(refusal) => {
             use super::mrecord::{new_record, EeGamecppMrValue as V};
-            use ee_sim::message_ids::EEMessageID as M;
+            use ee_sim::message_ids::GameMessageKind as M;
             let format = crate::hud::hud_direct::resource_string(
                 ee_base::string_ids::IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH.into(),
             );
@@ -200,8 +206,8 @@ pub(crate) fn civ_upgrades_requested(
             use crate::editor::editor_selt::{c_format, EeScreensSeltArg};
             let args: Vec<EeScreensSeltArg> = names.into_iter().map(EeScreensSeltArg::Text).collect();
             let text = c_format(format.unwrap_or_default(), &args);
-            crate::editor::es_direct::send_local(new_record(M::kMessageSelectPlayerChatType as u8, &[V::integer(0)]));
-            crate::editor::es_direct::send_local(new_record(M::kMessageInGameChat as u8, &[V::string(&text)]));
+            crate::editor::es_direct::send_local(new_record(M::SelectPlayerChatType, &[V::integer(0)]));
+            crate::editor::es_direct::send_local(new_record(M::InGameChat, &[V::string(&text)]));
             refusal.finish(owner, sim_world);
         }
     }
@@ -216,17 +222,15 @@ fn load_main_screen(
     sim_world: &mut ee_sim::World,
 ) {
     if get_byte(m, 1) != 0 {
-        super::gfx_resume_pause(true);
-        crate::rts::graphics::wait_paused(false);
+        owner.graphics_thread.resume();
     } else {
-        super::gfx_resume_pause(false);
-        crate::rts::graphics::wait_paused(true);
+        owner.graphics_thread.pause();
         UiSignal::ShowMainScreen { game: sim_world.world_record.game_screen_active }.post();
         super::camera_host::update(owner, session, 1.0, sim_world);
-        // gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadMainScreenResponse, {the local
+        // gCommunications->ProcessLocalUserInput(new EEMRecord(LoadMainScreenResponse, {the local
         // player's slot, its index}) for the host
         let response = super::mrecord::new_record(
-            ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8,
+            ee_sim::message_ids::GameMessageKind::LoadMainScreenResponse,
             &[
                 super::mrecord::EeGamecppMrValue::integer(
                     super::records::player_rts(current(sim_world), sim_world).slot as i64,
@@ -293,7 +297,7 @@ pub(super) fn apply_selection(
     input.apply(owner, sim_world);
     let Some((pl, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
-        crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+        owner.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
         UiSignal::SelectionRecalled.post();
         UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: Some(false) }.post();
         let unit = with_selected_members(pl, |members| members.first().copied(), sim_world);
@@ -411,9 +415,9 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
     let text = if switched {
         let ai_name =
             if choice == crate::cp_engine::CHOICE_CLASSIC { wstr::text(IDS_COMPUTER) } else { ai.name.clone() };
-        format_texts(&wstr::text(IDS_COMPUTER_AI), &[&player_name, &ai_name, &difficulty_name])
+        format_texts(&wstr::text(IDS_COMPUTER_AI_CHANGED), &[&player_name, &ai_name, &difficulty_name])
     } else {
-        format_texts(&wstr::text(IDS_COMPUTER_DIFFICULTY), &[&player_name, &difficulty_name])
+        format_texts(&wstr::text(IDS_COMPUTER_DIFFICULTY_CHANGED), &[&player_name, &difficulty_name])
     };
     wstr::add_chat_player_line(sender(m, sim_world), &text, sim_world);
 }
@@ -428,7 +432,7 @@ pub fn msg_start_loading(
 ) {
     // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
     let seed = sim_world.start_seed.unwrap_or(super::mrecord::word(m, 2));
-    if !apply_start_seed(owner, shared, crate::ui_runtime::ui_objects::ui().as_deref(), seed, sim_world) {
+    if !apply_start_seed(owner, shared, crate::ui_runtime::ui_objects::ui(), seed, sim_world) {
         return;
     }
     let comms = super::net::global();
@@ -478,7 +482,7 @@ pub(crate) fn execute_save_request(
     m: &NetMessage,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let position = md::mouse_position();
+    let position = owner.mouse.position();
     md::system_mouse_buffered(false);
     let (name, directory) = (super::mrecord::string(m), b"data\\Saved Games\\");
     let saved = super::persist_save::save_game(owner, name, get_i32(m, 4) as u32, directory, sim_world);
@@ -494,9 +498,10 @@ pub(crate) fn execute_save_request(
         md::ui_close_form();
     }
     // the motion of the save's time is thrown away
-    md::mouse_refresh_and_update();
+    #[cfg(not(test))]
+    owner.mouse.refresh_and_update();
     md::system_mouse_buffered(true);
-    md::mouse_set_position(position);
+    owner.mouse.set_position(position);
     if let Err(failure) = saved {
         md::ui_show_load_save_error(&failure.message);
     }
@@ -555,7 +560,8 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             // every human has shown the main screen: the start at the offset time
             let time = ee_base::time::current_time() as i64;
             // new NEMRecord(MSG_START_GAME, {(unsigned long)time})
-            let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_START_GAME, &[(time as u32)]);
+            let message =
+                crate::lle::nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::StartGame, &[(time as u32)]);
             with_host_tail(|t| t.load_state = 0);
             super::net::global().local_input(message, None).ok();
             super::net::global().set_game_state(ee_net::net::server::GameState::Loading);
@@ -581,7 +587,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             super::session_objs::send_slot_info(super::session_objs::current().expect("the host's session"), sim_world);
             with_host_tail(|t| t.load_state = 2);
             let message = super::mrecord::new_record(
-                ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
+                ee_sim::message_ids::GameMessageKind::LoadMainScreen,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
             super::net::global().local_input(message, None).ok();
@@ -660,7 +666,7 @@ pub fn msg_sound(cue: MessageSound) {
 
 /// a player's one action.
 pub fn msg_player_act(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     command: PlayerCommand,
     pl: Option<PlayerHandle>,
     sim_world: &mut ee_sim::World,
@@ -668,7 +674,7 @@ pub fn msg_player_act(
     match command {
         PlayerCommand::ShowShiftMode { enabled } => {
             if pl == current(sim_world) {
-                crate::rts::mouse::with(|m| m.set_shift_mode(enabled));
+                owner.mouse.with(|m| m.set_shift_mode(enabled));
             }
         }
         PlayerCommand::RedrawMinimap => {
@@ -763,7 +769,7 @@ mod tests {
             ([5, -0x4001], false),
         ] {
             let sent = crate::hud::hud_sends::flare(tile.map(i64::from));
-            let m = crate::gamecpp::mrecord::action_record(sent.kind.into(), &sent.values);
+            let m = crate::gamecpp::mrecord::action_record(sent.kind, &sent.values);
             assert_eq!(flare_tile(&m), shown.then_some(tile.into()), "{tile:?}");
         }
     }

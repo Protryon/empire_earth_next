@@ -117,6 +117,25 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 30. A unit's family is `FamilyId`, the row in dbfamily. It takes any number, because a mod may add rows. The rows that the rules name are `known::family`, and the data check compares them with the table. `EEUnitFamily` and about 45 constants `FAMILY_*` are gone. Two places still hold a family as a number on purpose: the sets of units and families that the data links (`app/unit_sets.rs`), and a scenario object's filter, which numbers the families in its own way.
 
+31. A unit off the map has no tile. `EeUnitsRtsUnitFields::tile_xy` is an `Option<[i32; 2]>`; it was two numbers, with -10000 for "off the map", and about 280 places tested for that number, some of them only the x, some both. `tile_from_numbers` is the only way in (the x alone decides, as most of the tests did) and `tile_or_far` the only way back: it answers (-10000, -10000) for a unit off the map and is for what writes the number (saves, messages, captures, Lua) or measures a distance. The combat goals, the groups, the transports, the computer player's town and herds and the scenario's effects hold an `Option` too.
+
+    Some places compute with -10000 and must go on doing so: whatever is off the map ends up far from everything, or first in an order. They take `tile_or_far` on purpose:
+    - a chain of placed units is sorted by x, so one off the map comes first (`chain_x`);
+    - the bounds of an impact are compared as unsigned numbers (`combat/impact.rs`), so -10000 lies outside every map;
+    - the computer player sorts its sites by their distance from the town (`town_or_far`);
+    - a plane that leaves the map flies to a point 1000 tiles out, and a herd to a far one (`DeparturePlan`, `exit_tile`);
+    - a calamity cast at a unit off the map keeps the far point as its place.
+
+    A scenario's areas keep their numbers: their file knows -10000 and -1, and a half set centre. So do headings and camera points, which are floating point, and the remembered tile of a collision, which is only compared with a tile.
+
+    The bytes of a save are the same: `base_unit_and_fraction_record_widths_and_order` and `a_unit_off_the_map_writes_its_old_number_twice` (`units/unit_save_tests.rs`). The list of units off the map that is rebuilt for a save older than that list has the place (-10000, -10000) for each of them, where it took the saved y: every place that takes a unit off the map writes both.
+
+32. What a path search or a fill is for is `MachineType`. It takes any number, because saves and captures hold it. A fill has its type from its kind (`EeAStarFloodKind::machine`), so no caller names both.
+
+33. A unit type is `ClassId` in the technology nodes and prices, the classes a random map asks for, the replaced units, the event effects and garrison upgrades, the calamities, the scenario objects' choice of a class, and the computer players' scripts (`units_bind::class_arg`, `TypeFilter`, the views). "None" is an `Option`. `ClassId::from_record` and `ClassId::to_record` read and write the number (-1 for none); a garrison upgrade in a save has its own pair, because its "none" is 0 (`Load::upgrade_number`, `Load::upgrade_from_number`).
+
+    These hold a unit type as a number on purpose: the events of a script (the same field also holds a player or a coordinate), a random map script's index into its own list of names, the scenario's filter and effect records (their 0 means "any"), the favourite units of a computer player (a save can hold a number that names no class, and it is checked against the tables after the load), and the lists of units that share a texture layer.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

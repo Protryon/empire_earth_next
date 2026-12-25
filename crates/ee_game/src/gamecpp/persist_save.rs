@@ -35,27 +35,32 @@ fn minor() -> i64 {
     super::global_objects::kSaveGameMinorVersion as i64
 }
 
-/// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed).
+/// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed). A game that
+/// was loaded from a file without weather has none to write.
 pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<SaveChunk> {
     let mut checksum = ee_base::error::checksum::ErrorChecksum::new(false);
     super::utilities::world_checksum(&mut checksum, sim_world);
     let ui = super::records::user_interface();
     let camera = super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location();
     let fields = sim_world.world_record;
-    let weather = fields.environment_manager.expect("the weather of a game in play");
-    vec![
+    let scenario = fields.scenario_manager.expect("the scenario of a game in play");
+    let mut chunks = vec![
         SaveChunk::Checksum(checksum),
         SaveChunk::Seed(ui.seed()),
         SavedObject::Map(super::map::map_in(sim_world).expect("a saved game has a map")).borrowed(ui.owner),
         SaveChunk::Camera(camera),
-        SavedObject::Scenario(fields.scenario_manager.expect("the scenario of a game in play")).borrowed(ui.owner),
+        SavedObject::Scenario(scenario).borrowed(ui.owner),
         SavedObject::Effects(fields.effect_manager).borrowed(ui.owner),
-        SavedObject::Environment(weather).borrowed(ui.owner),
+    ];
+    let weather = fields.environment_manager;
+    chunks.extend(weather.map(|weather| SavedObject::Environment(weather).borrowed(ui.owner)));
+    chunks.extend([
         SaveChunk::Players(super::persist_parts::PlayerChunk::of_world(ui.owner, sim_world)),
         super::persistent::save_world(ui.owner, &ui.owner.camera, sim_world),
         SaveChunk::Multiplayer(owner.try_physics()),
         SaveChunk::Calamities(None),
-    ]
+    ]);
+    chunks
 }
 
 /// The most bytes of player names a save's header holds.
@@ -87,15 +92,9 @@ fn fill_header(name: &[u8], header: &mut super::persist_parts::Header, list: &[S
     f.chunk_types.extend(list.iter().map(SaveChunk::tag));
     #[cfg(not(test))]
     if let Some(mid) = sim_world.world_record.scenario_manager {
-        // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
-        ({
-            let world = sim_world;
-            if let Some(mgr) = world.scenario().manager(mid) {
-                for (dst, src) in header.media.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                    dst.assign_bytes(src.bytes());
-                }
-            }
-        });
+        if let Some(mgr) = sim_world.scenario().manager(mid) {
+            header.media = mgr.media_strings.clone();
+        }
     }
     super::options::assign(header.options_mut(), &sim_world.game_options, sim_world.tech().epoch_count());
     header.fields.num_players = sim_world.world_record.max_players as u32;
@@ -245,7 +244,7 @@ pub fn reload_from_directory(
     if loaded.is_ok() && !quiet && super::net::global().is_server() {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
-        crate::rts::graphics::wait_render_now();
+        owner.graphics_thread.wait_render_now();
     }
     loaded
 }
@@ -427,6 +426,7 @@ fn reload_into_game(
         }
         sim_world.world_record.loading_saved_game = false;
         crate::mods::running::announce_beginning(true, sim_world);
+        crate::physics::finish_editor_load(owner, sim_world);
     });
     Ok(())
 }
@@ -636,10 +636,18 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
     }
     let tags = &header.fields.chunk_types;
     validate_tags(tags)?;
-    let input = memory.file();
-    for _ in tags {
+    validate_chunks(tags, memory.file())?;
+    // The loader reads the same file from its beginning on success.
+    let _ = file.as_file_mut().close();
+    let _ = file.as_file_mut().open(FileAccess::Read);
+    Ok(())
+}
+
+/// The chunks that follow the header are whole, and of the kinds that it names.
+fn validate_chunks(tags: &[i32], input: &mut GameFile) -> Result<(), SaveError> {
+    for &tag in tags {
         let mut chunk = Chunk::new();
-        if chunk.0.load_header(input).is_err() {
+        if chunk.0.load_header(input).is_err() || chunk.0.tag != tag {
             return Err(SaveError::Corrupt);
         }
         let size = chunk.0.size().ok_or(SaveError::Corrupt)?;
@@ -647,9 +655,6 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
             return Err(SaveError::Corrupt);
         }
     }
-    // The loader reads the same file from its beginning on success.
-    let _ = file.as_file_mut().close();
-    let _ = file.as_file_mut().open(FileAccess::Read);
     Ok(())
 }
 
@@ -1032,7 +1037,7 @@ mod tests {
         use super::super::mrecord::{new_record, string, EeGamecppMrValue as V};
         let numbers = [0, 1, 3, 6, 0, 0].map(V::integer);
         let values = [&numbers[..], &[V::string(name)]].concat();
-        let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+        let message = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
         string(&message).to_vec()
     }
 
@@ -1139,6 +1144,27 @@ mod tests {
         assert!(misplaced_rows(&old, &world).is_empty());
         let many: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(str::to_string).to_vec();
         assert_eq!((id_list(&many[..2]), id_list(&many)), ("a, b".into(), "a, b, c, d, e (+2)".into()));
+    }
+
+    #[test]
+    fn the_chunks_are_of_the_kinds_the_header_names() {
+        use ee_base::fs::FsWrite as _;
+        let check = |tags: &[i32]| {
+            let mut memory = super::super::persistent::MemFile::new(1000, 1);
+            let file = memory.file();
+            for tag in [3, 5] {
+                // the version, the tag, the size and the one word it says
+                for word in [0, 303, tag, 4, 7] {
+                    assert_eq!(file.write_u32(word), Ok(()));
+                }
+            }
+            crate::gamecpp::mem_file_rewind(file);
+            validate_chunks(tags, file)
+        };
+        assert_eq!((check(&[3, 5]), check(&[3])), (Ok(()), Ok(())));
+        for tags in [&[3, 3][..], &[5, 3], &[3, 5, 1]] {
+            assert_eq!(check(tags), Err(SaveError::Corrupt), "{tags:?}");
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ use crate::game_ids::ResourceType;
 #[cfg(not(test))]
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -569,7 +569,8 @@ pub(crate) fn avoids_enemies_in(world: &crate::World, player: &crate::world::Pla
 /// Inputs to a player affordability check.
 pub struct AffordQuery {
     pub node: Option<TechNodeId>,
-    pub unit_type: i32,
+    /// What would make it.
+    pub unit_type: Option<ClassId>,
     pub count: i32,
 }
 
@@ -590,15 +591,18 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
 pub(crate) fn can_produce_in(
     world: &mut crate::World,
     player: PlayerHandle,
-    (tech, class, count): (Option<TechnologyId>, i32, i32),
+    (tech, class, count): (Option<TechnologyId>, Option<ClassId>, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
 ) -> bool {
+    use crate::tech::pricing::producer_number;
     let buyer = world.player_by_handle(player).expect("computer player");
     let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::CAN_PRODUCE);
     if let Some(s) = &mut scope {
-        for argument in [TechnologyId::to_record(tech), class, count, i32::from(check_cost), wonder_mode] {
+        for argument in
+            [TechnologyId::to_record(tech), producer_number(class), count, i32::from(check_cost), wonder_mode]
+        {
             s.word(argument as u32);
         }
     }
@@ -688,7 +692,7 @@ impl PlayerMutation for LoadTown {
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let cp = world.player_by_handle_mut(self.0)?.computer_mut()?;
         let placement = cp.objects.placement.as_mut()?;
-        Arc::make_mut(placement).town = self.1;
+        Arc::make_mut(placement).town = super::placement::named_tile(self.1);
         Some(placement.clone())
     }
 }
@@ -786,7 +790,7 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
                 world.player_by_handle(player.0).expect("registered player"),
                 crate::ai::next_value::ViewEvent {
                     kind: ops::NEXT_EVENT_UNIT_LOST,
-                    unit_type: class.unit_type() as i32,
+                    unit_type: class.unit_type().raw() as i32,
                     count: 1,
                 },
             );
@@ -1048,7 +1052,7 @@ pub(crate) fn improvement_scope(
     let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
     let mut capture = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT);
     if let Some(scope) = &mut capture {
-        let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
+        let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type().raw() as i32);
         scope.word(unit_type as u32);
         scope.word(kind as u32);
     }
@@ -1061,7 +1065,7 @@ pub(crate) fn pay_in(
     world: &mut crate::World,
     player: PlayerHandle,
     tech: Option<TechNodeId>,
-    unit_type: i32,
+    unit_type: Option<ClassId>,
     fraction: f32,
 ) {
     let trace = if let Some(buyer) = world.player_by_handle(player).filter(|p| p.is_computer()) {
@@ -1085,9 +1089,9 @@ pub(crate) fn pay_in(
     let Some((payment, epoch)) = trace else { return };
     let facts = tech
         .and_then(|id| world.tech().node_data(id))
-        .map(|data| data.fields.unit_class)
-        .filter(|&made| made > 0)
-        .and_then(|made| world.unit_classes().at(made as usize))
+        .and_then(|data| data.fields.unit_class)
+        .filter(|&made| made != ClassId::default())
+        .and_then(|made| world.class(made))
         .map(|class| {
             let f = &class.fields;
             let military = f.is_attack_unit || f.is_defense_unit;
@@ -1229,11 +1233,11 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
         _ => return None,
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
-    let tile = (u.rts_fields().tile_x, u.rts_fields().tile_y);
+    let tile = u.rts_fields().tile_or_far().into();
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::begin(world, 40);
-        note.i(base.into()).i(slot.into()).ids(std::iter::empty());
+        note.i(base.raw().into()).i(slot.into()).ids(std::iter::empty());
         note.i(i64::from(sorted.len() as i32)).ids(sorted.iter().map(|u| u.id));
     }
     if sorted.is_empty() {
@@ -1696,8 +1700,8 @@ pub(crate) fn clear_in(cp: Cp<'_>, sim_world: &mut crate::World) {
 fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, roster: &RestoreRoster) -> i32 {
     let scope = pc::placement_in(world, &ctx.session.recording, ctx.player, plce::RESTORE);
     let player = world.player_by_handle(ctx.player).expect("registered player");
-    let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
-    let sites = center.map(|town| pg::restored_sites(world, ctx, town));
+    let town = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
+    let sites = town.map(|town| pg::restored_sites(world, ctx, town));
     let player = world.player_by_handle_mut(ctx.player).expect("registered player");
     let placement = &mut player.computer_mut().expect("computer player").objects.placement;
     if let (Some(p), Some(sites)) = (placement.as_mut(), sites) {
@@ -1748,7 +1752,7 @@ impl PlayerMutation for RestoreRoster {
             .units_in(world)
             .filter_map(|u| {
                 let c = u.class_in(world);
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 let terrain = match self.links {
                     ManagerLinks::Live => u.tile_in(world).map(|t| t.terrain_type()),
                     // The private arena has saved coordinates, but no
@@ -1757,10 +1761,10 @@ impl PlayerMutation for RestoreRoster {
                 };
                 ops::stranded(
                     self.version,
-                    x as i32,
+                    u.tile_xy().is_some(),
                     u.complex_key_in(world).is_some(),
                     terrain,
-                    c.map_or(0, |c| c.unit_type()) as u32,
+                    c.map(|c| c.unit_type()).unwrap_or_default(),
                     c.map_or(Domains::NONE, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.is_projectile),
                     || pw::can_move_on(world, &u, TerrainType::CLIFF),
@@ -1915,7 +1919,7 @@ impl save::Sections for SaveCtx<'_> {
         placement_file(self, file, false, sim_world)
     }
     fn town_tile(&self) -> [i32; 2] {
-        self.placement.as_ref().map_or([0; 2], |p| p.town)
+        self.placement.as_ref().map_or([0; 2], |p| p.town_or_far())
     }
     fn set_town_tile(&mut self, tile: [i32; 2], sim_world: &mut crate::World) {
         self.placement = None;
@@ -2053,12 +2057,8 @@ pub(super) fn player_count(world: &crate::World) -> u32 {
 // The hero count
 
 pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
-    let hero = |class: i64| {
-        class > 0
-            && u16::try_from(class)
-                .ok()
-                .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
+    let hero = |class: ClassId| {
+        class != ClassId::default() && w.class(class).is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
     };
     let makes_hero = |tech: TechnologyId| {
         owner
@@ -2066,7 +2066,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
             .technologies
             .and_then(|tree| w.tech().tree_get(tree, tech))
             .and_then(|id| w.tech().node_data(id))
-            .is_some_and(|d| hero(i64::from(d.fields.unit_class)))
+            .is_some_and(|d| d.fields.unit_class.is_some_and(hero))
     };
     // The total is additive. Count each matching class once per live unit
     // while walking the list, and query only the buildings' actual queues.
@@ -2078,8 +2078,8 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
                     unit.complex_key_in(w).is_some(),
                     unit.hit_points() as i32,
                     c.category(),
-                    c.unit_type() as u32,
-                ) && hero(c.unit_type() as i64)
+                    c.unit_type(),
+                ) && hero(c.unit_type())
             })
         {
             count = count.wrapping_add(1);

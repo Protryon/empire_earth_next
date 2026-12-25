@@ -4,15 +4,15 @@
 
 use super::host::OrderMember;
 use crate::game_ids::EECalamityEnum;
-use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::group::{unit_type, world_complex_unit, world_unit};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use ee_data::known;
 
-fn is_granary(unit_type: i32) -> bool {
-    unit_type == known::unit::B_GRANARY || unit_type == known::unit::B_GRANARY_IMPROVED
+fn is_granary(unit_type: ClassId) -> bool {
+    matches!(unit_type, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED)
 }
 
 /// A unit's tile from the store ((0, 0) for a unit in no list: the bodies read only units of groups just filled).
@@ -23,13 +23,14 @@ fn tile(host: &mut impl Host, id: u32, sim_world: &crate::World) -> (i64, i64) {
 /// The class and the player's capitol count must describe the same technology tree.
 pub(super) struct BuildingTechnology(pub TechnologyId);
 impl super::player::PlayerQuery for BuildingTechnology {
-    type Output = Option<(i32, i32)>;
+    type Output = Option<(ClassId, i32)>;
 
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let player = world.player_by_handle(player)?;
         let tech = world.tech();
         let node = tech.tree_get(player.objects.technologies?, self.0)?;
-        Some((tech.node_data(node).map_or(-1, |d| d.fields.unit_class), player.saved.num_capitols))
+        let class = tech.node_data(node)?.fields.unit_class?;
+        Some((class, player.saved.num_capitols))
     }
 }
 
@@ -129,7 +130,8 @@ pub enum CastCheck {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Eligibility {
-    pub kind: i64,
+    /// None: no class
+    pub kind: Option<ClassId>,
     pub contains: bool,
     pub power: Option<(i32, i32)>,
 }
@@ -164,7 +166,7 @@ impl super::player::PlayerQuery for Caster {
             if !live.complex.is_commandable || live.unit.hit_points <= 0 || !class.fields.has_special_attack {
                 return None;
             }
-            i64::from(class.fields.unit_type)
+            Some(class.fields.unit_type)
         } else {
             let record = world.unit_record(self.unit);
             let hp =
@@ -172,10 +174,7 @@ impl super::player::PlayerQuery for Caster {
             if hp <= 0 || matches!(self.check, CastCheck::RejectedTarget) {
                 return None;
             }
-            record.map_or_else(
-                || saved.and_then(|u| world.class(u.unit.unit_class?)).map_or(-1, |c| i64::from(c.fields.unit_type)),
-                |u| u.unit_type,
-            )
+            record.map_or_else(|| Some(world.class(saved?.unit.unit_class?)?.fields.unit_type), |u| u.unit_type)
         };
         let includes = || {
             let tech = world.tech();
@@ -184,7 +183,7 @@ impl super::player::PlayerQuery for Caster {
                 .and_then(|p| p.objects.technologies)
                 .and_then(|tree| tech.tree_get(tree, self.technology))
                 .and_then(|node| tech.node_data(node))
-                .is_some_and(|data| data.contains_class(kind as i32))
+                .is_some_and(|data| kind.is_some_and(|kind| data.contains_class(kind)))
         };
         let price = |class: Option<crate::ids::CalamityClassHandle>| {
             let power = saved.map_or(0, |u| u.complex.power);
@@ -488,7 +487,7 @@ pub fn cast_calamity(
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
                     host.unit_set_goal(unit, goal, sim_world);
                 }
-                let action = if unit_type(host, unit, sim_world) == i64::from(known::unit::B_CAPITOL)
+                let action = if unit_type(host, unit, sim_world) == Some(known::unit::B_CAPITOL)
                     || technology == known::tech::CONQUISTADORS_SPELL
                 {
                     EEUnitActionID::kActionCalamityPreCast
@@ -529,8 +528,8 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let data = tech.new_data();
     let row = tech.data_mut(data).unwrap();
     row.fields.id = TechnologyId::new(0);
-    row.fields.unit_class = known::unit::B_CAPITOL;
-    row.classes.classes.push(3);
+    row.fields.unit_class = Some(known::unit::B_CAPITOL);
+    row.classes.classes.push(ClassId::new(3));
     tech.fields_mut(epoch).data = Some(data);
     tech.tree_fields_mut(tree).epochs_mut().push(epoch);
 
@@ -544,7 +543,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
 
     let class = crate::ids::ClassId::new(1);
     let mut fields = crate::world::UnitClass::new();
-    fields.fields.unit_type = 3;
+    fields.fields.unit_type = ClassId::new(3);
     fields.fields.has_special_attack = true;
     world.unit_classes_mut().insert(class, fields);
     let mut caster = Box::new(crate::world::Unit::new(true));
@@ -563,7 +562,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let read = |check| Caster { unit: 22, technology: TechnologyId::new(0), check }.read(&world, Some(owner));
     assert_eq!(
         read(CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(5)))),
-        Some(Eligibility { kind: 3, contains: true, power: Some((11, 12)) })
+        Some(Eligibility { kind: Some(ClassId::new(3)), contains: true, power: Some((11, 12)) })
     );
     assert!(read(CastCheck::All).unwrap().allowed());
     assert!(read(CastCheck::Split(Some(crate::ids::CalamityClassHandle::fixture(5)))).is_none());
@@ -586,7 +585,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
 mod tests {
     use super::*;
     use crate::units::host::tests::{Call, MockHost};
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::units::store::EeUnitRecord;
 
     fn r<T: crate::units::host::Numbered>(tag: usize) -> T {
@@ -597,13 +596,13 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            object_kind: ObjectKind::ComplexUnit,
             valid: true,
             hit_points: 10,
             tile_x: (id & 0xff) as i64,
             tile_y: 7,
             goal_kind: None,
-            unit_type: 3,
+            unit_type: Some(ClassId::new(3)),
             ..Default::default()
         }
     }
@@ -695,7 +694,7 @@ mod tests {
         host.units.get_mut(&b).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalBuildRepair);
         host.fills.insert(0, vec![a, b]);
         host.citizens = vec![a, b];
-        host.tech_classes.insert(5, 0x25);
+        host.tech_classes.insert(5, ClassId::new(0x25));
         host.produce = true;
         host.place = true;
         host.building = 0x0100_0050;
@@ -703,7 +702,7 @@ mod tests {
         assert_eq!(
             &host.calls[7..],
             &[
-                Call::MakeBuilding(0x25, 1, 2),
+                Call::MakeBuilding(ClassId::new(0x25), 1, 2),
                 Call::AddBuildTarget(a, 0x0100_0050),
                 Call::StartAction(a, EEUnitActionID::kActionIdle),
                 Call::AddBuildTarget(b, 0x0100_0050),
@@ -889,7 +888,7 @@ mod tests {
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), false));
         // a cannot cast there; b can and pays
         host.cast_at.insert(b, 0);
-        host.contains = vec![known::unit::B_CAPITOL.into()];
+        host.contains = vec![known::unit::B_CAPITOL];
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
@@ -903,7 +902,7 @@ mod tests {
                 Call::NewGroup(r(0x9000), r(G)),
                 Call::CanCast(a, 5, 6, none),
                 Call::CanCast(b, 5, 6, none),
-                Call::Contains(known::unit::B_CAPITOL.into()),
+                Call::Contains(Some(known::unit::B_CAPITOL)),
                 Call::Power(b),
                 Call::Cost,
                 Call::GoalNew(12, 1),
@@ -926,7 +925,7 @@ mod tests {
         host.units.get_mut(&a).unwrap().hit_points = 0;
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
         host.cast_at.insert(b, 0);
-        host.contains = vec![3];
+        host.contains = vec![ClassId::new(3)];
         cast_calamity(
             &mut host,
             r(P),
@@ -941,7 +940,7 @@ mod tests {
         assert_eq!(
             &host.calls[3..],
             &[
-                Call::Contains(3),
+                Call::Contains(Some(ClassId::new(3))),
                 Call::CanCast(b, 5, 6, a),
                 Call::GoalNew(12, 1),
                 Call::UnitSetGoal(b, 11),

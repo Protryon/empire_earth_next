@@ -1,9 +1,11 @@
 use super::fixture::Event;
 use super::*;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_mock::Mock;
+use ee_data::known;
 
 #[test]
 fn a_projectile_starts_at_full_speed_advancing() {
@@ -22,7 +24,7 @@ fn a_projectile_starts_at_full_speed_advancing() {
 #[test]
 fn an_icbm_waits_stopped() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_CP_ICBM));
+    let mut h = Mock::default().unit_type(known::unit::CP_ICBM);
     missile_created(&mut h, Some(UnitClassHandle::fixture(1)), Some(crate::ids::UnitHandle::fixture(2)), sim_world);
     assert!(h.edited(Some(crate::ids::UnitHandle::fixture(2)), UnitEdit::Velocity(0.)));
     assert_eq!(h.start_actions, [(2, EEUnitActionID::kActionIdle)]);
@@ -58,7 +60,8 @@ fn a_projectile_without_an_arc_still_moves_after_resetting_flight_state() {
 fn a_bomb_drops_pitched_down_by_its_tilt() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    let launcher = crate::units::player_upgrades::Launcher { speed: Some(4.), pitch: -0.25, unit_type: 0 };
+    let launcher =
+        crate::units::player_upgrades::Launcher { speed: Some(4.), pitch: -0.25, unit_type: ClassId::new(0) };
     let launch = Launch::Bomb(LaunchSnapshot { transform: GeTransformation::IDENTITY, launcher });
     assert!(launch.apply(&mut h, Some(crate::ids::UnitHandle::fixture(2)), sim_world));
     let pitch = h.orientation(Some(crate::ids::UnitHandle::fixture(2))).pitch;
@@ -100,18 +103,18 @@ fn dead_projectiles_suppress_both_effects_but_still_ones_keep_the_ripple_step() 
 
 #[test]
 fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
-    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    use crate::units::kinds::ObjectKind;
     use crate::units::uck_kinds::ClassUpdate;
     use crate::world::{GoalKind, Unit, UnitClass};
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = UnitClass::new();
     class.fields.category = EEUnitCategory::kUnitCategoryBomb;
-    class.fields.unit_type = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    class.fields.unit_type = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
     world.unit_classes_mut().insert(id, class);
 
     let mut victim = Box::new(Unit::new(true));
-    victim.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    victim.rts.object_kind = ObjectKind::ComplexUnit;
     let (key, target) = world.units_mut().insert(victim, false);
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
@@ -133,12 +136,12 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     assert_eq!(world.units().get(key).unwrap().complex.color, red);
     assert!(!update(&mut world, 2500));
     assert_eq!(world.units().get(key).unwrap().complex.color, red);
-    world.units_mut().get_mut(key).unwrap().rts.object_kind.value = EE_OBJECT_UNIT;
+    world.units_mut().get_mut(key).unwrap().rts.object_kind = ObjectKind::Unit;
     assert!(!update(&mut world, 2700));
-    world.units_mut().get_mut(key).unwrap().rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
-    world.class_mut(id).unwrap().fields.unit_type = 0;
+    world.units_mut().get_mut(key).unwrap().rts.object_kind = ObjectKind::ComplexUnit;
+    world.class_mut(id).unwrap().fields.unit_type = ClassId::new(0);
     assert!(!update(&mut world, 2700));
-    world.class_mut(id).unwrap().fields.unit_type = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    world.class_mut(id).unwrap().fields.unit_type = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
     world.goals_mut().get_mut(goal).unwrap().kind = EEUnitGoalKind::kGoalLocation;
     assert!(!update(&mut world, 2700));
     world.goals_mut().remove(goal).unwrap();
@@ -287,7 +290,7 @@ fn flight_contact_speed_and_hold_use_the_current_model_and_class() {
     let mut world = crate::World::new();
     let id = ClassId::new(7);
     let mut class = UnitClass::new();
-    class.fields.unit_type = UNIT_TYPE_CP_ICBM;
+    class.fields.unit_type = known::unit::CP_ICBM;
     world.unit_classes_mut().insert(id, class);
     let mut stats = UnitClassUpgrade::new(Some(id));
     stats.fields.max_velocity = 1.25;

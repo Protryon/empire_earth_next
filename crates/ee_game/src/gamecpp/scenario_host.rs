@@ -28,7 +28,7 @@ pub(crate) fn camera_move_to(
     {
         let id = |unit: Option<ee_sim::ids::UnitHandle>| -> u32 {
             unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
-                crate::rts::units::unit_handle_id(&sim_world.units().get_by_handle(unit).expect("live unit").rts)
+                sim_world.units().get_by_handle(unit).expect("live unit").rts.unit_id
             })
         };
         let m = EeAppCameraMove {
@@ -115,8 +115,8 @@ pub(crate) fn present_camera(
     }
 }
 
-fn window_size(height: bool) -> u32 {
-    let (w, h) = super::published_window_size().expect("the game window");
+fn window_size(owner: &crate::sim_world::WorldCell, height: bool) -> u32 {
+    let (w, h) = owner.window.client_size().expect("the game window");
     if height {
         h
     } else {
@@ -135,7 +135,7 @@ pub(crate) fn capture_effect(owner: &crate::sim_world::WorldCell, mut payload: V
 
 use ee_sim::world::outputs::CinematicCue;
 
-pub(crate) fn present_cinematic(cue: CinematicCue) {
+pub(crate) fn present_cinematic(owner: &crate::sim_world::WorldCell, cue: CinematicCue) {
     match cue {
         CinematicCue::AudioLatency(ms) => {
             if let Some(m) = ee_audio::sound::managerobj::current() {
@@ -151,9 +151,9 @@ pub(crate) fn present_cinematic(cue: CinematicCue) {
             crate::ui_runtime::ui_objects::UiSignal::HideMessages.post();
         }
         CinematicCue::Letterbox { enabled, duration_ms } => {
-            use crate::rts::graphics::{post, Request};
             use ee_render::frame::game_scene::SceneChange;
-            post(Request::Scene(SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 }))
+            let bars = SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 };
+            owner.graphics_thread.post(crate::rts::graphics::Request::Scene(bars));
         }
         CinematicCue::CloseMainForm => {
             crate::ui_runtime::ui_objects::UiSignal::CloseForm(crate::ui_runtime::ui_objects::main_game_form()).post();
@@ -163,11 +163,11 @@ pub(crate) fn present_cinematic(cue: CinematicCue) {
             use crate::input::mouse_modes::MouseMode;
             let mode = if entering { MouseMode::Cinematic } else { MouseMode::Normal };
             crate::ui_runtime::ui_objects::UiSignal::HudMode { mode, cursor_locked: Some(entering) }.post();
-            crate::rts::mouse::set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
+            owner.mouse.set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
             if !entering {
-                let x = (window_size(false) / 2) as f32;
-                let y = (window_size(true) / 2) as f32;
-                crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
+                let x = (window_size(owner, false) / 2) as f32;
+                let y = (window_size(owner, true) / 2) as f32;
+                owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x, y });
             }
         }
     }
@@ -228,7 +228,7 @@ fn present_dialog(
             action
         };
         match action {
-            Stop => present_cinematic(CinematicCue::StopOneShots),
+            Stop => present_cinematic(owner, CinematicCue::StopOneShots),
             Post(message) => key = crate::ui_runtime::ui_objects::post_dialog(owner, message),
             ClearCamera => {
                 if let Some(camera) = camera_io::scenario_controls(owner) {
@@ -237,8 +237,8 @@ fn present_dialog(
             }
             Move { unit, speed, facing } => message_move(owner, unit, speed, facing, sim_world),
             Hide => {
-                present_cinematic(CinematicCue::HideMessages);
-                present_cinematic(CinematicCue::StopOneShots);
+                present_cinematic(owner, CinematicCue::HideMessages);
+                present_cinematic(owner, CinematicCue::StopOneShots);
                 break;
             }
             Finish(_) => break,

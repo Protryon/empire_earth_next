@@ -13,20 +13,17 @@ use crate::gamecpp::texture_layers::TextureLayers;
 use ee_data::traits::Retexture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::renderer::textures::{AnimatedTextureId, TextureLibrary};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{ClassId, PlayerId};
 use ee_sim::World;
 
 /// Whether a mod gives any unit another texture.
 fn any() -> bool {
-    static ANY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ANY.get_or_init(|| {
-        let mods = super::active();
-        !mods.retextures.is_empty() || mods.civilizations.traits.iter().any(|t| !t.retextures.is_empty())
-    })
+    let mods = super::active();
+    !mods.retextures.is_empty() || mods.civilizations.traits.iter().any(|t| !t.retextures.is_empty())
 }
 
 /// The texture of a unit class: the first of the player's traits' that covers it in the epoch, else of everyone's.
-fn chosen<'a>(all: impl IntoIterator<Item = &'a Retexture>, class: i32, epoch: i32) -> Option<&'a str> {
+fn chosen<'a>(all: impl IntoIterator<Item = &'a Retexture>, class: ClassId, epoch: i32) -> Option<&'a str> {
     let covers = |r: &&Retexture| r.unit == class && r.epochs.contains(&epoch);
     all.into_iter().find(covers).map(|r| r.texture.as_str())
 }
@@ -49,7 +46,7 @@ pub(crate) struct UnitTextures<'a> {
     /// None when no mod gives a unit another texture.
     library: Option<Arc<TextureLibrary>>,
     /// By player and unit class, as far as a unit was drawn.
-    names: RefCell<BTreeMap<(PlayerId, i32), Option<String>>>,
+    names: RefCell<BTreeMap<(PlayerId, ClassId), Option<String>>>,
 }
 
 impl<'a> UnitTextures<'a> {
@@ -66,20 +63,22 @@ impl<'a> UnitTextures<'a> {
         &self,
         world: &World,
         player: Option<PlayerId>,
-        class: i32,
+        class: ClassId,
         graphic: &Gobj,
         own: Option<AnimatedTextureId>,
     ) -> Option<AnimatedTextureId> {
         let player = player?;
         let given = own.and_then(|own| self.of_unit(world, player, class, graphic, own));
-        layered(own, given, |under| self.textures.borrow_mut().layers.texture_for(player, class, under, world))
+        layered(own, given, |under| {
+            self.textures.borrow_mut().layers.texture_for(player, class.raw().into(), under, world)
+        })
     }
 
     fn of_unit(
         &self,
         world: &World,
         player: PlayerId,
-        class: i32,
+        class: ClassId,
         graphic: &Gobj,
         own: AnimatedTextureId,
     ) -> Option<AnimatedTextureId> {
@@ -94,7 +93,7 @@ impl<'a> UnitTextures<'a> {
         )
     }
 
-    fn name(world: &World, player: PlayerId, class: i32) -> Option<String> {
+    fn name(world: &World, player: PlayerId, class: ClassId) -> Option<String> {
         let player = world.player(player)?;
         let tree = ee_sim::tech::nodes::active_tree(world, player.handle())?;
         let epoch = world.tech().tree_fields(tree).current_epoch;
@@ -215,14 +214,14 @@ mod tests {
     #[test]
     fn the_first_texture_that_covers_the_unit_in_the_epoch_is_drawn() {
         let of = |unit, texture: &str, epochs: &[i32]| Retexture {
-            unit,
+            unit: ClassId::new(unit),
             texture: texture.to_string(),
             epochs: epochs.to_vec(),
         };
         let all = [of(1, "a", &[2, 3]), of(1, "b", &[3, 4]), of(2, "c", &[0])];
         let cases = [((1, 3), Some("a")), ((1, 4), Some("b")), ((1, 5), None), ((2, 0), Some("c")), ((3, 0), None)];
         for ((class, epoch), want) in cases {
-            assert_eq!(chosen(&all, class, epoch), want);
+            assert_eq!(chosen(&all, ClassId::new(class), epoch), want);
         }
     }
 }

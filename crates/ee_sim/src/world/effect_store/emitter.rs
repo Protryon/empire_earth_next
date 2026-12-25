@@ -36,22 +36,21 @@ pub struct EmitterUnit {
     pub transformation: GeTransformation,
 }
 
-/// What the emitter's burst reads: the graphic effect's `int_param3` (particles a burst), `emit_position_spread`,
-/// `is_emit_flat`, `GetParam1()`..`GetParam6()` (pitch, yaw and speed: centre and spread), `int_param1`/`int_param2`
-/// (the countdown's centre and spread).
+/// What the emitter's burst reads from its graphic effect: how many particles, from where, which way, how fast, and how
+/// long (ms) until the next burst. A spread is the whole width around the value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EmitterBurst {
     pub count: u32,
     pub position_spread: f32,
     pub flat: bool,
-    pub param1: f32,
-    pub param2: f32,
-    pub param3: f32,
-    pub param4: f32,
-    pub param5: f32,
-    pub param6: f32,
-    pub int_param1: i32,
-    pub int_param2: i32,
+    pub pitch: f32,
+    pub pitch_spread: f32,
+    pub yaw: f32,
+    pub yaw_spread: f32,
+    pub speed: f32,
+    pub speed_spread: f32,
+    pub interval: i32,
+    pub interval_spread: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +104,7 @@ impl Emitter {
     /// Draw the next countdown only after the last line's child has run,
     /// including when the current burst is empty.
     pub fn reset_countdown(&mut self, rng: &EffectRandom, b: &EmitterBurst) {
-        self.emit_time = spread(rng, b.int_param2 as f32, b.int_param1 as f32);
+        self.emit_time = spread(rng, b.interval_spread as f32, b.interval as f32);
     }
 }
 
@@ -126,9 +125,9 @@ impl EmitterBurst {
                 y: spread(rng, self.position_spread, location.y),
                 z: if self.flat { location.z } else { spread(rng, self.position_spread, location.z) },
             };
-            let pitch = spread(rng, self.param2, self.param1);
-            let yaw = spread(rng, self.param4, self.param3);
-            let speed = spread(rng, self.param6, self.param5);
+            let pitch = spread(rng, self.pitch_spread, self.pitch);
+            let yaw = spread(rng, self.yaw_spread, self.yaw);
+            let speed = spread(rng, self.speed_spread, self.speed);
             let mut turn = transformation;
             turn.revolve(yaw, pitch, 0.0);
             let d = turn.apply_vector(GeVector { x: 0.0, y: 0.0, z: 1.0 });
@@ -166,8 +165,8 @@ mod tests {
             count: 2,
             position_spread: 1.0,
             flat: true,
-            int_param1: 50,
-            int_param2: 10,
+            interval: 50,
+            interval_spread: 10,
             ..Default::default()
         };
         let delta = emitter.begin(0.1);

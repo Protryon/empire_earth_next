@@ -1,6 +1,8 @@
 //! Complex-unit diagnostics. Snapshot the fixed fields together and release the
 //! world before each goal callback. Callbacks can change the live queue.
 
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::{AreaEffectHandle, GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
@@ -14,8 +16,8 @@ fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::uni
     let point = c.projectile_start;
     crate::units::unit_bulk::EeUnitsComplexDumpIn {
         player_id: record.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.rts.player_id),
-        tile_x: record.rts.tile_x,
-        tile_y: record.rts.tile_y,
+        tile_x: record.rts.tile_or_far()[0],
+        tile_y: record.rts.tile_or_far()[1],
         angular_velocity: [a.yaw, a.pitch, a.roll],
         build_queue: c.build_queue.len(),
         citizen_build_queue: c.citizen_build_queue.len(),
@@ -198,7 +200,7 @@ impl UnitDump {
     }
 
     fn snapshot(w: &crate::World, record: &crate::world::Unit) -> Option<Self> {
-        if record.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !record.rts.object_kind.is_complex() {
             return None;
         }
         let class = w.class(record.unit.unit_class?)?;
@@ -394,7 +396,7 @@ mod tests {
                 }),
             );
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue {
                 goals: vec![Some(a), Some(a)],
                 ..Default::default()
@@ -472,19 +474,19 @@ mod tests {
         w.groups_mut().get_mut(group).unwrap().fields.action = EEUnitActionID::kActionCircle;
         let class = crate::ids::ClassId::new(2);
         let mut item = crate::world::UnitClass::new();
-        item.fields.unit_type = 42;
+        item.fields.unit_type = ClassId::new(42);
         w.unit_classes_mut().insert(class, item);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.max_hit_points = 75;
         let upgrade = w.register_upgrade(stats);
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.unit.unit_class = Some(class);
         record.unit.stats = Some(upgrade);
         record.complex.active_group = Some(group);
         let (id, unit) = w.units_mut().insert(record, false);
         let base = crate::units::eu_describe::DescribeFields::read(&w, w.units().get(id).unwrap(), false);
-        assert_eq!((base.unit_type, base.max_hit_points), (42, 75));
+        assert_eq!((base.unit_type, base.max_hit_points), (ClassId::new(42), 75));
         let mut simple = Box::new(crate::world::Unit::new(false));
         simple.tile_node = Some(crate::world::unit::RtsUnitLink { next: Some(unit), prev: None });
         let (first, _) = w.units_mut().insert(simple, false);
@@ -504,10 +506,9 @@ mod tests {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.rts.unit_id = 0x0200_000b;
-        record.rts.tile_x = 3;
-        record.rts.tile_y = -1;
+        record.rts.tile_xy = Some([3, -1]);
         record.unit.resource_type = ResourceType::ANY;
         record.unit.resource_amount = 4;
         record.unit.hit_points = 12;
@@ -537,8 +538,7 @@ mod tests {
     #[test]
     fn dump_includes_both_queues_and_the_full_transform() {
         let mut unit = crate::world::Unit::new(true);
-        unit.rts.tile_x = 13;
-        unit.rts.tile_y = -9;
+        unit.rts.tile_xy = Some([13, -9]);
         unit.complex.build_queue.push(Default::default());
         unit.complex.citizen_build_queue = vec![None, None];
         unit.complex.collision_tile.x = 41;

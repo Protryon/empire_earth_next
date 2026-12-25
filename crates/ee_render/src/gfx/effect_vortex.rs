@@ -1,40 +1,41 @@
-//! The 2D vortex (kind 0x31, `EEE2DVortex`) whole in Rust on `EEE2DRust` (R4.4, twentieth round), its class deleted:
+//! The 2D vortex (kind 0x31, `EEE2DVortex`) whole in Rust (R4.4, twentieth round), its class deleted:
 //! the graphic object's own model spun at a point, its orbitals (copied from the graphic only by a load, as the
 //! original's: a Rust list the record owns, `effect_orbit.rs`'s) posed at the angles the draw keeps (all 0, as the
 //! original's never set).
 
-use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost};
 use crate::gfx::effect_record::VortexState;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_orbit::{orbitals, turn_orbitals};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 
-/// `kEffect2DVortex`.
-pub const EE_GFX_EFFECT_KIND_VORTEX: EffectKind = EffectKind(0x31);
+/// What the vortex asks.
+pub trait VortexHost: EffectHost + PlaceHost + OrbitalHost {
+    fn has_complex(&mut self) -> bool;
+}
 
 /// The vortex's virtuals.
-pub fn vortex<H: Effect2DHost>(
-    op: EeGfxEffect3DOp,
+pub fn vortex<H: VortexHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, VortexState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe777f at the point: age 0, frame 0, no orbitals
-        EeGfxEffect3DOp::CreateAt(at) => {
+        EffectOp::Start(EffectStart::At(at)) => {
             r.base.position = at;
             h.move_to_position(r.base);
             Ok(())
         }
         // 0xe790f: the media at age 0 and spin 0.1; the radius
-        EeGfxEffect3DOp::SetUp => {
-            let media = h.object_media();
+        EffectOp::SetUp => {
+            let media = h.load_media();
             {
                 let s = &mut r.own.sprite;
                 s.age = 0.0;
@@ -45,7 +46,7 @@ pub fn vortex<H: Effect2DHost>(
             Ok(media?)
         }
         // 0xe787e: the frame, age, spin and position for the draw, the units' queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let s = &mut r.own.sprite;
@@ -54,15 +55,16 @@ pub fn vortex<H: Effect2DHost>(
                 s.draw_angle = s.angle;
                 s.draw_position = r.base.position;
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
+            let &EeGfxGraphicFacts { param1: spin, .. } = g;
             let age = {
                 let s = &mut r.own.sprite;
                 s.age += g.tick_time / g.duration as f32;
-                s.angle += g.param1 * g.tick_time;
+                s.angle += spin * g.tick_time;
                 if s.angle > 1.0 {
                     s.angle -= 1.0;
                 }
@@ -82,20 +84,20 @@ pub fn vortex<H: Effect2DHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// `Load` (0xe7b50: the media, the graphic's orbitals copied, the age and spin) or `Save` (0xe7c1c) after
 /// `EEEffect2D`'s.
-pub fn vortex_file<H: Effect2DHost, F: FileIo>(
+pub fn vortex_file<H: VortexHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, VortexState>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
     if load {
-        let _ = h.object_media();
+        let _ = h.load_media();
         let count = h.orbital_count();
         r.own.orbit.count = count as i32;
         let o = orbitals(&mut r.own.orbit);

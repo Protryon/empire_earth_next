@@ -224,11 +224,19 @@ impl std::ops::Deref for Locked {
 /// TEST ONLY: run with the World after each physics tick ([`WorldCell::set_tick_hook`]).
 pub(crate) type TickHook = dyn Fn(&WorldCell, &mut World) + Send + Sync;
 
+/// TEST ONLY: runs before (0) and after (1) each input of a tick ([`WorldCell::set_message_hook`]).
+pub(crate) type MessageHook = fn(&WorldCell, &crate::lle::nemsg::NetMessage, i32, &mut World);
+
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
     // Only clone or detach while holding this lock. Worker callbacks can re-enter the session.
     physics: Mutex<Option<std::sync::Arc<crate::physics::EePhysicsObject>>>,
     pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
+    /// The thread that draws, for whoever pauses it or asks something of it.
+    pub(crate) graphics_thread: crate::rts::graphics::GraphicsLink,
+    pub(crate) window: ee_render::window::GameWindow,
+    /// The game's pointer in the window.
+    pub(crate) mouse: crate::rts::mouse::GameMouse,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     pub(crate) music: crate::gamecpp::music_io::MusicRequests,
     #[cfg(not(test))]
@@ -253,6 +261,8 @@ pub struct WorldCell {
     pub(crate) present: crate::rts::roster::Present,
     /// TEST ONLY: what a test run does after every physics tick. Empty in a normal game.
     tick_hook: OnceLock<Box<TickHook>>,
+    /// TEST ONLY: what the UI fixture does around every input. Empty in a normal game.
+    message_hook: OnceLock<MessageHook>,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     // Likewise.
@@ -320,6 +330,15 @@ impl WorldCell {
         assert!(self.tick_hook.set(hook).is_ok(), "one hook runs after each tick");
     }
 
+    /// TEST ONLY: `hook` runs around every input from now on.
+    pub(crate) fn set_message_hook(&self, hook: MessageHook) {
+        assert!(self.message_hook.set(hook).is_ok(), "one hook runs around each input");
+    }
+
+    pub(crate) fn message_hook(&self) -> Option<MessageHook> {
+        self.message_hook.get().copied()
+    }
+
     /// The physics thread's call after each tick, without the World in hand.
     pub(crate) fn after_tick(&self) {
         if let Some(hook) = self.tick_hook.get() {
@@ -372,6 +391,9 @@ impl WorldCell {
             llm: Default::default(),
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
+            graphics_thread: Default::default(),
+            window: Default::default(),
+            mouse: Default::default(),
             voices: Default::default(),
             music: Default::default(),
             physics: Default::default(),
@@ -383,6 +405,7 @@ impl WorldCell {
             status: Default::default(),
             present: Default::default(),
             tick_hook: OnceLock::new(),
+            message_hook: OnceLock::new(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),
@@ -424,6 +447,7 @@ impl WorldCell {
             status: Default::default(),
             present: Default::default(),
             tick_hook: OnceLock::new(),
+            message_hook: OnceLock::new(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),
@@ -433,6 +457,9 @@ impl WorldCell {
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
+            graphics_thread: Default::default(),
+            window: Default::default(),
+            mouse: Default::default(),
             has_teams: AtomicBool::new(false),
             world: Some(Locked::new(access)),
             shared: Some(shared),
@@ -1123,10 +1150,10 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
-                    use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
+                    use ee_sim::world::graphic_effects::GraphicKind;
                     if let Some(effects) = crate::gamecpp::fx_world::current(self, sim_world) {
                         match effects.kind(handle.0) {
-                            Some(EE_GFX_EFFECT_KIND_DAMAGED) => effects.finish_damaged(handle.0),
+                            Some(GraphicKind::DAMAGED) => effects.finish_damaged(handle.0),
                             Some(_) => effects.destroy(handle.0),
                             None => {}
                         }
@@ -1176,7 +1203,7 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice, sim_world),
                 #[cfg(not(test))]
-                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
+                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(self, cue),
                 #[cfg(not(test))]
                 Output::ScenarioEffectTrace(payload) => crate::gamecpp::scenario_host::capture_effect(self, payload),
                 #[cfg(not(test))]
@@ -1194,9 +1221,9 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::ScenarioFade { visible, duration_ms } => {
-                    use crate::rts::graphics::{post, Request};
-                    use ee_render::frame::game_scene::SceneChange;
-                    post(Request::Scene(SceneChange::LightFade { down: !visible, frames: duration_ms }));
+                    let fade =
+                        ee_render::frame::game_scene::SceneChange::LightFade { down: !visible, frames: duration_ms };
+                    self.graphics_thread.post(crate::rts::graphics::Request::Scene(fade));
                 }
                 Output::ScenarioDisplay(text) => crate::gamecpp::server_direct::display_message(&text, false, true),
                 Output::ScenarioChatLog { text, duration_ms } => {
@@ -1933,22 +1960,34 @@ mod tests {
         let slot = ClassId::new(3);
         let handle_a = owner_a.update(caller, |world| {
             let mut class = UnitClass::new();
-            class.fields.unit_type = 101;
+            class.fields.unit_type = ClassId::new(101);
             class.fields.name_string_id = 7001;
             world.unit_classes_mut().insert(slot, class)
         });
         let handle_b = owner_b.update(caller, |world| {
             let mut class = UnitClass::new();
-            class.fields.unit_type = 202;
+            class.fields.unit_type = ClassId::new(202);
             class.fields.name_string_id = 8002;
             world.unit_classes_mut().insert(slot, class)
         });
         assert_ne!(handle_a, handle_b);
 
-        assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.handle())), Some(handle_a));
-        assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.handle())), Some(handle_b));
-        assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(101));
-        assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(202));
+        assert_eq!(
+            owner_a.inspect(caller, |world| with_class_at_in(world, ClassId::new(3), |c| c.handle())),
+            Some(handle_a)
+        );
+        assert_eq!(
+            owner_b.inspect(caller, |world| with_class_at_in(world, ClassId::new(3), |c| c.handle())),
+            Some(handle_b)
+        );
+        assert_eq!(
+            owner_a.inspect(caller, |world| with_class_at_in(world, ClassId::new(3), |c| c.unit_type())),
+            Some(ee_sim::ids::ClassId::new(101))
+        );
+        assert_eq!(
+            owner_b.inspect(caller, |world| with_class_at_in(world, ClassId::new(3), |c| c.unit_type())),
+            Some(ee_sim::ids::ClassId::new(202))
+        );
         assert_eq!(
             owner_a.inspect(caller, |world| ClassRef::Handle(Some(handle_a))
                 .resolve(world)
@@ -1975,11 +2014,11 @@ mod tests {
         );
 
         owner_a.inspect(caller, |world| {
-            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.unit_type, 101);
+            assert_eq!(world.class(ClassId::new(3)).unwrap().fields.unit_type, ClassId::new(101));
             assert!(ClassRef::Handle(Some(handle_b)).resolve(world).is_none());
         });
         owner_b.inspect(caller, |world| {
-            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.unit_type, 202);
+            assert_eq!(world.class(ClassId::new(3)).unwrap().fields.unit_type, ClassId::new(202));
             assert!(ClassRef::Handle(Some(handle_a)).resolve(world).is_none());
         });
     }

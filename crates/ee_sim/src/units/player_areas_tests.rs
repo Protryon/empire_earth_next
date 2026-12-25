@@ -483,8 +483,8 @@ fn patrol_goals_move_before_releasing_both_old_groups() {
 #[test]
 fn only_off_map_buildings_use_the_floored_last_position() {
     let last = ee_base::math::types::Ge3DPoint { x: 7.5, y: -1.2, ..Default::default() };
-    assert_eq!(assignment_tile((3, -2), OFF_MAP, last), (7, -2));
-    assert_eq!(assignment_tile((3, -2), 3, last), (3, -2));
+    assert_eq!(assignment_tile(Some([3, -2]), false, last), Some((7, -2)));
+    assert_eq!(assignment_tile(Some([3, -2]), true, last), Some((3, -2)));
 }
 
 #[test]

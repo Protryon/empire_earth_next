@@ -162,7 +162,7 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
             r.i32(p.damage as i32);
             r.u32(p.tick_time as u32);
             r.i32(p.area as i32);
-            r.i32(p.unit_class_index as i32);
+            r.i32(ee_sim::ids::ClassId::to_record(p.unit_class_index));
             r.f32(p.radius);
             r.u32(p.over_water as u32);
         }
@@ -183,7 +183,7 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
             media(table, r, class, [T, T, T, T, T, F, F]);
             r.i32(p.l3c as i32);
             r.i32(p.l40 as i32);
-            r.i32(p.unit_class_index as i32);
+            r.i32(ee_sim::ids::ClassId::to_record(p.unit_class_index));
             r.i32(p.l48 as i32);
             r.f32(p.maximum_radius);
             r.f32(p.minimum_radius);
@@ -233,7 +233,7 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
         Some(Calamity::kCalamityDropObject) => {
             // the drop object
             media(table, r, class, [T, T, T, F, T, F, F]);
-            r.i32(p.unit_class_index as i32);
+            r.i32(ee_sim::ids::ClassId::to_record(p.unit_class_index));
         }
         Some(Calamity::kCalamityCloaking) => media(table, r, class, [T, F, F, F, T, F, F]), // the cloaking
         Some(Calamity::kCalamityMeteorStorm) => {
@@ -242,7 +242,7 @@ fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRec
             r.f32(p.minimum_interval);
             r.f32(p.maximum_interval);
             r.f32(p.radius);
-            r.i32(p.unit_class_index as i32);
+            r.i32(ee_sim::ids::ClassId::to_record(p.unit_class_index));
         }
         Some(Calamity::kCalamityLineOfSight) => {
             // the line of sight
@@ -591,7 +591,7 @@ fn unit_state(r: &mut Record, unit: Option<UnitHandle>, sim_world: &ee_sim::Worl
     let Some(cx) = cx else { return };
     let f = crate::gamecpp::records::with_unit(cx, |rec| rec.complex.clone(), sim_world);
     r.u32(f.is_disabled as u32 | (f.is_tinted as u32) << 1 | (f.is_deletable as u32) << 2);
-    r.u32(f.disabled_reason as u32);
+    r.u32(CalamityId::to_record(f.disabled_reason).into());
     r.f32(f.sight);
     r.i32(f.positive_morale as i32);
     r.i32(f.negative_morale as i32);

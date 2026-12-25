@@ -22,9 +22,6 @@ use super::super::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
 use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, ShareRefusal};
 use super::problem;
 
-/// port: "Lock Difficulty" (game catalog; the lobby has no such option).
-const IDS_LOCK_DIFFICULTY: u16 = 33179;
-
 /// The service's ids as the screens' numbers: index + 1 (0 is no one).
 #[derive(Clone, Debug, Default)]
 pub struct Ids(Vec<Id>);
@@ -813,7 +810,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         let mut texts = texts;
         if texts.lock_difficulty.is_empty() {
             texts.lock_difficulty =
-                ee_base::util::strings::resource_string(IDS_LOCK_DIFFICULTY).unwrap_or_default().to_owned();
+                ee_base::util::strings::resource_string(ee_base::string_ids::IDS_LOCK_DIFFICULTY as u16)
+                    .unwrap_or_default()
+                    .to_owned();
         }
         let mut snap = ws::Snapshot {
             texts,

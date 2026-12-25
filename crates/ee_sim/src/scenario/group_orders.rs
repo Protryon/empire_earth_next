@@ -6,6 +6,8 @@ use crate::ids::UnitHandle;
 use crate::unit_ids::Domains;
 use crate::unit_ids::{EEUnitActionID as Action, UnitKinds};
 use crate::units::group_obj;
+use crate::world::unit_fields::EeUnitsRtsUnitFields;
+use ee_data::known;
 
 /// A missing id inside the active range represents a stale member. Preserve
 /// its slot so an order can continue to later members.
@@ -152,8 +154,8 @@ impl PatrolPhase {
             Self::Begin { require_on_map } => {
                 state.group_goal = Some(goal_calls::empty_patrol_in(world, true));
                 let first = group_obj::unit_at(world, state.task_group(), 0);
-                let start = world.units().get_by_handle(first).map(|u| [u.rts.tile_x, u.rts.tile_y]);
-                let tile = patrol_start(start, require_on_map)?;
+                let first = world.units().get_by_handle(first)?;
+                let tile = patrol_start(&first.rts, require_on_map)?;
                 let route = patrol::group_in(world, state.group_goal)?;
                 Some((route, tile.map(|v| v as f32), Self::Destination))
             }
@@ -182,7 +184,7 @@ impl TaskDestination {
         super::task::taskable(unit)
             && (matches!(self, Self::Area { .. })
                 || unit.on_tile
-                || (unit.container.is_some() && unit.container_type == ee_data::known::unit::B_AIRPORT))
+                || (unit.container.is_some() && unit.container_type == known::unit::B_AIRPORT))
     }
 }
 
@@ -228,7 +230,7 @@ impl TaskScan {
                 if let Some((id, part)) = next {
                     let complex = DetachTask.apply(world, part);
                     if let Some(key) = world.units().id_of_handle(complex) {
-                        crate::units::step::UnitStep::retained(world, key).enable(0);
+                        crate::units::step::UnitStep::retained(world, key).enable();
                     }
                     if matches!(self.destination, TaskDestination::Object(_)) {
                         TaskPermissions { installed: manager.is_some() }.apply(world, part);
@@ -326,7 +328,7 @@ pub trait GroupOrders {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         sim_world: &mut crate::World,
     );
     fn group_can_gather(&mut self, target: u32, sim_world: &crate::World) -> bool;
@@ -390,11 +392,11 @@ impl<T: crate::scenario::host::Host> GroupOrders for T {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         _sim_world: &mut crate::World,
     ) {
         if let Some(kind) = spell {
-            self.record(Trace::CalNodes, &[i64::from(player), i64::from(kind.0)]);
+            self.record(Trace::CalNodes, &[i64::from(player), i64::from(kind.raw())]);
         }
         self.record(Trace::GroupNew, &[i64::from(player)]);
         for &id in units {
@@ -569,7 +571,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         sim_world: &mut crate::World,
     ) {
         let state = self.ctx.run_state_mut().expect("effect run");
@@ -690,8 +692,13 @@ fn can_gather(mut find: impl FnMut(UnitKinds) -> Option<UnitHandle>, mut can: im
     [UnitKinds::CITIZEN, UnitKinds::NAVAL_CITIZEN].map(&mut find).into_iter().flatten().any(&mut can)
 }
 
-fn patrol_start(start: Option<[i32; 2]>, require_on_map: bool) -> Option<[i32; 2]> {
-    start.filter(|tile| !require_on_map || !tile.contains(&-10000))
+/// Only a patrol of an area needs its first member on the map.
+fn patrol_start(first: &EeUnitsRtsUnitFields, require_on_map: bool) -> Option<[i32; 2]> {
+    if require_on_map {
+        first.tile_xy
+    } else {
+        Some(first.tile_or_far())
+    }
 }
 
 #[cfg(test)]
@@ -719,7 +726,7 @@ mod tests {
             world.install_map(map);
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let unit = world.units_mut().get_mut(id).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.unit_id = saved;
             unit.rts.player = Some(slot);
             unit.rts.tile = Some(crate::ids::TilePos::new(1, 1));
@@ -793,7 +800,7 @@ mod tests {
         let b = crate::ids::PlayerId::new(2).unwrap();
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let record = world.units_mut().get_mut(id).unwrap();
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let saved = 0x0100_0007;
         record.rts.unit_id = saved;
         record.rts.player = Some(a);
@@ -928,8 +935,7 @@ mod tests {
                 let mut unit = Box::new(Unit::new(true));
                 unit.rts.player = Some(slot);
                 unit.rts.unit_id = number;
-                unit.rts.tile_x = 4;
-                unit.rts.tile_y = 6;
+                unit.rts.tile_xy = Some([4, 6]);
                 let (_, handle) = world.units_mut().insert(unit, false);
                 world.groups_mut().get_mut(state.task_group()).unwrap().units.push(handle);
             }
@@ -992,12 +998,11 @@ mod tests {
 
     #[test]
     fn only_area_patrol_rejects_an_off_map_first_member() {
-        for tile in [[-10000, 4], [8, -10000]] {
-            assert_eq!(patrol_start(Some(tile), true), None);
-            assert_eq!(patrol_start(Some(tile), false), Some(tile));
-        }
-        assert_eq!(patrol_start(None, false), None);
-        assert_eq!(patrol_start(Some([0, 7]), true), Some([0, 7]));
+        let mut first = EeUnitsRtsUnitFields::default();
+        assert_eq!(patrol_start(&first, true), None);
+        assert_eq!(patrol_start(&first, false), Some([-10000; 2]));
+        first.tile_xy = Some([0, 7]);
+        assert_eq!(patrol_start(&first, true), Some([0, 7]));
     }
 
     #[test]

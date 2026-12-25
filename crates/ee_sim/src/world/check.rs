@@ -42,13 +42,13 @@ const NONE: u32 = 0xffff_ffff;
 
 fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     f.word(u.id());
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     f.word(x as u32);
     f.word(y as u32);
     f.flag(u.valid());
     f.flag(u.queued_for_delete());
     f.flag(u.node_freed());
-    f.word(u32::from(u.kind()));
+    f.word(u.kind() as u32);
     let tile = u.tile_in(world);
     f.flag(tile.is_some());
     f.word(tile.map_or(0, |t| t.terrain_type().raw() as u32));
@@ -65,7 +65,7 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     match cls {
         Some(c) => {
             f.word(c.category() as u32);
-            f.word(c.unit_type() as u32);
+            f.word(c.unit_type().raw() as u32);
             f.word(c.family().raw().cast_unsigned());
             f.float(c.range());
         }
@@ -164,7 +164,7 @@ fn map(f: &mut Fold, world: &crate::World, m: &MapView) -> u32 {
     f.word(m.player_count() as u32);
     f.word(mp.rts.l195610 as u32);
     f.word(mp.rts.l195614 as u32);
-    f.word(mp.fields.map_characteristics as u32);
+    f.word(mp.fields.map_characteristics.bits());
     let words = m.visibility_words();
     let mut tiles = 0u32;
     for y in 0..size {

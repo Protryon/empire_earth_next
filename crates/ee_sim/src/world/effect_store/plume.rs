@@ -5,8 +5,6 @@ use crate::world::effects::EffectRandom;
 use crate::world::graphic_effects::GraphicKind;
 use ee_base::math::types::Ge3DPoint;
 
-pub const VELOCITY_PARTICLE: GraphicKind = GraphicKind(0xc);
-
 /// `EEE2DSmokePlume`'s state (kind 0xb) and the velocity particle's (kind 0xc, the original's
 /// `EEE2DVelocityParticle`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -31,11 +29,13 @@ pub struct PlumeTick {
     pub tick_time: f32,
     /// `gWorld.wind_direction`
     pub wind: Ge3DPoint,
-    /// the graphic effect's `duration`, `int_param1`, `GetParam3()`, `flag1`
+    /// the graphic effect's from here on
     pub duration: u32,
-    pub int_param1: i32,
-    pub param3: f32,
-    pub flag1: bool,
+    /// how long (ms) a velocity particle keeps some of its own speed
+    pub glide_time: i32,
+    pub rise: f32,
+    /// the puff stays where it was made
+    pub still: bool,
 }
 
 impl Plume {
@@ -53,19 +53,19 @@ impl Plume {
     /// Only a velocity particle also moves its owning effect. A normal
     /// puff can drift independently of its origin.
     pub fn step(&mut self, kind: GraphicKind, t: &PlumeTick) -> Motion {
-        if kind == VELOCITY_PARTICLE {
+        if kind == GraphicKind::VELOCITY_PARTICLE {
             let elapsed = t.tick_time;
             let step = elapsed * 0.125;
             let duration = t.duration as f32;
             self.age += elapsed / duration;
             if self.age <= 1.0 {
-                let mut damping = 1.0 - self.age * duration / t.int_param1 as f32;
+                let mut damping = 1.0 - self.age * duration / t.glide_time as f32;
                 if damping < 0.0 {
                     damping = 0.0;
                 }
                 self.start.x += self.velocity.x * damping + t.wind.x * step;
                 self.start.y += self.velocity.y * damping + t.wind.y * step;
-                self.start.z += (1.0 - self.age) * t.param3 * elapsed + self.velocity.z * damping + t.wind.z * step;
+                self.start.z += (1.0 - self.age) * t.rise * elapsed + self.velocity.z * damping + t.wind.z * step;
                 return Motion::Moved;
             }
             return Motion::Finished;
@@ -73,11 +73,11 @@ impl Plume {
         let elapsed = t.tick_seconds * 1000.0;
         self.age += elapsed / t.duration as f32;
         if self.age <= 1.0 {
-            if !t.flag1 {
+            if !t.still {
                 let step = elapsed * 0.25;
                 self.start.x += self.age * t.wind.x * step;
                 self.start.y += t.wind.y * self.age * step;
-                self.start.z += (1.0 - self.age) * t.param3 * elapsed + t.wind.z * self.age * step;
+                self.start.z += (1.0 - self.age) * t.rise * elapsed + t.wind.z * self.age * step;
             }
             Motion::Stationary
         } else {
@@ -95,17 +95,17 @@ mod tests {
             tick_time: 100.0,
             tick_seconds: 0.05,
             duration: 100,
-            int_param1: 100,
+            glide_time: 100,
             wind: Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 },
             ..Default::default()
         };
         let mut p = Plume::default();
-        assert_eq!(p.step(VELOCITY_PARTICLE, &tick), Motion::Moved);
+        assert_eq!(p.step(GraphicKind::VELOCITY_PARTICLE, &tick), Motion::Moved);
         assert_eq!((p.age, p.start.x), (1.0, 12.5));
-        assert_eq!(p.step(VELOCITY_PARTICLE, &tick), Motion::Finished);
+        assert_eq!(p.step(GraphicKind::VELOCITY_PARTICLE, &tick), Motion::Finished);
         assert_eq!(p.start.x, 12.5);
         let mut puff = Plume::default();
-        assert_eq!(puff.step(GraphicKind(0xb), &tick), Motion::Stationary);
+        assert_eq!(puff.step(GraphicKind::SMOKE_PLUME, &tick), Motion::Stationary);
         assert_eq!((puff.age, puff.start.x), (0.5, 6.25));
     }
 }

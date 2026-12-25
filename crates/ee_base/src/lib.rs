@@ -8,6 +8,7 @@
 
 /// The crate ee_codec before the restructure.
 pub mod codec;
+pub mod engine_message;
 /// The crate ee_error before the restructure.
 pub mod error;
 /// The crate ee_fs before the restructure.

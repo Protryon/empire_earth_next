@@ -3,13 +3,12 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::iced_ui::ScreenId;
 use ee_base::input::bindings::MouseButton;
 use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::input::system;
 use ee_base::lle_enums::KeyCode;
-
-use crate::gamecpp::msg_direct;
 
 /// The system keyboard's key (`None` for a code without one, or before initialization).
 pub(crate) fn key(code: u32) -> Option<Entity> {
@@ -77,8 +76,8 @@ pub(crate) fn ui_has_keyboard() -> bool {
 pub(crate) fn ui_has_mouse() -> bool {
     system::mouse().is_some()
 }
-pub(crate) fn ui_has_window_and_mouse() -> bool {
-    crate::gamecpp::game_window().is_some() && crate::rts::mouse::present()
+pub(crate) fn ui_has_window_and_mouse(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.window.platform_window().is_some() && owner.mouse.present()
 }
 pub(crate) fn keyboard_refresh() {
     system::keyboard().inspect(|k| k.refresh());
@@ -98,14 +97,17 @@ pub(crate) fn mouse_suspend() {
 
 // ---- the game's mouse
 
-pub(crate) fn mouse_x() -> f32 {
-    msg_direct::mouse_position().x
+pub(crate) fn mouse_refresh_and_update(owner: &crate::sim_world::WorldCell) {
+    owner.mouse.refresh_and_update();
 }
-pub(crate) fn mouse_y() -> f32 {
-    msg_direct::mouse_position().y
+pub(crate) fn mm_pointer() -> crate::rts::mouse::PointerShape {
+    crate::ui_runtime::ui_objects::mouse().map_or_else(Default::default, |mouse| mouse.pointer())
 }
-pub(crate) fn mf_mouse_position(x: f32, y: f32) {
-    msg_direct::mouse_set_position(ee_base::math::types::Ge2DPoint { x, y })
+pub(crate) fn sc_mg_pointer(pointer: crate::rts::mouse::PointerShape, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.set_pointer(pointer);
+}
+pub(crate) fn mf_mouse_position(x: f32, y: f32, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x, y })
 }
 
 // ---- the UI manager, the world's lock, the rasterizer
@@ -116,7 +118,7 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
     use ee_base::plat_ui::rect::UiPoint;
 
     if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
-        let p = msg_direct::mouse_position();
+        let p = manager.owner.mouse.position();
         let mut pointer_moved = false;
         // A model-owned drag has no captured toolkit control. Keep sampling it even on
         // frames without a device notification so movement and release are delivered.
@@ -125,7 +127,7 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
         }
         let screenshot = world_stack::current().is_some()
             && crate::ui_runtime::ui_helpers::screenshot_shortcut(&mut crate::ui_host::game_cpp::Ffi, sim_world);
-        if let Some(world) = world_stack::current().filter(|w| w.id() == crate::iced_ui::FORM_SCENARIO_EDITOR) {
+        if let Some(world) = world_stack::current().filter(|w| w.screen() == ScreenId::ScenarioEditor) {
             crate::editor::editor_form_ffi::run_mods(&world, sim_world);
         }
         // Keyboard callbacks can switch forms or open a dialog. Read the active form again before offering the pointer.
@@ -145,11 +147,9 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
             if pass == Mouse {
                 world.update_mouse_location(UiPoint { x: p.x, y: p.y });
             }
-            match world.id() {
-                crate::iced_ui::FORM_MAIN_GAME => crate::hud::main_form_ffi::update_input(&world, pass, sim_world),
-                crate::iced_ui::FORM_SCENARIO_EDITOR => {
-                    crate::editor::editor_form_ffi::update_input(&world, pass, sim_world)
-                }
+            match world.screen() {
+                ScreenId::Hud => crate::hud::main_form_ffi::update_input(&world, pass, sim_world),
+                ScreenId::ScenarioEditor => crate::editor::editor_form_ffi::update_input(&world, pass, sim_world),
                 _ => {}
             }
         }

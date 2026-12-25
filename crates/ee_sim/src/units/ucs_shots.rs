@@ -9,6 +9,8 @@ use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
+#[cfg(test)]
+use ee_data::known;
 
 pub(crate) struct CargoLaunch {
     class: Option<UnitClassHandle>,
@@ -214,7 +216,7 @@ fn projectile_input(
     let Some(launcher) = u.complex.launcher_class.and_then(|id| world.class(id)) else { return (transform, None) };
     let player = crate::units::rec::player_key_in(world, u.rts.player);
     let stats =
-        world.player_by_handle(player).and_then(|p| *p.objects.upgrades.get(launcher.fields.unit_type as usize)?);
+        world.player_by_handle(player).and_then(|p| *p.objects.upgrades.get(launcher.fields.unit_type.index())?);
     let source = world.units().key_of_opt(u.complex.owner);
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }
@@ -227,7 +229,7 @@ pub(crate) trait ShotHost: PlacementHost {
         let [x, y, z] = self.physical_position(unit, sim_world);
         self.edit_unit(unit, UnitEdit::Contact(Ge3DPoint { x, y, z }), sim_world);
         self.edit_unit(unit, if missile { UnitEdit::Velocity(0.) } else { UnitEdit::FullSpeed }, sim_world);
-        !missile || self.unit_type_id(unit, sim_world) != UNIT_TYPE_CP_ICBM
+        !missile || self.unit_type_id(unit, sim_world) != known::unit::CP_ICBM
     }
 
     fn resolve_arc(
@@ -245,10 +247,6 @@ pub(crate) trait ShotHost: PlacementHost {
     fn footprint(&mut self, unit: Option<UnitHandle>) -> Footprint;
 }
 
-#[cfg(test)]
-const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
-#[cfg(test)]
-const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: u32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
 /// the flight animation
 const ANIMATION_FLIGHT: u32 = 0xd;
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
@@ -375,7 +373,7 @@ impl BombBlink {
         };
         let target = attack.target;
         let victim = world.units().get_by_handle(target)?;
-        if victim.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !victim.rts.object_kind.is_complex() {
             return None;
         }
         Some(Self { target, tinted: (unit.complex.flight_time as u32) % 1000 > 500 })

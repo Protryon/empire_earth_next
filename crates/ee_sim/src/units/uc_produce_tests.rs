@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -246,7 +247,7 @@ impl Production for Mock {
         }
         if !self.aircraft {
             let queue = if product.family == known::family::HELICOPTER
-                && self.unit_type_id(unit, sim_world) != UNIT_TYPE_NAVY_YARD
+                && self.unit_type_id(unit, sim_world) != known::unit::B_NAVY_YARD
             {
                 2
             } else {
@@ -330,8 +331,8 @@ impl UcHost for Mock {
     fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.stopped_effects.push(unit)
     }
-    fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
-        0
+    fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> ClassId {
+        ClassId::new(0)
     }
     fn paratrooper_bomber(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
         false
@@ -617,7 +618,7 @@ fn only_an_unassigned_human_fishing_boat_gets_an_initial_search() {
         world.unit_classes_mut().insert(class, record);
         let mut boat = Box::new(Unit::new(true));
         boat.rts.player = Some(player_id);
-        boat.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        boat.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         boat.unit.unit_class = Some(class);
         boat.push_owned_goal_queue(Box::default());
         world.units_mut().insert(boat, false)
@@ -820,7 +821,7 @@ fn helicopter_order_uses_the_live_navy_yard_class() {
         })
     );
     let mut base = UnitClass::new();
-    base.fields.unit_type = UNIT_TYPE_NAVY_YARD;
+    base.fields.unit_type = known::unit::B_NAVY_YARD;
     world.unit_classes_mut().insert(ClassId::new(2), base);
     world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(ClassId::new(2));
     assert_eq!(
@@ -841,16 +842,16 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     };
     let mut world = crate::World::new();
     let mut airport = UnitClass::new();
-    airport.fields.unit_type = UNIT_TYPE_AIRPORT as u32;
+    airport.fields.unit_type = known::unit::B_AIRPORT;
     airport.fields.tile_size = 4;
     let class = world.unit_classes_mut().insert(ClassId::new(1), airport);
     let mut ship = Box::new(Unit::new(true));
-    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     ship.physical_model.location.m[0][3] = 9.;
     let (container, _) = world.units_mut().insert(ship, true);
     let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.unit.complex_unit = Some(id);
     u.complex.container = Some(container);
     u.physical_model.location.m[0][3] = 2.;
@@ -866,7 +867,7 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     assert_eq!(Orientation::read(&world, Some(class), Some(first)), Orientation::Attack([9., 0., 0.]));
     let u = world.units_mut().get_mut(id).unwrap();
     u.complex.container = None;
-    u.rts.tile_y = 7;
+    u.rts.tile_xy.get_or_insert_default()[1] = 7;
     assert_eq!(Orientation::read(&world, Some(class), Some(first)), Orientation::Attack([2., 0., 0.]));
     let location = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     assert_eq!(

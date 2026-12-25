@@ -141,7 +141,7 @@ use ee_sim::tech::calamity_record::CalamityClasses;
 
 /// The class of a calamity, none for a row without one.
 pub fn calamity_class_of(index: &CalamityClasses, calamity: CalamityId) -> Option<CalamityClassHandle> {
-    index.class(cc::ClassKey::Index(calamity.raw().into()))?.handle
+    index.class(cc::ClassKey::Index(calamity))?.handle
 }
 
 /// Stop every active order before releasing the unit references and media.
@@ -188,12 +188,12 @@ pub fn calamity_load_classes(
 #[cfg(test)]
 pub(super) fn install_test_class(fields: EeCalamityClassFields, world: &mut ee_sim::World) -> cc::ClassSnapshot {
     install_classes(vec![Some(CalamityClassRecord { fields, functor: None })], world);
-    world.calamity_classes.class(cc::ClassKey::Index(0)).expect("the class just installed")
+    world.calamity_classes.class(cc::ClassKey::Index(CalamityId::new(0))).expect("the class just installed")
 }
 
 fn class_handles(sim_world: &ee_sim::World) -> Vec<CalamityClassHandle> {
     let classes = &sim_world.calamity_classes;
-    let rows = (0..classes.class_count()).filter_map(|row| classes.class(cc::ClassKey::Index(row)));
+    let rows = classes.ids().filter_map(|id| classes.class(cc::ClassKey::Index(id)));
     rows.filter_map(|class| class.handle).collect()
 }
 
@@ -336,7 +336,7 @@ fn pick_unit_at_mouse(
     owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_sim::ids::UnitHandle> {
-    let position = crate::rts::mouse::position();
+    let position = owner.mouse.position();
     super::picker::pick_default_at(owner, [position.x, position.y], 0, true, sim_world)
 }
 
@@ -539,10 +539,15 @@ mod tests {
             map.reset_grid(1);
             map.set_grid_slot(0, 0, Some(0));
             world.install_map(map);
-            let order = CastOrder { class: 0, caster: u32::MAX, player: 4, target: CastTarget::Location(0, 0) };
+            let order = CastOrder {
+                class: CalamityId::new(0),
+                caster: u32::MAX,
+                player: 4,
+                target: CastTarget::Location(0, 0),
+            };
             assert!(order.issue(world).accepted());
             assert_eq!(world.active_casts.active_count(), 1);
-            assert!(!CastOrder { class: 1, ..order }.issue(world).accepted());
+            assert!(!CastOrder { class: CalamityId::new(1), ..order }.issue(world).accepted());
             assert!(world.take_outputs().is_none());
             assert!(calamity_dump_all(world).contains("Calamity Class is 26\n"));
             world.active_casts.active_handle(0).unwrap()
@@ -717,7 +722,7 @@ mod tests {
         }
         let [handle] = class_handles(&first)[..] else { panic!("one class") };
         let row = first.calamity_classes.class(cc::ClassKey::Handle(Some(handle))).unwrap();
-        assert_eq!(first.calamity_classes.class_index(row.handle), Some(1));
+        assert_eq!(first.calamity_classes.id_of(row.handle), Some(CalamityId::new(1)));
         assert_eq!(row.functor_handle, Some(handle));
         // Another load of the same table: new handles, and nothing of the old one is left.
         install_classes(vec![None, Some(plague)], &mut first);

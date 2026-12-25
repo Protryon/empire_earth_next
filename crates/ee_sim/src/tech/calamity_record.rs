@@ -10,6 +10,7 @@
 #[path = "calamity_checkpoint.rs"]
 mod checkpoint;
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{CalamityCheckpoint, CalamityCheckpointError, SavedCalamity, SavedContagion};
 
@@ -182,7 +183,7 @@ pub enum CastTarget {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CastOrder {
-    pub class: u32,
+    pub class: CalamityId,
     pub caster: u32,
     pub player: u32,
     pub target: CastTarget,
@@ -242,14 +243,15 @@ impl CastOrder {
         let Some(classes) = world.calamity_classes.0.clone() else {
             return CastAdmission { accepted: false, pending: None };
         };
-        let cast = classes.get(self.class as usize).copied().flatten().and_then(|class| self.resolve(world, class));
+        let cast =
+            classes.get(usize::from(self.class.raw())).copied().flatten().and_then(|class| self.resolve(world, class));
         let start = CalamityStart { order: self, classes, cast };
         let db = world.shared.environment.calamities.clone();
         // Special orders have no startup assets, helpers or effects. Their
         // first gameplay action occurs on Update. The observer only writes
         // CALT/CALS/CALK/CALC, after the caller finishes paying for the cast.
         if let Some((row, _, _)) = start.request(&world.calamity_classes) {
-            let class = start.classes[row as usize].unwrap();
+            let class = start.classes[usize::from(row.raw())].unwrap();
             if matches!(class.kind, Some(Calamity::kCalamitySpecialAttack | Calamity::kCalamitySpecialLocation)) {
                 debug_assert!(class.assets().next().is_none());
                 let prepared = start.begin(world).expect("resolved special order").bind_target(world);
@@ -582,7 +584,7 @@ impl CastObservation {
     pub fn record_start(&self, world: &crate::World, fields: &EeCalamityFields) {
         if let Some((row, _, _)) = self.start.request(&world.calamity_classes) {
             world.shared.environment.calamities.record_start(
-                self.start.classes[row as usize].as_ref().unwrap(),
+                self.start.classes[usize::from(row.raw())].as_ref().unwrap(),
                 fields,
                 true,
             );
@@ -635,13 +637,19 @@ impl CalamityClasses {
 
     pub fn class(&self, key: ClassKey) -> Option<ClassSnapshot> {
         match key {
-            ClassKey::Index(i) => *self.rows().get(i as usize)?,
+            ClassKey::Index(id) => *self.rows().get(usize::from(id.raw()))?,
             ClassKey::Handle(h) => self.rows().iter().flatten().copied().find(|row| h.is_some() && h == row.handle),
         }
     }
 
-    pub fn class_index(&self, handle: Option<CalamityClassHandle>) -> Option<usize> {
-        self.rows().iter().position(|row| row.as_ref().and_then(|c| c.handle) == handle)
+    /// Every calamity of the table, those without a class too.
+    pub fn ids(&self) -> impl Iterator<Item = CalamityId> + use<> {
+        (0..self.class_count() as u16).map(CalamityId::new)
+    }
+
+    /// The calamity that the class belongs to. `None` asks for the first one without a class.
+    pub fn id_of(&self, handle: Option<CalamityClassHandle>) -> Option<CalamityId> {
+        self.ids().find(|&id| self.class(ClassKey::Index(id)).and_then(|class| class.handle) == handle)
     }
 
     /// Before 0.30 the save cannot reconnect these contagions. Keep an
@@ -675,12 +683,15 @@ impl PartialEq for CalamityStart {
 
 impl CalamityStart {
     /// A different session can have identical class numbers and unit generations.
-    pub fn request(&self, classes: &CalamityClasses) -> Option<(u32, Option<CalamityClassHandle>, ResolvedCast)> {
+    pub fn request(
+        &self,
+        classes: &CalamityClasses,
+    ) -> Option<(CalamityId, Option<CalamityClassHandle>, ResolvedCast)> {
         let cast = self.cast?;
         if !classes.lends(&self.classes) {
             return None;
         }
-        let class = self.classes.get(self.order.class as usize)?.as_ref()?;
+        let class = self.classes.get(usize::from(self.order.class.raw()))?.as_ref()?;
         Some((self.order.class, class.handle, cast))
     }
 
@@ -987,7 +998,7 @@ impl CalamityStart {
         };
         head.links.class = class;
         head.links.caster_unit = caster;
-        let class = self.classes[row as usize].as_ref().expect("admitted class");
+        let class = self.classes[usize::from(row.raw())].as_ref().expect("admitted class");
         Some(CastTargeting { target: TargetBinding::New(self, request.target), class, missing_caster: false, head })
     }
 }
@@ -1027,11 +1038,11 @@ impl<'a> CastTargeting<'a> {
                 fields.target_unit_id = u.rts.unit_id;
                 state.has_target = true;
                 if let Some(parent) = u.unit.complex_unit.and_then(|key| world.units().get(key)) {
-                    state.target_tile_x = parent.rts.tile_x;
-                    state.target_tile_y = parent.rts.tile_y;
+                    state.target_tile = parent.rts.tile_xy;
                     state.target_hit_points = parent.unit.hit_points;
                 }
-                (u.key(), Ge3DPoint::new(u.rts.tile_x as f32, u.rts.tile_y as f32, 0.))
+                let [x, y] = u.rts.tile_or_far().map(|v| v as f32);
+                (u.key(), Ge3DPoint::new(x, y, 0.))
             }
         };
         if let Some(kind) = class.kind {
@@ -2118,10 +2129,10 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     let handle = Some(CalamityClassHandle::fixture(17));
     let row = ClassSnapshot { handle, kind: Some(CLOAKING), ..Default::default() };
     index.replace_classes(vec![None, Some(row)]);
-    assert!(index.class(ClassKey::Index(0)).is_none());
-    assert_eq!(index.class_index(None), Some(0));
-    assert_eq!(index.class_index(handle), Some(1));
-    assert_eq!(index.class(ClassKey::Index(1)).unwrap().kind, Some(CLOAKING));
+    assert!(index.class(ClassKey::Index(CalamityId::new(0))).is_none());
+    assert_eq!(index.id_of(None), Some(CalamityId::new(0)));
+    assert_eq!(index.id_of(handle), Some(CalamityId::new(1)));
+    assert_eq!(index.class(ClassKey::Index(CalamityId::new(1))).unwrap().kind, Some(CLOAKING));
     assert_eq!(index.class(ClassKey::Handle(handle)).unwrap().handle, handle);
     assert!(b.calamity_classes.class(ClassKey::Handle(handle)).is_none());
     let mut add = |kind: Calamity| {

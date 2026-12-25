@@ -8,13 +8,12 @@
 use std::sync::Arc;
 
 use super::netrecord::EngineMessage;
-use crate::gamecpp::mrecord::GameMessage;
-use ee_net::msgid;
+use crate::gamecpp::mrecord::{self, GameMessage};
 use ee_net::net::message_io::MessageIo;
 use ee_sim::ids::NetSlot;
-use ee_sim::netmsg::ffi::{message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
-use ee_sim::netmsg::ne_records::{ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
-use ee_sim::netmsg::records::{record_flags, EE_NETMSG_RECORD_PAUSED};
+use ee_sim::message_ids::{EngineMessageKind, MessageKind};
+use ee_sim::netmsg::schema::MsgClass;
+use ee_sim::netmsg::{engine, records};
 
 #[derive(Clone)]
 pub struct NetMessage(Arc<Body>);
@@ -39,7 +38,7 @@ impl From<GameMessage> for NetMessage {
 
 impl std::fmt::Debug for NetMessage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "NetMessage({:#x} {})", message_type(self), label(self))
+        write!(f, "NetMessage({:#x} {})", message_type(self).byte(), label(self))
     }
 }
 
@@ -106,42 +105,40 @@ impl NetMessage {
 }
 
 /// Construct an engine message from the caller's fixed fields.
-pub fn make_fixed(message_type: u8, values: &[u32]) -> NetMessage {
+pub fn make_fixed(kind: EngineMessageKind, values: &[u32]) -> NetMessage {
     let v: Vec<_> = values.iter().copied().map(i64::from).collect();
-    super::netrecord::new_filled(message_type, &v, &[])
+    super::netrecord::new_filled(kind, &v, &[])
 }
 
 /// Slot addressing for both kinds of message. Reserved comes first on the wire.
 #[derive(Clone)]
 pub(crate) struct MessageHeader {
-    pub(crate) message_type: u8,
     pub(crate) for_specific_slot: u8,
     pub(crate) originating_slot: u8,
     pub(crate) reserved: u8,
 }
 
 impl MessageHeader {
-    pub(crate) fn new(message_type: u8) -> Self {
-        Self {
-            message_type,
-            for_specific_slot: NetSlot::to_wire(None),
-            originating_slot: NetSlot::to_wire(None),
-            reserved: 0,
-        }
+    pub(crate) fn new() -> Self {
+        Self { for_specific_slot: NetSlot::to_wire(None), originating_slot: NetSlot::to_wire(None), reserved: 0 }
     }
 
-    pub(crate) fn import(&mut self, bytes: [u8; 4]) {
-        [self.reserved, self.message_type, self.for_specific_slot, self.originating_slot] = bytes;
+    /// What a received message's header says beside its type.
+    pub(crate) fn import([reserved, _, for_specific_slot, originating_slot]: [u8; 4]) -> Self {
+        Self { for_specific_slot, originating_slot, reserved }
     }
 
-    pub(crate) fn wire(&self) -> [u8; 4] {
-        [self.reserved, self.message_type, self.for_specific_slot, self.originating_slot]
+    pub(crate) fn wire(&self, kind: MessageKind) -> [u8; 4] {
+        [self.reserved, kind.byte(), self.for_specific_slot, self.originating_slot]
     }
 }
 
 /// `GetType()`.
-pub fn message_type(m: &NetMessage) -> u8 {
-    m.header().message_type
+pub fn message_type(m: &NetMessage) -> MessageKind {
+    match &*m.0 {
+        Body::Engine(message) => message.kind.into(),
+        Body::Game(message) => message.kind.into(),
+    }
 }
 
 /// The machine that runs the message, none when all do (`GetForSpecificSlot()`).
@@ -152,10 +149,6 @@ pub fn for_specific_slot(m: &NetMessage) -> Option<NetSlot> {
 /// The machine that sent the message (`GetOriginatingSlot()`).
 pub fn originating_slot(m: &NetMessage) -> Option<NetSlot> {
     NetSlot::from_wire(m.header().originating_slot)
-}
-
-fn kind(m: &NetMessage) -> u8 {
-    message_kind(message_type(m))
 }
 
 /// `SetOriginatingSlot(slot)`.
@@ -170,93 +163,88 @@ pub(crate) fn set_for_specific_slot(m: &mut NetMessage, slot: Option<NetSlot>) {
 
 /// The message came over the connection of `client`: what it says itself of its sender and of who runs it is not read.
 pub(crate) fn set_from_client(m: &mut NetMessage, client: NetSlot) {
+    let runs = ee_sim::netmsg::session::client_destination(message_type(m));
     let header = m.header_mut();
     header.originating_slot = client.raw();
-    header.for_specific_slot = NetSlot::to_wire(ee_sim::netmsg::session::client_destination(header.message_type));
+    header.for_specific_slot = NetSlot::to_wire(runs);
 }
 
 /// `EEGameMessageCast(m) != NULL`: a game type's message (an `EEMRecord`).
 pub fn is_game(m: &NetMessage) -> bool {
-    kind(m) == EE_NETMSG_KIND_GAME
+    matches!(&*m.0, Body::Game(_))
 }
 
 /// Whether a message may be sent: a game message only while the local player plays or when its type allows it,
 /// any other message always.
 pub fn is_available_to_send(m: &NetMessage, session: &ee_sim::world::game_hooks::SharedWorld) -> bool {
-    if kind(m) != EE_NETMSG_KIND_GAME {
-        return true;
-    }
-    !session.local_player_out.load(std::sync::atomic::Ordering::Acquire)
-        || crate::gamecpp::mrecord::can_send_when_out(m)
+    !is_game(m) || !session.local_player_out.load(std::sync::atomic::Ordering::Acquire) || mrecord::can_send_when_out(m)
 }
 
-/// `GetCanSendWhilePaused()`: the type's flag (`NEMRecord`'s, `EEMRecord`'s), else `NEMessage`'s false.
+/// `GetCanSendWhilePaused()`: the type's flag.
 pub fn can_send_while_paused(m: &NetMessage) -> bool {
-    let t = message_type(m);
-    match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ne_type(t).flags & EE_NETMSG_NE_PAUSED != 0,
-        EE_NETMSG_KIND_GAME => record_flags(t) & EE_NETMSG_RECORD_PAUSED != 0,
-        _ => false,
+    match message_type(m) {
+        MessageKind::Engine(kind) => engine::info(kind).while_paused,
+        MessageKind::Game(kind) => records::info(kind).sending.while_paused,
     }
 }
 
-/// `GetCountsTowardsPlayerInputThrottle()`: `NEMRecord`'s flag, else `NEMessage`'s true.
+/// `GetCountsTowardsPlayerInputThrottle()`: an engine type's flag; every game message counts.
 pub fn counts_towards_throttle(m: &NetMessage) -> bool {
-    match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ne_type(message_type(m)).flags & EE_NETMSG_NE_THROTTLE != 0,
-        _ => true,
+    match message_type(m) {
+        MessageKind::Engine(kind) => engine::info(kind).throttled,
+        MessageKind::Game(_) => true,
     }
 }
 
 /// `GetSendToAllAndWaitMessageID(out)`.
 pub fn s2aw_id(m: &NetMessage) -> Option<u32> {
-    match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(m),
-        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::wait_id(m),
-        _ => None,
+    if is_game(m) {
+        mrecord::wait_id(m)
+    } else {
+        super::netrecord::s2aw_id(m)
     }
 }
 
 /// `SetSendToAllAndWaitMessageID(id)`.
 pub fn set_s2aw_id(m: &mut NetMessage, id: u32) {
-    match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::set_s2aw_id(m, id),
-        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::set_wait_id(m, id),
-        _ => {}
+    if is_game(m) {
+        mrecord::set_wait_id(m, id)
+    } else {
+        super::netrecord::set_s2aw_id(m, id)
     }
 }
 
 /// `IsResponse(other)`.
 pub fn is_response(m: &NetMessage, other: &NetMessage) -> bool {
-    match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::is_response(m, other),
-        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::is_response(m, other),
-        _ => false,
+    if is_game(m) {
+        mrecord::is_response(m, other)
+    } else {
+        super::netrecord::is_response(m, other)
     }
 }
 
 /// `ExportSize()`.
 pub fn export_size(m: &NetMessage) -> u32 {
-    match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::export_size(m),
-        _ => crate::gamecpp::mrecord::export_size(m),
-    }
-}
-
-fn with_outgoing<R>(m: &NetMessage, run: impl FnOnce(u32, &ee_sim::netmsg::ffi::Outgoing<'_>) -> R) -> R {
-    if kind(m) == EE_NETMSG_KIND_ENGINE {
-        super::netrecord::with_outgoing(m, true, run)
+    if is_game(m) {
+        mrecord::export_size(m)
     } else {
-        crate::gamecpp::mrecord::with_outgoing(m, run)
+        super::netrecord::export_size(m)
     }
 }
 
-/// `GetMessageLabel()`: the type's label (an engine record's or a game record's).
+fn with_outgoing<R>(m: &NetMessage, run: impl FnOnce(&MsgClass, &ee_sim::netmsg::ffi::Outgoing<'_>) -> R) -> R {
+    if is_game(m) {
+        mrecord::with_outgoing(m, run)
+    } else {
+        super::netrecord::with_outgoing(m, true, run)
+    }
+}
+
+/// `GetMessageLabel()`: the type's label.
 pub fn label(m: &NetMessage) -> &'static str {
-    let t = message_type(m);
-    match kind(m) {
-        EE_NETMSG_KIND_ENGINE => ne_type(t).label,
-        _ => ee_sim::netmsg::records::record_label(t),
+    match message_type(m) {
+        MessageKind::Engine(kind) => engine::info(kind).label,
+        MessageKind::Game(kind) => records::info(kind).label,
     }
 }
 
@@ -268,35 +256,29 @@ pub fn execute(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    if kind(m) == EE_NETMSG_KIND_ENGINE {
-        return;
+    if is_game(m) {
+        mrecord::execute(owner, m, mrecord::Framing::Raw, shared, sim_world);
     }
-    crate::gamecpp::mrecord::execute(owner, m, crate::gamecpp::mrecord::Framing::Raw, shared, sim_world)
 }
 
-/// Whether a type names a message that [`convert_memory`] can build.
-pub(super) fn is_defined(kind: u8) -> bool {
-    use ee_sim::netmsg::{ffi::class_of_type, ne_records::ne_type, records::netmsg_record_class};
-    match kind {
-        0x20..=0x3a => ne_type(kind).class_id != u32::MAX,
-        0x41..=0xfd => crate::gamecpp::msg_objs::builds_record(netmsg_record_class(kind), class_of_type(kind)),
-        _ => false,
-    }
+/// The type of a received message, `None` when the byte names none that [`convert_memory`] can build.
+pub(super) fn received_kind(byte: u8) -> Option<MessageKind> {
+    MessageKind::from_byte(byte).filter(|kind| kind.game().is_none_or(|kind| kind.is_received()))
 }
 
 /// Select the factory from the type byte within the received packet. None: the type names no message, or the bytes are
 /// not one.
-pub(super) fn convert_memory(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> Option<NetMessage> {
-    match data.get(1) {
-        Some(0x20..=0x3a) => super::netrecord::build(data, recording),
-        Some(0x41..=0xfd) => {
-            let message = crate::gamecpp::msg_objs::msg_build(data)?;
+pub fn convert_memory(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> Option<NetMessage> {
+    // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
+    match received_kind(*data.get(1)?)? {
+        MessageKind::Engine(kind) => super::netrecord::build(kind, data, recording),
+        MessageKind::Game(kind) => {
+            let message = mrecord::new_record_from(kind, data)?;
             if let Some(recording) = recording {
                 crate::gamecpp::msg_capture::record_import(recording, &message, data, false);
             }
             Some(message)
         }
-        _ => None,
     }
 }
 
@@ -324,20 +306,24 @@ pub(crate) fn message_io(recording: Arc<ee_sim::app::capture::Recording>) -> Mes
 
 /// The response of a kind (tick, pause, unpause) to the server's message `sent`, from the server's slot: the tick's
 /// carries the server's physics counts.
-pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind: u8, sent: &NetMessage) -> NetMessage {
+pub(crate) fn new_response(
+    server: crate::gamecpp::session_objs::SessionId,
+    kind: EngineMessageKind,
+    sent: &NetMessage,
+) -> NetMessage {
     // the sent message's first member: the tick's tick, the pause's or unpause's unique ID
     let sent = value(sent, 0) as u32;
-    let mut response = if kind == msgid::MSG_COMMUNICATIONS_TICK {
+    let mut response = if kind == EngineMessageKind::CommunicationsTick {
         let comms = crate::gamecpp::session_objs::handles(server);
         let values = [comms.cts_processed(), sent, comms.average_physics_update() as u16 as u32];
-        make_fixed(msgid::MSG_COMMUNICATIONS_TICK_RESPONSE, &values)
+        make_fixed(EngineMessageKind::CommunicationsTickResponse, &values)
     } else {
-        let t = if kind == msgid::MSG_UNPAUSE_GAME {
-            msgid::MSG_UNPAUSE_GAME_RESPONSE
+        let answer = if kind == EngineMessageKind::UnpauseGame {
+            EngineMessageKind::UnpauseGameResponse
         } else {
-            msgid::MSG_PAUSE_GAME_RESPONSE
+            EngineMessageKind::PauseGameResponse
         };
-        make_fixed(t, &[sent])
+        make_fixed(answer, &[sent])
     };
     set_originating_slot(&mut response, Some(NetSlot::Host));
     response
@@ -366,19 +352,29 @@ mod tests {
     /// What the message says of its sender and of who runs it does not count, alone or inside the answer to a tick.
     #[test]
     fn a_client_s_message_names_neither_its_sender_nor_who_runs_it() {
-        for (message_type, runs) in [(0x4d, 0xff), (0x7d, 0xff), (0x39, 0xff), (0x7e, 0xfe), (0x98, 0xfe), (0x9a, 0xfe)]
-        {
+        use ee_sim::message_ids::GameMessageKind as Game;
+        let every = NetSlot::to_wire(None);
+        let host = NetSlot::to_wire(Some(NetSlot::Host));
+        let kinds: [(MessageKind, u8); 6] = [
+            (Game::PathTo.into(), every),
+            (Game::InGameChat.into(), every),
+            (EngineMessageKind::ClientRequestPause.into(), every),
+            (Game::CivUpgradesRequested.into(), host),
+            (Game::LoadMainScreenResponse.into(), host),
+            (Game::LoadOrSaveGameResponse.into(), host),
+        ];
+        for (kind, runs) in kinds {
             for named in [0xfe, 0xff, 0, 1, 5].map(NetSlot::from_wire) {
                 // (the engine's own request to pause, and the game's messages)
-                let mut m = match message_type {
-                    0x39 => (queue().io.make_fixed)(message_type, &[]),
-                    _ => crate::gamecpp::mrecord::new_record(message_type, &[]),
+                let mut m = match kind {
+                    MessageKind::Engine(kind) => (queue().io.make_fixed)(kind, &[]),
+                    MessageKind::Game(kind) => mrecord::new_record(kind, &[]),
                 };
                 set_originating_slot(&mut m, named);
                 set_for_specific_slot(&mut m, named);
                 set_from_client(&mut m, NetSlot::Client(2));
                 let slots = [originating_slot(&m), for_specific_slot(&m)].map(NetSlot::to_wire);
-                assert_eq!(slots, [2, runs], "{message_type:#x}");
+                assert_eq!(slots, [2, runs], "{kind:?}");
             }
         }
     }
@@ -400,7 +396,7 @@ mod tests {
     #[test]
     fn an_exported_message_imports_as_a_new_one() {
         let q = queue();
-        let original = (q.io.make_fixed)(0x21, &[]);
+        let original = (q.io.make_fixed)(EngineMessageKind::AddPlayerResponse, &[]);
         let wire = (q.io.export)(&original);
         assert_eq!(wire, [0, 0x21, 0xff, 0xff]);
         assert_eq!(q.msg_export_size(&original), wire.len() as u32);
@@ -413,7 +409,7 @@ mod tests {
     /// The server keeps a tick to send it again, and gives its inputs to the physics' queue at the same time.
     #[test]
     fn who_writes_to_a_held_message_gets_its_own() {
-        let mut first = make_fixed(0x39, &[]);
+        let mut first = make_fixed(EngineMessageKind::ClientRequestPause, &[]);
         let held = first.clone();
         assert!(held.is_same(&first));
         let sender = NetSlot::from_wire(3);

@@ -1,9 +1,10 @@
 //! Script definitions are supplied independently to each simulation.
+use ee_data::known;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId},
     unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitTriggerID},
-    units::{kinds::EE_OBJECT_COMPLEX_UNIT, script, step::rot_countdown, tick_driver::offline::UnitArchive},
+    units::{kinds::ObjectKind, script, step::rot_countdown, tick_driver::offline::UnitArchive},
     world::{Player, Unit, UnitClass},
     World,
 };
@@ -46,7 +47,7 @@ fn actor_after(serial: u32, name: &[u8], kind: EEUnitActionID, remaining: i32) -
     actor.rts.player = PlayerId::new(1);
     actor.rts.unit_id = ID.raw();
     actor.rts.is_valid = true;
-    actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = ObjectKind::ComplexUnit;
     actor.unit.unit_class = Some(CLASS);
     actor.complex.command = script::class_action(&world, world.class(CLASS).unwrap(), kind);
     actor.complex.rotting_away_time = remaining;
@@ -196,10 +197,9 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
 
 #[test]
 fn native_patrol_point_keeps_idle_command_and_complex_pose_without_physics() {
-    use ee_sim::units::select::EE_UNIT_TYPE_PATH_POINT;
     let configure = |world: &mut World| {
         let class = world.class_mut(CLASS).unwrap();
-        class.fields.unit_type = EE_UNIT_TYPE_PATH_POINT as u32;
+        class.fields.unit_type = known::unit::PATHPOINT;
         class.fields.is_complex = 0;
     };
     let mut source = actor(b"patrol", EEUnitActionID::kActionIdle, 0);
@@ -237,7 +237,7 @@ fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
     fn projectile(mut world: World) -> World {
         let shot = world.class_mut(CLASS).unwrap();
         shot.fields.category = EEUnitCategory::kUnitCategoryProjectile;
-        shot.fields.unit_type = 98;
+        shot.fields.unit_type = ClassId::new(98);
         shot.fields.is_complex = 1;
         shot.fields.is_projectile = true;
         shot.links.physics_model = Some(pm::Kind::Projectile);

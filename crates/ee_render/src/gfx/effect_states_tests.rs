@@ -5,10 +5,10 @@
 use super::*;
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use crate::gfx::draw_list::{DrawItem, FogAnswer, SceneReads, ScreenAnswer};
-use crate::gfx::effect_kinds::{KINDS_2D, KINDS_3D};
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::gobj_media::LoadedGraphic;
 use crate::gfx::lighting::EeGfxLightingInputs;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_POINT};
+use crate::gfx::mesh::MeshVertex;
 use crate::gfx::raster::LogRaster;
 use crate::media::GameMedia;
 use crate::renderer::built_models::ModelCounts;
@@ -18,6 +18,7 @@ use crate::renderer::system::Graphics;
 use crate::renderer::RecordTarget;
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 /// Two scenes that share no state's value.
 fn scenes() -> [SceneState; 2] {
@@ -84,7 +85,7 @@ fn object() -> Gobj {
 
 /// An effect of `kind` as the queue holds it: two parts, a model for each it can draw (a texture none is drawn all the
 /// same).
-fn queued(kind: EffectKind) -> QueuedEffect {
+fn queued(kind: GraphicKind) -> QueuedEffect {
     let built = EeGfxModel::test_loaded(4);
     let mut record = EeGfxEffectRecord::new(kind);
     match &mut record.own {
@@ -150,9 +151,9 @@ fn draws(effect: &QueuedEffect, scene: SceneState) -> Vec<ModelState> {
 #[test]
 fn the_states_that_each_kind_takes_from_its_pass() {
     let mut lines = Vec::new();
-    for &kind in KINDS_2D.iter().chain(&KINDS_3D) {
+    for &kind in GraphicKind::FLAT.iter().chain(&GraphicKind::STANDING) {
         let effect = queued(kind);
-        let queue = kind.queue();
+        let queue = EffectQueue::of(kind);
         let [a, b] = scenes().map(|scene| draws(&effect, scene));
         assert_eq!(a.len(), b.len(), "{kind} {queue:?}");
         lines.extend(a.iter().zip(&b).map(|(a, b)| format!("{kind} {queue:?}: {}", taken(a, b).join(", "))));
@@ -162,20 +163,16 @@ fn the_states_that_each_kind_takes_from_its_pass() {
 }
 
 /// The states of the models that the effects of `kinds`, queued together, are drawn in.
-fn drawn_together(kinds: &[EffectKind]) -> Vec<ModelState> {
+fn drawn_together(kinds: &[GraphicKind]) -> Vec<ModelState> {
     let effects = LiveEffects::new(Box::new(super::tests::LoggedGame));
     let media = GameMedia { effects: Arc::new(effects), ..GameMedia::default() };
     Graphics::new(media).access(|g| {
         g.renderer().begin_frame((128, 128));
         let built = g.renderer().built_models_mut();
         let id = built.create(ModelCounts { polygons: 1, vertices: 3 }, "plane", false);
-        let corner = |x, z| EeGfxMeshVertex {
-            set: EE_GFX_MESH_POINT,
-            point: Ge3DPoint { x, y: 5.0, z },
-            ..EeGfxMeshVertex::default()
-        };
+        let corner = |x, z| MeshVertex { point: Some(Ge3DPoint { x, y: 5.0, z }), ..MeshVertex::default() };
         let corners = [corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0)];
-        built.store_mesh(id, &corners, &[EeGfxMeshTriangle { set: 1, v: [0, 1, 2] }]);
+        built.store_mesh(id, &corners, &[Some([0, 1, 2])]);
         built.material_ranges(id, 1, 3);
         built.compute_bounds(id);
         for &kind in kinds {
@@ -192,7 +189,7 @@ fn drawn_together(kinds: &[EffectKind]) -> Vec<ModelState> {
 
 #[test]
 fn no_effect_is_drawn_in_what_the_one_before_it_left() {
-    let (shockwave, blood) = (EffectKind(0x12), EffectKind(0x7));
+    let (shockwave, blood) = (GraphicKind::SHOCKWAVE, GraphicKind::IMPACT_BLOOD);
     let [alone, first] = [blood, shockwave].map(|kind| drawn_together(&[kind]));
     assert_eq!((alone.len(), first.len()), (1, 1));
     assert!(alone[0].fog.is_some() && first[0].fog.is_none() && alone[0].blend != first[0].blend);

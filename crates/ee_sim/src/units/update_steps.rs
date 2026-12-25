@@ -169,8 +169,8 @@ impl TickData for LiveTick<'_> {
         let player = self.unit().and_then(|u| PlayerView::from_slot_in(self.world, u.rts.player?));
         player.map_or(0, |p| p.id())
     }
-    fn tile_x(&self) -> i32 {
-        self.unit().map_or(0, |u| u.rts.tile_x)
+    fn on_map(&self) -> bool {
+        self.unit().is_none_or(|u| u.rts.tile_xy.is_some())
     }
     fn command(&self) -> EEUnitActionID {
         self.unit().map_or(EEUnitActionID::kActionInvalid, |u| {
@@ -181,8 +181,8 @@ impl TickData for LiveTick<'_> {
         let goals = self.world.goals();
         goals.kind(self.unit()?.complex.goal_state)
     }
-    fn unit_type(&self) -> u32 {
-        self.unit_class().map_or(0, |c| c.fields.unit_type)
+    fn unit_type(&self) -> ClassId {
+        self.unit_class().map(|c| c.fields.unit_type).unwrap_or_default()
     }
     fn hit_points(&self) -> i32 {
         self.unit().map_or(0, |u| u.unit.hit_points)
@@ -241,9 +241,7 @@ impl TickData for LiveTick<'_> {
         let unit = self.queries.resolve(world).unit();
         let Some(unit) = unit else { return MiningTick::default() };
         let mine = unit.complex.mine.map(|id| world.units().key_of(id));
-        if unit.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-            || unit.unit.unit_class.and_then(|id| world.class(id)).is_none()
-        {
+        if !unit.rts.object_kind.is_complex() || unit.unit.unit_class.and_then(|id| world.class(id)).is_none() {
             return MiningTick { mine, ..Default::default() };
         }
         MiningTick {

@@ -28,11 +28,11 @@ impl PreparedSight {
     ) -> Option<(Self, [u32; 2])> {
         let view = crate::world::UnitView::from_world_handle(world, unit)?;
         let fields = view.rts_fields();
-        if fields.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !fields.object_kind.is_complex() {
             return None;
         }
-        let (x, y) = at.unwrap_or((fields.tile_x as u32, fields.tile_y as u32));
-        Some((Self::from_view(world, view), [x, y]))
+        let at = at.map_or_else(|| fields.tile_or_far().map(|v| v as u32), Into::into);
+        Some((Self::from_view(world, view), at))
     }
 
     fn from_view(world: &crate::World, view: crate::world::UnitView<'_>) -> Self {
@@ -56,8 +56,7 @@ impl PreparedSight {
                     })
             })
         };
-        let foundation = view.rts_fields().object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-            && view.complex_fields().is_foundation;
+        let foundation = view.rts_fields().object_kind.is_complex() && view.complex_fields().is_foundation;
         Self {
             source: EeUnitsSightUnit {
                 footprint_visible,

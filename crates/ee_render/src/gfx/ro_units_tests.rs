@@ -98,21 +98,20 @@ fn the_media_are_loaded_and_released() {
     assert_eq!(made[..7], ["area effect"; 7]);
     assert_eq!(made[7..], ["unit selection"; 3]);
     let textures: Vec<_> = x.calls.iter().filter(|c| c.starts_with("texture ")).cloned().collect();
-    assert_eq!(textures[0], "texture textures\\DottedLine 16 false false 0 Wrap Modulate Modulate");
-    assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true true -1 Wrap Modulate Modulate");
-    assert_eq!(textures.len(), 6);
+    assert_eq!(textures[0], "texture textures\\UnitCommandConfirmation 16 true true -1 Wrap Modulate Modulate");
+    assert_eq!(textures.len(), 5);
     assert_eq!(x.model(area_ring(&x, 1)).triangles.len(), 10);
     assert_eq!(x.model(selection_ring_model(&x, 2)).opacities, vec![1.0; 20]);
     {
         let media = &x.tables.borrow().media;
-        assert!(!command_texture_in(media, 1).is_none() && !media.units_textures[LINE_TEXTURE].is_none());
+        assert!(!command_texture_in(media, CommandPicture::Path).is_none() && !media.selection_texture.is_none());
     }
     x.drawn(false, |d| {
         release_media(d);
         0
     });
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 10);
-    assert!(command_texture_in(&x.tables.borrow().media, 0).is_none());
+    assert!(command_texture_in(&x.tables.borrow().media, CommandPicture::Unit).is_none());
 }
 
 #[test]
@@ -132,7 +131,7 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
     assert_eq!(ring.model, selection_ring_model(&x, 2));
     assert!((2.59..2.7).contains(&ring.pose.scale), "{}", ring.pose.scale);
     assert_eq!(ring.pose.world_transform, Some(unit().transformation.m));
-    assert_eq!(texture_of(ring), x.tables.borrow().media.units_textures[SELECTION_TEXTURE]);
+    assert_eq!(texture_of(ring), x.tables.borrow().media.selection_texture);
 }
 
 #[test]
@@ -143,7 +142,7 @@ fn the_area_effect_ring_is_the_one_of_the_unit_s_strength() {
     let f = Frame::new([with(3), with(0), with(7), with(200)]);
     let rings = placed(&x, |d| draw_rings(d, &f.lists, 0.0));
     assert_eq!(rings.iter().map(|d| d.model).collect::<Vec<_>>(), [3, 7, 7].map(|strength| area_ring(&x, strength)));
-    assert!(rings.iter().all(|d| texture_of(d) == x.tables.borrow().media.units_textures[AREA_TEXTURE]));
+    assert!(rings.iter().all(|d| texture_of(d) == x.tables.borrow().media.area_ring_texture));
     x.drawn(false, release_media);
     assert!(placed(&x, |d| draw_rings(d, &f.lists, 0.0)).is_empty(), "no ring without its media");
 }

@@ -8,7 +8,6 @@ use ee_base::math::types::GeVector;
 use crate::frame::capture::SwayClock;
 use crate::frame::scene::{self, EeGfxSceneFade};
 use crate::gfx::raster::EeGfxTexture;
-use crate::gfx::ro_terrain::EeGfxTerrainTextures;
 use crate::renderer::textures::AnimatedTextureId;
 
 /// The scene's environment.
@@ -138,8 +137,9 @@ pub struct GameScene {
     pub clocks: FrameClocks,
     /// The space maps' cliff textures, loaded once and handed to each terrain mesh.
     cliffs: Vec<Option<AnimatedTextureId>>,
-    /// The area effects' textures, from the sky models' creation to their release.
-    pub area_textures: Option<EeGfxTerrainTextures>,
+    /// The texture of the area effects on the ground, which the ground circles and the grid runs use too (none before it
+    /// is loaded and after its release).
+    pub area_effect: EeGfxTexture,
 }
 
 impl GameScene {
@@ -168,11 +168,6 @@ impl GameScene {
             self.cliffs = load();
         }
         &self.cliffs
-    }
-
-    /// The ring texture of the area effects, which the ground circles and the grid runs use too.
-    pub fn area_effect_texture(&self) -> EeGfxTexture {
-        self.area_textures.map_or(EeGfxTexture::NONE, |textures| textures.area_effect)
     }
 }
 

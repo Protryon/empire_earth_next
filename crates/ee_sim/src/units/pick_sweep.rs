@@ -188,11 +188,12 @@ mod tests {
                 built: true,
                 valid: true,
                 hit_points: 10,
-                object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+                object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
                 complex: true,
                 goal_kind: None,
                 // of the class that a staged unit gets
                 category: Some(crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient),
+                unit_type: Some(crate::ids::ClassId::default()),
                 ..Default::default()
             };
             crate::units::store::stage(&mut world, row);
@@ -218,7 +219,7 @@ mod tests {
                     built: true,
                     valid: true,
                     hit_points: 10,
-                    object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+                    object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
                     complex: true,
                     ..Default::default()
                 },

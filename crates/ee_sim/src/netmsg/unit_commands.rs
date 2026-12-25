@@ -4,6 +4,8 @@
 use super::Replacement;
 #[cfg(not(test))]
 use super::{DeleteRefund, UnitCommand};
+#[cfg(test)]
+use crate::ids::ClassId;
 #[cfg(not(test))]
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
@@ -16,7 +18,13 @@ use crate::world::game_hooks::GameWorld;
 #[cfg(not(test))]
 impl DeleteRefund {
     pub(in crate::netmsg) fn credit(self, world: &mut crate::World) {
-        crate::units::player_econ::game::refund_in(world, Some(self.player), Some(self.node), 0x20, self.factor);
+        crate::units::player_econ::game::refund_in(
+            world,
+            Some(self.player),
+            Some(self.node),
+            Some(ee_data::known::unit::CITIZEN),
+            self.factor,
+        );
     }
 }
 
@@ -190,9 +198,9 @@ mod tests {
             world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             (key, handle)
         };
-        let (_, selected) = insert(crate::ids::ClassId::new(1), 71);
-        let (other, head) = insert(crate::ids::ClassId::new(2), 72);
-        let (same, _) = insert(crate::ids::ClassId::new(3), 71);
+        let (_, selected) = insert(crate::ids::ClassId::new(1), ClassId::new(71));
+        let (other, head) = insert(crate::ids::ClassId::new(2), ClassId::new(72));
+        let (same, _) = insert(crate::ids::ClassId::new(3), ClassId::new(71));
         world.units_mut().get_mut(other).unwrap().rts.next = Some(same);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.first_unit = Some(head);
@@ -214,7 +222,7 @@ mod tests {
         class.fields.inner_collision_sphere = 1.0;
         class.fields.outer_collision_sphere = 2.0;
         class.fields.domains = Domains::NONE;
-        class.fields.unit_type = 71;
+        class.fields.unit_type = ClassId::new(71);
         world.unit_classes_mut().insert(id, class);
         let mut insert = || {
             let mut unit = Box::new(crate::world::Unit::new(true));
@@ -236,7 +244,7 @@ mod tests {
         world.class_mut(id).unwrap().fields.can_disband = true;
         assert_eq!(
             View(&world).disband_source(None, Some(selected)),
-            Some(DisbandSource { technology: None, kind: 71 })
+            Some(DisbandSource { technology: None, class: Some(crate::ids::ClassId::new(71)) })
         );
     }
 }

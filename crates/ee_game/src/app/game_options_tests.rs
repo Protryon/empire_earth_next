@@ -79,13 +79,19 @@ impl ee_sim::units::save_prim::SaveIo for File {
         0
     }
 }
+impl File {
+    fn text(&mut self, text: Text) -> &mut String {
+        match text {
+            Text::Slot(i) => &mut self.names[i],
+            Text::Campaign => &mut self.strings[0],
+            Text::Scenario => &mut self.strings[1],
+            Text::MapName => &mut self.strings[2],
+        }
+    }
+}
 impl SaveHost for File {
     fn save_text(&mut self, text: Text) -> i32 {
-        let s = match text {
-            Text::Slot(i) => &self.names[i as usize],
-            Text::Option(i) => &self.strings[i as usize],
-        }
-        .clone();
+        let s = self.text(text).clone();
         self.put_string(&s);
         0
     }
@@ -95,10 +101,7 @@ impl LoadHost for File {
         self.reads += 1;
         self.loaded.push(text);
         let Some(s) = self.get_string() else { return EOF };
-        match text {
-            Text::Slot(i) => self.names[i as usize] = s,
-            Text::Option(i) => self.strings[i as usize] = s,
-        };
+        *self.text(text) = s;
         0
     }
     fn variant_known(&mut self, index: u32) -> bool {
@@ -252,9 +255,9 @@ fn old_saves_renumber_the_engine_and_lack_the_map_name() {
     let mut g = File { bytes: old, names: vec![String::new(); 16], ..Default::default() };
     assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 199, &limits()), 0);
     assert_eq!(g.at, g.bytes.len());
-    assert!(!g.loaded.contains(&Text::Option(EE_APP_OPTIONS_MAP_NAME)));
+    assert!(!g.loaded.contains(&Text::MapName));
     assert_eq!((o2.campaign_checksum, p2[5].engine, p2[15].color), (0xdead_beef, 0, 0));
-    assert!(g.loaded.contains(&Text::Option(EE_APP_OPTIONS_SCENARIO)));
+    assert!(g.loaded.contains(&Text::Scenario));
 }
 
 #[test]

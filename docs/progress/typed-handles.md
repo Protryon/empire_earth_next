@@ -739,6 +739,64 @@ git grep -nP '\bunit_type: (i32|u32|usize|i64)\b' <commit> -- $F | wc -l
 | It is in the queue of a save in the old form | Stayed in the queue until its turn, never applied | Not read into the queue |
 | A saved level above 1 at place 13 | Counted 2 points a level | Stays in the record, counts nothing |
 
+### The known unit types
+
+`ee_data::known::unit` names the unit types that the code asks for. Each is a `ClassId` now, as each of `known::tech` is a `TechnologyId`. A cast of one to a number was the sign of a function that still took a number, so what they are compared with is a `ClassId` too: `EeUnitsUnitClassFields.unit_type`, `ClassView::unit_type()`, the roles of the mods (`unit_roles.rs`), the messages after decoding, the computer player's buildings, the groups' counts, the build goals, the editor's lists, the HUD's records and the simulator's samples.
+
+- The second names are gone: about 330 constants (`UNIT_TYPE_*`, `TYPE_*`, `EE_*`) and the enum `EEUnitTypeID`, which repeated `known::unit`.
+- A number from outside goes through `ClassId::from_record(i32) -> Option<ClassId>` once: a message, a script, a scenario, a save, a map. `raw()` gives the number back for a record. `ClassId` has no `Display`, so a text that needs the number says `raw()`.
+- "No class" is `None` where the record said -1 or `u32::MAX`. Where a record said 0 for a unit without a class, it still says `ClassId::default()`.
+- What a wonder does (`Power.kind`) is a number from 1 to 6, not a unit type. So is an area effect's kind.
+- A price keeps the technology tree's number: `Price`, `AffordQuery` and `AffordQuote` also take the tree's -1.
+
+| Lines, tests included | Before | After |
+|---|---:|---:|
+| `known::unit::X as ` a number | 535 | 0 |
+| `EEUnitTypeID` | 59 | 0 |
+| `unit_type`, `class_type`, `unit_kind` or `ty` declared as an integer | 475 | 188 |
+
+```
+git grep -hE 'known::unit::\w+ as ' <commit> -- crates | wc -l
+git grep -hE 'EEUnitTypeID' <commit> -- crates | wc -l
+git grep -hE '(unit_type|class_type|unit_kind|ty): (Option<)?(i32|u32|i64|u64|usize)\b' <commit> -- crates/ee_{sim,game,render}/src | wc -l
+```
+
+The rest are the scripts' records (`ai/`), the random maps' files (`rmap/`), the fields of scenarios as saved, the technology tree's nodes with the traits that read them, and `ty` where it is another kind of type.
+
+All declared changes are for a number that is no class number: below 0, or above 65,535. The game's own data has none.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A row of the class table with such a unit type | Kept it | Has unit type 0 |
+| A mod's roles for such a type | Kept when read; above 65,535 accepted when set | No roles when read; refused when set, as below 0 |
+| An order to build with a technology that makes no unit type | Went on with class -1 | Finds no building |
+| A saved game with such a type for a class, a launch, a computer player's list or an upgrade | Read | Refused as malformed |
+| A type like that in a group's saved counts | Counted | Counts nothing |
+| A random map's object with such a number | Recorded as the number | Recorded as `u64::MAX`; makes no class, as before |
+| The checksum of the mods hashes the roles' text | | A different value for the same mods, so a machine with an older build differs |
+
+A comparison of every number in the change with the one that it replaced found one slip: the computer player's sites for temples read 60 as the hospital, and it is the university. A name for a bare number needs that check.
+
+### Calamities by number
+
+A calamity's number is its row in the table of calamities. `CalamityId` names it, and each of `known::calamity` is one now, as `known::unit` holds `ClassId`. It is not the calamity's kind (`EECalamityEnum`): the logic bomb is row 28 and kind 21, and the two agree only for a few.
+
+- Typed: the technology's calamity (`EeTechNodeDataFields.calamity`), the cast order and its checkpoint, the key of the calamity classes (`ClassKey::Index`), the scenario's calamity action and task, the caster's record, and why a unit is disabled (`disabled_reason`).
+- `CalamityIndex` of the scenarios is gone: it was the same number. A caster's record held the number twice, as index and as calamity, and holds it once.
+- `CalamityClasses::ids()` goes through the table, and `id_of(class)` finds a class's row.
+- A record's number goes through `CalamityId::from_record(i32) -> Option<CalamityId>`, where 0 is none, and back through `to_record`.
+- `UnitStep::enable()` takes no reason: every caller gave 0.
+- `calamity::{VOLCANO, FLAMING_ARROWS, FA_FIRE}` name rows that the code wrote as 9, 0x17 and 0x18.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A scenario's task with a code past every table | A calamity that no table has | No calamity |
+| A technology, or a scenario's calamity action, with a number below 0 or above 65,535 | A calamity that no table has | None |
+| A saved game with such a number for a cast or for the reason why a unit is disabled | Read | Refused as malformed |
+| A unit's record in a scenario or an old save with such a reason | Read | No reason |
+
+The game's own data has none of these. Row 0 of the table, "Undefined", still answers as a class, but no technology and no scenario names it: 0 is "none" there.
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
@@ -775,11 +833,17 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- No lookup and no view takes or gives a handle as a number any more. `python -I tools/port/handle_numbers.py -v` lists where the game still makes one from a number, and counts the tests apart. On 2026-12-24 it finds 62 places in the game: the live tests' driver (`fixture/` and `test_fixture.rs`, 35), the scripted editor's driver (9), tables, sound code and textures that number their own rows (12), the fuzz targets (3), the Lua interpreter's seat, a herd in a save, and an animal's model, which `ee_data` holds as a `usize`. The tests have 604.
+- No lookup and no view takes or gives a handle as a number any more. `python -I tools/port/handle_numbers.py -v` lists where the game still makes one from a number, and counts the tests apart. On 2026-12-24 it finds 17 places in the game: tables, sound code and textures that number their own rows (11), the fuzz targets (3), the Lua interpreter's seat, a herd in a save, and an animal's model, which `ee_data` holds as a `usize`. The tests have 595, many of them in recorded traces.
 - In the tests, `UnitHandle::from_u64` of a variable or of a mock's constant.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
 - Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
+
+### The live tests' driver
+
+The fixture asked the game through one call with a numbered operation, two handles as `u64`, and six integers and floats whose meaning each operation chose. Its 57 operations are now the functions of `fixture/game.rs`, each with its own arguments and result: a goal is a `Goal`, no camera is `None`. The files and lines that the harness reads stay the same. This took 30 places out of the count.
+
+The scripted editor's driver (`sim_driver/sed_host.rs`) had the same: 63 numbered operations on an object given as a `usize`. The digests and the steps read the scenario's lists and records themselves now, by `ScenarioElementId`. That took out 14 more.
 
 ## Numbers that stay
 
@@ -834,7 +898,6 @@ The line left in `ee_sim` is `open` in `ai/lua_host.rs`. It holds the identities
 | --- | --- | --- |
 | UI event | `EventKey` | The event table in `ui_runtime/game_event.rs` |
 | Hot key | `HotKey` | The live hot key table in `input/hotkeyobj.rs` |
-| Game UI manager | `ManagerKey` | Its registry in `ui_runtime/ui_objects.rs` |
 | UI object | None. The one call that used its address gets that UI's queue. | |
 | Campaign record | `CampaignKey` | The campaign table in `campaign.rs` |
 | Temporary archive | `ArchiveKey` | `menu/file_archive.rs` |

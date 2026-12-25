@@ -6,14 +6,11 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::FamilyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
-/// `kUnitTypePathPoint`, `kUnitTypeWaypoint`, `kUnitTypeAirport`
-const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_WAYPOINT: i64 = ee_data::known::unit::WAYPOINT as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 /// a tile out of a player's sight (`GetVisibility` at most this)
 const OUT_OF_SIGHT: i64 = 1;
 
@@ -25,7 +22,7 @@ pub struct Image {
     pub complex: bool,
     pub at: (i64, i64),
     pub size: i64,
-    pub kind: i64,
+    pub kind: ClassId,
     pub facing: i64,
     pub owner: Option<PlayerHandle>,
 }
@@ -38,7 +35,7 @@ pub struct Source {
     pub next: Option<UnitHandle>,
     pub at: (i64, i64),
     pub size: i64,
-    pub kind: i64,
+    pub kind: ClassId,
     pub category: EEUnitCategory,
     pub family: FamilyId,
     pub transient: bool,
@@ -299,7 +296,7 @@ impl HiddenTile {
                 self.part = None;
                 let Some(unit) = self.units.next() else { return false };
                 let source = v.source(unit);
-                if source.transient || matches!(source.kind, UNIT_TYPE_PATH_POINT | UNIT_TYPE_WAYPOINT) {
+                if source.transient || matches!(source.kind, known::unit::PATHPOINT | known::unit::WAYPOINT) {
                     continue;
                 }
                 if !(source.natural()
@@ -313,7 +310,7 @@ impl HiddenTile {
                     continue;
                 }
                 let Some(first) = hidden_carrier(v, unit, self.player) else { continue };
-                self.airport = v.source(first).kind == UNIT_TYPE_AIRPORT;
+                self.airport = v.source(first).kind == known::unit::B_AIRPORT;
                 first
             };
             self.part = Some(part);
@@ -406,7 +403,7 @@ impl Unseen {
             return None;
         }
         let shown = ShownTile::prepare(v, tile, player, info.at);
-        Some(Self { player, shown, airport: info.kind == UNIT_TYPE_AIRPORT, current: viewer.current })
+        Some(Self { player, shown, airport: info.kind == known::unit::B_AIRPORT, current: viewer.current })
     }
 }
 
@@ -480,7 +477,7 @@ impl ShownTile {
                 continue;
             }
             self.image = Some(d);
-            self.wall = image.kind == UNIT_TYPE_AIRPORT;
+            self.wall = image.kind == known::unit::B_AIRPORT;
             self.at = if image.complex { image.at } else { self.origin };
             return true;
         }
@@ -561,7 +558,7 @@ impl ImageSweep {
                 while let Some(d) = v.slot(tile, self.index) {
                     let image = v.image(d);
                     if image.tile.is_none_or(|t| t == tile) && (image.player == player || image.owner == player) {
-                        return Some((d, image.kind == UNIT_TYPE_AIRPORT, self.current && image.player == player));
+                        return Some((d, image.kind == known::unit::B_AIRPORT, self.current && image.player == player));
                     }
                     self.index += 1;
                 }
@@ -598,7 +595,7 @@ impl Removal<'_> {
             Self::Tile(shown) => {
                 if !shown.advance(v) {
                     shown.after = shown.replacement.as_ref().map(|source| {
-                        (v.source(source.unit).kind == UNIT_TYPE_AIRPORT, v.viewer(source.player).current)
+                        (v.source(source.unit).kind == known::unit::B_AIRPORT, v.viewer(source.player).current)
                     });
                 }
             }
@@ -704,7 +701,7 @@ mod tests;
 mod multi_world_tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId, TilePos, UnitId};
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::{Map, Player, Unit, UnitClass};
     use std::panic::Location;
@@ -739,7 +736,7 @@ mod multi_world_tests {
         let mut cls = UnitClass::new();
         // Category 2 is a land building with 1x1 footprint and non-zero scale.
         cls.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-        cls.fields.unit_type = 43;
+        cls.fields.unit_type = ClassId::new(43);
         cls.fields.tile_size = 1;
         cls.fields.scale = 1.0;
         world.unit_classes_mut().insert(class_id, cls);
@@ -763,13 +760,12 @@ mod multi_world_tests {
         world.set_player(player_id, sim_player);
 
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = ObjectKind::ComplexUnit;
         u.rts.unit_id = 0x0100_0001;
         u.rts.is_valid = true;
         u.rts.player = Some(player_id);
         u.rts.tile = Some(TilePos::new(0, 0));
-        u.rts.tile_x = 0;
-        u.rts.tile_y = 0;
+        u.rts.tile_xy = Some([0, 0]);
         u.unit.hit_points = hit_points;
         u.unit.unit_class = Some(class_id);
         u.complex.is_built = true;
@@ -792,7 +788,7 @@ mod multi_world_tests {
         let before = owner.update(|world| {
             let stats = world.register_upgrade(crate::world::unit_class_upgrade::UnitClassUpgrade::new(None));
             let unit = world.units_mut().get_mut(h.unit_id).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             unit.unit.complex_unit = None;
             unit.unit.stats = Some(stats);
             world.units().holders(h.unit_id).unwrap()
@@ -830,7 +826,7 @@ mod multi_world_tests {
         let owner: &dyn GameWorld = &cell;
         owner.update(|world| {
             let unit = world.units_mut().get_mut(h.unit_id).unwrap();
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             unit.unit.complex_unit = None;
             unit.unit.stats = None;
             let before = world.units().holders(h.unit_id).unwrap();

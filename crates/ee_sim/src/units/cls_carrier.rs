@@ -15,16 +15,16 @@
 // The C++'s negated float comparisons are kept as written; `c_long` casts are needed on LP64.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
+use ee_data::known;
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
 mod k {
-    pub const TYPE_SP15_SPACE_FIGHTER: u64 = ee_data::known::unit::SP15_SPACE_FIGHTER as u64;
     #[allow(clippy::approx_constant)] // the original's constant (0x447040)
     pub const LANDABLE_ANGLE: f32 = 0.523_598_8;
     pub const HALF_PI: f32 = 1.570_796_4;
@@ -35,7 +35,7 @@ use k::*;
 pub struct FlightCommand {
     pub(super) cruise: f32,
     pub(super) command: EEUnitActionID,
-    pub(super) unit_type: u64,
+    pub(super) unit_type: ClassId,
 }
 
 pub trait CarrierHost: MoveHost {
@@ -135,7 +135,8 @@ impl crate::units::step::UnitStep<'_> {
         self.drop_path();
         let Some(base) = self.world.units().get_by_handle(home) else { return false };
         let cruise = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
-        let to = Ge3DPoint::new(base.rts.tile_x as f32 + 1.5, base.rts.tile_y as f32 + 1.5, cruise);
+        let [x, y] = base.rts.tile_or_far().map(|v| v as f32 + 1.5);
+        let to = Ge3DPoint::new(x, y, cruise);
         RouteEdit::Flight { from: Some(from), to, snap: true }.install(self);
         true
     }
@@ -368,7 +369,7 @@ impl DeckLaunch {
         } else {
             let mut t = center;
             set_position(&mut t, end);
-            let ahead = if unit_type == TYPE_SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
+            let ahead = if unit_type == known::unit::SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
             let target = t.apply_point(at(0.0, ahead, 0.0));
             add_waypoint_at(h, unit, target.x, target.y, cruise * 0.7, true, sim_world);
             h.fly_to_goal(cls, target, unit, sim_world);

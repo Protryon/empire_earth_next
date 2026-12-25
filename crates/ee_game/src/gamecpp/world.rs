@@ -806,8 +806,8 @@ pub(crate) fn start_game(
     owner.music.intensity(1);
     #[cfg(not(test))]
     owner.music.start();
-    super::ambient_io::set_enabled_by_preference();
-    super::ambient_io::restart();
+    super::ambient_io::set_enabled_by_preference(owner);
+    super::ambient_io::restart(owner);
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
@@ -1236,7 +1236,7 @@ mod tests {
                 model_tree::ModelTree,
             },
             ids::{ClassId, PlayerId},
-            units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            units::kinds::ObjectKind,
             world::{Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
@@ -1264,7 +1264,7 @@ mod tests {
 
             let class = ClassId::new(41);
             let mut row = UnitClass::new();
-            row.fields.unit_type = 41;
+            row.fields.unit_type = ClassId::new(41);
             row.fields.tile_size = 1;
             world.unit_classes_mut().insert(class, row);
             let upgrades = graphics.map(|graphic| {
@@ -1279,7 +1279,7 @@ mod tests {
             world.set_player(seat, start);
             let units = [false, true, false].map(|site| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.is_valid = true;
                 unit.rts.player = Some(seat);
                 unit.unit.unit_class = Some(class);

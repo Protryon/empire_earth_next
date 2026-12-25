@@ -12,6 +12,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::tech::civ::{self, LevelEffect, PowerGrant};
 use crate::unit_ids::EEUnitCategory;
@@ -121,23 +122,23 @@ impl PlayerQuery for HitPointFactor {
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let id = self.0;
         ClassStats(id).read(world, player)?;
-        Some(crate::units::player_civ::variant_factor(world, u32::from(id.raw())))
+        Some(crate::units::player_civ::variant_factor(world, id))
     }
 }
 
 impl EeTechCivStats {
-    pub fn hit_point_factor(world: &crate::World, player: Roster, unit: i64) -> Option<f32> {
-        HitPointFactor(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query_in(world, player)
+    pub fn hit_point_factor(world: &crate::World, player: Roster, unit_type: ClassId) -> Option<f32> {
+        HitPointFactor(unit_type).query_in(world, player)
     }
 
-    pub fn for_player(world: &crate::World, player: Roster, unit: i64) -> Option<Self> {
-        ClassStats(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query_in(world, player)
+    pub fn for_player(world: &crate::World, player: Roster, unit_type: ClassId) -> Option<Self> {
+        ClassStats(unit_type).query_in(world, player)
     }
 }
 
 struct WriteStat {
     player: Roster,
-    index: usize,
+    unit_type: ClassId,
     change: UpgradeChange,
 }
 
@@ -145,7 +146,8 @@ impl PlayerMutation for WriteStat {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let player = self.player.resolve_key(world);
-        let Some(&handle) = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(self.index)) else {
+        let Some(&handle) = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(self.unit_type.index()))
+        else {
             return;
         };
         let Some((upgrade, table)) = world.upgrade_and_class_table_mut(handle) else {
@@ -167,7 +169,7 @@ impl PlayerMutation for WriteStat {
             UpgradeChange::Range(v) => {
                 let (class, projectile) = upgrade.linked_classes(table);
                 if let Some(class) = class {
-                    crate::units::improve::upgrade_set_range(
+                    crate::units::improve::set_range(
                         &mut upgrade.fields,
                         &class.fields,
                         projectile.map(|c| &c.fields),
@@ -177,7 +179,7 @@ impl PlayerMutation for WriteStat {
             }
             UpgradeChange::Speed(v) => {
                 if let Some(class) = upgrade.class_id().and_then(|id| table.get(id)) {
-                    crate::units::stats::upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
+                    crate::units::stats::set_max_velocity(&mut upgrade.fields, &class.fields, v);
                 }
             }
         }
@@ -186,9 +188,9 @@ impl PlayerMutation for WriteStat {
 
 impl UpgradeChange {
     /// Re-resolve the published player and slot after any intervening sight
-    /// or media work. GetUpgrade takes a signed 32-bit index.
-    pub fn write(self, world: &mut crate::World, player: Roster, unit: i64) {
-        WriteStat { player, index: unit as i32 as usize, change: self }.apply_in(world);
+    /// or media work.
+    pub fn write(self, world: &mut crate::World, player: Roster, unit_type: ClassId) {
+        WriteStat { player, unit_type, change: self }.apply_in(world);
     }
 }
 
@@ -216,15 +218,21 @@ impl LevelValue {
 /// under one borrow. Sight-sensitive changes arrive one class at a time,
 /// with any game-variant factor already sampled before sight removal.
 pub struct StatBatch<'a> {
-    pub units: &'a [u32],
+    pub units: &'a [ClassId],
     pub value: LevelValue,
     pub changes: &'a [CivApply],
 }
 
 pub trait CivHost {
     fn apply_stats(&mut self, player: i32, stats: StatBatch<'_>, sim_world: &mut crate::World);
-    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue, sim_world: &crate::World) -> Option<f32>;
-    fn sight(&mut self, player: i32, unit: i64, enabled: bool, sim_world: &mut crate::World);
+    fn checked_value(
+        &mut self,
+        player: i32,
+        unit_type: ClassId,
+        value: LevelValue,
+        sim_world: &crate::World,
+    ) -> Option<f32>;
+    fn sight(&mut self, player: i32, unit_type: ClassId, enabled: bool, sim_world: &mut crate::World);
     fn change_player(&mut self, player: i32, change: PlayerChange, sim_world: &mut crate::World);
     fn research(&mut self, player: i32, tech: TechnologyId, sim_world: &mut crate::World);
     fn research_if(
@@ -234,7 +242,7 @@ pub trait CivHost {
         tech: TechnologyId,
         sim_world: &mut crate::World,
     );
-    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, sim_world: &mut crate::World);
+    fn pulse_sight(&mut self, player: i32, unit_type: ClassId, radius: f32, sim_world: &mut crate::World);
     fn camouflage(&mut self, player: i32, sim_world: &mut crate::World);
 }
 
@@ -306,9 +314,8 @@ impl civ::UpgradePlan {
         } else {
             // A missing upgrade must skip the entire power or sight change.
             for &unit_type in &targets.unit_types {
-                let unit = i64::from(unit_type);
-                if let Some(amount) = h.checked_value(player, unit, value, sim_world) {
-                    apply_level(h, &targets.effect, unit, amount, player, sim_world);
+                if let Some(amount) = h.checked_value(player, unit_type, value, sim_world) {
+                    apply_level(h, &targets.effect, unit_type, amount, player, sim_world);
                 }
             }
         }
@@ -322,7 +329,7 @@ impl civ::UpgradePlan {
 pub(super) fn apply_level<H: CivHost>(
     h: &mut H,
     effect: &LevelEffect,
-    unit_type: i64,
+    unit_type: ClassId,
     value: f32,
     player: i32,
     sim_world: &mut crate::World,
@@ -335,11 +342,7 @@ pub(super) fn apply_level<H: CivHost>(
     if sight {
         h.sight(player, unit_type, false, sim_world);
     }
-    h.apply_stats(
-        player,
-        StatBatch { units: &[unit_type as u32], value: LevelValue::Fixed(value), changes },
-        sim_world,
-    );
+    h.apply_stats(player, StatBatch { units: &[unit_type], value: LevelValue::Fixed(value), changes }, sim_world);
     if sight {
         h.sight(player, unit_type, true, sim_world);
     }
@@ -535,7 +538,9 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant, sim_world
             // bought power's effect (`graphics_needed`).
             K_POWER_LOAD_SOUND | K_POWER_LOAD_EFFECT => {}
             K_POWER_PULSE_SIGHT => {
-                h.pulse_sight(player, e.unit_type as i64, power.amount, sim_world);
+                if let Some(unit_type) = ClassId::from_record(e.unit_type) {
+                    h.pulse_sight(player, unit_type, power.amount, sim_world);
+                }
             }
             K_POWER_SET_MINING_LIMIT => {
                 h.change_player(player, PlayerChange::MiningLimit(power.mining_limit), sim_world);
@@ -614,7 +619,7 @@ mod class_upgrade_tests {
     #[test]
     fn a_stat_change_only_writes_the_current_upgrade() {
         let (mut w, player, handle) = fixture();
-        let write = |change| WriteStat { player: Roster::Player(Some(player)), index: 7, change };
+        let write = |change| WriteStat { player: Roster::Player(Some(player)), unit_type: ClassId::new(7), change };
         let update = write(UpgradeChange::GatherTimes([0, 0, 0, 0, 0, 0, 12]));
         let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
         replacement.fields.attack = 7.;

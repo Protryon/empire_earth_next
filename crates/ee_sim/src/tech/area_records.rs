@@ -6,6 +6,7 @@
 mod checkpoint;
 use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
+use ee_data::known;
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaEffectHandle, GraphicObjectHandle, UnitHandle};
@@ -832,7 +833,7 @@ impl AreaEffects {
         };
         let u = UnitView::from_world_handle(w, unit)?;
         let class = u.class_in(w);
-        let kind = class.map_or(0, |c| c.unit_type());
+        let kind = class.map(|c| c.unit_type()).unwrap_or_default();
         let built = u.is_complex() && u.is_built();
         let repairable = e.kind == Some(EEAreaEffectKind::kAreaEffectHealing) && built && {
             let hp = u.hit_points() as i32;
@@ -840,7 +841,7 @@ impl AreaEffects {
         };
         let planet = match kind {
             // Only a space dock or turret can use its carrier's planet.
-            k if [ee_data::known::unit::B_SPACE_DOCK, ee_data::known::unit::B_SPACE_TURRET].contains(&(k as i32)) => {
+            known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET => {
                 u.complex_unit_in(w).map(|c| c.complex_fields().planet_id as i32)
             }
             _ => None,
@@ -856,7 +857,7 @@ impl AreaEffects {
             target: Coverage {
                 relation: relation_in(w, player, other),
                 scale: owner_scale(w, e.unit),
-                in_set: crate::app::unit_sets::contains_in(w, t.unit_set as u32 as usize, kind as u32),
+                in_set: crate::app::unit_sets::contains_in(w, t.unit_set as u32 as usize, kind),
                 built,
                 repairable,
                 position: if t.radius > 0.0 && u.is_complex() { u.location_in(w) } else { [0.; 3] },
@@ -1236,7 +1237,7 @@ mod tests {
         let effect = world.area_effects.construct(template, || 0).unwrap();
         let (id, unit) = {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.complex.is_built = false;
             u.physical_model.location.m[0][3] = 5.;
             u.physical_model.location.m[1][3] = 6.;
@@ -1292,7 +1293,7 @@ mod tests {
         {
             let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
             cx.is_disabled = true;
-            cx.disabled_reason = 0x1a;
+            cx.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
         }
         assert_eq!(find(&world, Search::Effect(immunity), at, player, None), Some(b));
     }

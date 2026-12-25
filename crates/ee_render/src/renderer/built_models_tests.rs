@@ -4,23 +4,19 @@ use super::*;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::renderer::model_store::{ModelDrawState, ModelStore};
 
-fn point(x: f32, y: f32, z: f32) -> EeGfxMeshVertex {
-    EeGfxMeshVertex { set: EE_GFX_MESH_POINT, point: Ge3DPoint { x, y, z }, ..EeGfxMeshVertex::default() }
+fn point(x: f32, y: f32, z: f32) -> MeshVertex {
+    MeshVertex { point: Some(Ge3DPoint { x, y, z }), ..MeshVertex::default() }
 }
 
 fn counts(polygons: u32, vertices: u32) -> ModelCounts {
     ModelCounts { polygons, vertices }
 }
 
-fn triangle(a: u32, b: u32, c: u32) -> EeGfxMeshTriangle {
-    EeGfxMeshTriangle { set: 1, v: [a, b, c] }
-}
-
 /// A quad of two triangles in the ground plane.
 fn quad(b: &mut BuiltModels, colored: bool) -> BuiltModelId {
     let id = b.create(counts(2, 4), "quad", colored);
     let v = [point(-0.5, 0.5, 0.0), point(0.5, 0.5, 0.0), point(-0.5, -0.5, 0.0), point(0.5, -0.5, 0.25)];
-    b.store_mesh(id, &v, &[triangle(0, 3, 1), triangle(0, 2, 3)]);
+    b.store_mesh(id, &v, &[Some([0, 3, 1]), Some([0, 2, 3])]);
     b.material_ranges(id, 2, 4);
     id
 }
@@ -29,16 +25,15 @@ fn quad(b: &mut BuiltModels, colored: bool) -> BuiltModelId {
 fn a_mesh_is_stored_as_the_ge_arrays_store_it() {
     let mut b = BuiltModels::default();
     let id = quad(&mut b, true);
-    let colors = [EeGfxMeshVertex {
-        set: EE_GFX_MESH_COLOR | EE_GFX_MESH_OPACITY | EE_GFX_MESH_COORD | EE_GFX_MESH_NORMAL,
-        color: EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 },
-        opacity: 0.25,
-        coord: EeGfxTexCoord { u: 0.75, v: 0.5 },
-        normal: GeVector::new(0.0, 0.0, 1.0),
-        ..EeGfxMeshVertex::default()
+    let colors = [MeshVertex {
+        color: Some(EeGfxColor { red: 1.0, green: 0.5, blue: 0.0 }),
+        opacity: Some(0.25),
+        coord: Some(EeGfxTexCoord { u: 0.75, v: 0.5 }),
+        normal: Some(GeVector::new(0.0, 0.0, 1.0)),
+        ..MeshVertex::default()
     }];
     // a value past the vertices is dropped
-    let past = [EeGfxMeshVertex::default(); 6];
+    let past = [MeshVertex::default(); 6];
     b.store_mesh(id, &past, &[]);
     b.store_mesh(id, &colors, &[]);
     let data = b.models.get(id).unwrap().mesh_data();
@@ -93,7 +88,7 @@ fn a_draw_builds_its_store_entry_again_only_after_a_change() {
     let mut b = BuiltModels::default();
     let (mut meshes, mut store) = (MeshTable::default(), ModelStore::default());
     let ground = b.create(counts(1, 3), "farm ground model", true);
-    b.store_mesh(ground, &[point(0.0, 0.0, 0.0), point(1.0, 0.0, 0.0), point(0.0, 1.0, 0.0)], &[triangle(0, 1, 2)]);
+    b.store_mesh(ground, &[point(0.0, 0.0, 0.0), point(1.0, 0.0, 0.0), point(0.0, 1.0, 0.0)], &[Some([0, 1, 2])]);
     b.material_ranges(ground, 1, 3);
     // as `Renderer::record_built_for`: the entry when current and live, else built again
     let mut builds = 0;

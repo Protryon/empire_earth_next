@@ -36,6 +36,7 @@ pub(crate) fn start_action(
 use super::Owner;
 use crate::cp::Selection;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::tech_tree_ids::EETechKind;
@@ -47,13 +48,13 @@ pub(super) fn units(world: &crate::World, player: &crate::world::Player) -> Vec<
     crate::world::PlayerView::from_player(player).units_in(world).map(|u| u.key()).collect()
 }
 
-pub(super) struct Upgrade(pub Owner, pub i32);
+pub(super) struct Upgrade(pub Owner, pub ClassId);
 
 impl Selection for Upgrade {
     type Matched<'w> = &'w crate::world::UnitClassUpgrade;
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
         let owner = self.0.select_in(world)?;
-        world.upgrade(*owner.objects.upgrades.get(self.1 as usize)?)
+        world.upgrade(*owner.objects.upgrades.get(self.1.index())?)
     }
 }
 

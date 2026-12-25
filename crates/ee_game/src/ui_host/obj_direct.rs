@@ -13,9 +13,14 @@ use ee_render::renderer::textures::TextureStage;
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
-/// The stored client size, or zero while the game window is absent.
+/// The published client size, or zero while the game window or the interface is absent.
 pub(crate) fn window_size(height: bool) -> u32 {
-    crate::gamecpp::game_window_size(height)
+    let (width, tall) = crate::ui_runtime::ui_objects::window().and_then(|w| w.client_size()).unwrap_or_default();
+    if height {
+        tall
+    } else {
+        width
+    }
 }
 
 pub(crate) fn gb_window_width() -> f32 {
@@ -39,14 +44,13 @@ pub(crate) fn game_window_width() -> u32 {
 pub(crate) fn game_window_height() -> u32 {
     window_size(true) as u32
 }
-/// The platform's window of the game window (`GetOSRepresentation()`), none while there is no game window. It is read
-/// without the window's lock.
+/// The platform's window of the game window (`GetOSRepresentation()`), none while there is no game window.
 pub(crate) fn game_window() -> Option<GameWindow> {
-    crate::gamecpp::game_window().and_then(|_| GameWindow::current())
+    crate::ui_runtime::ui_objects::window()?.platform_window()
 }
 /// `gGameWindow != NULL`.
-pub(crate) fn ui_has_window() -> bool {
-    crate::gamecpp::game_window().is_some()
+pub(crate) fn ui_has_window(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.window.platform_window().is_some()
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -60,10 +64,12 @@ pub(crate) fn mf_mouse_y(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
 
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:
 /// 16 or 32 bits with alpha and MIP maps; then its stage: the texture's colour and alpha, bilinear with point MIP
-/// filtering biased by -1, clamped): the renderer's texture's raw id (`AnimatedTextureId::to_raw`; 0 when its file is
-/// not found). It takes the texture pack like every other texture (the description's zeroed `mUseTexturePack` kept it
+/// filtering biased by -1, clamped): the renderer's texture, None when its file is not
+/// found. It takes the texture pack like every other texture (the description's zeroed `mUseTexturePack` kept it
 /// out): the arrow is a model drawn with UVs, so the pack's bigger file only makes it sharper.
-pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLibrary) -> u64 {
+pub(crate) fn arrow_texture(
+    library: &ee_render::renderer::textures::TextureLibrary,
+) -> Option<ee_render::renderer::textures::AnimatedTextureId> {
     let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.texture_bit_depth as u32);
     let load = ee_render::gfx::raster::EeGfxTextureLoad {
         request: TextureRequest {
@@ -81,7 +87,7 @@ pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLi
             alpha_mode: StageOp::Texture,
         },
     };
-    library.load("textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
+    library.load("textures\\Unit Facing Arrow", &load)
 }
 
 // ---- the game's camera
@@ -132,8 +138,8 @@ pub(crate) fn uim_main_form() -> Option<FormKey> {
     main_form()
 }
 /// `UMG(manager)->GetScenarioEditorForm()`.
-pub(crate) fn um_editor_form(manager: crate::ui_runtime::ui_objects::ManagerKey) -> Option<FormKey> {
-    crate::ui_runtime::ui_objects::manager_for(manager)?.editor_form()
+pub(crate) fn um_editor_form() -> Option<FormKey> {
+    crate::ui_runtime::ui_objects::editor_form()
 }
 /// `gUIManager->GetMainGameForm()->mHotKeyMode`.
 pub(crate) fn gv_hot_key_mode() -> crate::hud::main_form::HotKeyMode {
@@ -186,13 +192,14 @@ pub(crate) use round13::*;
 mod round13 {
     /// Whether the frame's view rectangle contains the point (false while the display is closed).
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
-        let graphics = crate::rts::graphics::current_graphics();
-        let Some(r) = graphics.and_then(|g| g.settings().with_screen(|screen| screen.view)) else { return false };
+        let ui = crate::ui_runtime::ui_objects::ui();
+        let view = ui.and_then(|ui| ui.owner.graphics().settings().with_screen(|screen| screen.view));
+        let Some(r) = view else { return false };
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
     /// The same for `gMouse->mPosition`.
-    pub(crate) fn cur_in_view() -> bool {
-        let p = crate::rts::mouse::position();
+    pub(crate) fn cur_in_view(owner: &crate::sim_world::WorldCell) -> bool {
+        let p = owner.mouse.position();
         rasterizer_view_contains(p.x, p.y)
     }
     /// `gGameWindowWidth` / `gGameWindowHeight` (the preferences' members).

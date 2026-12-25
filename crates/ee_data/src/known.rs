@@ -6,11 +6,19 @@
 //! and `check` compares the list with the data when the game loads it.
 
 use crate::content::Index;
-use crate::ids::{FamilyId, TechnologyId};
+use crate::ids::{CalamityId, ClassId, FamilyId, TechnologyId};
 
 /// A row's number that has no type of its own yet.
 const fn number(number: i32) -> i32 {
     number
+}
+
+const fn class_number(class: ClassId) -> i32 {
+    class.raw() as i32
+}
+
+const fn calamity_number(calamity: CalamityId) -> i32 {
+    calamity.raw() as i32
 }
 
 macro_rules! known {
@@ -30,7 +38,7 @@ macro_rules! known {
 
 known! {
     /// The units, by their unit type.
-    unit: i32, number, number;
+    unit: ClassId, ClassId::new, class_number;
     PRIEST = 1, "priest";
     ARCH03_SIMPLE_BOWMAN = 10, "arch03_simple_bowman";
     ARCH06_CAVALRY_ARCHER = 11, "arch06_cavalry_archer";
@@ -94,6 +102,7 @@ known! {
     PARACHUTE_BOMB = 213, "parachute_bomb";
     PROPHET = 216, "prophet";
     PATHPOINT = 223, "pathpoint";
+    RES_IRON = 224, "res_iron";
     CAV07_ROYAL_CUIRASSIER_SWORD = 236, "cav07_royal_cuirassier_sword";
     TREE_01_MAPLE = 238, "tree_01_maple";
     TREE_02_MAPLE = 239, "tree_02_maple";
@@ -261,9 +270,12 @@ known! {
 
 known! {
     /// The calamities and spells, by their row in dbcalamity (a disabled unit's reason, among others).
-    calamity: i32, number, number;
+    calamity: CalamityId, CalamityId::new, calamity_number;
+    VOLCANO = 9, "volcano";
     TIME_WARP = 15, "time_warp";
     TELEPORT = 16, "teleport";
+    FLAMING_ARROWS = 23, "flaming_arrows";
+    FA_FIRE = 24, "fa_fire";
     MIND_CONTROL = 26, "mind_control";
     LOGIC_BOMB = 28, "logic_bomb";
 }
@@ -372,7 +384,7 @@ mod tests {
             }
             check("dbobjects", &index)
         };
-        let dock = i64::from(unit::B_DOCK);
+        let dock = i64::from(unit::B_DOCK.raw());
         assert_eq!(named(&[]), Ok(()));
         assert_eq!(named(&[(dock, "b_dock")]), Ok(()));
         assert!(named(&[(dock + 5000, "b_dock")]).unwrap_err().contains("b_dock to be number 36"));

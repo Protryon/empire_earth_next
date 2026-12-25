@@ -7,7 +7,7 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -605,7 +605,7 @@ pub(super) fn flare_tile(world: &crate::World, handle: impl UnitHandleKey) -> Op
         None => unit,
     };
     target.tile_in(world)?;
-    let (x, y) = target.tile_xy();
+    let (x, y) = target.tile_or_far();
     Some((x as i32, y as i32))
 }
 
@@ -658,7 +658,6 @@ pub(super) fn effect_unit_in(
     let class = u.class_in(world);
     let player = u.player_in(world);
     let container = complex.and_then(|c| UnitView::from_world_id(world, c.container_id()?));
-    let (x, y) = u.tile_xy();
     Some(EffectUnit {
         id: u.id(),
         complex_handle: complex.map(|c| c.key()),
@@ -669,14 +668,14 @@ pub(super) fn effect_unit_in(
             .is_some_and(|unit| crate::units::pm_flight::rates_in(world, unit).angular.max > 0.),
         hit_points: u.unit_fields().hit_points,
         damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
-        tile: (x as i32, y as i32),
+        tile: u.rts_fields().tile_xy.map(Into::into),
         on_tile: u.tile_in(world).is_some(),
         player: player.map_or(-1, |p| p.id() as i32),
         player_index: match view {
             Some(view) => player_index(view, player.map(|p| p.key())),
             None => u.player_id().map_or(-1, |id| i32::from(id.raw())),
         },
-        unit_type: class.map_or(0, |k| k.unit_type() as i32),
+        unit_type: class.map(|k| k.unit_type()).unwrap_or_default(),
         category: class.map(|k| k.category()),
         command: complex.map_or(EEUnitActionID::kActionInvalid, |c| c.command_type()),
         disabled: complex.is_some_and(|c| c.complex_fields().is_disabled),
@@ -687,7 +686,7 @@ pub(super) fn effect_unit_in(
         tree: class.is_some_and(|k| k.tree()),
         // Plain units historically answered 0 for a missing complex record.
         container: if complex.is_none() { Some(0) } else { container.map(|c| c.id()) },
-        container_type: container.and_then(|c| c.class_in(world)).map_or(0, |k| k.unit_type() as i32),
+        container_type: container.and_then(|c| c.class_in(world)).map(|k| k.unit_type()).unwrap_or_default(),
         air: class.is_some_and(|k| k.domains().has(Domains::AIR)),
         land_building: class.is_some_and(|k| k.land_building()),
         transport: class.is_some_and(|k| k.unit_class().fields.is_transport()),
@@ -869,7 +868,7 @@ pub(super) fn matching_player_units(
     for &player in players {
         let Some(owner) = roster_player(world, view, player) else { continue };
         for unit in owner.units_in(world) {
-            let class = unit.class_in(world).map_or(0, |k| k.unit_type() as u32);
+            let class = unit.class_in(world).map_or(0, |k| k.unit_type().raw() as u32);
             if super::object::accepts_class(&mut catalog, filter, class, sim_world) {
                 matches.push(unit.id());
             }
@@ -904,7 +903,7 @@ pub(super) fn matching_parent_units(
             }
             let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
             let unit = UnitView::from_world_handle(world, handle);
-            let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type() as u32);
+            let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type().raw() as u32);
             super::object::accepts_class(&mut catalog, &filter, class, sim_world)
                 && owners.contains(&unit.and_then(|u| u.player_in(world)).map_or(0, |player| player.id() as i32))
         })
@@ -916,8 +915,8 @@ pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
     (r.l195610 as i32, r.l195614 as i32)
 }
 
-pub(super) fn unit_tile(world: &crate::World, handle: impl UnitHandleKey) -> (i32, i32) {
-    world.units().get_by_handle(handle).map(|u| (u.rts.tile_x as i32, u.rts.tile_y as i32)).unwrap_or_default()
+pub(super) fn unit_tile(world: &crate::World, handle: impl UnitHandleKey) -> Option<(i32, i32)> {
+    world.units().get_by_handle(handle).map_or(Some((0, 0)), |u| u.rts.tile_xy.map(Into::into))
 }
 
 pub(super) fn line_of_sight(world: &crate::World, handle: impl UnitHandleKey) -> f32 {
@@ -942,7 +941,7 @@ pub(super) fn placement_source(
     if unit.hit_points() as i32 <= 0 {
         return PlacementSource::Reuse;
     }
-    let (x, y) = unit.tile_xy();
+    let (x, y) = unit.tile_or_far();
     let (x, y) = (x as i32, y as i32);
     match mode {
         0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
@@ -1331,7 +1330,7 @@ impl ScenarioEdit<'_, '_> {
     pub(super) fn change_class(
         self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: super::effect_types::AttributeChange,
         phase: super::class_effects::Phase,
         record: Option<&mut super::class_effects::ClassRecord>,
@@ -1432,16 +1431,13 @@ impl ScenarioEdit<'_, '_> {
                 let Some(player) = self.recipient(slot) else {
                     return Complete;
                 };
-                let Ok(index) = u16::try_from(class) else {
-                    return Complete;
-                };
-                let Some(kind) = self.world.class(crate::ids::ClassId::new(index)) else {
+                let Some(kind) = self.world.class(class) else {
                     return Complete;
                 };
                 let stats = self
                     .world
                     .player_by_handle(player.key())
-                    .and_then(|p| p.objects.upgrades.get(kind.fields.unit_type as usize).copied());
+                    .and_then(|p| p.objects.upgrades.get(kind.fields.unit_type.index()).copied());
                 if let Some(upgrade) = stats.and_then(|stats| self.world.upgrade_mut(stats)) {
                     upgrade.name_mut().assign(&name);
                 }
@@ -1453,7 +1449,7 @@ impl ScenarioEdit<'_, '_> {
     pub(super) fn cast(
         self,
         state: &super::run_state::EeScenarioRunState,
-        kind: super::calamity_effects::CalamityIndex,
+        kind: crate::ids::CalamityId,
         scan: &mut super::calamity_effects::CastScan,
     ) -> Option<crate::tech::calamity_record::CastAdmission> {
         use super::calamity_effects::{CastScan, CastStep};
@@ -1596,9 +1592,13 @@ impl ScenarioRecords<'_> {
                 i64::from(self.current_lists().object(index as usize).expect("live object").units.items[i as usize])
             }
             #[cfg(not(test))]
-            BlockTakes(class, x, y, span) => {
-                i64::from(crate::units::uu_ffi::block_takes_at(self.world, None, class, [x, y], [span; 2]))
-            }
+            BlockTakes(class, x, y, span) => i64::from(crate::units::uu_ffi::block_takes_at(
+                self.world,
+                None,
+                ClassId::from_record(class).unwrap_or_default(),
+                [x, y],
+                [span; 2],
+            )),
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
                     return Some(0);
@@ -1851,22 +1851,19 @@ impl ScenarioRecords<'_> {
             index = filter.parent;
         }
         // A cycle in malformed input cannot resolve to a class.
-        ClassPick::Fixed(-1)
+        ClassPick::Fixed(None)
     }
 
-    fn first_unit_type(&self, object: &super::elements::EESMObject) -> i32 {
-        let Some(id) = super::read_compose::first_unit_id(Some(object)) else { return -1 };
+    fn first_unit_type(&self, object: &super::elements::EESMObject) -> Option<ClassId> {
+        let id = super::read_compose::first_unit_id(Some(object))?;
         let handle = if self.offline.is_some() {
             self.saved(id).handle
         } else {
             crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id)
         };
-        if handle.is_none() {
-            return -1;
-        }
-        UnitView::from_world_handle(self.world, handle)
-            .and_then(|unit| unit.class_in(self.world))
-            .map_or(0, |class| class.unit_type() as i32)
+        handle?;
+        let class = UnitView::from_world_handle(self.world, handle).and_then(|unit| unit.class_in(self.world));
+        Some(class.map_or(ClassId::default(), |class| class.unit_type()))
     }
 }
 
@@ -1884,7 +1881,7 @@ impl ScenarioRecords<'_> {
         let retained = if self.offline.is_some() { Some(saved) } else { self.retained_unit(id) };
         Some(super::create::Source {
             player: retained.as_ref().and_then(|unit| unit.player_in(self.world)).map_or(0, |p| p.id() as i32),
-            class: retained.and_then(|unit| unit.class_in(self.world)).map_or(0, |c| c.unit_type() as i32),
+            class: retained.and_then(|unit| unit.class_in(self.world)).map(|c| c.unit_type()).unwrap_or_default(),
             alive: saved.hit_points() as i32 > 0,
         })
     }
@@ -2000,11 +1997,11 @@ impl<'w> ScenarioContext<'w> {
         world.draw_int(low, high)
     }
 
-    pub(super) fn choose_class(self, pick: super::object::ClassPick, world: &mut crate::World) -> i32 {
+    pub(super) fn choose_class(self, pick: super::object::ClassPick, world: &mut crate::World) -> Option<ClassId> {
         use super::object::ClassPick;
         match pick {
             ClassPick::Fixed(class) => class,
-            ClassPick::Draw(classes) => classes[self.draw(0, classes.len() as i32 - 1, world) as usize],
+            ClassPick::Draw(classes) => Some(classes[self.draw(0, classes.len() as i32 - 1, world) as usize]),
         }
     }
 
@@ -2224,7 +2221,7 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
             variables: f.unit_variables.clone(),
         })
     });
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     let stats = u.unit_fields().stats;
     CaptureUnit {
         name: w.upgrade(stats).map(|upgrade| upgrade.name().bytes_vec()).unwrap_or_default(),

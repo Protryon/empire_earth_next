@@ -9,7 +9,7 @@ use super::graphic_effects::{GraphicEffectId, GraphicKind};
 #[cfg(test)]
 use super::outputs::MediaRequest;
 use super::outputs::Output;
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::random::URandom;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -98,7 +98,7 @@ pub enum EffectPlace<'a> {
     /// Scatter impact variants or renew a nearby shell hole immediately.
     ImpactDecal { at: Ge3DPoint },
     /// Place a blood stain, offset by the animal's heading for horses and giraffes.
-    TrackDecal { at: Ge3DPoint, unit_type: u32, heading: [f32; 2] },
+    TrackDecal { at: Ge3DPoint, unit_type: ClassId, heading: [f32; 2] },
     /// `CreateTransformationEffect`: at a transformation
     Transformation(GeTransformation),
     /// `CreateLineEffect`: along a line
@@ -302,7 +302,7 @@ mod tests {
     fn area_icon_admission_freezes_the_generation_before_delivery_and_reserves_only_retained_handles() {
         let mut world = crate::World::new();
         let mut source = Box::new(crate::world::Unit::new(true));
-        source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        source.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, unit) = world.units_mut().insert(source, false);
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
@@ -323,7 +323,7 @@ mod tests {
         let (replacement, reused) = world.units_mut().insert(source, false);
         assert_eq!(unit, reused);
         assert_ne!(id, replacement);
-        let icon = AreaIcon { unit, source: id, kind: GraphicKind(0xf), graphic_effect, reserved: None };
+        let icon = AreaIcon { unit, source: id, kind: GraphicKind::SQUARE_ICONS, graphic_effect, reserved: None };
         assert_eq!(
             world.take_outputs().unwrap(),
             [Output::AreaIcon(icon), Output::AreaIcon(AreaIcon { reserved: Some(retained), ..icon })]

@@ -81,13 +81,6 @@ pub(crate) fn tech_filter(class: Option<(bool, AiKind)>) -> TechFilter {
 #[path = "editor_seplx_tests.rs"]
 mod tests;
 
-#[cfg(not(test))]
-thread_local! {
-    /// The database tree's technologies by [`TechFilter`].
-    static TECHS: core::cell::RefCell<[Vec<TechnologyId>; 4]> =
-        const { core::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]) };
-}
-
 /// Sort the database tree's technologies into the lists [`visible_techs`] reads.
 #[cfg(not(test))]
 pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
@@ -96,29 +89,27 @@ pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
     let mut lists: [Vec<TechnologyId>; 4] = Default::default();
     for id in crate::tech_tree::host::node_ids(tree, sim_world) {
         let class = nd(get(tree, id, sim_world).expect("the database tree's node"), sim_world).unit_class;
-        let facts = usize::try_from(class).ok().and_then(|class| {
+        let facts = class.and_then(|class| {
             crate::gamecpp::records::with_class_at_in(sim_world, class, |c| {
                 (crate::editor::editor_selt::is_land_building(c.category()), c.unit_class().fields.ai_kind)
             })
         });
         lists[tech_filter(facts) as usize].push(id);
     }
-    TECHS.with(|t| *t.borrow_mut() = lists);
+    sim_world.editor.technologies = lists;
 }
 
 #[cfg(not(test))]
 pub(crate) fn visible_techs(filter: TechFilter, player: PlayerId, sim_world: &ee_sim::World) -> [Vec<TechnologyId>; 2] {
     use crate::tech_tree::objects::{get, nd, nf, player_tree};
     let tree = player_tree(crate::gamecpp::records::player_in(sim_world, player.index()), sim_world);
-    TECHS.with(|t| {
-        let mut lists = [Vec::new(), Vec::new()];
-        for &id in &t.borrow()[filter as usize] {
-            if let Some(node) = get(tree, id, sim_world) {
-                if nd(node, sim_world).show_in_editor {
-                    lists[usize::from(nf(node, sim_world).scen_editor_obsoleted)].push(id);
-                }
+    let mut lists = [Vec::new(), Vec::new()];
+    for &id in &sim_world.editor.technologies[filter as usize] {
+        if let Some(node) = get(tree, id, sim_world) {
+            if nd(node, sim_world).show_in_editor {
+                lists[usize::from(nf(node, sim_world).scen_editor_obsoleted)].push(id);
             }
         }
-        lists
-    })
+    }
+    lists
 }

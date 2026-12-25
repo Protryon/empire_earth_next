@@ -110,9 +110,9 @@ fn a_unit_s_values_by_id() {
     .is_none());
     assert!(u.alive_complex() && u.damaged && u.on_tile);
     assert_eq!(u.hit_points, 90);
-    assert_eq!(u.tile, (1, 1));
+    assert_eq!(u.tile, Some((1, 1)));
     assert_eq!((u.player, u.player_index), (1, 1));
-    assert_eq!((u.unit_type, u.category), (0x2e7, Some(EEUnitCategory::kUnitCategoryLandCitizen)));
+    assert_eq!((u.unit_type, u.category), (ClassId::new(0x2e7), Some(EEUnitCategory::kUnitCategoryLandCitizen)));
     assert_eq!(u.command, crate::unit_ids::EEUnitActionID::kActionIdle);
     assert!(u.wall && u.has_goal);
     assert_eq!(u.id, SOLDIER as u32);
@@ -122,7 +122,7 @@ fn a_unit_s_values_by_id() {
     let tree = effect_target(&f, f.tree_addr);
     assert_eq!(tree.container, Some(0));
     assert!(!tree.complex());
-    assert_eq!((tree.unit_type, tree.hit_points), (0, 40));
+    assert_eq!((tree.unit_type, tree.hit_points), (ClassId::new(0), 40));
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(first.next, Some(soldier));
         assert_eq!(first.complex, None);
         let second = crate::scenario::event::EventUnit::read(w, soldier);
-        assert_eq!(second.view.unit_type, 0x2e7);
+        assert_eq!(second.view.unit_type, ClassId::new(0x2e7));
         assert_eq!(second.complex, Some(soldier));
     });
     let w = WorldView::fixture(&f.world);
@@ -317,14 +317,15 @@ fn the_events_rounds_and_host_reads_from_the_views() {
                     records
                         .retained_unit(id)
                         .and_then(|unit| unit.class_in(records.world))
-                        .map_or(0, |class| class.unit_type())
+                        .map(|class| class.unit_type())
+                        .unwrap_or_default()
                 },
                 sim_world,
             )
         })
     };
-    assert_eq!(class(u32::MAX), 0);
-    assert_eq!(class(SOLDIER as u32 + 128), 0);
+    assert_eq!(class(u32::MAX), ClassId::new(0));
+    assert_eq!(class(SOLDIER as u32 + 128), ClassId::new(0));
     crate::app::unit_sets::replace_records(&[
         Default::default(),
         Default::default(),
@@ -375,8 +376,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert!(matching_player_units(arena, None, None, &[1], &filter, sim_world).is_empty());
     });
     assert_eq!(read_world(|world| line_of_sight(world, None::<crate::ids::UnitHandle>)), 0.0);
-    assert_eq!(read_world(|world| unit_tile(world, soldier)), (1, 1));
-    assert_eq!(class(SOLDIER as u32), 0x2e7);
+    assert_eq!(read_world(|world| unit_tile(world, soldier)), Some((1, 1)));
+    assert_eq!(class(SOLDIER as u32), ClassId::new(0x2e7));
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
         assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));
@@ -480,11 +481,11 @@ fn capture_rejects_an_object_id_when_querying_an_area() {
 fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Unit::new(true));
-    owner.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    owner.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     owner.complex.unit_variables = vec![8, 7];
     let (cid, _) = world.units_mut().insert(owner, false);
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    part.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     part.unit.complex_unit = Some(cid);
     let (uid, handle) = world.units_mut().insert(part, false);
     for edit in [
@@ -581,7 +582,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
             scene.choose_class(pick, sim_world)
         })
     };
-    assert_eq!(pick(0), 9); // parent missing from retained manager
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(9))); // parent missing from retained manager
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
     assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));
     write_world(|world| {
@@ -595,8 +596,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         fields.is_select_on_map = true;
         fields.selected_by_check = 3;
     });
-    assert_eq!(pick(0), 17); // parent filter comes from installed manager
-    assert_eq!(pick(2), -1); // cycle in the installed list
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(17))); // parent filter comes from installed manager
+    assert_eq!(pick(2), None); // cycle in the installed list
     assert_eq!(read(ScenarioRead::ObjectSelectedByCheck(0)), Some(3));
     let parent = write_world(|world| {
         let store = world.scenario_mut();
@@ -604,13 +605,13 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         store.element_mut(parent).unwrap().as_object_mut().unwrap().fields.is_select_on_map = true;
         parent
     });
-    assert_eq!(pick(0), -1);
+    assert_eq!(pick(0), None);
     write_world(|world| {
         for target in [id, parent] {
             world.scenario_mut().element_mut(target).unwrap().as_object_mut().unwrap().units.items.push(SOLDIER as u32)
         }
     });
-    assert_eq!(pick(0), 0x2e7);
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(0x2e7)));
     assert!(!fixture_scene(None)
         .owner()
         .update(|sim_world| fixture_scene(Some(header))
@@ -647,7 +648,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
-    assert_eq!(pick(0), 9);
+    assert_eq!(pick(0), Some(crate::ids::ClassId::new(9)));
 }
 
 #[test]

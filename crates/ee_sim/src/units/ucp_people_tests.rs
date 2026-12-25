@@ -228,7 +228,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let mut world = Box::new(crate::World::new());
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather, true, 0);
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         worker.complex.command = Some(crate::units::script::fixture_command(&mut world, command));
         worker.complex.work_timer = 50;
         worker.complex.goal_state = Some(goal);
@@ -683,7 +683,7 @@ fn missing_ammo_skips_the_damage_table() {
 fn temple_world() -> (crate::World, Option<UnitClassHandle>, UnitHandle) {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.complex.conversion_effect.value = u32::MAX;
     let (id, unit) = world.units_mut().insert(u, true);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
@@ -868,10 +868,10 @@ fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
     victim.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     victim.unit.complex_unit = Some(id);
     victim.complex.is_disabled = true;
-    victim.complex.disabled_reason = 1;
+    victim.complex.disabled_reason = Some(crate::ids::CalamityId::new(1));
     assert_eq!(claim_target(&mut world, Some(priest), Some(target)), None);
     assert!(!world.has_outputs());
-    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = Some(ee_data::known::calamity::LOGIC_BOMB);
     let owner = world.player_key(slot);
     assert_eq!(claim_target(&mut world, Some(priest), Some(target)), Some((owner, true)));
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(19))]);
@@ -888,7 +888,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     world.units_mut().get_mut(id).unwrap().rts.player = Some(owner);
     let (other, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let record = world.units_mut().get_mut(other).unwrap();
-    record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     record.unit.complex_unit = Some(other);
     let query = crate::units::unit_queries::UnitQueries { unit: priest, class: None };
     let mut area = ConversionArea {

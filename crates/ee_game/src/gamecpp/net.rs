@@ -6,7 +6,6 @@
 
 use super::session_objs;
 use crate::lle::nemsg::{self, NetMessage};
-use ee_net::msgid;
 use ee_net::net::comms::Comms;
 use ee_net::net::server::GameState;
 use ee_net::net::server::SvEvent;
@@ -74,7 +73,7 @@ impl Input {
                 Ok(())
             }
             Self::Local(net, message, receiver, guaranteed) => {
-                let starts = nemsg::message_type(&message) == msgid::MSG_START_GAME;
+                let starts = nemsg::message_type(&message) == ee_sim::message_ids::EngineMessageKind::StartGame.into();
                 match (&net.server, &net.client) {
                     (Some(s), _) => {
                         let result = s.process_local_user_input(message, receiver);

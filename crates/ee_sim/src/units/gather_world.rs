@@ -5,6 +5,7 @@
 //! place on a tile) are the same entry points as the other callers', so every UUTL note is as before; the class's
 //! resource search (its UCBD note) and the goal calls stay host operations.
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -148,7 +149,7 @@ impl Farms for FarmWalk<'_> {
         super::rec::complex_of(self.world, unit)
     }
     fn tile(&mut self, unit: UnitHandle) -> (i32, i32) {
-        super::rec::unit_in(self.world, unit).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y))
+        super::rec::unit_in(self.world, unit).map_or((0, 0), |u| u.rts.tile_or_far().into())
     }
     fn drop_sites(&mut self, farm: Option<UnitHandle>) -> Vec<UnitHandle> {
         self.notes.drop_sites(self.world, farm)
@@ -266,21 +267,21 @@ impl super::step::UnitStep<'_> {
         space.available(self.world.units_mut().resource_users(self.handle), mining)
     }
 
-    pub(super) fn workers_and_type(self) -> (i32, Option<u64>) {
+    pub(super) fn workers_and_type(self) -> (i32, Option<ClassId>) {
         let users = self.world.units_mut().resource_users(self.handle) as i32;
         let kind = self
             .key
             .and_then(|id| self.world.units().get(id))
             .and_then(|u| u.unit.unit_class)
             .and_then(|id| self.world.class(id))
-            .map(|class| u64::from(class.fields.unit_type));
+            .map(|class| class.fields.unit_type);
         (users, kind)
     }
 }
 
 /// Read both inputs before starting the AI's living-unit scan.
 #[cfg(not(test))]
-pub(crate) fn workers_and_type(world: &mut crate::World, resource: Option<UnitHandle>) -> (i32, Option<u64>) {
+pub(crate) fn workers_and_type(world: &mut crate::World, resource: Option<UnitHandle>) -> (i32, Option<ClassId>) {
     super::step::UnitStep::for_tick(world, resource).workers_and_type()
 }
 
@@ -339,7 +340,7 @@ pub fn gather_near_building(
 impl ResourceSite for &crate::World {
     fn worker_tile(&mut self, unit: UnitHandle) -> (Option<UnitClassHandle>, (i32, i32)) {
         let worker = crate::world::UnitView::from_world_handle(self, unit).expect("a live gatherer");
-        let (x, y) = worker.tile_xy();
+        let (x, y) = worker.tile_or_far();
         (worker.class_in(self).map(|c| c.handle()), (x as i32, y as i32))
     }
     fn squared_distance_to_unit(&mut self, complex: Option<UnitHandle>, other: Option<UnitHandle>) -> f32 {
@@ -651,7 +652,7 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 17;
+        class.fields.unit_type = ClassId::new(17);
         class.fields.animal_id = crate::world::unit_class_fields::NO_ANIMAL;
         world.unit_classes_mut().insert(id, class);
         let pid = crate::ids::PlayerId::new(1).unwrap();
@@ -660,11 +661,11 @@ mod tests {
         world.set_player(pid, player);
         let p = world.player_key(pid);
         let mut resource = Box::new(crate::world::Unit::new(false));
-        resource.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        resource.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         resource.unit.unit_class = Some(id);
         let (key, r) = world.units_mut().insert(resource, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         worker.rts.player = Some(pid);
         worker.complex.gathered_resource = Some(key);
         worker.push_owned_goal_queue(Default::default());
@@ -674,7 +675,7 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(0)));
         assert!(UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(1)));
         world.units_mut().set_gathering(h, true);
-        assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(17)));
+        assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(ClassId::new(17))));
         assert!(UnitStep::new(&mut world, r, false).mine_full(p));
         let (_, storage) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut search = MineSearch { worker, storage, owner: None };
@@ -697,7 +698,7 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(2)));
         world.class_mut(id).unwrap().fields.is_tree = true;
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
-        world.class_mut(id).unwrap().fields.unit_type = known::unit::B_FARM as _;
+        world.class_mut(id).unwrap().fields.unit_type = known::unit::B_FARM;
         assert!(!UnitStep::new(&mut world, r, false).has_gather_room(worker));
         world.units_mut().set_gathering(h, false);
         assert!(UnitStep::new(&mut world, r, false).has_gather_room(worker));

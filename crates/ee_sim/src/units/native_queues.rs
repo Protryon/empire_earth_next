@@ -284,10 +284,9 @@ mod tests {
 
     fn complex(world: &mut World, id: u32) -> (UnitId, u64) {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = id;
-        unit.rts.tile_x = 8;
-        unit.rts.tile_y = 3;
+        unit.rts.tile_xy = Some([8, 3]);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         world.unit_ids.register(id, handle);
@@ -363,7 +362,7 @@ mod tests {
         let node = tech.prepare_node(epoch);
         let data = &mut tech.node_data_mut(node).unwrap().fields;
         data.id = TechnologyId::new(18);
-        data.unit_class = 77;
+        data.unit_class = Some(crate::ids::ClassId::new(77));
         tech.fields_mut(node).is_allowed = true;
         tech.index_database_node(epoch, 0, node);
         tech.finish_database(tree, 1);

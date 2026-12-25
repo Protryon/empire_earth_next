@@ -3,6 +3,7 @@
 //! frontier rather than rerunning searches against potentially moved units.
 use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, RunningState, SavedSearch};
 use crate::app::capture_record::{fnv, Fnv, FNV_BASIS};
+use crate::astar::kinds::MachineType;
 use crate::astar::{path_search::PathSearch, pm_host};
 use crate::game_ids::TerrainType;
 use crate::ids::UnitId;
@@ -115,7 +116,7 @@ fn terrain(world: &World) -> Option<u64> {
 struct Walker {
     key: UnitId,
     fingerprint: u64,
-    machine: i32,
+    machine: MachineType,
 }
 
 fn walker(world: &World, id: u32) -> Option<Walker> {
@@ -132,11 +133,12 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     }
     let mut hash = Fnv::default();
     hash.u16(class.raw());
-    hash.u32(row.unit_type);
+    hash.u32(row.unit_type.raw().into());
     hash.u32(row.category as u32);
     hash.f32(row.inner_collision_sphere);
-    hash.i32(unit.rts.tile_x);
-    hash.i32(unit.rts.tile_y);
+    for v in unit.rts.tile_or_far() {
+        hash.i32(v);
+    }
     hash.i32(unit.complex.formation_rank);
     for i in 0..3 {
         hash.f32(unit.physical_model.location.m[i][3]);
@@ -146,7 +148,7 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     // depend on the region grid, water state and epoch for blocker costs.
     // Submerged, air and mixed-domain walkers require different checks.
     let machine = match row.domains {
-        Domains::LAND => 1,
+        Domains::LAND => MachineType::LAND,
         Domains::SEA
             if row.category == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval
                 && crate::units::cls_answers::can_move_on_terrain(
@@ -166,7 +168,7 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
             hash.u32(regions.count().try_into().ok()?);
             hash.i32(unit.complex.water_state);
             hash.i32(epoch);
-            2
+            MachineType::WATER
         }
         _ => return None,
     };

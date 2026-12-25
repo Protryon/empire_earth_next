@@ -9,7 +9,7 @@
 //! their live form data for the UI passes.
 
 use crate::gamecpp::{render_object, ro_misc, ro_units, ro_views};
-use crate::rts::graphics::{post, Request};
+use crate::rts::graphics::{GraphicsLink, Request};
 use ee_render::frame::game_scene::SceneChange;
 use ee_render::renderer::system::System;
 
@@ -47,8 +47,8 @@ pub enum RenderPass {
 }
 
 /// EEROTerrain::StepGridMode: the terrain's grid one step forwards or backwards through its modes.
-pub fn step_grid_mode(backwards: bool) {
-    post(Request::StepGrid { backwards });
+pub(crate) fn step_grid_mode(thread: &GraphicsLink, backwards: bool) {
+    thread.post(Request::StepGrid { backwards });
 }
 
 /// The render object `kind`'s pass `which`.
@@ -88,8 +88,8 @@ pub(crate) fn pass(
         (Units, FrameStarting) => {
             owner.command(|sim_world| render_object::fill_render_lists(g, fill, owner, session, sim_world))
         }
-        (Units, RenderScene) => ro_units::render_units_draw(g, &fill.lists, frame, false),
-        (Units, FrameDone) => ro_units::render_units_frame_done(g, &fill.lists, frame),
+        (Units, RenderScene) => ro_units::render_units_draw(g, &fill.lists, frame, &owner.window, false),
+        (Units, FrameDone) => ro_units::render_units_frame_done(g, &fill.lists, frame, &owner.window),
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock.
@@ -107,16 +107,16 @@ pub(crate) fn pass(
 }
 
 /// `gGraphics->PostClearRenderObjects()`.
-pub fn post_clear() {
-    post(Request::ClearObjects);
+pub(crate) fn post_clear(thread: &GraphicsLink) {
+    thread.post(Request::ClearObjects);
 }
 
 /// `gGraphics->PostPushRenderObject(kind's object)`.
-pub fn post_push(kind: RenderObject) {
-    post(Request::AddObject(kind));
+pub(crate) fn post_push(thread: &GraphicsLink, kind: RenderObject) {
+    thread.post(Request::AddObject(kind));
 }
 
 /// `gGraphics->PostFadeIn(value)`.
-pub fn post_fade_in(value: u32) {
-    post(Request::Scene(SceneChange::LightFade { down: false, frames: value }));
+pub(crate) fn post_fade_in(thread: &GraphicsLink, value: u32) {
+    thread.post(Request::Scene(SceneChange::LightFade { down: false, frames: value }));
 }

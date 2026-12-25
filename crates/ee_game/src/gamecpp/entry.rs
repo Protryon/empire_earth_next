@@ -202,7 +202,7 @@ fn data_checksum() -> u32 {
     checksum = checksum.wrapping_add(folder_checksum(NET_MODELS, c"*.bin"));
     // port: the computer players' AIs (Data\ai: the manifest ais.json and every Lua script), so a joiner whose AI
     // folder differs from the host's is refused like any other data mismatch (kConnectionBadChecksum)
-    checksum = checksum.wrapping_add(crate::cp_engine::cp_engine_folder_hash());
+    checksum = checksum.wrapping_add(crate::cp_engine::folder_hash());
     // the mods the simulation depends on and what they made of the tables (0 without mods)
     checksum = checksum.wrapping_add(crate::mods::active().checksum);
     let mut timestamp: i32 = 0;
@@ -366,9 +366,9 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
             manager.set_in_editor(false, sim_world);
         }
-        // kMessageStartLoading {1, TMGetTime()} to the local input
+        // StartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);
-        let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
+        let message = super::mrecord::new_record(ee_sim::message_ids::GameMessageKind::StartLoading, &values);
         super::net::global().local_input(message, None).ok();
     } else {
         start_client(None, owner);
@@ -543,7 +543,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     splash.stop();
                 }
                 world.command(|sim_world| super::startup::initialize_runtime(world, &mut shutdown, sim_world));
-                world.command(|sim_world| crate::fixture::ffi::fixture_start(world, sim_world)); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
+                crate::fixture::poll::start(world); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::sim_driver_start(world); // TEST ONLY: the simulation driver's thread
                 }

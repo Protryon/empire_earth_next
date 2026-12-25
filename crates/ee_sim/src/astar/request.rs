@@ -7,6 +7,7 @@
 //! their requests back at the loaded game's first tick) and the request's saved record (`EESaveAutoPathRequest`,
 //! `EELoadAutoPathRequest`; save 0.277).
 
+use crate::astar::kinds::MachineType;
 use std::collections::BTreeMap;
 
 use crate::astar::pm::{EePathRequestRecord, RequestRecord};
@@ -358,7 +359,7 @@ pub fn request_path(
     from: (i64, i64),
     to: (i64, i64),
     flags: &EePathAsgFlags,
-    kind: i64,
+    kind: MachineType,
     revs: i64,
     modifier: Option<super::modifier_obj::GraphPlanner>,
     unlimited: bool,
@@ -422,7 +423,7 @@ pub(crate) fn probe_exploration(
                         from,
                         to,
                         flags,
-                        kind: 1,
+                        kind: MachineType::LAND,
                         revs: 10,
                         modifier: None,
                         unlimited: true,

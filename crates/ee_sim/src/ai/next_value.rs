@@ -13,6 +13,7 @@ use crate::ai::lua_api::{LuaCtx, Scalar};
 use crate::ai::lua_value::{OwnedKey, Value};
 use crate::ai::next_save::OrderResult;
 use crate::ai::{names, names_db, Session};
+use crate::ids::ClassId;
 
 /// `kNextResources`
 pub const RESOURCES: usize = 5;
@@ -57,7 +58,7 @@ pub struct Site {
 /// The player's buildings of one type (`EECPNextBuildings`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Buildings {
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub finished: i32,
     pub unfinished: i32,
     pub queued: i32,
@@ -68,7 +69,7 @@ pub struct Buildings {
 /// The player's living land soldiers of one class (`EECPNextSoldiers`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Soldiers {
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub count: i32,
     pub strength: i32,
 }
@@ -106,11 +107,11 @@ pub struct Enemy {
 /// A class the player can make now (`EECPNextClassCost`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClassCost {
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub cost: [i32; RESOURCES],
     pub building: i32,
     pub military: i32,
-    pub producer: i32,
+    pub producer: Option<ClassId>,
     pub producers: i32,
     pub requested: i32,
     pub in_production: i32,
@@ -304,7 +305,8 @@ const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"are
 /// `EECPNextViewValue`: the view as the script sees it, with the last step's results. `class(type)` is
 /// `EECPNextClassName`. The table stays open.
 fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32) -> &'a [u8], out: &mut impl Table) {
-    let class = |t| Scalar::Str(class(t));
+    let name = |number| Scalar::Str(class(number));
+    let class = |class: ClassId| name(class.raw().into());
     let has_wood = view.wood_x >= 0;
     out.map(43 + usize::from(has_wood));
     out.fields(&[
@@ -336,7 +338,7 @@ fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32
     ]);
     out.array(view.costs.len());
     for (i, c) in view.costs.iter().enumerate() {
-        out.map(8 + usize::from(c.producer >= 0));
+        out.map(8 + usize::from(c.producer.is_some()));
         out.fields(&[(c"building", flag(c.building))]);
         resources(out, c"cost", &c.cost);
         out.fields(&[
@@ -344,8 +346,8 @@ fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32
             (c"in_production", int(c.in_production)),
             (c"military", flag(c.military)),
         ]);
-        if c.producer >= 0 {
-            out.fields(&[(c"producer", class(c.producer))]);
+        if let Some(producer) = c.producer {
+            out.fields(&[(c"producer", class(producer))]);
         }
         out.fields(&[
             (c"producers", int(c.producers)),
@@ -391,7 +393,7 @@ fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32
         match e.kind as i64 {
             names::EVENT_TRIBUTE => out.fields(&[(c"amount", int(e.count)), kind, (c"player", int(e.unit_type))]),
             names::EVENT_HELP_REQUEST => out.fields(&[(c"count", int(e.count)), kind, (c"player", int(e.unit_type))]),
-            _ => out.fields(&[(c"count", int(e.count)), kind, (c"type", class(e.unit_type))]),
+            _ => out.fields(&[(c"count", int(e.count)), kind, (c"type", name(e.unit_type))]),
         }
         out.close_item(i);
     }
@@ -523,7 +525,8 @@ impl StepView {
         let view = &self.view;
         let types = (view.buildings.iter().map(|b| b.unit_type))
             .chain(view.soldiers.iter().map(|s| s.unit_type))
-            .chain(view.costs.iter().flat_map(|c| [c.unit_type, c.producer]))
+            .chain(view.costs.iter().flat_map(|c| [Some(c.unit_type), c.producer]).flatten())
+            .map(|class| class.raw().into())
             .chain(view.events.iter().map(|e| e.unit_type));
         let names: BTreeMap<i32, _> =
             types.map(|t| (t, names_db::class_name_ref(&self.session, i64::from(t)))).collect();
@@ -630,7 +633,7 @@ mod tests {
             ..Default::default()
         });
         view.site_units.push(vec![41, 42]);
-        view.costs.push(ClassCost { unit_type: 7, producer: -1, ..Default::default() });
+        view.costs.push(ClassCost { unit_type: ClassId::new(7), ..Default::default() });
         view.events.push(ViewEvent { kind: 9, unit_type: 7, count: 1 });
         let t = view_text(view, vec![OrderResult { verb: b"?".to_vec(), code: 2, reason: 6, count: 0 }]);
         assert!(t.starts_with("{advancing=false,army_count=0,army_strength=0,boats=0,buildings=[],citizens=0,"), "{t}");

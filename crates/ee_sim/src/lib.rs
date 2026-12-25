@@ -44,8 +44,6 @@ pub mod order;
 pub mod records;
 /// The crate ee_rmap before the restructure.
 pub mod rmap;
-/// The random map's named constants (script tokens, object kinds, map characteristics).
-pub mod rmap_ids;
 /// The save versions' predicates (EESaveHas*), under their C++ names.
 pub mod save_versions;
 // G14 (docs/MODERNIZATION_PLAN.md, clippy.toml): the units and scenario modules are being rewritten by the port

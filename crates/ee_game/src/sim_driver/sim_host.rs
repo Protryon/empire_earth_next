@@ -7,11 +7,13 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
+use ee_data::known;
 
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
+use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::iced_ui::ScreenId;
+use crate::lobby::lobby_form::Control as LobbyControl;
 use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
@@ -33,17 +35,11 @@ fn capture_only(recording: &cap::Recording, tag: i64) {
     }
 }
 
-const FORM_LOBBY: u32 = 26;
 const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's scenario list
 
 /// The visible screen, including model-backed dialogs over the game or editor.
-pub fn top_form() -> u32 {
-    crate::iced_ui::fixture_navigation().last().copied().unwrap_or_default()
-}
-
-/// The driver's timeout diagnostic identifies the same screen as top_form.
-pub fn top_form_class() -> String {
-    ScreenId::from_form(top_form()).map_or_else(|| "none".to_owned(), |id| format!("{id:?}"))
+pub fn top_form() -> Option<ScreenId> {
+    crate::iced_ui::fixture_navigation().last().copied()
 }
 
 /// The text of the message box on top that waits for its OK. A question or the box of a connection being made is none.
@@ -59,14 +55,15 @@ pub fn message() -> Option<String> {
 }
 
 /// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
-pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
+pub fn click(screen: ScreenId, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     // the model-backed lobby's button: released on its model, its event run
     #[cfg(not(test))]
-    if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::act(index, crate::lobby::setup_model::LobbyAct::Click, sim_world);
+    if screen == ScreenId::RandomMap && crate::iced_ui::nav_top() == Some(ScreenId::RandomMap) {
+        let Some(control) = LobbyControl::from_number(index) else { return 1 };
+        crate::lobby::lobby_form_ffi::act(control, crate::lobby::setup_model::LobbyAct::Click, sim_world);
         return 0;
     }
-    match crate::iced_ui::nav_click(form, index, sim_world) {
+    match crate::iced_ui::nav_click(screen, index, sim_world) {
         Some(true) => 0,
         Some(false) => 2,
         None => 1,
@@ -76,22 +73,21 @@ pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
 /// model-backed (`lobby::setup_model`): its combos are the model's while its screen tops the screen stack.
 pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
-    if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
+    if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return None;
     }
-    let control = u32::try_from(index).ok()?;
+    let control = LobbyControl::from_number(u32::try_from(index).ok()?)?;
     crate::iced_ui::with_lobby(|m| {
         let c = m.control(control);
         let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-        let (ok, selection) = c.current();
-        Some((lines, if ok { selection as i32 } else { -1 }))
+        Some((lines, c.current().map_or(-1, |line| line as i32)))
     })
 }
 
 /// The lobby on top has had its last update from the host's joining (`LobbyControls::updated`). The local server
 /// drops the echoes of the host's own changes, so from here on only the picks change it, each at once.
 pub fn lobby_ready() -> bool {
-    crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) && crate::iced_ui::with_lobby(|m| m.updated)
+    crate::iced_ui::nav_top() == Some(ScreenId::RandomMap) && crate::iced_ui::with_lobby(|m| m.updated)
 }
 
 /// Twice through the interface's queue: the second time takes what handling the first posted.
@@ -115,8 +111,8 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
-    let Ok(control) = u32::try_from(index) else { return false };
-    if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
+    let Some(control) = u32::try_from(index).ok().and_then(LobbyControl::from_number) else { return false };
+    if crate::iced_ui::nav_top() != Some(ScreenId::RandomMap) {
         return false;
     }
     #[cfg(not(test))]
@@ -153,8 +149,8 @@ pub fn list_select(which: i32, line: u32) -> bool {
 }
 
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
-pub fn control_with_event(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-    crate::iced_ui::nav_event_control(form, event, sim_world).map_or(-1, |control| control as i32)
+pub fn control_with_event(screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
+    crate::iced_ui::nav_event_control(screen, event, sim_world).map_or(-1, |control| control as i32)
 }
 
 pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::PhysicsStatus) -> EeSimDriverPhysics {
@@ -177,8 +173,7 @@ pub(super) fn wait_stopped(owner: &crate::sim_world::WorldCell, limit: std::time
 
 /// The scenario editor on top with a map.
 pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
-    crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
-        && owner.status.latest().has_map
+    crate::iced_ui::fixture_navigation().last() == Some(&ScreenId::ScenarioEditor) && owner.status.latest().has_map
 }
 
 /// Buy the same upgrades as a local player before the first AI turn.
@@ -326,7 +321,7 @@ pub fn request_save(name: &str) {
         V::integer(0),
         V::string(name.as_bytes()),
     ];
-    let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+    let message = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
     if let Some(server) = gc::net::global().server {
         server.send_to_all_and_wait(message, 15000, 12).ok();
     }
@@ -409,7 +404,7 @@ pub fn flare(
         let Some(unit) = world.units().get_by_handle(spot) else {
             return EeSimDriverSpot::default();
         };
-        let (x, y) = (unit.rts.tile_x as i32, unit.rts.tile_y as i32);
+        let [x, y] = unit.rts.tile_or_far();
         let count = ee_sim::units::player_events::notify_flare(world, human, (x, y));
         EeSimDriverSpot { found: true, x, y, count: count as u32 }
     })
@@ -431,10 +426,9 @@ pub fn volcano(
     let Some((x, y, order)) = read_unit_in(
         UnitKey::of(spot),
         |_, unit| {
-            let x = unit.rts.tile_x + 6;
-            let y = unit.rts.tile_y + 6;
+            let [x, y] = unit.rts.tile_or_far().map(|v| v + 6);
             let order = CastOrder {
-                class: 9,
+                class: ee_data::known::calamity::VOLCANO,
                 caster: u32::MAX,
                 player: player.raw().into(),
                 target: CastTarget::Location(x, y),
@@ -455,13 +449,13 @@ pub fn volcano(
 
 /// The volcano's boulders on the map (every player's volcano projectiles' ids).
 pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
-    let boulder = EEUnitTypeID::kUnitTypeVolcanoProjectile as i64;
+    let boulder = known::unit::VOLCANO_PROJECTILE;
     let mut out = Vec::new();
     for i in 0..i64::from(sim_world.rts_record.num_players) {
         let p = crate::tech_tree::objects::published_player(i, sim_world);
         let mut next = crate::gamecpp::records::first_unit(p, sim_world);
         while let Some(u) = next {
-            if i64::from(super::dump::unit_type_raw(u, sim_world) as i32) == boulder {
+            if super::dump::unit_type(u, sim_world) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
             }
             next = crate::gamecpp::records::next_unit(u, sim_world);
@@ -553,7 +547,7 @@ fn armed_units(player: PlayerHandle, sim_world: &ee_sim::World) -> Vec<UnitHandl
         if (crate::gamecpp::records::with_unit(u, |rec| rec.unit.hit_points, sim_world) as i64) as i32 > 0
             && crate::gamecpp::records::with_unit(u, |rec| rec.unit.stats.is_some(), sim_world)
             && gc::records::with_unit(c, |unit| unit.rts.tile_node.is_some(), sim_world)
-            && (crate::gamecpp::records::with_unit(c, |rec| rec.rts.tile_x, sim_world) as i64) as i32 != -10000
+            && crate::gamecpp::records::with_unit(c, |rec| rec.rts.tile_xy.is_some(), sim_world)
             && gc::records::with_upgrade(
                 gc::records::with_unit(c, |unit| unit.unit.stats, sim_world),
                 |stats| stats.fields.attack,
@@ -587,23 +581,11 @@ fn list_search_sweep(
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
             let saved = crate::gamecpp::records::with_unit(a, |rec| rec.complex.ignored_targets.clone(), sim_world);
-            let (x, y) = (
-                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.tile_x, sim_world) as i64),
-                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.tile_y, sim_world) as i64),
-            );
-            ee_sim::units::uu_search::game::search_along_list_in(owner, Some(a), [x as i32, y as i32], 1.0, sim_world);
+            let tile = crate::gamecpp::records::with_unit(a, |rec| rec.rts.tile_or_far(), sim_world);
+            ee_sim::units::uu_search::game::search_along_list_in(owner, Some(a), tile, 1.0, sim_world);
             crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.ignored_targets.clone_from(&saved), sim_world);
-            let (x, y) = (
-                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.tile_x, sim_world) as i64),
-                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.tile_y, sim_world) as i64),
-            );
-            ee_sim::units::uu_search::game::search_along_list_in(
-                owner,
-                Some(a),
-                [(x + 2) as i32, (y - 2) as i32],
-                1.5,
-                sim_world,
-            );
+            let [x, y] = crate::gamecpp::records::with_unit(a, |rec| rec.rts.tile_or_far(), sim_world);
+            ee_sim::units::uu_search::game::search_along_list_in(owner, Some(a), [x + 2, y - 2], 1.5, sim_world);
             crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.ignored_targets = saved, sim_world);
         }
     }
@@ -677,7 +659,7 @@ impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
             if unit.hit_points() <= 0
                 || unit.unit_fields().stats.is_none()
                 || !c.has_tile_node()
-                || c.tile_xy().0 == -10000
+                || c.tile_xy().is_none()
             {
                 continue;
             }
@@ -731,13 +713,12 @@ fn missile_sweep(
         for (i, &a) in units.iter().enumerate().skip(first) {
             for (k, &(class, launcher)) in missiles.iter().enumerate() {
                 if (crate::gamecpp::records::with_unit(target, |rec| rec.unit.hit_points, sim_world) as i64) as i32 <= 0
-                    || (crate::gamecpp::records::with_unit(target, |rec| rec.rts.tile_x, sim_world) as i64) as i32
-                        == -10000
+                    || crate::gamecpp::records::with_unit(target, |rec| rec.rts.tile_xy.is_none(), sim_world)
                 {
                     break;
                 }
                 let owner = crate::gamecpp::records::owner_of(a, sim_world);
-                let tile = crate::gamecpp::records::with_unit(a, |unit| [unit.rts.tile_x, unit.rts.tile_y], sim_world);
+                let tile = crate::gamecpp::records::with_unit(a, |unit| unit.rts.tile_or_far(), sim_world);
                 let player = gc::player_id(owner, sim_world) as i32;
                 let created = ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
@@ -793,7 +774,7 @@ fn missile_sweep(
                 }
                 let mut t = 0;
                 while t < 120
-                    && (crate::gamecpp::records::with_unit(m, |rec| rec.rts.tile_x, sim_world) as i64) as i32 != -10000
+                    && crate::gamecpp::records::with_unit(m, |rec| rec.rts.tile_xy.is_some(), sim_world)
                     && crate::gamecpp::records::with_unit(m, |rec| rec.complex.goal_state.is_some(), sim_world)
                 {
                     crate::test_fixture::class_step(arena, class, m, sim_world);

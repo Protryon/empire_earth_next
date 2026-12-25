@@ -538,7 +538,7 @@ mod tests {
         let mut rec = EeUnitRecord {
             id: 27,
             player: Some(PlayerHandle::fixture(1)),
-            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
             valid: true,
             hit_points: 5,
             domains: Domains::LAND,
@@ -562,7 +562,7 @@ mod tests {
         let unit = EeUnitRecord {
             id: 15,
             player: Some(PlayerHandle::fixture(0x55)),
-            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
             complex: true,
             valid: true,
             built: true,
@@ -593,7 +593,7 @@ mod tests {
             id,
             owner: 0xfb,
             player: Some(PlayerHandle::fixture(0xfb00)),
-            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
             complex: true,
             valid: true,
             built: true,
@@ -615,7 +615,7 @@ mod tests {
         let rec = |id: u32, hit_points: i64| EeUnitRecord {
             id,
             player: Some(PlayerHandle::fixture(0xfa00)),
-            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
             valid: true,
             hit_points,
             domains: Domains::LAND,
@@ -639,7 +639,7 @@ mod tests {
         let rec = EeUnitRecord {
             id: 0xf900_0001,
             player: Some(PlayerHandle::fixture(0xf900)),
-            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
             can_attack_ground: true,
             ..Default::default()
         };

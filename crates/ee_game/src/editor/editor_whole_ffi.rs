@@ -16,7 +16,7 @@ use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::map::{map_in, terrain_in, terrain_mut_in};
 use crate::gamecpp::minimap;
-use crate::gamecpp::records::{current_player_in, player_in, with_class_at_in};
+use crate::gamecpp::records::{current_player_in, player_in};
 use crate::sim_world::WorldCell;
 
 fn map(world: &World) -> Option<ee_sim::ids::MapHandle> {
@@ -164,7 +164,7 @@ impl ActionHost for Host<'_> {
         let owner = self.live_world();
         crate::gamecpp::render_object::release_scene(owner, world);
         crate::gamecpp::render_object::initialise_scene(owner, &owner.camera);
-        crate::rts::graphics::request_pause(false);
+        owner.graphics_thread.request_pause(false);
     }
 
     fn map_size(&self, world: &World) -> u32 {
@@ -272,7 +272,7 @@ impl ActionHost for Host<'_> {
         let owner = self.live_world();
         let player = player_in(world, wall.player.index());
         let node = get(player_tree(player, world), wall.technology, world).expect("the tree's tech node");
-        let class = with_class_at_in(world, nd(node, world).unit_class as usize, |class| class.handle());
+        let class = nd(node, world).unit_class.and_then(|class| world.class(class)).map(|class| class.as_handle());
         ee_sim::units::uu_ffi::plan_wall_in(
             owner,
             (wall.start.into(), wall.end.into()),

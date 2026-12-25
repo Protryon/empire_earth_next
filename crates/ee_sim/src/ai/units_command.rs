@@ -2,7 +2,7 @@
 //! budget error never skips a destructor.
 
 use crate::ids::PlayerHandle;
-use crate::message_ids::EEMessageID;
+use crate::message_ids::GameMessageKind;
 use crate::netmsg::bodies::Record;
 
 /// The slot id a computer player answers to while its order runs.
@@ -96,7 +96,7 @@ pub enum Value {
 #[derive(Clone, Copy, Debug)]
 pub struct Message {
     pub(super) mode: Execution,
-    pub(super) kind: EEMessageID,
+    pub(super) kind: GameMessageKind,
     count: usize,
     values: [Value; 8],
 }
@@ -111,8 +111,10 @@ impl Message {
                 Value::F(x) => NumericValue::Floats([x, 0., 0.]),
                 Value::P(x, y) => NumericValue::Floats([x, y, 0.]),
             };
-            let field = record_member(self.kind as u8, i as u32 + 1);
-            value.write(field, &mut bytes);
+            // (a value past the type's last member goes nowhere)
+            if let Some(field) = record_member(self.kind, i as u32 + 1) {
+                value.write(field, &mut bytes);
+            }
         }
         bytes
     }
@@ -122,7 +124,7 @@ impl Message {
     }
 }
 
-pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Message {
+pub(super) fn message(id: GameMessageKind, mode: Execution, values: &[Value]) -> Message {
     let mut args = [Value::I(0); 8];
     args[..values.len()].copy_from_slice(values);
     let kind = id;
@@ -135,7 +137,7 @@ mod tests {
 
     fn start(slot: CommandSlot, world: &mut crate::World, order: &Message) -> CommandStep {
         let mut bytes = order.fields();
-        slot.begin(world, order.mode, &Record::new(order.kind as u8, &mut bytes))
+        slot.begin(world, order.mode, &Record::new(order.kind, &mut bytes))
     }
 
     #[test]
@@ -146,7 +148,7 @@ mod tests {
         let player = world.name_player(&mut p);
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
-        let order = message(EEMessageID::kMessageAttackUnit, Execution::Borrowed, &[]);
+        let order = message(GameMessageKind::AttackUnit, Execution::Borrowed, &[]);
         // Without a published roster a command finds the installed player.
         let CommandStep::Dispatch { restore: Some(restore), sender: Some(sender) } =
             start(CommandSlot { roster: None, player }, &mut world, &order)
@@ -168,7 +170,7 @@ mod tests {
         assert!(restore.restore_in(&mut world).is_none());
         assert_eq!(world.player(id).unwrap().rts.slot, 5);
         world.player_mut(id).unwrap().objects.active_group = Some(crate::ids::GroupId::from_parts(14, 1));
-        let order = message(EEMessageID::kMessageExchangeResources, Execution::Selection, &[]);
+        let order = message(GameMessageKind::ExchangeResources, Execution::Selection, &[]);
         let CommandStep::Complete(Some(group)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("rejected selection order should restore before cleanup");
         };
@@ -191,7 +193,7 @@ mod tests {
         published.rts.num_players = 2;
         published.rts.players[1] = Some(player);
         let roster = Some(published.publish_in(&mut world));
-        let order = message(EEMessageID::kMessageLockUnlock, Execution::Selection, &[Value::I(1)]);
+        let order = message(GameMessageKind::LockUnlock, Execution::Selection, &[Value::I(1)]);
         let CommandStep::Complete(Some(active)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("gate order should finish in the slot edit")
         };
@@ -220,7 +222,7 @@ mod tests {
         world.set_player(rival, competitor);
         published.rts.players[2] = Some(player);
         let order = message(
-            EEMessageID::kMessageExchangeResources,
+            GameMessageKind::ExchangeResources,
             Execution::BorrowedChecked,
             &[Value::I(0), Value::I(2), Value::I(1)],
         );
@@ -239,39 +241,39 @@ mod tests {
     #[test]
     fn ai_commands_keep_the_original_wire_ids() {
         let kinds = [
-            EEMessageID::kMessagePathTo,
-            EEMessageID::kMessageAttackUnit,
-            EEMessageID::kMessageAttackGround,
-            EEMessageID::kMessageGatherResource,
-            EEMessageID::kMessageBuildUnit,
-            EEMessageID::kMessageRepairUnit,
-            EEMessageID::kMessageLoadGarrison,
-            EEMessageID::kMessageLoadTransport,
-            EEMessageID::kMessageUnloadTransport,
-            EEMessageID::kMessageResearchTechnology,
-            EEMessageID::kMessageSetUnitBehavior,
-            EEMessageID::kMessageStopActiveGroup,
-            EEMessageID::kMessageExplore,
-            EEMessageID::kMessageKillUnit,
-            EEMessageID::kMessageHealUnit,
-            EEMessageID::kMessageSetRallyGoal,
-            EEMessageID::kMessageRemoveTechnology,
-            EEMessageID::kMessageChangeFormation,
-            EEMessageID::kMessagePackUnpack,
-            EEMessageID::kMessageDropoffResource,
-            EEMessageID::kMessageReplantFarms,
-            EEMessageID::kMessageSmartFarmers,
-            EEMessageID::kMessageCastCalamity,
-            EEMessageID::kMessageAddPatrolPoint,
-            EEMessageID::kMessageLockUnlock,
-            EEMessageID::kMessageBuildWall,
-            EEMessageID::kMessageImproveUnit,
-            EEMessageID::kMessageHackANewUnit,
-            EEMessageID::kMessageBuildGate,
-            EEMessageID::kMessageExchangeResources,
+            GameMessageKind::PathTo,
+            GameMessageKind::AttackUnit,
+            GameMessageKind::AttackGround,
+            GameMessageKind::GatherResource,
+            GameMessageKind::BuildUnit,
+            GameMessageKind::RepairUnit,
+            GameMessageKind::LoadGarrison,
+            GameMessageKind::LoadTransport,
+            GameMessageKind::UnloadTransport,
+            GameMessageKind::ResearchTechnology,
+            GameMessageKind::SetUnitBehavior,
+            GameMessageKind::StopActiveGroup,
+            GameMessageKind::Explore,
+            GameMessageKind::KillUnit,
+            GameMessageKind::HealUnit,
+            GameMessageKind::SetRallyGoal,
+            GameMessageKind::RemoveTechnology,
+            GameMessageKind::ChangeFormation,
+            GameMessageKind::PackUnpack,
+            GameMessageKind::DropoffResource,
+            GameMessageKind::ReplantFarms,
+            GameMessageKind::SmartFarmers,
+            GameMessageKind::CastCalamity,
+            GameMessageKind::AddPatrolPoint,
+            GameMessageKind::LockUnlock,
+            GameMessageKind::BuildWall,
+            GameMessageKind::ImproveUnit,
+            GameMessageKind::HackANewUnit,
+            GameMessageKind::BuildGate,
+            GameMessageKind::ExchangeResources,
         ];
         assert_eq!(
-            kinds.map(|kind| message(kind, Execution::Selection, &[]).kind as u8),
+            kinds.map(|kind| message(kind, Execution::Selection, &[]).kind.byte()),
             [
                 0x4d, 0x4c, 0x9f, 0x51, 0x56, 0x57, 0x7b, 0x67, 0x68, 0x52, 0x9e, 0x8a, 0x79, 0x5c, 0x92, 0x66, 0x53,
                 0x78, 0xab, 0x61, 0x81, 0x8f, 0x75, 0x72, 0x8c, 0x59, 0x77, 0x6b, 0x86, 0xae
@@ -291,9 +293,9 @@ mod tests {
     fn execution_mode_is_local_to_the_sender_not_part_of_the_wire_record() {
         let args = [Value::I(2), Value::I(1), Value::I(0)];
         for mode in [Execution::AsIs, Execution::Borrowed, Execution::BorrowedChecked, Execution::Selection] {
-            let order = message(EEMessageID::kMessageExchangeResources, mode, &args);
+            let order = message(GameMessageKind::ExchangeResources, mode, &args);
             assert_eq!(order.mode, mode);
-            assert_eq!(order.kind as u8, 0xae);
+            assert_eq!(order.kind.byte(), 0xae);
             assert_eq!(order.values(), args);
         }
     }
@@ -302,17 +304,17 @@ mod tests {
     fn local_orders_decode_with_network_widths_and_defaults() {
         use crate::netmsg::bodies::{decode_order, Order, Record};
         let cmd = message(
-            EEMessageID::kMessageBuildUnit,
+            GameMessageKind::BuildUnit,
             Execution::Selection,
             &[Value::P(3.75, -1.5), Value::I(0x1_0000_0023), Value::I(1)],
         );
-        let kind = cmd.kind as u8;
+        let kind = cmd.kind;
         let mut bytes = cmd.fields();
         let record = Record::new(kind, &mut bytes);
         let technology = crate::ids::TechnologyId::new(35);
         assert_eq!(decode_order(&record, kind), Some(Order::BuildUnit { technology, x: 3, y: -1, queued: true }));
-        let cmd = message(EEMessageID::kMessageAttackUnit, Execution::Selection, &[Value::I(-1), Value::I(1)]);
-        let kind = cmd.kind as u8;
+        let cmd = message(GameMessageKind::AttackUnit, Execution::Selection, &[Value::I(-1), Value::I(1)]);
+        let kind = cmd.kind;
         let mut bytes = cmd.fields();
         assert!(matches!(
             decode_order(&Record::new(kind, &mut bytes), kind),
@@ -323,12 +325,12 @@ mod tests {
     #[test]
     fn typed_arguments_keep_order_and_only_requested_values() {
         let args = [Value::P(1.5, -2.0), Value::I(-1), Value::F(0.25)];
-        let cmd = message(EEMessageID::kMessageAttackGround, Execution::Borrowed, &args);
+        let cmd = message(GameMessageKind::AttackGround, Execution::Borrowed, &args);
         assert_eq!(cmd.mode, Execution::Borrowed);
-        assert_eq!(cmd.kind as u8, 0x9f);
+        assert_eq!(cmd.kind.byte(), 0x9f);
         assert_eq!(cmd.values(), &args);
-        let empty = message(EEMessageID::kMessageStopActiveGroup, Execution::Selection, &[]);
+        let empty = message(GameMessageKind::StopActiveGroup, Execution::Selection, &[]);
         assert!(empty.values().is_empty());
-        assert_eq!(empty.kind as u8, 0x8a);
+        assert_eq!(empty.kind.byte(), 0x8a);
     }
 }

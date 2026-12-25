@@ -5,9 +5,11 @@
 //! record (its members by wire index, ee_netmsg records.rs) and the units through the world views; it changes
 //! nothing. Names come from the player's own database. Only the completed line goes to the game.
 
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use std::collections::BTreeMap;
 
+use crate::message_ids::{GameMessageKind as Kind, MessageKind};
 use crate::netmsg::records::record_member;
 use crate::world::{PlayerView, UnitView};
 
@@ -31,20 +33,17 @@ pub trait OrderRecord {
     }
 }
 
-/// An `EEMRecord`'s `mRecord` of message type `ty`.
+/// An `EEMRecord`'s `mRecord` of message type `kind`.
 pub struct Wire<'a> {
-    pub ty: u8,
+    pub kind: Kind,
     pub record: &'a [u8],
 }
 
 impl OrderRecord for Wire<'_> {
     fn bytes(&self, index: u32, size: usize) -> Option<&[u8]> {
-        let f = record_member(self.ty, index);
         // (the C++'s Get verified the member's size)
-        if f.size as usize != size {
-            return None;
-        }
-        self.record.get(f.offset as usize..f.offset as usize + size)
+        let field = record_member(self.kind, index).filter(|field| field.size == size)?;
+        self.record.get(field.offset..field.offset + size)
     }
 }
 
@@ -61,40 +60,6 @@ pub trait OrderWorld {
     /// the group's units: (class type, id) for each, None where the unit or its class is missing
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>>;
 }
-
-// ee/EEMessageID.h
-const MSG_ATTACK_UNIT: u8 = 0x4c;
-const MSG_PATH_TO: u8 = 0x4d;
-const MSG_GATHER_RESOURCE: u8 = 0x51;
-const MSG_RESEARCH_TECHNOLOGY: u8 = 0x52;
-const MSG_BUILD_UNIT: u8 = 0x56;
-const MSG_REPAIR_UNIT: u8 = 0x57;
-const MSG_HALT_SELECTED_GROUP: u8 = 0x58;
-const MSG_BUILD_WALL: u8 = 0x59;
-const MSG_KILL_UNIT: u8 = 0x5c;
-const MSG_DROPOFF_RESOURCE: u8 = 0x61;
-const MSG_SET_RALLY_GOAL: u8 = 0x66;
-const MSG_LOAD_TRANSPORT: u8 = 0x67;
-const MSG_UNLOAD_TRANSPORT: u8 = 0x68;
-const MSG_ADD_PATROL_POINT: u8 = 0x72;
-const MSG_PATROL: u8 = 0x73;
-const MSG_CAST_CALAMITY: u8 = 0x75;
-const MSG_IMPROVE_UNIT: u8 = 0x77;
-const MSG_CHANGE_FORMATION: u8 = 0x78;
-const MSG_EXPLORE: u8 = 0x79;
-const MSG_LOAD_GARRISON: u8 = 0x7b;
-const MSG_REPLANT_FARMS: u8 = 0x81;
-const MSG_BUILD_GATE: u8 = 0x86;
-const MSG_STOP_ACTIVE_GROUP: u8 = 0x8a;
-const MSG_RETURN_TO_BASE: u8 = 0x90;
-const MSG_HEAL_UNIT: u8 = 0x92;
-const MSG_IMMEDIATE_CARGO_UNLOAD: u8 = 0x95;
-const MSG_SET_UNIT_BEHAVIOR: u8 = 0x9e;
-const MSG_ATTACK_GROUND: u8 = 0x9f;
-const MSG_DISBAND: u8 = 0xa4;
-const MSG_SELF_DESTRUCT: u8 = 0xa5;
-const MSG_PACK_UNPACK: u8 = 0xab;
-const MSG_GO_FANATIC: u8 = 0xac;
 
 fn at(line: &mut String, x: f32, y: f32) {
     line.push_str(&format!(" at={},{}", x as i64, y as i64));
@@ -154,13 +119,13 @@ pub fn units(w: &mut dyn OrderWorld) -> String {
     format!(" units={} classes={} ids={}", all.len(), dash(list), dash(ids))
 }
 
-/// `EEPhysicsLogOrder`'s line for message type `ty` (None: not an order the log names).
-pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64, player: u64) -> Option<String> {
+/// `EEPhysicsLogOrder`'s line for a message of type `kind` (None: not an order the log names).
+pub fn order_line(kind: Kind, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64, player: u64) -> Option<String> {
     let mut verb: &'static str;
     let mut rest = String::new();
     let mut group = true; // the order is for the player's active group
-    match ty {
-        MSG_PATH_TO => {
+    match kind {
+        Kind::PathTo => {
             verb = "move";
             at(&mut rest, m.f32(2), m.f32(3));
             if m.bool(4) {
@@ -170,64 +135,64 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
                 rest.push_str(" queued=1");
             }
         }
-        MSG_ATTACK_UNIT => {
+        Kind::AttackUnit => {
             verb = if m.bool(3) { "convert" } else { "attack" };
             target(&mut rest, w, m.i32(1));
             if m.bool(2) {
                 rest.push_str(" queued=1");
             }
         }
-        MSG_GATHER_RESOURCE => {
+        Kind::GatherResource => {
             verb = "gather";
             target(&mut rest, w, m.i32(1));
             if m.bool(2) {
                 rest.push_str(" queued=1");
             }
         }
-        MSG_BUILD_UNIT => {
+        Kind::BuildUnit => {
             verb = "build";
             tech(&mut rest, w, TechnologyId::new(m.i32(2)), &mut verb);
             let (x, y) = m.point(1);
             at(&mut rest, x, y);
         }
-        MSG_REPAIR_UNIT => {
+        Kind::RepairUnit => {
             verb = "repair";
             target(&mut rest, w, m.i32(1));
         }
-        MSG_HALT_SELECTED_GROUP | MSG_STOP_ACTIVE_GROUP => verb = "stop",
-        MSG_LOAD_GARRISON => {
+        Kind::HaltSelectedGroup | Kind::StopActiveGroup => verb = "stop",
+        Kind::LoadGarrison => {
             verb = "garrison";
             target(&mut rest, w, m.i32(1));
             if m.i32(2) > 0 {
                 rest.push_str(&format!(" unit={}", m.i32(2)));
             }
         }
-        MSG_LOAD_TRANSPORT => {
+        Kind::LoadTransport => {
             verb = "load";
             target(&mut rest, w, m.i32(1));
         }
-        MSG_UNLOAD_TRANSPORT => {
+        Kind::UnloadTransport => {
             verb = "unload";
             group = false;
             target(&mut rest, w, m.i32(1));
             at(&mut rest, m.i32(2) as f32, m.i32(3) as f32);
         }
-        MSG_IMMEDIATE_CARGO_UNLOAD => {
+        Kind::ImmediateCargoUnload => {
             verb = "unload";
             group = false;
             target(&mut rest, w, m.i32(1));
         }
-        MSG_PATROL => verb = "patrol",
-        MSG_ADD_PATROL_POINT => {
+        Kind::Patrol => verb = "patrol",
+        Kind::AddPatrolPoint => {
             verb = "patrol_point";
             let (x, y) = m.point(1);
             at(&mut rest, x, y);
         }
-        MSG_CHANGE_FORMATION => {
+        Kind::ChangeFormation => {
             verb = "formation";
             rest.push_str(&format!(" kind={}", m.i32(1)));
         }
-        MSG_RESEARCH_TECHNOLOGY => {
+        Kind::ResearchTechnology => {
             verb = "research";
             group = false;
             target(&mut rest, w, m.i32(1));
@@ -236,16 +201,16 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
                 rest.push_str(" times=5");
             }
         }
-        MSG_EXPLORE => verb = "explore",
-        MSG_ATTACK_GROUND => {
+        Kind::Explore => verb = "explore",
+        Kind::AttackGround => {
             verb = "attack_ground";
             at(&mut rest, m.f32(1), m.f32(2));
         }
-        MSG_HEAL_UNIT => {
+        Kind::HealUnit => {
             verb = "heal";
             target(&mut rest, w, m.i32(1));
         }
-        MSG_SET_RALLY_GOAL => {
+        Kind::SetRallyGoal => {
             verb = "rally";
             let (x, y) = m.point(1);
             at(&mut rest, x, y);
@@ -253,16 +218,16 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
                 target(&mut rest, w, m.i32(2));
             }
         }
-        MSG_RETURN_TO_BASE => verb = "return",
-        MSG_DROPOFF_RESOURCE => {
+        Kind::ReturnToBase => verb = "return",
+        Kind::DropoffResource => {
             verb = "dropoff";
             target(&mut rest, w, m.i32(1));
         }
-        MSG_SET_UNIT_BEHAVIOR => {
+        Kind::SetUnitBehavior => {
             verb = "stance";
             rest.push_str(&format!(" kind={}", m.i32(1)));
         }
-        MSG_BUILD_WALL => {
+        Kind::BuildWall => {
             verb = "wall";
             tech(&mut rest, w, TechnologyId::new(m.i32(3)), &mut verb);
             let (x, y) = m.point(1);
@@ -270,14 +235,14 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
             let (x, y) = m.point(2);
             at(&mut rest, x, y);
         }
-        MSG_BUILD_GATE => {
+        Kind::BuildGate => {
             verb = "gate";
             tech(&mut rest, w, TechnologyId::new(m.i32(2)), &mut verb);
             let (x, y) = m.point(1);
             at(&mut rest, x, y);
         }
-        MSG_DISBAND | MSG_KILL_UNIT | MSG_SELF_DESTRUCT => verb = "delete",
-        MSG_IMPROVE_UNIT => {
+        Kind::Disband | Kind::KillUnit | Kind::SelfDestruct => verb = "delete",
+        Kind::ImproveUnit => {
             verb = "improve";
             group = false;
             target(&mut rest, w, m.i32(1));
@@ -304,10 +269,10 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
             };
             rest.push_str(&format!(" improvement={index} stat={stat}"));
         }
-        MSG_PACK_UNPACK => verb = if m.bool(1) { "pack" } else { "unpack" },
-        MSG_GO_FANATIC => verb = "fanatic",
-        MSG_REPLANT_FARMS => verb = "replant",
-        MSG_CAST_CALAMITY => verb = "calamity",
+        Kind::PackUnpack => verb = if m.bool(1) { "pack" } else { "unpack" },
+        Kind::GoFanatic => verb = "fanatic",
+        Kind::ReplantFarms => verb = "replant",
+        Kind::CastCalamity => verb = "calamity",
         _ => return None,
     }
     let mut line = format!("EE-GAME {time} p{player} order verb={verb}");
@@ -366,12 +331,12 @@ impl OrderWorld for Game<'_> {
             crate::world::unit::UnitKey::from(crate::ids::SavedUnitId::new(id as u32)).resolve(self.world)?;
         let u = UnitView::from_world_id(self.world, key)?;
         let c = u.class_in(self.world)?;
-        let (x, y) = u.tile_xy();
-        Some((c.unit_type() as i64, u.player_in(self.world).map_or(0, |p| u64::from(p.id())), x, y))
+        let (x, y) = u.tile_or_far();
+        Some((c.unit_type().raw() as i64, u.player_in(self.world).map_or(0, |p| u64::from(p.id())), x, y))
     }
     fn makes_unit(&mut self, tech: TechnologyId) -> Option<i64> {
         let data = self.player.tech_tree_in(self.world)?.node(tech)?.data()?;
-        data.makes_unit.then_some(i64::from(data.unit_class))
+        data.makes_unit.then_some(ClassId::to_record(data.unit_class).into())
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
         let Some(g) = self.player.active_group_id().and_then(|id| self.world.groups().get(id)) else {
@@ -381,7 +346,7 @@ impl OrderWorld for Game<'_> {
             .iter()
             .map(|&handle| {
                 let u = UnitView::from_world_handle(self.world, handle)?;
-                Some((u.class_in(self.world)?.unit_type() as i64, u64::from(u.id())))
+                Some((u.class_in(self.world)?.unit_type().raw() as i64, u64::from(u.id())))
             })
             .collect()
     }
@@ -403,14 +368,13 @@ impl LogEntry {
 }
 
 /// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
-/// for a human `player`'s message of type
-/// `ty` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
+/// for a human `player`'s message of type `kind` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
 /// The physics frame supplies the player selected by the message's originating
 /// slot. Resolve its group at the point of logging (after a selection executes).
 pub fn order_log(
     world: &crate::World,
     player: PlayerView<'_>,
-    ty: u8,
+    kind: MessageKind,
     bytes: &[u8],
     time: u32,
     select: u8,
@@ -423,7 +387,8 @@ pub fn order_log(
     if select != 0 {
         Some(LogEntry::Selection { player: id, units: units(&mut w), time: u64::from(time) })
     } else {
-        order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id).map(LogEntry::Order)
+        let MessageKind::Game(kind) = kind else { return None };
+        order_line(kind, &Wire { kind, record: bytes }, &mut w, u64::from(time), id).map(LogEntry::Order)
     }
 }
 

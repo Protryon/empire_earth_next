@@ -23,9 +23,6 @@ use parking_lot::ReentrantMutex;
 use crate::gamecpp::mrecord;
 use crate::sim_world::WorldCell;
 
-/// The command's message (`EEMModCommand`, ee_sim netmsg).
-const MOD_COMMAND: u8 = 0xb0;
-
 thread_local! {
     static SIMULATING: Cell<bool> = const { Cell::new(false) };
 }
@@ -122,13 +119,13 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
     if net.is_multiplayer() && net.is_paused() {
         return Ok(false);
     }
-    let mut message = mrecord::new_record(MOD_COMMAND, &[]);
+    let mut message = mrecord::new_record(ee_sim::message_ids::GameMessageKind::ModCommand, &[]);
     mrecord::list_assign_slice(&mut message, &bytes);
     Ok(net.local_input(message, None).is_ok())
 }
 
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
-pub(super) fn is_edited(world: &World) -> bool {
+pub(crate) fn is_edited(world: &World) -> bool {
     crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.game_screen_active
 }
 
@@ -321,11 +318,11 @@ impl Game for Seen<'_> {
             }
             Change::Research(technology) => player.research(TechnologyId::new(technology), world)?,
             Change::Spend(amounts) => return Ok(player.spend(amounts, world)),
-            Change::ConvertUnits { from, to } => player.convert_units(ReplacedUnit { old: from, new: to }, world)?,
+            Change::ConvertUnits { from, to } => player.convert_units(ReplacedUnit::from_numbers(from, to)?, world)?,
             Change::TextureLayer { name, choice } => player.choose_layer(name, choice, world),
             Change::AddTag(tag) => player.add_tag(tag, world),
             Change::GiveTrait(name) => player.give_trait(name, world),
-            Change::ReplaceUnit { from, to } => player.replace_unit(ReplacedUnit { old: from, new: to }, world)?,
+            Change::ReplaceUnit { from, to } => player.replace_unit(ReplacedUnit::from_numbers(from, to)?, world)?,
         }
         Ok(true)
     }

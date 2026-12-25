@@ -5,6 +5,7 @@ pub mod climate;
 #[path = "../examples/support/physics.rs"]
 mod physics;
 use ee_base::random::RandomStream;
+use ee_data::known;
 use ee_sim::app::{active::StepList, active_ffi::active_set_list_in, capture::Writer};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, PlayerId};
@@ -927,7 +928,7 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
 
 #[test]
 fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_inputs() {
-    use ee_sim::message_ids::EEMessageID;
+    use ee_sim::message_ids::GameMessageKind;
     use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
     let saved = physics::checkpoint_batch(8, &[], None, None);
     let mut restored = RestoredBatch::restore(&saved).unwrap();
@@ -937,7 +938,7 @@ fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_input
     assert_eq!(batch.header.ticks, 1);
     assert_eq!(batch.messages.len(), 1);
     assert_eq!(batch.messages[0].fast, 7);
-    assert_eq!(batch.messages[0].kind, EEMessageID::kMessageSnapToDaylight as u8);
+    assert_eq!(batch.messages[0].kind, GameMessageKind::SnapToDaylight.into());
 }
 
 #[test]
@@ -1069,7 +1070,7 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
 
     fn class(fish: &mut UnitClass) {
         fish.fields.category = EEUnitCategory::kUnitCategoryNaval;
-        fish.fields.unit_type = ee_data::known::unit::RES_FISH as u32;
+        fish.fields.unit_type = known::unit::RES_FISH;
         fish.fields.resource_amount = FOOD;
     }
     fn swimming(fish: &mut Unit) {
@@ -1106,7 +1107,7 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
         }),
         ("off the map", false, kActionIdle, |fish| {
             swimming(fish);
-            fish.rts.tile_x = -10000;
+            fish.rts.tile_xy = None;
         }),
         ("disabled", false, kActionIdle, |fish| {
             swimming(fish);

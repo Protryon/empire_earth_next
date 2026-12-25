@@ -1,6 +1,7 @@
 //! Class and technology names follow the world's loaded database. Startup publishes
 //! both indexes after the class and technology tables have compiled.
 
+use crate::ids::ClassId;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
@@ -48,8 +49,8 @@ pub fn tech_name(session: &super::Session, tech: i64) -> Vec<u8> {
     lookup(session, 1, |table| table.name_of(tech).into_owned())
 }
 
-pub(super) fn class_at(world: &crate::World, unit_type: i32) -> Option<ClassView<'_>> {
-    world.unit_classes().at(usize::try_from(unit_type).ok()?).map(ClassView::from_class)
+pub(super) fn class_at(world: &crate::World, unit_type: Option<ClassId>) -> Option<ClassView<'_>> {
+    world.class(unit_type?).map(ClassView::from_class)
 }
 
 /// Resolve the data ID first, before the caller checks the active class table.
@@ -87,10 +88,10 @@ mod tests {
         let mut class = crate::world::unit_class::UnitClass::new();
         class.fields.technology = Some(TechnologyId::new(-3));
         w.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
-        assert_eq!(class_at(&w, 2).unwrap().technology(), Some(TechnologyId::new(-3)));
+        assert_eq!(class_at(&w, Some(ClassId::new(2))).unwrap().technology(), Some(TechnologyId::new(-3)));
         for i in [-1, 1, 3] {
-            assert!(class_at(&w, i).is_none());
+            assert!(class_at(&w, ClassId::from_record(i)).is_none());
         }
-        assert!(class_at(&crate::World::new(), 2).is_none());
+        assert!(class_at(&crate::World::new(), Some(ClassId::new(2))).is_none());
     }
 }

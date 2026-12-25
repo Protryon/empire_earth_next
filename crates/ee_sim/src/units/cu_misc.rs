@@ -7,12 +7,13 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use crate::game_ids::TerrainType;
-use crate::ids::TechnologyId;
+use crate::ids::{CalamityId, TechnologyId};
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
+use ee_data::known;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query, RecordQuery, SlotPlayer};
@@ -20,8 +21,6 @@ use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Quer
 pub(super) fn water_or_space(terrain: TerrainType) -> bool {
     matches!(terrain, TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER | TerrainType::SPACE)
 }
-
-const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 
 /// A refresh can change the selected view or the rest of the roster. Keep
 /// only the player's handle and the next slot across that callback.
@@ -572,26 +571,31 @@ pub(super) fn install_model<H: CuHost + ?Sized>(
     }
 }
 
+/// The spells of a priest and a hacker, which also colour the unit that they disable.
+fn tints(reason: Option<CalamityId>) -> bool {
+    matches!(reason, Some(known::calamity::MIND_CONTROL | known::calamity::LOGIC_BOMB))
+}
+
 impl super::step::UnitStep<'_> {
-    pub(crate) fn disable(mut self, reason: i32) -> Option<(Option<UnitHandle>, i64)> {
+    pub(crate) fn disable(mut self, reason: Option<CalamityId>) -> Option<(Option<UnitHandle>, i64)> {
         if Query::Disabled.get(self.world, self.handle) != 0 {
             return None;
         }
         let airport = Query::Class(ClassField::AirTrafficType).get(self.world, self.handle);
         self.change(Change::Field(Field::Disabled(true)));
-        self.change(Change::Field(Field::DisabledReason(reason as u32)));
+        self.change(Change::Field(Field::DisabledReason(reason)));
         Some((self.handle, airport))
     }
 
     /// Adding an airport only retains it and updates capacity. Unlike removal,
     /// it never dispatches aircraft actions, so the caller can keep its borrow.
-    pub(crate) fn enable(mut self, reason: i32) {
+    pub(crate) fn enable(mut self) {
         let unit = self.handle;
         if Query::Disabled.get(self.world, unit) == 0 {
             return;
         }
         self.change(Change::Field(Field::Disabled(false)));
-        self.change(Change::Field(Field::DisabledReason(reason as u32)));
+        self.change(Change::Field(Field::DisabledReason(None)));
         if let Some((record, Some(class))) = super::rec::unit_and_class_in(self.world, unit) {
             if class.fields.is_air_base() {
                 let traffic = i64::from(class.fields.air_traffic_type);
@@ -612,7 +616,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
     away: bool,
-    reason: i64,
+    reason: Option<CalamityId>,
     sim_world: &mut crate::World,
 ) {
     if (h.read_record(unit, Query::Disabled, sim_world) != 0) == away {
@@ -620,8 +624,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(
     }
     let airport = h.read_record(unit, Query::Class(ClassField::AirTrafficType), sim_world);
     h.write_record(unit, Change::Field(Field::Disabled(away)), sim_world);
-    h.write_record(unit, Change::Field(Field::DisabledReason(reason as u32)), sim_world);
-    let reason = reason as i32;
+    h.write_record(unit, Change::Field(Field::DisabledReason(reason)), sim_world);
     if airport != 0 && h.is_air_base(unit, sim_world) {
         if h.read_record(unit, Query::Disabled, sim_world) != 0 {
             h.atc_remove_airport(unit, airport, sim_world);
@@ -630,7 +633,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(
         }
     }
     if away {
-        if reason == 0x1a || reason == 0x1c {
+        if tints(reason) {
             h.write_records(unit, [Change::Field(Field::Tinted(true)), Change::Field(Field::TimeWarp)], sim_world);
         }
     } else if h.read_record(unit, Query::HasCloakTime, sim_world) == 0 {
@@ -642,13 +645,13 @@ pub fn set_disabled<H: CuHost + ?Sized>(
 pub(crate) fn finish_disabled<H: CuHost + ?Sized>(
     h: &mut H,
     (unit, airport): (Option<UnitHandle>, i64),
-    reason: i32,
+    reason: Option<CalamityId>,
     sim_world: &mut crate::World,
 ) {
     if airport != 0 && h.is_air_base(unit, sim_world) {
         h.atc_remove_airport(unit, airport, sim_world);
     }
-    if reason == 0x1a || reason == 0x1c {
+    if tints(reason) {
         h.write_records(unit, [Change::Field(Field::Tinted(true)), Change::Field(Field::TimeWarp)], sim_world);
     }
 }
@@ -1166,7 +1169,7 @@ impl FireRelease {
             || read(ClassField::IsWall) != 0
         {
             Self::Fire
-        } else if read(ClassField::UnsignedType) == UNIT_TYPE_MARKET_CP {
+        } else if super::cu_records::unit_type_in(read(ClassField::UnitType)) == Some(known::unit::B_MARKET_CP) {
             Self::Cloak
         } else {
             Self::None

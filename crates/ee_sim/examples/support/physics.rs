@@ -9,13 +9,10 @@ use ee_sim::app::{
     active_ffi::{active_list_in, queue_unit_in},
 };
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId, UnitHandle};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::{
     batch::TickHeader,
-    bodies::{
-        replay::{Cursor, Message, Rules},
-        Record,
-    },
+    bodies::replay::{Cursor, Message, Rules},
     records::EE_NETMSG_RECORD_BYTES,
 };
 use ee_sim::tech::calamity_class::FunctorKind;
@@ -23,7 +20,7 @@ use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctor
 use ee_sim::tech::{contagion, contagion_store};
 use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
 use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
@@ -81,7 +78,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.is_complex = 1;
     class.fields.is_deletable = true;
-    class.fields.unit_type = u32::from(id.raw());
+    class.fields.unit_type = id;
     class.fields.domains = Domains::LAND;
     class.fields.tile_size = 1;
     class.fields.terrain_types[0] = true;
@@ -138,7 +135,7 @@ fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static
     let empty = Message {
         slot: 1,
         target: u8::MAX,
-        kind: EEMessageID::kMessageUnselectAllUnits as u8,
+        kind: GameMessageKind::UnselectAllUnits.into(),
         fast: 7,
         fields: [0; EE_NETMSG_RECORD_BYTES],
         list: &[],
@@ -148,19 +145,18 @@ fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static
     match tick {
         7 => {
             const ID: [u8; 4] = WORKER.raw().to_le_bytes();
-            messages.push(Message { kind: EEMessageID::kMessageSelectTheseUnits as u8, list: &ID, ..empty });
+            messages.push(Message { kind: GameMessageKind::SelectTheseUnits.into(), list: &ID, ..empty });
         }
         9 | 14 => {
-            let kind =
-                if tick == 9 { EEMessageID::kMessageSavedGroupCreate } else { EEMessageID::kMessageSavedGroupSelect };
-            let mut order = Message { kind: kind as u8, ..empty };
-            order.fields[ee_sim::netmsg::records::record_member(order.kind, 1).offset as usize] = 3;
+            let kind = if tick == 9 { GameMessageKind::SavedGroupCreate } else { GameMessageKind::SavedGroupSelect };
+            let mut order = Message { kind: kind.into(), ..empty };
+            order.fields[ee_sim::netmsg::records::record_member(order.kind.game().unwrap(), 1).unwrap().offset] = 3;
             messages.push(order);
         }
         10 => messages.push(Message { fast: 8, ..empty }),
         15 | 25 => {
-            let mut order = Message { kind: EEMessageID::kMessageChangeFormation as u8, ..empty };
-            Record::new(order.kind, &mut order.fields).set_i32(1, if tick == 15 { 6 } else { 2 });
+            let mut order = Message { kind: GameMessageKind::ChangeFormation.into(), ..empty };
+            order.record().unwrap().set_i32(1, if tick == 15 { 6 } else { 2 });
             messages.push(order);
         }
         _ => {}
@@ -168,16 +164,16 @@ fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static
     // The server posts these to the next physics boundary. Tick eight
     // saves while the snap is pending.
     if tick == 8 || tick == 9 {
-        let kind = if tick == 8 { EEMessageID::kMessageSnapToDaylight } else { EEMessageID::kMessageToggleDayNight };
-        messages.push(Message { kind: kind as u8, ..empty });
+        let kind = if tick == 8 { GameMessageKind::SnapToDaylight } else { GameMessageKind::ToggleDayNight };
+        messages.push(Message { kind: kind.into(), ..empty });
     }
     for command in commands {
         let mut msg = Message {
-            kind: EEMessageID::kMessageToggleCollisionDetection as u8,
+            kind: GameMessageKind::ToggleCollisionDetection.into(),
             fast: if tick < 7 { 0 } else { 7 },
             ..empty
         };
-        let mut record = Record::new(msg.kind, &mut msg.fields);
+        let mut record = msg.record().unwrap();
         record.set_i32(1, command.unit);
         record.set_i32(2, command.mode);
         messages.push(msg);
@@ -193,11 +189,11 @@ pub(super) fn checkpoint_batch(
 ) -> Vec<u8> {
     let mut messages = messages_for(tick, commands);
     if let Some(enabled) = shift {
-        let kind = if enabled { EEMessageID::kMessageEnterShiftMode } else { EEMessageID::kMessageExitShiftMode };
+        let kind = if enabled { GameMessageKind::EnterShiftMode } else { GameMessageKind::ExitShiftMode };
         messages.push(Message {
             slot: 1,
             target: u8::MAX,
-            kind: kind as u8,
+            kind: kind.into(),
             fast: 7,
             fields: [0; EE_NETMSG_RECORD_BYTES],
             list: &[],
@@ -360,7 +356,7 @@ impl Driver {
             let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             [101, 102].map(|id| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.unit_id = id;
                 unit.rts.player = Some(slot);
                 unit.unit.unit_class = Some(class_id);
@@ -406,12 +402,11 @@ impl Driver {
         } else {
             [0, 1].map(|i| {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.object_kind = ObjectKind::ComplexUnit;
                 unit.rts.unit_id = AMBIENT[i];
                 unit.rts.is_valid = true;
                 unit.tile_node = Some(Default::default());
-                unit.rts.tile_x = 1;
-                unit.rts.tile_y = 1;
+                unit.rts.tile_xy = Some([1, 1]);
                 unit.rts.player = Some(slot);
                 unit.unit.unit_class = Some(ambient_id);
                 unit.complex.command = Some(command);
@@ -538,17 +533,18 @@ impl Driver {
             let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
             let refs = player::refs_of(owner, Some(self.player)).unwrap();
             let node = Some(self.technology);
+            let producer = Some(ee_sim::ids::ClassId::new(3));
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {
                 if n.is_multiple_of(2) {
-                    let accepted = self.store.update(|sim_world| account.try_pay(node, 3, sim_world));
+                    let accepted = self.store.update(|sim_world| account.try_pay(node, producer, sim_world));
                     if accepted {
                         pending += 1;
                     }
                     Some(accepted)
                 } else {
                     for _ in 0..pending {
-                        self.store.update(|sim_world| account.refund_technology(owner, node, 3, 1., sim_world));
+                        self.store.update(|sim_world| account.refund_technology(owner, node, producer, 1., sim_world));
                     }
                     pending = 0;
                     None

@@ -134,7 +134,8 @@ impl UnitMembership {
             .units()
             .get_by_handle(self.unit)
             .and_then(|unit| world.class(unit.unit.unit_class?))
-            .map_or(0, |class| class.fields.unit_type);
+            .map(|class| class.fields.unit_type)
+            .unwrap_or_default();
         crate::app::unit_sets::contains_in(world, self.index, kind)
     }
 }
@@ -374,7 +375,7 @@ mod tests {
         let current = ClassId::new(2);
         world.unit_classes_mut().insert(current, UnitClass::new());
         let mut plane = Box::new(Unit::new(true));
-        plane.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        plane.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         plane.unit.unit_class = Some(current);
         plane.complex.is_commandable = false;
         plane.complex.flight_time = 3;
@@ -432,7 +433,7 @@ mod tests {
         let other = ClassId::new(2);
         let current = world.unit_classes_mut().insert(other, UnitClass::new());
         let mut object = Box::new(Unit::new(true));
-        object.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        object.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         object.unit.unit_class = Some(other);
         let (id, unit) = world.units_mut().insert(object, true);
         let query = UnitQueries { unit, class: Some(action) };
@@ -481,10 +482,10 @@ mod tests {
                         ReplaceSets(&[set]).apply_in(world);
                         let cid = ClassId::new(1);
                         let mut cls = UnitClass::new();
-                        cls.fields.unit_type = unit_type;
+                        cls.fields.unit_type = ClassId::new(unit_type as u16);
                         let class = world.unit_classes_mut().insert(cid, cls);
                         let mut unit = Box::new(Unit::new(true));
-                        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                         unit.unit.unit_class = Some(cid);
                         unit.unit.hit_points = hp;
                         unit.complex.growth = growth;
@@ -561,7 +562,7 @@ mod tests {
                 |t| (t.unit().unwrap().unit.hit_points, t.dispatch().unwrap().class.fields.unit_type),
                 sim_world
             )),
-            (60, 7),
+            (60, ClassId::new(7)),
         );
         assert!((&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| qa.inspect_target_for(
             &owner_b,
@@ -589,7 +590,7 @@ mod tests {
             qa.inspect_target_for(
                 &owner_a,
                 |t| {
-                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 7);
+                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, ClassId::new(7));
                     assert!(UnitMembership { unit: Some(unit_a), index: 0 }.resolve(t.world));
                 },
                 sim_world,
@@ -599,7 +600,7 @@ mod tests {
             qb.inspect_target_for(
                 &owner_b,
                 |t| {
-                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 9);
+                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, ClassId::new(9));
                     assert!(!UnitMembership { unit: Some(unit_b), index: 0 }.resolve(t.world));
                     assert!(!UnitMembership { unit: Some(unit_a), index: 0 }.resolve(t.world));
                 },

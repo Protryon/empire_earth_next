@@ -2,7 +2,8 @@
 //! effects a test sets), shared with `resource_center_tests`.
 
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 use ee_data::unit_roles::Role;
@@ -30,7 +31,7 @@ pub(crate) struct Fake {
     pub terrain: Vec<TerrainType>,
     pub units: Vec<EeCpUnitInfo>,
     pub own: Vec<UnitHandle>,
-    pub town: Tile,
+    pub town: Option<Tile>,
     pub epoch: i32,
     pub threats: BTreeSet<Tile>,
     pub corner_queries: usize,
@@ -38,7 +39,7 @@ pub(crate) struct Fake {
     pub centers: Vec<(Vec<u32>, u32, bool)>,
     pub draws: Vec<i32>,
     pub random_value: i32,
-    pub ranges: Vec<(i32, f32)>,
+    pub ranges: Vec<(ClassId, f32)>,
     pub morale: Option<(i32, i32, f32)>,
     pub class_size: i32,
     /// the events tests' world: the record, the players (human, population), the teams with enough wonders,
@@ -55,7 +56,7 @@ impl Default for Fake {
             terrain: vec![TerrainType::LAND; (SIZE * SIZE) as usize],
             units: Vec::new(),
             own: Vec::new(),
-            town: [CP_NO_TILE, CP_NO_TILE],
+            town: None,
             epoch: 1,
             threats: BTreeSet::new(),
             corner_queries: 0,
@@ -85,7 +86,7 @@ impl Fake {
         t[0] >= 0 && t[1] >= 0 && t[0] < SIZE && t[1] < SIZE
     }
     /// A unit of the player (or not): its handle.
-    pub fn add(&mut self, unit_type: i32, t: Tile, own: bool) -> UnitHandle {
+    pub fn add(&mut self, unit_type: ClassId, t: Tile, own: bool) -> UnitHandle {
         let handle = UnitHandle::fixture(self.units.len() + 1);
         self.units.push(EeCpUnitInfo {
             tile: t,
@@ -95,7 +96,7 @@ impl Fake {
             hit_points: 10,
             resource_amount: 100,
             complex: Some(handle),
-            complex_tile: t,
+            complex_tile: Some(t),
             complex_hit_points: 10,
             valid: 1,
             has_tile: 1,
@@ -134,11 +135,11 @@ impl PlaceHost for Fake {
             era: era(self.epoch),
             drop_off_distance: 6,
             tower_spacing: 1.0,
-            center: Some(self.town),
-            map_flags: Some(0),
+            town: self.town,
+            map_flags: Some(MapCharacteristics::NONE),
         }
     }
-    fn building(&mut self, class: i32) -> Building {
+    fn building(&mut self, class: ClassId) -> Building {
         let range = self.ranges.iter().find(|r| r.0 == class).map_or(4.0, |r| r.1);
         Building { size: Some(self.class_size), range, kind: None }
     }
@@ -162,14 +163,14 @@ impl PlaceHost for Fake {
                     hit_points: u.hit_points,
                     complex: u.complex,
                     foundation: (u.complex.is_some() && u.complex_built == 0 && u.complex_hit_points == 1)
-                        .then_some(u.complex_tile),
+                        .then(|| u.complex_tile.unwrap()),
                     land_building: u.land_building != 0,
                     wall: u.wall != 0,
                 }
             })
             .collect()
     }
-    fn units_of_type(&mut self, unit_type: i32, _player_id: u32, units: &mut Vec<UnitHandle>) {
+    fn units_of_type(&mut self, unit_type: ClassId, _player_id: u32, units: &mut Vec<UnitHandle>) {
         units.clear();
         for &u in &self.own {
             if self.units[u.raw() - 1].unit_type == unit_type {
@@ -177,7 +178,7 @@ impl PlaceHost for Fake {
             }
         }
     }
-    fn dock_inputs(&mut self, class: i32) -> Option<DockInputs> {
+    fn dock_inputs(&mut self, class: ClassId) -> Option<DockInputs> {
         let size = self.building(class).size?;
         let nature = (1..=self.units.len()).map(UnitHandle::fixture).filter(|u| !self.own.contains(u)).collect();
         let docks = existing_docks(class, self.owned_placements());
@@ -217,7 +218,7 @@ impl PlaceHost for Fake {
             (distance_squared(a, self.unit(b).tile) as f32) < area
         })
     }
-    fn border_open(&mut self, _builder: i32, tiles: &[Tile], site: bool) -> bool {
+    fn border_open(&mut self, _builder: ClassId, tiles: &[Tile], site: bool) -> bool {
         border_passes(tiles, site, |t| self.tile_terrain(t) == Some(TerrainType::LAND))
     }
     fn center_tile(&mut self, center: CenterHandle) -> Option<Tile> {
@@ -267,7 +268,7 @@ impl PlaceHost for Fake {
             None => 0,
         }
     }
-    fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
+    fn has_builder_for(&mut self, tile: Tile, class: ClassId) -> bool {
         if class == known::unit::B_SPACE_DOCK {
             return false;
         }
@@ -283,14 +284,14 @@ impl PlaceHost for Fake {
     fn next_open_choke(
         &mut self,
         _chokes: &mut CandidateAreas<Option<AreaHandle>>,
-        _class: i32,
+        _class: ClassId,
         _units: &mut Vec<UnitHandle>,
     ) -> Option<Vec<Tile>> {
         None
     }
     fn next_open_block(
         &mut self,
-        _class: i32,
+        _class: ClassId,
         size: i32,
         block: Block,
         tiles: &mut std::slice::Iter<'_, Tile>,
@@ -320,7 +321,7 @@ impl PlaceHost for Fake {
         self.corner_queries += 1;
         corner_tiles_all(t[0], t[1], size)
     }
-    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety {
+    fn site_safety(&mut self, t: Tile, strict_class: Option<ClassId>, access: SiteAccess<'_>) -> SiteSafety {
         match access {
             SiteAccess::Perimeter { tiles, continent }
                 if !tiles.iter().any(|&p| self.tile_continent(p) == continent) =>
@@ -376,7 +377,7 @@ impl PlaceHost for Fake {
             |handle| self.units[handle.raw() - 1].tile,
         )
     }
-    fn effect_radii(&mut self, _class: i32) -> [Option<f32>; 4] {
+    fn effect_radii(&mut self, _class: ClassId) -> [Option<f32>; 4] {
         [None, Some(6.4), None, Some(3.6)]
     }
 }
@@ -385,9 +386,9 @@ impl PlaceHost for Fake {
 fn epoch_classes() {
     assert_eq!(
         [anti_air_class(era(8)), anti_air_class(era(9)), anti_air_class(era(12)), anti_air_class(era(14))],
-        [0, 0x91, 0x93, 0x300]
+        [ClassId::new(0), ClassId::new(0x91), ClassId::new(0x93), ClassId::new(0x300)]
     );
-    assert_eq!(anti_air_class(era(15)), 0);
+    assert_eq!(anti_air_class(era(15)), ClassId::new(0));
     assert_eq!(
         [
             fishing_boat_class(era(0)),
@@ -395,19 +396,19 @@ fn epoch_classes() {
             fishing_boat_class(era(9)),
             fishing_boat_class(era(15))
         ],
-        [0x6c, 0x6d, 0xd3, 0]
+        [ClassId::new(0x6c), ClassId::new(0x6d), ClassId::new(0xd3), ClassId::new(0)]
     );
     assert_eq!(
         [gate_class(era(1)), gate_class(era(2)), gate_class(era(11)), gate_class(era(14)), gate_class(era(15))],
-        [0x2e, 0x1d9, 0x1ba, 0x2ff, 0]
+        [ClassId::new(0x2e), ClassId::new(0x1d9), ClassId::new(0x1ba), ClassId::new(0x2ff), ClassId::new(0)]
     );
     assert_eq!(
         [tower_class(era(0)), tower_class(era(6)), tower_class(era(13)), tower_class(era(14))],
-        [0x2f, 0x1cf, 0x1d2, 0x2fd]
+        [ClassId::new(0x2f), ClassId::new(0x1cf), ClassId::new(0x1d2), ClassId::new(0x2fd)]
     );
     assert_eq!(
         [wall_class(era(1)), wall_class(era(2)), wall_class(era(8)), wall_class(era(14))],
-        [0, 0x1d3, 0x1d6, 0x2fe]
+        [ClassId::new(0), ClassId::new(0x1d3), ClassId::new(0x1d6), ClassId::new(0x2fe)]
     );
 }
 
@@ -445,7 +446,7 @@ fn strict_area_checks_preserve_order_and_map_exemptions() {
     use crate::astar::cm_queries::CmArea::{ChokePoint, Hill};
     let mut queried = Vec::new();
     assert_eq!(
-        strict_site(0, |kind| {
+        strict_site(MapCharacteristics::NONE, |kind| {
             queried.push(kind);
             true
         }),
@@ -454,14 +455,14 @@ fn strict_area_checks_preserve_order_and_map_exemptions() {
     assert_eq!(queried, [ChokePoint]);
     queried.clear();
     assert_eq!(
-        strict_site(0, |kind| {
+        strict_site(MapCharacteristics::NONE, |kind| {
             queried.push(kind);
             false
         }),
         SiteSafety::Clear
     );
     assert_eq!(queried, [ChokePoint, Hill]);
-    for flags in [CP_MAP_ISLANDS, CP_MAP_PLANETS] {
+    for flags in [MapCharacteristics::ISLANDS, MapCharacteristics::PLANETS] {
         queried.clear();
         assert_eq!(
             strict_site(flags, |kind| {
@@ -515,17 +516,17 @@ fn town_center_and_units_near() {
     let house = h.add(known::unit::B_HOUSE, [3, 3], true);
     h.record(house).land_building = 1;
     place.unit_added(h.unit(house), Some(TerrainType::LAND));
-    assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
+    assert_eq!(place.town, None);
     let citizen = h.add(known::unit::CITIZEN, [8, 9], true);
     place.unit_added(h.unit(citizen), Some(TerrainType::LAND));
-    assert_eq!(place.town, [8, 9]);
+    assert_eq!(place.town, Some([8, 9]));
     // a second class does not move it; a seen class is not asked again
-    let other = h.add(0x50, [20, 20], true);
+    let other = h.add(ClassId::new(0x50), [20, 20], true);
     place.unit_added(h.unit(other), Some(TerrainType::LAND));
-    assert_eq!(place.town, [8, 9]);
+    assert_eq!(place.town, Some([8, 9]));
     assert_eq!(place.rust.types_seen.len(), 3);
     place.reset();
-    assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
+    assert_eq!(place.town, None);
     assert!(place.rust.types_seen.is_empty());
     h.add(tower_class(era(1)), [5, 5], true);
     assert!(has_tower_near(&mut h, [5, 8], 9.0) && !has_tower_near(&mut h, [5, 8], 8.9));
@@ -580,9 +581,9 @@ fn next_place_search_rings() {
 
 #[test]
 fn next_place_adjacent_prefers_the_touching_tile() {
-    let mut h = Fake { town: [5, 5], ..Default::default() };
+    let mut h = Fake { town: Some([5, 5]), ..Default::default() };
     let s = EeCpPlacement::default();
-    let mine = h.add(0x60, [20, 20], false);
+    let mine = h.add(ClassId::new(0x60), [20, 20], false);
     let info = h.unit(mine);
     let request = SiteRequest {
         class: known::unit::B_SETTLEMENT,
@@ -595,7 +596,7 @@ fn next_place_adjacent_prefers_the_touching_tile() {
     };
     let area = SearchArea {
         size: h.class_size,
-        town: h.town,
+        town: h.town.unwrap(),
         continent: 1,
         adjacent: request
             .units
@@ -654,40 +655,41 @@ fn runway_search_resumes_after_threat_and_rechecks_the_remaining_tiles() {
 fn airport_end_and_wonder_rings() {
     let mut h = Fake::default();
     assert!(!is_near_airport_end(&mut h, [3, 3], 2, 2.0));
-    h.town = [20, 20];
+    h.town = Some([20, 20]);
     let mut out = [0, 0];
     // the wonder's site: ring 1 round the town; every ring listed after the find
-    assert!(find_wonder_site(&mut h, 0x200, 2, &mut out));
+    assert!(find_wonder_site(&mut h, ClassId::new(0x200), 2, &mut out));
     assert_eq!(out, [20, 22]);
     let mut out = [0, 0];
-    h.town = [CP_NO_TILE, CP_NO_TILE];
-    assert!(!find_wonder_site(&mut h, 0x200, 2, &mut out));
+    h.town = None;
+    assert!(!find_wonder_site(&mut h, ClassId::new(0x200), 2, &mut out));
 }
 
 #[test]
 fn placement_snapshots_survive_arrival_restore_and_reset() {
     use std::sync::Arc;
     let mut current = Arc::new(EeCpPlacementObj::new(PlayerHandle::fixture(42)));
-    let unit = EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: 12, tile: [8, 9], ..Default::default() };
+    let unit =
+        EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: ClassId::new(12), tile: [8, 9], ..Default::default() };
     Arc::make_mut(&mut current).unit_added(unit, Some(WATER));
     Arc::make_mut(&mut current).unit_added(unit, Some(TerrainType::LAND));
-    assert_eq!(current.town, [CP_NO_TILE; 2]);
+    assert_eq!(current.town, None);
     let at_sea = current.clone();
     let live = Arc::make_mut(&mut current);
     live.unit_added(EeCpUnitInfo { unit_type: known::unit::CITIZEN, ..unit }, None);
     live.rust.site_tiles_collected = true;
     live.rust.space_sites.push([4, 5]);
     live.restore_sites(EeCpPlacement { water_sites: vec![[7, 6]], ..Default::default() });
-    assert_eq!(live.town, [8, 9]);
+    assert_eq!(live.town, Some([8, 9]));
     assert!(live.rust.site_tiles_collected);
     assert!(live.rust.space_sites.is_empty());
     assert_eq!(live.rust.types_seen.len(), 2);
-    assert_eq!(at_sea.town, [CP_NO_TILE; 2]);
+    assert_eq!(at_sea.town, None);
     assert_eq!(at_sea.rust.types_seen.len(), 1);
     let before_reset = current.clone();
     Arc::make_mut(&mut current).reset();
-    assert_eq!(before_reset.town, [8, 9]);
-    assert_eq!(current.town, [CP_NO_TILE; 2]);
+    assert_eq!(before_reset.town, Some([8, 9]));
+    assert_eq!(current.town, None);
     assert!(current.rust.types_seen.is_empty());
     assert_eq!(current.rust.water_sites, [[7, 6]]);
 }
@@ -697,7 +699,7 @@ fn placement_snapshots_survive_arrival_restore_and_reset() {
 fn placement_object_layout() {
     use super::placement::EeCpPlacementObj;
     let obj = EeCpPlacementObj::new(PlayerHandle::fixture(42));
-    assert_eq!(obj.town_tile(), [CP_NO_TILE, CP_NO_TILE]);
+    assert_eq!(obj.town_or_far(), [CP_NO_TILE, CP_NO_TILE]);
     assert_eq!(obj.player, PlayerHandle::fixture(42));
 }
 
@@ -800,7 +802,7 @@ fn farm_uses_first_unbuilt_complex_foundation_in_roster_order() {
         u.complex_hit_points = 1;
     }
     h.units[0].complex_built = 1;
-    h.units[1].complex_tile = [11, 12];
+    h.units[1].complex_tile = Some([11, 12]);
     assert!(find_site(&mut h, &sites, known::unit::B_FARM, &mut at));
     assert_eq!(at, [11, 12]);
     h.units[1].complex = None;

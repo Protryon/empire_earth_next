@@ -1,13 +1,8 @@
 //! Decode historical operation numbers only for the recording host.
 use super::*;
-use crate::civilization::civ_choice::*;
 use crate::hud::main_game::*;
-use crate::input::hot_keys::*;
-use crate::lobby::lobby_form::*;
-use crate::menu::{
-    chat::*, main_game_options::*, menus::*, post_game::*, save_load::*, scenario_screens::*, settings_form::*,
-};
 use crate::ui_host::game_cpp::Fake;
+use crate::ui_host::screen_numbers::*;
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::app::options_fields::{LobbyOption, SlotField};
 /// The original chat form installed an edit trigger and a hot key together.
@@ -119,7 +114,6 @@ pub(crate) fn call(
             }
             0
         }
-        EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, LobbySource::from_number(a), sim_world),
         EE_SCREENS_GAME_GO_TO_EDITOR => {
             go_to_editor(c, world_cell);
             0
@@ -155,14 +149,6 @@ pub(crate) fn call(
             mg_set_formation(c, a as i32, sim_world);
             0
         }
-        EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => {
-            pgs_campaign_setup(c);
-            0
-        }
-        EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => {
-            pgs_campaign_clear(c);
-            0
-        }
         EE_SCREENS_GAME_PDCS_REQUEST => {
             pdcs_request(c, &Default::default(), sim_world, world_cell);
             0
@@ -186,7 +172,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MG_POINTER => {
-            mg_pointer(c, crate::rts::mouse::PointerShape::from_slot(a).unwrap());
+            mg_pointer(c, crate::rts::mouse::PointerShape::from_slot(a).unwrap(), crate::sim_world::cell());
             0
         }
         EE_SCREENS_GAME_MG_SHOW_DIALOG => mg_show_dialog(c),
@@ -204,18 +190,6 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_MG_ZOOM_STYLE => {
             mg_zoom_style(c, world_cell);
-            0
-        }
-        EE_SCREENS_GAME_PGS_SET_PAGE => {
-            pgs_set_page(c, a as i32);
-            0
-        }
-        EE_SCREENS_GAME_PGS_SCI_DELETE => {
-            c.intro_forget_scenario();
-            0
-        }
-        EE_SCREENS_GAME_PGS_SAVE => {
-            pgs_save(c);
             0
         }
         EE_SCREENS_GAME_PDCS_PAUSE => {
@@ -266,7 +240,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MOUSE_SENSITIVITY => {
-            mouse_sensitivity(c, f32::from_bits(a));
+            mouse_sensitivity(c, f32::from_bits(a), crate::sim_world::cell());
             0
         }
         EE_SCREENS_GAME_LEFT_HANDED => {
@@ -282,7 +256,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_AMBIENT => {
-            ambient(c, a != 0);
+            ambient(c, a != 0, crate::sim_world::cell());
             0
         }
         EE_SCREENS_GAME_SAVE => save_preferences(c),
@@ -292,9 +266,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_DELETE_EDITOR => {
-            if let Some(manager) = c.tp_ui_manager() {
-                c.rc_delete_editor(manager, sim_world);
-            }
+            c.rc_delete_editor(sim_world);
             0
         }
         EE_SCREENS_GAME_CREATE_EDITOR => {
@@ -348,7 +320,6 @@ pub(crate) fn call(
             le_save_last_options(c, sim_world);
             0
         }
-        EE_SCREENS_GAME_LE_RULE => le_rule(c, LobbyRule::from_host(a, b).expect("a recorded rule")),
         EE_SCREENS_GAME_GO_REQUEST_PAUSE => {
             go_request_pause(c);
             0
@@ -408,9 +379,6 @@ mod tests {
             EE_SCREENS_GAME_MG_SET_HIDDEN_MODE,
             EE_SCREENS_GAME_MG_SET_CAMERA_MODE,
             EE_SCREENS_GAME_MG_ZOOM_STYLE,
-            EE_SCREENS_GAME_PGS_SET_PAGE,
-            EE_SCREENS_GAME_PGS_SCI_DELETE,
-            EE_SCREENS_GAME_PGS_SAVE,
             EE_SCREENS_GAME_PDCS_PAUSE,
             EE_SCREENS_GAME_SINGLE,
             EE_SCREENS_GAME_LE_SEND_OPTION,
@@ -435,10 +403,9 @@ mod tests {
     }
 
     #[test]
-    fn editor_actions_use_the_registered_manager_for_both_form_and_posted_events() {
+    fn the_editor_s_operations_make_its_form_and_start_it() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        f.answer("tp_ui_manager", &[0x40, 0x40]);
         call(
             &mut f,
             FormKey::from_word(0x10),
@@ -451,10 +418,7 @@ mod tests {
             crate::sim_world::cell(),
         );
         call(&mut f, None, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
-        assert_eq!(
-            f.calls(),
-            "tp_ui_manager()\nrc_create_editor(ManagerKey(64))\ntp_ui_manager()\nrc_start_editor(ManagerKey(64))"
-        );
+        assert_eq!(f.calls(), "rc_create_editor()\nrc_start_editor()");
         let mut f = Fake::default();
         f.answer("rc_display_rasterizers", &[2, 2]).answer("rc_display_screens", &[3]);
         assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 1, 0, 0, sim_world), Some(3));
@@ -487,7 +451,6 @@ mod tests {
             EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM,
             EE_SCREENS_GAME_LE_DISCONNECT,
             EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS,
-            EE_SCREENS_GAME_LE_RULE,
             EE_SCREENS_GAME_GO_REQUEST_PAUSE,
             EE_SCREENS_GAME_GO_BRIEFING,
             EE_SCREENS_GAME_GO_EXIT,

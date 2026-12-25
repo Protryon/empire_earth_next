@@ -77,19 +77,17 @@ impl Driver {
     /// media dump's two hot keys, now the main menu's screen model's (`iced_ui::main_menu`: no form 12), as the
     /// driver's lines; the rest of the open is [`execute`]'s.
     fn main_menu_model(&mut self, sim_world: &mut ee_sim::World) {
-        use crate::iced_ui::main_menu::{BUILD_LABEL, COPYRIGHT_LABEL, HOT_KEYS};
-        self.line(format!("mode {COPYRIGHT_LABEL} 1"));
+        use crate::iced_ui::main_menu::hot_key_event;
+        use iced_core::keyboard::{Key, Modifiers};
+        self.line("mode 8 1".into());
         let version = self.text(MenuText::Version, sim_world);
-        self.out.push(cat(&[format!("  label {BUILD_LABEL} '").as_bytes(), &version, b"' 1"]));
+        self.out.push(cat(&[b"  label 5 '", &version, b"' 1"]));
         let form = self.form;
-        for k in &HOT_KEYS {
-            self.line(format!(
-                "hotkey {form} {} {} {} null null {} null 0 0",
-                k.key,
-                k.m1,
-                k.m2,
-                event_name(k.event.number())
-            ));
+        // D with Control and no second modifier (the toolkit's 32767) or Shift
+        for (keys, modifiers) in [("32 224 32767", Modifiers::CTRL), ("32 224 225", Modifiers::CTRL | Modifiers::SHIFT)]
+        {
+            let event = hot_key_event(&Key::Character("d".into()), modifiers).unwrap();
+            self.line(format!("hotkey {form} {keys} null null {} null 0 0", event_name(event.number())));
         }
     }
 }

@@ -21,7 +21,7 @@ struct Unit {
     hp: i32,
     tile: bool,
     id: u32,
-    unit_type: i32,
+    unit_type: ClassId,
     category: EEUnitCategory,
     family: FamilyId,
     ammo: u32,
@@ -166,7 +166,7 @@ fn read_unit(text: &str) -> Unit {
         hp: n(v[2], "hp") as i32,
         tile: n(v[3], "t") != 0,
         id: n(v[4], "id") as u32,
-        unit_type: n(v[5], "ty") as i32,
+        unit_type: ClassId::new(n(v[5], "ty") as u16),
         category: EEUnitCategory::from_id(n(v[6], "ca") as u32).unwrap(),
         family: FamilyId::new(n(v[7], "fa") as i32),
         ammo: n(v[8], "am") as u32,
@@ -208,7 +208,7 @@ fn shortcut_of(kind: &[&str]) -> Shortcut {
         "create_group" => group(GroupAction::Create),
         "player_event" => Shortcut::PlayerEvent,
         "aircraft" => Shortcut::Aircraft(Aircraft::ALL[n(1) as usize]),
-        "unit_selection" => Shortcut::units(n(1) as i32, n(2) != 0, n(3) != 0, n(4) != 0),
+        "unit_selection" => Shortcut::units(Some(ClassId::new(n(1) as u16)), n(2) != 0, n(3) != 0, n(4) != 0),
         other => panic!("kind {other}"),
     }
 }

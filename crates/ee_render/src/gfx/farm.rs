@@ -25,7 +25,7 @@ impl farm::FarmMesh for Mesh<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_POINT};
+    use crate::gfx::mesh::MeshVertex;
 
     struct Flat;
     impl FarmTerrain for Flat {
@@ -54,30 +54,31 @@ mod tests {
     #[test]
     fn the_ground_covers_every_vertex_once_per_tile_corner() {
         let f = field(3);
-        let mut v = vec![EeGfxMeshVertex::default(); 16];
-        let mut t = vec![EeGfxMeshTriangle::default(); 18];
+        let mut v = vec![MeshVertex::default(); 16];
+        let mut t = vec![None; 18];
         let mut m = Mesh::new(&mut v, &mut t);
         let at = ground(&f, &Flat, &mut m);
         assert_eq!(m.dropped, 0);
-        assert!(v.iter().all(|x| x.set & EE_GFX_MESH_POINT != 0));
-        assert!(t.iter().all(|x| x.set != 0));
+        assert!(v.iter().all(|x| x.point.is_some()));
+        assert!(t.iter().all(Option::is_some));
         assert_eq!(at, Ge3DPoint { x: 11.5, y: 21.5, z: 16.0 });
         // the first tile is the bottom row's left one: its top-left vertex is 0, one unit of x per tile over 3
-        assert_eq!(v[0].point.x, -0.5);
-        assert_eq!(v[1].point.x, -0.5 / 3.0);
-        assert_eq!(t[0].v, [4, 1, 5]);
+        assert_eq!(v[0].point.map(|p| p.x), Some(-0.5));
+        assert_eq!(v[1].point.map(|p| p.x), Some(-0.5 / 3.0));
+        assert_eq!(t[0], Some([4, 1, 5]));
     }
 
     #[test]
     fn the_crops_stand_on_the_terrain() {
         let f = field(2);
-        let mut v = vec![EeGfxMeshVertex::default(); 2 * 3 * 2 * 2];
-        let mut t = vec![EeGfxMeshTriangle::default(); 2 * 2 * 2 * 2];
+        let mut v = vec![MeshVertex::default(); 2 * 3 * 2 * 2];
+        let mut t = vec![None; 2 * 2 * 2 * 2];
         let mut m = Mesh::new(&mut v, &mut t);
         crops(&f, 2, 0.5, &Flat, &mut m);
         assert_eq!(m.dropped, 0);
-        assert!(t.iter().all(|x| x.set != 0));
+        assert!(t.iter().all(Option::is_some));
         // a quad's top is `height` over its foot
-        assert_eq!((v[0].point.z - v[3].point.z) * 2.0, 0.5);
+        let z = |i: usize| v[i].point.expect("a crop's point").z;
+        assert_eq!((z(0) - z(3)) * 2.0, 0.5);
     }
 }

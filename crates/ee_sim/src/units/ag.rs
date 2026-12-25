@@ -7,7 +7,7 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -23,12 +23,6 @@ pub(super) use marker::MarkerOrder;
 pub use marker::{CommandMarker, GroupMarker, MarkerPlacement};
 
 // ---- the original's constants (checked against the headers by header_consts.rs)
-const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-#[cfg(test)]
-const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
-#[cfg(test)]
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
 const FULL_SLOT_SIZE: f32 = 1.0;
@@ -45,8 +39,8 @@ pub struct EeUnitsAgUnit {
     pub player: Option<PlayerHandle>,
     pub goal_state: Option<GoalId>,
     pub container: Option<UnitHandle>,
-    pub tile_x: i32,
-    pub tile_y: i32,
+    /// The tile, `None` off the map.
+    pub tile: Option<(i32, i32)>,
     pub hit_points: i32,
     pub resource_amount: i32,
     pub resource_type: ResourceType,
@@ -62,7 +56,7 @@ pub struct EeUnitsAgUnit {
     pub detached: u8,
     // the class's
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub set_roles: Option<Roles>,
     pub ai_kind: AiKind,
     pub family: FamilyId,
@@ -89,8 +83,15 @@ pub struct EeUnitsAgUnit {
 }
 
 impl EeUnitsAgUnit {
+    /// The tile for what measures from it, far from everything off the map.
+    pub fn tile_or_far(&self) -> (i32, i32) {
+        self.tile.unwrap_or([crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2].into())
+    }
+}
+
+impl EeUnitsAgUnit {
     fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, Some(self.category))
+        role.is_of(self.set_roles, self.unit_type, Some(self.category))
     }
     fn flies(&self) -> bool {
         self.has_role(Role::Airplane)
@@ -584,7 +585,7 @@ fn attacker(s: &EeUnitsAgUnit) -> bool {
 }
 
 fn mobile(s: &EeUnitsAgUnit) -> bool {
-    s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == UNIT_TYPE_AIRPORT)
+    s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == known::unit::B_AIRPORT)
 }
 
 pub enum Departure {
@@ -643,7 +644,7 @@ impl FilterWalk {
                         if s.hit_points <= 0 {
                             Some(Departure::Remove)
                         } else {
-                            let attacks = s.unit_type == UNIT_TYPE_AIRPORT
+                            let attacks = s.unit_type == known::unit::B_AIRPORT
                                 || s.carrier()
                                 || s.has_role(Role::StoresMissiles)
                                 || r.can_attack_class(unit, t.class_obj);
@@ -680,7 +681,7 @@ impl FilterWalk {
                             None
                         } else if s.hit_points > 0 && s.max_velocity > 0. {
                             let route = if let Filter::Tile { tile, .. } = self.filter {
-                                SplitRoute::Tile { tile, on_map: s.tile_x != -10000 }
+                                SplitRoute::Tile { tile, on_map: s.tile.is_some() }
                             } else {
                                 self.target
                                     .as_ref()
@@ -712,7 +713,10 @@ impl FilterWalk {
                     if let Filter::Resource(target) = self.filter {
                         if groups.moving.is_some() {
                             let t = r.unit(target);
-                            groups.point = [t.tile_x as f32, t.tile_y as f32];
+                            groups.point = {
+                                let (x, y) = t.tile_or_far();
+                                [x as f32, y as f32]
+                            };
                         }
                     }
                     if matches!(self.filter, Filter::Mobile) && count == 0 {
@@ -1032,7 +1036,7 @@ fn drop_off(
         return DropOff::Keep;
     }
     let st = records.unit(storage);
-    let mut tile = (st.tile_x, st.tile_y);
+    let mut tile = st.tile_or_far();
     if let Some(storage) = storage.filter(|_| st.tile_size > 1) {
         let (x, y) = records.nearest_footprint(unit, storage);
         if records.has_tile(x, y) {
@@ -1166,12 +1170,7 @@ impl Orders {
                 GroupTask::DropOff(storage) => MemberOrder::DropOff(drop_off(r, (u, s), storage, queued)),
                 GroupTask::Gather(resource) => {
                     let t = r.unit(resource);
-                    MemberOrder::Gather {
-                        resource,
-                        tile: (t.tile_x, t.tile_y),
-                        current_goal: s.goal_state,
-                        reachable: None,
-                    }
+                    MemberOrder::Gather { resource, tile: t.tile_or_far(), current_goal: s.goal_state, reachable: None }
                 }
                 GroupTask::AttackLocation if s.can_attack_ground == 0 => continue,
                 GroupTask::AttackLocation if held => MemberOrder::HeldGoal { behind },
@@ -1191,7 +1190,7 @@ impl Orders {
                 }
                 GroupTask::Explore if held => MemberOrder::HeldGoal { behind: false },
                 GroupTask::Explore => MemberOrder::Explore {
-                    airport: (s.unit_type == UNIT_TYPE_AIRPORT).then_some((s.tile_x, s.tile_y)),
+                    airport: (s.unit_type == known::unit::B_AIRPORT).then_some(s.tile_or_far()),
                     takeoff: s.flies() && s.landed(),
                 },
                 GroupTask::Patrol => {
@@ -1448,7 +1447,7 @@ impl AttackPlan {
         queued: bool,
     ) -> Self {
         let (unit, s) = member;
-        if s.unit_type == UNIT_TYPE_AIRPORT {
+        if s.unit_type == known::unit::B_AIRPORT {
             Self::Airport
         } else if s.flies() && s.container.is_some() {
             Self::Held
@@ -1792,13 +1791,13 @@ fn give_slot_goals<H: AgHost + ?Sized>(
                 h.set_goal(u, QueueEntry { goal: Some(goal), index: 1 }, sim_world);
                 h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
-        } else if s.unit_type == UNIT_TYPE_AIRPORT {
+        } else if s.unit_type == known::unit::B_AIRPORT {
             h.squadron(u, Some(goal), false, queued, sim_world);
             if !queued {
                 h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
             replaced.push(u);
-        } else if s.unit_type == UNIT_TYPE_NAVY_YARD {
+        } else if s.unit_type == known::unit::B_NAVY_YARD {
             if queued {
                 if s.goal_state.is_some() {
                     h.queue_goal(u, QueueEntry { goal: Some(goal), index: 0 }, sim_world);

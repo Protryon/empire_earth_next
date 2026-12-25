@@ -1,5 +1,6 @@
 //! Plain scalar records for [`Map`](crate::world::Map): `EeUnitsRtsMapFields`, `EeUnitsMapFields`,
 //! `EeMapColoredRectangle`, and `EeMapTileRun`.
+use crate::rmap::kinds::MapCharacteristics;
 
 /// `RTSMap`'s plain members (ee/EEMap.h).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -28,7 +29,7 @@ pub struct EeUnitsRtsMapFields {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsMapFields {
     /// saved
-    pub map_characteristics: u32,
+    pub map_characteristics: MapCharacteristics,
     /// saved: the base terrain
     pub u195650: u32,
     /// the next free entry of the tile array

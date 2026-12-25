@@ -5,37 +5,43 @@
 //! the spread, ms) at a random tag point of kind 6 of the graphic around the unit. Drawn after the water with clockwise
 //! culling (restored after), z writes, alpha blended and unit lit.
 //!
-//! `EEE3DRust` holds the graphic object and the sound and answers the world (`EeGfxEffect3DHost`); the draws go through
+//! `EEE3DRust` holds the graphic object and the sound and answers the world (`effect_live.rs`); the draws go through
 //! the rasterizer table (`raster.rs`).
 
 use crate::gestate::CullMode;
-use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
+use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals, EeGfxAnimation};
 use crate::gfx::effect_record::HurricaneState;
 use ee_base::fs::{FileIo, Result};
-use ee_base::math::types::GeTransformation;
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::lrintf;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{EffectOf, EffectRandom, OpResult, Stop};
-
-/// `kEffect3DHurricane`.
-pub const EE_GFX_EFFECT_KIND_HURRICANE: EffectKind = EffectKind(0x24);
 
 /// The scale it starts at and shrinks back to.
 const LEAST: f32 = 0.1;
 
+/// What the hurricane asks.
+pub trait HurricaneHost: EffectHost + RandomHost + PlaceHost + OrbitalHost {
+    fn animation(&mut self) -> EeGfxAnimation;
+    fn animation_sound(&mut self, frame: u32, changed: bool);
+    fn spawn_count(&mut self) -> u32;
+    fn spawn_at(&mut self, index: u32, frame: u32) -> Ge3DPoint;
+    fn spawn(&mut self, point: &Ge3DPoint) -> OpResult;
+}
+
 /// The hurricane's virtuals.
-pub(crate) fn hurricane<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
+pub(crate) fn hurricane<H: HurricaneHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, HurricaneState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             let animation = h.animation();
             {
@@ -45,7 +51,7 @@ pub(crate) fn hurricane<H: Effect3DHost>(
                 o.spawn_time = 0.0;
                 o.draw_frame = 0;
                 o.scale = LEAST;
-                copy_orbitals(&mut r.own.orbit, h, false);
+                copy_orbitals(&mut r.own.orbit, h, None);
             }
             let location = h.unit_location();
             r.base.transformation = location;
@@ -53,7 +59,7 @@ pub(crate) fn hurricane<H: Effect3DHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let o = &mut r.own.orbit;
@@ -63,16 +69,16 @@ pub(crate) fn hurricane<H: Effect3DHost>(
                 r.own.location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 keep_angles(&mut r.own.orbit);
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        EeGfxEffect3DOp::Step => step(r, g, h),
-        _ => Ok(()),
+        EffectOp::Step => step(r, g, h),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// The step: 7 once its unit is dead and it has shrunk to a tenth, else 0 or the linked effect's placement result.
-fn step<H: Effect3DHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn step<H: HurricaneHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let (old, mut time) = (r.own.orbit.frame, r.own.orbit.time);
     let mut frame = old;
     let elapsed = g.tick_time;
@@ -107,10 +113,11 @@ fn step<H: Effect3DHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphicF
     };
     let mut placed = Ok(());
     if spawn <= 0.0 && g.has_linked1 {
+        let &EeGfxGraphicFacts { int_param1: interval, int_param2: interval_spread, .. } = g;
         let rng = h.effect_random();
         let point = spawn_point(h, old, &rng);
         placed = h.spawn(&point);
-        let spread = (0.5 - rng.random()) * g.int_param2 as f32 + g.int_param1 as f32;
+        let spread = (0.5 - rng.random()) * interval_spread as f32 + interval as f32;
         r.own.orbit.spawn_time = spread;
     }
     let frame_time = animation.frame_time as f32;
@@ -131,7 +138,7 @@ fn step<H: Effect3DHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphicF
 
 /// `GetSpawnPoint`: a random tag point of kind 6 of the graphic at `frame` around the unit (scaled by the graphic
 /// effect's size); the origin when the graphic has none (no draw then).
-fn spawn_point<H: Effect3DHost>(h: &mut H, frame: u32, rng: &EffectRandom) -> ee_base::math::types::Ge3DPoint {
+fn spawn_point<H: HurricaneHost>(h: &mut H, frame: u32, rng: &EffectRandom) -> ee_base::math::types::Ge3DPoint {
     let count = h.spawn_count();
     if count == 0 {
         return ee_base::math::types::Ge3DPoint::default();
@@ -165,13 +172,13 @@ pub(crate) fn draw(
 
 /// `Load` after the base's (ignored): the media and the orbitals (both results ignored), then the time, frame, spawn
 /// timer, age and scale; the first read error.
-pub(crate) fn load_hurricane<H: Effect3DHost, F: FileIo>(
+pub(crate) fn load_hurricane<H: EffectHost + OrbitalHost, F: FileIo>(
     r: &mut EffectOf<'_, HurricaneState>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
     let _ = h.load_media();
-    copy_orbitals(&mut r.own.orbit, h, false);
+    copy_orbitals(&mut r.own.orbit, h, None);
     let o = &mut r.own.orbit;
     o.time = f.read_f32()?;
     o.frame = f.read_u32()?;
@@ -194,3 +201,17 @@ pub(crate) fn save_hurricane<F: FileIo>(r: &EffectOf<'_, HurricaneState>, f: &mu
 #[cfg(test)]
 #[path = "effect_hurricane_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`; the base's result is ignored.
+pub(crate) fn hurricane_file<H: EffectHost + OrbitalHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, HurricaneState>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        load_hurricane(r, f, h)
+    } else {
+        save_hurricane(r, f)
+    }
+}

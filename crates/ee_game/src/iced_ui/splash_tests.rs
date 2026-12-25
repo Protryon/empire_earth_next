@@ -250,9 +250,9 @@ fn fixture_line_names_the_bars_and_the_rows() {
 fn the_models_defaults_are_the_forms_rows() {
     let db = UiDb::repo();
     for control in [Control::LoadStatus, Control::PlayerBar(0), Control::PlayerBar(15)] {
-        assert_eq!(db.control_at(FORM_SPLASH, control.number()).unwrap().range[1], BAR_RANGE, "{control:?}");
+        assert_eq!(db.control_at(ScreenId::Splash, control.number()).unwrap().range[1], BAR_RANGE, "{control:?}");
     }
-    let visible = (0..52).filter(|&control| db.control_at(FORM_SPLASH, control).unwrap().visible);
+    let visible = (0..52).filter(|&control| db.control_at(ScreenId::Splash, control).unwrap().visible);
     let rows = (0..MAX_PLAYERS as u32).flat_map(|row| [Control::PlayerName(row), Control::PlayerBar(row)]);
     let named = [Control::RegisteredTo, Control::Copyright, Control::LoadStatus, Control::LoadLabel];
     let shown = named.into_iter().chain(rows).filter(|&control| shown_by_default(control)).map(Control::number);
@@ -285,7 +285,7 @@ fn splash_progress_and_player_rows_live_only_until_the_game_replaces_the_screen(
     let clamped = Snapshot::read(model);
     assert_eq!((clamped.load_current, clamped.players[0].current), (0, 100));
     assert_eq!(nav.pop(&[]), Some(ScreenId::Splash));
-    assert_eq!(nav.merged(&[11]), [12, 11]);
+    assert_eq!(nav.merged(&[ScreenId::Hud]), [ScreenId::MainMenu, ScreenId::Hud]);
     assert!(nav.model_of(ScreenId::Splash).is_none());
 
     nav.push(ScreenId::Splash, &[]);

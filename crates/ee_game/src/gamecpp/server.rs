@@ -9,6 +9,7 @@ use crate::lle::netrecord;
 use crate::rts::physics::TickBatch;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::UiSignal;
+use ee_base::string_ids;
 
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
@@ -18,18 +19,11 @@ use super::server_direct as sd;
 use super::wstr;
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
-use ee_net::msgid;
 
 /// The network engine's handles of the session's communications object (the frame's).
 fn n(f: &session_objs::Frame) -> net::Net {
     session_objs::handles(f.comms)
 }
-
-/// The strings the session's lines show (ee/EEStringIDs.h; cpp_consts_tests.rs checks them): `IDS_MSG_GAME`,
-/// `IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT`, `IDS_SECONDS`.
-pub const SS_IDS_MSG_GAME: i64 = 31813;
-pub const SS_IDS_HOST_IS_NOT_RESPONDING: i64 = 30621;
-pub const SS_IDS_SECONDS: i64 = 30379;
 
 /// A string resource shown in the UI manager's message box (`cancel`: the cancel-game callback).
 fn display(text: i64, cancel: bool, flag: bool) {
@@ -147,8 +141,11 @@ impl SessHost for session_objs::Frame {
     fn engine_choices(&self) -> u32 {
         crate::cp_engine::engine_choice_count() as u32
     }
-    fn form_is_current(&self, form: i64) -> bool {
-        sd::form_is_current(form)
+    fn shows_game(&self) -> bool {
+        crate::iced_ui::world_form_is_current(crate::iced_ui::ScreenId::Hud)
+    }
+    fn shows_setup(&self) -> bool {
+        crate::iced_ui::nav_top() == Some(crate::iced_ui::ScreenId::RandomMap)
     }
     fn send_to_slot(&self, seat: LobbySeat) -> Option<NetSlot> {
         session_objs::send_to_slot(self.comms, seat)
@@ -217,9 +214,9 @@ impl SessHost for session_objs::Frame {
         let options = super::mrecord::new_full_options(&sim_world.lobby_options);
         net::global().local_input(options, Some(to)).ok();
     }
-    fn new_record(&mut self, message_type: u8, values: &[i64]) -> NetMessage {
+    fn new_record(&mut self, kind: ee_sim::message_ids::GameMessageKind, values: &[i64]) -> NetMessage {
         let fields: Vec<_> = values.iter().copied().map(super::mrecord::EeGamecppMrValue::integer).collect();
-        super::mrecord::new_record(message_type, &fields)
+        super::mrecord::new_record(kind, &fields)
     }
     fn ping_stat(&mut self, seat: LobbySeat, quality: f32, sim_world: &ee_sim::World) {
         session_objs::send_ping_stat(self.comms, seat, quality, sim_world);
@@ -234,14 +231,14 @@ impl SessHost for session_objs::Frame {
         net::global().local_input(message, None).ok();
     }
     fn physics_tick(&mut self, values: [u32; 5]) -> NetMessage {
-        nemsg::make_fixed(msgid::MSG_PHYSICS_TICK, &values)
+        nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::PhysicsTick, &values)
     }
     fn check_response(&mut self, id: u32) {
-        let response = nemsg::make_fixed(msgid::MSG_PLAYER_CONNECTION_CHECK_RESPONSE, &[id]);
+        let response = nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::PlayerConnectionCheckResponse, &[id]);
         n(self).local_input(response, None).ok();
     }
 
-    fn message_type(&mut self, m: &NetMessage) -> u8 {
+    fn message_type(&mut self, m: &NetMessage) -> ee_sim::message_ids::MessageKind {
         nemsg::message_type(m)
     }
     fn origin(&mut self, m: &NetMessage) -> Option<NetSlot> {
@@ -459,16 +456,12 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn resume_graphics(&mut self) {
-        super::gfx_resume_pause(true);
-        crate::rts::graphics::wait_paused(false);
+        let owner = self.owner().expect("live session owner");
+        owner.graphics_thread.resume();
     }
     fn start_physics(&mut self, _: &mut ee_sim::World) {
         let owner = self.owner().expect("live session owner");
-        let physics = owner.physics();
-        physics.post_timer(crate::physics::PhysicsTimer::Start);
-        while !physics.worker().rts.timer_running() {
-            ee_base::plat_core::time::sleep(1);
-        }
+        owner.physics().post_timer(crate::physics::PhysicsTimer::Start);
         UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: None }.post();
     }
 
@@ -501,20 +494,22 @@ impl SessHost for session_objs::Frame {
     }
     fn timeout_warning(&mut self, remaining: u32) {
         // text + "  (%d " + seconds + ")", formatted with the seconds left
-        let mut format = wstr::text(SS_IDS_HOST_IS_NOT_RESPONDING);
+        let mut format = wstr::text(string_ids::IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT);
         format.extend_from_slice(b"  (%d ");
-        format.extend_from_slice(&wstr::text(SS_IDS_SECONDS));
+        format.extend_from_slice(&wstr::text(string_ids::IDS_SECONDS));
         format.push(b')');
         wstr::add_chat_text(&wstr::formatted(&format, &[Arg::Number((remaining / 1000) as i64)]));
     }
     fn close_form(&mut self) {
         super::msg_direct::ui_close_form();
     }
-    fn open_form(&mut self, id: i64, sim_world: &mut ee_sim::World) {
-        sd::ui_open_form(id, sim_world);
+    fn open_setup(&mut self) {
+        #[cfg(not(test))]
+        crate::lobby::lobby_form_ffi::post_open();
     }
-    fn push_form(&mut self, id: i64, sim_world: &mut ee_sim::World) {
-        sd::push_form(id, sim_world);
+    fn push_setup(&mut self, _sim_world: &mut ee_sim::World) {
+        #[cfg(not(test))]
+        crate::lobby::lobby_form_ffi::push(_sim_world);
     }
     fn cancel_game(&mut self) {
         sd::ui_cancel_game();
@@ -524,9 +519,6 @@ impl SessHost for session_objs::Frame {
     }
     fn host_migrated(&mut self) {
         sd::ui_host_migrated();
-    }
-    fn connect_status(&mut self, connected: bool) {
-        sd::lobby_connect_status(connected);
     }
     fn retry(&mut self, text: i64) {
         // the connecting box with the retries ("%s Retry: %ld times")

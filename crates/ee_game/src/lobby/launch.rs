@@ -381,7 +381,7 @@ pub(crate) mod session {
         }
     }
 
-    /// A connection request (`kMessageConnectionRequest`) from `name`.
+    /// A connection request from `name`.
     fn request(name: &str) -> crate::lle::nemsg::NetMessage {
         crate::gamecpp::server_direct::connection_request(false, name.as_bytes())
     }
@@ -464,6 +464,11 @@ pub(crate) mod session {
         players.iter().all(|player| !player.fields.kind().is_person() || player.fields.is_ready)
     }
 
+    /// The client's wait: whether the host accepted it, once it has answered.
+    pub(crate) fn accepted() -> Option<bool> {
+        crate::gamecpp::session_objs::client_accepted()
+    }
+
     /// Discards the session (a failed launch).
     pub(crate) fn abandon() {
         delete_communications();
@@ -486,10 +491,10 @@ pub(crate) mod session {
             server.allow_new_players(false).ok();
         }
         crate::native_runtime::seed_ui_random_from_clock();
-        // `ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {humans, rand()}), 0xff)`
+        // `ProcessGuaranteedLocalUserInput(new EEMRecord(StartLoading, {humans, rand()}), 0xff)`
         let values = [i64::from(humans), i64::from(crate::native_runtime::ui_random())]
             .map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
-        let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
+        let id = ee_sim::message_ids::GameMessageKind::StartLoading;
         crate::editor::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
         crate::gamecpp::preferences::set_last_lobby_options(sim_world);
     }

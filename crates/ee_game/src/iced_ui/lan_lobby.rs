@@ -18,9 +18,6 @@ use super::lobby_screens::skin::{
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Face, FontCache};
 
-/// The form id iced claims for the LAN lobby.
-pub const FORM_LAN_LOBBY: u32 = 30;
-
 /// Game rows with a probe key.
 pub const MAX_PROBED_GAMES: usize = 16;
 /// The longest LAN name (the lobby's name dialog's).

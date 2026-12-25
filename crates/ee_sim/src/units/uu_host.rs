@@ -6,7 +6,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -154,7 +154,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     }
     fn unit_tile(&mut self, obj: Option<UnitHandle>) -> (bool, Tile) {
         crate::world::UnitView::from_world_handle(self.0, obj)
-            .map_or_else(Default::default, |u| (u.has_tile_node(), [u.rts_fields().tile_x, u.rts_fields().tile_y]))
+            .map_or_else(Default::default, |u| (u.has_tile_node(), u.rts_fields().tile_or_far()))
     }
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self.0, obj)
@@ -344,7 +344,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3] {
         super::unit_geom::position_of_in(self.0, unit)
     }
-    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: i32) -> bool {
+    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: ClassId) -> bool {
         uu_world_ops::editor_transport_takes(self, player, unit_type)
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {
@@ -403,7 +403,7 @@ impl UuWorld for Session<'_> {
                 (from[0], from[1]),
                 (to[0], to[1]),
                 window,
-                0xb,
+                crate::astar::kinds::MachineType::ATTACK,
                 limit as i32,
                 modifier,
                 sim_world,

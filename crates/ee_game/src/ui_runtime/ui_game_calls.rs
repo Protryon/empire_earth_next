@@ -3,6 +3,7 @@
 use crate::civilization::CivSource;
 use crate::hud::hud_views;
 use crate::iced_ui;
+use crate::iced_ui::ScreenId;
 use crate::physics::PhysicsTimer;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_calls::string;
@@ -38,13 +39,13 @@ impl<C: Cpp> GameHost<'_, C> {
 
 impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn pause_graphics(&mut self) {
-        pause_graphics(self.c);
+        pause_graphics(self.c, self.ui.owner);
     }
     fn resume_graphics(&mut self) {
-        self.c.ui_resume_graphics();
+        self.c.ui_resume_graphics(self.ui.owner);
     }
     fn graphics_paused(&mut self) -> bool {
-        self.c.ug_graphics_paused()
+        self.c.ug_graphics_paused(self.ui.owner)
     }
 
     fn set_screen_active(&mut self, active: bool, world: &mut World) {
@@ -179,14 +180,14 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.ug_wait_for_preload(self.ui.owner, world);
     }
     fn release_scene(&mut self, world: &mut World) {
-        let resume = !self.c.gfx_paused();
+        let resume = !self.c.gfx_paused(self.ui.owner);
         if resume {
-            pause_graphics(self.c);
+            pause_graphics(self.c, self.ui.owner);
         }
-        self.c.gfx_wait_for_queue();
+        self.c.gfx_wait_for_queue(self.ui.owner);
         self.c.gfx_release_scene(world, self.ui.owner);
         if resume {
-            self.c.gfx_post_resume();
+            self.c.gfx_post_resume(self.ui.owner);
         }
     }
     fn clear_actions(&mut self, world: &mut World) {
@@ -194,8 +195,8 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
 
     fn restart_ambient_sounds(&mut self) {
-        self.c.ambient_enable_from_settings();
-        self.c.ambient_restart();
+        self.c.ambient_enable_from_settings(self.ui.owner);
+        self.c.ambient_restart(self.ui.owner);
     }
     fn start_music(&mut self) {
         self.c.ug_music(self.ui.owner);
@@ -288,18 +289,18 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn pause_for_editor(&mut self) {
         self.c.server_pause();
         self.c.music_pause(self.ui.owner);
-        self.c.ambient_stop_sounds();
-        self.c.ambient_pause();
+        self.c.ambient_stop_sounds(self.ui.owner);
+        self.c.ambient_pause(self.ui.owner);
         crate::menu::chat_log_ffi::clear(self.ui.owner);
     }
 
     fn builder_music(&mut self) -> Vec<u8> {
         let mut file = Vec::new();
-        self.c.form_music(iced_ui::FORM_CIV_BUILDER, Out::of(&mut file));
+        self.c.form_music(ScreenId::CivBuilder, Out::of(&mut file));
         file
     }
     fn set_builder_music(&mut self, file: &[u8]) {
-        self.c.form_set_music(iced_ui::FORM_CIV_BUILDER, Text::of(file));
+        self.c.form_set_music(ScreenId::CivBuilder, Text::of(file));
     }
     fn can_buy_civilization(&mut self, world: &mut World) -> bool {
         self.c.ug_can_buy_civ(world)

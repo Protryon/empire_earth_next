@@ -6,17 +6,20 @@ use crate::ui_host::game_cpp::Cpp;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use crate::ui_runtime::window_events::WindowHost;
 
-pub(crate) struct Host<'a, C: Cpp + ?Sized>(pub &'a mut C);
+pub(crate) struct Host<'a, C: Cpp + ?Sized> {
+    pub c: &'a mut C,
+    pub owner: &'a crate::sim_world::WorldCell,
+}
 
 impl<C: Cpp + ?Sized> WindowHost for Host<'_, C> {
     fn lobby_shown(&mut self) -> bool {
-        self.0.lobby_shown()
+        self.c.lobby_shown()
     }
     fn lobby_open(&mut self) -> bool {
-        self.0.ui_lobby_open()
+        self.c.ui_lobby_open()
     }
     fn shut_lobby_down(&mut self) {
-        self.0.ui_lobby_shutdown();
+        self.c.ui_lobby_shutdown();
     }
 
     fn has_interface(&mut self) -> bool {
@@ -30,74 +33,74 @@ impl<C: Cpp + ?Sized> WindowHost for Host<'_, C> {
     }
 
     fn has_conductor(&mut self) -> bool {
-        self.0.gv_has_conductor()
+        self.c.gv_has_conductor()
     }
     fn music_volume(&mut self) -> f32 {
-        if self.0.gv_has_conductor() {
-            self.0.conductor_volume()
+        if self.c.gv_has_conductor() {
+            self.c.conductor_volume()
         } else {
             0.0
         }
     }
     fn set_music_volume(&mut self, volume: f32) {
-        self.0.ui_set_music_volume(volume);
+        self.c.ui_set_music_volume(volume);
     }
     fn has_sound(&mut self) -> bool {
-        self.0.sound_manager().is_some()
+        self.c.sound_manager().is_some()
     }
     fn master_volume(&mut self) -> f32 {
-        if self.0.sound_manager().is_some() {
-            self.0.master_volume()
+        if self.c.sound_manager().is_some() {
+            self.c.master_volume()
         } else {
             0.0
         }
     }
     fn set_master_volume(&mut self, volume: f32) {
-        self.0.ui_set_master_volume(volume);
+        self.c.ui_set_master_volume(volume);
     }
     fn set_muted(&mut self, muted: bool) {
-        self.0.ui_mute(muted);
+        self.c.ui_mute(muted);
     }
     fn mutes_in_background(&mut self) -> bool {
-        self.0.ui_mute_in_background()
+        self.c.ui_mute_in_background()
     }
 
     fn has_keyboard(&mut self) -> bool {
-        self.0.ui_has_keyboard()
+        self.c.ui_has_keyboard()
     }
     fn resume_keyboard(&mut self) {
-        self.0.keyboard_resume();
+        self.c.keyboard_resume();
     }
     fn suspend_keyboard(&mut self) {
-        self.0.keyboard_suspend();
+        self.c.keyboard_suspend();
     }
     fn has_mouse(&mut self) -> bool {
-        self.0.ui_has_mouse()
+        self.c.ui_has_mouse()
     }
     fn resume_mouse(&mut self) {
-        self.0.mouse_resume();
+        self.c.mouse_resume();
     }
     fn suspend_mouse(&mut self) {
-        self.0.mouse_suspend();
+        self.c.mouse_suspend();
     }
 
     fn has_window(&mut self) -> bool {
-        self.0.ui_has_window()
+        self.c.ui_has_window(self.owner)
     }
     fn has_window_and_mouse(&mut self) -> bool {
-        self.0.ui_has_window_and_mouse()
+        self.c.ui_has_window_and_mouse(self.owner)
     }
     fn place_mouse(&mut self, at: [i32; 2]) -> bool {
-        self.0.ui_place_mouse(at[0], at[1])
+        self.c.ui_place_mouse(at[0], at[1], self.owner)
     }
     fn center_mouse(&mut self) {
-        self.0.ui_center_mouse();
+        self.c.ui_center_mouse(self.owner);
     }
     fn full_screen(&mut self) -> bool {
-        self.0.ui_full_screen()
+        self.c.ui_full_screen()
     }
     fn minimize(&mut self) {
-        self.0.ui_minimize();
+        self.c.ui_minimize();
     }
 }
 
@@ -109,14 +112,14 @@ mod tests {
     #[test]
     fn the_volumes_need_their_managers() {
         let mut fake = Fake::default();
-        let mut h = Host(&mut fake);
+        let mut h = Host { c: &mut fake, owner: crate::sim_world::cell() };
         assert_eq!((h.music_volume(), h.master_volume()), (0.0, 0.0));
         assert!(!h.has_conductor() && !h.has_sound());
         assert_eq!(fake.calls(), "gv_has_conductor()\nsound_manager()\ngv_has_conductor()\nsound_manager()");
         let mut fake = Fake::default();
         fake.answer("gv_has_conductor", &[1, 1]).answer("conductor_volume", &[1]);
         fake.answer("sound_manager", &[3, 3]).answer("master_volume", &[1]);
-        let mut h = Host(&mut fake);
+        let mut h = Host { c: &mut fake, owner: crate::sim_world::cell() };
         assert_eq!((h.music_volume(), h.master_volume()), (1.0, 1.0));
         assert!(h.has_conductor() && h.has_sound());
         assert_eq!(
@@ -129,7 +132,7 @@ mod tests {
     fn the_window_and_the_devices() {
         let mut fake = Fake::default();
         fake.answer("ui_has_window", &[1]);
-        let mut h = Host(&mut fake);
+        let mut h = Host { c: &mut fake, owner: crate::sim_world::cell() };
         assert!(h.has_window() && !h.has_window_and_mouse() && !h.has_keyboard() && !h.has_mouse());
         h.set_master_volume(0.5);
         h.set_music_volume(0.25);

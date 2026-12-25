@@ -13,7 +13,7 @@ use crate::units::cls_host::ClsGame;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
 fn home_in(world: &crate::World, unit: Option<&crate::world::Unit>) -> Option<UnitHandle> {
-    unit.filter(|u| u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+    unit.filter(|u| u.rts.object_kind.is_complex())
         .and_then(|u| u.complex.home_base.and_then(|id| world.units().key_of(id)))
 }
 
@@ -237,7 +237,8 @@ fn flight_in(world: &crate::World, UnitQueries { class, unit }: UnitQueries) -> 
     let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
     let unit_type = super::rec::unit_and_class_in(world, unit)
         .and_then(|(_, class)| class)
-        .map_or(0, |c| u64::from(c.fields.unit_type));
+        .map(|c| c.fields.unit_type)
+        .unwrap_or_default();
     cr::FlightCommand { cruise, command: super::cls_air::flight_command(world, unit), unit_type }
 }
 

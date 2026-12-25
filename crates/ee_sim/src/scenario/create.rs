@@ -5,6 +5,7 @@
 
 #[cfg(not(test))]
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
@@ -21,7 +22,7 @@ use ee_data::known;
 #[derive(Clone, Copy)]
 pub(super) struct Source {
     pub player: i32,
-    pub class: i32,
+    pub class: ClassId,
     pub alive: bool,
 }
 
@@ -29,7 +30,7 @@ pub(super) struct Source {
 pub(super) struct CopyUnit {
     pub index: u32,
     pub player: i32,
-    pub class: i32,
+    pub class: ClassId,
 }
 
 /// A placement may change the object or its units. Keep the original
@@ -203,13 +204,11 @@ fn valid_source(map: &crate::world::Map, source: super::placement::PlacementSour
 /// Trees would additionally need forest membership maintenance.
 #[cfg(not(test))]
 fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: &EeScenarioObjectFields) -> bool {
-    const STONE_MINE: u32 = ee_data::known::unit::RES_STONE_MINE as u32;
-    const GOLD_MINE: u32 = ee_data::known::unit::RES_GOLD_MINE as u32;
     let c = &class.fields;
     let kind = match c.unit_type {
-        STONE_MINE => ResourceType::STONE,
-        GOLD_MINE => ResourceType::GOLD,
-        id if id == crate::unit_ids::EEUnitTypeID::kUnitTypeResForageBush as u32 => ResourceType::FOOD,
+        known::unit::RES_STONE_MINE => ResourceType::STONE,
+        known::unit::RES_GOLD_MINE => ResourceType::GOLD,
+        id if id == known::unit::RES_FORAGE_BUSH => ResourceType::FOOD,
         _ => return false,
     };
     if f.owner != 0
@@ -227,7 +226,7 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
         return false;
     }
     if f.has_attribute_check != 0
-        && !(c.unit_type == STONE_MINE
+        && !(c.unit_type == known::unit::RES_STONE_MINE
             && UnitAttribute::from_number(f.attribute) == Some(UnitAttribute::Resource(ResourceType::STONE))
             && exact_amount(f))
     {
@@ -275,7 +274,7 @@ fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
             || c.domains != Domains::LAND
             || c.is_complex != 1
             || c.tile_size != 1
-            || class.id().index() != c.unit_type as usize
+            || class.id().index() != c.unit_type.index()
             || world.units().key_of_opt(unit.unit.complex_unit) != unit.key()
             || !installed_class(world, player, class)
         {
@@ -320,7 +319,7 @@ pub(super) fn installed_creation(
     }
     let Some(class) = world.unit_classes().at(f.class as usize) else { return false };
     let c = &class.fields;
-    if c.unit_type != f.class {
+    if u32::from(c.unit_type.raw()) != f.class {
         return false;
     }
     if c.category == Category::kUnitCategoryResource {
@@ -453,28 +452,24 @@ fn installed_building(
     class: &crate::world::UnitClass,
     area: &super::elements::EESMArea,
 ) -> bool {
-    use crate::unit_ids::EEUnitTypeID::*;
-    const TEMPLE_OF_ZEUS: u32 = ee_data::known::unit::W_TEMPLE_OF_ZEUS as u32;
-    const IWO_JIMA_HILLTOP: u32 = ee_data::known::unit::IWO_JIMA_HILLTOP as u32;
     let c = &class.fields;
     if !crate::astar::cm_unit::supports_blocking_buildings(world) {
         return false;
     }
-    let tower = c.unit_type == kUnitTypeGuardTowerBronze as u32;
-    let wonder = c.unit_type == TEMPLE_OF_ZEUS;
-    let hill = c.unit_type == IWO_JIMA_HILLTOP;
+    let tower = c.unit_type == known::unit::B_GUARD_TOWER_BRONZE;
+    let wonder = c.unit_type == known::unit::W_TEMPLE_OF_ZEUS;
+    let hill = c.unit_type == known::unit::IWO_JIMA_HILLTOP;
     let ordinary = [
-        kUnitTypeBarracks,
-        kUnitTypeTownCenter,
-        kUnitTypeDock,
-        kUnitTypeArcheryRange,
-        kUnitTypeHospital,
-        kUnitTypeSiegeFactory,
-        kUnitTypeStable,
-        kUnitTypeCyberFactory,
+        known::unit::B_BARRACKS,
+        known::unit::B_TOWN_CENTER,
+        known::unit::B_DOCK,
+        known::unit::B_ARCHERY_RANGE,
+        known::unit::B_HOSPITAL,
+        known::unit::B_SIEGE_FACTORY,
+        known::unit::B_STABLE,
+        known::unit::B_CYBER_FACTORY,
     ]
-    .iter()
-    .any(|kind| *kind as u32 == c.unit_type);
+    .contains(&c.unit_type);
     let size = if ordinary {
         2
     } else if wonder {
@@ -594,7 +589,7 @@ pub(crate) fn installed_roster(
 #[cfg(not(test))]
 pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId, leader: &crate::world::Unit) -> bool {
     let Some(map) = world.map() else { return false };
-    let (x, y) = (leader.rts.tile_x, leader.rts.tile_y);
+    let (x, y) = leader.rts.tile_or_far().into();
     leader.rts.player == Some(seat)
         && map.tile(i64::from(x), i64::from(y)).is_some()
         && map.terrain.is_valid_tile(x as u32, y as u32)
@@ -605,13 +600,13 @@ pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId,
 /// class, player and ID capacity before dispatching its first point.
 #[cfg(not(test))]
 pub(crate) fn installed_path_points(world: &crate::World, seat: crate::ids::PlayerId, count: u32) -> bool {
-    use crate::unit_ids::{EEUnitCategory::kUnitCategoryAmbient, EEUnitTypeID::kUnitTypePathPoint};
+    use crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient;
     if !crate::units::rec::standalone_orders(world) {
         return false;
     }
     let Some(owner) = world.player(seat) else { return false };
-    let Some(class) = world.unit_classes().at(kUnitTypePathPoint as usize) else { return false };
-    class.fields.unit_type == kUnitTypePathPoint as u32
+    let Some(class) = world.unit_classes().get(known::unit::PATHPOINT) else { return false };
+    class.fields.unit_type == known::unit::PATHPOINT
         && class.fields.category == kUnitCategoryAmbient
         && class.fields.tile_size == 1
         && installed_class(world, owner, class)
@@ -650,7 +645,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             || !seen.insert(saved)
             || unit.rts.unit_id != saved
             || crate::ids::SavedUnitId::new(saved).player() != Some(slot)
-            || unit.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+            || !unit.rts.object_kind.is_complex()
             || unit.unit.complex_unit.and_then(|id| world.units().key_of(id)) != source.handle
             || !unit.rts.is_valid
             || unit.rts.is_queued_for_delete
@@ -715,9 +710,8 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         // damage calculation also needs the current unit's linked stats.
         if !(building || ((land || flare || ship) && c.tile_size == 1))
             || c.is_complex != 1
-            || class.id().index() != c.unit_type as usize
-            || unit.rts.tile_x != x
-            || unit.rts.tile_y != y
+            || class.id().index() != c.unit_type.index()
+            || unit.rts.tile_xy != Some([x, y])
             || !crate::units::uu_world::footprint_order([x, y], c.tile_size).all(|[tx, ty]| {
                 map.terrain.is_valid_tile(tx as u32, ty as u32)
                     && map.tile(tx.into(), ty.into()).zip(unit.key()).is_some_and(|(tile, key)| {
@@ -785,8 +779,8 @@ pub(super) fn create_new<H: Host + super::object_effects::ObjectEffects>(
                 continue;
             }
             let Some(unit_type) = h.pick_object_class(object, sim_world) else { continue };
-            if h.read(ScenarioRead::ClassExists(unit_type as i32), sim_world) != 0 {
-                h.create_unit(player, unit_type as i32, sim_world);
+            if h.read(ScenarioRead::ClassExists(unit_type.raw().into()), sim_world) != 0 {
+                h.create_unit(player, unit_type, sim_world);
             }
         }
     }
@@ -825,8 +819,8 @@ mod tests {
                 _ => panic!("read {op:?}"),
             }
         }
-        fn create_unit(&mut self, player: i32, unit_type: i32, _sim_world: &mut crate::World) {
-            self.log.push(format!("unit {player} {unit_type}"));
+        fn create_unit(&mut self, player: i32, unit_type: ClassId, _sim_world: &mut crate::World) {
+            self.log.push(format!("unit {player} {}", unit_type.raw()));
         }
     }
 
@@ -838,9 +832,9 @@ mod tests {
         let mut copies = Copies { next: 0, count: h.list.len() };
         while let Some(unit) = copies.next(h.list.iter().map(|&id| {
             let (alive, class, player) = h.units[id as usize];
-            Some(Source { player: player as i32, class: class as i32, alive: alive? })
+            Some(Source { player: player as i32, class: ClassId::new(class as u16), alive: alive? })
         })) {
-            h.log.push(format!("unit {} {} 0 {}", unit.player, unit.class, unit.index));
+            h.log.push(format!("unit {} {} 0 {}", unit.player, unit.class.raw(), unit.index));
         }
         false
     }
@@ -848,10 +842,16 @@ mod tests {
     #[test]
     fn copies_refresh_the_owner_and_ignore_new_members() {
         let mut scan = Copies { next: 0, count: 3 };
-        let dead = Some(Source { player: 2, class: 11, alive: false });
-        let live = Some(Source { player: 3, class: 12, alive: true });
-        assert_eq!(scan.next([dead, live, live].into_iter()), Some(CopyUnit { index: 1, player: 2, class: 12 }));
-        assert_eq!(scan.next([None, live, live].into_iter()), Some(CopyUnit { index: 2, player: 3, class: 12 }));
+        let dead = Some(Source { player: 2, class: ClassId::new(11), alive: false });
+        let live = Some(Source { player: 3, class: ClassId::new(12), alive: true });
+        assert_eq!(
+            scan.next([dead, live, live].into_iter()),
+            Some(CopyUnit { index: 1, player: 2, class: ClassId::new(12) })
+        );
+        assert_eq!(
+            scan.next([None, live, live].into_iter()),
+            Some(CopyUnit { index: 2, player: 3, class: ClassId::new(12) })
+        );
         assert_eq!(scan.next([None, live, live, live].into_iter()), None);
     }
 

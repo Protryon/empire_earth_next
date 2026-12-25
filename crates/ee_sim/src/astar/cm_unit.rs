@@ -6,8 +6,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-pub const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-
 /// What `CanGetTo` reads of the unit and its complex unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reach {
@@ -15,15 +13,16 @@ pub struct Reach {
     pub domains: Domains,
     pub can_space: bool,
     /// the complex unit's class: category, domains, type (None: no complex unit)
-    pub complex: Option<(EEUnitCategory, Domains, u64)>,
+    pub complex: Option<(EEUnitCategory, Domains, ClassId)>,
 }
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::order_terrain;
+use ee_data::known;
 
 /// Only assigning a missing planet or recording a footprint requires
 /// leaving the initial World read. All other routes finish in that read.
@@ -81,7 +80,7 @@ impl ReachInput {
             let kind = if domains.has(Domains::SEA) { PathRegion::WaterBody } else { PathRegion::Space };
             return Footprint { unit: self.complex, kind };
         }
-        if !domains.has(Domains::AIR) && unit_type != TYPE_AIRPORT {
+        if !domains.has(Domains::AIR) && unit_type != known::unit::B_AIRPORT {
             return Done(false);
         }
         if !self.space_map || !blocked {
@@ -115,7 +114,7 @@ impl ReachInput {
                 .map(|c| (c.category(), c.unit_class().fields.domains, c.unit_type())),
         };
         let tile = |v: crate::world::UnitView<'_>| {
-            let (x, y) = v.tile_xy();
+            let (x, y) = v.tile_or_far();
             (x as i32, y as i32)
         };
         Some(Self {

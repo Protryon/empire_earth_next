@@ -148,9 +148,6 @@ fn the_rest() {
     assert!(load_campaign(&mut f, b"Mine", sim_world));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
-    f.text("le_map_display", b"Large Islands");
-    assert_eq!(map_display(&mut f, LobbySource::Lobby, sim_world), b"Large Islands");
-    let mut f = Fake::default();
     start_local_server(&mut f, b"Me", crate::sim_world::cell());
     assert_eq!(f.log[4], "send_connection_request(\"Me\")");
 }

@@ -16,7 +16,7 @@ fn shot(category: EEUnitCategory, height: f32) -> (crate::World, Option<UnitClas
     kind.fields.category = category;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), kind);
     let mut u = Box::new(Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.tile = Some(crate::ids::TilePos::new(0, 0));
     u.complex.flight_time = 2000;
     u.complex.projectile_start.z = 10.;
@@ -88,7 +88,7 @@ fn only_a_missile_with_an_eligible_goal_yields_for_location() {
     assert_eq!(result.input.flight_time, 2000);
     assert_eq!(result.output.stage, 1);
     let mut base = crate::world::UnitClass::new();
-    base.fields.unit_type = 749;
+    base.fields.unit_type = ClassId::new(749);
     let launcher = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(launcher, base);
     world.units_mut().get_mut(id).unwrap().complex.launcher_class = Some(launcher);
@@ -111,8 +111,7 @@ fn impact_distinguishes_missing_publication_from_two_off_map_tiles() {
     let mut u = crate::world::Unit::new(false);
     u.complex.flight_time = 320;
     u.complex.projectile_start.z = 1.25;
-    u.rts.tile_x = 0;
-    u.rts.tile_y = 0;
+    u.rts.tile_xy = Some([0, 0]);
     u.rts.tile = None;
     let (id, handle) = world.units_mut().insert(Box::new(u), true);
     world.set_physics_rate(16, 1.);
@@ -156,14 +155,12 @@ fn attack_checks_the_whole_chain_even_when_the_goal_points_to_the_last_piece() {
     }
     let mut front = Box::new(Unit::new(true));
     front.unit.unit_class = Some(ClassId::new(1));
-    front.rts.tile_x = 0;
-    front.rts.tile_y = 0;
+    front.rts.tile_xy = Some([0, 0]);
     let (front, _) = world.units_mut().insert(front, true);
     let mut tail = Box::new(Unit::new(true));
     tail.unit.unit_class = Some(ClassId::new(2));
     tail.complex.previous_part = Some(front);
-    tail.rts.tile_x = 2;
-    tail.rts.tile_y = 2;
+    tail.rts.tile_xy = Some([2, 2]);
     tail.rts.tile = Some(TilePos::new(2, 2));
     let (tail, target) = world.units_mut().insert(tail, true);
     world.units_mut().get_mut(tail).unwrap().unit.complex_unit = Some(tail);
@@ -178,8 +175,7 @@ fn attack_checks_the_whole_chain_even_when_the_goal_points_to_the_last_piece() {
     );
     let mut shot = Box::new(Unit::new(true));
     shot.complex.goal_state = Some(goal);
-    shot.rts.tile_x = 1;
-    shot.rts.tile_y = 1;
+    shot.rts.tile_xy = Some([1, 1]);
     shot.rts.tile = Some(TilePos::new(1, 1));
     let (id, shot) = world.units_mut().insert(shot, true);
     let query = ImpactTarget::read(&world, Some(shot));

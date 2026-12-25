@@ -4,22 +4,25 @@
 //! texture between params 2 and 3, flashes to param 6 when its unit loses hit points and fades towards param 5,
 //! fading out over its last tenth. Both on `EEE3DRust` like `effect_rising.rs`.
 
-use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_record::FollowState;
-use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
+use crate::gfx::effect_aged::{load_aged, save_aged, timed_step, EeGfxTimedTick};
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::gfx::effect_host::EffectHost;
+use crate::gfx::effect_record::{EffectBase, FollowState};
+use crate::gfx::effect_state::{identity, EffectOf, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, timed_step, EeGfxTimedTick, EffectOf, EE_GFX_EFFECT_KIND_BLAST_WAVE};
-
-/// The shield.
-pub const EE_GFX_EFFECT_KIND_SHIELD: EffectKind = EffectKind(0x45);
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 
 /// The blast wave's and shield's smallest scale.
 const MIN_SCALE: f32 = 0.1;
+
+/// What the shield and the blast wave ask.
+pub trait FollowHost: EffectHost {
+    fn follow_unit(&mut self, r: &mut EffectBase);
+}
 
 /// `max(a, b)` as the Windows macro: `a > b ? a : b`.
 fn win_max(a: f32, b: f32) -> f32 {
@@ -31,15 +34,15 @@ fn win_max(a: f32, b: f32) -> f32 {
 }
 
 /// The blast wave's and shield's virtuals.
-pub(crate) fn follow<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
+pub(crate) fn follow<H: FollowHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, FollowState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
-    let blast = r.base.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE;
+    let blast = r.base.kind == GraphicKind::BLAST_WAVE;
     match op {
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             if blast {
                 {
                     r.own.aged.aging = true;
@@ -50,7 +53,7 @@ pub(crate) fn follow<H: Effect3DHost>(
             }
             Ok(())
         }
-        EeGfxEffect3DOp::CreateAt(p) => {
+        EffectOp::Start(EffectStart::At(p)) => {
             // the blast wave at a point
             {
                 let mut t = identity();
@@ -66,19 +69,20 @@ pub(crate) fn follow<H: Effect3DHost>(
             h.move_to_transformation(r.base);
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             if blast {
                 if g.has_unit {
                     h.follow_unit(r.base);
                 }
             } else {
+                let &EeGfxGraphicFacts { param5: opacity, .. } = g;
                 {
                     r.own.aged.age = 0.0;
                     let s = &mut r.own.shield;
                     s.hit_points = g.unit_hit_points;
-                    s.draw_opacity = g.param5;
-                    s.opacity = g.param5;
+                    s.draw_opacity = opacity;
+                    s.opacity = opacity;
                     s.scrolling_down = false;
                     s.scroll = 0.0;
                     s.draw_scroll = 0.0;
@@ -88,7 +92,7 @@ pub(crate) fn follow<H: Effect3DHost>(
             }
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 r.own.aged.draw_age = r.own.aged.age;
@@ -99,10 +103,10 @@ pub(crate) fn follow<H: Effect3DHost>(
                     r.own.aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 }
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        EeGfxEffect3DOp::Step if blast => {
+        EffectOp::Step if blast => {
             if g.has_unit {
                 h.follow_unit(r.base);
             }
@@ -115,7 +119,16 @@ pub(crate) fn follow<H: Effect3DHost>(
             };
             timed_step(r.base, &mut r.own.aged, &tick).map(|_| ())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
+            let &EeGfxGraphicFacts {
+                param1: scroll_speed,
+                param2: scroll_low,
+                param3: scroll_high,
+                param4: fading,
+                param5: opacity,
+                param6: hit_opacity,
+                ..
+            } = g;
             if g.unit_hit_points <= 0 {
                 return Err(Stop::Ended);
             }
@@ -124,16 +137,16 @@ pub(crate) fn follow<H: Effect3DHost>(
                 r.own.aged.age += elapsed / g.duration as f32;
                 let s = &mut r.own.shield;
                 if s.scrolling_down {
-                    if g.param2 > s.scroll {
+                    if scroll_low > s.scroll {
                         s.scrolling_down = false;
                     }
-                } else if g.param3 < s.scroll {
+                } else if scroll_high < s.scroll {
                     s.scrolling_down = true;
                 }
                 if s.scrolling_down {
-                    s.scroll -= g.param1 * elapsed;
+                    s.scroll -= scroll_speed * elapsed;
                 } else {
-                    s.scroll += g.param1 * elapsed;
+                    s.scroll += scroll_speed * elapsed;
                 }
                 r.own.aged.age
             };
@@ -142,9 +155,9 @@ pub(crate) fn follow<H: Effect3DHost>(
                 {
                     let s = &mut r.own.shield;
                     s.opacity = if s.hit_points > g.unit_hit_points {
-                        g.param6
+                        hit_opacity
                     } else {
-                        win_max(g.param5, s.opacity - g.param4)
+                        win_max(opacity, s.opacity - fading)
                     };
                     s.hit_points = g.unit_hit_points;
                 }
@@ -153,7 +166,7 @@ pub(crate) fn follow<H: Effect3DHost>(
                 Err(Stop::Ended)
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -225,13 +238,57 @@ fn draw_shield(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn 
 
 /// The blast wave or the shield.
 pub(crate) fn draw(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
-    if r.base.kind == EE_GFX_EFFECT_KIND_SHIELD {
+    if r.base.kind == GraphicKind::SHIELD {
         draw_shield(r, g, pictures, x);
     } else {
         draw_blast(r, g, pictures, x);
     }
 }
 
+/// The shield's state (`effect_follow.rs`): its texture scroll and direction, its opacity, its unit's hit points at
+/// the last tick, and the draw's copies.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EeGfxEffectShield {
+    /// saved
+    pub scroll: f32,
+    pub draw_scroll: f32,
+    /// saved
+    pub opacity: f32,
+    pub draw_opacity: f32,
+    /// saved
+    pub hit_points: i32,
+    /// saved from version 0.180
+    pub scrolling_down: bool,
+}
+
 #[cfg(test)]
 #[path = "effect_follow_tests.rs"]
 mod tests;
+
+/// `Load` or `Save`. The shield ignores the base's and the media's results; the blast wave ignores the base's only when
+/// it is loaded, and the media's error stops its load.
+pub(crate) fn follow_file<H: EffectHost, F: FileIo>(
+    load: bool,
+    before: Result<()>,
+    r: &mut EffectOf<'_, FollowState>,
+    f: &mut F,
+    version: SaveVersion,
+    h: &mut H,
+) -> Result<()> {
+    if r.base.kind == GraphicKind::SHIELD {
+        return if load {
+            let _ = h.load_media();
+            load_shield(r, f, version)
+        } else {
+            save_shield(r, f)
+        };
+    }
+    let aged = &mut EffectOf { base: &mut *r.base, own: &mut r.own.aged };
+    if load {
+        h.load_media()?;
+        load_aged(aged, f)
+    } else {
+        before?;
+        save_aged(aged, f)
+    }
+}

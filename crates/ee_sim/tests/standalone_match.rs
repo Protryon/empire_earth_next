@@ -5,7 +5,7 @@ use ee_sim::{
     scenario::{round::OfflineRound, stream::new_offline_manager},
     units::{
         game_over::OfflineVictory,
-        kinds::EE_OBJECT_UNIT,
+        kinds::ObjectKind,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
     },
     world::{game_hooks::WorldStore, Unit},
@@ -18,7 +18,7 @@ fn human() -> PlayerId {
 
 fn install_unit(world: &mut World) -> UnitId {
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.object_kind = ObjectKind::Unit;
     unit.rts.unit_id = SavedUnitId::from_parts(human(), 1).raw();
     unit.rts.player = Some(human());
     unit.unit.hit_points = 50;
@@ -183,7 +183,7 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
         Roster { seats: vec![seat], teams: Vec::new() }.install(world).unwrap();
         let mut class = UnitClass::new();
         class.fields.is_complex = 1;
-        class.fields.unit_type = 7;
+        class.fields.unit_type = ClassId::new(7);
         world.unit_classes_mut().insert(class_id, class);
     };
     let upgrade = |world: &mut World, hp| {
@@ -204,7 +204,7 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
     first.rts.unit_id = SavedUnitId::from_parts(human(), 129).raw();
     let id = SavedUnitId::from_parts(human(), 1);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.unit_id = id.raw();
     unit.rts.player = Some(human());
     unit.rts.previous = Some(head);

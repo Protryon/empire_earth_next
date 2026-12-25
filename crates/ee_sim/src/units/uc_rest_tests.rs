@@ -304,7 +304,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let id = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     actor.unit.unit_class = Some(id);
     let (key, unit) = world.units_mut().insert(actor, true);
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
@@ -338,7 +338,7 @@ fn registration_reads_pending_types_before_publishing_their_slots() {
         let handles = [table.alloc_pending(), table.alloc_pending()];
         for (handle, kind) in handles.into_iter().zip([4, 7]) {
             assert!(table.by_handle(handle).is_none());
-            table.by_handle_mut(handle).unwrap().fields.unit_type = kind;
+            table.by_handle_mut(handle).unwrap().fields.unit_type = ClassId::new(kind as u16);
         }
         table.register_pending(UnitClassHandle::fixture(usize::MAX));
         for handle in handles {
@@ -443,7 +443,8 @@ fn small_unit_bodies() {
 #[test]
 fn the_parts_follow_their_links() {
     let mut h = Mock::default();
-    h.previous_parts.extend([(3, 2), (2, 1)]);
+    h.previous_parts
+        .extend([(3, 2), (2, 1)].map(|(part, previous)| (UnitHandle::fixture(part), UnitHandle::fixture(previous))));
     assert_eq!(first_part(&mut h, Some(UnitHandle::fixture(3))), Some(UnitHandle::fixture(1)));
 }
 
@@ -466,7 +467,7 @@ fn healing_uses_base_sight_before_the_zero_range_fallback() {
     let stats = world.register_upgrade(stats);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.stats = Some(stats);
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.sight = 1.5;
     let (_, handle) = world.units_mut().insert(unit, false);
     assert_eq!(HealingRange::FromStats.resolve(&world, Some(handle)), 4.);
@@ -693,7 +694,7 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
     let table = world.unit_classes_mut();
     for (index, unit_type, domains, selectable) in [(1, 99, 0x81, true), (2, 12, 1, false), (3, 17, 4, true)] {
         let mut c = crate::world::UnitClass::new();
-        c.fields.unit_type = unit_type;
+        c.fields.unit_type = ClassId::new(unit_type as u16);
         c.fields.domains = Domains::from_bits(domains);
         c.fields.is_scenario_selectable = selectable;
         table.insert(crate::ids::ClassId::new(index), c);
@@ -704,8 +705,8 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
     assert_eq!(
         ScenarioUnitCatalog::snapshot(table).favorites(),
         [
-            ScenarioUnitType { unit_type: 17, domains: Domains::SEA },
-            ScenarioUnitType { unit_type: 99, domains: Domains::from_bits(0x81) },
+            ScenarioUnitType { unit_type: ClassId::new(17), domains: Domains::SEA },
+            ScenarioUnitType { unit_type: ClassId::new(99), domains: Domains::from_bits(0x81) },
         ]
     );
 }
@@ -726,10 +727,8 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     assert_eq!(ScenarioUnitCatalog::snapshot(&table).objects(), expected);
 
     let catalog = ScenarioUnitCatalog::snapshot(&table);
-    assert_eq!(catalog.class_name(5), Some(105));
-    assert_eq!(catalog.class_name(-1), None);
-    assert_eq!(catalog.class_name(8), None);
-    assert_eq!(catalog.class_name(65543), None);
+    assert_eq!(catalog.class_name(ClassId::new(5)), Some(105));
+    assert_eq!(catalog.class_name(ClassId::new(8)), None);
     let mut zero = crate::world::UnitClass::new();
     zero.fields.name_string_id = 42;
     zero.fields.is_scenario_selectable = true;

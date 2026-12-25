@@ -4,7 +4,7 @@ use crate::commands::game_actions_host::SelectHost;
 use crate::lle::nemsg::{make_fixed, NetMessage};
 use crate::sim_world::WorldCell;
 use ee_sim::ids::{ClassId, UnitHandle, UnitId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::EEUnitGoalKind;
 use std::panic::Location;
 
@@ -20,15 +20,15 @@ impl Host {
     }
 }
 impl SelectHost for Host {
-    fn record(&mut self, _: EEMessageID, _: &[ActionValue]) -> NetMessage {
-        make_fixed(0x39, &[])
+    fn record(&mut self, _: GameMessageKind, _: &[ActionValue]) -> NetMessage {
+        make_fixed(ee_sim::message_ids::EngineMessageKind::ClientRequestPause, &[])
     }
     fn select_units(
         &mut self,
         _: &mut EeScreensGaFields,
         _: ee_base::math::types::GeRectangle,
         _: Option<ClassId>,
-        _: EEMessageID,
+        _: GameMessageKind,
         _: &mut ee_sim::World,
     ) -> Option<NetMessage> {
         unreachable!()
@@ -62,7 +62,7 @@ fn host(state: usize, female: bool) -> Host {
     let (id, hit) = owner.update(Location::caller(), |w| {
         let mut unit = Box::new(ee_sim::world::Unit::new(true));
         unit.rts.is_valid = true;
-        unit.rts.object_kind.value = 2;
+        unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = if female { 16777238 } else { 16777239 };
         unit.unit.hit_points = if state == 5 { 0 } else { 50 };
         let (id, h) = w.units_mut().insert(unit, false);

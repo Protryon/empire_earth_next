@@ -3,13 +3,14 @@
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, TechNodeId};
-use crate::tech::pricing::PreparedCost;
+use crate::tech::pricing::{producer_number, PreparedCost};
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
 #[derive(Clone, Copy)]
 pub struct Price {
     pub node: Option<TechNodeId>,
-    pub unit_class: i32,
+    /// What would make it; an improvement is priced without one.
+    pub unit_class: Option<ClassId>,
 }
 
 /// Raw prices do not open an economy capture scope. A caller combining
@@ -20,7 +21,7 @@ impl Price {
         let data = self.node.and_then(|node| world.tech().node_data(node));
         let technology = data.map_or(0, |data| data.fields.id.raw());
         let whole = |n: i32| ScriptValue::Whole(n.into());
-        [world.script_player(player), whole(technology), whole(self.unit_class)]
+        [world.script_player(player), whole(technology), whole(producer_number(self.unit_class))]
     }
 
     /// Whether a mod took the payment over: then nothing is taken.

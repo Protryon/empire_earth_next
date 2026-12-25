@@ -247,13 +247,14 @@ impl Member {
             }
             let stats = u.unit.stats.and_then(|stats| world.upgrade(stats));
             stats.is_some_and(|stats| stats.fields.max_velocity != 0.0)
-                || u.unit.unit_class.and_then(|class| world.class(class)).is_some_and(|class| {
-                    class.fields.unit_type == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
-                })
+                || u.unit
+                    .unit_class
+                    .and_then(|class| world.class(class))
+                    .is_some_and(|class| class.fields.unit_type == known::unit::B_AIRPORT)
         });
         Some(Self {
             mobile,
-            tile: unit.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y))),
+            tile: unit.map_or((0, 0), |u| u.rts.tile_or_far().map(i64::from).into()),
             goal: unit.and_then(|u| u.complex.goal_state).and_then(|g| world.goals().kind(g)),
             ground: MemberFilter::GroundAttackers.matches_object(world, id),
             citizen: MemberFilter::Citizens.matches_object(world, id),
@@ -709,7 +710,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log_route(route);
         route
     }
-    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
+    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> Option<ClassId> {
         self.game.command_unit_type(unit, sim_world)
     }
     fn group_spread_around_tile(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {
@@ -866,7 +867,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         technology: TechnologyId,
         builder: super::host::BuildingRequest,
         sim_world: &mut crate::World,
-    ) -> Option<(u32, i32, i32)> {
+    ) -> Option<(u32, ClassId, i32)> {
         use super::host::BuildingRequest;
         let unit = builder.first(|group| self.groups[tag(group)].first().copied())?;
         let choice = self.game.building_technology(player, technology, BuildingRequest::Preview(unit), sim_world);
@@ -876,7 +877,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             pid,
             technology.raw() as u32,
             u32::from(choice.is_some()),
-            choice.map_or(-1, |(_, class, _)| class) as u32,
+            choice.map_or(u32::MAX, |(_, class, _)| class.raw().into()),
         ]);
         if let Some((_, known::unit::B_CAPITOL, n)) = choice {
             self.log(&[CAPITOLS, pid, n as u32]);
@@ -892,12 +893,19 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn can_place_on_tile(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         [x, y]: [i64; 2],
         sim_world: &crate::World,
     ) -> bool {
         let r = self.game.can_place_on_tile(player, unit_type, [x, y], sim_world);
-        self.log(&[CAN_PLACE, self.game.pid(self.inputs, player), unit_type as u32, x as u32, y as u32, u32::from(r)]);
+        self.log(&[
+            CAN_PLACE,
+            self.game.pid(self.inputs, player),
+            unit_type.raw() as u32,
+            x as u32,
+            y as u32,
+            u32::from(r),
+        ]);
         true
     }
     fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>, sim_world: &mut crate::World) {
@@ -994,7 +1002,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             CONTAINS,
             self.game.pid(self.inputs, player),
             technology.raw() as u32,
-            result.kind as u32,
+            result.kind.map_or(u32::MAX, |kind| kind.raw().into()),
             u32::from(result.contains),
         ]);
         if let Some((p, c)) = result.power {
@@ -1090,7 +1098,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn next_rally_member(
         &mut self,
         units: &mut std::vec::IntoIter<u32>,
-        building_type: i64,
+        building_type: Option<ClassId>,
         sim_world: &crate::World,
     ) -> Option<(u32, bool)> {
         self.game.next_rally_member(units, building_type, sim_world)
@@ -1258,11 +1266,11 @@ impl<G: SweepReads> crate::units::host::ConstructionHost for DryHost<'_, G> {
     fn make_building(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         [x, y]: [i64; 2],
         _sim_world: &mut crate::World,
     ) -> u32 {
-        self.log(&[MAKE_BUILDING, self.game.pid(self.inputs, player), unit_type as u32, x as u32, y as u32]);
+        self.log(&[MAKE_BUILDING, self.game.pid(self.inputs, player), unit_type.raw() as u32, x as u32, y as u32]);
         DRY_BUILDING
     }
     fn hack_create_building(

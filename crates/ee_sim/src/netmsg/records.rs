@@ -1,228 +1,242 @@
-//! The game messages without a C++ class of their own (RUST_PLAN R5b.4, game messages round 3): `EEMRecord`
-//! (ee/EEMessage.h) carries any of these types: its codec class's fixed members after the selection id, packed in wire
-//! order in a byte record, and at most one string (round 4: the chat lines, the lobby's options and slots), kept beside
-//! the record (`mString`); round 5: at most one list (records of a size: unit ids, civilization upgrades) or blob (the
-//! box selection's compressed units), kept beside it too (`mList`), and members that are not on the wire (`locals`: the
-//! box selection's rectangle and unit type, which the scenario editor reads). The callers ask here for the layout, the
-//! type's flags, its send-to-all-and-wait member, its response rule and its debug label. The classes these types had
-//! (`EEMCheatCode`, `EEMPayTribute`, ...) were touched only by their senders' constructors, their own `Execute` and the
-//! capture (which reads every message through its codec slots).
+//! The game messages as one data class (`EEMRecord`, ee/EEMessage.h; RUST_PLAN R5b.4, game messages rounds 3 to 5): a
+//! message is its layout's fixed members after the selection id, packed in wire order in a byte record, and beside the
+//! record at most one string and at most one list or blob. Here is what each type is beyond its layout: its flags, its
+//! label, its members that are not on the wire, its send-to-all-and-wait member and its response rule.
 
-use crate::netmsg::classes::*;
-use crate::netmsg::schema::{Field, Kind};
+use crate::message_ids::GameMessageKind as Kind;
+use crate::netmsg::classes;
+use crate::netmsg::schema::{self, Field, MsgClass};
 
-/// `GetCanSendWhilePaused` answers true.
-pub const EE_NETMSG_RECORD_PAUSED: u8 = 1;
-/// A sender's message may be sent while the local player is out (`EEMessage::mCanSendWhenOut`; an imported one never).
-pub const EE_NETMSG_RECORD_WHEN_OUT: u8 = 2;
 /// The record's room: at least the largest record type's fixed members after the selection id
 /// (`EEMFullGameOptions`' 48 bytes).
 pub const EE_NETMSG_RECORD_BYTES: usize = 64;
 
-const PAUSED: u8 = EE_NETMSG_RECORD_PAUSED;
-const WHEN_OUT: u8 = EE_NETMSG_RECORD_WHEN_OUT;
-
-/// One record type: its codec class, its message type when the class has several (0: the class's one type in
-/// `TYPES`), its flags, its label (`GetMessageLabel`); round 5: its members that are
-/// not on the wire (after the wire's), its send-to-all-and-wait member (0: none) and its response rule (`IsResponse`:
-/// the response's type, 0 for none, then this message's member and the response's, equal as 32-bit integers).
-pub struct RecordType {
-    pub class: u32,
-    pub message_type: u8,
-    pub flags: u8,
-    pub label: &'static str,
-    pub locals: &'static [Field],
-    pub wait_field: u8,
-    pub response: (u8, u8, u8),
-}
-
-const fn rec(class: u32, flags: u8, label: &'static str) -> RecordType {
-    RecordType { class, message_type: 0, flags, label, locals: &[], wait_field: 0, response: (0, 0, 0) }
-}
-
-/// A record type of a class that several message types share (`EEMAddUnitToSelectedGroup`'s toggle and Always
-/// Add), or of a type that is in no `TYPES` row (`EEMEndCinematic`'s 0x9d: the factory builds none).
-const fn rec_type(class: u32, message_type: u8, flags: u8, label: &'static str) -> RecordType {
-    RecordType { class, message_type, flags, label, locals: &[], wait_field: 0, response: (0, 0, 0) }
-}
-
-/// The box selection's members that are not on the wire: the picked rectangle and the unit type (the scenario
-/// editor's lasso reads both from its message).
-static SELECT_UNITS_LOCALS: [Field; 2] = [Field::new("mRectangle", Kind::Raw(16)), Field::new("mL30", Kind::I32)];
-
-/// The box selections (0x4e, and the two the lasso builds with Shift and Control): sent paused and while out.
-const fn select_units(message_type: u8, label: &'static str) -> RecordType {
-    RecordType {
-        locals: &SELECT_UNITS_LOCALS,
-        ..rec_type(EE_NETMSG_SELECT_UNITS, message_type, PAUSED | WHEN_OUT, label)
-    }
-}
-
-/// The record types, by codec class (a `rec` row: the class's one message type in `TYPES`; a `rec_type` row names
-/// its type).
-pub static RECORD_TYPES: [RecordType; 105] = [
-    rec(EE_NETMSG_ADD_REMOVE_RESOURCES, PAUSED, "Add Remove Resources"),
-    rec(EE_NETMSG_ATTACK_PLAYERS, 0, "Attack Players"),
-    rec(EE_NETMSG_CAMERA_LOCATION_INFO, 0, "Camera Location"),
-    rec(EE_NETMSG_CHANGE_SELECTED_UNIT_COLLISION_SPHERE, 0, "ChangeSelectedUnitCollisionSphere"),
-    rec(EE_NETMSG_CHEAT_CODE, 0, "Cheat Code"),
-    rec(EE_NETMSG_ENTER_SHIFT_MODE, 0, "Enter Shift Mode"),
-    rec(EE_NETMSG_GAME_SPEED, 0, "Game Speed"),
-    rec(EE_NETMSG_HALT_SELECTED_GROUP, 0, "Halt Selected Group"),
-    rec(EE_NETMSG_INCREMENT_EPIC, 0, "Increment Epic"),
-    rec(EE_NETMSG_INCREMENT_RALLY_TIMER, 0, "Increment Rally Timer"),
-    rec(EE_NETMSG_LAG_STATUS, WHEN_OUT, "Lag Status"),
-    rec(EE_NETMSG_LOAD_MAIN_SCREEN, PAUSED | WHEN_OUT, "Load Main Screen"),
-    rec(EE_NETMSG_LOAD_MAIN_SCREEN_RESPONSE, PAUSED | WHEN_OUT, "Load Main Screen Response"),
-    rec(EE_NETMSG_LOAD_OR_SAVE_GAME_RESPONSE, PAUSED | WHEN_OUT, "Load or Save Repsponse"),
-    rec(EE_NETMSG_LOAD_PERCENT, 0, "Load Percent"),
-    rec(EE_NETMSG_LOAD_UNIT_DATA, PAUSED, "Load Unit Data"),
-    rec(EE_NETMSG_MIGRATION_SLOT_INFO, WHEN_OUT, "Migration Slot Info"),
-    rec(EE_NETMSG_PAY_TRIBUTE, PAUSED, "Pay Tribute"),
-    rec(EE_NETMSG_PLAYER_INFORMATION, PAUSED, "Player Information"),
-    rec(EE_NETMSG_RECORD_FRAMES, 0, "Record Frames"),
-    rec(EE_NETMSG_REMOVE_IMPROVEMENT, 0, "Remove Improvement"),
-    rec(EE_NETMSG_REMOVE_UNIT_FROM_SELECTED_GROUP, PAUSED | WHEN_OUT, "Remove Unit From Selected Group"),
-    rec(EE_NETMSG_RETURN_TO_BASE, 0, "Return To Base"),
-    rec(EE_NETMSG_SAVED_GROUP_ADD_SELECTION, PAUSED | WHEN_OUT, "Add Selection To Saved Group"),
-    rec(EE_NETMSG_SAVED_GROUP_CLEAR, 0, "Clear Saved Group"),
-    rec(EE_NETMSG_SAVED_GROUP_CREATE, 0, "Create Saved Group"),
-    rec(EE_NETMSG_SAVED_GROUP_SELECT, PAUSED | WHEN_OUT, "Select Saved Group"),
-    rec(EE_NETMSG_SCRAMBLE_AIRCRAFT, 0, "Scramble Aircraft"),
-    rec(EE_NETMSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, PAUSED, "Select Custom Player For Chat"),
-    rec(EE_NETMSG_SELECT_PLAYER_CHAT_TYPE, PAUSED, "Select Player Chat Type"),
-    rec(EE_NETMSG_SELECT_UNIT, PAUSED | WHEN_OUT, "Select Unit"),
-    rec(EE_NETMSG_SEND_FLARE, 0, "Send Flare"),
-    rec(EE_NETMSG_SET_AIRPORT_COMMAND, 0, "Set Airport Command"),
-    rec(EE_NETMSG_SET_DIPLOMATIC_STANCE, PAUSED, "Set Diplomatic Stance"),
-    rec(EE_NETMSG_SET_WATER_LEVEL, 0, "Set Water Level"),
-    rec(EE_NETMSG_SNAP_TO_DAYLIGHT, 0, "Snap to Daylight"),
-    rec(EE_NETMSG_TOGGLE_COLLISION_DETECTION, 0, "Toggle Collision Detection"),
-    rec(EE_NETMSG_TOGGLE_DAY_NIGHT, 0, "Toggle Day/Night"),
-    rec(EE_NETMSG_UPDATE_PING_STAT, PAUSED, "Update Ping Stat"),
-    rec(EE_NETMSG_ZOOM_INFO, 0, "Zoom Info"),
-    // the member-less ones
-    rec(EE_NETMSG_CLEAR_AIRPORT_COMMANDS, 0, "Clear Airport Commands"),
-    rec(EE_NETMSG_DISBAND, 0, "Disband"),
-    rec(EE_NETMSG_GAME_RESTARTING, PAUSED | WHEN_OUT, "Game Restarting"),
-    rec(EE_NETMSG_GO_FANATIC, 0, "Go Fanatic"),
-    rec(EE_NETMSG_J_I_T_MANUFACTURING, 0, "JIT Manufacturing"),
-    rec(EE_NETMSG_RESIGN, PAUSED | WHEN_OUT, "Resign"),
-    rec(EE_NETMSG_SELF_DESTRUCT, 0, "Self Destruct"),
-    rec(EE_NETMSG_UNSELECT_ALL_UNITS, PAUSED | WHEN_OUT, "Unselect All Units"),
-    rec(EE_NETMSG_EXPLORE, 0, "Explore"),
-    rec(EE_NETMSG_STOP_ACTIVE_GROUP, 0, "Stop Active Group"),
-    rec(EE_NETMSG_MAKE_WORLD_VISIBLE, 0, "Make World Visible"),
-    // round 4: the unit orders (the physics' order log reads them through the record)
-    rec(EE_NETMSG_ADD_PATROL_POINT, 0, "Add Patrol Point"),
-    rec(EE_NETMSG_ATTACK_GROUND, 0, "Attack Ground"),
-    rec(EE_NETMSG_ATTACK_UNIT, 0, "Attack Unit"),
-    rec(EE_NETMSG_BUILD_GATE, 0, "Build Gate"),
-    rec(EE_NETMSG_BUILD_UNIT, 0, "Build Unit"),
-    rec(EE_NETMSG_BUILD_WALL, 0, "Build Wall"),
-    rec(EE_NETMSG_CHANGE_FORMATION, 0, "ChangeFormation"),
-    rec(EE_NETMSG_DROPOFF_RESOURCE, 0, "Dropoff Resource"),
-    rec(EE_NETMSG_GATHER_RESOURCE, 0, "Gather Resource"),
-    rec(EE_NETMSG_HEAL_UNIT, 0, "Heal Unit"),
-    rec(EE_NETMSG_IMMEDIATE_CARGO_UNLOAD, 0, "Immediate Cargo Unload"),
-    rec(EE_NETMSG_IMPROVE_UNIT, 0, "Upgrade Unit"),
-    rec(EE_NETMSG_LOAD_GARRISON, 0, "Load Unit(s) Into Garrison"),
-    rec(EE_NETMSG_LOAD_TRANSPORT, 0, "Load Unit(s) Into Transport"),
-    rec(EE_NETMSG_PACK_UNPACK, 0, "Pack Unpack"),
-    rec(EE_NETMSG_PATH_TO, 0, "Path To"),
-    rec(EE_NETMSG_REPAIR_UNIT, 0, "Repair Unit"),
-    rec(EE_NETMSG_RESEARCH_TECHNOLOGY, 0, "Research Technology"),
-    rec(EE_NETMSG_SET_RALLY_GOAL, 0, "Set Rally Goal"),
-    rec(EE_NETMSG_SET_UNIT_BEHAVIOR, 0, "Set Unit Behavior"),
-    rec(EE_NETMSG_UNLOAD_TRANSPORT, 0, "Unload Unit(s) From Transport"),
-    // round 4: the Lua AI's stack messages with members
-    rec(EE_NETMSG_EXCHANGE_RESOURCES, 0, "Exchange Resources"),
-    rec(EE_NETMSG_HACK_A_NEW_UNIT, 0, "Hack A New Unit"),
-    rec(EE_NETMSG_KILL_UNIT, 0, "Delete Unit"),
-    rec(EE_NETMSG_LOCK_UNLOCK, 0, "Lock Unlock"),
-    rec(EE_NETMSG_REMOVE_TECHNOLOGY, 0, "Remove Technology"),
-    rec(EE_NETMSG_SMART_FARMERS, 0, "Smart Farmers"),
-    // round 4: the out-of-line constructors elsewhere, the other readers' types, the selection toggles
-    rec(EE_NETMSG_CAST_CALAMITY, 0, "Cast Calamity"),
-    rec(EE_NETMSG_CIV_TIMER_EXPIRED, 0, "Civ Timer Expired"),
-    rec(EE_NETMSG_EXIT_SHIFT_MODE, 0, "Exit Shift Mode"),
-    rec(EE_NETMSG_PATROL, 0, "Patrol"),
-    rec(EE_NETMSG_REPLANT_FARMS, 0, "Replant Farms"),
-    rec(EE_NETMSG_REPORT_STATISTICS, 0, "Report Statistics"),
-    rec(EE_NETMSG_SELECT_PATROL_GROUP, 0, "Select Patrol Group"),
-    rec(EE_NETMSG_START_LOADING_RESPONSE, PAUSED | WHEN_OUT, "Start Loading Response"),
-    rec_type(EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP, 0x49, PAUSED | WHEN_OUT, "Add Unit To Selected Group"),
-    rec_type(EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP, 0x76, PAUSED | WHEN_OUT, "Always Add Units To Selected Group"),
-    rec_type(EE_NETMSG_END_CINEMATIC, 0x9d, 0, "End Cinematic"),
-    // round 4: the types with one string member
-    rec(EE_NETMSG_CHAT, 0, "Chat"),
-    rec(EE_NETMSG_FULL_GAME_OPTIONS, 0, "Full Game Options"),
-    rec(EE_NETMSG_FULL_PLAYER_INFORMATION, PAUSED, "Full Player Information"),
-    rec(EE_NETMSG_GAME_OPTIONS, 0, "Game Options"),
-    rec(EE_NETMSG_IN_GAME_CHAT, PAUSED | WHEN_OUT, "In Game Chat"),
-    rec(EE_NETMSG_PLAYER_SLOT_INFO, WHEN_OUT, "Player Slot Info"),
-    // round 5: the eight with a list, a blob or a rule
-    select_units(0x4e, "Select Units"),
-    select_units(0x4f, "Add Units To Selected Group"),
-    select_units(0x50, "Remove Units From Selected Group"),
-    rec(EE_NETMSG_SELECT_THESE_UNITS, PAUSED | WHEN_OUT, "Select These Units"),
-    rec_type(EE_NETMSG_CIV_UPGRADES, 0x7e, PAUSED, "Civilization Builder requesting upgrades from server"),
-    rec_type(
-        EE_NETMSG_CIV_UPGRADES,
-        0x7f,
-        PAUSED | WHEN_OUT,
-        "Civilization Builder upgrades validated and purchased from server",
-    ),
-    // the wait id is member 6; the response (0x9a) answers this request's tick (member 3) with its member 1
-    RecordType {
-        wait_field: 6,
-        response: (0x9a, 3, 1),
-        ..rec(EE_NETMSG_LOAD_OR_SAVE_GAME, PAUSED | WHEN_OUT, "Load or Save")
-    },
-    rec(EE_NETMSG_START_LOADING, PAUSED, "Start Loading"),
-    // port
-    rec(EE_NETMSG_COMPUTER_AI, 0, "Computer AI"),
-    rec(EE_NETMSG_MOD_COMMAND, 0, "Mod Command"),
-];
-
-/// The record type of a message type, if it is one: a row naming the type, else the row of the type's class.
-pub fn record_type(message_type: u8) -> Option<&'static RecordType> {
-    if let Some(r) = RECORD_TYPES.iter().find(|r| r.message_type != 0 && r.message_type == message_type) {
-        return Some(r);
-    }
-    let class = TYPES.iter().find(|t| t.0 == message_type)?.1;
-    RECORD_TYPES.iter().find(|r| r.class == class && r.message_type == 0)
-}
-
-/// A record member: its kind (`EE_NETMSG_RECORD_FIELD_*`, NONE past the last member), its offset in the record and
-/// its size.
+/// What answers a message (`IsResponse`): a message of this kind whose member `theirs` equals this one's member `mine`,
+/// both 32-bit integers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeNetMsgRecordField {
-    pub kind: u8,
-    pub offset: u32,
-    pub size: u32,
+pub struct Response<K> {
+    pub kind: K,
+    pub mine: u32,
+    pub theirs: u32,
 }
 
-/// No such member.
-pub const EE_NETMSG_RECORD_FIELD_NONE: u8 = 0;
-/// An integer (U8, U16, I32, U32): a sender's value is truncated to its size.
-pub const EE_NETMSG_RECORD_FIELD_INTEGER: u8 = 1;
-/// A `bool`: a sender's value is stored as value != 0.
-pub const EE_NETMSG_RECORD_FIELD_BOOL: u8 = 2;
-/// A `float`.
-pub const EE_NETMSG_RECORD_FIELD_FLOAT: u8 = 3;
-/// A `GE2DPoint` (two floats).
-pub const EE_NETMSG_RECORD_FIELD_POINT: u8 = 4;
-/// A `GEVector` (three floats).
-pub const EE_NETMSG_RECORD_FIELD_VECTOR: u8 = 5;
-/// The type's string (the message's `mString`, not in the record: offset and size 0 of it).
-pub const EE_NETMSG_RECORD_FIELD_STRING: u8 = 6;
-/// The type's list (the message's `mList`, not in the record: offset 0, size one record's).
-pub const EE_NETMSG_RECORD_FIELD_LIST: u8 = 7;
-/// The type's blob (the message's `mList`, as many bytes as the member before it says: offset 0, size 1).
-pub const EE_NETMSG_RECORD_FIELD_BLOB: u8 = 8;
-/// A member that is not on the wire, as bytes (the box selection's rectangle).
-pub const EE_NETMSG_RECORD_FIELD_RAW: u8 = 9;
+/// When the game may send a message of a type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sending {
+    /// `GetCanSendWhilePaused`
+    pub while_paused: bool,
+    /// While the local player is out (`EEMessage::mCanSendWhenOut`; an imported message never).
+    pub when_out: bool,
+}
+
+const PLAYING: Sending = Sending { while_paused: false, when_out: false };
+const PAUSED: Sending = Sending { while_paused: true, when_out: false };
+const WHEN_OUT: Sending = Sending { while_paused: false, when_out: true };
+const ALWAYS: Sending = Sending { while_paused: true, when_out: true };
+
+/// What a type of game message is.
+#[derive(Debug)]
+pub struct GameMessageType {
+    pub class: &'static MsgClass,
+    pub sending: Sending,
+    /// `GetMessageLabel`
+    pub label: &'static str,
+    /// The members that are not on the wire; they follow the wire's in the record.
+    locals: &'static [Field],
+    /// The member that holds the send-to-all-and-wait id.
+    pub wait_field: Option<u32>,
+    pub response: Option<Response<Kind>>,
+}
+
+const fn rec(class: &'static MsgClass, sending: Sending, label: &'static str) -> GameMessageType {
+    GameMessageType { class, sending, label, locals: &[], wait_field: None, response: None }
+}
+
+/// The box selections. The rectangle picked and the unit type stay off the wire: the scenario editor's lasso reads both
+/// from its message.
+const fn select_units(label: &'static str) -> GameMessageType {
+    const LOCALS: &[Field] = &[Field::new("mRectangle", schema::Kind::Raw(16)), Field::new("mL30", schema::Kind::I32)];
+    GameMessageType { locals: LOCALS, ..rec(classes::SELECT_UNITS, ALWAYS, label) }
+}
+
+/// The response answers this request's tick.
+const LOAD_OR_SAVE_GAME: GameMessageType = GameMessageType {
+    wait_field: Some(6),
+    response: Some(Response { kind: Kind::LoadOrSaveGameResponse, mine: 3, theirs: 1 }),
+    ..rec(classes::LOAD_OR_SAVE_GAME, ALWAYS, "Load or Save")
+};
+
+pub fn info(kind: Kind) -> &'static GameMessageType {
+    match kind {
+        Kind::PayTribute => const { &rec(classes::PAY_TRIBUTE, PAUSED, "Pay Tribute") },
+        Kind::SelectUnit => const { &rec(classes::SELECT_UNIT, ALWAYS, "Select Unit") },
+        Kind::AddUnitToSelectedGroup => {
+            const { &rec(classes::ADD_UNIT_TO_SELECTED_GROUP, ALWAYS, "Add Unit To Selected Group") }
+        }
+        Kind::RemoveUnitFromSelectedGroup => {
+            const { &rec(classes::REMOVE_UNIT_FROM_SELECTED_GROUP, ALWAYS, "Remove Unit From Selected Group") }
+        }
+        Kind::UnselectAllUnits => const { &rec(classes::UNSELECT_ALL_UNITS, ALWAYS, "Unselect All Units") },
+        Kind::AttackUnit => const { &rec(classes::ATTACK_UNIT, PLAYING, "Attack Unit") },
+        Kind::PathTo => const { &rec(classes::PATH_TO, PLAYING, "Path To") },
+        Kind::SelectUnits => const { &select_units("Select Units") },
+        Kind::AddUnitsToSelectedGroup => const { &select_units("Add Units To Selected Group") },
+        Kind::AddAndRemoveUnitsFromSelectedGroup => const { &select_units("Remove Units From Selected Group") },
+        Kind::GatherResource => const { &rec(classes::GATHER_RESOURCE, PLAYING, "Gather Resource") },
+        Kind::ResearchTechnology => const { &rec(classes::RESEARCH_TECHNOLOGY, PLAYING, "Research Technology") },
+        Kind::RemoveTechnology => const { &rec(classes::REMOVE_TECHNOLOGY, PLAYING, "Remove Technology") },
+        Kind::SetWaterLevel => const { &rec(classes::SET_WATER_LEVEL, PLAYING, "Set Water Level") },
+        Kind::MakeWorldVisible => const { &rec(classes::MAKE_WORLD_VISIBLE, PLAYING, "Make World Visible") },
+        Kind::BuildUnit => const { &rec(classes::BUILD_UNIT, PLAYING, "Build Unit") },
+        Kind::RepairUnit => const { &rec(classes::REPAIR_UNIT, PLAYING, "Repair Unit") },
+        Kind::HaltSelectedGroup => const { &rec(classes::HALT_SELECTED_GROUP, PLAYING, "Halt Selected Group") },
+        Kind::BuildWall => const { &rec(classes::BUILD_WALL, PLAYING, "Build Wall") },
+        Kind::Chat => const { &rec(classes::CHAT, PLAYING, "Chat") },
+        Kind::FullPlayerInformation => {
+            const { &rec(classes::FULL_PLAYER_INFORMATION, PAUSED, "Full Player Information") }
+        }
+        Kind::KillUnit => const { &rec(classes::KILL_UNIT, PLAYING, "Delete Unit") },
+        Kind::StartLoading => const { &rec(classes::START_LOADING, PAUSED, "Start Loading") },
+        Kind::StartLoadingResponse => const { &rec(classes::START_LOADING_RESPONSE, ALWAYS, "Start Loading Response") },
+        Kind::GameSpeed => const { &rec(classes::GAME_SPEED, PLAYING, "Game Speed") },
+        Kind::GameOptions => const { &rec(classes::GAME_OPTIONS, PLAYING, "Game Options") },
+        Kind::DropoffResource => const { &rec(classes::DROPOFF_RESOURCE, PLAYING, "Dropoff Resource") },
+        Kind::ToggleDayNight => const { &rec(classes::TOGGLE_DAY_NIGHT, PLAYING, "Toggle Day/Night") },
+        Kind::SnapToDaylight => const { &rec(classes::SNAP_TO_DAYLIGHT, PLAYING, "Snap to Daylight") },
+        Kind::LoadOrSaveGame => const { &LOAD_OR_SAVE_GAME },
+        Kind::ToggleCollisionDetection => {
+            const { &rec(classes::TOGGLE_COLLISION_DETECTION, PLAYING, "Toggle Collision Detection") }
+        }
+        Kind::SetRallyGoal => const { &rec(classes::SET_RALLY_GOAL, PLAYING, "Set Rally Goal") },
+        Kind::LoadTransport => const { &rec(classes::LOAD_TRANSPORT, PLAYING, "Load Unit(s) Into Transport") },
+        Kind::UnloadTransport => const { &rec(classes::UNLOAD_TRANSPORT, PLAYING, "Unload Unit(s) From Transport") },
+        Kind::PlayerSlotInfo => const { &rec(classes::PLAYER_SLOT_INFO, WHEN_OUT, "Player Slot Info") },
+        Kind::HackANewUnit => const { &rec(classes::HACK_A_NEW_UNIT, PLAYING, "Hack A New Unit") },
+        Kind::IncrementEpic => const { &rec(classes::INCREMENT_EPIC, PLAYING, "Increment Epic") },
+        Kind::RecordFrames => const { &rec(classes::RECORD_FRAMES, PLAYING, "Record Frames") },
+        Kind::CameraLocationInfo => const { &rec(classes::CAMERA_LOCATION_INFO, PLAYING, "Camera Location") },
+        Kind::ZoomInfo => const { &rec(classes::ZOOM_INFO, PLAYING, "Zoom Info") },
+        Kind::AttackPlayers => const { &rec(classes::ATTACK_PLAYERS, PLAYING, "Attack Players") },
+        Kind::LoadUnitData => const { &rec(classes::LOAD_UNIT_DATA, PAUSED, "Load Unit Data") },
+        Kind::AddPatrolPoint => const { &rec(classes::ADD_PATROL_POINT, PLAYING, "Add Patrol Point") },
+        Kind::Patrol => const { &rec(classes::PATROL, PLAYING, "Patrol") },
+        Kind::SelectPatrolGroup => const { &rec(classes::SELECT_PATROL_GROUP, PLAYING, "Select Patrol Group") },
+        Kind::CastCalamity => const { &rec(classes::CAST_CALAMITY, PLAYING, "Cast Calamity") },
+        Kind::AlwaysAddUnitToSelectedGroup => {
+            const { &rec(classes::ADD_UNIT_TO_SELECTED_GROUP, ALWAYS, "Always Add Units To Selected Group") }
+        }
+        Kind::ImproveUnit => const { &rec(classes::IMPROVE_UNIT, PLAYING, "Upgrade Unit") },
+        Kind::ChangeFormation => const { &rec(classes::CHANGE_FORMATION, PLAYING, "ChangeFormation") },
+        Kind::Explore => const { &rec(classes::EXPLORE, PLAYING, "Explore") },
+        Kind::UpdatePingStat => const { &rec(classes::UPDATE_PING_STAT, PAUSED, "Update Ping Stat") },
+        Kind::LoadGarrison => const { &rec(classes::LOAD_GARRISON, PLAYING, "Load Unit(s) Into Garrison") },
+        Kind::MigrationSlotInfo => const { &rec(classes::MIGRATION_SLOT_INFO, WHEN_OUT, "Migration Slot Info") },
+        Kind::InGameChat => const { &rec(classes::IN_GAME_CHAT, ALWAYS, "In Game Chat") },
+        Kind::CivUpgradesRequested => {
+            const { &rec(classes::CIV_UPGRADES, PAUSED, "Civilization Builder requesting upgrades from server") }
+        }
+        Kind::CivUpgradesPurchased => {
+            const { &rec(classes::CIV_UPGRADES, ALWAYS, "Civilization Builder upgrades validated and purchased from server") }
+        }
+        Kind::SetAirportCommand => const { &rec(classes::SET_AIRPORT_COMMAND, PLAYING, "Set Airport Command") },
+        Kind::ReplantFarms => const { &rec(classes::REPLANT_FARMS, PLAYING, "Replant Farms") },
+        Kind::SavedGroupAddSelection => {
+            const { &rec(classes::SAVED_GROUP_ADD_SELECTION, ALWAYS, "Add Selection To Saved Group") }
+        }
+        Kind::SavedGroupCreate => const { &rec(classes::SAVED_GROUP_CREATE, PLAYING, "Create Saved Group") },
+        Kind::SavedGroupSelect => const { &rec(classes::SAVED_GROUP_SELECT, ALWAYS, "Select Saved Group") },
+        Kind::CheatCode => const { &rec(classes::CHEAT_CODE, PLAYING, "Cheat Code") },
+        Kind::BuildGate => const { &rec(classes::BUILD_GATE, PLAYING, "Build Gate") },
+        Kind::ClearAirportCommands => {
+            const { &rec(classes::CLEAR_AIRPORT_COMMANDS, PLAYING, "Clear Airport Commands") }
+        }
+        Kind::EnterShiftMode => const { &rec(classes::ENTER_SHIFT_MODE, PLAYING, "Enter Shift Mode") },
+        Kind::ExitShiftMode => const { &rec(classes::EXIT_SHIFT_MODE, PLAYING, "Exit Shift Mode") },
+        Kind::StopActiveGroup => const { &rec(classes::STOP_ACTIVE_GROUP, PLAYING, "Stop Active Group") },
+        Kind::RemoveImprovement => const { &rec(classes::REMOVE_IMPROVEMENT, PLAYING, "Remove Improvement") },
+        Kind::LockUnlock => const { &rec(classes::LOCK_UNLOCK, PLAYING, "Lock Unlock") },
+        Kind::ChangeSelectedUnitCollisionSphere => {
+            const { &rec(classes::CHANGE_SELECTED_UNIT_COLLISION_SPHERE, PLAYING, "ChangeSelectedUnitCollisionSphere") }
+        }
+        Kind::IncrementRallyTimer => const { &rec(classes::INCREMENT_RALLY_TIMER, PLAYING, "Increment Rally Timer") },
+        Kind::SmartFarmers => const { &rec(classes::SMART_FARMERS, PLAYING, "Smart Farmers") },
+        Kind::ReturnToBase => const { &rec(classes::RETURN_TO_BASE, PLAYING, "Return To Base") },
+        Kind::GameRestarting => const { &rec(classes::GAME_RESTARTING, ALWAYS, "Game Restarting") },
+        Kind::HealUnit => const { &rec(classes::HEAL_UNIT, PLAYING, "Heal Unit") },
+        Kind::SavedGroupClear => const { &rec(classes::SAVED_GROUP_CLEAR, PLAYING, "Clear Saved Group") },
+        Kind::LoadPercent => const { &rec(classes::LOAD_PERCENT, PLAYING, "Load Percent") },
+        Kind::ImmediateCargoUnload => {
+            const { &rec(classes::IMMEDIATE_CARGO_UNLOAD, PLAYING, "Immediate Cargo Unload") }
+        }
+        Kind::SelectTheseUnits => const { &rec(classes::SELECT_THESE_UNITS, ALWAYS, "Select These Units") },
+        Kind::LoadMainScreen => const { &rec(classes::LOAD_MAIN_SCREEN, ALWAYS, "Load Main Screen") },
+        Kind::LoadMainScreenResponse => {
+            const { &rec(classes::LOAD_MAIN_SCREEN_RESPONSE, ALWAYS, "Load Main Screen Response") }
+        }
+        Kind::SetDiplomaticStance => const { &rec(classes::SET_DIPLOMATIC_STANCE, PAUSED, "Set Diplomatic Stance") },
+        Kind::LoadOrSaveGameResponse => {
+            const { &rec(classes::LOAD_OR_SAVE_GAME_RESPONSE, ALWAYS, "Load or Save Repsponse") }
+        }
+        Kind::AddRemoveResources => const { &rec(classes::ADD_REMOVE_RESOURCES, PAUSED, "Add Remove Resources") },
+        Kind::SendFlare => const { &rec(classes::SEND_FLARE, PLAYING, "Send Flare") },
+        Kind::EndCinematic => const { &rec(classes::END_CINEMATIC, PLAYING, "End Cinematic") },
+        Kind::SetUnitBehavior => const { &rec(classes::SET_UNIT_BEHAVIOR, PLAYING, "Set Unit Behavior") },
+        Kind::AttackGround => const { &rec(classes::ATTACK_GROUND, PLAYING, "Attack Ground") },
+        Kind::ScrambleAircraft => const { &rec(classes::SCRAMBLE_AIRCRAFT, PLAYING, "Scramble Aircraft") },
+        Kind::SelectPlayerChatType => {
+            const { &rec(classes::SELECT_PLAYER_CHAT_TYPE, PAUSED, "Select Player Chat Type") }
+        }
+        Kind::SelectCustomPlayerForChat => {
+            const { &rec(classes::SELECT_CUSTOM_PLAYER_FOR_CHAT, PAUSED, "Select Custom Player For Chat") }
+        }
+        Kind::Resign => const { &rec(classes::RESIGN, ALWAYS, "Resign") },
+        Kind::Disband => const { &rec(classes::DISBAND, PLAYING, "Disband") },
+        Kind::SelfDestruct => const { &rec(classes::SELF_DESTRUCT, PLAYING, "Self Destruct") },
+        Kind::ReportStatistics => const { &rec(classes::REPORT_STATISTICS, PLAYING, "Report Statistics") },
+        Kind::CivTimerExpired => const { &rec(classes::CIV_TIMER_EXPIRED, PLAYING, "Civ Timer Expired") },
+        Kind::LagStatus => const { &rec(classes::LAG_STATUS, WHEN_OUT, "Lag Status") },
+        Kind::FullGameOptions => const { &rec(classes::FULL_GAME_OPTIONS, PLAYING, "Full Game Options") },
+        Kind::PlayerInformation => const { &rec(classes::PLAYER_INFORMATION, PAUSED, "Player Information") },
+        Kind::PackUnpack => const { &rec(classes::PACK_UNPACK, PLAYING, "Pack Unpack") },
+        Kind::GoFanatic => const { &rec(classes::GO_FANATIC, PLAYING, "Go Fanatic") },
+        Kind::JitManufacturing => const { &rec(classes::JIT_MANUFACTURING, PLAYING, "JIT Manufacturing") },
+        Kind::ExchangeResources => const { &rec(classes::EXCHANGE_RESOURCES, PLAYING, "Exchange Resources") },
+        Kind::ComputerAi => const { &rec(classes::COMPUTER_AI, PLAYING, "Computer AI") },
+        Kind::ModCommand => const { &rec(classes::MOD_COMMAND, PLAYING, "Mod Command") },
+    }
+}
+
+/// What a member of a record is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    /// U8, U16, I32, U32: a sender's value is truncated to its size.
+    Integer,
+    /// A sender's value is stored as value != 0.
+    Bool,
+    Float,
+    /// A `GE2DPoint` (two floats).
+    Point,
+    /// A `GEVector` (three floats).
+    Vector,
+    /// The type's string, kept beside the record: size 0. An engine message has up to two, and `offset` is which.
+    Text,
+    /// The type's list, kept beside the record: `size` is one record's.
+    List,
+    /// The type's blob, kept beside the record, as many bytes as the member before it says: size 1.
+    Blob,
+    /// Plain bytes (the box selection's rectangle).
+    Raw,
+    /// A communications tick's players' inputs, kept beside the record: size 0.
+    Inputs,
+}
+
+/// A record member: what it is, its offset in the record and its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordField {
+    pub kind: FieldKind,
+    pub offset: usize,
+    pub size: usize,
+}
 
 /// A fixed numeric argument supplied by the local AI or the network sender.
 /// The record layout determines the conversion and the number of low bytes.
@@ -240,23 +254,21 @@ impl NumericValue {
         }
     }
 
-    pub fn write(self, field: EeNetMsgRecordField, record: &mut [u8]) -> bool {
-        let start = field.offset as usize;
+    pub fn write(self, field: RecordField, record: &mut [u8]) -> bool {
+        let RecordField { offset: start, size, .. } = field;
         let (integer, float, boolean) = self.forms();
         match field.kind {
-            EE_NETMSG_RECORD_FIELD_INTEGER => {
-                let n = field.size as usize;
-                record[start..start + n].copy_from_slice(&integer.to_le_bytes()[..n]);
+            FieldKind::Integer => {
+                record[start..start + size].copy_from_slice(&integer.to_le_bytes()[..size]);
             }
-            EE_NETMSG_RECORD_FIELD_BOOL => record[start] = u8::from(boolean),
-            EE_NETMSG_RECORD_FIELD_FLOAT => record[start..start + 4].copy_from_slice(&float.to_le_bytes()),
-            EE_NETMSG_RECORD_FIELD_POINT | EE_NETMSG_RECORD_FIELD_VECTOR => {
+            FieldKind::Bool => record[start] = u8::from(boolean),
+            FieldKind::Float => record[start..start + 4].copy_from_slice(&float.to_le_bytes()),
+            FieldKind::Point | FieldKind::Vector => {
                 let xyz = match self {
                     Self::Integer(_) => [0.; 3],
                     Self::Floats(values) => values,
                 };
-                for (chunk, x) in record[start..start + field.size as usize].as_chunks_mut::<4>().0.iter_mut().zip(xyz)
-                {
+                for (chunk, x) in record[start..start + size].as_chunks_mut::<4>().0.iter_mut().zip(xyz) {
                     chunk.copy_from_slice(&x.to_le_bytes());
                 }
             }
@@ -266,168 +278,79 @@ impl NumericValue {
     }
 }
 
-fn field_kind(kind: Kind) -> Option<u8> {
-    Some(match kind {
-        Kind::U8 | Kind::U16 | Kind::I32 | Kind::U32 => EE_NETMSG_RECORD_FIELD_INTEGER,
-        Kind::Bool => EE_NETMSG_RECORD_FIELD_BOOL,
-        Kind::F32 => EE_NETMSG_RECORD_FIELD_FLOAT,
-        Kind::Point2 => EE_NETMSG_RECORD_FIELD_POINT,
-        Kind::Vec3 => EE_NETMSG_RECORD_FIELD_VECTOR,
-        Kind::WStr => EE_NETMSG_RECORD_FIELD_STRING,
-        Kind::Records8(_) | Kind::Records32(_) => EE_NETMSG_RECORD_FIELD_LIST,
-        Kind::Blob => EE_NETMSG_RECORD_FIELD_BLOB,
-        Kind::Raw(_) => EE_NETMSG_RECORD_FIELD_RAW,
-        Kind::Inputs => return None,
-    })
+impl From<schema::Kind> for FieldKind {
+    fn from(kind: schema::Kind) -> Self {
+        use schema::Kind as Wire;
+        match kind {
+            Wire::U8 | Wire::U16 | Wire::I32 | Wire::U32 => Self::Integer,
+            Wire::Bool => Self::Bool,
+            Wire::F32 => Self::Float,
+            Wire::Point2 => Self::Point,
+            Wire::Vec3 => Self::Vector,
+            Wire::WStr => Self::Text,
+            Wire::Records8(_) | Wire::Records32(_) => Self::List,
+            Wire::Blob => Self::Blob,
+            Wire::Raw(_) => Self::Raw,
+            Wire::Inputs => Self::Inputs,
+        }
+    }
 }
 
 /// The size a member reports (a list's: one record's; a blob's: 1; a string's: 0).
-fn field_size(kind: Kind) -> usize {
+fn field_size(kind: schema::Kind) -> usize {
     match kind {
-        Kind::Records8(n) | Kind::Records32(n) => n as usize,
-        Kind::Blob => 1,
-        k => k.fixed_size().unwrap_or(0),
+        schema::Kind::Records8(n) | schema::Kind::Records32(n) => n as usize,
+        schema::Kind::Blob => 1,
+        fixed => fixed.fixed_size().unwrap_or(0),
     }
 }
 
-/// The bytes a member takes in the record (the string, the list and the blob are beside it).
-pub fn record_bytes(kind: Kind) -> usize {
-    match kind {
-        Kind::WStr | Kind::Records8(_) | Kind::Records32(_) | Kind::Blob => 0,
-        k => k.fixed_size().unwrap_or(0),
-    }
+/// Member `index` of `fields`, which lie in the record one after the other.
+pub(super) fn member(mut fields: impl Iterator<Item = &'static Field>, index: usize) -> Option<RecordField> {
+    // (what is kept beside the record takes no room in it)
+    let offset = fields.by_ref().take(index).filter_map(|field| field.kind.fixed_size()).sum();
+    let kind = fields.next()?.kind;
+    Some(RecordField { kind: kind.into(), offset, size: field_size(kind) })
 }
 
-fn member(fields: &[&Field], index: u32) -> EeNetMsgRecordField {
-    let none = EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_NONE, offset: 0, size: 0 };
-    if index == 0 || index as usize >= fields.len() {
-        return none;
-    }
-    let offset: usize = fields[1..index as usize].iter().map(|f| record_bytes(f.kind)).sum();
-    let f = fields[index as usize];
-    match field_kind(f.kind) {
-        Some(kind) => EeNetMsgRecordField { kind, offset: offset as u32, size: field_size(f.kind) as u32 },
-        None => none,
-    }
+/// Member `index` of a type's record (1 = the first after the selection id, which is not in the record): the wire's,
+/// then the type's locals. `None` past the last.
+pub fn record_member(kind: Kind, index: u32) -> Option<RecordField> {
+    let info = info(kind);
+    member(info.class.fields[1..].iter().chain(info.locals), (index as usize).checked_sub(1)?)
 }
 
-/// Member `index` of a record class (1 = the first after the selection id), the wire's only.
-pub fn record_field(class_id: u32, index: u32) -> EeNetMsgRecordField {
-    let fields: Vec<&Field> = CLASSES.get(class_id as usize).map_or(Vec::new(), |c| c.fields.iter().collect());
-    member(&fields, index)
-}
-
-/// Member `index` of a record type: the wire's, then the type's locals (after the wire's in the record).
-pub fn record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
-    let Some(r) = record_type(message_type) else { return member(&[], index) };
-    let fields: Vec<&Field> = CLASSES[r.class as usize].fields.iter().chain(r.locals.iter()).collect();
-    member(&fields, index)
-}
-
-/// The codec class of a record message type, or `u32::MAX` for a type with a class of its own (or none).
-pub fn netmsg_record_class(message_type: u8) -> u32 {
-    record_type(message_type).map_or(u32::MAX, |r| r.class)
-}
-
-/// A record type's flags (`EE_NETMSG_RECORD_PAUSED`, `EE_NETMSG_RECORD_WHEN_OUT`); 0 for any other type.
-pub fn record_flags(message_type: u8) -> u8 {
-    record_type(message_type).map_or(0, |r| r.flags)
-}
-
-/// A record type's debug label (`GetMessageLabel`), "" for any other type.
-pub fn record_label(message_type: u8) -> &'static str {
-    record_type(message_type).map_or("", |r| r.label)
-}
-
-/// Member `index` of a record class (1 = the first after the selection id; NONE past the last).
-pub fn netmsg_record_field(class_id: u32, index: u32) -> EeNetMsgRecordField {
-    record_field(class_id, index)
-}
-
-/// Member `index` of a record type: the wire's, then the members that are not on the wire (NONE past the last).
-pub fn netmsg_record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
-    record_member(message_type, index)
-}
-
-/// A record type's rules: its send-to-all-and-wait member (0: none) and `IsResponse`'s (the response's type, 0
-/// for none; this message's member and the response's, equal as 32-bit integers).
+/// What the capture's sweep puts after a type's first fixed members (EEMessageCapture.cpp's NMSW payloads).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeNetMsgRecordRules {
-    pub wait_field: u8,
-    pub response_type: u8,
-    pub response_mine: u8,
-    pub response_theirs: u8,
+pub(super) enum SweepShape {
+    /// The fixed members only.
+    Fixed,
+    /// A string, then fixed members of so many bytes.
+    Text { suffix: u32 },
+    /// The unit id list (a u32 count).
+    TheseUnits,
+    /// The upgrades (a u8 count), then a string.
+    CivUpgrades,
+    /// The box selection's blob (swept by its own cases: only compressed buffers decode).
+    SelectUnits,
 }
 
-/// A record type's rules (all 0 for any other type).
-pub fn record_rules(message_type: u8) -> EeNetMsgRecordRules {
-    let (wait_field, (response_type, response_mine, response_theirs)) =
-        record_type(message_type).map_or((0, (0, 0, 0)), |r| (r.wait_field, r.response));
-    EeNetMsgRecordRules { wait_field, response_type, response_mine, response_theirs }
-}
-
-/// The capture's sweep of a type (EEMessageCapture.cpp's NMSW payloads): fixed members only.
-pub const EE_NETMSG_SWEEP_FIXED: u8 = 0;
-/// a string between fixed members
-pub const EE_NETMSG_SWEEP_STRING: u8 = 1;
-/// the unit id list (a u32 count)
-pub const EE_NETMSG_SWEEP_THESE_UNITS: u8 = 2;
-/// the upgrades (a u8 count), then a string
-pub const EE_NETMSG_SWEEP_CIV_UPGRADES: u8 = 3;
-/// the box selection's blob (swept by its own cases: only compressed buffers decode)
-pub const EE_NETMSG_SWEEP_SELECT_UNITS: u8 = 4;
-
-/// A game message type's shape for the capture's sweep: its kind (`EE_NETMSG_SWEEP_*`), the bytes before its variable
-/// member with the 4-byte header (a fixed type's whole size), the fixed bytes after a string.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeNetMsgSweepShape {
-    pub kind: u8,
-    pub prefix: u32,
-    pub suffix: u32,
-}
-
-/// The sweep shape of a game message type (its codec class's layout; all 0 for no game type).
-pub fn sweep_shape(message_type: u8) -> EeNetMsgSweepShape {
-    let Some(&(_, class)) = TYPES.iter().find(|t| t.0 == message_type) else {
-        return EeNetMsgSweepShape { kind: 0, prefix: 0, suffix: 0 };
+/// The sweep shape of a type, and the bytes before its variable member with the 4-byte header (a fixed type's whole
+/// size).
+pub(super) fn sweep_shape(kind: Kind) -> (SweepShape, u32) {
+    let fields = info(kind).class.fields;
+    let fixed = |fields: &[Field]| fields.iter().filter_map(|f| f.kind.fixed_size()).sum::<usize>() as u32;
+    let variable = fields.iter().position(|f| f.kind.fixed_size().is_none());
+    let shape = match variable.map(|v| fields[v].kind) {
+        None => SweepShape::Fixed,
+        Some(schema::Kind::WStr) => {
+            SweepShape::Text { suffix: fixed(fields) - fixed(&fields[..variable.unwrap_or(0)]) }
+        }
+        Some(schema::Kind::Records32(_)) => SweepShape::TheseUnits,
+        Some(schema::Kind::Records8(_)) => SweepShape::CivUpgrades,
+        Some(_) => SweepShape::SelectUnits,
     };
-    let fields = CLASSES[class as usize].fields;
-    let fixed = |f: &[Field]| f.iter().map(|f| f.kind.fixed_size().unwrap_or(0)).sum::<usize>() as u32;
-    let Some(v) = fields.iter().position(|f| f.kind.fixed_size().is_none()) else {
-        return EeNetMsgSweepShape { kind: EE_NETMSG_SWEEP_FIXED, prefix: 4 + fixed(fields), suffix: 0 };
-    };
-    let kind = match fields[v].kind {
-        Kind::WStr => EE_NETMSG_SWEEP_STRING,
-        Kind::Records32(_) => EE_NETMSG_SWEEP_THESE_UNITS,
-        Kind::Records8(_) => EE_NETMSG_SWEEP_CIV_UPGRADES,
-        _ => EE_NETMSG_SWEEP_SELECT_UNITS,
-    };
-    let suffix = if kind == EE_NETMSG_SWEEP_STRING { fixed(&fields[v + 1..]) } else { 0 };
-    EeNetMsgSweepShape { kind, prefix: 4 + fixed(&fields[..v]), suffix }
-}
-
-/// An engine message type's shape for the capture's sweep (NMNE): the fixed bytes after the header before its strings
-/// or its players' inputs, its strings, whether it carries the inputs (all 0 for no engine type).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeNetMsgEngineSweepShape {
-    pub fixed: u32,
-    pub strings: u32,
-    pub inputs: u8,
-}
-
-/// The sweep shape of an engine message type (its codec class's layout).
-pub fn engine_sweep_shape(message_type: u8) -> EeNetMsgEngineSweepShape {
-    use crate::netmsg::engine::{ENGINE_CLASSES, ENGINE_TYPES};
-    let Some(&(_, class)) = ENGINE_TYPES.iter().find(|t| t.0 == message_type) else {
-        return EeNetMsgEngineSweepShape { fixed: 0, strings: 0, inputs: 0 };
-    };
-    let fields = ENGINE_CLASSES[(class - crate::netmsg::engine::EE_NETMSG_ENGINE_BASE) as usize].fields;
-    let v = fields.iter().position(|f| f.kind.fixed_size().is_none()).unwrap_or(fields.len());
-    EeNetMsgEngineSweepShape {
-        fixed: fields[..v].iter().map(|f| f.kind.fixed_size().unwrap_or(0)).sum::<usize>() as u32,
-        strings: fields.iter().filter(|f| f.kind == Kind::WStr).count() as u32,
-        inputs: fields.iter().any(|f| f.kind == Kind::Inputs) as u8,
-    }
+    (shape, 4 + fixed(&fields[..variable.unwrap_or(fields.len())]))
 }
 
 #[cfg(test)]
@@ -435,322 +358,227 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_record_type_is_one_message_type_of_fixed_members_that_fit() {
-        for r in &RECORD_TYPES {
-            let c = &CLASSES[r.class as usize];
-            if r.message_type == 0 {
-                assert_eq!(TYPES.iter().filter(|t| t.1 == r.class).count(), 1, "{}", c.name);
-            }
+    fn every_record_s_fixed_members_fit() {
+        for kind in Kind::ALL {
+            let info = info(kind);
+            let c = info.class;
             // EEMChangeFormation's import stops before its flag (the record keeps it 0)
-            if r.class != EE_NETMSG_CHANGE_FORMATION {
+            if kind != Kind::ChangeFormation {
                 assert_eq!(c.import_fields, c.fields.len(), "{}", c.name);
             }
-            let strings = c.fields[1..].iter().filter(|f| f.kind == Kind::WStr).count();
-            assert!(strings <= 1, "{}", c.name);
-            let lists = c.fields[1..]
-                .iter()
-                .filter(|f| matches!(f.kind, Kind::Records8(_) | Kind::Records32(_) | Kind::Blob))
-                .count();
-            assert!(lists <= 1, "{}", c.name);
-            let size: usize = c.fields[1..].iter().chain(r.locals.iter()).map(|f| record_bytes(f.kind)).sum();
+            let kinds: Vec<FieldKind> = c.fields[1..].iter().map(|f| f.kind.into()).collect();
+            assert!(kinds.iter().filter(|&&f| f == FieldKind::Text).count() <= 1, "{}", c.name);
+            assert!(kinds.iter().filter(|f| matches!(f, FieldKind::List | FieldKind::Blob)).count() <= 1, "{}", c.name);
+            assert!(!kinds.contains(&FieldKind::Inputs), "{}", c.name);
+            let size: usize = c.fields[1..].iter().chain(info.locals).filter_map(|f| f.kind.fixed_size()).sum();
             assert!(size <= EE_NETMSG_RECORD_BYTES, "{}", c.name);
-            assert!(!r.label.is_empty() && !r.label.contains('\0'));
-            for i in 1..c.fields.len() as u32 {
-                assert_ne!(record_field(r.class, i).kind, EE_NETMSG_RECORD_FIELD_NONE, "{}", c.name);
+            assert!(!info.label.is_empty() && !info.label.contains('\0'));
+            assert_eq!(record_member(kind, 0), None);
+            let members = c.fields.len() - 1 + info.locals.len();
+            for i in 1..=members as u32 {
+                assert!(record_member(kind, i).is_some(), "{}", c.name);
             }
-            assert_eq!(record_field(r.class, c.fields.len() as u32).kind, EE_NETMSG_RECORD_FIELD_NONE);
+            assert_eq!(record_member(kind, members as u32 + 1), None);
         }
-        let mut types: Vec<(u32, u8)> = RECORD_TYPES.iter().map(|r| (r.class, r.message_type)).collect();
-        types.sort();
-        types.dedup();
-        assert_eq!(types.len(), RECORD_TYPES.len());
+    }
+
+    fn at(kind: FieldKind, offset: usize, size: usize) -> Option<RecordField> {
+        Some(RecordField { kind, offset, size })
     }
 
     #[test]
     fn layouts_flags_and_labels() {
-        // EEMPayTribute (0x44): food, gold, iron, stone, wood, receiver
-        assert_eq!(netmsg_record_class(0x44), EE_NETMSG_PAY_TRIBUTE);
-        assert_eq!(
-            netmsg_record_field(EE_NETMSG_PAY_TRIBUTE, 6),
-            EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 20, size: 1 }
-        );
-        assert_eq!(record_flags(0x44), PAUSED);
-        // EEMSetAirportCommand: the point first
-        let f = |i| record_field(EE_NETMSG_SET_AIRPORT_COMMAND, i);
-        assert_eq!(f(1), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_POINT, offset: 0, size: 8 });
-        assert_eq!(f(2), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 8, size: 4 });
-        assert_eq!(f(0).kind, EE_NETMSG_RECORD_FIELD_NONE);
-        assert_eq!(record_field(EE_NETMSG_CAMERA_LOCATION_INFO, 1).kind, EE_NETMSG_RECORD_FIELD_VECTOR);
-        assert_eq!(record_field(EE_NETMSG_RETURN_TO_BASE, 2).kind, EE_NETMSG_RECORD_FIELD_BOOL);
-        assert_eq!(record_field(EE_NETMSG_GAME_SPEED, 1).kind, EE_NETMSG_RECORD_FIELD_FLOAT);
-        // EEMPathTo (0x4d, round 4): facing, x, y, then four flags
-        assert_eq!(netmsg_record_class(0x4d), EE_NETMSG_PATH_TO);
-        let p = |i| record_field(EE_NETMSG_PATH_TO, i);
-        assert_eq!(p(1), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_FLOAT, offset: 0, size: 4 });
-        assert_eq!(p(3), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_FLOAT, offset: 8, size: 4 });
-        assert_eq!(p(7), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_BOOL, offset: 15, size: 1 });
-        assert_eq!(p(8).kind, EE_NETMSG_RECORD_FIELD_NONE);
-        // EEMBuildWall: two points, the technology, the player (the largest order: 24 bytes)
-        assert_eq!(
-            record_field(EE_NETMSG_BUILD_WALL, 4),
-            EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 20, size: 4 }
-        );
-        // EEMChangeFormation: the flag is a member the import leaves 0
-        assert_eq!(record_field(EE_NETMSG_CHANGE_FORMATION, 2).kind, EE_NETMSG_RECORD_FIELD_BOOL);
-        assert_eq!(CLASSES[EE_NETMSG_CHANGE_FORMATION as usize].import_fields, 2);
-        // the Lua AI's: EEMHackANewUnit (0x6b) the class, the tile, the player; EEMKillUnit (0x5c)
-        let h = |i| record_field(EE_NETMSG_HACK_A_NEW_UNIT, i);
-        assert_eq!(h(2), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_POINT, offset: 4, size: 8 });
-        assert_eq!(h(3), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 12, size: 1 });
-        assert_eq!(netmsg_record_class(0x5c), EE_NETMSG_KILL_UNIT);
-        assert_eq!(record_flags(0x5c), 0);
-        // the two selection toggles share a class, each with its label; End Cinematic is a record no factory row has
-        assert_eq!(netmsg_record_class(0x49), EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP);
-        assert_eq!(netmsg_record_class(0x76), EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP);
-        assert_eq!(record_flags(0x76), PAUSED | WHEN_OUT);
-        assert_eq!(netmsg_record_class(0x9d), EE_NETMSG_END_CINEMATIC);
-        assert!(!TYPES.iter().any(|t| t.0 == 0x9d));
-        // the string types: EEMPlayerSlotInfo (0x6a) the player, slot, firewall, then the address; EEMFullPlayerInformation
-        // (0x5b) the name between the loaded type and the ping, which follows the three integers
-        let s = |i| record_field(EE_NETMSG_PLAYER_SLOT_INFO, i);
-        assert_eq!(s(3), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_BOOL, offset: 2, size: 1 });
-        assert_eq!(s(4), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_STRING, offset: 3, size: 0 });
-        assert_eq!(s(5).kind, EE_NETMSG_RECORD_FIELD_NONE);
-        let f = |i| record_field(EE_NETMSG_FULL_PLAYER_INFORMATION, i);
-        assert_eq!(f(4).kind, EE_NETMSG_RECORD_FIELD_STRING);
-        assert_eq!(f(5), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_FLOAT, offset: 12, size: 4 });
-        assert_eq!(record_flags(0x5b), PAUSED);
-        assert_eq!(record_flags(0x7d), PAUSED | WHEN_OUT); // EEMInGameChat
-        assert_eq!(record_field(EE_NETMSG_FULL_GAME_OPTIONS, 18).offset, 44); // the last fixed member
-                                                                              // EEMStartLoadingResponse (0x5e)
-        assert_eq!(record_flags(0x5e), PAUSED | WHEN_OUT);
-        // no type
-        assert_eq!(netmsg_record_class(0x40), u32::MAX);
-        assert_eq!(record_flags(0x40), 0);
-        let label = |t| record_type(t).map_or("", |r| r.label);
-        assert_eq!(label(0x44), "Pay Tribute");
-        assert_eq!(label(0x4d), "Path To");
-        assert_eq!(label(0x5c), "Delete Unit");
-        assert_eq!(label(0x49), "Add Unit To Selected Group");
-        assert_eq!(label(0x76), "Always Add Units To Selected Group");
-        assert_eq!(label(0x9d), "End Cinematic");
-        assert_eq!(label(0x40), "");
-        let select = TYPES.iter().find(|t| t.1 == EE_NETMSG_SELECT_UNIT).unwrap().0;
-        assert_eq!(record_flags(select), PAUSED | WHEN_OUT);
-    }
-
-    #[test]
-    fn every_factory_type_is_a_record() {
-        for &(t, class) in &TYPES {
-            assert_eq!(netmsg_record_class(t), class, "{t:#x}");
+        use FieldKind::*;
+        // food, gold, iron, stone, wood, receiver
+        assert_eq!(record_member(Kind::PayTribute, 6), at(Integer, 20, 1));
+        assert_eq!(info(Kind::PayTribute).sending, PAUSED);
+        // the point first
+        let f = |i| record_member(Kind::SetAirportCommand, i);
+        assert_eq!((f(1), f(2)), (at(Point, 0, 8), at(Integer, 8, 4)));
+        assert_eq!(record_member(Kind::CameraLocationInfo, 1).unwrap().kind, Vector);
+        assert_eq!(record_member(Kind::ReturnToBase, 2).unwrap().kind, Bool);
+        assert_eq!(record_member(Kind::GameSpeed, 1).unwrap().kind, Float);
+        // facing, x, y, then four flags
+        let p = |i| record_member(Kind::PathTo, i);
+        assert_eq!((p(1), p(3), p(7), p(8)), (at(Float, 0, 4), at(Float, 8, 4), at(Bool, 15, 1), None));
+        // two points, the technology, the player (the largest order: 24 bytes)
+        assert_eq!(record_member(Kind::BuildWall, 4), at(Integer, 20, 4));
+        // the flag is a member the import leaves 0
+        assert_eq!(record_member(Kind::ChangeFormation, 2).unwrap().kind, Bool);
+        assert_eq!(classes::CHANGE_FORMATION.import_fields, 2);
+        // the class, the tile, the player
+        let h = |i| record_member(Kind::HackANewUnit, i);
+        assert_eq!((h(2), h(3)), (at(Point, 4, 8), at(Integer, 12, 1)));
+        assert_eq!(info(Kind::KillUnit).sending, PLAYING);
+        assert_eq!(info(Kind::AlwaysAddUnitToSelectedGroup).sending, ALWAYS);
+        // the player, slot, firewall, then the address
+        let s = |i| record_member(Kind::PlayerSlotInfo, i);
+        assert_eq!((s(3), s(4), s(5)), (at(Bool, 2, 1), at(Text, 3, 0), None));
+        // the name between the loaded type and the ping, which follows the three integers
+        let f = |i| record_member(Kind::FullPlayerInformation, i);
+        assert_eq!((f(4).unwrap().kind, f(5)), (Text, at(Float, 12, 4)));
+        assert_eq!(info(Kind::FullPlayerInformation).sending, PAUSED);
+        assert_eq!(info(Kind::InGameChat).sending, ALWAYS);
+        assert_eq!(record_member(Kind::FullGameOptions, 18).unwrap().offset, 44); // the last fixed member
+        assert_eq!(info(Kind::StartLoadingResponse).sending, ALWAYS);
+        assert_eq!(info(Kind::MigrationSlotInfo).sending, WHEN_OUT);
+        for (kind, label) in [
+            (Kind::PayTribute, "Pay Tribute"),
+            (Kind::PathTo, "Path To"),
+            (Kind::KillUnit, "Delete Unit"),
+            (Kind::AddUnitToSelectedGroup, "Add Unit To Selected Group"),
+            (Kind::AlwaysAddUnitToSelectedGroup, "Always Add Units To Selected Group"),
+            (Kind::EndCinematic, "End Cinematic"),
+        ] {
+            assert_eq!(info(kind).label, label);
         }
+        assert_eq!(info(Kind::SelectUnit).sending, ALWAYS);
     }
 
     #[test]
     fn lists_blobs_locals_and_rules() {
-        let none = EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_NONE, offset: 0, size: 0 };
+        use FieldKind::*;
         // the box selections: the count, the blob, then the rectangle and the unit type off the wire
-        for t in [0x4e, 0x4f, 0x50] {
-            assert_eq!(netmsg_record_class(t), EE_NETMSG_SELECT_UNITS);
-            assert_eq!(record_flags(t), PAUSED | WHEN_OUT);
-            let m = |i| record_member(t, i);
-            assert_eq!(m(1), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 0, size: 1 });
-            assert_eq!(m(2), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_BLOB, offset: 1, size: 1 });
-            assert_eq!(m(3), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_RAW, offset: 1, size: 16 });
-            assert_eq!(m(4), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 17, size: 4 });
-            assert_eq!(m(5), none);
-            // the wire's members stop at the blob
-            assert_eq!(record_field(EE_NETMSG_SELECT_UNITS, 3), none);
+        let selections = [Kind::SelectUnits, Kind::AddUnitsToSelectedGroup, Kind::AddAndRemoveUnitsFromSelectedGroup];
+        for kind in selections {
+            assert_eq!((info(kind).class.name, info(kind).sending), ("EEMSelectUnits", ALWAYS));
+            let members = [1, 2, 3, 4, 5].map(|i| record_member(kind, i));
+            assert_eq!(members, [at(Integer, 0, 1), at(Blob, 1, 1), at(Raw, 1, 16), at(Integer, 17, 4), None]);
+            assert_eq!(info(kind).class.fields.len(), 3);
         }
         // the id list: 4-byte records
-        assert_eq!(
-            record_member(0x96, 1),
-            EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_LIST, offset: 0, size: 4 }
-        );
-        assert_eq!(record_flags(0x96), PAUSED | WHEN_OUT);
+        assert_eq!(record_member(Kind::SelectTheseUnits, 1), at(List, 0, 4));
+        assert_eq!(info(Kind::SelectTheseUnits).sending, ALWAYS);
         // the upgrades: the player, the name string, the upgrades, the name; only the purchase may be sent while out
-        assert_eq!(record_member(0x7f, 3).kind, EE_NETMSG_RECORD_FIELD_LIST);
-        assert_eq!(
-            record_member(0x7f, 4),
-            EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_STRING, offset: 5, size: 0 }
-        );
-        assert_eq!(record_flags(0x7e), PAUSED);
-        assert_eq!(record_flags(0x7f), PAUSED | WHEN_OUT);
+        assert_eq!(record_member(Kind::CivUpgradesPurchased, 3).unwrap().kind, List);
+        assert_eq!(record_member(Kind::CivUpgradesPurchased, 4), at(Text, 5, 0));
+        assert_eq!(info(Kind::CivUpgradesRequested).sending, PAUSED);
+        assert_eq!(info(Kind::CivUpgradesPurchased).sending, ALWAYS);
         // the load or save request: the tick at 2, the wait id at 11, the file name; its rules
-        assert_eq!(
-            record_member(0x64, 3),
-            EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 2, size: 4 }
-        );
-        assert_eq!(
-            record_member(0x64, 6),
-            EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 11, size: 4 }
-        );
-        assert_eq!(record_member(0x64, 7).kind, EE_NETMSG_RECORD_FIELD_STRING);
-        assert_eq!(
-            record_rules(0x64),
-            EeNetMsgRecordRules { wait_field: 6, response_type: 0x9a, response_mine: 3, response_theirs: 1 }
-        );
-        assert_eq!(
-            record_rules(0x5d),
-            EeNetMsgRecordRules { wait_field: 0, response_type: 0, response_mine: 0, response_theirs: 0 }
-        );
+        let request = |i| record_member(Kind::LoadOrSaveGame, i);
+        assert_eq!((request(3), request(6)), (at(Integer, 2, 4), at(Integer, 11, 4)));
+        assert_eq!(request(7).unwrap().kind, Text);
+        for kind in Kind::ALL {
+            let rules = (info(kind).wait_field, info(kind).response);
+            let answer = Response { kind: Kind::LoadOrSaveGameResponse, mine: 3, theirs: 1 };
+            let wanted = if kind == Kind::LoadOrSaveGame { (Some(6), Some(answer)) } else { (None, None) };
+            assert_eq!(rules, wanted, "{kind:?}");
+        }
         // the start: the humans, then the seed (the legacy harness writes it at record offset 1)
-        assert_eq!(
-            record_member(0x5d, 2),
-            EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 1, size: 4 }
-        );
-        assert_eq!(record_flags(0x5d), PAUSED);
+        assert_eq!(record_member(Kind::StartLoading, 2), at(Integer, 1, 4));
+        assert_eq!(info(Kind::StartLoading).sending, PAUSED);
     }
 
     #[test]
     fn the_sweep_shapes_are_the_capture_tables() {
-        // the capture's table before round 5 (type, kind, prefix, suffix): the unit id list's prefix (unused) was 9
-        let table: [(u8, u8, u32, u32); 102] = [
-            (0x50, 4, 6, 0),
-            (0x72, 0, 13, 0),
-            (0x9b, 0, 18, 0),
-            (0x4f, 4, 6, 0),
-            (0x49, 0, 9, 0),
-            (0x76, 0, 9, 0),
-            (0x9f, 0, 13, 0),
-            (0x70, 0, 10, 0),
-            (0x4c, 0, 11, 0),
-            (0x86, 0, 25, 0),
-            (0x56, 0, 18, 0),
-            (0x59, 0, 29, 0),
-            (0x6e, 0, 17, 0),
-            (0x75, 0, 25, 0),
-            (0x8d, 0, 6, 0),
-            (0x78, 0, 10, 0),
-            (0x5a, 1, 6, 0),
-            (0x85, 0, 13, 0),
-            (0xa7, 0, 6, 0),
-            (0x7f, 3, 10, 0),
-            (0x7e, 3, 10, 0),
-            (0x87, 0, 5, 0),
-            (0xa4, 0, 5, 0),
-            (0x61, 0, 9, 0),
-            (0x88, 0, 9, 0),
-            (0x89, 0, 9, 0),
-            (0x79, 0, 5, 0),
-            (0xa9, 1, 53, 1), // port: + Lock Difficulty (1)
-            (0x60, 1, 13, 0),
-            (0x91, 0, 5, 0),
-            (0x5f, 0, 9, 0),
-            (0x51, 0, 10, 0),
-            (0xac, 0, 5, 0),
-            (0x6b, 0, 18, 0),
-            (0x58, 0, 5, 0),
-            (0x92, 0, 9, 0),
-            (0x95, 0, 14, 0),
-            (0x6c, 0, 5, 0),
-            (0x8e, 0, 6, 0),
-            (0x7d, 1, 5, 0),
-            (0xad, 0, 5, 0),
-            (0x5c, 0, 6, 0),
-            (0xa8, 0, 8, 0),
-            (0x97, 0, 6, 0),
-            (0x98, 0, 7, 0),
-            (0x64, 1, 20, 0),
-            (0x9a, 0, 9, 0),
-            (0x94, 0, 13, 0),
-            (0x71, 0, 10, 0),
-            (0x7b, 0, 14, 0),
-            (0x67, 0, 14, 0),
-            (0x8c, 0, 6, 0),
-            (0xab, 0, 6, 0),
-            (0x68, 0, 17, 0),
-            (0x55, 0, 5, 0),
-            (0x7c, 0, 7, 0),
-            (0x4d, 0, 21, 0),
-            (0x73, 0, 9, 0),
-            (0x44, 0, 26, 0),
-            (0x5b, 1, 17, 27), // port: + the computer difficulty (4)
-            (0xaa, 0, 21, 0),
-            (0x6a, 1, 8, 0),
-            (0x6d, 0, 6, 0),
-            (0x4a, 0, 9, 0),
-            (0x57, 0, 10, 0),
-            (0x81, 0, 9, 0),
-            (0x53, 0, 15, 0),
-            (0x8b, 0, 13, 0),
-            (0x52, 0, 14, 0),
-            (0xa6, 0, 13, 0),
-            (0xa3, 0, 5, 0),
-            (0x90, 0, 10, 0),
-            (0x82, 0, 6, 0),
-            (0x93, 0, 6, 0),
-            (0x83, 0, 6, 0),
-            (0x84, 0, 7, 0),
-            (0xa0, 0, 17, 0),
-            (0xa2, 0, 10, 0),
-            (0x74, 0, 9, 0),
-            (0xa1, 0, 9, 0),
-            (0x96, 2, 9, 0),
-            (0x48, 0, 9, 0),
-            (0x4e, 4, 6, 0),
-            (0xa5, 0, 5, 0),
-            (0x9c, 0, 13, 0),
-            (0x80, 0, 22, 0),
-            (0x99, 0, 13, 0),
-            (0x66, 0, 22, 0),
-            (0x54, 0, 6, 0),
-            (0x8f, 0, 10, 0),
-            (0x5d, 0, 10, 0),
-            (0x5e, 0, 8, 0),
-            (0x8a, 0, 5, 0),
-            (0x63, 0, 5, 0),
-            (0x65, 0, 13, 0),
-            (0x62, 0, 5, 0),
-            (0x4b, 0, 5, 0),
-            (0x7a, 0, 10, 0),
-            (0x77, 0, 13, 0),
-            (0x6f, 0, 9, 0),
-            (0x9e, 0, 9, 0),
-            (0xae, 0, 11, 0),
+        use SweepShape::*;
+        // the capture's table before round 5 (type, shape, prefix): the unit id list's prefix (unused) was 9
+        let table = [
+            (Kind::AddAndRemoveUnitsFromSelectedGroup, SelectUnits, 6),
+            (Kind::AddPatrolPoint, Fixed, 13),
+            (Kind::AddRemoveResources, Fixed, 18),
+            (Kind::AddUnitsToSelectedGroup, SelectUnits, 6),
+            (Kind::AddUnitToSelectedGroup, Fixed, 9),
+            (Kind::AlwaysAddUnitToSelectedGroup, Fixed, 9),
+            (Kind::AttackGround, Fixed, 13),
+            (Kind::AttackPlayers, Fixed, 10),
+            (Kind::AttackUnit, Fixed, 11),
+            (Kind::BuildGate, Fixed, 25),
+            (Kind::BuildUnit, Fixed, 18),
+            (Kind::BuildWall, Fixed, 29),
+            (Kind::CameraLocationInfo, Fixed, 17),
+            (Kind::CastCalamity, Fixed, 25),
+            (Kind::ChangeSelectedUnitCollisionSphere, Fixed, 6),
+            (Kind::ChangeFormation, Fixed, 10),
+            (Kind::Chat, Text { suffix: 0 }, 6),
+            (Kind::CheatCode, Fixed, 13),
+            (Kind::CivTimerExpired, Fixed, 6),
+            (Kind::CivUpgradesPurchased, CivUpgrades, 10),
+            (Kind::CivUpgradesRequested, CivUpgrades, 10),
+            (Kind::ClearAirportCommands, Fixed, 5),
+            (Kind::Disband, Fixed, 5),
+            (Kind::DropoffResource, Fixed, 9),
+            (Kind::EnterShiftMode, Fixed, 9),
+            (Kind::ExitShiftMode, Fixed, 9),
+            (Kind::Explore, Fixed, 5),
+            (Kind::FullGameOptions, Text { suffix: 1 }, 53), // port: + Lock Difficulty (1)
+            (Kind::GameOptions, Text { suffix: 0 }, 13),
+            (Kind::GameRestarting, Fixed, 5),
+            (Kind::GameSpeed, Fixed, 9),
+            (Kind::GatherResource, Fixed, 10),
+            (Kind::GoFanatic, Fixed, 5),
+            (Kind::HackANewUnit, Fixed, 18),
+            (Kind::HaltSelectedGroup, Fixed, 5),
+            (Kind::HealUnit, Fixed, 9),
+            (Kind::ImmediateCargoUnload, Fixed, 14),
+            (Kind::IncrementEpic, Fixed, 5),
+            (Kind::IncrementRallyTimer, Fixed, 6),
+            (Kind::InGameChat, Text { suffix: 0 }, 5),
+            (Kind::JitManufacturing, Fixed, 5),
+            (Kind::KillUnit, Fixed, 6),
+            (Kind::LagStatus, Fixed, 8),
+            (Kind::LoadMainScreen, Fixed, 6),
+            (Kind::LoadMainScreenResponse, Fixed, 7),
+            (Kind::LoadOrSaveGame, Text { suffix: 0 }, 20),
+            (Kind::LoadOrSaveGameResponse, Fixed, 9),
+            (Kind::LoadPercent, Fixed, 13),
+            (Kind::LoadUnitData, Fixed, 10),
+            (Kind::LoadGarrison, Fixed, 14),
+            (Kind::LoadTransport, Fixed, 14),
+            (Kind::LockUnlock, Fixed, 6),
+            (Kind::PackUnpack, Fixed, 6),
+            (Kind::UnloadTransport, Fixed, 17),
+            (Kind::MakeWorldVisible, Fixed, 5),
+            (Kind::MigrationSlotInfo, Fixed, 7),
+            (Kind::PathTo, Fixed, 21),
+            (Kind::Patrol, Fixed, 9),
+            (Kind::PayTribute, Fixed, 26),
+            (Kind::FullPlayerInformation, Text { suffix: 27 }, 17), // port: + the computer difficulty (4)
+            (Kind::PlayerInformation, Fixed, 21),
+            (Kind::PlayerSlotInfo, Text { suffix: 0 }, 8),
+            (Kind::RecordFrames, Fixed, 6),
+            (Kind::RemoveUnitFromSelectedGroup, Fixed, 9),
+            (Kind::RepairUnit, Fixed, 10),
+            (Kind::ReplantFarms, Fixed, 9),
+            (Kind::RemoveTechnology, Fixed, 15),
+            (Kind::RemoveImprovement, Fixed, 13),
+            (Kind::ResearchTechnology, Fixed, 14),
+            (Kind::ReportStatistics, Fixed, 13),
+            (Kind::Resign, Fixed, 5),
+            (Kind::ReturnToBase, Fixed, 10),
+            (Kind::SavedGroupAddSelection, Fixed, 6),
+            (Kind::SavedGroupClear, Fixed, 6),
+            (Kind::SavedGroupCreate, Fixed, 6),
+            (Kind::SavedGroupSelect, Fixed, 7),
+            (Kind::ScrambleAircraft, Fixed, 17),
+            (Kind::SelectCustomPlayerForChat, Fixed, 10),
+            (Kind::SelectPatrolGroup, Fixed, 9),
+            (Kind::SelectPlayerChatType, Fixed, 9),
+            (Kind::SelectTheseUnits, TheseUnits, 5),
+            (Kind::SelectUnit, Fixed, 9),
+            (Kind::SelectUnits, SelectUnits, 6),
+            (Kind::SelfDestruct, Fixed, 5),
+            (Kind::SendFlare, Fixed, 13),
+            (Kind::SetAirportCommand, Fixed, 22),
+            (Kind::SetDiplomaticStance, Fixed, 13),
+            (Kind::SetRallyGoal, Fixed, 22),
+            (Kind::SetWaterLevel, Fixed, 6),
+            (Kind::SmartFarmers, Fixed, 10),
+            (Kind::StartLoading, Fixed, 10),
+            (Kind::StartLoadingResponse, Fixed, 8),
+            (Kind::StopActiveGroup, Fixed, 5),
+            (Kind::SnapToDaylight, Fixed, 5),
+            (Kind::ToggleCollisionDetection, Fixed, 13),
+            (Kind::ToggleDayNight, Fixed, 5),
+            (Kind::UnselectAllUnits, Fixed, 5),
+            (Kind::UpdatePingStat, Fixed, 10),
+            (Kind::ImproveUnit, Fixed, 13),
+            (Kind::ZoomInfo, Fixed, 9),
+            (Kind::SetUnitBehavior, Fixed, 9),
+            (Kind::ExchangeResources, Fixed, 11),
         ];
-        for (t, kind, prefix, suffix) in table {
-            let s = sweep_shape(t);
-            let prefix = if kind == EE_NETMSG_SWEEP_THESE_UNITS { 5 } else { prefix };
-            assert_eq!(s, EeNetMsgSweepShape { kind, prefix, suffix }, "{t:#x}");
+        for (kind, shape, prefix) in table {
+            assert_eq!(sweep_shape(kind), (shape, prefix), "{kind:?}");
         }
-        assert_eq!(sweep_shape(0x9d), EeNetMsgSweepShape { kind: 0, prefix: 0, suffix: 0 });
-    }
-
-    #[test]
-    fn the_engine_sweep_shapes_are_the_capture_table() {
-        // the capture's table before round 5 (type, fixed, strings, inputs), in type order
-        let table: [(u8, u32, u32, u8); 26] = [
-            (0x20, 1, 1, 0),
-            (0x21, 0, 0, 0),
-            (0x22, 1, 2, 0),
-            (0x23, 10, 1, 0),
-            (0x24, 1, 0, 0),
-            (0x25, 4, 0, 0),
-            (0x26, 8, 0, 1),
-            (0x27, 10, 0, 1),
-            (0x28, 7, 0, 0),
-            (0x29, 4, 0, 0),
-            (0x2a, 4, 0, 0),
-            (0x2b, 4, 0, 0),
-            (0x2d, 4, 0, 0),
-            (0x2e, 4, 0, 0),
-            (0x2f, 0, 0, 0),
-            (0x30, 0, 0, 0),
-            (0x31, 5, 0, 0),
-            (0x32, 8, 0, 0),
-            (0x33, 8, 0, 0),
-            (0x34, 4, 0, 0),
-            (0x35, 8, 0, 0),
-            (0x36, 4, 0, 0),
-            (0x37, 8, 0, 0),
-            (0x38, 9, 0, 0),
-            (0x39, 0, 0, 0),
-            (0x3a, 0, 0, 0),
-        ];
-        for (t, fixed, strings, inputs) in table {
-            assert_eq!(engine_sweep_shape(t), EeNetMsgEngineSweepShape { fixed, strings, inputs }, "{t:#x}");
-        }
-        assert_eq!(engine_sweep_shape(0x2c), EeNetMsgEngineSweepShape { fixed: 0, strings: 0, inputs: 0 });
     }
 }

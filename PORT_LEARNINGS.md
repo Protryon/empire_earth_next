@@ -49187,6 +49187,17 @@ what: run the script on an old and a new image, each with the `data/` and `tools
 
 A single run says little about a race. Thirty rounds of the same few steps in one script gave a rate for each image.
 
+## The editor gate failed after a change of the saves (2026-12-24)
+
+- **Seen:** five of `sim_editor.py`'s 9,358 lines differed, all of chunk 7 (the World): 148 or 149 bytes more in each save.
+- **Cause:** 1f6b6110b3, on purpose. A save also keeps the exact statistics of a class whose speed differs from its base
+  class, and the script's maps have such classes. An `ee-sim` of the commit before it (f615dd6f3a) passes; one of
+  1f6b6110b3 gives exactly the five new digests.
+- **Fix:** the five lines of `tools/sim_editor/expected.txt` are renewed. Whoever changes what a save holds runs
+  `sim_editor.py` and renews the reference in the same commit.
+- **Also:** two runs in one stage disturbed each other (saved files in a list, the stage deleted under the second run).
+  A run holds a lock on its slot now.
+
 ## A square without ground under every rally flag (2026-12-24)
 
 - **Seen:** the tile under a building's rally flag looked as if its ground were not drawn. The ground was there: an
@@ -49230,3 +49241,18 @@ A single run says little about a race. Thirty rounds of the same few steps in on
   compares can both be of the panel shown before `tab 0`; the new panel had no widget 26.
 - **Fix:** a rejected click has done nothing, so `click_widget` reads the listing again and tries up to three times. A
   widget that stays rejected fails the run as before.
+
+## Units stood still in the editor's test, and painted ground was gone (2026-12-24)
+
+- **Symptom:** in a scenario's test no unit placed since the last load moved, whatever its order. It had a goal and a
+  finished path. The terrain painted since then was the old one again.
+- **Cause:** from save version 0.253 (3b09d73293, 9 November) a load leaves work for the game's first tick: the units'
+  order and step lists, later also terrain, technologies, rules, clock and seed. The editor never ticks. After a file
+  opened there, a quick load or a return from a test, that work waited for the first tick of the next test and took
+  effect on whatever the author had made by then, a new blank map too.
+- **Fix:** a load into the editor ends at once (`physics::finish_editor_load`). A load also starts the living, placed
+  units that a save has in no list: saves made in such a test are like that. Of 80 state dumps with 7,562 units, the 74
+  of healthy games have no such unit and the 6 of such tests have only such units.
+- **How it was found:** the live editor run, once it looked at whether a unit moves and not only at its goal. The same
+  scenario made by the editor's script and played as a game had been right, because nothing was loaded before it.
+- **Where else:** whatever waits for "the first tick" must say what happens when none comes.

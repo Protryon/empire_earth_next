@@ -198,17 +198,11 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
     graphics.access(|g| g.renderer().scene_view_mut().ripple = ripple);
 }
 
-/// Waits for the graphics thread to pause after asking it to.
-pub(crate) fn pause_graphics() {
-    super::gfx_resume_pause(false);
-    crate::rts::graphics::wait_paused(true);
-}
-
 /// Stops the physics' timer and waits for it.
 fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
     let physics = owner.physics();
     physics.post_timer(crate::physics::PhysicsTimer::Stop);
-    while physics.worker().rts.timer_running() {
+    while physics.worker().rts.timer_on() {
         ee_base::plat_core::time::sleep(1);
     }
 }
@@ -229,17 +223,17 @@ pub(super) fn initialize_services(
     shutdown.register(ee_base::time::system_shutdown);
     ee_base::time::system_initialize();
     fp::round_to_nearest();
-    let initialized = initialize_display(cell, sim_world);
+    let initialized = initialize_display(cell);
     if initialized {
-        initialize_graphics(cell, shutdown, sim_world);
+        initialize_graphics(cell, shutdown);
         fp::round_to_nearest();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let key_names = Some(100);
         shutdown.register(ee_base::input::system::shutdown);
-        ee_base::input::system::initialize(super::game_window().is_some(), key_names, 250);
+        ee_base::input::system::initialize(cell.window.platform_window().is_some(), key_names, 250);
         fp::round_to_nearest();
         if !startup_sounds(cell, shutdown) {
-            super::window_os_op(0);
+            super::window_os_op(cell, 0);
             let message = super::wstr::text(string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
             let title = super::wstr::text(string_ids::IDS_ERROR_CANT_RUN_16EA);
             super::app_direct_ops::message_show_error(&title, &message);
@@ -267,20 +261,16 @@ pub(super) fn initialize_services(
 
 /// EEInitializeGraphics: the screen at 640x480, the render states, the render
 /// objects and the layout font measurements. Register graphics shutdown.
-fn initialize_graphics(
-    world_cell: &'static crate::sim_world::WorldCell,
-    shutdown: &mut Shutdown,
-    sim_world: &mut ee_sim::World,
-) {
+fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, shutdown: &mut Shutdown) {
     let graphics = world_cell.graphics();
     super::preferences::log_texture_resolution(super::records::with_settings(|s| s.texture_resolution));
-    set_video_mode(&graphics, [640, 480], sim_world);
-    super::app_direct_ops::window_resize(640, 480, sim_world);
-    verify(make_frame(&graphics, false), 1346);
+    set_video_mode(world_cell, [640, 480]);
+    world_cell.window.resize(640, 480);
+    verify(make_frame(world_cell, false), 1346);
     set_game_view(&world_cell.camera, START_VIEW);
     render_states(&graphics);
     HEIGHTS.get_or_init(|| LayoutHeights::measure(platform_cell_height));
-    shutdown.register(move || world_cell.command(|world| shutdown_graphics(&graphics, world)));
+    shutdown.register(move || world_cell.command(|_| shutdown_graphics(world_cell)));
 }
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
@@ -302,7 +292,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
             ee_render::gfx::shadows::create_shadow_model(l);
             area
         });
-        g.renderer().game_scene_mut().area_textures = Some(area);
+        g.renderer().game_scene_mut().area_effect = area;
     });
 }
 
@@ -317,7 +307,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
             ee_render::gfx::ro_terrain::release_sky_models(l);
             ee_render::gfx::shadows::release_shadow_model(l);
         });
-        g.renderer().game_scene_mut().area_textures = None;
+        g.renderer().game_scene_mut().area_effect = Default::default();
     });
 }
 
@@ -454,26 +444,23 @@ pub fn start_workers(
 }
 
 /// The frame for the game window's size, with the 3D world's depth buffer or without; false while the display is closed.
-fn make_frame(graphics: &ee_render::renderer::system::Graphics, depth: bool) -> bool {
-    let size = super::published_window_size().expect("the game window");
-    graphics.access(|g| g.make_frame(size, depth))
+fn make_frame(owner: &crate::sim_world::WorldCell, depth: bool) -> bool {
+    let size = owner.window.client_size().expect("the game window");
+    owner.graphics().access(|g| g.make_frame(size, depth))
 }
 
 /// The game's resolution: the mode of its size and depth made the current one (full screen), the window resized.
-fn set_video_mode(
-    graphics: &ee_render::renderer::system::Graphics,
-    [width, height]: [u32; 2],
-    sim_world: &mut ee_sim::World,
-) {
+fn set_video_mode(owner: &crate::sim_world::WorldCell, [width, height]: [u32; 2]) {
     let bits = super::records::with_settings(|s| s.game_bit_depth as u32);
     let mode = VideoMode::new((width, height), bits);
+    let graphics = owner.graphics();
     let display = graphics.settings();
     if display.with_screen(|screen| screen.mode) == Some(mode) {
         ee_base::error::debug_out(b"!::EESetVideoMode: Requested video mode is already active.\n");
         return;
     }
     display.set_mode(mode);
-    super::app_direct_ops::window_resize(width, height, sim_world);
+    owner.window.resize(width, height);
     ee_base::error::debug_out(video_mode_changed_text(&mode).as_bytes());
 }
 
@@ -486,8 +473,8 @@ fn video_mode_changed_text(mode: &VideoMode) -> String {
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
 pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
     owner.music.stop();
-    super::ambient_io::stop_sounds();
-    super::ambient_io::set_enabled(false);
+    super::ambient_io::stop_sounds(owner);
+    super::ambient_io::set_enabled(false, owner);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_all_one_shots();
     }
@@ -496,11 +483,11 @@ pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
 /// game state cleared. The graphics, the last tick, the loader and the network may each need the World to finish.
 pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut ReleasedWorld<'_>) {
-    pause_graphics();
+    owner.graphics_thread.pause();
     stop_physics_timer(owner);
     // What this edit asks of the loader goes ahead of the barrier.
     world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
-    crate::rts::graphics::wait_for_queue();
+    owner.graphics_thread.wait_for_queue();
     crate::preload::wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
@@ -526,7 +513,7 @@ pub fn initialize_runtime(
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
 pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     owner.graphics().access(|g| g.show()); // the start-up's black frame
-    super::window_os_op(1);
+    super::window_os_op(owner, 1);
     if let Some(m) = ee_base::input::system::mouse() {
         m.resume();
     }
@@ -546,11 +533,12 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
 
 /// EEGraphicsShutdown: the models and textures released, the display closed, the game window destroyed, the render
 /// objects deleted.
-pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_world: &mut ee_sim::World) {
+pub fn shutdown_graphics(owner: &crate::sim_world::WorldCell) {
+    let graphics = owner.graphics();
     // a root someone still holds stays cached
     let _ = graphics.media().models.remove_all();
     graphics.access(|g| g.close_display());
-    super::app_direct_ops::delete_game_window(sim_world);
+    owner.window.close();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
 }
@@ -579,7 +567,7 @@ pub(crate) fn shut_down_workers(
 ) {
     stop_physics_timer(owner);
     super::comm_delete(false);
-    pause_graphics();
+    owner.graphics_thread.pause();
     let worker = physics.clone();
     let retiring = physics.clone();
     shut_down_physics(
@@ -604,7 +592,7 @@ fn stop_workers(
     super::preload_shutdown(preload);
     world.command(|sim_world| super::app_direct_ops::preload_delete(preload, sim_world));
     #[cfg(not(test))]
-    crate::rts::graphics::shutdown_direct();
+    owner.graphics_thread.shut_down();
     world.command(|sim_world| super::gfx_delete(owner, sim_world));
     drop(music); // its thread ends
     world.command(super::app_direct_ops::user_interface_delete);
@@ -622,43 +610,45 @@ pub fn change_screen(
 ) {
     let graphics = owner.graphics();
     graphics.access(|g| g.close_display());
-    open_display(&graphics);
-    set_video_mode(&graphics, [width, height], sim_world);
-    super::app_direct_ops::window_resize(width, height, sim_world);
-    verify(make_frame(&graphics, world), 3004);
+    open_display(owner);
+    set_video_mode(owner, [width, height]);
+    owner.window.resize(width, height);
+    verify(make_frame(owner, world), 3004);
     let mut host = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
     host.set_zoom(1., sim_world);
     host.set_changed();
     set_game_view(&owner.camera, START_VIEW);
     render_states(&graphics);
-    super::app_direct_ops::mouse_set_window_bounds(sim_world);
+    owner.mouse.set_window_bounds(&owner.window);
     fp::round_to_nearest();
 }
 
 /// The display opened (the GPU started the first time), and the game window its window once there is one.
-fn open_display(graphics: &ee_render::renderer::system::Graphics) {
-    if !graphics.access(|g| g.open_display()) {
+fn open_display(owner: &crate::sim_world::WorldCell) {
+    if !owner.graphics().access(|g| g.open_display()) {
         ee_base::error::verify("startup.rs", 0, "open_display() (a DX12, Vulkan or Metal adapter)");
     }
-    attach_window(graphics);
+    attach_window(owner);
 }
 
 /// The frames go to the game window.
-fn attach_window(graphics: &ee_render::renderer::system::Graphics) {
-    let Some(window) = super::game_window().map(|window| window.get().os_window()) else { return };
+fn attach_window(owner: &crate::sim_world::WorldCell) {
+    let Some(window) = owner.window.platform_window() else { return };
     let full_screen = super::records::with_settings(|s| s.full_screen);
-    graphics.access(|g| g.attach_window(window, full_screen));
+    owner.graphics().access(|g| g.attach_window(window, full_screen));
 }
+
+/// The game window's title.
+const TITLE: &str = "Empire Earth: The Art of Conquest";
 
 /// EEInitializeDisplay: the fonts, the display opened, the depths and the resolution chosen, the game window made.
 #[inline(never)]
-pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> bool {
-    let graphics = owner.graphics();
+pub fn initialize_display(owner: &crate::sim_world::WorldCell) -> bool {
     if !ee_base::plat_ui::font::builtin_fonts_load() {
         // the UI's text would fall back to another face, or have a height of 0
         ee_base::error::verify("startup.rs", 0, "builtin_fonts_load() (the fonts built into the program)");
     }
-    open_display(&graphics);
+    open_display(owner);
     let name = super::utilities::RENDERER_NAME.as_bytes();
     super::global_objects::set_settings_text(|texts| &mut texts.rasterizer_name, name);
     super::records::with_settings_mut(|s| s.screen_id = 0); // the only display
@@ -688,19 +678,19 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
         let size =
             super::global_objects::with_settings(|s| crate::app::settings::window_client_size(s, display.logical));
         let (ww, wh) = size.unwrap_or((800, 600));
-        let opened = super::app_direct_ops::create_game_window(0.0, 0.0, ww, wh, 1, sim_world);
+        let opened = owner.window.open(0.0, 0.0, ww, wh, TITLE, 1);
         if opened {
-            super::window_os_op(2);
+            super::window_os_op(owner, 2);
         }
         opened
     } else {
         let (dw, dh) = ee_render::renderer::modes::desktop_size(&display);
-        super::app_direct_ops::create_game_window(0.0, 0.0, dw, dh, 0, sim_world)
+        owner.window.open(0.0, 0.0, dw, dh, TITLE, 0)
     };
     verify(opened, 3523);
     // typed text always arrives (WM_CHAR did): the window's text input is on from the start
-    super::window_os_op(3);
-    attach_window(&graphics);
+    super::window_os_op(owner, 3);
+    attach_window(owner);
     true
 }
 
@@ -1191,12 +1181,13 @@ pub(crate) fn create_game_objects(
     let epochs = sim_world.tech().epoch_count();
     super::options::set_defaults(&mut sim_world.lobby_options, &generators, epochs);
     super::options::set_defaults(&mut sim_world.game_options, &generators, epochs);
-    super::mouse_new();
-    verify(crate::rts::mouse::present(), 0x4ee);
-    super::app_direct_ops::mouse_set_window_bounds(sim_world);
-    super::mouse_set_position_xy(512.0, 384.0);
-    crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
-    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+    #[cfg(not(test))]
+    cell.mouse.create();
+    verify(cell.mouse.present(), 0x4ee);
+    cell.mouse.set_window_bounds(&cell.window);
+    cell.mouse.set_position(ee_base::math::types::Ge2DPoint { x: 512.0, y: 384.0 });
+    cell.mouse.with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
+    cell.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
     crate::gamecpp::sim_calls::create_unit_classes(text, cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
@@ -1343,8 +1334,8 @@ mod tests {
         let input = [handles[1], handles[0]];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);
-        assert!(other.shared.graphic_effects.kind_list(GraphicKind(7)).is_empty());
-        assert_eq!(session.shared.graphic_effects.kind_list(GraphicKind(7)), [handles[1], handles[0]]);
+        assert!(other.shared.graphic_effects.kind_list(GraphicKind::IMPACT_BLOOD).is_empty());
+        assert_eq!(session.shared.graphic_effects.kind_list(GraphicKind::IMPACT_BLOOD), [handles[1], handles[0]]);
     }
 
     #[test]

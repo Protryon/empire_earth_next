@@ -738,7 +738,7 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 // mrecord.rs, and handed to the communications' input directly)
 
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-use ee_sim::message_ids::EEMessageID as M;
+use ee_sim::message_ids::GameMessageKind as M;
 
 /// `gCommunications->ProcessLocalUserInput(message)`: the input's result.
 pub fn send_local(message: NetMessage) -> i64 {
@@ -747,12 +747,12 @@ pub fn send_local(message: NetMessage) -> i64 {
 
 /// `ProcessLocalUserInput(new EEMRecord(kind, {values}))`.
 fn send_record(kind: M, values: &[V]) {
-    send_local(new_record(kind as u8, values));
+    send_local(new_record(kind, values));
 }
 
 /// `ProcessGuaranteedLocalUserInput(new EEMRecord(kind, {values}))`.
 fn send_guaranteed(kind: M, values: &[V]) {
-    guaranteed_local(new_record(kind as u8, values));
+    guaranteed_local(new_record(kind, values));
 }
 
 /// `TMGetTime()`.
@@ -770,23 +770,23 @@ fn long(v: i64) -> V<'static> {
 }
 
 pub fn send_scenario_start_loading() {
-    send_record(M::kMessageStartLoading, &[V::integer(1), now()]);
+    send_record(M::StartLoading, &[V::integer(1), now()]);
 }
 
 pub fn send_cheat(code: std::num::NonZeroI32, parameter: i32) {
-    send_record(M::kMessageCheatCode, &[long(i64::from(code.get())), long(i64::from(parameter))]);
+    send_record(M::CheatCode, &[long(i64::from(code.get())), long(i64::from(parameter))]);
 }
 
 pub fn send_enter_shift(world: &ee_sim::World) {
-    send_record(M::kMessageEnterShiftMode, &[game_time_value(world)]);
+    send_record(M::EnterShiftMode, &[game_time_value(world)]);
 }
 
 pub fn send_exit_shift(world: &ee_sim::World) {
-    send_record(M::kMessageExitShiftMode, &[game_time_value(world)]);
+    send_record(M::ExitShiftMode, &[game_time_value(world)]);
 }
 
 pub fn send_change_formation(formation: &ee_sim::formations::units::Formation) {
-    send_record(M::kMessageChangeFormation, &[long(i64::from(formation.kind())), V::integer(1)]);
+    send_record(M::ChangeFormation, &[long(i64::from(formation.kind())), V::integer(1)]);
 }
 
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
@@ -801,7 +801,7 @@ fn save_record(post: i64, name: EeScreensShimText) -> NetMessage {
         V::integer(0),
         V::string(name.bytes()),
     ];
-    new_record(M::kMessageLoadOrSaveGame as u8, &values)
+    new_record(M::LoadOrSaveGame, &values)
 }
 
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
@@ -822,29 +822,24 @@ pub(crate) fn save_message(name: &[u8]) -> NetMessage {
 
 pub(crate) fn sc_send_player_information(PlayerInformation { field, slot, value }: PlayerInformation) {
     let values = [long(i64::from(value)), long(field as i64), V::float(0.0), long(i64::from(slot))];
-    send_guaranteed(M::kMessagePlayerInformation, &values);
+    send_guaranteed(M::PlayerInformation, &values);
 }
 
 pub fn sc_send_game_option(option: LobbyOption, value: i32) {
-    send_guaranteed(M::kMessageGameOptions, &[long(option as i64), long(i64::from(value)), V::string(b"")]);
+    send_guaranteed(M::GameOptions, &[long(option as i64), long(i64::from(value)), V::string(b"")]);
 }
 
 pub fn sc_send_start_loading(flag: u8, time: i32) {
-    send_guaranteed(M::kMessageStartLoading, &[V::integer(i64::from(flag)), V::integer(i64::from(time))]);
+    send_guaranteed(M::StartLoading, &[V::integer(i64::from(flag)), V::integer(i64::from(time))]);
 }
 
 pub fn tp_ch_chat(text: EeScreensShimText) {
-    send_record(M::kMessageInGameChat, &[V::string(text.bytes())]);
+    send_record(M::InGameChat, &[V::string(text.bytes())]);
 }
 
 pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
     let v = long(i64::from(value));
-    send_guaranteed(M::kMessageGameOptions, &[V::integer(LobbyOption::MapType as i64), v, V::string(text.bytes())]);
-}
-
-/// `(UIManager*)gUIManager`.
-pub fn tp_ui_manager() -> Option<crate::ui_runtime::ui_objects::ManagerKey> {
-    crate::ui_runtime::ui_objects::manager().map(|manager| manager.key())
+    send_guaranteed(M::GameOptions, &[V::integer(LobbyOption::MapType as i64), v, V::string(text.bytes())]);
 }
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
@@ -886,14 +881,15 @@ pub fn gv_client_playback() -> bool {
 
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(MSG_CLIENT_REQUEST_PAUSE))`.
 pub fn rc_go_request_pause() {
-    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_REQUEST_PAUSE, &[]);
+    let message = crate::lle::nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::ClientRequestPause, &[]);
     net::global().local_input(message, None).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(MSG_CLIENT_DISCONNECTION_NOTIFICATION, {false}))`.
 pub fn rc_le_disconnect() {
     let values = [0u32];
-    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &values);
+    let message =
+        crate::lle::nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::ClientDisconnectionNotification, &values);
     guaranteed_local(message);
 }
 
@@ -925,14 +921,6 @@ pub fn find_generator(map_type: &[u8], line: crate::ui_host::game_cpp::EeScreens
             0
         }
         None => 3,
-    }
-}
-
-/// The name shown for the map type `map_type`: its generator's, else its own.
-pub fn le_map_display(map_type: &[u8], o: EeScreensShimOut) {
-    match crate::ui_runtime::ui_objects::map_generators().display_by_name(map_type) {
-        Some(display) => o.0.extend_from_slice(display.as_bytes()),
-        None => o.0.extend_from_slice(map_type),
     }
 }
 

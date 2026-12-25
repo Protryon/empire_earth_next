@@ -1,6 +1,6 @@
 //! Unlike weather-only routing, one path sector can own multiple sub-sectors.
 //! Exercise both the sparse geometry and the direct lookup grids on restore.
-use ee_sim::astar::kinds::AreaType;
+use ee_sim::astar::kinds::{AreaType, MachineType};
 use ee_sim::{
     astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable as Table},
@@ -195,7 +195,7 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
                     to: (0, 1),
                     player: 1,
                     flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                    kind: 1,
+                    kind: MachineType::LAND,
                     revs: 500,
                     modifier: None,
                     unlimited: false,
@@ -274,7 +274,7 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
                         to: (2, 1),
                         player: 1,
                         flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                        kind: 1,
+                        kind: MachineType::LAND,
                         revs: 500,
                         modifier: None,
                         unlimited: false,

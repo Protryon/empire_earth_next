@@ -37,11 +37,11 @@ impl NoteWorld for Notes {
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32 {
         100 + UnitHandle::opt_u64(unit) as u32
     }
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId {
         if class == Some(UnitClassHandle::fixture(7)) {
-            0x42
+            ClassId::new(0x42)
         } else {
-            0
+            ClassId::new(0)
         }
     }
     fn path(&self, _unit: Option<UnitHandle>) -> Vec<[f32; 5]> {
@@ -168,7 +168,7 @@ fn note_words_read_the_live_path_then_observe_removal() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.unit_id = 17;
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let mut path = Box::<crate::units::waypoints::EeUnitsWaypoints>::default();
     path.push_back(crate::units::waypoints::EeUnitsWaypoint {
         location: [2.0, 3.0, 4.0],

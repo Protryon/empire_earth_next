@@ -40,9 +40,9 @@ impl IconBarHost for Mods {
     fn id(&mut self, unit: IconUnit, _: &ee_sim::World) -> SavedUnitId {
         SavedUnitId::new(self.of(unit).0)
     }
-    fn unit_type(&mut self, unit: IconUnit, _: &ee_sim::World) -> u64 {
+    fn unit_type(&mut self, unit: IconUnit, _: &ee_sim::World) -> ClassId {
         // (two types share a card)
-        self.of(unit).1 * 10 + u64::from(self.of(unit).0 % 2)
+        ClassId::new(u16::try_from(self.of(unit).1 * 10 + u64::from(self.of(unit).0 % 2)).unwrap())
     }
     fn class(&mut self, _: IconUnit, _: &ee_sim::World) -> UnitClass {
         unreachable!("no cargo")

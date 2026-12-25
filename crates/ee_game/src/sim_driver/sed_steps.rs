@@ -15,7 +15,6 @@ use crate::editor::editor_players::SliderField;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_base::fs::spec::TempSpec;
-use std::cell::RefCell;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeRectangle, GeTransformation};
@@ -27,9 +26,11 @@ use ee_sim::ids::{ClassId, PlayerId};
 use super::editor::Step;
 use super::options::c_atol;
 use super::sed_digest::{self as d, g, head_of, rect_text};
-use super::sed_host::{self as x, h, hf, ht, EeSimDriverSed as O};
+use super::sed_host as x;
+use super::sed_run::EditorScript;
 use crate::commands::game_actions::ActionKind;
 use crate::editor::editor_form::FormCommand;
+use crate::editor::editor_records::Edit;
 use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::editor_whole::{SewActionRef, SewKind};
@@ -40,44 +41,36 @@ use crate::gamecpp::editor_actions_host::{post, sea_new};
 use crate::hud::hud_ctl::EeScreensPoint;
 #[cfg(not(test))]
 use crate::input::placement_ffi;
+use ee_sim::scenario::lists::ScenarioElementKind;
 
-/// The editor's long-lived actions (the tabs keep one of each and post it again).
-#[derive(Default)]
-struct Kept {
+/// The editor's long-lived actions (the tabs keep one of each and post it again). They travel with the script: each step
+/// takes them to the UI thread, and its answer brings them back.
+#[derive(Debug, Default)]
+pub(crate) struct Kept {
     rotate: Option<SewActionRef>,
     moving: Option<SewActionRef>,
     place: Option<SewActionRef>,
 }
 
-thread_local! {
-    // the steps run on the UI thread
-    static KEPT: RefCell<Kept> = RefCell::default();
+#[cfg(test)]
+impl Kept {
+    pub(super) fn is_moving(&self) -> bool {
+        self.moving.is_some()
+    }
+
+    pub(super) fn pick_up(&mut self) {
+        self.moving = Some(SewActionRef::empty_for_test());
+    }
 }
 
 /// The action in `slot`, made of `kind` the first time.
-fn kept(
-    slot: fn(&mut Kept) -> &mut Option<SewActionRef>,
-    kind: SewKind,
-    sim_world: &mut ee_sim::World,
-) -> SewActionRef {
-    KEPT.with_borrow_mut(|kept| slot(kept).get_or_insert_with(|| sea_new(kind, sim_world)).clone())
-}
-
-/// The move a step picked a unit up with.
-fn moving() -> Option<SewActionRef> {
-    KEPT.with_borrow(|kept| kept.moving.clone())
+fn kept(slot: &mut Option<SewActionRef>, kind: SewKind, sim_world: &mut ee_sim::World) -> SewActionRef {
+    slot.get_or_insert_with(|| sea_new(kind, sim_world)).clone()
 }
 
 // the paints (kSEAPaint*)
 use crate::editor::editor_actions::SePaintKind;
-// the messages (ee/EEMessageID.h)
-const MESSAGE_SELECT_UNIT: i64 = 0x48;
-const MESSAGE_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x49;
-const MESSAGE_UNSELECT_ALL_UNITS: i64 = 0x4b;
-const MESSAGE_SELECT_UNITS: i64 = 0x4e;
-const MESSAGE_ADD_UNITS_TO_SELECTED_GROUP: i64 = 0x4f;
-const MESSAGE_ADD_AND_REMOVE_UNITS: i64 = 0x50;
-const MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x76;
+use ee_sim::message_ids::GameMessageKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TriggerSlider {
@@ -374,7 +367,7 @@ fn put_ghosts(
         let px = gx as f32 + half;
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
-        if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) != 0 {
+        if x::has_tile(gx as i32, gy as i32, sim_world) {
             let map = crate::gamecpp::map::map_in(sim_world);
             // the tile under the point exists
             pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
@@ -396,7 +389,7 @@ fn put_ghosts(
         }) else {
             continue;
         };
-        if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) == 0 {
+        if !x::has_tile(gx as i32, gy as i32, sim_world) {
             ({
                 let world = &mut *sim_world;
                 if let Some(ghost) = world.ghost_mut(id) {
@@ -420,7 +413,7 @@ fn ghost_text(sim_world: &ee_sim::World) -> String {
             };
             s += &format!(
                 " {}@{},{}{}",
-                g.class.kind as i32,
+                g.class.kind.raw(),
                 g.fields.tile_x,
                 g.fields.tile_y,
                 if g.fields.can_place { "+" } else { "-" }
@@ -514,17 +507,17 @@ type Code<'a> = Box<dyn FnOnce(&mut Vec<String>, &mut ee_sim::World) + 'a>;
 /// did not finish within a minute).
 /// The waiting driver must not own the world. The UI thread acquires it
 /// when it executes this command, including any actions posted by the command.
-pub fn step(w: &[String]) -> Step {
+pub(super) fn step(w: &[String], script: &mut EditorScript) -> Step {
     let Some(c) = w.first().map(String::as_str) else { return Step::Unknown };
     // Reject unknown commands before waiting on the UI. The closure only borrows
     // these words, so rebuild it on the UI thread from its owned copy.
-    with_command(w, None, |_| {
+    with_command(w, None, &mut Kept::default(), |_| {
         // Drain load text actions before queuing a form read. Synchronizing from
         // inside the step would leave those actions behind the read.
         if matches!(c, "form" | "players" | "unittab" | "formstate") {
             d::sync_load_thread();
         }
-        super::sed_run::run(w)
+        script.run(w)
     })
 }
 
@@ -532,9 +525,10 @@ pub(super) fn execute(
     w: &[String],
     owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
+    keep: &mut Kept,
     sim_world: &mut ee_sim::World,
 ) -> Step {
-    with_command(w, Some((owner, session)), |code| {
+    with_command(w, Some((owner, session)), keep, |code| {
         // The units placed by the steps before are in the world, as a person finds them: the physics thread puts them
         // there on its own clock.
         ee_sim::app::active::flush_world(owner, sim_world);
@@ -549,6 +543,7 @@ pub(super) fn execute(
 fn with_command(
     w: &[String],
     session: Option<(&'static crate::sim_world::WorldCell, &ee_sim::world::game_hooks::SharedWorld)>,
+    keep: &mut Kept,
     run: impl FnOnce(Code<'_>) -> Step,
 ) -> Step {
     let l = |i: usize| if i < w.len() { c_atol(&w[i]) } else { 0 };
@@ -576,8 +571,8 @@ fn with_command(
             sea_new(SewKind::RandomMap { size: l(1) as u32, style: l(2) as u32 }, sim_world);
         }),
         "terrain" => Box::new(|_, sim_world| {
-            let color = h(target().0, O::TerrainColorType, 0, &[l(1) as i64], sim_world);
-            let a = SePaintKind::Terrain { terrain: l(1), texture: color as i32 };
+            let texture = gc::db_media::editor_terrain(l(1)).map_or(0, |terrain| terrain.color_type);
+            let a = SePaintKind::Terrain { terrain: l(1), texture };
             paint(a, [l(2), l(3), l(4), l(5)], sim_world);
         }),
         "bulldoze" => Box::new(|_, sim_world| {
@@ -626,16 +621,16 @@ fn with_command(
         "select" | "toggle" | "add" | "clear" => Box::new(|_, sim_world| {
             let id = if c == "clear" { 0 } else { unit_ref(w1, sim_world) };
             let m = match c {
-                "select" => x::record(MESSAGE_SELECT_UNIT, Some(id)),
-                "toggle" => x::record(MESSAGE_ADD_UNIT_TO_SELECTED_GROUP, Some(id)),
-                "add" => x::record(MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP, Some(id)),
-                _ => x::record(MESSAGE_UNSELECT_ALL_UNITS, None),
+                "select" => x::record(GameMessageKind::SelectUnit, Some(id)),
+                "toggle" => x::record(GameMessageKind::AddUnitToSelectedGroup, Some(id)),
+                "add" => x::record(GameMessageKind::AlwaysAddUnitToSelectedGroup, Some(id)),
+                _ => x::record(GameMessageKind::UnselectAllUnits, None),
             };
             x::post_click(ActionKind::EditorClick, m);
         }),
         "mouseclick" => Box::new(|_, sim_world| {
             // mouseclick X Y [ROTATING]: EESEAMouseClick::Execute with the mouse at (X, Y)
-            hf(target().0, O::MouseSetPosition, 0, &[], &[f(1), f(2)], sim_world);
+            x::set_mouse(target().0, f(1), f(2));
             #[cfg(not(test))]
             crate::commands::game_actions_ffi::click_execute(
                 target().0,
@@ -653,14 +648,14 @@ fn with_command(
         "lasso" => Box::new(|_, sim_world| {
             // lasso select|add|addremove L T R B [TYPE]: EESEALasso with that EEMSelectUnits
             let kind = match w1 {
-                "select" => MESSAGE_SELECT_UNITS,
-                "add" => MESSAGE_ADD_UNITS_TO_SELECTED_GROUP,
-                _ => MESSAGE_ADD_AND_REMOVE_UNITS,
+                "select" => GameMessageKind::SelectUnits,
+                "add" => GameMessageKind::AddUnitsToSelectedGroup,
+                _ => GameMessageKind::AddAndRemoveUnitsFromSelectedGroup,
             };
             let rect = GeRectangle { left: f(2), top: f(3), right: f(4), bottom: f(5) };
             let class = u16::try_from(l(6)).ok().filter(|&class| class != 0).map(ee_sim::ids::ClassId::new);
             let mut lasso = GameAction::new(ActionKind::EditorLasso);
-            let message = gc::msg_objs::msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
+            let message = gc::msg_objs::msg_select_units(&mut lasso, target().0, rect, class, kind, sim_world);
             lasso.message = Some(message);
             gc::post_action(lasso);
         }),
@@ -680,12 +675,11 @@ fn with_command(
                 let Some(p) = crate::gamecpp::records::player_in(sim_world, i as usize) else { continue };
                 let mut next = crate::gamecpp::records::first_unit(p, sim_world);
                 while let Some(u) = next {
+                    let [x, y] = crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_or_far(), sim_world);
                     out.push(format!(
-                        "  unit {} type={} player={i} tile={},{}",
+                        "  unit {} type={} player={i} tile={x},{y}",
                         gc::unit_id(u, sim_world) as u32,
-                        super::dump::unit_type_raw(u, sim_world) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64) as i32
+                        super::dump::unit_type(u, sim_world).raw()
                     ));
                     next = crate::gamecpp::records::next_unit(u, sim_world);
                 }
@@ -693,7 +687,7 @@ fn with_command(
         }),
         "selection" => Box::new(|out, sim_world| out.push(d::selection_line(sim_world))),
         "rotate" => Box::new(|_, sim_world| {
-            let a = kept(|kept| &mut kept.rotate, SewKind::Rotate { yaw: 0. }, sim_world);
+            let a = kept(&mut keep.rotate, SewKind::Rotate { yaw: 0. }, sim_world);
             #[cfg(not(test))]
             a.rotate(f(1));
             #[cfg(test)]
@@ -709,7 +703,7 @@ fn with_command(
         }),
         "pickup" => Box::new(|_, sim_world| {
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
-            let a = kept(|kept| &mut kept.moving, SewKind::MoveUnit(Default::default()), sim_world);
+            let a = kept(&mut keep.moving, SewKind::MoveUnit(Default::default()), sim_world);
             #[cfg(not(test))]
             a.pick_up(SavedUnitId::new(unit_ref(w1, sim_world)), placement(), sim_world);
             #[cfg(test)]
@@ -717,7 +711,7 @@ fn with_command(
         }),
         "putdown" => Box::new(|_, sim_world| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
-            let Some(a) = moving() else { return };
+            let Some(a) = keep.moving.clone() else { return };
             let count = ee_sim::app::ghosts::count_in(sim_world);
             for k in 0..count {
                 let id = {
@@ -777,9 +771,9 @@ fn with_command(
         }),
         "savefile" => Box::new(|out, sim_world| {
             // savefile NAME: the body of the quick save NAME
-            let name = x::hts(target().0, O::SaveTextName, 0, 1, &format!("EEQuickSave{w1}"), sim_world);
+            let name = x::save_text_name(&format!("EEQuickSave{w1}"), true);
             out.push(format!("savefile {w1}"));
-            d::file_digest(target().0, &name, out, sim_world);
+            d::file_digest(target().0, &String::from_utf8_lossy(&name), out, sim_world);
         }),
         "elevfile" => Box::new(|out, _| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
@@ -801,7 +795,7 @@ fn with_command(
                 let player = gc::records::player_in(sim_world, slot as usize);
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
-                    i64::from(l(2) as i32),
+                    ee_sim::ids::ClassId::from_record(l(2) as i32),
                     player,
                     f(5),
                     false,
@@ -823,11 +817,11 @@ fn with_command(
             let mut placed = true;
             if c == "drop" {
                 #[cfg(not(test))]
-                if let Some(action) = moving() {
+                if let Some(action) = keep.moving.clone() {
                     action.put_down(placement(), sim_world);
                 }
             } else {
-                let a = kept(|kept| &mut kept.place, SewKind::PlaceUnit(Default::default()), sim_world);
+                let a = kept(&mut keep.place, SewKind::PlaceUnit(Default::default()), sim_world);
                 #[cfg(not(test))]
                 {
                     placed = a.place_unit(player_slot(l(1)), placement(), sim_world);
@@ -841,7 +835,7 @@ fn with_command(
         }),
         "cancelmove" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
-            if let Some(action) = moving() {
+            if let Some(action) = keep.moving.clone() {
                 action.cancel(sim_world);
             }
             clear_ghosts(sim_world);
@@ -922,7 +916,7 @@ fn with_command(
         "editorsave" => Box::new(|out, sim_world| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
             out.push("editorsave".into());
-            d::file_digest(target().0, &ht(target().0, O::EditorSaveName, 0, 0, sim_world), out, sim_world);
+            d::file_digest(target().0, &String::from_utf8_lossy(&x::editor_save_name()), out, sim_world);
         }),
         "trigger" => Box::new(|_, sim_world| {
             if let Some(&page) = TriggerSubScreen::ALL.get(l(1) as usize) {
@@ -1120,12 +1114,11 @@ fn with_command(
         "areaset" | "areapoint" => Box::new(|_, sim_world| {
             // areaset AREA L T R B | areapoint AREA X Y: a scenario area's rectangle or anchor set (EESMArea::
             // SetRectangle, SetAnchor), as the area screen's Store sets them
-            let a = h(target().0, O::SmGetArea, x::sm(sim_world), &[l(1) as u32 as i64], sim_world) as usize;
-            if c == "areaset" {
-                hf(target().0, O::AreaSetRectangle, a, &[], &[f(2), f(3), f(4), f(5)], sim_world);
-            } else {
-                h(target().0, O::AreaSetAnchor, a, &[l(2) as i64, l(3) as i64], sim_world);
-            }
+            let edit =
+                if c == "areaset" { Edit::Rectangle([f(2), f(3), f(4), f(5)]) } else { Edit::Anchor([l(2), l(3)]) };
+            let areas = x::manager(sim_world).map(|manager| manager.lists.list(ScenarioElementKind::Areas));
+            let area = *areas.and_then(|areas| areas.get(l(1) as u32 as usize)).expect("a live area");
+            edit.commit(target().0, area, sim_world);
         }),
         "areastate" => Box::new(|out, sim_world| d::area_digest(target().0, out, sim_world)),
         "align" => Box::new(|out, _| {
@@ -1154,13 +1147,13 @@ fn with_command(
         }),
         "media" => Box::new(|out, sim_world| {
             // the scenario's media texts (hints, aftermath, history, instructions) and export file
-            let m = x::sm(sim_world);
             for (k, name) in ["hints", "aftermath", "history", "instructions"].into_iter().enumerate() {
-                let text = x::htb(target().0, O::SmMediaSection, m, k as i64, sim_world);
+                let text = x::media_section(k, sim_world);
                 let head: Vec<u8> = head_of(&text, 60).iter().map(|&b| if b == b'\n' { b'|' } else { b }).collect();
                 out.push(format!("  {name} {} '{}'", text.len(), String::from_utf8_lossy(&head)));
             }
-            out.push(format!("  export '{}'", ht(target().0, O::SmExportFileName, m, 0, sim_world)));
+            let export = x::manager(sim_world).map(|manager| manager.data.export_file_name.bytes_vec());
+            out.push(format!("  export '{}'", String::from_utf8_lossy(&export.unwrap_or_default())));
         }),
         "seed" => Box::new(|out, _| out.push(format!("  seed {}", gc::records::user_interface().seed() as i64 as i32))),
         "erefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(TriggerSubScreen::Effects, sim_world)),
@@ -1651,7 +1644,7 @@ fn with_command(
             // form FIRST LAST [GROUP]: the editor form's controls by index
             d::form_digest(l(1) as u32, l(2) as u32, if w.len() > 3 { l(3) } else { -1 }, out);
         }),
-        "players" => Box::new(|out, sim_world| d::players_digest(target().0, out, sim_world)),
+        "players" => Box::new(d::players_digest),
         "edit" => Box::new(|_, sim_world| {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
@@ -1940,7 +1933,11 @@ fn with_command(
         "tsclick" => Box::new(|_, sim_world| {
             // tsclick select|add UNIT: the object screen's click (EESETSAMouseClick) posted
             let id = unit_ref(w.get(2).map_or("", |s| s.as_str()), sim_world);
-            let kind = if w1 == "select" { MESSAGE_SELECT_UNIT } else { MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP };
+            let kind = if w1 == "select" {
+                GameMessageKind::SelectUnit
+            } else {
+                GameMessageKind::AlwaysAddUnitToSelectedGroup
+            };
             x::post_click(ActionKind::TriggerClick, x::record(kind, Some(id)));
         }),
         "fire" => Box::new(|_, sim_world| {
@@ -1966,7 +1963,7 @@ fn with_command(
                 }
             }
         }),
-        "tscreenstate" => Box::new(|out, sim_world| {
+        "tscreenstate" => Box::new(|out, _| {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
             let state = x::editor_snapshot();
             let screen = state.trigger_screen.unwrap_or_default() as u32;
@@ -1974,7 +1971,7 @@ fn with_command(
             let n = entries.names.len();
             let mut line = format!(
                 "  tscreen screen={screen} storing={} list {n}:",
-                h(target().0, O::TriggerStoring, 0, &[], sim_world)
+                u8::from(!target().0.ui.showing_trigger.load(std::sync::atomic::Ordering::Acquire))
             );
             for name in entries.names.iter().take(6) {
                 line += &format!(" '{name}'");
@@ -2033,7 +2030,7 @@ fn with_command(
             // gameview L T R B HIDDEN: the form's SetGameView
             x::form_call(FormCommand::SetView { rectangle: [f(1), f(2), f(3), f(4)], hidden: l(5) != 0 }, sim_world);
         }),
-        "trigreport" => Box::new(|out, sim_world| d::trigger_report(target().0, w1 == "setup", out, sim_world)),
+        "trigreport" => Box::new(|out, sim_world| d::trigger_report(w1 == "setup", out, sim_world)),
         "terrainstate" => Box::new(|out, _| d::terrain_digest(out)),
         "terrainpick" | "terraincolor" => Box::new(|_, sim_world| {
             // Scripted list clicks clamp to the last available row.
@@ -2106,8 +2103,9 @@ mod tests {
 
     #[test]
     fn unknown_commands_do_not_require_a_live_ui_queue() {
-        assert_eq!(step(&[]), Step::Unknown);
-        assert_eq!(step(&["unknown-command".into()]), Step::Unknown);
+        let script = &mut EditorScript::default();
+        assert_eq!(step(&[], script), Step::Unknown);
+        assert_eq!(step(&["unknown-command".into()], script), Step::Unknown);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use ee_sim::tech::calamity_class::{kind_number, target_kind, ClassKey, TargetKin
 use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
 
-use super::host::{self, Call, EeFixtureOp as Op};
+use super::{game, host};
 
 /// The local player's first living unit, the caster.
 fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<UnitHandle> {
@@ -48,7 +48,7 @@ pub(super) fn nearest(
         visit_player_units_in(
             &p,
             |_, u| {
-                let (ux, uy) = u.tile_xy();
+                let (ux, uy) = u.tile_or_far();
                 let (dx, dy) = (ux - x, uy - y);
                 let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
                 if u.complex_key().is_some() && u.hit_points() > 0 && best.is_none_or(|(_, b)| d < b) {
@@ -73,8 +73,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
         if crate::gamecpp::persist_parts::calamity_owner(sim_world).is_none() {
             return;
         }
-        for row in 0..sim_world.calamity_classes.class_count() {
-            let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(row)) else { continue };
+        for id in sim_world.calamity_classes.ids() {
+            let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(id)) else { continue };
             if i64::from(kind_number(class.kind)) != class_enum {
                 continue;
             }
@@ -84,9 +84,9 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 result = "no-caster";
                 break;
             };
-            let camera = Call::new(Op::Camera).run(owner, sim_world);
-            x = camera.f(0) as i32 as i64 + offset;
-            y = camera.f(1) as i32 as i64;
+            let [at_x, at_y, _] = game::camera(owner, sim_world).unwrap_or_default().focus;
+            x = at_x as i32 as i64 + offset;
+            y = at_y as i32 as i64;
             let player = world.of(sim_world).in_arena(sim_world).current_player().map_or(0, |p| p.id());
             let destination = match class.kind.map(target_kind) {
                 Some(TargetKind::Unit) => {
@@ -98,7 +98,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
             let pending = destination.and_then(|target| {
                 read_unit_in(
                     UnitKey::of(caster),
-                    |_, unit| Some(CastOrder { class: row, caster: unit.rts.unit_id, player, target }),
+                    |_, unit| Some(CastOrder { class: id, caster: unit.rts.unit_id, player, target }),
                     sim_world,
                 )
             });

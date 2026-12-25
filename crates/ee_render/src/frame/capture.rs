@@ -69,6 +69,15 @@ pub trait GroundHeights {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
 
+impl GroundHeights for &ee_sim::terrain::TerrainField {
+    fn is_valid_tile(&mut self, x: u32, y: u32) -> bool {
+        ee_sim::terrain::TerrainField::is_valid_tile(self, x, y)
+    }
+    fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
+        ee_sim::terrain::TerrainField::mesh_z(self, x, y)
+    }
+}
+
 /// `DrawGroundCircle`'s points around (`x`, `y`): 50 on the ground (0 off the map and under the sea), the first again,
 /// and the strip's width (the sine of a segment times the radius).
 pub fn ground_circle<G: GroundHeights>(

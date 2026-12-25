@@ -9,7 +9,8 @@
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
-use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
+use crate::gfx::effect_host::{EffectHost, MeshHost};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -17,21 +18,17 @@ use ee_base::random::float_to_long;
 use ee_sim::geom::bounds;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_reads::{terrain, EffectScope};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{load_point, save_point, EffectBase, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
+use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
 use crate::gfx::raster::EeGfxModel;
 use crate::gfx::volcano::{self, sizes, EeGfxVolcanoArea, VolcanoTerrain};
 use crate::renderer::built_models::ModelCounts;
-
-/// `kEffect3DVolcano`
-pub const EE_GFX_EFFECT_KIND_VOLCANO: EffectKind = EffectKind(0x20);
 
 /// The mesh's terrain points (`mPoints`) and cone heights (`heights`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,8 +44,8 @@ pub struct EeGfxVolcanoMesh {
 /// A volcano's mesh on the terrain.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxVolcanoShape {
-    pub vertices: Vec<EeGfxMeshVertex>,
-    pub triangles: Vec<EeGfxMeshTriangle>,
+    pub vertices: Vec<MeshVertex>,
+    pub triangles: Vec<MeshTriangle>,
     /// Whether it wears the graphic object's texture 0.
     pub textured: bool,
 }
@@ -89,8 +86,18 @@ impl Default for EeGfxEffectVolcano {
     }
 }
 
+/// What the volcano asks of the ground.
+pub trait VolcanoHost: EffectHost + MeshHost {
+    fn volcano_build(
+        &mut self,
+        r: &mut EffectBase,
+        area: &mut EeGfxVolcanoArea,
+        mesh: &mut EeGfxVolcanoMesh,
+    ) -> OpResult;
+}
+
 /// `BuildModel` (0xfe79d): the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
-fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -> OpResult {
+fn build<H: VolcanoHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -> OpResult {
     let n = sizes(r.own.area.right - r.own.area.left).vertices.max(0) as usize;
     let mut m = r.own.mesh.take().unwrap_or_default();
     m.points.resize(n, Ge3DPoint::default());
@@ -101,7 +108,7 @@ fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -
 }
 
 /// The mesh that waits for its model stored in a new one; whether the volcano can be drawn.
-fn store<H: Effect3DHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawList) -> bool {
+fn store<H: VolcanoHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawList) -> bool {
     let Some(mesh) = v.mesh.as_mut().filter(|m| m.due.is_some()) else { return true };
     if !h.media_loaded() {
         return false;
@@ -128,8 +135,8 @@ fn store<H: Effect3DHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawLis
 }
 
 /// The volcano's virtuals.
-pub fn volcano<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
+pub fn volcano<H: VolcanoHost>(
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectVolcano>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -137,7 +144,7 @@ pub fn volcano<H: Effect3DHost>(
 ) -> OpResult {
     match op {
         // 0xfe596: the 6 x 6 area around the point, its centre one tile up in y
-        EeGfxEffect3DOp::CreateAt(p) => {
+        EffectOp::Start(EffectStart::At(p)) => {
             let v = &mut *r.own;
             v.area.left = p.x - 3.0;
             v.area.top = p.y + 3.0;
@@ -153,14 +160,14 @@ pub fn volcano<H: Effect3DHost>(
             Ok(())
         }
         // 0x500a25: the media, then the mesh
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             h.load_media()?;
             build(r, h)
         }
         // 0x500be2: after the base's pointers (`EEE3DRust::RepairPointers`), the mesh again
-        EeGfxEffect3DOp::Repair => build(r, h),
+        EffectOp::Repair => build(r, h),
         // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), the terrain's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             if !store(r.own, h, x) {
                 return Err(Stop::Unseen);
@@ -212,29 +219,30 @@ pub fn volcano<H: Effect3DHost>(
                 }
                 v.mesh = Some(m);
             }
-            h.queue(r.base.kind.queue());
+            h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
+            let &EeGfxGraphicFacts { time1: growth_time, .. } = g;
             let v = &mut *r.own;
             let mut elapsed = float_to_long(g.tick_time);
             if elapsed <= 0 {
                 elapsed = 1;
             }
             if !v.grown {
-                v.growth += g.tick_time / g.time1 as f32;
+                v.growth += g.tick_time / growth_time as f32;
                 v.time = v.time.wrapping_add(elapsed);
                 if v.growth >= 1.0 {
                     v.growth = 1.0;
-                    v.time_left = g.duration.wrapping_add(g.time1) as i32;
+                    v.time_left = g.duration.wrapping_add(growth_time) as i32;
                     v.grown = true;
                 }
             } else {
                 v.time_left = v.time_left.wrapping_sub(elapsed);
-                if v.time_left < g.time1 as i32 {
+                if v.time_left < growth_time as i32 {
                     v.done = false;
-                    v.growth = v.time_left as f32 / g.time1 as f32;
+                    v.growth = v.time_left as f32 / growth_time as f32;
                 }
                 if v.time_left < 0 {
                     return Err(Stop::Ended);
@@ -242,7 +250,7 @@ pub fn volcano<H: Effect3DHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -272,7 +280,7 @@ pub(crate) fn save_area<F: FileIo>(f: &mut F, a: &EeGfxVolcanoArea) -> Result<()
 /// `Load` (0x500b46) and `Save` (0x500bf7) after `EEEffect3D`'s, whose result both ignore: the area, centre, growth,
 /// time left, rise timer and grown flag; the first error. The load loads the media (its result ignored) and marks
 /// the mesh for reshaping.
-pub fn volcano_file<H: Effect3DHost, F: FileIo>(
+pub fn volcano_file<H: VolcanoHost, F: FileIo>(
     load: bool,
     r: &mut EffectOf<'_, EeGfxEffectVolcano>,
     f: &mut F,
@@ -349,8 +357,8 @@ pub(crate) fn shape_on_map(
     let result = if loaded == Err(not_found.code()) { Err(not_found.into()) } else { Ok(()) };
     let pixels = loaded.unwrap_or_default();
     volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, &mut mesh.heights);
-    let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
-    let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
+    let mut vertices = vec![MeshVertex::default(); sizes.vertices as u32 as usize];
+    let mut triangles = vec![None; sizes.polygons as u32 as usize];
     let built = volcano::build(
         area,
         &colors,
@@ -360,7 +368,7 @@ pub(crate) fn shape_on_map(
         &mut Mesh::new(&mut vertices, &mut triangles),
     );
     area.center.z = built.center_z;
-    let points: Vec<Ge3DPoint> = vertices.iter().map(|v| v.point).collect();
+    let points: Vec<Ge3DPoint> = vertices.iter().map(|v| v.point.unwrap_or_default()).collect();
     let center = bounds::center(&[bounds::frame_box(&points)]);
     let mut transformation = GeTransformation::IDENTITY;
     (transformation.m[0][3], transformation.m[1][3], transformation.m[2][3]) = (center.x, center.y, center.z);

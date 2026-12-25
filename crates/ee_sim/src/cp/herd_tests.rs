@@ -75,8 +75,7 @@ impl World {
         let u = EeHerdUnit {
             unit_id: id as _,
             handle: id,
-            tile_x: x as _,
-            tile_y: y as _,
+            tile: EeHerdPoint::new(x, y),
             hit_points: hp as _,
             growth: 1.0,
             player: Some(PLAYER),
@@ -142,7 +141,7 @@ impl HerdHost for World {
         let Some(u) = handle.and_then(|h| self.units.get(&h)) else { return Member::default() };
         Member {
             handle,
-            tile: EeHerdPoint::new(u.tile_x, u.tile_y),
+            tile: u.tile,
             hit_points: u.hit_points,
             herd: u.herd,
             growth: u.growth,
@@ -208,7 +207,7 @@ impl HerdHost for World {
             .rev()
             .map(|&id| {
                 let u = self.units[&self.lookup(id).unwrap()];
-                EeHerdPoint::new(u.tile_x, u.tile_y)
+                u.tile
             })
             .collect();
         Some((tiles, self.units[&unit]))
@@ -238,7 +237,7 @@ impl HerdHost for World {
     }
     fn position(&mut self, u: Option<UnitHandle>, _sim_world: &crate::World) -> Ge3DPoint {
         let u = self.units[&u.unwrap()];
-        Ge3DPoint { x: u.tile_x as f32, y: u.tile_y as f32, z: 0. }
+        Ge3DPoint { x: u.tile.x as f32, y: u.tile.y as f32, z: 0. }
     }
     fn distance_squared(&mut self, _: Option<UnitHandle>, _: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
         0.
@@ -320,7 +319,7 @@ impl HerdTickHost for World {
             let u = self.units[&unit];
             if walk.due(fields, &u) {
                 let area = self.graze_checks.is_some().then_some(AreaRef::Pathing(AreaHandle::fixture(77)));
-                return Some(Grazing::Sample { unit, area, tile: EeHerdPoint::new(u.tile_x, u.tile_y), continent: 1 });
+                return Some(Grazing::Sample { unit, area, tile: u.tile, continent: 1 });
             }
         }
         walk.birth_due(fields).then_some(if walk.prefer_young.is_some() {

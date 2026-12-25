@@ -145,9 +145,10 @@ impl Table {
     fn event(&mut self, event: DiplomacyEvent) {
         self.store.update(|world| dispatch(&mut self.form, event, world));
         for message in std::mem::take(&mut self.form.sent) {
-            let record = crate::gamecpp::mrecord::action_record(message.kind.into(), &message.values);
+            let record = crate::gamecpp::mrecord::action_record(message.kind, &message.values);
             let fields: [u8; EE_NETMSG_RECORD_BYTES] = crate::gamecpp::mrecord::fixed_fields(&record);
-            let mut message = Message { slot: SLOT, target: 0xff, kind: message.kind, fast: 0, fields, list: &[] };
+            let mut message =
+                Message { slot: SLOT, target: 0xff, kind: message.kind.into(), fast: 0, fields, list: &[] };
             let rules = Rules { ticks_per_second: 20, cheats_enabled: false, victory: None };
             let header = ee_sim::netmsg::batch::TickHeader { inputs: 1, ticks: 1, speed_divisor: 1 };
             Cursor::default().play(&self.store, rules, header, std::slice::from_mut(&mut message)).unwrap();

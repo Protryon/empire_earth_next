@@ -249,8 +249,7 @@ pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
 
 /// The header's media strings, for the introduction.
 pub(crate) fn intro_media_from_header(header: &crate::gamecpp::persist_parts::Header) {
-    let media = header.media.each_ref().map(|s| s.bytes().to_vec());
-    crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
+    crate::iced_ui::with_scenario_intro(|intro| intro.set_media(&header.media));
 }
 
 /// `gCheatCodes->ParseCheatCode(EEShimText(text), *code, *parameter)`.
@@ -716,7 +715,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, kinds: UnitKinds, sim_world: &ee_
     r::read_unit_in(
         r::UnitKey::of(target),
         |world, unit| {
-            let tile = (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y));
+            let tile = unit.rts.tile_or_far().map(i64::from).into();
             let worker = ee_sim::units::group_obj::first_of_kinds(world, group, kinds);
             Some(ee_sim::units::eu_body::gather_class_in(world, (worker, target), tile, (false, false)).is_some())
         },
@@ -859,10 +858,14 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     );
 }
 
-pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
+pub(crate) fn mouse_tile(
+    x: EeScreensShimLongOut,
+    y: EeScreensShimLongOut,
+    sim_world: &ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     [*x.0, *y.0] =
-        crate::gamecpp::utilities::point_tile_xy(&game_camera(), crate::rts::mouse::position(), true, sim_world)
-            .position;
+        crate::gamecpp::utilities::point_tile_xy(&game_camera(), owner.mouse.position(), true, sim_world).position;
 }
 
 pub(crate) fn gate_preview_at_mouse(
@@ -871,7 +874,7 @@ pub(crate) fn gate_preview_at_mouse(
     sim_world: &mut ee_sim::World,
 ) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0, sim_world);
+    sys::preview_gate_at(owner, session, owner.mouse.position(), direction.0, sim_world);
 }
 
 fn dialog_portrait(call: &FormCallHead, sim_world: &ee_sim::World) -> Option<ee_sim::ids::ButtonHandle> {
@@ -911,7 +914,7 @@ pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, righ
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let node = call.o.node.expect("the form's tech node");
-    let unit_class = crate::tech_tree::objects::nd(node, sim_world).unit_class as i64;
+    let unit_class = crate::tech_tree::objects::nd(node, sim_world).unit_class;
     let pl = r::current_player_in(sim_world);
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
@@ -925,7 +928,7 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::Worl
 
 pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
-    let unit_class = crate::gamecpp::records::calamity_class(call.o.calamity, sim_world).unit_class_index as i64;
+    let unit_class = crate::gamecpp::records::calamity_class(call.o.calamity, sim_world).unit_class_index;
     let pl = r::current_player_in(sim_world);
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
@@ -957,7 +960,7 @@ pub(crate) fn mf_find_gate_wall(
 
 pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_at(owner, session, crate::rts::mouse::position(), sim_world);
+    sys::preview_at(owner, session, owner.mouse.position(), sim_world);
 }
 
 pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::World) -> i64 {
@@ -1366,25 +1369,23 @@ pub(crate) fn um_music() {
 }
 
 /// Install the gameplay form before loading the hotkeys it receives.
-pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
+pub(crate) fn um_load_database(sim_world: &mut ee_sim::World) {
     use crate::gamecpp::db_text;
-    use crate::ui_runtime::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
+    use crate::ui_runtime::ui_manager_calls::database;
     use ee_base::fs::GameFile;
     let mut text = db_text::DbText::new();
     database::load(
         |name, sim_world| text.find_in_data_path(name, sim_world),
         |table, file, sim_world| match table {
-            database::Table::Hud => {
-                match database::hud_layout(GameFile::of_memory(file), EE_SCREENS_UMC_FORM_MAIN_GAME) {
-                    Ok(Some(layout)) => {
-                        let Some(owner) = crate::ui_runtime::ui_objects::manager_for(manager) else { return 0 };
-                        crate::ui_runtime::ui_make::new_hud(layout, owner.owner, owner.session.clone(), sim_world);
-                        0
-                    }
-                    Ok(None) => 0,
-                    Err(error) => error.code(),
+            database::Table::Hud => match database::hud_layout(GameFile::of_memory(file)) {
+                Ok(Some(layout)) => {
+                    let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return 0 };
+                    crate::ui_runtime::ui_make::new_hud(layout, manager.owner, manager.session.clone(), sim_world);
+                    0
                 }
-            }
+                Ok(None) => 0,
+                Err(error) => error.code(),
+            },
             database::Table::Hotkeys => {
                 crate::ui_runtime::game_event::shortcuts::load(GameFile::of_memory(file));
                 0
@@ -1510,12 +1511,8 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
     let Some(mid) = sim_world.world_record.scenario_manager else {
         return;
     };
-    let media = {
-        let world = sim_world;
-        world.scenario().manager(mid).map(|mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()))
-    };
-    if let Some(media) = media {
-        crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
+    if let Some(manager) = sim_world.scenario().manager(mid) {
+        crate::iced_ui::with_scenario_intro(|intro| intro.set_media(&manager.media_strings));
     }
 }
 

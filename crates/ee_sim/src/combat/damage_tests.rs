@@ -8,6 +8,7 @@ use crate::ids::FamilyId;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,7 +179,7 @@ impl AreaRead for TestArea<'_> {
 }
 impl World {
     fn immune(&mut self, unit: Option<UnitHandle>, victim: Option<UnitHandle>) -> bool {
-        if self.unit_type(unit) != TYPE_VOLCANO_PROJECTILE || victim.is_none() {
+        if self.unit_type(unit) != Some(known::unit::VOLCANO_PROJECTILE) || victim.is_none() {
             return false;
         }
         self.log.push((Event::Immunity, victim, None, 0));
@@ -401,7 +402,7 @@ fn a_hit_damages_the_target_and_its_class_reacts() {
 fn the_volcano_projectile_only_plays_the_targets_effect() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    w.set(Field::UnitType, UNIT, TYPE_VOLCANO_PROJECTILE);
+    w.set(Field::UnitType, UNIT, known::unit::VOLCANO_PROJECTILE.raw().into());
     w.effect = true;
     apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     assert_eq!(w.ops(), vec![Event::Immunity, Event::EndHit]);
@@ -596,7 +597,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
         w.set_player(slot, player);
         header.rts.players[slot.index()] = Some(w.player(slot).unwrap().handle());
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.rts.player = Some(slot);
         u.unit.hit_points = 12;
         u.unit.stats = stats;
@@ -609,7 +610,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     crate::world::game_hooks::GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let (owner_id, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let owner = w.units_mut().get_mut(owner_id).unwrap();
-    owner.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    owner.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     owner.complex.cloaked = 4;
     w.units_mut().get_by_handle_mut(source).unwrap().complex.owner = Some(owner_id);
     let sample = DamageSample::read(&w, Some(class), [Some(source), Some(target)], &direct(10.));
@@ -660,7 +661,7 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     world.unit_classes_mut().insert(id, class);
     let (source_key, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut animal = Box::new(Unit::new(true));
-    animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    animal.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     animal.unit.hit_points = 7;
     animal.unit.resource_type = ResourceType::FOOD;
     animal.unit.unit_class = Some(id);
@@ -694,7 +695,7 @@ fn splash_reads_a_parts_current_parent_and_ground_distance() {
     let mut world = crate::World::new();
     let mut add = |x: f32, y: f32| {
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
         let (id, handle) = world.units_mut().insert(u, false);
@@ -723,7 +724,7 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.max_velocity = 1.;
     let mut victim = Box::new(Unit::new(true));
-    victim.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    victim.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     victim.unit.stats = Some(world.register_upgrade(stats));
     victim.unit.hit_points = 5;
     victim.unit.unit_class = Some(class);

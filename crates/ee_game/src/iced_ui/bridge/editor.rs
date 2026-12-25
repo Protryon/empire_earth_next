@@ -265,7 +265,7 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput, sim_world
         Some(HudTarget::Queued(action)) => crate::commands::runtime::post_minimap(action),
         Some(HudTarget::Flare { x, y }) => {
             crate::ui_host::ui14a_direct::mm_send_flare(x, y);
-            crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+            manager.owner.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
         }
         None => {}
     }
@@ -402,7 +402,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
                 (engine.labels(menu, string, crate::cp_engine::choice_name), Some(engine.index(menu)))
             }
             Combo::Media(file) => {
-                let none = string(20009);
+                let none = string(string_ids::IDS_SE_MAP_NONE);
                 let files = &form::instructions(editor).files[file as usize];
                 (files.lines(none), Some(files.selection()))
             }

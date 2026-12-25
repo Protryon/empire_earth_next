@@ -8,6 +8,9 @@
 //!
 //! Determinism: vectors in the deques' order and a `BTreeSet` (`std::map`'s order by id); nothing hashes.
 
+#[cfg(test)]
+use crate::ids::ClassId;
+use ee_data::known;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -146,29 +149,48 @@ impl ActiveLists {
 /// Rebuild the stepping order after the old queues have released their references.
 /// Walking the placement chain and retaining units never dispatches callbacks.
 fn start_placed(world: &mut crate::World) {
+    start_where(world, |_, _| true);
+}
+
+/// A game steps each living unit on its map, or has queued it. Start those that a saved game has in no list, and say
+/// how many. Such saves were made in tests of the scenario editor in which nothing moved: the editor's last load took
+/// effect at the test's first tick and put its own, older lists back.
+pub(crate) fn start_forgotten(world: &mut crate::World) -> usize {
+    start_where(world, |world, unit| {
+        let (lists, id) = (&world.active_lists, unit.rts.unit_id);
+        unit.unit.hit_points > 0
+            && !lists.active.contains(&id)
+            && !lists.activate.contains(&id)
+            && !lists.deactivate.contains(&id)
+    })
+}
+
+fn start_where(world: &mut crate::World, wanted: impl Fn(&crate::World, &crate::world::Unit) -> bool) -> usize {
     fn candidate(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::UnitId, u32)> {
         let key = unit.unit.complex_unit?;
         let cx = world.units().get(key)?;
         if cx.complex.previous_part.is_some()
-            || cx.rts.tile_x == -10000
-            || world.class(cx.unit.unit_class?)?.fields.unit_type
-                == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+            || cx.rts.tile_xy.is_none()
+            || world.class(cx.unit.unit_class?)?.fields.unit_type == known::unit::PATHPOINT
             || (world.class(unit.unit.unit_class?)?.fields.is_inactive && cx.unit.hit_points > 0)
         {
             return None;
         }
         Some((key, cx.rts.unit_id))
     }
+    let mut started = 0;
     let mut next = world.units().chain_first;
     while let Some(unit) = next.and_then(|key| world.units().get(key)) {
         next = unit.tile_node.and_then(|link| world.units().id_of_handle(link.next));
-        if let Some((key, id)) = candidate(world, unit) {
+        if let Some((key, id)) = candidate(world, unit).filter(|_| wanted(world, unit)) {
             world.active_lists.start(&mut world.update_order, id);
             // The stepped list and active set each hold a reference.
             world.units_mut().add_holder(key);
             world.units_mut().add_holder(key);
+            started += 1;
         }
     }
+    started
 }
 
 /// Active lists borrow a World or an isolated pair of lists for tests.
@@ -865,14 +887,13 @@ impl<'a> Lists<'a> {
     /// releasing the roster. Path points never step. Unassigned units may
     /// wait for deactivation only.
     pub(crate) fn queue_unit(&self, handle: impl UnitHandleKey, activate: bool) {
-        const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
         self.with_lists(|lists, _, roster| {
             let Some(roster) = roster else { return };
             let Some(handle) = handle.key() else { return };
             let Some(key) = roster.units.id_of_handle(handle) else { return };
             let Some(unit) = roster.units.get(key) else { return };
             let Some(class) = unit.unit.unit_class.and_then(|id| roster.classes.get(id)) else { return };
-            if class.fields.unit_type == UNIT_TYPE_PATH_POINT {
+            if class.fields.unit_type == known::unit::PATHPOINT {
                 return;
             }
             let id = unit.rts.unit_id;
@@ -981,11 +1002,11 @@ mod swap_tests {
             let class = crate::ids::ClassId::new(id);
             let mut record = UnitClass::new();
             record.fields.is_inactive = matches!(id, 2 | 3);
-            record.fields.unit_type = if id == 4 { 0xdf } else { 1 };
+            record.fields.unit_type = if id == 4 { ClassId::new(0xdf) } else { ClassId::new(1) };
             world.unit_classes_mut().insert(class, record);
             let mut unit = Box::new(Unit::new(true));
             unit.rts.unit_id = id as u32;
-            unit.rts.tile_x = if id == 5 { -10000 } else { 1 };
+            unit.rts.tile_xy = (id != 5).then_some([1, 0]);
             unit.unit.hit_points = if id == 3 { 0 } else { 1 };
             unit.unit.unit_class = Some(class);
             unit.tile_node = Some(RtsUnitLink { next, prev: None });

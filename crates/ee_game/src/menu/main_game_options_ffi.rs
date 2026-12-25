@@ -109,11 +109,11 @@ impl OptionsHost for Form {
     fn stop_options_blinking(&mut self) {
         crate::ui_host::ui_direct::options_button_seen();
     }
-    fn clear_hot_keys(&mut self) {
-        self.on_top(|m| m.clear_hot_keys());
-    }
-    fn add_hot_key(&mut self, key: u32, event: OptionsEvent) {
-        self.on_top(|m| m.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event: event.into() }));
+    fn set_escape_event(&mut self, event: OptionsEvent) {
+        self.on_top(|m| {
+            m.clear_hot_keys();
+            m.add_hot_key(HotKey::Escape, event);
+        });
     }
     fn set_button_event(&mut self, button: Button, event: OptionsEvent) {
         self.on_top(|m| m.set_trigger(button.control(), Trigger::ButtonUp, event));

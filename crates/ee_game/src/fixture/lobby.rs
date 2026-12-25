@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use super::host::{self, EeFixtureSink};
+use super::host;
 
 struct Pending {
     snapshot: String, // the last snapshot the lobby thread wrote
@@ -131,30 +131,32 @@ fn model_snapshot() -> String {
     text
 }
 
-/// LobbyPost: the command `s` with sequence number i0 for the lobby thread -> 1, 0 the lobby is not open.
-pub(super) fn post(command: &str, seq: u64) -> i64 {
+/// Leaves `command` with its sequence number for the lobby's thread -> false when the lobby is not open.
+pub(super) fn post(command: &str, seq: u64) -> bool {
     if !crate::lobby::shell::is_open() {
-        return 0;
+        return false;
     }
     {
         let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        s.command = command.to_string();
+        s.command = without_nul(command);
         s.seq = seq;
     }
     REQUESTED.store(true, Ordering::Release);
-    1
+    true
 }
 
-/// LobbySnapshot: the last snapshot the lobby's own thread took into the sink, and a new one asked for -> 1,
-/// 0 the lobby is not open.
-pub(super) fn snapshot(sink: &mut EeFixtureSink) -> i64 {
+fn without_nul(command: &str) -> String {
+    command.replace('\0', "")
+}
+
+/// The last snapshot that the lobby's own thread took, None when the lobby is not open. Asks for a new one.
+pub(super) fn snapshot() -> Option<String> {
     if !crate::lobby::shell::is_open() {
-        return 0;
+        return None;
     }
     let text = STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot.clone();
-    sink.texts.push(text.into_bytes());
     REQUESTED.store(true, Ordering::Release);
-    1
+    Some(text)
 }
 
 #[cfg(test)]
@@ -169,6 +171,11 @@ mod tests {
         text.clear();
         append_dialog_text(&mut text, "", "");
         assert!(text.is_empty());
+    }
+
+    #[test]
+    fn a_command_reaches_the_lobby_without_nul_characters() {
+        assert_eq!(without_nul("hello\0 player"), "hello player");
     }
 
     #[test]

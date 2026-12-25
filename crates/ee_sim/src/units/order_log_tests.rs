@@ -1,6 +1,7 @@
 //! order_log.rs: the lines from records and worlds made up here.
 
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
@@ -57,16 +58,16 @@ impl OrderWorld for World {
 fn a_move_names_its_group_and_point() {
     let mut w = World { group: vec![Some((5, 100)), None, Some((3, 101)), Some((5, 102))], makes: None };
     let m = Fake(vec![f(2, 12.9), f(3, -3.5), b(4, true), b(6, false)]);
-    let line = order_line(MSG_PATH_TO, &m, &mut w, 5000, 1).unwrap();
+    let line = order_line(Kind::PathTo, &m, &mut w, 5000, 1).unwrap();
     assert_eq!(line, "EE-GAME 5000 p1 order verb=move units=4 classes=c3:1,c5:2 ids=100,101,102 at=12,-3 forced=1\n");
 }
 
 #[test]
 fn an_attack_on_a_known_and_an_unknown_target() {
     let mut w = World::default();
-    let line = order_line(MSG_ATTACK_UNIT, &Fake(vec![i(1, 7), b(2, true), b(3, true)]), &mut w, 1, 3).unwrap();
+    let line = order_line(Kind::AttackUnit, &Fake(vec![i(1, 7), b(2, true), b(3, true)]), &mut w, 1, 3).unwrap();
     assert_eq!(line, "EE-GAME 1 p3 order verb=convert units=0 classes=- ids=- target=7:c12:p2@30,40 queued=1\n");
-    let line = order_line(MSG_REPAIR_UNIT, &Fake(vec![i(1, 0)]), &mut w, 1, 3).unwrap();
+    let line = order_line(Kind::RepairUnit, &Fake(vec![i(1, 0)]), &mut w, 1, 3).unwrap();
     assert!(line.ends_with(" target=0:-\n"), "{line}");
 }
 
@@ -74,11 +75,11 @@ fn an_attack_on_a_known_and_an_unknown_target() {
 fn research_of_a_unit_is_training_and_not_the_group() {
     let mut w = World { group: vec![Some((1, 9))], makes: Some(44) };
     let m = Fake(vec![i(1, 7), i(2, 600), b(3, true)]);
-    let line = order_line(MSG_RESEARCH_TECHNOLOGY, &m, &mut w, 2, 1).unwrap();
+    let line = order_line(Kind::ResearchTechnology, &m, &mut w, 2, 1).unwrap();
     assert_eq!(line, "EE-GAME 2 p1 order verb=train target=7:c12:p2@30,40 class=c44 times=5\n");
     w.makes = None;
     let line =
-        order_line(MSG_BUILD_WALL, &Fake(vec![pt(1, 1.0, 2.0), pt(2, 3.0, 4.0), i(3, 9)]), &mut w, 2, 1).unwrap();
+        order_line(Kind::BuildWall, &Fake(vec![pt(1, 1.0, 2.0), pt(2, 3.0, 4.0), i(3, 9)]), &mut w, 2, 1).unwrap();
     assert_eq!(line, "EE-GAME 2 p1 order verb=wall units=1 classes=c1:1 ids=9 tech=t9 at=1,2 at=3,4\n");
 }
 
@@ -87,7 +88,7 @@ fn improvement_orders_name_the_stat_and_preserve_the_wire_index() {
     let mut w = World::default();
     for (kind, name) in [(11, "range"), (9, "hit_points"), (13, "unknown")] {
         let m = Fake(vec![i(1, 7), i(2, kind)]);
-        let line = order_line(MSG_IMPROVE_UNIT, &m, &mut w, 5000, 2).unwrap();
+        let line = order_line(Kind::ImproveUnit, &m, &mut w, 5000, 2).unwrap();
         assert_eq!(
             line,
             format!("EE-GAME 5000 p2 order verb=improve target=7:c12:p2@30,40 improvement={kind} stat={name}\n")
@@ -97,7 +98,7 @@ fn improvement_orders_name_the_stat_and_preserve_the_wire_index() {
 
 #[test]
 fn other_messages_are_not_logged() {
-    assert!(order_line(0x01, &Fake(vec![]), &mut World::default(), 0, 1).is_none());
+    assert!(order_line(Kind::Chat, &Fake(vec![]), &mut World::default(), 0, 1).is_none());
 }
 
 #[test]
@@ -125,12 +126,12 @@ fn a_selection_is_logged_when_it_changes() {
 #[test]
 fn the_wire_reads_by_the_record_layout() {
     // a PathTo record's members as the codec lays them out
-    let ty = MSG_PATH_TO;
+    let kind = Kind::PathTo;
     let mut rec = [0u8; EE_NETMSG_RECORD_BYTES];
-    let x = record_member(ty, 2);
+    let x = record_member(kind, 2).unwrap();
     assert_eq!(x.size, 4);
-    rec[x.offset as usize..x.offset as usize + 4].copy_from_slice(&7.5f32.to_le_bytes());
-    let w = Wire { ty, record: &rec };
+    rec[x.offset..x.offset + 4].copy_from_slice(&7.5f32.to_le_bytes());
+    let w = Wire { kind, record: &rec };
     assert_eq!(w.f32(2), 7.5);
     assert!(w.bytes(2, 1).is_none());
 }
@@ -140,14 +141,13 @@ fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 44;
+    class.fields.unit_type = ClassId::new(44);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(class_id);
     unit.rts.unit_id = 74;
-    unit.rts.tile_x = 5;
-    unit.rts.tile_y = 8;
+    unit.rts.tile_xy = Some([5, 8]);
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(91), key);
     let group = world

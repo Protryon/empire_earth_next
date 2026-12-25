@@ -6,6 +6,7 @@
 //! `path_splice.rs`'s). The PMSP records (TEST ONLY) are written here in the C++'s layout and committed through
 //! the host. The bounded machine, its goal and modifiers, the units and the C++ vectors stay the host's.
 
+use crate::astar::kinds::MachineType;
 use crate::astar::path_search::{BoundedBudget, ShortPath, ShortStep, TileResult, TileWalker};
 use crate::astar::path_splice::{
     append_waypoints, bounds_around, detour_join_count, join_paths, trim_index, um_floor, EePathBounds, EePathPoint,
@@ -401,7 +402,7 @@ pub(super) fn find_path(
     let revs = i64::from(revs);
     let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
     host.prepare_bounded(map, sim_world);
-    host.bind_bounded(unit, i64::from(kind), modifier, None, sim_world);
+    host.bind_bounded(unit, kind, modifier, None, sim_world);
     let (revs, size) = host.bounded_window(map, [from, to], BoundedBudget::Find { unit, requested: revs }, sim_world);
     // the window grows from the unclamped start (bottom, left, right, top)
     if b[1] == b[2] || b[0] == b[3] {
@@ -435,7 +436,7 @@ pub(super) fn find_bounded_path(
     host: &mut dyn PathHost,
     unit: Option<UnitHandle>,
     route: BoundedRoute,
-    kind: i64,
+    kind: MachineType,
     margin: i32,
     sim_world: &mut crate::World,
 ) -> (bool, Vec<EePathPoint>) {
