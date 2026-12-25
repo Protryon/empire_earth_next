@@ -164,7 +164,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   `--share-file saved`: after the play the host saves the game (`GateShare`), both leave through the summary, and the
   host hosts a second game that plays the save. The joiner, on a second stage and with another file of that name, gets
   the file from the host's pocket lobby; after the launch its file must equal the host's, its own must be there as
-  `GateShare (2).ees`, and both play again. `--joiner-orders`: the joiner's units gather and walk before the play, and
+  `GateShare (2).ees`, and both play again. With `--checksums` each game is compared separately. The second
+  game's byte offsets in each log and its results are in `summary.json` under `again`.
+  `--joiner-orders`: the joiner's units gather and walk before the play, and
   both ends' game logs must hold the same orders, all the joiner's.
   `--mod-map`: the host chooses a random map and a map size (240 tiles) of a mod that the run stages; both machines
   must have a map of that size.

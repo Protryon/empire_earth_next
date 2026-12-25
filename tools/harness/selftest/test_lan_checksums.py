@@ -30,6 +30,19 @@ class LanChecksums(unittest.TestCase):
             path.write_text('pt=1 units=a\npt=1 units=a\npt=1 units=b\npt=2 units=b\n')
             self.assertEqual(lan_game.read_checksums(path), rows_of('1a 1b 2b'))
 
+    def test_saved_game_starts_its_own_comparison_after_different_exit_ticks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / label for label in ('host', 'joiner')]
+            for path, old in zip(paths, ('pt=1 units=a\npt=2 units=b\n', 'pt=1 units=a\n')):
+                path.write_bytes(old.encode('ascii'))
+            starts = [path.stat().st_size for path in paths]
+            for path in paths:
+                with path.open('ab') as file:
+                    file.write(b'pt=1 units=a\r\npt=2 units=c\r\npt=')
+            rows = [lan_game.read_checksums(path, start) for path, start in zip(paths, starts)]
+            self.assertEqual(rows, [rows_of('1a 2c')] * 2)
+            self.assertEqual(lan_game.compare_checksums(*rows)['ticks'], 2)
+
     def test_the_longer_end_is_compared_up_to_the_shorter(self):
         host = rows((1, 'a'), (2, 'b'), (3, 'c'))
         self.assertEqual(lan_game.compare_checksums(host, host[:2]), dict(ticks=2, first=1, last=2, difference=None))

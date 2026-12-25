@@ -115,10 +115,12 @@ def parse_lobby(text):
     return out
 
 
-def read_checksums(path):
+def read_checksums(path, offset=0):
     """EE_TEST_CHECKSUMS' file -> [{field: text}] in order, without a last line the game was stopped in. A tick that
     waited for the other end's orders wrote the line before it again: once is enough."""
-    text = pathlib.Path(path).read_text(encoding='ascii')
+    with pathlib.Path(path).open('rb') as file:
+        file.seek(offset)
+        text = file.read().decode('ascii')
     lines = text[:text.rfind('\n') + 1].splitlines()
     return [dict(word.split('=', 1) for word in line.split())
             for before, line in zip([None] + lines, lines) if line != before]
@@ -1531,6 +1533,11 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
         g.wait_net(lambda s: s['file'] == 1, 'the saved game held', 120)
     host.note(f'SHARED {shared.name}: held at both ends')
     shared.unlink()   # the launch writes it again, at both ends, from the room's bytes
+    again = summary['again'] = dict(saved=size, rows=rows)
+    if a.checksums:
+        # At rest in the lobby. The same files receive both games, and the
+        # ticks between the save and leaving can repeat after restoring.
+        again['checksum_offsets'] = {g.label: (g.out / 'checksums.txt').stat().st_size for g in ends}
     ready_and_launch(a, host, joiner, 2)
     for path in saves:
         if not path.is_file():
@@ -1540,7 +1547,6 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
     if not kept.is_file() or kept.read_bytes() != own:
         raise RuntimeError(f'the joiner\'s own {shared.name} is not kept as {kept.name}')
     joiner.note(f'KEPT the joiner\'s own {shared.name} as {kept.name} ({len(own)} bytes)')
-    again = summary['again'] = dict(saved=size, rows=rows)
     play(a, ends, out, again, 'again')
 
 
@@ -1577,7 +1583,9 @@ WOUNDED_TO = 7
 
 def check_checksums(a, ends, summary, wounded):
     """The checksums both ends wrote, compared tick by tick; with --desync-check they must differ from the wound on."""
-    result = summary['checksums'] = compare_checksums(*(read_checksums(g.out / 'checksums.txt') for g in ends))
+    offsets = summary.get('checksum_offsets', {})
+    rows = (read_checksums(g.out / 'checksums.txt', offsets.get(g.label, 0)) for g in ends)
+    result = summary['checksums'] = compare_checksums(*rows)
     found = result['difference']
     if wounded is not None:
         result['wounded'] = wounded
@@ -2234,8 +2242,8 @@ def main():
         ap.error('--skip-cinematic needs --scenario')
     if a.scenario and (a.mod_map or a.ai_players or a.computer or not a.scenario.is_file()):
         ap.error('--scenario needs a file, and no --mod-map, --ai-players or --computer')
-    if a.checksums and a.share_file:
-        ap.error('--checksums compares one game: not with --share-file')
+    if a.desync_check and a.share_file:
+        ap.error('--desync-check deliberately breaks the first game and cannot be used with --share-file')
     if a.desync_check and not a.checksums:
         ap.error('--desync-check needs --checksums')
     if a.computer and (a.lobby_only or a.share_file):
