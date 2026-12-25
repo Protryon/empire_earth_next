@@ -2252,6 +2252,25 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
 }
 
 #[test]
+fn fixture_cancel_waits_for_the_ui_pump_and_does_not_follow_a_replaced_screen() {
+    let mut m = mailbox::Mailbox::default();
+    let screen = ScreenId::Hud;
+    let cancel = || fixture_world_action(screen, crate::hud::main_game::MainGameEvent::CancelMode.number()).unwrap();
+    assert!(!m.queue_fixture_action(screen, cancel()));
+    m.publish_stack(vec![screen], Some(ScreenId::ScenarioEditor), vec![], false);
+    assert!(!m.queue_fixture_action(screen, cancel()));
+    m.publish_stack(vec![screen, ScreenId::ChatInput], Some(screen), vec![], false);
+    assert!(!m.queue_fixture_action(screen, cancel()));
+
+    m.publish_stack(vec![screen], Some(screen), vec![], false);
+    assert!(m.queue_fixture_action(screen, cancel()));
+    m.publish_stack(vec![screen], Some(screen), vec![], false);
+    assert_eq!(m.outbox, [cancel()]);
+    m.publish_stack(vec![ScreenId::ScenarioEditor], Some(ScreenId::ScenarioEditor), vec![], false);
+    assert!(m.outbox.is_empty());
+}
+
+#[test]
 fn fixture_world_events_use_the_action_for_their_screen() {
     use crate::editor::scenario_editor::ScenarioEvent::TestScenario as play;
     let cancel = crate::hud::main_game::MainGameEvent::CancelMode;

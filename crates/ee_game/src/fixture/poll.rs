@@ -556,7 +556,7 @@ fn execute(
             result = "triggered";
         }
     } else if on_form && op == "screenevent" {
-        if u32::try_from(b).is_ok_and(|event| crate::iced_ui::fixture_screen_event(screen, event, sim_world)) {
+        if u32::try_from(b).is_ok_and(|event| crate::iced_ui::fixture_screen_event(screen, event)) {
             result = "screen-event";
         }
     } else if op == "zoom" && five && on_form {
