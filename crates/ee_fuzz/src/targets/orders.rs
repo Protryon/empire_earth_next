@@ -64,7 +64,8 @@ pub fn small_world() -> WorldStore {
         player.rts.slot = id.raw();
         player.lists = Some(Box::default());
         player.saved.resource_caps = [1000; _];
-        // the texts that every player of a game has, if only empty: a record holds them
+        // the texts and the events that every player of a game has, if only empty: a record holds them
+        player.events.events = Some(Box::default());
         player.names.name = WideText::new();
         player.names.human_name = WideText::new();
         player.names.civilization_file = CivilizationFile::allocated();
