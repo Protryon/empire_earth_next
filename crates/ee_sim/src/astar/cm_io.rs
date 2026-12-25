@@ -1576,8 +1576,16 @@ mod tests {
     #[test]
     fn regions_round_trip_between_independent_worlds_without_nested_access() {
         use EeAStarCmTable as T;
-        let mut src = crate::World::new();
+        let world_with_map = || {
+            let mut map = Box::new(crate::world::Map::new(1.0));
+            map.rts.size = 8;
+            let mut world = crate::World::new();
+            world.install_map(map);
+            world
+        };
+        let mut src = world_with_map();
         let mut r = EeAStarCmRecord::new();
+        (r.width, r.height) = (8, 8);
         let mut handles = Vec::new();
         for table in [
             T::Continents,
@@ -1604,10 +1612,7 @@ mod tests {
         src.areas_mut().sub_mut(sub).unwrap().rec.sector = Some(sec);
         src.areas_mut().continent_mut(handles[0]).unwrap().rec.lists_mut().neighbors_mut().push(Some(handles[0]));
         let bytes = write_regions_in(&src, &r);
-        let mut dst = crate::World::new();
-        let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.size = 8;
-        dst.install_map(map);
+        let mut dst = world_with_map();
         let mut loaded = EeAStarCmRecord::new();
         let (_, kept) = dst.areas_mut().alloc(T::Continents);
         loaded.tables_mut().tables[T::Continents as usize] = vec![None, Some(kept)];
