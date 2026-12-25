@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+In the [army composition tests](CLASSIC_GUARD_MIX.md), giving part
+of the infantry budget to ranged escorts raised clears from 34 to
+63 in 108 settings. On defense against a mounted attack, replacing
+seven Phalanxes with six archers cost five towers over 16 fights. Bringing the
+defenders up to the attackers' age made a larger difference than
+changing the proportions of older troops.
+
 In the [siege response study](CLASSIC_SCREENED_SIEGE.md), 48 of
 68 one-unit orders reinforced a teammate. The reports now count
 one-fighter selections separately. In the AI replay on the fifth

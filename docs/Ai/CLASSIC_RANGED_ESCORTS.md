@@ -6,6 +6,9 @@ The typical Classic attack in this sample left with two engines and
 more positions than buying two more engines. The result depends on
 the age and on who is already escorting the siege.
 
+The [follow-up](CLASSIC_GUARD_MIX.md) pays for shooters by replacing
+melee infantry. It also tests the reverse problem of defending the town.
+
 ## What reached a tower
 
 We followed the 44 Classic starts in the [muster comparison](CLASSIC_SIEGE_MUSTER.md),
@@ -98,8 +101,8 @@ recruitment rule changed in this study.
 ## Reproduce
 
 The [battle runner](../../tools/classic_ai/battles/columns.py) can
-start from the checked roster table. Use the Classic scripts from
-`3559de1051` and a simulator with the friendly damage trace.
+start from the checked roster table. The battle runs used the Classic
+scripts from `2c5ff13d64` and a simulator with the friendly damage trace.
 Set `exe` to the simulator.
 
 ```bash

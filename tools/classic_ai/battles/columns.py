@@ -22,6 +22,7 @@ SITES = {
 }
 VARIANTS = ("actual", "infantry", "both", "engines")
 SUPPORT = (*VARIANTS, "shooters", "combined", "gun_shooters")
+REBALANCE = ("actual", "third", "half")
 
 
 def departures(teams, row, epochs, gun_types):
@@ -102,7 +103,42 @@ def extract(panel, roots, policy, *, census=None):
             yield from tower_columns(departures(teams, row, epochs, guns), events, key[1], guns, census)
 
 
-def play(row, seeds, *, support=False):
+def rebalance(troops, shot, divisor, *, budget=False):
+    """Replace melee infantry from the end. Reserve the original price when requested."""
+    result = list(troops)
+    escorts = [u for u in troops if u not in b.GUNS]
+    need = len(escorts) // divisor - count_ranged(escorts)
+    if len(escorts) < 10 or need <= 0:
+        return troops
+    slots = []
+    for i in reversed(range(len(result))):
+        data = b.objects()[result[i]]
+        if data["mFamily"] in ("human_sword", "human_spear") and float(data["mRange"]) < 2:
+            slots.append(i)
+            if len(slots) == need:
+                break
+    limit = len(slots)
+    if budget:
+        limit = min(limit, sum(b.prices()[result[i]] for i in slots) // b.prices()[shot])
+        if not limit:
+            return troops
+    for j, i in enumerate(slots):
+        if j < limit:
+            result[i] = shot
+        else:
+            del result[i]
+    return tuple(result)
+
+
+def candidates(columns):
+    """Use the same low-ranged rosters for the fixed-size and fixed-budget comparisons."""
+    for row in columns:
+        troops = tuple(row["troops"].split())
+        if rebalance(troops, SITES[int(row["epoch"])][3], 3) != troops:
+            yield row
+
+
+def play(row, seeds, *, support=False, balance=False, budget=False):
     """Keep the types in departure order within each rank and use one footprint per comparison."""
     era = int(row["epoch"])
     troops = tuple(row["troops"].split())
@@ -110,20 +146,25 @@ def play(row, seeds, *, support=False):
     if not guns or len(troops) != int(row["size"]) or guns != int(row["guns"]):
         raise ValueError("invalid attacking force")
     engine, pike, rider, shot, line, fort, wall = SITES[era]
-    price = b.prices()
-    cost = price[engine]
-    # Divide the budget before rounding. Unspent change cannot buy a
-    # fraction of a unit, and no option costs more than two engines.
-    options = ((), (pike,)*(2*cost // price[pike]), (engine,)+(pike,)*(cost // price[pike]), (engine, engine))
-    if support:
-        options += ((shot,)*(2*cost // price[shot]),
-                    (pike,)*(cost // price[pike]) + (shot,)*(cost // price[shot]),
-                    (engine,)+(shot,)*(cost // price[shot]))
+    if balance or budget:
+        attacks = [troops] + [rebalance(troops, shot, n, budget=budget) for n in (3, 2)]
+        labels = REBALANCE
+    else:
+        price = b.prices()
+        cost = price[engine]
+        # Divide the budget before rounding. Unspent change cannot buy a
+        # fraction of a unit, and no option costs more than two engines.
+        options = ((), (pike,)*(2*cost // price[pike]), (engine,)+(pike,)*(cost // price[pike]), (engine, engine))
+        if support:
+            options += ((shot,)*(2*cost // price[shot]),
+                        (pike,)*(cost // price[pike]) + (shot,)*(cost // price[shot]),
+                        (engine,)+(shot,)*(cost // price[shot]))
+        attacks = [troops + extra for extra in options]
+        labels = SUPPORT if support else VARIANTS
     for k, seed in enumerate(seeds):
         defense = (fort,)*2 + (wall,)*(9*k) + (b.BARRACKS,) + (rider,)*4 + (line,)*5 + (shot,)*4
         group = []
-        for label, extra in zip(SUPPORT if support else VARIANTS, options, strict=True):
-            units = troops + extra
+        for label, units in zip(labels, attacks, strict=True):
             group.append(b.Battle(label, seed, units, defense, gap=16+k*2, width=9+k, facing=1-k*2,
                                   start_epoch=era, response="hunt"))
         tiles = tuple(sorted({(x, y) for t in group for _, _, x, y in t.slots()}))
@@ -132,10 +173,12 @@ def play(row, seeds, *, support=False):
                 yield replace(t, seat=seat, footprint=tiles)
 
 
-def schedule(columns, seeds=(2001, 2003), *, support=False):
+def schedule(columns, seeds=(2001, 2003), *, support=False, balance=False, budget=False):
     if not columns or len(seeds) != 2 or len(set(seeds)) != 2:
         raise ValueError("need attacking groups and two different seeds")
-    return [case for row in columns for case in play(row, seeds, support=support)]
+    if sum((support, balance, budget)) > 1:
+        raise ValueError("choose one composition comparison")
+    return [case for row in columns for case in play(row, seeds, support=support, balance=balance, budget=budget)]
 
 
 def select(rows, weapons):
@@ -185,7 +228,7 @@ def summarize(rows, *, variants=VARIANTS, bands=("all", "0-9", "10-14", "15+")):
                        better=sum(x > 0 for x in diffs), worse=sum(x < 0 for x in diffs))
 
 
-def support_report(columns, rows):
+def support_report(columns, rows, variants=SUPPORT):
     """Show overlapping cuts separately so small-age or all-archer effects stay visible."""
     styles = []
     for column in columns:
@@ -198,7 +241,7 @@ def support_report(columns, rows):
         bands = sorted(set(labels))
         if field == "screen":
             bands.insert(0, "all")
-        for r in summarize(tagged, variants=SUPPORT, bands=bands):
+        for r in summarize(tagged, variants=variants, bands=bands):
             if r["label"] == "actual":
                 control = r["total_net"]
             yield dict(split=field, **r, mean_delta=round((r["total_net"]-control)/r["cases"], 1))
@@ -219,7 +262,10 @@ def main():
         parser.add_argument("columns", type=Path)
         parser.add_argument("out" if mode == "prepare" else "run", type=Path)
         parser.add_argument("--seeds", type=int, nargs=2, default=[2001, 2003])
-        parser.add_argument("--support", action="store_true", help="include ranged and combined escorts")
+        option = parser.add_mutually_exclusive_group()
+        option.add_argument("--support", action="store_true", help="include ranged and combined escorts")
+        option.add_argument("--balance", action="store_true", help="replace melee infantry with shooters at fixed size")
+        option.add_argument("--budget", action="store_true", help="buy shooters only with the cost of replaced infantry")
         parser.add_argument("--weapons", choices=("all", "ordinary", "splash"), default="all",
                             help="split by whether the recorded force can deal friendly damage")
     args = p.parse_args()
@@ -234,19 +280,21 @@ def main():
         return
     with args.columns.open(newline="") as f:
         columns = list(select(csv.DictReader(f), args.weapons))
-    games = schedule(columns, args.seeds, support=args.support)
+    if args.balance or args.budget:
+        columns = list(candidates(columns))
+    games = schedule(columns, args.seeds, support=args.support, balance=args.balance, budget=args.budget)
     inputs = [t.record() for t in games]
     if args.mode == "prepare":
         args.out.write_text(json.dumps(inputs))
         return
     score.require(json.loads(json.dumps(inputs)) == json.loads((args.run / "cases.json").read_text()),
                   "unexpected engagements")
-    variants = SUPPORT if args.support else VARIANTS
+    variants = REBALANCE if args.balance or args.budget else SUPPORT if args.support else VARIANTS
     rows = list(comparisons(columns, games, score.score(args.run), variants=variants))
     score.csv_file(args.run / "by_column.csv", rows)
     score.csv_file(args.run / "by_screen.csv", list(summarize(rows, variants=variants)))
-    if args.support:
-        score.csv_file(args.run / "by_support.csv", list(support_report(columns, rows)))
+    if args.support or args.balance or args.budget:
+        score.csv_file(args.run / "by_support.csv", list(support_report(columns, rows, variants)))
 
 
 if __name__ == "__main__":

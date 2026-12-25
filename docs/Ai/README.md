@@ -47,6 +47,7 @@ to its own [result tables](results/).
 * [How many guns should leave with an attack on a town?](CLASSIC_TOWN_BATTERIES.md)
 * [Replay real attack groups with extra infantry or siege](CLASSIC_FIELD_COLUMNS.md).
 * [Compare extra archers, infantry and siege by age and escort size](CLASSIC_RANGED_ESCORTS.md).
+* [Trade infantry for archers at fixed cost and compare home guards against four assaults](CLASSIC_GUARD_MIX.md).
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
 * [Check the home guard and the roster actually sent on a raid](CLASSIC_RAID_MUSTER.md).
 * [Refill infantry, cavalry and gun targets after losses](CLASSIC_STANDING_FORCE.md).
