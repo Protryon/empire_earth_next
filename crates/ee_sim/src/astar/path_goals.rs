@@ -3,6 +3,8 @@
 //! because its modifier can move the destination between calls.
 
 use super::modifier_obj::TileModifier;
+use crate::astar::continent_grid::TilePoint;
+use crate::astar::machine::TileStep;
 use crate::astar::modifiers::{contains, tile_in_direction, ModView, Skip};
 use crate::astar::storage::AStarRect;
 use crate::ids::UnitId;
@@ -16,18 +18,8 @@ pub trait PathView: ModView {
     fn rank_probe_blocked(&mut self, walker: Option<UnitId>, continent_id: u16, x: i32, y: i32) -> bool;
     /// the modifier's `CanEnter` (one noted query)
     fn can_enter(&mut self, modifier: TileModifier, x: i32, y: i32, at_goal: bool) -> bool;
-    /// the modifier's `GetCost` (one noted query; the parent -10000, -10000 when there is none)
-    #[allow(clippy::too_many_arguments)]
-    fn modifier_cost(
-        &mut self,
-        modifier: TileModifier,
-        from_x: i32,
-        from_y: i32,
-        x: i32,
-        y: i32,
-        px: i32,
-        py: i32,
-    ) -> i32;
+    /// One recorded cost query, including the previous tile if the search has one.
+    fn modifier_cost(&mut self, modifier: TileModifier, step: TileStep) -> i32;
 }
 
 /// A path goal's state (`EEAIAStarGoalBase` and `EEAIAStarPathfindingGoalBase` members, the bounded goal's
@@ -39,8 +31,7 @@ pub struct EeAStarPathGoal {
     /// `mBounds` (the bounded goal's)
     pub bounds: AStarRect,
     /// `mGoalTile`
-    pub goal_x: i32,
-    pub goal_y: i32,
+    pub target: TilePoint,
     /// `unit`
     pub walker: Option<UnitId>,
     /// `mModifier` (absent for default tests and costs)
@@ -74,7 +65,12 @@ fn accept_on_map<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, x: 
 }
 
 /// 0x199fa / 0xf4bc (`AcceptTile`): on the map (and, bounded, inside the window), then `accept_on_map`.
-pub fn accept_tile<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, x: i32, y: i32, at_goal: bool) -> bool {
+pub fn accept_tile<V: PathView + ?Sized>(
+    goal: &EeAStarPathGoal,
+    view: &mut V,
+    TilePoint { x, y }: TilePoint,
+    at_goal: bool,
+) -> bool {
     if view.has_tile(x, y) && (!goal.bounded || contains(&goal.bounds, x, y)) {
         return accept_on_map(goal, view, x, y, at_goal);
     }
@@ -83,17 +79,11 @@ pub fn accept_tile<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, x
 
 /// 0x19595 / 0xee51 (`GetDefaultCost`): 10 straight or 14 diagonal, plus the crowd off the goal tile; doubled for a
 /// wide ranked walker when a probe a rank away is blocked (the probe's continent test uses the walker's continent).
-pub fn default_cost<V: PathView + ?Sized>(
-    goal: &EeAStarPathGoal,
-    view: &mut V,
-    from_x: i32,
-    from_y: i32,
-    x: i32,
-    y: i32,
-) -> i32 {
+pub fn default_cost<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, step: TileStep) -> i32 {
     const DIRECTIONS: [i32; 4] = [4, 3, 1, 6];
-    let mut cost: i32 = if from_x == x || from_y == y { 10 } else { 14 };
-    if x != goal.goal_x || y != goal.goal_y {
+    let TilePoint { x, y } = step.to;
+    let mut cost = step.base_cost();
+    if step.to != goal.target {
         cost = cost.wrapping_add(view.crowd_cost(goal.walker, x, y));
     }
     if !view.is_wide(goal.walker) {
@@ -112,48 +102,38 @@ pub fn default_cost<V: PathView + ?Sized>(
     cost
 }
 
-/// 0x19528 / 0xede4 (`GetCost`): the modifier's cost (given the current node's parent, or -10000s), else the default.
-pub fn get_cost<V: PathView + ?Sized>(
-    goal: &EeAStarPathGoal,
-    view: &mut V,
-    from_x: i32,
-    from_y: i32,
-    x: i32,
-    y: i32,
-    parent: Option<(i32, i32)>,
-) -> i32 {
-    let Some(modifier) = goal.modifier else {
-        return default_cost(goal, view, from_x, from_y, x, y);
-    };
-    let (px, py) = parent.unwrap_or((-10000, -10000));
-    view.modifier_cost(modifier, from_x, from_y, x, y, px, py)
+/// `GetCost` (0x19528 and 0xede4) asks the modifier when present, otherwise it uses the default cost.
+pub fn get_cost<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, step: TileStep) -> i32 {
+    match goal.modifier {
+        Some(modifier) => view.modifier_cost(modifier, step),
+        None => default_cost(goal, view, step),
+    }
 }
 
 /// 0x191d1 / 0xeb14 (`IsGoalNode`, without the bounded goal's `CheckNode`, which the caller calls after): no node, the
 /// goal tile, or a neighbour of an unenterable goal (a diagonal one also needs both corner tiles enterable while corner
 /// checks are on).
-pub fn is_goal_node<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, node: Option<(i32, i32)>) -> bool {
-    let Some((x, y)) = node else {
+pub fn is_goal_node<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, node: Option<TilePoint>) -> bool {
+    let Some(tile) = node else {
         return true;
     };
-    if x.wrapping_sub(goal.goal_x).wrapping_abs() > 1 || y.wrapping_sub(goal.goal_y).wrapping_abs() > 1 {
+    let dx = tile.x.wrapping_sub(goal.target.x);
+    let dy = tile.y.wrapping_sub(goal.target.y);
+    if dx.wrapping_abs() > 1 || dy.wrapping_abs() > 1 {
         return false;
     }
-    if x == goal.goal_x && y == goal.goal_y {
+    if tile == goal.target {
         return true;
     }
-    let mut result = !accept_tile(goal, view, goal.goal_x, goal.goal_y, true);
-    if result {
-        let dx = x.wrapping_sub(goal.goal_x);
-        let dy = y.wrapping_sub(goal.goal_y);
-        if goal.check_corners && dx.wrapping_abs() == 1 && dy.wrapping_abs() == 1 {
-            result = accept_tile(goal, view, goal.goal_x, y, false);
-            if result {
-                result = accept_tile(goal, view, x, goal.goal_y, false);
-            }
-        }
+    if accept_tile(goal, view, goal.target, true) {
+        return false;
     }
-    result
+    if !goal.check_corners || dx.wrapping_abs() != 1 || dy.wrapping_abs() != 1 {
+        return true;
+    }
+    // The view records both probes, in order. A blocked first corner rules out the diagonal immediately.
+    accept_tile(goal, view, TilePoint { x: goal.target.x, y: tile.y }, false)
+        && accept_tile(goal, view, TilePoint { x: tile.x, y: goal.target.y }, false)
 }
 
 /// A popped goal wins even on the last permitted expansion. A missing node
@@ -162,7 +142,7 @@ pub fn is_goal_node<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, 
 pub fn search_done<V: PathView + ?Sized>(
     goal: &mut EeAStarPathGoal,
     view: &mut V,
-    current: Option<(i32, i32)>,
+    current: Option<TilePoint>,
     has_open: bool,
 ) {
     match current {
@@ -172,9 +152,11 @@ pub fn search_done<V: PathView + ?Sized>(
                 goal.took_nearest = goal.accept_nearest;
             }
         }
-        Some((x, y)) => {
-            if x.wrapping_sub(goal.goal_x).wrapping_abs() <= 1 && y.wrapping_sub(goal.goal_y).wrapping_abs() <= 1 {
-                goal.search_failed = !accept_tile(goal, view, x, y, true);
+        Some(tile) => {
+            if tile.x.wrapping_sub(goal.target.x).wrapping_abs() <= 1
+                && tile.y.wrapping_sub(goal.target.y).wrapping_abs() <= 1
+            {
+                goal.search_failed = !accept_tile(goal, view, tile, true);
                 goal.took_nearest = goal.accept_nearest;
                 return;
             }

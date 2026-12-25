@@ -6,6 +6,7 @@
 use crate::astar::area_goals::{AreaView, EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::goals::View;
+use crate::astar::machine::TileStep;
 use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
@@ -803,19 +804,11 @@ impl PathView for SearchView<'_> {
         note_bool(self, Question::CanEnter, x, y, a, i32::from(at_goal), 0)
     }
 
-    fn modifier_cost(
-        &mut self,
-        modifier: modifier_obj::TileModifier,
-        fx: i32,
-        fy: i32,
-        x: i32,
-        y: i32,
-        px: i32,
-        py: i32,
-    ) -> i32 {
-        let cost = modifier.query(self.world).cost(fx, fy, x, y, px, py);
-        note(self, Question::ModifierCost, x, y, cost, fx, fy);
-        note(self, Question::ModifierCost, x, y, cost, px, py)
+    fn modifier_cost(&mut self, modifier: modifier_obj::TileModifier, step: TileStep) -> i32 {
+        let cost = modifier.query(self.world).cost(step);
+        let parent = step.modifier_parent();
+        note(self, Question::ModifierCost, step.to.x, step.to.y, cost, step.from.x, step.from.y);
+        note(self, Question::ModifierCost, step.to.x, step.to.y, cost, parent.x, parent.y)
     }
 }
 
