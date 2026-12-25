@@ -550,6 +550,11 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
   and `ee_game` (`units/player_stats.rs`). Their numbers stay in saves, scenario conditions, Lua and the match reports.
 - Left: the saved game's own functions (`SaveIo`, 72 files) hand status numbers on, and so do the clocks and threads of
   `rts/physics.rs`. The civilization builder's functions do too (`civilization/`, with the lane of the upgrades).
-- Only on the branch `rust-base1-left` (not in batch 33): `Quality` and `DetailLevel`, EE-SIM's lobby choices by control, and
-  the numbers of the loading screen, the save form and the name box in one place each. Linux clippy is clean. Missing: the
-  tests of `ee_game`, the Windows check, seeds 2-3 with `ee-sim`, and a live run through the settings.
+
+## Graphics and form controls (batch 35)
+
+The rest of `rust-base1-left` joined in 163a8fee5b. Settings use `Quality` and `DetailLevel` through the form
+and the screen. The loading screen, the save form and the name box each define their control numbers in one
+place. EE-SIM validates the control in `--lobby` and reports an unknown number to the caller.
+
+The settings tour and both editors passed on Linux. See the [batch checks](modernization-passes.md#batch-35).

@@ -874,6 +874,7 @@ even while a player is being created. Closed seats consume no number. Nature is 
   counters, the seat choice, the placement context and the captures take a `PlayerId`.
 - The game passes the number through `records::player_id`, `player_alloc::new` and `cp_engine_resolve`.
 - The save tests keep 16 and reject 17, 256 and the largest 32-bit word before reading the rest of a player.
+  The [batch checks](modernization-passes.md#batch-35) cover the game, scripts and saves together.
 
 Further work
 
