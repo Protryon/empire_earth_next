@@ -174,6 +174,59 @@ differed from the older C++ captures. All eight live exercises and all 27 core r
 A direct comparison with batch 41 passed all 102 UI checks. The same 51 checks on both builds
 differed from the older reference images on Linux. The images and thresholds stayed in place.
 
-With the latest Classic diagnostics, both profiles linked. The integration build passed 10,669
+With the Classic diagnostics at `0cc0aa3ece`, both profiles linked. The integration build passed 10,669
 tests with 10 ignored. The six games matched for 18,516 ticks and 30,508 AI trace lines. Both
 late games, all 28 scenarios, the editor replay and all eight live exercises passed.
+
+With the Classic tower changes at `f9dfc8d1f2`, the integrated batch 49 build passed 10,669 tests,
+the same replay checks, all eight live exercises and all 27 core render views.
+
+## Batches 50 through 69
+
+- [Replacement and creation](typed-handles.md#replacing-and-creating-units-batches-50-and-51)
+  distinguish a recorded player number from a live slot. The [route planner](typed-handles.md#players-in-a-route-planner-batch-62)
+  can retain an invalid number in a save without using it to index the diplomacy table.
+- The [first obstruction](typed-handles.md#the-first-blocking-unit-on-a-path-batch-52) records both the
+  unit and its player. [Route history](rust-paths1.md#search-history-and-pending-walkers-batches-64-and-65)
+  preserves saved identities even when the corresponding live handles have changed.
+- A [footprint](typed-interfaces.md#tiles-footprints-and-line-tests-batches-5659) distinguishes a square from
+  an equally wide and tall rectangle in a capture. The [map generator](typed-interfaces.md#random-map-grids-batches-66-and-67)
+  still visits cells in the same order, including at clipped edges. Its twelve recorded generator digests passed.
+- [Settings and campaigns](rust-game1.md#settings-and-campaigns-batches-60-61-and-63) keep their state in the
+  UI mailbox. Three thread locals left the game crate. The [workspace survey](../idiomatic.md#comparing-modernization-passes)
+  records the counts and commands to reproduce them.
+
+The two comparisons below used the preceding build with matching scripts. Both Linux game profiles
+linked. The Linux Rust gates had no failures and 10 ignored tests each. Clippy passed in the Linux
+workspace and for the Windows and macOS targets.
+
+| Batch | Rust tests passed | Ticks | AI trace lines | Late ticks | Restores | Live runs | Render views |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 59 | 10,679 | 18,516 | 31,675 | 2,744 | 32 | 8 | 27 |
+| 69 | 10,693 | 18,516 | 31,675 | 2,744 | 32 | 8 | 27 |
+
+Each run passed the 9,358-line editor replay, all 28 scenario cases, crossings and the game without
+weather. Both builds matched their Rust references for 636 ordinary and 644 late simulation digests.
+They also matched the earlier unit and transport runs on 636 and 662 digests respectively. The older
+C++ comparison still showed differences. Five graph and path seed files matched all 1,249 bytes
+between batches 49 and 69.
+
+Batch 69 and batch 49 passed all 102 direct UI comparisons. Both differed from the frozen UI
+references in the same 51 places on Linux. The first capture timed out on the single-unit HUD.
+A fresh run completed with the original references and thresholds. The editor tab body measured
+6.38% against the frozen 5% limit on both builds.
+
+With the Classic tower changes, the integrated build passed 10,696 Rust tests with 10 ignored.
+It matched batch 49 on 18,516 ticks, 30,508 AI trace lines and both late games. The editor replay,
+28 scenarios, eight live exercises and 27 core render views passed. Both versions loaded each
+other's saves at 1,000 and 1,900 seconds in six settings. All 24 runs matched uninterrupted
+play through the end of the game.
+
+The university timing change in `5fcd0c5805` changed the AI folder hash. With those scripts
+on both builds, the same 18,516 ticks, 30,508 trace lines and 2,744 late ticks matched.
+The two builds linked and 10,696 tests passed again with 10 ignored. The 28 scenarios, editor
+replay, eight live exercises and 27 render views also passed.
+
+The Stone defender analysis at `99c7cc8ad2` changed only documentation and the Classic
+research tools. The 46 tests in its six changed suites passed, as did workspace Clippy after
+the merge. The engine and the scripts loaded by the game were unchanged.
