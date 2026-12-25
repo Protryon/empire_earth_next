@@ -8,7 +8,7 @@
 //! EE_SIM_NATIVE_REQUIRE_TAPE=1 requires a matching EEIT save marker and recorded continuation.
 use ee_sim::ids::TechnologyId;
 use ee_sim::rmap::kinds::MapCharacteristics;
-use ee_sim::save_versions::SaveVersion;
+use ee_sim::save_versions::{SaveFeature, SaveVersion};
 use ee_sim::units::player_stats::Statistic;
 #[path = "support/native_reference.rs"]
 mod native_reference;
@@ -55,6 +55,7 @@ fn terrain_types(world: &[u8], side: u32) -> Vec<i32> {
 }
 
 struct Native {
+    version: SaveVersion,
     map: MemoryBuffer,
     regions: Vec<u8>,
     types: Vec<i32>,
@@ -463,15 +464,24 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     (!matches!(cx.refs.owner, 0 | u32::MAX)).then_some(cx.refs.owner)
                 );
                 assert_eq!(unit.complex.mine.map(saved).unwrap_or(u32::MAX), cx.refs.mine);
-                for (live, target) in [
-                    (unit.complex.gathered_resource, cx.refs.gathered_resource),
-                    (unit.complex.last_resource, cx.refs.last_resource),
-                ] {
-                    let target = ee_sim::ids::SavedUnitId::new(target);
-                    let expected =
-                        linked.unit(target).filter(|r| target.raw() != 0 || r.unit.resource_type != ResourceType::NONE);
-                    assert_eq!(live.map(saved), expected.map(|r| r.rts.unit_id));
-                }
+                let resource = |raw| {
+                    linked
+                        .unit(ee_sim::ids::SavedUnitId::new(raw))
+                        .filter(|r| raw != 0 || r.unit.resource_type != ResourceType::NONE)
+                        .map(|r| r.rts.unit_id)
+                };
+                // A citizen can still be carrying a load home from an exhausted
+                // source. Only the last source may point outside the live roster.
+                let last = cx.refs.last_resource;
+                let previous = resource(last)
+                    .or_else(|| roster.ghosts.iter().find(|ghost| ghost.id == last).map(|ghost| ghost.id));
+                assert_eq!(
+                    unit.complex.gathered_resource.map(saved),
+                    resource(cx.refs.gathered_resource),
+                    "active resource for {:?}",
+                    base.id
+                );
+                assert_eq!(unit.complex.last_resource.map(saved), previous, "last resource for {:?}", base.id);
                 assert_eq!(unit.complex.container.is_some(), cx.refs.container != u32::MAX);
                 assert_eq!(unit.complex.holder.is_some(), cx.refs.holder != u32::MAX);
                 assert_eq!(unit.complex.cargo.len(), cx.refs.cargo.len());
@@ -732,13 +742,14 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         map: MemoryBuffer::over(chunks.map.into_boxed_slice(), 1024, true),
         regions: chunks.roster.continents,
         types,
+        version: chunks.header.version,
         header: chunks.start,
         physics: chunks.physics,
         weather: chunks.weather,
     }
 }
 
-fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
+fn terrain(file: &mut MemoryBuffer, version: SaveVersion) -> Box<Map> {
     file.set_open(true);
     let width = file.read_i32().unwrap();
     let height = file.read_i32().unwrap();
@@ -766,6 +777,14 @@ fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
                 if complex {
                     ee_data::value_codecs::transform_load(file).unwrap();
                     file.read_value(&mut [0; 7 * 4 + 1]).unwrap();
+                    if version.has(SaveFeature::RememberedParts) {
+                        // Orbitals, wheels and turrets each have their own count.
+                        for _ in 0..3 {
+                            for _ in 0..file.read_u32().unwrap() {
+                                file.read_f32().unwrap();
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -821,14 +840,17 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     suffix.extend(b"move\0");
     suffix.extend(100u32.to_le_bytes());
     suffix.extend([1, 0]);
-    let campaign = NativeTerrain::from_suffix(&grid.bytes, &suffix).unwrap();
+    let campaign = NativeTerrain::from_suffix(&grid.bytes, &suffix, SaveVersion::CURRENT).unwrap();
     assert_eq!(campaign.map().tile_by_grid_index(14).unwrap().terrain_type(), TerrainType::SNOW);
     for cut in chat_start..suffix.len() {
-        assert!(NativeTerrain::from_suffix(&grid.bytes, &suffix[..cut]).is_err());
+        assert!(NativeTerrain::from_suffix(&grid.bytes, &suffix[..cut], SaveVersion::CURRENT).is_err());
     }
     suffix.push(0);
-    assert_eq!(NativeTerrain::from_suffix(&grid.bytes, &suffix).err(), Some("trailing native world bytes"));
-    let terrain = NativeTerrain::decode(&grid.bytes, &world).unwrap();
+    assert_eq!(
+        NativeTerrain::from_suffix(&grid.bytes, &suffix, SaveVersion::CURRENT).err(),
+        Some("trailing native world bytes")
+    );
+    let terrain = NativeTerrain::decode(&grid.bytes, &world, SaveVersion::CURRENT).unwrap();
     let map = terrain.map();
     assert_eq!(map.fields.next_tile, 12);
     assert_eq!(map.fields.map_characteristics.bits(), 6);
@@ -837,14 +859,17 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     assert_eq!((last.height(), last.terrain_type()), (11., TerrainType::SNOW));
     assert_eq!(last.visibility_words(), &[11, 111]);
     for cutoff in [0, 12, mesh_at, grid.bytes.len() - 1] {
-        assert!(NativeTerrain::decode(&grid.bytes[..cutoff], &world).is_err());
+        assert!(NativeTerrain::decode(&grid.bytes[..cutoff], &world, SaveVersion::CURRENT).is_err());
     }
     let mut wrong = grid.bytes.clone();
     wrong[mesh_at] = 3;
-    assert_eq!(NativeTerrain::decode(&wrong, &world).err(), Some("native mesh dimensions disagree"));
+    assert_eq!(
+        NativeTerrain::decode(&wrong, &world, SaveVersion::CURRENT).err(),
+        Some("native mesh dimensions disagree")
+    );
     let run = world.len() - 14;
     world[run] = 0;
-    assert_eq!(NativeTerrain::decode(&grid.bytes, &world).err(), Some("invalid native tile run"));
+    assert_eq!(NativeTerrain::decode(&grid.bytes, &world, SaveVersion::CURRENT).err(), Some("invalid native tile run"));
 }
 
 #[test]
@@ -878,9 +903,9 @@ fn native_diamond_path_resumes_from_a_saved_match() {
 
 fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     let mut source = catalog.map_or_else(World::new, Catalog::world);
-    let Native { mut map, regions, types, header, physics, weather } = chunks(path, bytes, catalog, &source);
+    let Native { version, mut map, regions, types, header, physics, weather } = chunks(path, bytes, catalog, &source);
     let speed = header.speed;
-    let handle = Some(source.install_map(terrain(&mut map)));
+    let handle = Some(source.install_map(terrain(&mut map, version)));
     world_save::restore_terrain(&mut source, handle, &types);
     let (_, runs) = world_save::terrain_runs(&source, handle);
     assert!(runs.into_iter().flat_map(|(count, kind)| std::iter::repeat_n(kind, count as usize)).eq(types));

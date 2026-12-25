@@ -125,7 +125,9 @@ pub fn roster(data: &[u8]) {
 pub fn terrain(data: &[u8]) {
     let Some((&length, rest)) = data.split_first_chunk() else { return };
     let (map, types) = rest.split_at((u32::from_le_bytes(length) as usize).min(rest.len()));
-    let _ = NativeTerrain::from_suffix(map, types);
+    for version in [SaveVersion::minor(283), SaveVersion::CURRENT] {
+        let _ = NativeTerrain::from_suffix(map, types, version);
+    }
 }
 
 /// The continent regions' block: a length, then the bytes; what loads saves to the same bytes.

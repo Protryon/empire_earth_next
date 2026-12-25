@@ -172,7 +172,7 @@ impl Images {
                 }
                 if key as usize == images.records.len() {
                     let anchor = u32::from_le_bytes(input.read()?);
-                    let row = read_image(&mut input.0, anchor)?;
+                    let row = read_image(&mut input.0, anchor, crate::save_versions::SaveVersion::CURRENT)?;
                     if !units.includes_image_source(row.unit) {
                         return Err("invalid terrain image source");
                     }
