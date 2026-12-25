@@ -240,10 +240,6 @@ pub(crate) fn md_send_convert(rec: &FormCallHead, shielded: bool, sim_world: &ee
     let target = id_of(r::complex_unit(unit_of(rec.o.picked, sim_world), sim_world), sim_world);
     send(M::AttackUnit, &[target, V::integer(shielded as i64), V::integer(1)]);
 }
-pub(crate) fn md_send_rally(rec: &FormCallHead, x: f32, y: f32, kind: i64, flag: i64, sim_world: &ee_sim::World) {
-    let first = id_of(r::complex_unit(unit_of(rec.o.first, sim_world), sim_world), sim_world);
-    send(M::SetRallyGoal, &[point(x, y), long(kind), first, V::integer(flag as u8 as i64)]);
-}
 pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
     crate::ui_host::obj_direct::view_contains(x, y) && !crate::iced_ui::hud_model::unit_info_contains(x, y)
 }

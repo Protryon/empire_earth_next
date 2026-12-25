@@ -1770,7 +1770,6 @@ shims! {
     @sim_world: &ee_sim::World; fn md_send_unload(rec: &FormCallHead, tile: [i32; 2]) = hud_controls::md_send_unload;
     @sim_world: &ee_sim::World; fn md_send_heal(rec: &FormCallHead) = hud_controls::md_send_heal;
     @sim_world: &ee_sim::World; fn md_send_convert(rec: &FormCallHead, shielded: bool) = hud_controls::md_send_convert;
-    @sim_world: &ee_sim::World; fn md_send_rally(rec: &FormCallHead, x: f32, y: f32, kind: i64, flag: i64) = hud_controls::md_send_rally;
     @sim_world: &mut ee_sim::World; fn md_order_at_none(x: f32, y: f32) = uit_globals::md_order_at_none;
     @sim_world: &mut ee_sim::World; fn md_order_at_picked(rec: &FormCallHead, x: f32, y: f32) = screen_actions::md_order_at_picked;
     @sim_world: &mut ee_sim::World; fn md_order_at_complex(rec: &FormCallHead, x: f32, y: f32) = screen_actions::md_order_at_complex;

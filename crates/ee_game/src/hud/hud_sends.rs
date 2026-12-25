@@ -15,7 +15,7 @@ use crate::hud::resource::Resource;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::AirportCommand;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::message_ids::GameMessageKind as Kind;
 
 /// One record message: its kind and its members in wire order.
@@ -180,10 +180,20 @@ pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
     Some(Msg { kind, values })
 }
 
-/// The mouse modes' airport order: the command at the point, its target unit (-1 for none), queued or not.
-pub(crate) fn airport(command: AirportCommand, [x, y]: [f32; 2], target: i32, queued: bool) -> Msg {
-    let values = vec![point(x, y), long(command as i64), long(target.into()), byte(queued.into())];
+/// Airport and rally targets occupy a signed field. Only an absent
+/// target uses the all-ones sentinel. Building IDs stay unsigned.
+fn target_value(target: Option<SavedUnitId>) -> ActionValue {
+    int(SavedUnitId::to_record(target).into())
+}
+
+pub(crate) fn airport(command: AirportCommand, [x, y]: [f32; 2], target: Option<SavedUnitId>, queued: bool) -> Msg {
+    let values = vec![point(x, y), long(command as i64), target_value(target), int(queued.into())];
     Msg { kind: Kind::SetAirportCommand, values }
+}
+
+pub(crate) fn rally(building: SavedUnitId, at: [f32; 2], target: Option<SavedUnitId>, queued: bool) -> Msg {
+    let values = vec![ActionValue::Point(at), target_value(target), int(building.raw().into()), int(queued.into())];
+    Msg { kind: Kind::SetRallyGoal, values }
 }
 
 pub(crate) fn attack_ground([x, y]: [f32; 2]) -> Msg {

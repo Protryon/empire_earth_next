@@ -19,8 +19,8 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
 use ee_base::lle_enums::KeyCode;
-use ee_sim::ids::FamilyId;
 use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
+use ee_sim::ids::{FamilyId, SavedUnitId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -749,7 +749,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn pick(&mut self, [x, y]: [f32; 2], world: &mut World) -> bool {
         self.c.md_pick(self.rec, x, y, world)
     }
-    fn picked_id(&mut self, world: &mut World) -> i32 {
+    fn picked_id(&mut self, world: &mut World) -> Option<SavedUnitId> {
         self.targets(world).picked_id()
     }
     fn picked_hostile_seen(&mut self, world: &mut World) -> bool {
@@ -825,7 +825,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
 
     // ---- the orders
 
-    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: i32, queued: bool) {
+    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: Option<SavedUnitId>, queued: bool) {
         self.c.hud_send(&hud_sends::airport(command, at, target, queued));
     }
     fn send_attack_ground(&mut self, at: [f32; 2]) {
@@ -843,8 +843,10 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn send_convert(&mut self, queued: bool, world: &mut World) {
         self.c.md_send_convert(self.rec, queued, world);
     }
-    fn send_rally(&mut self, [x, y]: [f32; 2], target: i32, queued: bool, world: &mut World) {
-        self.c.md_send_rally(self.rec, x, y, target.into(), queued.into(), world);
+    fn send_rally(&mut self, at: [f32; 2], target: Option<SavedUnitId>, queued: bool, world: &mut World) {
+        if let Some(building) = self.targets(world).first_complex_id() {
+            self.c.hud_send(&hud_sends::rally(building, at, target, queued));
+        }
     }
     fn send_flare(&mut self, tile: [i32; 2]) {
         self.c.hud_send(&hud_sends::flare(tile));

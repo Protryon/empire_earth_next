@@ -356,12 +356,13 @@ fn hud_reads_over_the_views() {
         form.o.first = Some(citizen_id);
         ee_sim::world::game_hooks::with_world(|world| {
             form.o.picked = None;
-            assert_eq!(Targets { call: &form, world }.picked_id(), 0);
+            assert_eq!(Targets { call: &form, world }.picked_id(), None);
             form.o.picked = Some(airport_id);
             assert!(!Targets { call: &form, world }.picked_has_complex());
             form.o.picked = Some(citizen_id);
             let targets = Targets { call: &form, world };
-            assert_eq!(targets.picked_id(), 77);
+            assert_eq!(targets.picked_id(), Some(SavedUnitId::new(77)));
+            assert_eq!(targets.first_complex_id(), Some(SavedUnitId::new(77)));
             assert_eq!(targets.picked_tile(), [5, -3]);
             assert!(targets.picked_has_complex());
             assert!(!targets.picked_built());
@@ -583,7 +584,7 @@ fn hud_reads_over_the_views() {
     // Nested callbacks may have removed the picked object while the action
     // remains live. The old ID must not be converted into a replacement handle.
     form.o.picked = Some(cargo_id);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|world| Targets { call: &form, world }.picked_id()), 0);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|world| Targets { call: &form, world }.picked_id()), None);
     ee_sim::world::game_hooks::with_world_mut(|w| w.remove_upgrade(stats_handle)).unwrap();
     assert!(
         ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(Some(citizen_unit), true, true, sim_world))

@@ -11,7 +11,9 @@
 use crate::hud::resource::Resource;
 use ee_data::known;
 use ee_sim::game_ids::{ArmorKind, EEImprovementKind};
-use ee_sim::ids::{ButtonHandle, ClassId, FamilyId, GroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{
+    ButtonHandle, ClassId, FamilyId, GroupId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitHandle,
+};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -410,8 +412,11 @@ impl<'a> Targets<'a, '_> {
         u.class().map_or(0, |c| c.unit_class().fields.garrison_capacity)
     }
 
-    pub(crate) fn picked_id(&self) -> i32 {
-        self.picked().map_or(0, |u| u.id() as i32)
+    pub(crate) fn picked_id(&self) -> Option<SavedUnitId> {
+        SavedUnitId::from_record(self.picked()?.id() as i32)
+    }
+    pub(crate) fn first_complex_id(&self) -> Option<SavedUnitId> {
+        Some(SavedUnitId::new(self.first()?.complex_unit()?.id()))
     }
     pub(crate) fn picked_family(&self) -> FamilyId {
         self.picked().and_then(|u| u.class()).map(|c| c.family()).unwrap_or_default()
