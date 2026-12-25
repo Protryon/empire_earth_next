@@ -22,8 +22,6 @@
 //! (`(factor + 1.0f) * amount`, `bonus * (float)limit` truncated as `cvttss2si`); the type counts in a `BTreeMap`
 //! (`std::map`'s order; nothing walks it). The free-unit power draws once per attempted producer.
 
-#![allow(clippy::unnecessary_cast)]
-
 mod free_units;
 mod pending;
 mod roster;

@@ -3,9 +3,6 @@
 //! to the request (its tiles and length), the request count, the path-done flag, the capture's unit facts and
 //! `ClampTile`. Queue changes are complete before the class receives its action notification.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 pub(super) fn tile_center((x, y): (i32, i32)) -> ee_base::math::types::Ge3DPoint {
     ee_base::math::types::Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 }
 }
@@ -127,7 +124,7 @@ use crate::unit_ids::EEUnitGoalKind;
 /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`) in `world`.
 fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> Option<(i32, i32)> {
     let &handle = r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as u16 as usize)?;
-    crate::astar::objects::inspect_sub_in(world, handle, |s, _| (s.location.x as i32, s.location.y as i32))
+    crate::astar::objects::inspect_sub_in(world, handle, |s, _| (s.location.x, s.location.y))
 }
 
 /// A request has no unit callbacks. Publish its tiles and length in the
@@ -149,7 +146,7 @@ pub(super) fn finish_request_in(
         };
         locations.push(tile);
     }
-    let start = crate::astar::objects::inspect_sub_in(world, from, |s, _| (s.location.x as i32, s.location.y as i32));
+    let start = crate::astar::objects::inspect_sub_in(world, from, |s, _| (s.location.x, s.location.y));
     let (tiles, length) = request_path(&locations, start);
     crate::astar::request::set_path_in(world, request, &tiles, length);
     true

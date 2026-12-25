@@ -10,9 +10,8 @@
 //! sorts as MSVC sorts them ([`super::msvc_sort`]), every C++ leaf with a record of its own (`EEGetTileLine`'s CBTL)
 //! called as often and in the same order.
 
-// `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there. The C++'s negated float comparisons
-// (`!(a > b)`) are kept as written: they differ from the flipped comparison for a NaN.
-#![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
+// Negating a float comparison preserves the original result for NaN.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 mod clearance;
 mod sound;

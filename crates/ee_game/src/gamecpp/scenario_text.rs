@@ -1,4 +1,5 @@
 //! Scenario localization and text stream ownership at the editor boundary.
+use ee_sim::scenario::text::{TransferError, TransferStep};
 use ee_sim::scenario::text_file::{Action, ErrorArgs, Transfer};
 
 pub(crate) fn transfer_text(
@@ -8,13 +9,13 @@ pub(crate) fn transfer_text(
     file: &mut ee_base::fs::spec::FileSpec,
     action: Action,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> Result<(), TransferError> {
     let mut transfer = Transfer::new(sim_world, header, manager, file, action);
     let mut pending = None;
     loop {
         match owner.update_in(sim_world, |world| transfer.resume(world, pending.take())) {
-            Ok(status) => return status,
-            Err(error) => {
+            TransferStep::Finished(result) => return result,
+            TransferStep::Localize(error) => {
                 let (resource, args) = error.details();
                 pending = Some(format(resource, args));
             }

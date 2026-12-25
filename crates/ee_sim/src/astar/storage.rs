@@ -15,6 +15,7 @@
 //!
 //! `update_open`, the nearest-node removals and `insert_sorted` are the base's in every variant.
 
+use crate::astar::continent_grid::TilePoint;
 /// The C++ NULL of a node link.
 pub(crate) const NIL: i32 = -1;
 
@@ -152,6 +153,13 @@ impl Storage {
 
     pub fn node(&self, i: i32) -> &Node {
         &self.nodes[i as usize]
+    }
+    /// The search can run out of open nodes or stop at the step limit.
+    pub(super) fn node_tile(&self, index: i32) -> Option<TilePoint> {
+        (index != NIL).then(|| {
+            let node = self.node(index);
+            TilePoint { x: node.x, y: node.y }
+        })
     }
     fn n(&mut self, i: i32) -> &mut Node {
         &mut self.nodes[i as usize]

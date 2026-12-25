@@ -1,8 +1,6 @@
 //! Movement and pathfinding for live units.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;

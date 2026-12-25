@@ -12,8 +12,6 @@
 //! `SumEnemyValue`'s start corner is clipped at 0. The enemies are read through the world's views: the players at
 //! war with the given one (`enemies[id] != 0`), player 0 only when asked.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::PlayerHandle;
 use ee_base::random::float_to_long;
 

@@ -1,6 +1,5 @@
 //! Group operations on live game records. World borrows end before a game callback
 //! can inspect the same player or unit again.
-#![allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 
 pub type GameGroups<'a> = OwnedGroups<'a>;
 
@@ -202,7 +201,7 @@ mod live {
         }
         fn slot_area_at(&self, x: i64, y: i64) -> Option<u16> {
             let map = crate::astar::world_view::search_terrain(self)?;
-            ((x as u32) < map.width as u32 && (y as u32) < map.height as u32).then(|| self.path_area_at(x, y))
+            ((x as u32) < map.width && (y as u32) < map.height).then(|| self.path_area_at(x, y))
         }
         fn player_units(&self, player: impl PlayerKey) -> Vec<UnitHandle> {
             crate::units::player_units::Roster::from(player.key()).handles_in(self, false)

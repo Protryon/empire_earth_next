@@ -3,11 +3,10 @@
 //! including quiet queries made by modifiers. The query numbers and order
 //! of non-quiet answers are part of the ASRN capture format.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::astar::area_goals::{AreaView, EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::goals::View;
+use crate::astar::machine::TileStep;
 use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
@@ -805,19 +804,11 @@ impl PathView for SearchView<'_> {
         note_bool(self, Question::CanEnter, x, y, a, i32::from(at_goal), 0)
     }
 
-    fn modifier_cost(
-        &mut self,
-        modifier: modifier_obj::TileModifier,
-        fx: i32,
-        fy: i32,
-        x: i32,
-        y: i32,
-        px: i32,
-        py: i32,
-    ) -> i32 {
-        let cost = modifier.query(self.world).cost(fx, fy, x, y, px, py);
-        note(self, Question::ModifierCost, x, y, cost, fx, fy);
-        note(self, Question::ModifierCost, x, y, cost, px, py)
+    fn modifier_cost(&mut self, modifier: modifier_obj::TileModifier, step: TileStep) -> i32 {
+        let cost = modifier.query(self.world).cost(step);
+        let parent = step.modifier_parent();
+        note(self, Question::ModifierCost, step.to.x, step.to.y, cost, step.from.x, step.from.y);
+        note(self, Question::ModifierCost, step.to.x, step.to.y, cost, parent.x, parent.y)
     }
 }
 
@@ -846,7 +837,7 @@ impl AreaView for SearchView<'_> {
             Some(r) if r.tile_values.is_some() => {
                 let at = (r.width as i32).wrapping_mul(x).wrapping_add(y);
                 // the manager's value grid, as the C++ indexed it
-                r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&value| value as i32)
+                r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&value| value)
             }
             _ => astar_tile_flag(w, x, y),
         };

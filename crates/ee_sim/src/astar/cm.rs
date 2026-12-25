@@ -286,11 +286,10 @@ impl EeAStarCmRecord {
 
     /// `EEAIPathSectorRegionInformation::Init`: the sector size, its square, and the sectors per side (the ceiling
     /// of the map's size over it).
-    #[allow(clippy::unnecessary_cast)] // `c_long` is `i64` on LP64
     pub fn init_sectors(&mut self, map_size: i32, sector_size: i32) {
         self.sector_size = sector_size;
         self.sector_area = sector_size.wrapping_mul(sector_size);
-        let per_side = crate::astar::sectors::sectors_per_side(map_size as i32, sector_size as i32) as i32;
+        let per_side = crate::astar::sectors::sectors_per_side(map_size, sector_size);
         self.sectors_x = per_side;
         self.sectors_y = per_side;
     }

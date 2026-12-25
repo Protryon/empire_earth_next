@@ -7,12 +7,12 @@
 //! The snow planner's hill is the
 //! continent manager's `GetHillAt` (its CNTQ record).
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::kinds::MachineType;
 use crate::astar::kinds::{mask_index, TileKind};
+use crate::astar::machine::TileStep;
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm};
 use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
@@ -145,8 +145,7 @@ impl TileQuery<'_> {
 }
 
 /// `GetStepCost(sea, ..)` over `goal`.
-#[allow(clippy::too_many_arguments)]
-fn step_cost(r: &TileQuery, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+fn step_cost(r: &TileQuery, sea: bool, step: TileStep) -> i32 {
     let g = &r.modifier;
     let goal = EeAStarStepGoal {
         walker: r.walker(),
@@ -154,7 +153,7 @@ fn step_cost(r: &TileQuery, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32
         is_bounded: g.is_bounded,
         goal_bounds: g.goal_bounds,
     };
-    r.with_view(|v| modifiers::step_cost(v, &goal, sea, fx, fy, x, y, px, py))
+    r.with_view(|v| modifiers::step_cost(v, &goal, sea, step))
 }
 
 fn storm_state(s: &StormShaper, start: crate::astar::continent_grid::TilePoint) -> EeAStarStorm {
@@ -177,18 +176,17 @@ pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
 }
 
 impl TileQuery<'_> {
-    /// The tile modifier's `GetCost` (slot +0x04).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+    /// The tile modifier’s `GetCost` (slot +0x04).
+    pub(crate) fn cost(&self, step: TileStep) -> i32 {
         match self.modifier.kind {
-            Kind::PlainSea => step_cost(self, true, fx, fy, x, y, px, py),
+            Kind::PlainSea => step_cost(self, true, step),
             // the bounded ones share the space slot (ICF): GetStepCost(false, ..) at sea too
-            Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => step_cost(self, false, fx, fy, x, y, px, py),
+            Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => step_cost(self, false, step),
             Kind::Attackable { .. } => 10,
-            Kind::WallsDoNotBlock | Kind::WallPather => modifiers::straight_or_diagonal(fx, fy, x, y),
+            Kind::WallsDoNotBlock | Kind::WallPather => step.base_cost(),
             Kind::Storm(s) => {
                 let st = storm_state(&s, self.modifier.start);
-                self.with_view(|v| modifiers::storm_cost(v, &st, x, y))
+                self.with_view(|v| modifiers::storm_cost(v, &st, step.to.x, step.to.y))
             }
         }
     }
@@ -227,14 +225,13 @@ impl TileQuery<'_> {
 impl TilePlan {
     /// The bounded modifier's `CheckNode` (slot +0x0c; its result unused): the attackable modifier moves the
     /// destination and the goal tile onto a node within range of the destination.
-    pub(crate) fn check_node(&self, g: &mut EeAStarPathGoalRec, node: Option<(i32, i32)>) -> bool {
+    pub(crate) fn check_node(&self, g: &mut EeAStarPathGoalRec, node: Option<TilePoint>) -> bool {
         match self.0 {
             Kind::Attackable { range_squared, .. } => {
-                let Some((x, y)) = node else { return true };
-                if distance_squared_f(x, y, g.destination.x, g.destination.y) <= range_squared {
-                    g.destination.x = x;
-                    g.destination.y = y;
-                    g.goal = g.destination;
+                let Some(tile) = node else { return true };
+                if distance_squared_f(tile.x, tile.y, g.destination.x, g.destination.y) <= range_squared {
+                    g.destination = tile;
+                    g.goal = tile;
                     return true;
                 }
                 false
@@ -396,13 +393,13 @@ impl GraphPlanner {
                 let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
                     && matches!(kind, Some(TileKind::Land | TileKind::Wall | TileKind::Gate))
-                    && view_hill_at(world, loc.x as i32, loc.y as i32).is_some();
-                let cost = if snow {
+                    && view_hill_at(world, loc.x, loc.y).is_some();
+
+                if snow {
                     crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
                 } else {
                     crate::app::storm::rain_cost(other, straight, kind)
-                };
-                cost as i32
+                }
             }
         }
     }

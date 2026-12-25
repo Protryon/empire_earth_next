@@ -1,9 +1,6 @@
 //! Host operations for HUD input, editor tools and UI notifications.
 //! Only the UI queue encodes scalar notifications as message words.
 
-// (the casts of `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::civilization::CivSource;
 use crate::editor::editor_groups::EditorPage;
 use crate::input::hotkeyobj::HotKey;
@@ -216,11 +213,11 @@ pub(crate) fn preview_wall_rust(
     player: Option<PlayerId>,
     sim_world: &mut ee_sim::World,
 ) {
-    let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
+    let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x, y]).collect();
     ee_sim::units::uu_tiles::drop_repeated_tiles(&mut t);
     ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
-    let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
-    let mut corners = vec![0 as i32; long_tiles.len()];
+    let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x, y]).collect();
+    let mut corners = vec![0_i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = player.and_then(|player| world.players[player.index()]);
     sys::pick_wall_pieces(owner, world.map, &long_tiles, &mut corners, sim_world);
@@ -379,7 +376,7 @@ pub(crate) fn sc_mg_entity_group(
     group: crate::hud::main_form::ControlGroup,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::ui_host::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
+    crate::ui_host::hud_controls::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
         main_form_ffi::main_form_entity_group(call, group, sim_world);
     });
 }
@@ -475,7 +472,7 @@ pub(crate) fn sh_tree_mark_player(tree: ee_sim::ids::TechTreeId, sim_world: &ee_
 pub(crate) fn remove_cargo(shell: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let cargo = crate::editor::editor_form_ffi::cargo(shell);
     if let Some(id) = cargo.selected_id().filter(|_| cargo.shown) {
-        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(id as u32), sim_world);
+        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(id), sim_world);
     }
 }
 
@@ -813,7 +810,7 @@ pub(crate) fn cinematic_ending(sim_world: &ee_sim::World) -> bool {
 }
 
 pub(crate) fn mf_start_selection(call: &FormCallHead, sim_world: &mut ee_sim::World) {
-    crate::ui_host::ui14a_direct::update_selection(
+    crate::ui_host::hud_controls::update_selection(
         call.owner.or(call.scope.owner).expect("selection world"),
         call.o.form,
         true,
@@ -824,7 +821,7 @@ pub(crate) fn mf_start_selection(call: &FormCallHead, sim_world: &mut ee_sim::Wo
 pub(crate) fn mf_start_command(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     if call.session.is_some() {
         let owner = call.owner.or(call.scope.owner).expect("command session");
-        crate::ui_host::ui14a_direct::update_command(owner, call.o.form, Some(&owner.camera), sim_world);
+        crate::ui_host::hud_controls::update_command(owner, call.o.form, Some(&owner.camera), sim_world);
     }
 }
 
@@ -843,7 +840,7 @@ pub(crate) fn mf_wall_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     let form = call.o.form;
     let (x, y) = crate::ui_runtime::uit_direct::sh_form_mouse(form);
     let Some(wall) = crate::hud::main_form_fields::wall(form) else { return };
-    crate::ui_host::ui14a_direct::with_form_args(
+    crate::ui_host::hud_controls::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
         crate::ui_runtime::ui_objects::main_game_form(),
         |o| o.wall = Some(wall),
@@ -855,7 +852,7 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     let form = call.o.form;
     let (x, y) = crate::ui_runtime::uit_direct::sh_form_mouse(form);
     let Some(gate) = crate::hud::main_form_fields::gate(form) else { return };
-    crate::ui_host::ui14a_direct::with_form_args(
+    crate::ui_host::hud_controls::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
         crate::ui_runtime::ui_objects::main_game_form(),
         |o| o.gate = Some(gate),
@@ -1330,7 +1327,7 @@ pub(crate) fn sbt_conversion_cost(unit: UnitHandle, sim_world: &ee_sim::World) -
         crate::gamecpp::records::with_unit(cx, |rec| rec.unit.stats, sim_world),
         |rec| rec.fields.power,
         sim_world,
-    ) as i32;
+    );
     ee_sim::combat::conversion_cost(&ee_sim::combat::EeCombatConversionCostIn { cost: base, power }) as i32 as i64
 }
 
@@ -1479,7 +1476,7 @@ pub(crate) fn uim_show_information(
     sim_world: &mut ee_sim::World,
 ) {
     crate::iced_ui::hud_model::dialog::select(info, dialog.worker);
-    crate::ui_host::ui14a_direct::with_form_args(
+    crate::ui_host::hud_controls::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
         main,
         |fc| fc.message = Some(dialog.message),
@@ -1583,7 +1580,7 @@ pub(crate) fn stats_server_of(report: EeScreensShimText) -> Option<crate::menu::
         let mut byte = [0];
         (file.0.read_stream_chunk(&mut byte) == 1).then_some(byte[0])
     });
-    let (host, port) = crate::ui_host::ui15a_values::server_fields(bytes);
+    let (host, port) = crate::ui_host::server_file::server_fields(bytes);
     Some(crate::menu::post_game::StatsServer::new(until_nul(&host), until_nul(&port)))
 }
 

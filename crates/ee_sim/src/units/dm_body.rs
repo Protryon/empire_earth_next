@@ -3,9 +3,6 @@
 //! `AddForUnseenUnit`, `TileShown`, `UnregisterPlayer`.
 //! The manager preserves traversal order as tiles gain or lose images.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{ClassId, FamilyId};
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;

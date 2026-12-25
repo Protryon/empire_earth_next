@@ -153,7 +153,7 @@ impl Distinct for i32 {
 }
 impl Distinct for u32 {
     fn distinct(k: u32) -> Self {
-        (k + 1) as u32
+        k + 1
     }
 }
 impl Distinct for ClassId {
@@ -201,7 +201,7 @@ fn a_save_loads_back_to_the_same_record_with_the_kept_differences() {
     // the enable-time flag is saved as false, the times relative to the clock (RestoreManagers rebases them)
     assert!(!g.is_enable_time_set);
     assert_eq!(g.next_attack_time, 10_000);
-    assert_eq!(g.next_expansion_time as u32, 5_000u32.wrapping_sub(60_000));
+    assert_eq!(g.next_expansion_time, 5_000u32.wrapping_sub(60_000));
     // the running state goes to `out`, not the record
     assert_eq!(
         out,
@@ -238,9 +238,9 @@ fn the_block_starts_with_the_original_s_fields_in_order() {
     let w = |at: usize| u32::from_le_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
     assert_eq!(w(0), PLACEMENT);
     // lbd4, favorite_land_type, next_enable_time, then false, then three bools
-    assert_eq!((w(4), w(8), w(12)), (f.lbd4 as u32, f.favorite_land_type.raw().into(), f.next_enable_time as u32));
+    assert_eq!((w(4), w(8), w(12)), (f.lbd4, f.favorite_land_type.raw().into(), f.next_enable_time));
     assert_eq!(&d[16..20], &[0, u8::from(f.building_damaged), u8::from(f.citizen_damaged), u8::from(f.is_started)]);
-    assert_eq!(w(20), f.next_attack_time as u32);
+    assert_eq!(w(20), f.next_attack_time);
     assert_eq!(d[24], u8::from(f.active));
     assert_eq!(w(25), 0, "no centres");
     assert_eq!(d[29], u8::from(f.uses_fishing));

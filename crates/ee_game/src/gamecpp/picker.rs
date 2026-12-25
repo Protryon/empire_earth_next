@@ -122,7 +122,7 @@ pub fn add_unit(
         |world, u| {
             let class = &world.class(u.unit.unit_class?)?.fields;
             let add = PickAdd {
-                count: index as u32,
+                count: index,
                 capacity: picker.entries.len() as u32,
                 pixel_size,
                 unit_type: class.unit_type,
@@ -219,7 +219,7 @@ impl PickHost for Walk {
                     family: class.family,
                     category: class.category,
                     resource_type: u.unit.resource_type,
-                    resource_amount: u.unit.resource_amount as i32,
+                    resource_amount: u.unit.resource_amount,
                 };
                 Some((
                     Candidate {

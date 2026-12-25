@@ -1,52 +1,12 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
-#![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use crate::rts::mouse::PointerShape;
-use ee_base::math::types::Ge3DPoint;
 
 use super::fx_world::EffectSite;
 
 use crate::app::camera::EeAppCameraMove;
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
-
-pub(crate) fn camera_move_to(
-    unit_a: Option<ee_sim::ids::UnitHandle>,
-    loc_a: Ge3DPoint,
-    flag_a: bool,
-    duration: f32,
-    unit_b: Option<ee_sim::ids::UnitHandle>,
-    loc_b: Ge3DPoint,
-    flag_b: bool,
-    zoom: f32,
-    yaw: f32,
-    pitch: f32,
-    sim_world: &mut ee_sim::World,
-    owner: &crate::sim_world::WorldCell,
-) {
-    #[cfg(not(test))]
-    {
-        let id = |unit: Option<ee_sim::ids::UnitHandle>| {
-            let unit = sim_world.units().get_by_handle(unit?).expect("live unit");
-            ee_sim::ids::SavedUnitId::from_record(unit.rts.unit_id as i32)
-        };
-        let m = EeAppCameraMove {
-            unit_a: id(unit_a),
-            location_a: loc_a,
-            flag_a,
-            duration,
-            unit_b: id(unit_b),
-            location_b: loc_b,
-            flag_b,
-            zoom,
-            turn_yaw: yaw,
-            turn_pitch: pitch,
-        };
-        camera_io::move_to(&m, sim_world, owner);
-    }
-    #[cfg(test)]
-    let _ = (unit_a, loc_a, flag_a, duration, unit_b, loc_b, flag_b, zoom, yaw, pitch);
-}
 
 /// Apply each command before the scenario evaluates the next endpoint.
 /// Only the presentation layer reads the camera or computes a view transform.
@@ -151,7 +111,7 @@ pub(crate) fn present_cinematic(owner: &crate::sim_world::WorldCell, cue: Cinema
         }
         CinematicCue::Letterbox { enabled, duration_ms } => {
             use ee_render::frame::game_scene::SceneChange;
-            let bars = SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 };
+            let bars = SceneChange::Letterbox { out: !enabled, frames: duration_ms };
             owner.graphics_thread.post(crate::rts::graphics::Request::Scene(bars));
         }
         CinematicCue::CloseMainForm => {
@@ -179,9 +139,12 @@ fn message_move(
     facing: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
-    let (ub, yaw) = if facing { (unit, 3.1415927f32) } else { (None, 0.0f32) };
-    camera_move_to(unit, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0, sim_world, owner);
+    #[cfg(not(test))]
+    {
+        let target = camera_io::handle_id(unit, sim_world);
+        let movement = EeAppCameraMove::for_message(target, scroll_speed, facing);
+        camera_io::move_to(&movement, sim_world, owner);
+    }
 }
 
 /// Consume the identified completion before checking pause, so a paused

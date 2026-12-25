@@ -26,7 +26,7 @@ pub fn reset(f: &mut EeCalamityFields) {
 
 /// A float's bits as the C++'s `*reinterpret_cast<int32_t*>` read them, widened to `long`.
 fn bits(value: f32) -> i32 {
-    value.to_bits() as i32 as i32
+    value.to_bits() as i32
 }
 
 /// `GetOutOfSynchChecksum`: the target location's and the float members' bit patterns, the tile, ids, placeholders,

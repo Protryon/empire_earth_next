@@ -3,7 +3,6 @@
 //! ([`Switch`]); the sounds' records are published with the database.
 //!
 //! The tour exercises them, no EE-SIM gate does.
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_data::known;
 use ee_sim::game_ids::ResourceType;

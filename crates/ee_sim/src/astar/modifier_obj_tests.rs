@@ -1,6 +1,7 @@
 use super::*;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::MachineType;
+use crate::astar::machine::test_step;
 
 use std::sync::Mutex;
 
@@ -76,11 +77,11 @@ fn the_flat_costs() {
     let a = query(Kind::Attackable { unit: UnitHandle::fixture(1), range_squared: 0.0 });
     let w = query(Kind::WallsDoNotBlock);
     let p = query(Kind::WallPather);
-    assert_eq!(a.cost(0, 0, 1, 1, 0, 0), 10);
-    assert_eq!(w.cost(0, 0, 1, 0, 0, 0), 10);
-    assert_eq!(w.cost(0, 0, 1, 1, 0, 0), 14);
-    assert_eq!(p.cost(3, 3, 3, 4, 0, 0), 10);
-    assert_eq!(p.cost(3, 3, 4, 4, 0, 0), 14);
+    assert_eq!(a.cost(test_step((0, 0), (1, 1), Some((0, 0)))), 10);
+    assert_eq!(w.cost(test_step((0, 0), (1, 0), Some((0, 0)))), 10);
+    assert_eq!(w.cost(test_step((0, 0), (1, 1), Some((0, 0)))), 14);
+    assert_eq!(p.cost(test_step((3, 3), (3, 4), Some((0, 0)))), 10);
+    assert_eq!(p.cost(test_step((3, 3), (4, 4), Some((0, 0)))), 14);
     assert!(GraphPlanner::storm(true).graph_can_enter(
         &crate::World::new(),
         &crate::astar::graph_search::EeAStarGraphGoalRec::new(),
@@ -97,17 +98,17 @@ fn the_attackable_modifier_moves_only_the_goal_it_borrows() {
     let other = goal;
     let m = TilePlan(Kind::Attackable { unit: UnitHandle::fixture(1), range_squared: 9.0 });
     assert!(m.check_node(&mut goal, None));
-    assert!(!m.check_node(&mut goal, Some((14, 10))), "16 is out of range");
+    assert!(!m.check_node(&mut goal, Some(TilePoint { x: 14, y: 10 })), "16 is out of range");
     assert_eq!(goal.destination, TilePoint { x: 10, y: 10 });
-    assert!(m.check_node(&mut goal, Some((13, 10))), "9 is in range");
+    assert!(m.check_node(&mut goal, Some(TilePoint { x: 13, y: 10 })), "9 is in range");
     assert_eq!(goal.destination, TilePoint { x: 13, y: 10 });
     assert_eq!(goal.goal, TilePoint { x: 13, y: 10 });
     assert_eq!(other.goal, TilePoint { x: 10, y: 10 });
     let s = TilePlan(Kind::BoundedSea);
     assert!(s.check_node(&mut goal, None));
-    assert!(!s.check_node(&mut goal, Some((1, 1))));
+    assert!(!s.check_node(&mut goal, Some(TilePoint { x: 1, y: 1 })));
     let storm = TilePlan(Kind::Storm(StormShaper { max_steps: 0, ..Default::default() }));
-    assert!(storm.check_node(&mut goal, Some((1, 1))), "no steps left");
+    assert!(storm.check_node(&mut goal, Some(TilePoint { x: 1, y: 1 })), "no steps left");
 }
 
 #[test]

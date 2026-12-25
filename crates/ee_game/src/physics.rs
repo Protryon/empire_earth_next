@@ -3,13 +3,8 @@
 //! The request queue is unlocked before calling back into the game.
 //! Preserve the order of trace writes and random draws during replay.
 
-// the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64)
-#![allow(
-    clippy::unnecessary_cast,
-    clippy::excessive_precision,
-    clippy::collapsible_if,
-    clippy::neg_cmp_op_on_partial_ord
-)]
+// Keep the exact timing constants and the comparison results for NaN.
+#![allow(clippy::excessive_precision, clippy::collapsible_if, clippy::neg_cmp_op_on_partial_ord)]
 
 mod input;
 mod messages;

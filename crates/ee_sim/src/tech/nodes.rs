@@ -15,9 +15,6 @@
 //! Epochs, nodes and capture data stay in the simulation. Each game operation runs after
 //! releasing the store borrow, so research and media callbacks can reenter the tree.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 mod class_effects;
 mod epochs;
 mod game_walk;
@@ -379,10 +376,10 @@ struct TreeView {
 impl TreeView {
     fn of(t: &EeTechTreeFields) -> Self {
         Self {
-            current: t.current_epoch as i32,
-            start: t.start_epoch as i32,
-            end: t.end_epoch as i32,
-            before_wonders: t.epochs_before_wonders as i32,
+            current: t.current_epoch,
+            start: t.start_epoch,
+            end: t.end_epoch,
+            before_wonders: t.epochs_before_wonders,
         }
     }
 }
@@ -398,10 +395,10 @@ fn tree_saved<H: TreeRecords + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeTechTree
 fn state(s: &store::TechStore, t: Tree, epoch_count: i32) -> EeTechTreeState {
     let v = s.tree_fields(t.0);
     EeTechTreeState {
-        current_epoch: v.current_epoch as i32,
-        start_epoch: v.start_epoch as i32,
-        end_epoch: v.end_epoch as i32,
-        epochs_before_wonders: v.epochs_before_wonders as i32,
+        current_epoch: v.current_epoch,
+        start_epoch: v.start_epoch,
+        end_epoch: v.end_epoch,
+        epochs_before_wonders: v.epochs_before_wonders,
         epoch_count,
     }
 }
@@ -413,9 +410,9 @@ fn view(s: &store::TechStore, n: TechNodeId) -> EeTechNode {
     EeTechNode {
         id: d.id,
         kind: d.kind(),
-        epoch: f.epoch as i32,
-        obsolete_epoch: f.obsolete_epoch as i32,
-        research_delay: f.research_delay as i32,
+        epoch: f.epoch,
+        obsolete_epoch: f.obsolete_epoch,
+        research_delay: f.research_delay,
         prerequisites: d.prerequisites,
         prerequisite_flags: f.prerequisite_flags,
         researched: f.is_researched,
@@ -852,7 +849,7 @@ impl LatestEffect {
         for &later in ids {
             if let Some(node) = store.tree_get(tree, later) {
                 let fields = store.fields(node);
-                if (fields.epoch as i32) < start && !fields.scen_editor_obsoleted {
+                if fields.epoch < start && !fields.scen_editor_obsoleted {
                     return false;
                 }
             }

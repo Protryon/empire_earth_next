@@ -9,7 +9,9 @@
 // the C++'s shape (its nested tests and late results) is kept line by line
 #![allow(clippy::collapsible_if, clippy::collapsible_match, clippy::needless_late_init)]
 
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::goals::View;
+use crate::astar::machine::TileStep;
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
 use crate::ids::UnitId;
@@ -80,20 +82,10 @@ pub struct EeAStarStepGoal {
 /// 0x40f53b (`EEAIPathGoalModifierBase::GetStepCost`): a sea (`sea`) or space walker's step cost: 10/14, x5 onto a
 /// blocker, +6 for a turn, x2 per blocked tile within 1 (2 from the first atomic age when unbounded; x3 at far corners)
 /// when avoiding units, plus the slope or x2 in a narrow passage for a ranked walker.
-#[allow(clippy::too_many_arguments)]
-pub fn step_cost<V: ModView + ?Sized>(
-    view: &mut V,
-    goal: &EeAStarStepGoal,
-    sea: bool,
-    from_x: i32,
-    from_y: i32,
-    x: i32,
-    y: i32,
-    parent_x: i32,
-    parent_y: i32,
-) -> i32 {
+pub fn step_cost<V: ModView + ?Sized>(view: &mut V, goal: &EeAStarStepGoal, sea: bool, step: TileStep) -> i32 {
     let walker = goal.walker;
-    let mut cost: i32 = if from_x == x || from_y == y { 10 } else { 14 };
+    let TilePoint { x, y } = step.to;
+    let mut cost = step.base_cost();
     let slope = view.ai_value(x, y);
     let mut blocked = false;
     let range = view.formation_rank(walker);
@@ -102,9 +94,7 @@ pub fn step_cost<V: ModView + ?Sized>(
     if view.step_blocker(walker, sea, x, y) {
         cost = cost.wrapping_mul(5);
     }
-    if x.wrapping_sub(from_x) != from_x.wrapping_sub(parent_x)
-        || y.wrapping_sub(from_y) != from_y.wrapping_sub(parent_y)
-    {
+    if step.turns() {
         cost = cost.wrapping_add(6);
     }
 
@@ -122,7 +112,10 @@ pub fn step_cost<V: ModView + ?Sized>(
             while i <= x.wrapping_add(margin) {
                 let mut j = y.wrapping_sub(margin);
                 while j <= y.wrapping_add(margin) {
-                    if !(i == from_x && j == from_y) && view.has_tile(i, j) && view.step_blocker(walker, sea, i, j) {
+                    if !(i == step.from.x && j == step.from.y)
+                        && view.has_tile(i, j)
+                        && view.step_blocker(walker, sea, i, j)
+                    {
                         if !goal.is_bounded {
                             if x.wrapping_sub(i).wrapping_abs() > 1 && y.wrapping_sub(j).wrapping_abs() > 1 {
                                 cost = cost.wrapping_mul(3);
@@ -243,16 +236,6 @@ pub fn wall_pather_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Option<U
         return false;
     }
     view.are_passable(walker, x, y, Skip::Trees)
-}
-
-/// 0x40fdc3's and 0x410814's cost (`EEAIBPGModifierWallsDoNotBlock`, `EEAIGPGModifierComputerPlayerWallPather`):
-/// 10 straight, 14 diagonal.
-pub fn straight_or_diagonal(from_x: i32, from_y: i32, x: i32, y: i32) -> i32 {
-    if from_x == x || from_y == y {
-        10
-    } else {
-        14
-    }
 }
 
 /// `EEAIBPGModifierStormShaper`'s state.

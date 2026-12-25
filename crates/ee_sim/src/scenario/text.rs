@@ -18,6 +18,30 @@ use super::lists::ScenarioElementKind;
 use crate::ids::PlayerId;
 use ee_base::plat_core::utf8;
 
+/// Only the effect tags changed between the two scenario localization formats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextFormat {
+    Legacy,
+    Tagged,
+}
+
+impl TextFormat {
+    pub const fn from_version(version: u32) -> Option<Self> {
+        match version {
+            0 => Some(Self::Legacy),
+            1 => Some(Self::Tagged),
+            _ => None,
+        }
+    }
+
+    pub const fn version(self) -> u32 {
+        match self {
+            Self::Legacy => 0,
+            Self::Tagged => 1,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum TextSlot {
     Description,
@@ -37,6 +61,23 @@ pub enum TextError {
     ConditionType,
     ConditionName,
     Player,
+}
+
+/// The editor displays each validation message before deciding whether to retry without checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferError {
+    Write,
+    UnpairedText,
+    Validation,
+    Entry(TextError),
+}
+
+/// Localizing a message suspends the import so the editor can read the world again.
+#[derive(Debug)]
+#[must_use]
+pub enum TransferStep {
+    Localize(ValidationError),
+    Finished(Result<(), TransferError>),
 }
 
 impl TextError {
@@ -84,15 +125,15 @@ pub(super) trait Text {
     fn set_media(&mut self, slot: u32, text: &[u8]);
 }
 
-/// `EESMMediaStrings::Export`: the aftermath, hints, instructions and history sections; 9 on a write error.
-fn media_export<T: Text + ?Sized>(t: &mut T) -> i32 {
+/// `EESMMediaStrings::Export`: the aftermath, hints, instructions and history sections.
+fn media_export<T: Text + ?Sized>(t: &mut T) -> Result<(), TransferError> {
     for slot in [1, 0, 3, 2] {
         let text = t.media(slot as u32);
         if !t.write(&[b"{", MEDIA_TAGS[slot], b"}\n"].concat()) || !t.write(&[&text[..], b"\n\n"].concat()) {
-            return 9;
+            return Err(TransferError::Write);
         }
     }
-    0
+    Ok(())
 }
 
 /// `EESMMediaStrings::Validate` and `Import`'s test: the section a line's tag names (the version aside).
@@ -141,19 +182,17 @@ fn write_entry<T: Text + ?Sized>(t: &mut T, id: u32, kind: &[u8], name: &[u8], t
     t.write(&[b"{", &num(id)[..], b"_", kind, b":", name, b"}\n"].concat()) && t.write(&[text, b"\n\n"].concat())
 }
 
-/// `ExportText`: the media strings, the effects' and conditions' texts, the players' names; 9 on a write error
-/// (the players' loop goes on after one).
-pub(super) fn export<T: Text + ?Sized>(t: &mut T) -> i32 {
-    let mut result = media_export(t);
-    if result != 0 {
-        return result;
-    }
+/// A media write failure stops the export. A later write failure stops the effect
+/// and condition lists, but the exporter still tries each player's name.
+pub(super) fn export<T: Text + ?Sized>(t: &mut T) -> Result<(), TransferError> {
+    media_export(t)?;
+    let mut result = Ok(());
     for (list, label) in [
         (ScenarioElementKind::Effects, b"Effect".as_slice()),
         (ScenarioElementKind::Conditions, b"Condition".as_slice()),
     ] {
         for index in 0..t.elements(list).len() {
-            if result != 0 {
+            if result.is_err() {
                 break;
             }
             let key = t.elements(list)[index];
@@ -172,14 +211,14 @@ pub(super) fn export<T: Text + ?Sized>(t: &mut T) -> i32 {
             }
             let (id, name) = (t.id(key), t.name(key));
             if !write_entry(t, id, label, &name, &text) {
-                result = 9;
+                result = Err(TransferError::Write);
             }
         }
     }
     for p in (1..t.players() as usize).filter_map(PlayerId::from_index) {
         if let Some(name) = t.player_name(p) {
             if !t.write(&[b"{", &num(p.raw().into())[..], b"_Player Name:", &name, b"}\n"].concat()) {
-                result = 9;
+                result = Err(TransferError::Write);
             }
         }
     }
@@ -202,14 +241,13 @@ struct Entries {
     texts: Vec<Vec<u8>>,
 }
 
-/// `ImportTriggerText`'s read: the entries, or 9 for a file whose texts and tags do not pair up. Text before the
+/// `ImportTriggerText`'s read: pair each tag with the text that follows it. Text before the
 /// first entry and lines of three or more tokens are dropped.
-fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, i32> {
+fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, TransferError> {
     let mut e = Entries { lines: Vec::new(), texts: Vec::new() };
     let mut text: Vec<u8> = Vec::new();
     let mut in_entry = false;
-    let mut result: i32 = 0;
-    while !t.eof() && result == 0 {
+    while !t.eof() {
         match t.read_line() {
             Some(read) => {
                 let tokens = ee_base::ustring::tokenize(&read, b"{}");
@@ -217,7 +255,9 @@ fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, i32> {
                     if in_entry {
                         trim(&mut text);
                         e.texts.push(std::mem::take(&mut text));
-                        result = if e.texts.len() != e.lines.len() { 9 } else { 0 };
+                        if e.texts.len() != e.lines.len() {
+                            return Err(TransferError::UnpairedText);
+                        }
                     }
                     e.lines.push(tokens[0].to_vec());
                     text.clear();
@@ -231,12 +271,11 @@ fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, i32> {
                     trim(&mut text);
                     e.texts.push(text.clone());
                 }
-                result = if e.texts.len() != e.lines.len() { 9 } else { 0 };
+                if e.texts.len() != e.lines.len() {
+                    return Err(TransferError::UnpairedText);
+                }
             }
         }
-    }
-    if result != 0 {
-        return Err(result);
     }
     Ok(e)
 }
@@ -252,11 +291,10 @@ fn parse(line: &[u8], tag: &[u8], skip: usize) -> Option<(i32, Option<Vec<u8>>)>
 }
 
 /// `ParseEffectID`: "<id>_Effect:<name>", version 0 "<id>_<name>".
-fn parse_effect(line: &[u8], kind: u32) -> Option<(i32, Option<Vec<u8>>)> {
-    if kind == 0 {
-        parse(line, b"_", 1)
-    } else {
-        parse(line, b"_Effect:", 8)
+fn parse_effect(line: &[u8], format: TextFormat) -> Option<(i32, Option<Vec<u8>>)> {
+    match format {
+        TextFormat::Legacy => parse(line, b"_", 1),
+        TextFormat::Tagged => parse(line, b"_Effect:", 8),
     }
 }
 
@@ -295,16 +333,11 @@ pub(super) struct Import {
 }
 
 impl Import {
-    pub(super) fn resume<T: Text + ?Sized>(
-        &mut self,
-        t: &mut T,
-        kind: u32,
-        check: bool,
-    ) -> Result<i32, ValidationError> {
+    pub(super) fn resume<T: Text + ?Sized>(&mut self, t: &mut T, format: TextFormat, check: bool) -> TransferStep {
         if self.entries.is_none() {
             self.entries = Some(match read_entries(t) {
                 Ok(entries) => entries,
-                Err(status) => return Ok(status),
+                Err(error) => return TransferStep::Finished(Err(error)),
             });
             if check {
                 t.clear_errors();
@@ -314,24 +347,29 @@ impl Import {
         if check {
             while let Some(line) = entries.lines.get(self.index) {
                 self.index += 1;
-                if let Some(error) = validate_line(t, line, kind, &mut self.name) {
+                if let Some(error) = validate_line(t, line, format, &mut self.name) {
                     self.failed = true;
-                    return Err(error);
+                    return TransferStep::Localize(error);
                 }
             }
         }
         if self.failed {
-            return Ok(9);
+            return TransferStep::Finished(Err(TransferError::Validation));
         }
-        Ok(apply(t, &entries.lines, &entries.texts, kind))
+        TransferStep::Finished(apply(t, &entries.lines, &entries.texts, format))
     }
 }
 
-fn validate_line<T: Text + ?Sized>(t: &T, line: &[u8], kind: u32, name: &mut Vec<u8>) -> Option<ValidationError> {
+fn validate_line<T: Text + ?Sized>(
+    t: &T,
+    line: &[u8],
+    format: TextFormat,
+    name: &mut Vec<u8>,
+) -> Option<ValidationError> {
     if media_slot(line).is_some() {
         return None;
     }
-    let (error, id, scenario_name) = if let Some(p) = parse_effect(line, kind) {
+    let (error, id, scenario_name) = if let Some(p) = parse_effect(line, format) {
         let id = take(p, name);
         match t.find(ScenarioElementKind::Effects, id) {
             None => (TextError::EffectId, id, Vec::new()),
@@ -370,29 +408,33 @@ fn validate_line<T: Text + ?Sized>(t: &T, line: &[u8], kind: u32, name: &mut Vec
 }
 
 /// `ImportText`: each entry to the media strings, else the effect, condition or player it names renamed and its
-/// text set; stops with 9 at an unknown token or id, or an element whose kind takes no text (an effect is renamed
+/// text set; stops at an unknown token or id, or an element whose kind takes no text (an effect is renamed
 /// first). A player number out of range is skipped.
-fn apply<T: Text + ?Sized>(t: &mut T, lines: &[Vec<u8>], texts: &[Vec<u8>], kind: u32) -> i32 {
+fn apply<T: Text + ?Sized>(
+    t: &mut T,
+    lines: &[Vec<u8>],
+    texts: &[Vec<u8>],
+    format: TextFormat,
+) -> Result<(), TransferError> {
     let mut name: Vec<u8> = Vec::new();
-    let none: Vec<u8> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         // a last text the file did not end (no final new line): the original read past its list; empty here
-        let text = texts.get(i).unwrap_or(&none);
+        let text = texts.get(i).map_or(&[][..], Vec::as_slice);
         if let Some(slot) = media_slot(line) {
             t.set_media(slot, text);
             continue;
         }
-        if let Some(p) = parse_effect(line, kind) {
+        if let Some(p) = parse_effect(line, format) {
             let id = take(p, &mut name);
             let Some(e) = t.find(ScenarioElementKind::Effects, id) else {
-                return 9;
+                return Err(TransferError::Entry(TextError::EffectId));
             };
             t.set_name(e, &name);
             if let Some(fields) = t.effect(e) {
                 if let Some(slot) = effect_slot(fields) {
                     t.set_text(slot, e, text);
                 } else if fields.is(EffectKind::Media) || fields.is(EffectKind::Object) {
-                    return 9;
+                    return Err(TransferError::Entry(TextError::EffectType));
                 }
             }
             continue;
@@ -400,17 +442,17 @@ fn apply<T: Text + ?Sized>(t: &mut T, lines: &[Vec<u8>], texts: &[Vec<u8>], kind
         if let Some(p) = parse_condition(line) {
             let id = take(p, &mut name);
             let Some(c) = t.find(ScenarioElementKind::Conditions, id) else {
-                return 9;
+                return Err(TransferError::Entry(TextError::ConditionId));
             };
             if t.condition_type(c) != Some(ConditionKind::ChatContains.code()) {
-                return 9;
+                return Err(TransferError::Entry(TextError::ConditionType));
             }
             t.set_name(c, &name);
             t.set_text(TextSlot::Chat, c, text);
             continue;
         }
         let Some(p) = parse_player(line) else {
-            return 9;
+            return Err(TransferError::Entry(TextError::Token));
         };
         let id = PlayerId::from_index(take(p, &mut name) as u32 as usize);
         let Some(id) = id.filter(|&id| id != PlayerId::GAIA && id.index() < t.players() as usize) else {
@@ -419,10 +461,10 @@ fn apply<T: Text + ?Sized>(t: &mut T, lines: &[Vec<u8>], texts: &[Vec<u8>], kind
         if t.player_name(id).is_some() {
             t.set_player_name(id, &name);
         } else {
-            return 9;
+            return Err(TransferError::Entry(TextError::Player));
         }
     }
-    0
+    Ok(())
 }
 
 #[cfg(test)]
@@ -468,12 +510,12 @@ mod tests {
         String::from_utf8_lossy(b).into_owned()
     }
 
-    fn import(t: &mut Host, kind: u32, check: bool) -> i32 {
+    fn import(t: &mut Host, format: TextFormat, check: bool) -> Result<(), TransferError> {
         let mut import = Import::default();
         loop {
-            match import.resume(t, kind, check) {
-                Ok(status) => return status,
-                Err(e) => t.errors.push((e.kind, e.id, s(&e.line), s(&e.name))),
+            match import.resume(t, format, check) {
+                TransferStep::Finished(result) => return result,
+                TransferStep::Localize(e) => t.errors.push((e.kind, e.id, s(&e.line), s(&e.name))),
             }
         }
     }
@@ -625,7 +667,7 @@ mod tests {
     #[test]
     fn export_writes_the_media_the_texts_and_the_players() {
         let mut t = scenario();
-        assert_eq!(export(&mut t), 0);
+        assert_eq!(export(&mut t), Ok(()));
         assert_eq!(
             s(&t.out),
             "{1_After Math}\nafter\n\n{0_Hints}\nhint\n\n{3_Instructions}\ndo\n\n{2_History}\n\n\n\
@@ -638,19 +680,19 @@ mod tests {
     fn export_stops_at_a_write_error_but_the_players_loop_goes_on() {
         let mut t = scenario();
         t.fail_writes_after = Some(9);
-        assert_eq!(export(&mut t), 9);
+        assert_eq!(export(&mut t), Err(TransferError::Write));
         // the media's eight writes and the first effect's line, its text not written; then the two players' lines
         assert_eq!(t.writes, 9 + 1 + 2);
         let mut t = scenario();
         t.fail_writes_after = Some(2);
-        assert_eq!(export(&mut t), 9);
+        assert_eq!(export(&mut t), Err(TransferError::Write));
         assert_eq!(t.writes, 3);
     }
 
     #[test]
     fn an_export_imports_back_unchanged() {
         let mut t = scenario();
-        export(&mut t);
+        export(&mut t).unwrap();
         let mut t2 = scenario();
         for texts in t2.texts.iter_mut() {
             *texts = Default::default();
@@ -658,7 +700,7 @@ mod tests {
         t2.media = Default::default();
         t2.players[1] = Some(b"x".to_vec());
         t2.file(&t.out);
-        assert_eq!(import(&mut t2, 1, true), 0);
+        assert_eq!(import(&mut t2, TextFormat::Tagged, true), Ok(()));
         assert!(t2.errors.is_empty());
         assert_eq!(
             t2.texts,
@@ -676,7 +718,7 @@ mod tests {
     fn a_text_loses_two_final_new_lines_at_most() {
         let mut t = scenario();
         t.file(b"junk before\n{0_Hints}\na\n\n\n\n{2_History}\n\xc3\xbc\n{3_Instructions}\n\n");
-        assert_eq!(import(&mut t, 1, false), 0);
+        assert_eq!(import(&mut t, TextFormat::Tagged, false), Ok(()));
         assert_eq!(t.media[0], b"a\n\n");
         assert_eq!(t.media[2], "\u{fc}".as_bytes());
         assert_eq!(t.media[3], b"");
@@ -687,7 +729,7 @@ mod tests {
         let mut t = scenario();
         let (a, b) = ("a".repeat(600), "b".repeat(511));
         t.file(format!("{{2_History}}\n{a}\n{b}{{3_Effect:<C>}}\nafter\n").as_bytes());
-        assert_eq!(import(&mut t, 1, true), 0);
+        assert_eq!(import(&mut t, TextFormat::Tagged, true), Ok(()));
         assert_eq!(s(&t.media[2]), format!("{a}\n{b}"));
         assert_eq!(s(&t.texts[3][2]), "after");
     }
@@ -696,11 +738,11 @@ mod tests {
     fn lines_of_three_tokens_are_dropped_and_two_start_an_entry() {
         let mut t = scenario();
         t.file(b"{0_Hints}\none\na{b}c\n{a}{b}\n{}\n");
-        assert_eq!(import(&mut t, 1, false), 0);
+        assert_eq!(import(&mut t, TextFormat::Tagged, false), Ok(()));
         // a line of fewer than two tokens is appended whole, braces included
         assert_eq!(t.media[0], b"one\n{}");
         t.file(b"x{y\n");
-        assert_eq!(import(&mut t, 1, true), 9);
+        assert_eq!(import(&mut t, TextFormat::Tagged, true), Err(TransferError::Validation));
         assert_eq!(t.errors, vec![(TextError::Token, 0, "x".into(), "".into())]);
     }
 
@@ -714,7 +756,7 @@ mod tests {
                 .as_bytes(),
         );
         let before = t.media.clone();
-        assert_eq!(import(&mut t, 1, true), 9);
+        assert_eq!(import(&mut t, TextFormat::Tagged, true), Err(TransferError::Validation));
         assert_eq!(t.media, before);
         let e = |k, id, line: &str, name: &str| (k, id, line.to_string(), name.to_string());
         assert_eq!(
@@ -742,7 +784,7 @@ mod tests {
             b"{3_Effect:New}\nnew class\n{0_Player Name:Z}\n{9_Player Name:Y}\n{3_Player Name:P3}\n\
               {4_Effect:Media}\nx\n{0_Hints}\nlate\n",
         );
-        assert_eq!(import(&mut t, 1, false), 9);
+        assert_eq!(import(&mut t, TextFormat::Tagged, false), Err(TransferError::Entry(TextError::EffectType)));
         assert_eq!(s(&t.lists.els[3].name), "New");
         assert_eq!(s(&t.texts[3][2]), "new class");
         assert_eq!(t.players[3].as_deref(), Some(&b"P3"[..]));
@@ -751,8 +793,33 @@ mod tests {
         assert_eq!(t.media[0], b"hint");
         // a missing player in range stops too
         t.file(b"{2_Player Name:P2}\n{0_Hints}\nlate\n");
-        assert_eq!(import(&mut t, 1, false), 9);
+        assert_eq!(import(&mut t, TextFormat::Tagged, false), Err(TransferError::Entry(TextError::Player)));
         assert_eq!(t.media[0], b"hint");
+    }
+
+    #[test]
+    fn an_unchecked_import_reports_the_first_invalid_entry() {
+        for (tag, reason) in [
+            ("garbage", TextError::Token),
+            ("99_Effect:x", TextError::EffectId),
+            ("99_Condition:x", TextError::ConditionId),
+            ("1_Condition:x", TextError::ConditionType),
+        ] {
+            let mut t = scenario();
+            t.file(format!("{{{tag}}}\nignored\n{{0_Hints}}\nlate\n").as_bytes());
+            assert_eq!(import(&mut t, TextFormat::Tagged, false), Err(TransferError::Entry(reason)));
+            assert_eq!(t.media[0], b"hint");
+        }
+    }
+
+    #[test]
+    fn the_editor_accepts_only_the_two_known_text_formats() {
+        for (version, format) in [(0, TextFormat::Legacy), (1, TextFormat::Tagged)] {
+            assert_eq!(TextFormat::from_version(version), Some(format));
+            assert_eq!(format.version(), version);
+        }
+        assert_eq!(TextFormat::from_version(2), None);
+        assert_eq!(TextFormat::from_version(u32::MAX), None);
     }
 
     #[test]
@@ -760,17 +827,17 @@ mod tests {
         let mut t = scenario();
         let file = b"{5_<A>}\nzero\n{2_Effect:<B>}\nzero two\n{9_Condition:<E>}\nxx\n";
         t.file(file);
-        assert_eq!(import(&mut t, 0, true), 9);
+        assert_eq!(import(&mut t, TextFormat::Legacy, true), Err(TransferError::Validation));
         assert_eq!(t.errors[0], (TextError::EffectName, 0, "2_Effect:<B>".into(), "<B>".into()));
         assert_eq!(t.errors[1], (TextError::EffectId, 9, "9_Condition:<E>".into(), "".into()));
         t.file(file);
-        assert_eq!(import(&mut t, 0, false), 9);
+        assert_eq!(import(&mut t, TextFormat::Legacy, false), Err(TransferError::Entry(TextError::EffectId)));
         assert_eq!(s(&t.texts[1][0]), "zero");
         assert_eq!(s(&t.lists.els[2].name), "Effect:<B>");
         // "<id>_" alone: the name of the entry before is kept
         let mut t = scenario();
         t.file(b"{5_Renamed}\none\n{2_}\ntwo\n");
-        assert_eq!(import(&mut t, 0, false), 0);
+        assert_eq!(import(&mut t, TextFormat::Legacy, false), Ok(()));
         assert_eq!(s(&t.lists.els[2].name), "Renamed");
         assert_eq!(s(&t.texts[2][1]), "two");
     }
@@ -779,11 +846,11 @@ mod tests {
     fn a_file_without_a_final_new_line_gives_its_last_entry_no_text() {
         let mut t = scenario();
         t.file(b"{0_Hints}\none\n{2_History}\nlast");
-        assert_eq!(import(&mut t, 1, true), 0);
+        assert_eq!(import(&mut t, TextFormat::Tagged, true), Ok(()));
         assert_eq!(t.media[0], b"one");
         assert_eq!(t.media[2], b"");
         t.file(b"");
-        assert_eq!(import(&mut t, 1, true), 0);
+        assert_eq!(import(&mut t, TextFormat::Tagged, true), Ok(()));
     }
 
     #[test]

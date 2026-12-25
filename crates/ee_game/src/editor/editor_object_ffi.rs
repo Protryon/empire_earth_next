@@ -16,7 +16,7 @@ use crate::editor::editor_tsubs::PageEvent;
 use crate::hud::hud_direct::resource_string;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
-use crate::ui_host::ui14a_direct;
+use crate::ui_host::hud_controls;
 
 struct Host(&'static crate::sim_world::WorldCell);
 
@@ -139,18 +139,18 @@ impl ObjectHost for Host {
             }
             Gesture::Cancel => {}
             Gesture::Click(Button::Left, _) | Gesture::Box(..) => {
-                ui14a_direct::trigger_selection(self.0, gesture, sim_world)
+                hud_controls::trigger_selection(self.0, gesture, sim_world)
             }
             Gesture::Click(Button::Right, at) => {
                 // (a miss gives the closest tile's centre)
                 let point =
                     crate::gamecpp::utilities::point_unit_or_tile(&self.0.camera, at, false, sim_world).position;
-                ui14a_direct::trigger_remove(self.0, point.x, point.y, sim_world);
+                hud_controls::trigger_remove(self.0, point.x, point.y, sim_world);
             }
             Gesture::SameType => {
                 if let Some(unit) = crate::ui_host::tk_direct::su_pick(self.0, sim_world) {
                     if Ffi.unit_has_complex(unit, sim_world) {
-                        ui14a_direct::trigger_add_visible_type(self.0, unit, sim_world);
+                        hud_controls::trigger_add_visible_type(self.0, unit, sim_world);
                     }
                     crate::gamecpp::unit_dereference(self.0, unit, sim_world);
                 }

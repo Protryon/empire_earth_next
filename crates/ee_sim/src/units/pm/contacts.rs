@@ -271,9 +271,7 @@ impl CollisionUnits for ContactUnits<'_> {
         Some(&mut self.world.units_mut().get_mut(id)?.complex)
     }
     fn priority(&mut self, unit: UnitHandle) -> (f32, u32) {
-        self.row(unit)
-            .map(|r| (RouteLeg::read(r).map_or(0., |l| l.remaining), r.rts.unit_id as u32))
-            .unwrap_or_default()
+        self.row(unit).map(|r| (RouteLeg::read(r).map_or(0., |l| l.remaining), r.rts.unit_id)).unwrap_or_default()
     }
     fn pose(&mut self, unit: UnitHandle) -> GeTransformation {
         self.row(unit).map(|r| r.physical_model.location).unwrap_or_default()
@@ -288,7 +286,7 @@ impl CollisionUnits for ContactUnits<'_> {
     }
     fn tile_size(&mut self, unit: UnitHandle) -> i32 {
         let class = self.row(unit).and_then(|u| self.world.class(u.unit.unit_class?));
-        class.map_or(0, |c| c.fields.tile_size as i32)
+        class.map_or(0, |c| c.fields.tile_size)
     }
 }
 

@@ -1,8 +1,5 @@
 //! Civilization builder actions backed by the world form, player and technology records.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
-#![allow(clippy::unnecessary_cast)]
-
 use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
 use ee_sim::ids::PlayerId;
@@ -152,7 +149,7 @@ pub(super) fn civ<R: Default>(
     sim_world: &ee_sim::World,
 ) -> R {
     match source {
-        CivSource::Menu => f(&crate::ui_host::ui15a_direct::menu_civ()),
+        CivSource::Menu => f(&crate::ui_host::screen_actions::menu_civ()),
         CivSource::Editor(form) => {
             // The editable may still own the editor after its world form has closed.
             let editor = crate::ui_runtime::world_form::editor_civ(form)

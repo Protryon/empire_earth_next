@@ -6,9 +6,6 @@
 //! The header is the game's own record of the session. The World owns it. An operation that edits the World
 //! keeps a [`Header`] and reads the records again after each edit.
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 mod class;
 mod map;
 mod player;

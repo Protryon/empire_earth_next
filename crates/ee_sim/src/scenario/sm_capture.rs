@@ -8,9 +8,6 @@
 //! class's change). Reads only: nothing here changes the game (the out-of-synch sum's last value is restored as the
 //! C++ did).
 
-// the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
-#![allow(clippy::unnecessary_cast)]
-
 use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::ClassId;
@@ -194,7 +191,7 @@ impl<'a, F: CaptureFiles> Archive<'a, F> {
     fn effect(&mut self, effect: ScenarioElementId) -> super::fields::EeScenarioEffectFields {
         let fields =
             self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.fields).unwrap_or_default();
-        self.record.u32(fields.id as u32);
+        self.record.u32(fields.id);
         self.save(CaptureSave::Element(ScenarioElementKind::Effects, effect));
         fields
     }
@@ -278,8 +275,8 @@ fn timed(r: &mut Record, m: Option<&ScenarioManager>) {
     let entries = m.map_or(&[][..], |m| m.timed.entries.as_slice());
     r.u32(entries.len() as u32);
     for e in entries {
-        r.u32(e.effect_index as u32);
-        r.u32(e.time as u32);
+        r.u32(e.effect_index);
+        r.u32(e.time);
         r.u32(b(e.is_in_cinematic) | (b(e.has_run) << 1));
     }
 }
@@ -302,11 +299,11 @@ pub(super) fn condition<W: CaptureWorld>(
             let condition = lists.by_id(condition).and_then(|element| element.as_condition());
             let c = condition.map(|c| c.fields).unwrap_or_default();
             for v in [c.id, c.kind, c.operator, c.difficulty, c.diplomacy, c.attribute, c.other_attribute] {
-                r.u32(v as u32);
+                r.u32(v);
             }
-            r.i32(c.technology as i32);
+            r.i32(c.technology);
             for v in [c.amount, c.object_index, c.player, c.other_player, c.min_time, c.max_time, c.hour, c.trigger] {
-                r.u32(v as u32);
+                r.u32(v);
             }
             r.u32(
                 b(c.is_trigger_on)
@@ -362,11 +359,11 @@ impl TriggerCapture {
         let mut r = Record::payload(tag(b"SMTE"));
         let trigger = lists.by_id(id).and_then(|e| e.as_trigger());
         let t = trigger.map(|t| t.fields).unwrap_or_default();
-        r.u32(t.id as u32);
+        r.u32(t.id);
         r.u32(b(before.is_on) | (b(before.has_fired) << 1));
-        r.u32(before.start as u32);
+        r.u32(before.start);
         r.f32(time);
-        r.u32(t.condition_duration as u32);
+        r.u32(t.condition_duration);
         r.u32(b(t.is_looping) | (b(t.is_in_cinematic) << 1) | (b(cinematic) << 2));
 
         let (conditions, effects) =
@@ -374,7 +371,7 @@ impl TriggerCapture {
         r.u32(conditions as u32);
         r.u32(effects as u32);
         r.u32(b(t.is_on) | (b(t.has_fired) << 1));
-        r.u32(t.condition_start_time as u32);
+        r.u32(t.condition_start_time);
         r.u32(seed);
         r.u32(now);
         if manager.is_some() {
@@ -438,7 +435,7 @@ pub(super) fn object_end<W: CaptureWorld>(
                 o.has_state_check,
                 o.selected_by_check,
             ] {
-                r.u32(v as u32);
+                r.u32(v);
             }
             r.u32(b(o.is_attribute_percent) | (b(include_dead) << 1));
             r.u32(before.count);
@@ -518,10 +515,10 @@ pub(super) fn area(
     r.i32(kind);
     r.i32(lists.index_of(ScenarioElementKind::Areas, id).map_or(-1, |i| i as i32));
     let f = capture_area(lists, id).unwrap_or_default();
-    r.u32(f.id as u32);
-    r.u32(f.select_mode as u32);
-    r.i32(f.anchor.x as i32);
-    r.i32(f.anchor.y as i32);
+    r.u32(f.id);
+    r.u32(f.select_mode);
+    r.i32(f.anchor.x);
+    r.i32(f.anchor.y);
     for v in [f.rect.left, f.rect.top, f.rect.right, f.rect.bottom] {
         r.f32(v);
     }
@@ -560,12 +557,12 @@ pub(super) fn effect<W: CaptureWorld>(
                 e.object,
                 e.player,
             ] {
-                r.u32(v as u32);
+                r.u32(v);
             }
             r.u32(b(cinematic));
             r.u32(seed);
             r.u32(now);
-            r.i32(lists.manager().map_or(0, |m| m.fields.game_result as i32));
+            r.i32(lists.manager().map_or(0, |m| m.fields.game_result));
             r.u32(b(scene.cinematic));
             if scene.manager.is_some() {
                 timed(r, lists.manager());
@@ -772,7 +769,7 @@ fn triggers_state(r: &mut Record, lists: &ScenarioLists<'_>, start: bool) {
         let f = lists.by_id(id).and_then(|e| e.as_trigger()).map(|t| t.fields).unwrap_or_default();
         let mut v = b(f.is_on) | (b(f.has_fired) << 1);
         if start {
-            v |= (f.condition_start_time as u32) << 2;
+            v |= f.condition_start_time << 2;
         }
         r.u32(v);
     }
@@ -861,7 +858,7 @@ pub(super) fn round_in(
     triggers_state(&mut round, &lists, false);
     timed(&mut round, manager);
     round.u32(manager.map_or(0, |m| m.messages.items.len() as u32));
-    round.i32(f.game_result as i32);
+    round.i32(f.game_result);
     round.u32(now);
     RoundRecords { trigger: None, save, round: Some(round) }
 }
@@ -880,9 +877,9 @@ pub(super) fn player_attribute<W: CaptureWorld>(
 ) {
     let mut r = R::new(w, b"SMPA");
     r.i32(player.raw().into());
-    r.u32(attribute as u32);
-    r.i32(mode as i32);
-    r.i32(amount as i32);
+    r.u32(attribute);
+    r.i32(mode);
+    r.i32(amount);
     r.u32(seed);
     let now = r.seed(sim_world);
     r.u32(now);
@@ -971,7 +968,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
         ChangeTarget::Class { .. } => 1,
     });
     for a in args {
-        r.i32(*a as i32);
+        r.i32(*a);
     }
     r.u32(seed);
     let now = r.seed(sim_world);
@@ -1030,7 +1027,7 @@ fn change_fields(r: &mut Record, world: &crate::World, identity: UnitIdentity) {
         r.i32(c.rotting);
         r.u32(b(c.built) | (b(c.paused) << 1));
         for v in c.variables {
-            r.i32(v as i32);
+            r.i32(v);
         }
         r.u32(c.command as u32);
         r.u32(c.queues.len() as u32);
@@ -1047,20 +1044,20 @@ fn class_change(r: &mut Record, player: Option<PlayerId>, upgrade: Option<&EeUni
         for a in u.armor {
             r.f32(a);
         }
-        r.i32(u.reload_time as i32);
+        r.i32(u.reload_time);
         r.f32(u.attack);
-        r.i32(u.work_rate as i32);
-        r.i32(u.flight_time as i32);
+        r.i32(u.work_rate);
+        r.i32(u.flight_time);
         r.f32(u.leadership);
-        r.i32(u.max_object_carry as i32);
-        r.i32(u.repair_rate as i32);
-        r.i32(u.max_hit_points as i32);
-        r.i32(u.carry_amount as i32);
-        r.i32(u.healing_points as i32);
+        r.i32(u.max_object_carry);
+        r.i32(u.repair_rate);
+        r.i32(u.max_hit_points);
+        r.i32(u.carry_amount);
+        r.i32(u.healing_points);
         r.f32(u.range);
         r.f32(u.line_of_sight);
         r.f32(u.max_velocity);
-        r.i32(u.power as i32);
+        r.i32(u.power);
         r.u32(b(u.is_initialized));
         r.f32(u.camera_focus);
     }

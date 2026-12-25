@@ -1,8 +1,8 @@
 //! Tests of the physics models (pm.rs, pm_ground.rs, pm_air.rs) over a mock host: the dispatch by kind, the
 //! steps' arithmetic against the C++ statements written out, the clip steps, the push, the bob, the collapse's draws.
 
-// the units are boxed for stable record addresses; `c_long` casts; the C++'s constants and `* -1` as written
-#![allow(clippy::vec_box, clippy::unnecessary_cast, clippy::neg_multiply, clippy::approx_constant)]
+// The units are boxed for stable addresses. Keep the original constants and products.
+#![allow(clippy::vec_box, clippy::neg_multiply, clippy::approx_constant)]
 
 #[path = "pm_tests/collisions.rs"]
 mod collisions;
@@ -118,7 +118,7 @@ impl World {
 
     fn tile_of(&self, obj: UnitHandle) -> TileHandle {
         let u = &self.units[obj.raw() - 1];
-        tile_key(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)
+        tile_key(u.rts.tile_or_far()[0], u.rts.tile_or_far()[1])
     }
     fn tile(&self, x: i32, y: i32) -> Option<TileHandle> {
         self.tiles.contains_key(&(x, y)).then(|| tile_key(x, y))
@@ -240,7 +240,7 @@ impl PmHost for World {
     }
     fn rts_summary(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (u32, i32, i32) {
         let u = self.u(obj);
-        (u.rts.unit_id as u32, u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)
+        (u.rts.unit_id, u.rts.tile_or_far()[0], u.rts.tile_or_far()[1])
     }
     fn class(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> EeUnitsPmClass {
         self.u(obj).class

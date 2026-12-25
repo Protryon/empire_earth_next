@@ -1,5 +1,3 @@
-#![allow(clippy::unnecessary_cast)]
-
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -337,8 +335,8 @@ fn water_points_are_the_empty_valid_cells_with_a_tile() {
     let mut f = Fixture::new(4);
     let mut h = Fake::new(4);
     h.missing.push((0, 1));
-    f.tiles.set(2, 2, (0x401) as u32);
-    f.tiles.set(3, 3, (0x8000) as u32); // a cliff without land bits: still water
+    f.tiles.set(2, 2, 0x401_u32);
+    f.tiles.set(3, 3, 0x8000_u32); // a cliff without land bits: still water
     f.valid.set(1, 1, 0);
     f.run(&mut h, |g, h| g.water_points(h, sim_world));
     let mut want = Vec::new();
@@ -359,13 +357,13 @@ fn a_space_map_fills_cells_with_five_land_neighbours() {
     let mut h = Fake::new(4);
     f.state.is_space_map = 1;
     for (x, y) in [(0, 0), (0, 1), (0, 2), (1, 0), (2, 0)] {
-        f.tiles.set(x, y, (0x10 + x * 4 + y) as u32);
+        f.tiles.set(x, y, 0x10 + x * 4 + y);
     }
     f.run(&mut h, |g, h| g.water_points(h, sim_world));
     // (1, 1) sees five land cells around it and takes the last one counted, (2, 0)
-    assert_eq!((f.tiles.get(1, 1) as u32), 0x10 + 8);
+    assert_eq!(f.tiles.get(1, 1), 0x10 + 8);
     // (0, 0)'s neighbours are not looked at: the loop from x - 1 wraps and does not run
-    assert_eq!((f.tiles.get(2, 2) as u32), 0);
+    assert_eq!(f.tiles.get(2, 2), 0);
 }
 
 #[test]
@@ -378,11 +376,11 @@ fn an_earth_map_fills_a_disc_around_the_centre() {
     f.state.water_border = 0;
     f.run(&mut h, |g, h| g.water_points(h, sim_world));
     // radius (4 - 0) * 0.75 = 3 around (4, 4)
-    assert_eq!((f.tiles.get(4, 4) as u32), TILE_LAND);
-    assert_eq!((f.tiles.get(4, 1) as u32), TILE_LAND);
-    assert_eq!((f.tiles.get(4, 0) as u32), 0);
-    assert_eq!((f.tiles.get(6, 6) as u32), TILE_LAND); // 2.83
-    assert_eq!((f.tiles.get(7, 7) as u32), 0);
+    assert_eq!(f.tiles.get(4, 4), TILE_LAND);
+    assert_eq!(f.tiles.get(4, 1), TILE_LAND);
+    assert_eq!(f.tiles.get(4, 0), 0);
+    assert_eq!(f.tiles.get(6, 6), TILE_LAND); // 2.83
+    assert_eq!(f.tiles.get(7, 7), 0);
 }
 
 #[test]
@@ -580,7 +578,7 @@ fn features_claim_their_squares_walls_their_lines_and_cliffs_their_tiles() {
     assert_eq!(f.claimed.get(8, 3), 0);
     // the wall from (2.5, 7.5) to (4.5, 7.5)
     for x in 2..=4 {
-        assert_eq!((f.claimed.get(x, 7), (f.tiles.get(x, 7) as u32)), (1, TILE_LAND));
+        assert_eq!((f.claimed.get(x, 7), f.tiles.get(x, 7)), (1, TILE_LAND));
     }
     assert_eq!(f.claimed.get(10, 11), 1);
 }

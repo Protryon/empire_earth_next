@@ -605,6 +605,11 @@ pub struct MotionSample {
 }
 
 impl MotionSample {
+    /// The linear values shared by the speed decision and the acceleration step.
+    pub(in crate::units) fn acceleration_input(&self) -> EeUnitsSpeedIn {
+        EeUnitsSpeedIn { speed: self.speed, max_speed: self.linear.max, accel: self.linear.accel, ..Default::default() }
+    }
+
     pub(in crate::units) fn read(
         world: &crate::World,
         unit: &crate::world::Unit,

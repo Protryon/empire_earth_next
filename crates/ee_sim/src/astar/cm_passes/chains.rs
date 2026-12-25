@@ -32,10 +32,10 @@ impl Rectangles {
         a.num_space_tiles = 0;
         a.id = e.id;
         a.scenario_area_id = scenario_area_id;
-        a.rect.top = e.top as i32;
-        a.rect.bottom = e.bottom as i32;
-        a.rect.left = e.left as i32;
-        a.rect.right = e.right as i32;
+        a.rect.top = e.top;
+        a.rect.bottom = e.bottom;
+        a.rect.left = e.left;
+        a.rect.right = e.right;
         let mut tiles = Vec::new();
         for x in e.left..=e.right {
             for y in e.top..=e.bottom {
@@ -100,7 +100,7 @@ impl ContinentChains {
                     generation,
                     id: c.rec.id as i32,
                     category: c.rec.category,
-                    center: TilePoint { x: center.x as i32, y: center.y as i32 },
+                    center: TilePoint { x: center.x, y: center.y },
                     neighbors,
                     counts: c.rec.counts,
                 },

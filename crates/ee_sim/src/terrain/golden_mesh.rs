@@ -8,7 +8,6 @@
 //! forwarders call; the driver relinked over the forwarders printed the same file.
 
 // the C++'s `unsigned long` and `long` arithmetic, kept as written (its casts included)
-#![allow(clippy::unnecessary_cast)]
 
 use super::mesh::{fog_of_war, load_body, load_size, save, vertex_normal, GeTerrainFog, GeTerrainLoad, GeTmTile};
 use super::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
@@ -184,10 +183,10 @@ impl Mesh {
     fn out(&self, s: &mut Section) {
         s.ou(self.width as u32);
         s.ou(self.height as u32);
-        s.ou(self.space_tile_count as u32);
+        s.ou(self.space_tile_count);
         s.o(self.minimum_z);
         s.o(self.maximum_z);
-        s.ou(self.fractal_seed as u32);
+        s.ou(self.fractal_seed);
         for r in &self.tile_rows {
             for t in &r.items {
                 s.ou(u32::from(t.texture_set_id) | u32::from(t.water_info) << 8);
@@ -289,7 +288,7 @@ fn run_all() -> Vec<Section> {
         let mut m = fill(&mut r, w, h, s & 1 == 0);
         for j in 0..m.point_rows.len() {
             for i in 0..m.point_rows[j].items.len() {
-                normal.iu((m.point_rows[j].start + i as u32) as u32);
+                normal.iu(m.point_rows[j].start + i as u32);
                 normal.iu(j as u32);
                 m.compute_normal(j, i);
                 let n = m.normals[j][i];
@@ -303,7 +302,7 @@ fn run_all() -> Vec<Section> {
         for j in 0..m.tile_rows.len() {
             for i in 0..m.tile_rows[j].items.len() {
                 let x = m.tile_rows[j].start + i as u32;
-                shore.iu(x as u32);
+                shore.iu(x);
                 shore.iu(j as u32);
                 let v = m.view().shoreline(space_map, x, j as u32);
                 let t = m.tile(j, i);
@@ -335,11 +334,11 @@ fn run_all() -> Vec<Section> {
             }
             let f = GeTerrainFog {
                 visible_row_count: usize::from(trial != 5),
-                bottom_left_x: blx as u32,
-                bottom_left_y: bly as u32,
-                tile_width: tw as u32,
-                tile_height: th as u32,
-                num_visible_tiles: tiles as u32,
+                bottom_left_x: blx,
+                bottom_left_y: bly,
+                tile_width: tw,
+                tile_height: th,
+                num_visible_tiles: tiles,
                 all_visible: trial == 4,
             };
             let shares = fog_of_war(
@@ -361,7 +360,7 @@ fn run_all() -> Vec<Section> {
             fog.o(shares.1);
             fog.end();
         }
-        m.fractal_seed = r.next() as u32;
+        m.fractal_seed = r.next();
         let mut whole = BufferIo::writer();
         saves.iu(0xffff_ffff);
         let result = code(save(&mut whole, &m.view(), (w, h), m.fractal_seed));

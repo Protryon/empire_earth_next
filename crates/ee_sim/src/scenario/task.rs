@@ -2,7 +2,7 @@
 //! TaskUnitsToArea. The active run owns the group, goals and rejected
 //! load candidates. Rejected units accumulate throughout the run.
 
-#![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
+#![allow(clippy::collapsible_match)]
 
 use crate::ids::CalamityId;
 use crate::ids::PlayerId;

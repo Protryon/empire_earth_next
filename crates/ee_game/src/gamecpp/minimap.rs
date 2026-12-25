@@ -2,8 +2,6 @@
 //! map, and what the working map ([`crate::rts::minimap`]) reads from the world for them: the local player's sight of
 //! the tiles, a tile's items, the terrain's colours. The cells, their dots and pixels are [`crate::app::minimap`].
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use ee_base::math::types::GeVector;
 use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle};
 
@@ -130,7 +128,7 @@ pub fn minimap_set_map(
     sim_world: &mut ee_sim::World,
 ) {
     let r = super::map::rts(map, sim_world);
-    sim_world.minimap.push(Change::Extent { height: r.l195610, width: r.l195614, size: r.size as i32 });
+    sim_world.minimap.push(Change::Extent { height: r.l195610, width: r.l195614, size: r.size });
     #[cfg(not(test))]
     crate::hud::mini_map_calls::ffi::minimap_update(minimap, sim_world);
     #[cfg(test)]

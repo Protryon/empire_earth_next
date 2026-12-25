@@ -64,7 +64,7 @@ pub(crate) fn refresh(world: &ee_sim::World) {
     if crate::gamecpp::records::current_player_in(world).is_none() {
         return;
     }
-    let conversions = crate::ui_host::ui15a_direct::group_conversions(world);
+    let conversions = crate::ui_host::screen_actions::group_conversions(world);
     let limit = crate::ui_runtime::uit_lobby::group_conversions_max();
     let line = count_line(&crate::ui_host::game_calls::string(30410), conversions, Some(limit));
     if label_changed(Control::Conversions, &line) {

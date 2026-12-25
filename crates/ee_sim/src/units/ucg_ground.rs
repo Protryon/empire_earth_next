@@ -3,9 +3,6 @@
 //! `LandCallParatroopPlane` (its path cls_move.rs's, as `PathToward` called it), `NavalUnitCreated`, `NavalHasArrived`,
 //! `UpdateResourceUnit`.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_body::*;

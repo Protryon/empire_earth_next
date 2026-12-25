@@ -2,7 +2,7 @@
 //! `UIScrollBar.cpp` (fakes for the slider, the arrow buttons and `UIControl`'s out-of-line members) printed four
 //! bars under 2,000 seeded operations. The replay below uses the same fakes; the same driver over the forwarders and
 //! the new `ee_rust.lib` prints the same file.
-#![allow(clippy::unnecessary_cast, clippy::manual_dangling_ptr, clippy::too_many_arguments)]
+#![allow(clippy::manual_dangling_ptr)]
 
 use super::*;
 

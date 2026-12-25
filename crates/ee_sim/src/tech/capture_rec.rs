@@ -2,7 +2,6 @@
 //! `EETechCaptureNode`, `Epoch`, `Tree`, `Cost`, `Rescale`, `EECalamityCapture` and the TRTE, EVUN and TNWK
 //! collections): the node's, epoch's and tree's state from their Rust records, the records made of their arguments,
 //! and the steps a ResearchToEpoch, an effect's unit walk and a tree walk collect before their record.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
 use crate::ids::TechnologyId;
@@ -248,7 +247,7 @@ pub(crate) fn capture_rescale(
     amount: f32,
 ) {
     let mut r = Bytes::default();
-    r.i32(what as i64).u32(unit as u32).i32(value as i64).u32(old_maximum as u32).i32(new_maximum as i64).f32(amount);
+    r.i32(what as i64).u32(unit).i32(value as i64).u32(old_maximum).i32(new_maximum as i64).f32(amount);
     owner.commit(tag(b"EVHP"), &r.0);
 }
 

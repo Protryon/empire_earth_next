@@ -4,8 +4,6 @@
 //! (`ee_astar_cmq_*`, recorded only when outermost, as the C++ calls were), the footprint the unit utilities'
 //! `EEGetFootprintTiles` (its UUNT note). A planet id is assigned only when an aircraft on a space map needs it.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 /// What `CanGetTo` reads of the unit and its complex unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reach {

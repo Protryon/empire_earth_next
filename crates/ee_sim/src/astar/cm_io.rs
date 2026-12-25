@@ -9,9 +9,6 @@
 //! RUST_PLAN 2.1: the C++'s orders (tables by index, lists as stored, the sub sectors numbered as the writer met
 //! them), its widths (`U16` written as 4 bytes, a flag as 1), and its bounds checks on a damaged block.
 
-// `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
-#![allow(clippy::unnecessary_cast)]
-
 use crate::astar::area_geom::EeHullRect;
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmGrid, EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::continent::{EeAStarContinentList, EE_ASTAR_CONTINENT_LISTS};
@@ -27,7 +24,7 @@ use crate::ids::{AreaHandle, AreaRef, HandleKey, TownHandle};
 
 /// The forest `h`'s `GetResourceKind()` in `world`.
 pub fn forest_resource_kind_in(world: &crate::World, h: impl HandleKey<AreaHandle>) -> i32 {
-    crate::astar::objects::inspect_forest_in(world, h, |f| f.resource_kind as i32).unwrap_or(0)
+    crate::astar::objects::inspect_forest_in(world, h, |f| f.resource_kind).unwrap_or(0)
 }
 
 /// `SetNextRenewal` in `world`.
@@ -51,7 +48,7 @@ pub(crate) fn closest_town_tile(
 
 /// The area `h`'s tile count (`GetNumTiles`) in `world`.
 pub fn area_tile_count_in(world: &crate::World, h: impl AreaKey) -> i32 {
-    crate::astar::objects::inspect_area_in(world, h, |_, t| t.set.size() as i32).unwrap_or(0)
+    crate::astar::objects::inspect_area_in(world, h, |_, t| t.set.size()).unwrap_or(0)
 }
 
 /// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`) in `world`.
@@ -128,7 +125,7 @@ impl Out {
         self.u32(v as u32);
     }
     fn long(&mut self, v: i32) {
-        self.i32(v as i32);
+        self.i32(v);
     }
     fn u16(&mut self, v: u16) {
         self.u32(v as u32);
@@ -178,7 +175,7 @@ impl Out {
     fn ulongs(&mut self, vs: &[u32]) {
         self.count(vs.len());
         for &v in vs {
-            self.u32(v as u32);
+            self.u32(v);
         }
     }
 }
@@ -226,7 +223,7 @@ fn write_sparse(o: &mut Out, s: &SparsePoints) {
 
 /// `WriteArea`: serial, type, tiles, hull, bounds.
 fn write_area(o: &mut Out, a: &crate::astar::area::EeAStarAreaRecord, tiles: &SparsePoints) {
-    o.u32(a.serial as u32);
+    o.u32(a.serial);
     o.long(kind_number(a.area_type.map(|kind| kind as i32)));
     write_sparse(o, tiles);
     o.points(a.hull_points());
@@ -295,12 +292,12 @@ fn write_serials(o: &mut Out, r: &EeAStarCmRecord, world: &crate::World) {
     }
     for a in areas {
         let (owner, index, player) = owners.get(&a.area).copied().unwrap_or((0, -1, -1));
-        o.u32(a.serial as u32);
+        o.u32(a.serial);
         o.i32(owner);
         o.i32(index);
         o.i32(player);
         let area = crate::astar::objects::area_ref_in(world.areas(), world.towns(), a.area);
-        o.u32(area.map_or(0, |record| record.area.serial as u32));
+        o.u32(area.map_or(0, |record| record.area.serial));
     }
 }
 
@@ -315,10 +312,10 @@ pub(crate) fn write_regions_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec
     let t = r.tables();
     o.u32(REGIONS_MAGIC);
     o.u32(REGIONS_FORMAT);
-    o.u32(r.width as u32);
-    o.u32(r.height as u32);
+    o.u32(r.width);
+    o.u32(r.height);
     o.long(r.state);
-    o.u32(r.last_serial as u32);
+    o.u32(r.last_serial);
     o.long(r.l118);
     o.u16(r.next_path_area_id);
     o.u16(r.last_sub_sector_id);
@@ -517,7 +514,7 @@ fn write_fields(o: &mut Out, payload: &AreaPayload) {
             for v in [r.resource_kind, r.num_resources1, r.num_resources2, r.num_resources3, r.l78] {
                 o.long(v);
             }
-            o.u32(r.next_renewal as u32);
+            o.u32(r.next_renewal);
             o.u16(r.continent_id);
             o.u16(r.id);
         }
@@ -563,7 +560,7 @@ fn cap_tiles(o: &mut Out, s: &SparsePoints) {
 
 fn cap_area(o: &mut Out, world: &crate::World, h: AreaHandle) {
     crate::astar::objects::inspect_area_in(world, h, |a, tiles| {
-        o.u32(a.serial as u32);
+        o.u32(a.serial);
         o.long(kind_number(a.area_type.map(|kind| kind as i32)));
         o.rect(&a.bounds);
         o.point(a.hull_center);
@@ -582,10 +579,10 @@ fn cap_ids(o: &mut Out, objects: &[Option<AreaHandle>], id: impl Fn(AreaHandle) 
 pub fn capture_fill_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
     let mut o = Out { bytes: Vec::new(), capture: true };
     let t = r.tables();
-    o.u32(r.width as u32);
-    o.u32(r.height as u32);
+    o.u32(r.width);
+    o.u32(r.height);
     o.long(r.state);
-    o.u32(r.last_serial as u32);
+    o.u32(r.last_serial);
     o.u32(r.next_path_area_id as u32);
     o.u32(r.last_sub_sector_id as u32);
     for v in [r.num_water_tiles, r.num_land_tiles, r.num_space_tiles, r.flags_width] {
@@ -614,7 +611,7 @@ pub fn capture_fill_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
     match r.tile_flags.as_ref() {
         Some(f) => {
             let n = r.flags_width.wrapping_mul(r.flags_width);
-            o.i32(n as i32);
+            o.i32(n);
             for k in 0..n.max(0) as usize {
                 o.i32(f.get(k).copied().unwrap_or(false) as i32);
             }
@@ -744,7 +741,7 @@ pub fn capture_fill_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
             for v in [f.resource_kind, f.num_resources1, f.num_resources2, f.num_resources3] {
                 o.long(v);
             }
-            o.u32(f.next_renewal as u32);
+            o.u32(f.next_renewal);
             o.u32(f.continent_id as u32);
             o.u32(f.id as u32);
         });
@@ -768,7 +765,7 @@ pub fn capture_fill_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
     }
     o.i32(t.areas.len() as i32);
     for a in &t.areas {
-        o.u32(a.serial as u32);
+        o.u32(a.serial);
         o.i32(
             crate::astar::objects::inspect_area_in(world, a.area, |rec, _| {
                 kind_number(rec.area_type.map(|kind| kind as i32))
@@ -825,7 +822,7 @@ impl In<'_> {
         self.u32().map(|v| v as i32)
     }
     fn long(&mut self) -> Option<i32> {
-        self.i32().map(|v| v as i32)
+        self.i32()
     }
     fn u16(&mut self) -> Option<u16> {
         self.u32().map(|v| v as u16)
@@ -858,7 +855,7 @@ impl In<'_> {
     }
     fn ulongs(&mut self) -> Option<Vec<u32>> {
         let n = self.count()?;
-        (0..n).map(|_| self.u32().map(|v| v as u32)).collect()
+        (0..n).map(|_| self.u32()).collect()
     }
 }
 
@@ -903,7 +900,7 @@ fn read_area(i: &mut In, a: &mut crate::astar::area::EeAStarAreaRecord, tiles: &
     let hull = f32::from_ne_bytes([b[0], b[1], b[2], b[3]]);
     a.set_hull_raw(&points, bounds, center, hull);
     a.bounds = i.rect()?;
-    a.serial = serial as u32;
+    a.serial = serial;
     a.area_type = kind;
     Some(())
 }
@@ -934,7 +931,7 @@ fn read_fields(i: &mut In, payload: &mut AreaPayload) -> Option<()> {
             r.num_resources2 = i.long()?;
             r.num_resources3 = i.long()?;
             r.l78 = i.long()?;
-            r.next_renewal = i.u32()? as u32;
+            r.next_renewal = i.u32()?;
             r.continent_id = i.u16()?;
             r.id = i.u16()?;
         }
@@ -1056,10 +1053,10 @@ pub(super) fn read_regions(world: &mut crate::World, r: &mut EeAStarCmRecord, by
     let mut loaded = Loaded::default();
     // the counters, read straight in (a short block leaves them half read, as the C++'s)
     let ok = (|| -> Option<()> {
-        r.width = i.u32()? as u32;
-        r.height = i.u32()? as u32;
+        r.width = i.u32()?;
+        r.height = i.u32()?;
         r.state = i.long()?;
-        r.last_serial = i.u32()? as u32;
+        r.last_serial = i.u32()?;
         r.l118 = i.long()?;
         r.next_path_area_id = i.u16()?;
         r.last_sub_sector_id = i.u16()?;
@@ -1089,7 +1086,7 @@ pub(super) fn read_regions(world: &mut crate::World, r: &mut EeAStarCmRecord, by
     if map < 0 || r.width != map as u32 || r.height != map as u32 {
         return None;
     }
-    r.set_archive_region_size(region as i32);
+    r.set_archive_region_size(region);
     loaded.last_serial = r.last_serial;
     let tiles = (r.width as usize).wrapping_mul(r.height as usize);
     r.set_grid(EeAStarCmGrid::TileValues, None);
@@ -1322,7 +1319,7 @@ pub(super) fn read_regions(world: &mut crate::World, r: &mut EeAStarCmRecord, by
     // the serial table: the manager's own areas now, the herds and towns returned to the caller
     let n = i.count()?;
     for _ in 0..n {
-        let serial = i.u32()? as u32;
+        let serial = i.u32()?;
         let owner = i.i32()?;
         let index = i.i32()?;
         let player = i.i32()?;

@@ -208,7 +208,6 @@ fn floor(v: f32) -> i32 {
     }
 }
 
-#[allow(clippy::unnecessary_cast)]
 fn u(v: i32) -> u32 {
     v as u32
 }

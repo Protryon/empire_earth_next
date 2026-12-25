@@ -4,7 +4,7 @@
 //! the loader (the chunks restored into the game state in tag order, the players moved into it, one chunk read out of
 //! a file).
 
-#![allow(clippy::unnecessary_cast, clippy::bool_comparison)]
+#![allow(clippy::bool_comparison)]
 
 use crate::sim_world::ReleasedWorld;
 
@@ -106,7 +106,7 @@ pub fn trim_auto_saves_now() {
     let extension = super::global_objects::SAVED_GAME_EXTENSION.to_vec();
     let mut pattern = b"AutoSave*".to_vec();
     pattern.extend_from_slice(&extension);
-    let max = super::records::with_settings(|s| s.number_of_auto_saves) as u32;
+    let max = super::records::with_settings(|s| s.number_of_auto_saves);
     trim_auto_saves(&pattern, b"data\\Saved Games\\", max);
 }
 

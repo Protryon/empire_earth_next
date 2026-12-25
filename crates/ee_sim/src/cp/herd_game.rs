@@ -1,7 +1,5 @@
 //! Run a herd operation on an owned snapshot so nested calls can access the live herd.
 #![cfg(not(test))]
-// `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 use super::file::SaveFile;
 use super::herd::{EeHerdFields, EeHerdPoint, Herd};

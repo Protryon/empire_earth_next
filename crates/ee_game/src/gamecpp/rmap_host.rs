@@ -30,7 +30,7 @@ struct RmapWorld<'a> {
     inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
 
-/// `EERandomMap::CreateRandomMap` for `options`, `players`, `local_player`, `generator`, `seed`, `map`.
+/// Generate the map and return the local player's camera position. A missing script leaves the camera at the origin.
 pub(crate) fn create_random_map(
     owner: &crate::sim_world::WorldCell,
     start_epoch: i32,
@@ -38,9 +38,8 @@ pub(crate) fn create_random_map(
     local_player: Option<PlayerId>,
     generator: Option<&ee_sim::rmap::object::Generator>,
     (seed, map): (u32, MapHandle),
-    out_location: &mut [f32; 3],
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> Option<[f32; 3]> {
     // The scripts compare $StartEpoch with the original's numbers: 0 to 14, and 15 for a random epoch.
     let start_epoch = if start_epoch == sim_world.tech().epoch_count() {
         ee_data::era::Era::ALL.len() as i32
@@ -49,9 +48,9 @@ pub(crate) fn create_random_map(
     };
     let Some(generator) = generator else {
         ee_base::error::verify("EERandomMap.cpp", 1340, "a[0] != 0");
-        return 7;
+        return None;
     };
-    let Some(script) = generator.default_script() else { return 7 };
+    let script = generator.default_script()?;
     let game = RmapWorld { owner, map, directories: script_directories(), inputs: Default::default() };
     let world = World { owner, game: &game, players, map: Some(map) };
     let mut attempts = 0;
@@ -85,8 +84,7 @@ pub(crate) fn create_random_map(
             Some(next) => seed = next,
             None => {
                 game.debug_out(&format!("!Playable random map created after {attempts} attempts.\n"));
-                *out_location = location;
-                return 0;
+                return Some(location);
             }
         }
     }
@@ -116,7 +114,7 @@ impl RmapWorld<'_> {
         }
         progress(0.38);
         map.smooth(world, sim_world);
-        self.set_cliff_texture(map.sc.cliff_texture as i32, sim_world);
+        self.set_cliff_texture(map.sc.cliff_texture, sim_world);
         let mut scan = map.heights(world.map);
         while let Some((tile, texture)) = {
             let w = &mut *sim_world;
@@ -160,7 +158,7 @@ impl RmapWorld<'_> {
     }
     fn update_cliffs(&self, sim_world: &mut ee_sim::World) {
         let size = super::map::rts(self.map, sim_world).size;
-        mx::update_cliffs(self.owner, self.map, [0, size, 0, size], sim_world);
+        mx::update_cliffs(self.owner, self.map, ee_sim::app::map::CliffBounds::square(size), sim_world);
     }
 }
 
@@ -200,8 +198,8 @@ impl RmapWorld<'_> {
             .map_sizes
             .iter()
             .filter(|size| size.tiles as u32 >= height)
-            .min_by_key(|size| size.tiles as i32)
-            .map(|size| size.script_size as i32)
+            .min_by_key(|size| size.tiles)
+            .map(|size| size.script_size)
     }
     fn terrain_names(&self) -> Vec<(Vec<u8>, i32)> {
         (0..db_media::terrains_len())

@@ -7,7 +7,7 @@
 //! The helper's plain members from `time_of_day` to `using_carbon` are read in place ([`EePWorldHelperFields`]).
 
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
-#![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
+#![allow(clippy::absurd_extreme_comparisons)]
 
 use ee_base::fs::{self, Error, FsFile as _, FsWrite as _, GameFile, ResultCode as _};
 use ee_sim::ai::next_game::schedule;
@@ -538,14 +538,14 @@ impl WorldHost for PwCtx<'_> {
         let f = crate::gamecpp::records::with_unit(unit, |rec| rec.unit, sim_world);
         let [tile_x, tile_y] = r.tile_or_far();
         let mut ghost = EeUnitsWorldGhost {
-            id: r.unit_id as u32,
+            id: r.unit_id,
             unit_type,
             player: pl.map_or(u32::MAX, |pl| super::records::player_id(pl, sim_world).raw().into()),
-            hit_points: f.hit_points as i32,
+            hit_points: f.hit_points,
             tile_x,
             tile_y,
             resource_type: f.resource_type.saved(),
-            resource_amount: f.resource_amount as i32,
+            resource_amount: f.resource_amount,
             is_complex: complex,
             ..Default::default()
         };

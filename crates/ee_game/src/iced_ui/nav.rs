@@ -84,6 +84,12 @@ pub(crate) struct Model {
     tab_stop: Option<u32>,
     backdrop: Option<Backdrop>,
     files: BTreeMap<u32, FileSource>,
+    /// Suppress a second save on this form until its next activation.
+    save_submitted: bool,
+    /// Play Scenario posts its first press and acts directly on subsequent presses.
+    scenario_posted: bool,
+    /// The scenario introduction keeps its playing instance until its close event, even after a pop.
+    pub(crate) briefing_sound: Option<ee_audio::sound::managerobj::InstanceId>,
     bars: BTreeMap<u32, Bar>,
 }
 
@@ -144,6 +150,18 @@ struct ListModel {
 }
 
 impl Model {
+    pub(crate) fn replace_scenario_posted(&mut self, posted: bool) -> bool {
+        std::mem::replace(&mut self.scenario_posted, posted)
+    }
+
+    pub(crate) fn pending_save_name(&self) -> Option<Vec<u8>> {
+        (!self.save_submitted).then(|| self.edit_text(crate::menu::save_load::NAME_BOX))
+    }
+
+    pub(crate) fn set_save_submitted(&mut self, submitted: bool) {
+        self.save_submitted = submitted;
+    }
+
     /// Edit box `control`'s text (empty when it was never set, as a new edit box's).
     pub(crate) fn edit_text(&self, control: u32) -> Vec<u8> {
         self.edits.get(&control).cloned().unwrap_or_default()

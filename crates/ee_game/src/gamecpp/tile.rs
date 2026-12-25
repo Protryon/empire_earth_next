@@ -5,8 +5,6 @@
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use ee_base::fs::{FsFile as _, FsWrite as _, GameFile};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TileHandle;

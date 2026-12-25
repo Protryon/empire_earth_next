@@ -1,9 +1,6 @@
 //! Live area queries and herd actions. Unit reads return owned facts so goals,
 //! formations and births can reenter the simulation after the borrow ends.
 
-// `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-
 use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::ids::{AreaRef, ClassId, HerdHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
@@ -165,7 +162,7 @@ use super::herd::{EeHerdRect, GrazeTimers, ShipSearch, TargetQuery, Targets};
 fn bounds_in(w: &crate::World, area: impl crate::astar::objects::AreaKey) -> EeHerdRect {
     let b =
         crate::astar::objects::area_ref_in(w.areas(), w.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default();
-    EeHerdRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
+    EeHerdRect { bottom: b.bottom, left: b.left, right: b.right, top: b.top }
 }
 
 fn continent(w: &crate::World, id: u16) -> Option<(Option<ContinentCategory>, EeHerdRect)> {
@@ -749,7 +746,7 @@ impl PlayerMutation for Newborn {
             .map_or(0, |c| c.unit_class().fields.target_search_interval);
         if let Some(u) = world.units_mut().get_mut(id) {
             u.complex.grow_time = self.now.wrapping_add(4000);
-            u.complex.target_search_timer = search as i32;
+            u.complex.target_search_timer = search;
         }
         self.created
     }

@@ -5,7 +5,6 @@
 //! - MMPX: a redrawn rectangle of the mini map's pixels, row by row.
 //! - MMSN: every mini map cell's count and pixel, and the dots of a cell that has any.
 //! - CHLS: a cheat line's bytes.
-#![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use ee_sim::app::capture;
 
@@ -53,11 +52,11 @@ fn snapshot_cell(
     }
     r.u32(0x8000_0000 | i).u32(dots.len() as u32);
     for d in dots {
-        r.u32(d.player as u32 | (d.color as u32) << 16).i32(d.flag as i32);
+        r.u32(d.player as u32 | (d.color as u32) << 16).i32(d.flag);
     }
     r.u32(units.len() as u32);
     for d in units {
-        r.u32(d.player as u32 | (d.color as u32) << 16).i32(d.flag as i32).i32(d.x as i32).i32(d.y as i32);
+        r.u32(d.player as u32 | (d.color as u32) << 16).i32(d.flag).i32(d.x).i32(d.y);
     }
 }
 

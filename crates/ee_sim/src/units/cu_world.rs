@@ -3,9 +3,6 @@
 //! move to a location, growth, the area effects, the squadron goals, the build queue's pop, fanaticism, the held units,
 //! contacts and the reference-counted links.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 mod contacts;
 mod effects;
 mod links;

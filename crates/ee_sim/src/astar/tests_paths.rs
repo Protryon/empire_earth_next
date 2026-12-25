@@ -1,9 +1,12 @@
 //! The path goals' and modifiers' tests: a small world behind the views, logging every query, so each test pins both
 //! the answer and the C++'s order of questions.
 
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::goals::View;
+use crate::astar::machine::test_step;
+use crate::astar::machine::TileStep;
 use crate::astar::modifier_obj::{TileModifier, TilePlan};
-use crate::astar::modifiers::{self, *};
+use crate::astar::modifiers::*;
 use crate::astar::path_goals::{self, *};
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
@@ -187,9 +190,13 @@ impl PathView for World {
         self.q.push(format!("enter {x} {y} {at_goal}"));
         self.enterable
     }
-    fn modifier_cost(&mut self, modifier: TileModifier, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+    fn modifier_cost(&mut self, modifier: TileModifier, step: TileStep) -> i32 {
         assert_eq!(modifier, wall_plan());
-        self.q.push(format!("mcost {fx} {fy} {x} {y} {px} {py}"));
+        let parent = step.modifier_parent();
+        self.q.push(format!(
+            "mcost {} {} {} {} {} {}",
+            step.from.x, step.from.y, step.to.x, step.to.y, parent.x, parent.y
+        ));
         self.mod_cost
     }
 }
@@ -218,12 +225,12 @@ fn step_cost_straight_diagonal_and_turns() {
     let mut v = World::new(OPEN.to_vec());
     let g = step_goal(false, false);
     // straight on, no turn: 10
-    assert_eq!(step_cost(&mut v, &g, true, 2, 2, 3, 2, 1, 2), 10);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 2), (3, 2), Some((1, 2)))), 10);
     assert_eq!(v.q, ["ai 3 2", "rank", "blocker true 3 2"]);
     // diagonal after a straight step: 14 + 6
-    assert_eq!(step_cost(&mut v, &g, true, 2, 2, 3, 3, 1, 2), 20);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 2), (3, 3), Some((1, 2)))), 20);
     // no parent (-10000s): always a turn
-    assert_eq!(step_cost(&mut v, &g, false, 2, 2, 3, 2, -10000, -10000), 16);
+    assert_eq!(step_cost(&mut v, &g, false, test_step((2, 2), (3, 2), None)), 16);
 }
 
 #[test]
@@ -233,26 +240,26 @@ fn step_cost_blockers_multiply() {
     let mut v = World::new(rows);
     // onto a blocker: x5
     let g = step_goal(false, false);
-    assert_eq!(step_cost(&mut v, &g, false, 2, 3, 3, 3, 1, 3), 50);
+    assert_eq!(step_cost(&mut v, &g, false, test_step((2, 3), (3, 3), Some((1, 3)))), 50);
     // avoiding units, margin 1: the blockers at (2, 2) and (3, 3) around (3, 3) (itself counts), not the from tile
     let g = step_goal(true, false);
     v.q.clear();
-    assert_eq!(step_cost(&mut v, &g, false, 4, 4, 3, 3, 5, 5), 14 * 5 * 2 * 2);
+    assert_eq!(step_cost(&mut v, &g, false, test_step((4, 4), (3, 3), Some((5, 5)))), 14 * 5 * 2 * 2);
     assert_eq!(&v.q[..4], ["ai 3 3", "rank", "blocker false 3 3", "epoch"]);
     assert_eq!(v.q[4], "region 3 3"); // the first region is not empty: no more region queries
     assert_eq!(v.q[5], "has 2 2");
     assert!(!v.q.iter().any(|q| q == "has 4 4")); // the from tile
                                                   // epoch 9 unbounded: margin 2, and the far corner (5, 5) counts x3
     v.era = Era::AtomicWw1;
-    assert_eq!(step_cost(&mut v, &g, false, 4, 4, 3, 3, 5, 5), 14 * 5 * 2 * 2 * 3);
+    assert_eq!(step_cost(&mut v, &g, false, test_step((4, 4), (3, 3), Some((5, 5)))), 14 * 5 * 2 * 2 * 3);
     // bounded: the blockers are looked at but cost nothing, and the margin stays 1
     let g = step_goal(true, true);
-    assert_eq!(step_cost(&mut v, &g, false, 4, 4, 3, 3, 5, 5), 14 * 5);
+    assert_eq!(step_cost(&mut v, &g, false, test_step((4, 4), (3, 3), Some((5, 5)))), 14 * 5);
     // every region empty: no tile is looked at
     v.regions_empty = true;
     v.q.clear();
     let g = step_goal(true, false);
-    assert_eq!(step_cost(&mut v, &g, false, 4, 4, 3, 3, 5, 5), 14 * 5);
+    assert_eq!(step_cost(&mut v, &g, false, test_step((4, 4), (3, 3), Some((5, 5)))), 14 * 5);
     assert_eq!(v.q.iter().filter(|q| q.starts_with("region")).count(), 5);
     assert!(!v.q.iter().any(|q| q.starts_with("has")));
     assert!(v.q.contains(&"region 1 1".to_string()) && v.q.contains(&"region 5 1".to_string()));
@@ -266,35 +273,35 @@ fn step_cost_slope_and_rank() {
     v.ai[3][3] = -4;
     // no rank: the slope only for a lone walker outside the goal bounds
     let mut g = step_goal(false, false);
-    assert_eq!(step_cost(&mut v, &g, true, 2, 3, 3, 3, 1, 3), 14);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 14);
     v.alone = false;
-    assert_eq!(step_cost(&mut v, &g, true, 2, 3, 3, 3, 1, 3), 10);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 10);
     v.alone = true;
     g.goal_bounds = rect(3, 3, 3, 3);
-    assert_eq!(step_cost(&mut v, &g, true, 2, 3, 3, 3, 1, 3), 10);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 10);
     // ranked: the slope and x2, no probes
     v.rank = 2;
     v.q.clear();
-    assert_eq!(step_cost(&mut v, &g, true, 2, 3, 3, 3, 1, 3), 28);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 28);
     assert!(!v.q.iter().any(|q| q.starts_with("has")));
     // ranked on flat water: probes (3, 5), (3, 1), (1, 3), (5, 3) are water, so no doubling
     v.ai[3][3] = 0;
     v.q.clear();
-    assert_eq!(step_cost(&mut v, &g, true, 2, 3, 3, 3, 1, 3), 10);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 10);
     assert_eq!(v.q.iter().filter(|q| q.starts_with("terrain")).count(), 4);
     // a probe on land (6, 4) blocks: x2, and the probes stop there
     v.q.clear();
-    assert_eq!(step_cost(&mut v, &g, true, 3, 4, 4, 4, 2, 4), 20);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((3, 4), (4, 4), Some((2, 4)))), 20);
     assert_eq!(v.q.last().unwrap(), "terrain 6 4");
     // a space walker on water is blocked by the first probe; an AI value blocks without asking the terrain
-    assert_eq!(step_cost(&mut v, &g, false, 2, 3, 3, 3, 1, 3), 20);
+    assert_eq!(step_cost(&mut v, &g, false, test_step((2, 3), (3, 3), Some((1, 3)))), 20);
     v.ai[5][3] = 1;
     v.q.clear();
-    assert_eq!(step_cost(&mut v, &g, true, 2, 3, 3, 3, 1, 3), 20);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 20);
     assert_eq!(&v.q[v.q.len() - 2..], ["has 3 5", "ai 3 5"]);
     // bounded: no rank rules
     let g = step_goal(false, true);
-    assert_eq!(step_cost(&mut v, &g, true, 2, 3, 3, 3, 1, 3), 10);
+    assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 10);
 }
 
 #[test]
@@ -333,8 +340,8 @@ fn passable_tests_in_order() {
     v.q.clear();
     assert!(wall_pather_can_enter(&mut v, W, 3, 2));
     assert_eq!(v.q, ["edge 3 2", "terrain 3 2", "pass 3 2 Trees"]);
-    assert_eq!(modifiers::straight_or_diagonal(1, 1, 2, 1), 10);
-    assert_eq!(modifiers::straight_or_diagonal(1, 1, 2, 2), 14);
+    assert_eq!(test_step((1, 1), (2, 1), None).base_cost(), 10);
+    assert_eq!(test_step((1, 1), (2, 2), None).base_cost(), 14);
 }
 
 #[test]
@@ -381,8 +388,7 @@ fn path_goal(bounded: bool, modifier: bool) -> EeAStarPathGoal {
     EeAStarPathGoal {
         bounded,
         bounds: rect(1, 1, 4, 4),
-        goal_x: 4,
-        goal_y: 4,
+        target: TilePoint { x: 4, y: 4 },
         walker: W,
         modifier: modifier.then(wall_plan),
         continent_id: 3,
@@ -401,25 +407,25 @@ fn path_accept_default_modifier_and_window() {
         vec![b".......", b".~.....", b"..X....", b".......", b".......", b".......", b"......."];
     let mut v = World::new(rows);
     let g = path_goal(false, false);
-    assert!(!path_goals::accept_tile(&g, &mut v, 7, 0, false));
+    assert!(!path_goals::accept_tile(&g, &mut v, TilePoint { x: 7, y: 0 }, false));
     assert_eq!(v.q, ["has 7 0"]);
-    assert!(!path_goals::accept_tile(&g, &mut v, 0, 3, false)); // edge
-    assert!(!path_goals::accept_tile(&g, &mut v, 1, 1, false)); // water
-    assert!(!path_goals::accept_tile(&g, &mut v, 2, 2, false)); // a unit
+    assert!(!path_goals::accept_tile(&g, &mut v, TilePoint { x: 0, y: 3 }, false)); // edge
+    assert!(!path_goals::accept_tile(&g, &mut v, TilePoint { x: 1, y: 1 }, false)); // water
+    assert!(!path_goals::accept_tile(&g, &mut v, TilePoint { x: 2, y: 2 }, false)); // a unit
     v.q.clear();
-    assert!(path_goals::accept_tile(&g, &mut v, 5, 5, false));
+    assert!(path_goals::accept_tile(&g, &mut v, TilePoint { x: 5, y: 5 }, false));
     assert_eq!(v.q, ["has 5 5", "edge 5 5", "terrain 5 5", "move 0", "pass 5 5 None"]);
     // bounded: outside the window, nothing more is asked
     let b = path_goal(true, false);
     v.q.clear();
-    assert!(!path_goals::accept_tile(&b, &mut v, 5, 5, false));
+    assert!(!path_goals::accept_tile(&b, &mut v, TilePoint { x: 5, y: 5 }, false));
     assert_eq!(v.q, ["has 5 5"]);
-    assert!(path_goals::accept_tile(&b, &mut v, 4, 4, false));
+    assert!(path_goals::accept_tile(&b, &mut v, TilePoint { x: 4, y: 4 }, false));
     // a modifier decides alone
     let m = path_goal(false, true);
     v.q.clear();
     v.enterable = false;
-    assert!(!path_goals::accept_tile(&m, &mut v, 5, 5, false));
+    assert!(!path_goals::accept_tile(&m, &mut v, TilePoint { x: 5, y: 5 }, false));
     assert_eq!(v.q, ["has 5 5", "enter 5 5 false"]);
 }
 
@@ -430,29 +436,29 @@ fn path_costs() {
     let mut v = World::new(rows);
     v.crowd = 50;
     let g = path_goal(false, false);
-    assert_eq!(path_goals::get_cost(&g, &mut v, 1, 1, 2, 1, None), 60);
+    assert_eq!(path_goals::get_cost(&g, &mut v, test_step((1, 1), (2, 1), None)), 60);
     assert_eq!(v.q, ["crowd 2 1", "wide"]);
     // no crowd cost onto the goal tile
-    assert_eq!(path_goals::get_cost(&g, &mut v, 3, 3, 4, 4, None), 14);
+    assert_eq!(path_goals::get_cost(&g, &mut v, test_step((3, 3), (4, 4), None)), 14);
     // wide, ranked: probes (inX, inY + r), (inX, inY - r), (inX - r, inY), (inX + r, inY) until one is blocked
     v.wide = true;
     v.rank = 1;
     v.q.clear();
-    assert_eq!(path_goals::get_cost(&g, &mut v, 1, 1, 2, 1, None), 60);
+    assert_eq!(path_goals::get_cost(&g, &mut v, test_step((1, 1), (2, 1), None)), 60);
     assert_eq!(
         v.q,
         ["crowd 2 1", "wide", "rank", "ignores", "probe 3 2 2", "probe 3 2 0", "probe 3 1 1", "probe 3 3 1"]
     );
     v.q.clear();
-    assert_eq!(path_goals::get_cost(&g, &mut v, 3, 2, 3, 3, None), 120); // (3, 4) is a cliff
+    assert_eq!(path_goals::get_cost(&g, &mut v, test_step((3, 2), (3, 3), None)), 120); // (3, 4) is a cliff
     assert_eq!(v.q.len(), 5);
     v.ignores_formation = true;
-    assert_eq!(path_goals::get_cost(&g, &mut v, 3, 2, 3, 3, None), 60);
+    assert_eq!(path_goals::get_cost(&g, &mut v, test_step((3, 2), (3, 3), None)), 60);
     // with a modifier: its cost, the parent or -10000s
     let m = path_goal(false, true);
     v.q.clear();
-    assert_eq!(path_goals::get_cost(&m, &mut v, 1, 1, 2, 1, Some((0, 1))), 7);
-    assert_eq!(path_goals::get_cost(&m, &mut v, 1, 1, 2, 1, None), 7);
+    assert_eq!(path_goals::get_cost(&m, &mut v, test_step((1, 1), (2, 1), Some((0, 1)))), 7);
+    assert_eq!(path_goals::get_cost(&m, &mut v, test_step((1, 1), (2, 1), None)), 7);
     assert_eq!(v.q, ["mcost 1 1 2 1 0 1", "mcost 1 1 2 1 -10000 -10000"]);
 }
 
@@ -463,23 +469,22 @@ fn path_goal_node_and_corners() {
     let mut v = World::new(rows);
     let mut g = path_goal(false, false);
     assert!(path_goals::is_goal_node(&g, &mut v, None));
-    assert!(!path_goals::is_goal_node(&g, &mut v, Some((2, 4))));
-    assert!(path_goals::is_goal_node(&g, &mut v, Some((4, 4))));
+    assert!(!path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 2, y: 4 })));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 4, y: 4 })));
     assert!(v.q.is_empty());
     // A diagonal approach requires both tiles flanking the blocked destination.
-    assert!(path_goals::is_goal_node(&g, &mut v, Some((4, 3))));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 4, y: 3 })));
     v.q.clear();
-    assert!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 3, y: 3 })));
     assert_eq!(
         v.q.iter().filter(|q| q.starts_with("has")).cloned().collect::<Vec<_>>(),
         ["has 4 4", "has 4 3", "has 3 4"]
     );
     g.check_corners = false;
-    assert!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 3, y: 3 })));
     // an enterable goal: its neighbours do not end the search
-    g.goal_x = 1;
-    g.goal_y = 1;
-    assert!(!path_goals::is_goal_node(&g, &mut v, Some((2, 2))));
+    g.target = TilePoint { x: 1, y: 1 };
+    assert!(!path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 2, y: 2 })));
 }
 
 #[test]
@@ -492,14 +497,14 @@ fn path_search_done_flags() {
     assert!(g.search_failed && g.took_nearest);
     // next to an enterable goal: not failed, until the revs reach the limit (-1: unlimited)
     let mut g = path_goal(false, false);
-    path_goals::search_done(&mut g, &mut v, Some((3, 3)), false);
+    path_goals::search_done(&mut g, &mut v, Some(TilePoint { x: 3, y: 3 }), false);
     assert!(!g.search_failed && g.took_nearest);
     g.revs = 100;
-    path_goals::search_done(&mut g, &mut v, Some((1, 1)), false);
+    path_goals::search_done(&mut g, &mut v, Some(TilePoint { x: 1, y: 1 }), false);
     assert!(g.search_failed);
     let mut g = path_goal(false, false);
     g.max_revs = -1;
-    path_goals::search_done(&mut g, &mut v, Some((1, 1)), false);
+    path_goals::search_done(&mut g, &mut v, Some(TilePoint { x: 1, y: 1 }), false);
     assert!(!g.search_failed && !g.took_nearest);
 }
 
@@ -508,8 +513,18 @@ fn routing_blocked_goal_checks_the_two_flanking_tiles() {
     let g = path_goal(false, false);
     for (row, expected) in [(b".......", true), (b"....X..", false)] {
         let mut v = World::new(vec![b".......", b".......", b".......", row, b"....X..", b".......", b"......."]);
-        assert_eq!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))), expected);
+        assert_eq!(path_goals::is_goal_node(&g, &mut v, Some(TilePoint { x: 3, y: 3 })), expected);
     }
+}
+
+#[test]
+fn a_blocked_first_corner_does_not_probe_the_second() {
+    let mut view = World::new(vec![b".......", b".......", b".......", b"....X..", b"....X..", b".......", b"......."]);
+    let goal = path_goal(false, false);
+    let tile = TilePoint { x: 3, y: 3 };
+    assert!(!path_goals::is_goal_node(&goal, &mut view, Some(tile)));
+    let probes: Vec<_> = view.q.iter().map(String::as_str).filter(|q| q.starts_with("has ")).collect();
+    assert_eq!(probes, ["has 4 4", "has 4 3"]);
 }
 
 #[test]
@@ -518,7 +533,20 @@ fn routing_arrival_wins_on_the_last_expansion_or_without_a_limit() {
         let mut g = path_goal(false, false);
         g.max_revs = limit;
         g.revs = 10;
-        path_goals::search_done(&mut g, &mut World::new(OPEN.to_vec()), Some((4, 4)), true);
+        path_goals::search_done(&mut g, &mut World::new(OPEN.to_vec()), Some(TilePoint { x: 4, y: 4 }), true);
         assert!(!g.search_failed, "limit {limit}");
     }
+}
+
+#[test]
+fn a_step_keeps_signed_coordinates_and_the_first_turn_penalty() {
+    let first = test_step((0, 0), (1, 0), None);
+    assert_eq!(first.parent, None);
+    assert!(first.turns());
+    let straight = test_step((0, 0), (1, 0), Some((-1, 0)));
+    assert!(!straight.turns());
+    assert!(test_step((0, 0), (1, 0), Some((0, -1))).turns());
+    let wrapped = test_step((i32::MAX, 8), (i32::MIN, 8), Some((i32::MAX - 1, 8)));
+    assert_eq!(wrapped.base_cost(), 10);
+    assert!(!wrapped.turns());
 }

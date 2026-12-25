@@ -6,7 +6,7 @@
 //! Only the game's start (the tour, gates.sh) runs most of this; EE-SIM runs the same start-up without a window.
 
 // the C++'s own casts and tests, kept as written
-#![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
+#![allow(clippy::bool_comparison, clippy::nonminimal_bool)]
 
 use super::database;
 use super::db_text::DbText;
@@ -518,7 +518,7 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
         k.resume();
     }
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
-    let size = [super::posix_main::menu_width() as u32, super::posix_main::menu_height() as u32];
+    let size = [super::posix_main::menu_width(), super::posix_main::menu_height()];
     change_screen(owner, size, false, sim_world);
     if let Some(m) = ee_base::input::system::mouse() {
         m.suspend();
@@ -848,7 +848,7 @@ fn load_family(
         f,
         ee_data::tables::DbDamageTable::SIZE,
         &mut |count| {
-            total_count = count as u32;
+            total_count = count;
             counted = true;
             percents.borrow_mut().resize(count as usize * COLS, 0);
             true

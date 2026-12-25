@@ -254,7 +254,7 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
     fn sites_and_herds(&mut self) -> (Vec<u32>, u32) {
         let w = &*self.owner;
         let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-        let sites = lists.sites.iter().map(|&unit| unit_id_in(w, unit) as u32).collect();
+        let sites = lists.sites.iter().map(|&unit| unit_id_in(w, unit)).collect();
         (sites, lists.herds.len() as u32)
     }
     fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>) {
@@ -273,11 +273,11 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
             .off_map
             .iter()
             .map(|&r| {
-                let id = r.unit.live().map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
+                let id = r.unit.live().map_or(u32::MAX, |unit| unit_id_in(w, unit));
                 (r, id)
             })
             .collect();
-        let wonders = lists.wonders.iter().map(|&unit| unit_id_in(w, unit) as u32).collect();
+        let wonders = lists.wonders.iter().map(|&unit| unit_id_in(w, unit)).collect();
         (records, wonders)
     }
     fn install_offmap(&mut self, records: Vec<EeUnitsOffMapInfo>, wonders: Vec<i32>) {

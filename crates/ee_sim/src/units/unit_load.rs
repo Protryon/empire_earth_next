@@ -9,8 +9,6 @@
 //! labels (`LoadFlags`, `LoadLegacy`, `LoadLateVersions`, `LoadFinalVersions`) and its version tests. A bool crosses
 //! the callback as 0 or 1 (a hand-edited byte other than 0 or 1 becomes true, as in player_save.rs).
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;

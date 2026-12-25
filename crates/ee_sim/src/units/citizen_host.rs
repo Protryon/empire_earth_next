@@ -116,8 +116,6 @@ impl StorageRecords for Arena<&mut crate::World> {
 }
 /// The citizen bodies' reads of a unit (`EE_UNITS_CZ_UNIT`, once a C++ fill) over the views: the unit's, its
 /// complex unit's (`complex_unit`) and its class's.
-// (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
-#[allow(clippy::unnecessary_cast)]
 fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCzUnit {
     let class = u.class_in(world);
     let x = u.complex_unit_in(world);

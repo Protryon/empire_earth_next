@@ -919,6 +919,6 @@ pub(super) fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let sum: i64 = s.read(|world, st| {
         st.ids[..n].iter().filter_map(|&id| g.known_in(world, st, id)).map(|u| i64::from(strength(&u.unit))).sum()
     });
-    l.push_integer(sum as i64);
+    l.push_integer(sum);
     1
 }

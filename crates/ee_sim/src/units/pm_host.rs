@@ -1,8 +1,6 @@
 //! The physics models' host over simulation records and effect outputs.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
 use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactList, ContactResult, ContactStage};
@@ -290,7 +288,7 @@ impl PmHost for Game<'_> {
                 EeUnitsPmClass {
                     category: f.category,
                     unit_type: f.unit_type,
-                    tile_size: f.tile_size as i32,
+                    tile_size: f.tile_size,
                     pitches_with_terrain: b(f.pitches_with_terrain),
                     rolls_with_terrain: b(f.rolls_with_terrain),
                     fires_broadside: b(f.fires_broadside),

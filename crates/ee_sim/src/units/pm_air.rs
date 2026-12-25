@@ -8,8 +8,7 @@
     clippy::approx_constant,
     clippy::collapsible_if,
     clippy::collapsible_else_if,
-    clippy::needless_late_init,
-    clippy::unnecessary_cast
+    clippy::needless_late_init
 )]
 
 use crate::unit_ids::EEUnitActionID;

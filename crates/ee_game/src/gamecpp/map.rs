@@ -6,14 +6,14 @@
 //! Simulation code (RUST_PLAN 2.1): the pitch and roll are the C++'s float operations in its order (the inline
 //! `GETransformation::Apply`, `UMArcCos`).
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
+use ee_base::sparse::TilePoint;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{HandleKey, MapHandle, PlayerHandle, PlayerId, PlayerKey, TileHandle, UnitHandle};
+use ee_sim::terrain::ColorSetId;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
@@ -225,11 +225,11 @@ fn make_regions(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world: &m
     let size = rts(m, sim_world).size;
     free_unit_regions(m, sim_world);
     free_effect_regions(owner, m, sim_world);
-    let effect_reg = owner.graphics().media().effects.create_regions(ceil_unsigned(size as f32 / 10.0) as u32, 10);
+    let effect_reg = owner.graphics().media().effects.create_regions(ceil_unsigned(size as f32 / 10.0), 10);
     edit_map(
         m,
         |map| {
-            map.init_unit_regions(ceil_unsigned(size as f32 / 3.0) as u32, 3);
+            map.init_unit_regions(ceil_unsigned(size as f32 / 3.0), 3);
             map.set_effect_regions(Some(effect_reg));
         },
         sim_world,
@@ -279,7 +279,7 @@ pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world:
 
 /// EEMap::SetPlayerCount: every tile's visibility words resized, the visibility kept.
 pub fn map_set_player_count(m: MapHandle, players: u32, sim_world: &mut ee_sim::World) {
-    edit_map(m, |map| map.set_player_count(players as u32), sim_world);
+    edit_map(m, |map| map.set_player_count(players), sim_world);
 }
 
 /// EEMap::GetTileCount (ee_app map.rs).
@@ -385,8 +385,7 @@ pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainR
 fn map_set_tile_terrain(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    x: i32,
-    y: i32,
+    TilePoint { x, y }: TilePoint,
     set: i32,
     unload: bool,
     sim_world: &mut ee_sim::World,
@@ -404,29 +403,27 @@ fn map_set_tile_terrain(
 pub fn map_load_tile(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    major: u32,
-    minor: u32,
+    version: (u32, u32),
     file: &mut GameFile,
-    x: i32,
-    y: i32,
+    [x, y]: [i32; 2],
     sim_world: &mut ee_sim::World,
 ) -> TileHandle {
     let next = fields(m, sim_world).next_tile;
     let tile = map_tile_at(m, next as i64, sim_world).expect("a tile for each place of the grid");
     edit_map(m, |map| map.fields.next_tile = next.wrapping_add(1), sim_world);
-    if major == 0 && minor <= 0x2e {
+    if matches!(version, (0, 0..=0x2e)) {
         // the terrain (0 when the read fails), then the model, read past
         let terrain = ee_base::fs::FsFile::read_u32(file).unwrap_or(0) as i32;
         let _ = ee_base::fs::FsFile::read_u32(file);
         let t = db_media::terrain_get(terrain);
         if t.is_some() {
             let set = db_media::terrain_texture_set_id(t);
-            map_set_tile_terrain(owner, m, x, y, set, true, sim_world);
+            map_set_tile_terrain(owner, m, TilePoint { x, y }, set, true, sim_world);
         } else {
-            map_set_tile_terrain(owner, m, x, y, fields(m, sim_world).u195650 as i32, true, sim_world);
+            map_set_tile_terrain(owner, m, TilePoint { x, y }, fields(m, sim_world).u195650 as i32, true, sim_world);
         }
     }
-    super::tile::tile_load(tile, (major, minor), file, rts(m, sim_world).u19561c, sim_world);
+    super::tile::tile_load(tile, version, file, rts(m, sim_world).u19561c, sim_world);
     tile
 }
 
@@ -446,7 +443,7 @@ pub fn map_dump(
             let Some(tile) = super::map::map_tile(m, x as i64, y as i64, sim_world) else { continue };
             let title = format!("Tile X({}), Y({})\n", x, y);
             file.write_stream(title.as_bytes());
-            let players = rts(m, sim_world).u19561c as u32;
+            let players = rts(m, sim_world).u19561c;
             file.write_stream(super::tile::tile_dump(owner, tile, players, sim_world).as_bytes());
             file.write_stream(b"\n");
         }
@@ -571,7 +568,7 @@ pub fn map_save_set_default(
 ) -> i32 {
     let set = db_media::terrain_texture_set_id(default);
     let default = default.expect("a default terrain");
-    map_set_tile_terrain(owner, m, x, y, set, false, sim_world);
+    map_set_tile_terrain(owner, m, TilePoint { x, y }, set, false, sim_world);
     map_set_terrain_type(
         m,
         x,
@@ -585,7 +582,7 @@ pub fn map_save_set_default(
 pub fn map_save_finish(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world: &mut ee_sim::World) -> i32 {
     make_regions(owner, m, sim_world);
     let size = rts(m, sim_world).size as i64;
-    super::map_more::update_cliffs(owner, m, [0, size as i32, 0, size as i32], sim_world);
+    super::map_more::update_cliffs(owner, m, app_map::CliffBounds::square(size as i32), sim_world);
     0
 }
 
@@ -611,8 +608,8 @@ impl MapHost for MapIoHost<'_> {
     fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType) {
         map_set_terrain_type(self.map, x, y, terrain_type, self.world);
     }
-    fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool) {
-        map_set_tile_terrain(self.owner, self.map, x, y, texture_set, unload, self.world);
+    fn set_tile_terrain(&mut self, tile: TilePoint, texture_set: i32, unload: bool) {
+        map_set_tile_terrain(self.owner, self.map, tile, texture_set, unload, self.world);
     }
     fn terrain(&mut self, id: i32) -> Terrain {
         let Some(t) = db_media::terrain_get(id) else {
@@ -624,8 +621,8 @@ impl MapHost for MapIoHost<'_> {
             color_type: (crate::gamecpp::records::terrain_record(t).color_type as i64) as i32,
         }
     }
-    fn color_set(&mut self, color_type: i32) -> u32 {
-        terrain_type_color_set(color_type) as u32
+    fn color_set(&mut self, color_type: i32) -> ColorSetId {
+        ColorSetId(terrain_type_color_set(color_type) as u32)
     }
     fn cliff(&mut self, id: i32) -> (i32, i32) {
         let cliff = db_media::cliff_fields(id as u32).unwrap_or_default();
@@ -649,8 +646,8 @@ impl MapHost for MapIoHost<'_> {
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
         with_map(self.map, |map| map.terrain.is_space_tile(x, y), self.world)
     }
-    fn set_color_set(&mut self, x: u32, y: u32, set: u32) {
-        edit_map(self.map, |map| map.terrain.set_color_set(x, y, ee_sim::terrain::ColorSetId(set)), self.world)
+    fn set_color_set(&mut self, x: u32, y: u32, set: ColorSetId) {
+        edit_map(self.map, |map| map.terrain.set_color_set(x, y, set), self.world)
     }
     fn set_water_color_set(&mut self, x: u32, y: u32) {
         edit_map(self.map, |map| map.terrain.set_water_color_set(x, y), self.world)

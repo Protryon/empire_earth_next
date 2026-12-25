@@ -1,7 +1,5 @@
 //! Reads and actions on the game UI records.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
-#![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
@@ -124,7 +122,7 @@ pub(crate) fn mg_unit_class_type(unit: UnitHandle, sim_world: &ee_sim::World) ->
 pub(crate) fn mg_class_command(unit: UnitHandle, index: u32, sim_world: &ee_sim::World) -> u32 {
     records::try_with_unit_class_in(unit, |c| c.fields.commands.get(index as usize).copied(), sim_world)
         .flatten()
-        .map_or(0, |command| command as u32)
+        .unwrap_or(0)
 }
 pub(crate) fn sh_unit_name_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i64 {
     records::try_with_unit_class_in(unit, |c| c.fields.name_string_id as i64, sim_world).unwrap_or(0)
@@ -642,7 +640,7 @@ pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::Wor
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: &FormCallHead, _: &mut ee_sim::World) {
     if rec.owner.or(rec.scope.owner).is_some() {
-        crate::ui_host::ui14a_direct::pl_unlock_cursor()
+        crate::ui_host::hud_controls::pl_unlock_cursor()
     }
 }
 #[cfg(not(test))]

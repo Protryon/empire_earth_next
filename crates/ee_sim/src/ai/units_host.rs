@@ -3,8 +3,6 @@
 //! wall lines and their blocking test, the gate side.
 //! The capture notes (UUNT, CNTQ) are the same Rust calls the C++ made, in its order.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitActionID;
@@ -124,7 +122,7 @@ pub(super) fn facts(
             if let Some(id) = home_base_id {
                 f.home_base = id;
             }
-            f.garrisoned = u.complex_fields().garrison_count as i32;
+            f.garrisoned = u.complex_fields().garrison_count;
             if let Some(class) = moving_class {
                 f.moves = true;
                 let crosses = crate::units::gather_spot::class_terrain_flags_in(w, Some(class), Some(u.key()));
@@ -191,13 +189,13 @@ pub(super) fn tuning(
     t.epoch_pressure_full = p.epoch_pressure_full;
     t.stone_span = settings.stone_span(id);
     t.safe_bonus = settings.safe_bonus(id);
-    t.surplus = p.surplus as i32;
+    t.surplus = p.surplus;
     t.surplus_cut = p.surplus_cut;
-    t.low_stock = p.low_stock as i32;
+    t.low_stock = p.low_stock;
     t.floor = p.floor;
     t.max_citizen_share = p.max_citizen_share;
-    t.wood_slots = p.wood_slots as i32;
-    t.moves_per_cycle = p.moves_per_cycle as i32;
+    t.wood_slots = p.wood_slots;
+    t.moves_per_cycle = p.moves_per_cycle;
     t.demand_split = settings.demand_split_on(id);
     t.coast_fishing = settings.coast_fishing_on(id);
     t.forage_patches = settings.forage_patches_on(id);

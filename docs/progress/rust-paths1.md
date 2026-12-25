@@ -147,3 +147,13 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 ## Left
 
 Nothing of the handles is left: the lists of the searches, the contacts, the formations, a player's upgrades and the graphic objects have their types since the lanes `rust-handles2`, `rust-players1` and the model lanes. The counts above are from the day this lane's part landed. The unit types that stay numbers are in item 33.
+
+## Tile searches (batch 44)
+
+The search machine passes a candidate step as [`TileStep`](../../crates/ee_sim/src/astar/machine.rs).
+It holds the start, destination and optional preceding tile. Each point is signed because a search
+can probe beyond the map. The storage layer still uses its own missing-node index.
+
+The first step has no parent. The cost modifier still measures the first turn from the off-map
+point (-10000, -10000). The same point appears in the captures. Tests cover the turn charge,
+wrapping offsets and which corner gets checked first when a diagonal is blocked.

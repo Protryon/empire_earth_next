@@ -239,7 +239,7 @@ impl EditorFormHost for Host {
         if !crate::ui_runtime::uit_globals::sh_has_user_interface() {
             return false;
         }
-        crate::ui_host::ui14a_direct::sh_post_select_tab(tab.flag as u8, tab.page.index() as i32);
+        crate::ui_host::hud_controls::sh_post_select_tab(tab.flag as u8, tab.page.index() as i32);
         true
     }
     fn shortcut(

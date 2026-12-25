@@ -8,7 +8,6 @@
 //! The VM retains the read token and scratch.
 #![cfg(not(test))]
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 mod admission;
 mod micro;

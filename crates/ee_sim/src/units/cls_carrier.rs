@@ -12,8 +12,8 @@
 //! `UMTan`, `UMSin`, `UMCos`, `UMArcTan2` as ee_base's), `(long)` of a float as a truncation, the random draws
 //! where the C++ drew them.
 
-// The C++'s negated float comparisons are kept as written; `c_long` casts are needed on LP64.
-#![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+// Preserve the original results for unordered comparisons, including NaN.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;

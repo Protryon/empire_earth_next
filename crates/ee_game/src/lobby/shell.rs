@@ -10,16 +10,47 @@
 //! - A run ends at the end of a pump ([`dispatch`]): left (the lobby closes), or launched (a hosted game's start
 //!   posted, the lobby hidden until the game returns: [`return_from_game`]).
 //!
-//! The shell's state belongs to the UI thread. The graphics thread sees the open and shown flags.
+//! The shell's state belongs to the UI thread. Graphics and fixtures can read the current window state.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::types::{HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag};
 use super::{help, prefs};
 
-static OPEN: AtomicBool = AtomicBool::new(false);
-static SHOWN: AtomicBool = AtomicBool::new(false);
+/// The lobby stays open while a launched game owns the window. Only the UI thread
+/// publishes transitions. Its readers never need to borrow the UI thread's shell.
+#[derive(Clone, Copy)]
+enum Visibility {
+    Closed,
+    Hidden,
+    Shown,
+}
+
+struct AtomicVisibility(AtomicU8);
+
+impl AtomicVisibility {
+    const fn closed() -> Self {
+        Self(AtomicU8::new(Visibility::Closed as u8))
+    }
+
+    fn is(&self, state: Visibility) -> bool {
+        self.0.load(Ordering::Acquire) == state as u8
+    }
+
+    fn publish(&self, state: Visibility) {
+        self.0.store(state as u8, Ordering::Release);
+    }
+
+    /// Claim the shell before resetting it. A second open leaves a visible lobby visible.
+    fn open(&self) -> bool {
+        self.0
+            .compare_exchange(Visibility::Closed as u8, Visibility::Hidden as u8, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+}
+
+static WINDOW: AtomicVisibility = AtomicVisibility::closed();
 
 /// The lobby's page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -240,12 +271,12 @@ pub(crate) fn defer_join_loading() -> bool {
 
 /// The lobby is open (from the main menu's Multiplayer until it is left, a launched game included).
 pub fn is_open() -> bool {
-    OPEN.load(Ordering::Acquire)
+    !WINDOW.is(Visibility::Closed)
 }
 
 /// The lobby has the game's window.
 pub fn is_shown() -> bool {
-    SHOWN.load(Ordering::Acquire)
+    WINDOW.is(Visibility::Shown)
 }
 
 /// The game's pump drives the lobby (it is open and no game is played).
@@ -482,9 +513,7 @@ pub use game::{dispatch, open, post_return_from_game, return_from_game, run_tran
 /// The shell on the game: the window, its input and pointer, the music, the transitions.
 #[cfg(not(test))]
 mod game {
-    use std::sync::atomic::Ordering;
-
-    use super::{prefs, with, Dialog, End, Run, Shell, OPEN, SHOWN};
+    use super::{is_open, is_shown, prefs, with, Dialog, End, Run, Shell, Visibility, WINDOW};
     use crate::commands::queue::LobbyTransition;
     use crate::rts::mouse::{GameMouse, PointerShape};
     use ee_base::input::system as input;
@@ -525,7 +554,7 @@ mod game {
 
     /// The lobby in the game's place: the game's input suspended, the system pointer where the game's was.
     fn show() {
-        if SHOWN.load(Ordering::Acquire) || !OPEN.load(Ordering::Acquire) {
+        if !WINDOW.is(Visibility::Hidden) {
             return;
         }
         let window = game_window();
@@ -541,7 +570,7 @@ mod game {
             s.back_buffer = shown_over.unwrap_or(s.back_buffer);
             s.back_buffer
         });
-        SHOWN.store(true, Ordering::Release);
+        WINDOW.publish(Visibility::Shown);
         input::keyboard().inspect(|k| k.suspend());
         input::mouse().inspect(|m| m.suspend());
         plat::start_text_input();
@@ -558,7 +587,7 @@ mod game {
     /// port: the system pointer at `x`, `y` (client pixels) over the shown lobby: the game's pointer there, in back
     /// buffer pixels (the scaling of [`hide`]).
     pub(super) fn pointer_moved(x: i32, y: i32) {
-        if let Some(mouse) = game_mouse().filter(|_| SHOWN.load(Ordering::Acquire)) {
+        if let Some(mouse) = game_mouse().filter(|_| is_shown()) {
             update_pointer(mouse, [x, y], client_size());
         }
     }
@@ -573,12 +602,12 @@ mod game {
 
     /// The game's window back: its input resumed, its pointer where the system pointer is.
     fn hide() {
-        if !SHOWN.load(Ordering::Acquire) {
+        if !is_shown() {
             return;
         }
         let window = game_window();
         let (pointer, size) = if window.is_some() { (plat::mouse_state().0, client_size()) } else { ([0; 2], [0; 2]) };
-        SHOWN.store(false, Ordering::Release);
+        WINDOW.publish(Visibility::Hidden);
         input::keyboard().inspect(|k| k.resume());
         input::mouse().inspect(|m| m.resume());
         plat::reset_cursor();
@@ -596,7 +625,7 @@ mod game {
     /// The main menu's Multiplayer: the lobby opened on its Internet page, shown, its music on (when the player
     /// has it on), driven.
     pub fn open() {
-        if OPEN.swap(true, Ordering::AcqRel) {
+        if !WINDOW.open() {
             return;
         }
         with(Shell::reset);
@@ -607,11 +636,11 @@ mod game {
 
     /// The lobby closed: the game's window, cursor and menu music back.
     fn close() {
-        if !OPEN.load(Ordering::Acquire) {
+        if !is_open() {
             return;
         }
         hide();
-        OPEN.store(false, Ordering::Release);
+        WINDOW.publish(Visibility::Closed);
         with(Shell::reset);
         plat::show_cursor(false);
         music_volume(menu_volume());
@@ -644,7 +673,7 @@ mod game {
 
     /// Back from a launched game: the lobby shown again (a dissolved game said), driven.
     pub fn return_from_game() {
-        if !OPEN.load(Ordering::Acquire) {
+        if !is_open() {
             return;
         }
         show();
@@ -681,6 +710,25 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lobby_keeps_its_window_state_across_duplicate_opens_and_game_return() {
+        let window = AtomicVisibility::closed();
+        assert!(window.is(Visibility::Closed));
+        assert!(window.open());
+        assert!(window.is(Visibility::Hidden));
+        assert!(!window.open());
+        window.publish(Visibility::Shown);
+        assert!(!window.open());
+        assert!(window.is(Visibility::Shown));
+        window.publish(Visibility::Hidden);
+        assert!(!window.is(Visibility::Closed));
+        assert!(!window.is(Visibility::Shown));
+        window.publish(Visibility::Shown);
+        assert!(window.is(Visibility::Shown));
+        window.publish(Visibility::Closed);
+        assert!(window.open());
+    }
 
     #[test]
     fn lobby_pointer_tracks_each_axis_after_a_resize() {

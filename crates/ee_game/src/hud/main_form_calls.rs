@@ -63,9 +63,9 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     #[cfg(not(test))]
     fn cancel_drags(&self) {
         if let Some(owner) = self.rec.owner {
-            crate::ui_host::ui14a_direct::cancel_selection(owner);
+            crate::ui_host::hud_controls::cancel_selection(owner);
         }
-        crate::ui_host::ui14a_direct::cancel_command();
+        crate::ui_host::hud_controls::cancel_command();
     }
     #[cfg(test)]
     fn cancel_drags(&self) {}
@@ -706,7 +706,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     }
     #[cfg(not(test))]
     fn update_controls(&mut self, world: &mut World) -> i64 {
-        use crate::ui_host::ui14a_direct::{update_command, update_selection};
+        use crate::ui_host::hud_controls::{update_command, update_selection};
         if !hud_model::world_capture() {
             crate::input::camera_ffi::pointer(crate::input::camera::View::Game, world);
             return 0;

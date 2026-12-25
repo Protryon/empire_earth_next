@@ -7,9 +7,6 @@
 //! of a 32- or 64-bit argument is [`long`] (32 bits on Windows), an `unsigned char` [`byte`], a `bool` `!= 0`. The ones
 //! that read an object (the first selected unit, the button's tech, the physics' time) are not here.
 
-// (the casts of `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::commands::game_actions::ActionValue;
 use crate::hud::icon_bar::Order;
 use crate::hud::main_game::MainGameMessage;

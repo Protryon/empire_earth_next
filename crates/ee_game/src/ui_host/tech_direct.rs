@@ -4,8 +4,6 @@
 //! main group's, status button's, portrait's and main form's node reads in EEUserInterface.cpp) reading a tree or a
 //! node, which are Rust records (ee_sim tech tree_objects.rs, tech_tree objects.rs).
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use ee_sim::ids::{PlayerHandle, TechNodeId, TechTreeId, TechnologyId};
 
 use crate::tech_tree::objects::{get, player_tree, tree_data};

@@ -19,8 +19,7 @@
 //! boat's 0x618664, the priest ship's 0x618942, the spaceship's 0x61a59e and 0x61ab3b, the submarine's 0x61b010.
 
 // the original's statements as written (a flag set in a match arm, its float constants' bits)
-// `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
-#![allow(clippy::float_cmp, clippy::unnecessary_cast)]
+#![allow(clippy::float_cmp)]
 
 use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
@@ -139,7 +138,7 @@ impl CondUnit {
             empty_ammo: cx.ammunition == 0 && class.is_some_and(|c| c.uses_ammunition),
             reloaded: cx.reload_timer == 0,
             heading: cx.initial_contact_heading,
-            damaged: cx.last_hit_points as i32 > unit.hit_points as i32,
+            damaged: cx.last_hit_points > unit.hit_points,
             rotted: cx.rotting_away_time == 0,
             exhausted: unit.resource_amount == 0,
             growth: cx.growth,
@@ -612,7 +611,7 @@ impl TriggerRecords for Records<'_> {
             ammo: class.as_ref().map_or(0, |c| c.unit_class().fields.ammo_type),
             building: class.as_ref().is_some_and(|c| super::uu::class_flags(c).0 != 0),
             armed,
-            alive: source.unit_fields().hit_points as i32 > 0,
+            alive: source.unit_fields().hit_points > 0,
         }
     }
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {

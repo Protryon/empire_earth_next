@@ -4,7 +4,6 @@
 //!
 //! Simulation and save code (RUST_PLAN 2.1): the reads and writes are the C++'s overloads in its order; the points
 //! are `unsigned long` and wrap as the C++'s did; the countdown is the C++'s unsigned arithmetic.
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::tech::civ_session::{Replay, ReplayKind};

@@ -175,7 +175,7 @@ one thread alone uses it and a value of that thread can have it. Read again on 2
 | (gone) `MUTE_IN_BACKGROUND` | `gamecpp/preferences.rs` | UI | done: a second copy of a setting. The settings form no longer holds the settings while it calls the game |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | stay for now: each posted scroll changes the speed for the next one, and posted actions share nothing else. The replay of the old game's log fixes that the speed is worked out when the action runs, not when it is posted |
 | `CONNECTION` | `iced_ui/lobby_screens/lobby_launch.rs` | UI, N | stays: the server's answer, read once a pump. As a message, a late answer to the last try would arrive after the next try has begun |
-| `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G, F | stay: the graphics thread asks each frame whether the lobby has the window |
+| `WINDOW` | `lobby/shell.rs` | UI, G, F | stay: the graphics thread asks each frame whether the lobby has the window |
 | `ASKED` | `restart.rs` | UI, main | stays: one flag from the Mods page to the program's last lines |
 | (gone) `REDRAW` | `rts/graphics.rs` | main, G | with the graphics thread's state, in `WorldCell::graphics_thread` |
 | `REPORTED` | `rts/units.rs` | P | stays: one log line, once |
@@ -210,7 +210,7 @@ These stay, because more than one thread uses the value:
 
 | Static | File | Way out |
 |---|---|---|
-| `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | stay: no other thread can reach them, so nothing waits (base-globals.md says why they are not one value) |
+| `MENUS`, `SETTINGS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | stay: no other thread can reach them, so nothing waits (base-globals.md says why they are not one value) |
 | `ARCHIVES` | `menu/file_archive.rs` | an archive is a value of the load that reads it |
 | the 7 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
 | (gone) `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | done: the grab scrolls are in the session's `UiRegistration` |
@@ -419,9 +419,9 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `AFTER_TICK` | `rts/physics.rs` | P | - | stays: set once by EE-SIM |
 | (gone) `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue): one lock, not three. Its undo and redo lists are gone (the owner's decision of 2026-12-22): they were always empty |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
-| `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
+| `WINDOW` | `lobby/shell.rs` | UI, G, F | - | One atomic value covers closed, hidden and shown |
 | `SHELL` | `lobby/shell.rs` | thread local, UI | - | done: no lock. It has `WIDTH` and `HEIGHT` now |
-| (gone) `LOCK` | `lobby/shell.rs` | - | - | done: it kept the lobby from opening in the middle of a scene. The graphics thread reads `SHOWN` before it draws and before it shows the frame |
+| (gone) `LOCK` | `lobby/shell.rs` | - | - | done: it kept the lobby from opening in the middle of a scene. The graphics thread checks whether `WINDOW` is shown before it draws and before it shows the frame |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | thread local, UI | - | done: no lock |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER` | `sim_driver` | driver, UI, P | - | stays: set once. `FIRST` is a field of it now, and it has three locks fewer (`chosen`, `game_index`, `left_game`) |
@@ -481,7 +481,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `DATA_PATH` | `gamecpp` | mostly UI | stays for now: held for one copy. A search of the data path locks nothing: the path is shared read only, and a change puts a changed copy in its place |
 | `FORMS`, `STATE`, `EVENTS`, `MANAGER`, `UI`, `SCREENS_UI_EVENT_STATE` | `ui_runtime` | UI; P and others post events | the forms are UI state; an event is owned by its message |
 | `LIVE`, `HOT_KEYS`, `STATE` (`cu_direct.rs`), `GRABS`, `EDITOR_TOOLS` | `input` | UI | UI state |
-| the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
+| the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
 | `BOUNDS`; `OBJECTS` | `hud` | UI, G; UI | published with the HUD; UI state |
 | `EDITORS`, `ACTIONS`, `SAVED_MAIN_FORM` | `editor` | UI | the open editors, and which one is current. An editor has its own tabs and its loader's queue now (`TABS` and the loaders' `REGISTRY` are gone) |
 | (gone) `CIV_BUILDER`, `STATE`, `EDITABLE`, `CHUNK`, `BYTES`, `PDCS_UPGRADES`, `CB_PLAYERS` | `civilization` | - | done: the builder's state is a field of its forms' model, the edited civilization of the screens' mailbox; the rest are arguments and results. The end of a campaign's scenario (the physics thread) saves the player's civilization from an edit of its own, no longer through the one the screen edits |
@@ -615,3 +615,27 @@ execute the client's move afterwards. F1 passed with 2,574 matching samples and 
 host closed in 0.59 and 0.39 seconds respectively. One earlier run took 2.53 seconds under load and
 failed the unchanged two-second limit. `--dialogue notice` covers the host's keys with an OK notice open.
 See [shared messages](shared-messages.md).
+
+## Per-screen menu state (batch 43)
+
+The save guard, the Play Scenario button's first-press flag and the playing briefing sound belong to
+the screen that created them. Pushing another screen of the same kind leaves the first one intact.
+A posted Play Scenario action can still run after the pause menu closes.
+
+The UI takes the scenario intro out of its stack before running its close event. Stop the recording
+and release the backdrop from that entry. Looking up the screen again could affect a different intro
+underneath it. The close path and recorded events use the same cleanup order. The UI releases its
+model lock before calling the game or sound manager.
+
+The game statics report counted 21 thread locals before this pass and 18 afterwards. Run
+`python3 -I tools/port/game_statics.py` to repeat the count.
+
+## Lobby window (batch 48)
+
+The UI thread publishes one of three states. A launched game hides the lobby while its shell
+stays open. Returning shows it again. Only the closed state accepts a new open request, so a
+second request leaves the page and the current visibility alone. The graphics thread and test
+driver can check the state without opening the UI thread's shell.
+
+The window lifecycle test runs on its own atomic value. The 100 Linux lobby, window and drawing
+tests passed, including the LAN and Internet screen checks.

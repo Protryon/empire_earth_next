@@ -16,14 +16,8 @@
 //! Determinism (RUST_PLAN 2.1): the C++'s float operations in order (the corners in the C++'s order, each compared
 //! as it comes), `UMFloor` for the tiles.
 
-// `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there); the C++'s statements as written (its
 // float constants' bits, `x = a + x`, a default point set field by field).
-#![allow(
-    clippy::unnecessary_cast,
-    clippy::approx_constant,
-    clippy::assign_op_pattern,
-    clippy::field_reassign_with_default
-)]
+#![allow(clippy::approx_constant, clippy::assign_op_pattern, clippy::field_reassign_with_default)]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -447,7 +441,7 @@ fn bomb_spent(
     if projectile.fields.category != EEUnitCategory::kUnitCategoryBomb {
         return None;
     }
-    let remaining = unit.map_or(0, |u| u.complex.ammunition as u32);
+    let remaining = unit.map_or(0, |u| u.complex.ammunition);
     Some(remaining < source.fields.ammunition as u32)
 }
 
@@ -583,7 +577,7 @@ pub(super) struct Approach {
 
 impl Approach {
     pub(super) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: &crate::world::unit::Unit) -> Self {
-        let traffic = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.air_traffic_type as i32);
+        let traffic = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.air_traffic_type);
         let path = unit.waypoints.as_deref();
         let count = path.map_or(0, |p| p.len() as i32);
         let m = &unit.physical_model.location.m;

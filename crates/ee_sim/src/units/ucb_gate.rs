@@ -1,9 +1,6 @@
 //! Gate building, replacement and placement. Tile and unit lists belong to the
 //! current query, including nested fits during an editor highlight pass.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;

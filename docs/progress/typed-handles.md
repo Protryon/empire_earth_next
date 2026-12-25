@@ -883,6 +883,16 @@ Further work
   `units/uck_dispatch.rs`, `uc_*`, `ucb_release.rs` and `ucg_sea.rs` still take an `i32` or `i64`.
 - The path tables' owners (`astar/`).
 
+### Recording orders (batch 46)
+
+The physics loop passes the sender's `PlayerId` and the batch's `Framing` to the log. A selection
+updates that player's last group. A command looks up its target through the saved unit number
+(`SavedUnitId`), which can outlive the unit in play. Class names use `ClassId`.
+
+The log still shows the original number when a target is gone. A missing group member still
+occupies one of the first 24 slots. The 22 order and batch tests cover those cases, selections
+through player 16, and the distinction between commands and selections.
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
@@ -992,9 +1002,13 @@ The line left in `ee_sim` is `open` in `ai/lua_host.rs`. It holds the identities
 
 A new kind of key goes in `KeyKind` (`crates/ee_data/src/keys.rs`). Keep the issuer inside the table that owns the objects, not in a static of its own. "None" is `Option<Key>`.
 
-What remains:
+## The last address alias (25 December)
 
-- `gamecpp`'s `P`. Messages, wide and narrow strings, units, players, maps, options and calamities share it. Units, players and classes wait for typed handles from the simulation, strings for owned strings. Messages have their own table and could take a key at any time.
-- `preload_media.rs`: the graphic object and graphic effect handles. The render lists keep the same handle as `u64` (`EeGfxListUnit::head.source`), so both have to change together.
-- `preload.rs`: the player, with `player_class_media` and `records::player_at`.
-- `commands/queue.rs`'s `Action`.
+The remaining `P = usize` declaration in `gamecpp` had no users. It is gone. Messages in the
+game use `NetMessage` and the simulation resolves handles against the supplied world. For the
+two string types see [the string pass](strings.md).
+
+`preload_media` looks up `GraphicObjectHandle` by media index and keeps sound keys in the
+table that owns the sounds. The loader gets the local player's `PlayerId` from the simulation.
+The command queue takes the caller's action type. Play uses `GameAction` and the test that
+replays recorded calls can still use the numbers from the recording.

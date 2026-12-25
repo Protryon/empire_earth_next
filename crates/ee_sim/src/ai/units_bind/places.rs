@@ -115,8 +115,8 @@ pub(super) fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some((id, d, half, bx, by)) = best else { return 0 };
     l.push_integer(id as i64);
     l.push_integer(isqrt_up(d) as i64);
-    l.push_integer((bx as i32 + half) as i64);
-    l.push_integer((by as i32 + half) as i64);
+    l.push_integer((bx + half) as i64);
+    l.push_integer((by + half) as i64);
     4
 }
 
@@ -179,8 +179,8 @@ pub(super) fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let Ok(slot) = usize::try_from(l.to_integer(1)) else { return 0 };
     let (mut gatherers, mut scanned): (i32, i64) = (0, 0);
-    let mut count = [0 as i32; 4];
-    let mut strength = [0 as i32; 4]; // land, sea, air, space
+    let mut count = [0_i32; 4];
+    let mut strength = [0_i32; 4]; // land, sea, air, space
     let Some(n_types) = s.scan(|world, st| {
         let other = input.slot_in(world, slot)?;
         let mut types = std::collections::BTreeMap::<i32, i32>::new();
@@ -233,7 +233,7 @@ pub(super) fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             (e.key, TypeName::read(st, e.id))
         });
         let name = name.resolve(l, s);
-        l.push_integer(key as i64);
+        l.push_integer(key);
         l.set_field(-2, name.as_cstr());
     }
     l.set_field(-2, c"types");

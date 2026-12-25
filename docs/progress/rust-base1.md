@@ -608,3 +608,22 @@ from the original file operations.
 an unavailable selection, a reserved name, missing text and a pause failure. A failed load leaves the
 current edit, upgrades and points alone. A failed save title update leaves the next accepted name in
 save mode. A builder that finds the game already paused leaves that pause in place on close.
+
+## Workspace lints (batch 42)
+
+Sixteen of the 21 crates use the workspace rule that forbids unsafe code. It covers their tests,
+examples and binaries as well as their libraries. The platform and Lua bindings retain their own
+policies. The game denies unsafe code with local exceptions for the legacy symbols. The data library
+still forbids unsafe code. A separate startup benchmark in that package measures allocations.
+
+Clippy found the same 1,454 redundant casts on Linux and the Windows target. The cleanup preserves
+the integer conversions that change width or signedness. At the end of this pass no Rust source file
+in the workspace suppresses `unnecessary_cast` or `useless_conversion`. Removing stale argument-count
+exceptions and passing typed data reduced the lines mentioning `too_many_arguments` from 182 to 144.
+This count includes scopes covering multiple functions.
+
+- The physics model passes the speed inputs together. It still reads the waypoint count after choosing a mode.
+- The map loader takes one file version and one tile coordinate. A generator returns the start position
+  or `None` when the caller must use the origin.
+- The renderer reads the player and yaw from the frame. A message builds its camera move before dispatch.
+  A test pins the turn angle to the same floating-point bits.

@@ -4,7 +4,6 @@
 //! and mini map applied, and the TEST ONLY record of the camera's whole state at the update's start and end.
 //!
 //! The camera runs on the UI thread (the tour exercises it; the app capture profile compares CAMU).
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use super::camera_io::CameraIoHost;
 use ee_sim::world::game_hooks::SharedWorld;
@@ -189,8 +188,8 @@ fn camera_pose(session: &SharedWorld, c: &EeAppCameraFields, phase: u32, elapsed
     for f in [c.fraction, c.rate, c.zoom, c.wait, c.waited, c.turn_yaw, c.turn_pitch] {
         r.f32(f);
     }
-    r.i32(c.mode as i32);
-    r.i32(c.path_index as i32);
+    r.i32(c.mode);
+    r.i32(c.path_index);
     r.u32(camera_flags(c));
     r
 }

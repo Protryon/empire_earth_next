@@ -17,8 +17,6 @@
 //!
 //! Determinism: the original's `float` operations in order, no random draw. Nested additions wait until the current operation completes.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::PlayerHandle;
 use ee_base::fs;
 use std::collections::VecDeque;
@@ -380,7 +378,7 @@ impl EeUnitsPlayerEvents {
             word(u32::from(e.active));
         }
         word(current as u32);
-        word(self.next_index as u32);
+        word(self.next_index);
         word(self.ping.to_bits());
         h
     }

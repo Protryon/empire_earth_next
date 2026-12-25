@@ -1,16 +1,13 @@
 //! Calamity class media, camera and audio presentation, save restoration,
 //! and diagnostic output. Simulation owns cast admission and active orders.
 
-// the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
-// loops, kept as written
+// Keep the original literals, products and loops.
 #![allow(
-    clippy::unnecessary_cast,
     clippy::excessive_precision,
     clippy::approx_constant,
     clippy::neg_multiply,
     clippy::assign_op_pattern,
-    clippy::needless_range_loop,
-    clippy::too_many_arguments
+    clippy::needless_range_loop
 )]
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison)]
@@ -379,9 +376,9 @@ fn media(
         }
         m.present[i] = true;
         let fields = table.read(e, |r| r.fields).unwrap_or_default();
-        m.duration[i] = fields.duration as u32;
+        m.duration[i] = fields.duration;
         m.size[i] = fields.size;
-        m.time1[i] = fields.time1 as u32;
+        m.time1[i] = fields.time1;
     }
     m
 }

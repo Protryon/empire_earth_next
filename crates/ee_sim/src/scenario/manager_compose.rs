@@ -1,7 +1,5 @@
 //! Scenario manager teardown, timed effects, camera control and round capture.
 //! The save format and record filtering live in `stream`.
-// c_long/c_ulong are 32 bits on Windows
-#![allow(clippy::unnecessary_cast)]
 
 use super::store::ScenarioStore;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};

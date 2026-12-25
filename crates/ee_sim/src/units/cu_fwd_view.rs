@@ -3,8 +3,6 @@
 //! manages arena holder counts and writes unit values to the out-of-sync dump.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_body::CuHost;
@@ -307,10 +305,8 @@ impl Relocation for OwnedLiveUnit<'_> {
                 if c.is_some_and(|c| c.fields.tile_size > 1) {
                     return Some((false, class));
                 }
-                let size = map
-                    .unit_regions_ref()
-                    .filter(|_| map.unit_regions_id() == origin.regions)
-                    .map_or(0, |r| r.size() as i32);
+                let size =
+                    map.unit_regions_ref().filter(|_| map.unit_regions_id() == origin.regions).map_or(0, |r| r.size());
                 Some((
                     origin.coords.zip(to).is_some_and(|(from, to)| {
                         within_region(from, to, size)

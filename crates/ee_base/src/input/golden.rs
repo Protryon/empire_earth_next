@@ -54,9 +54,7 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 let mut s = format!("data {} {} {} = {} {}", f[1], count, f[3], result, n);
                 if !null {
                     for r in &out[..n as usize] {
-                        // the trace prints 32 bits; `unsigned long` is 64-bit on LP64 systems
-                        #[allow(clippy::unnecessary_cast)]
-                        let (ofs, data) = (r.offset as u32, r.data as u32);
+                        let (ofs, data) = (r.offset, r.data);
                         s += &format!(" {ofs:x}:{data:x}");
                     }
                 }

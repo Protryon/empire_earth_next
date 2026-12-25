@@ -7,20 +7,58 @@
 //! writes `mCheckCorners` from inside `AcceptTile`, the path manager reads `mFound` and `mSteps`. The machine reads and
 //! writes them through `Host` every time, never caching one across a call into the goal.
 
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::storage::{Storage, NIL, TILE_ACCEPTED, TILE_REJECTED};
+
+/// One candidate step. The first step of a search has no preceding tile.
+/// Signed points preserve probes outside the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileStep {
+    pub from: TilePoint,
+    pub to: TilePoint,
+    pub parent: Option<TilePoint>,
+}
+
+impl TileStep {
+    /// The original modifier used the same off-map point for the first turn and its capture.
+    pub(super) fn modifier_parent(self) -> TilePoint {
+        self.parent.unwrap_or(TilePoint { x: -10000, y: -10000 })
+    }
+
+    /// WallsDoNotBlock and WallPather use this straight or diagonal charge without further modifiers.
+    pub(super) fn base_cost(self) -> i32 {
+        if self.from.x == self.to.x || self.from.y == self.to.y {
+            10
+        } else {
+            14
+        }
+    }
+
+    pub(super) fn turns(self) -> bool {
+        let parent = self.modifier_parent();
+        self.to.x.wrapping_sub(self.from.x) != self.from.x.wrapping_sub(parent.x)
+            || self.to.y.wrapping_sub(self.from.y) != self.from.y.wrapping_sub(parent.y)
+    }
+}
+
+#[cfg(test)]
+pub(super) fn test_step(from: (i32, i32), to: (i32, i32), parent: Option<(i32, i32)>) -> TileStep {
+    let point = |(x, y)| TilePoint { x, y };
+    TileStep { from: point(from), to: point(to), parent: parent.map(point) }
+}
 
 /// The goal and the machine's members, as the C++ machine sees them.
 pub trait Host {
-    /// `G::AcceptTile(x, y, flag)`; `storage` is the machine's own (some goals read it, none writes it)
-    fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool;
-    /// `G::GetCost(from, to)`; `parent` is the current node's parent tile, which the path goals hand their modifier
-    fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, parent: Option<(i32, i32)>) -> i32;
+    /// Check a probe or a candidate destination, including points beyond the map edge.
+    fn accept_tile(&mut self, tile: TilePoint, at_goal: bool) -> bool;
+    /// `G::GetCost(from, to)` also gives the modifier the current node’s parent, when one exists.
+    fn get_cost(&mut self, step: TileStep) -> i32;
     /// `G::Estimate(from, to)`
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32;
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32;
     /// `G::IsGoalNode(node)` (`None`: the C++ NULL)
-    fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool;
+    fn is_goal_node(&mut self, node: Option<TilePoint>) -> bool;
     /// `G::SearchDone(machine)`, given the current node and whether an open node is left (what the path goals read)
-    fn search_done(&mut self, current: Option<(i32, i32)>, has_open: bool);
+    fn search_done(&mut self, current: Option<TilePoint>, has_open: bool);
     /// `G::mSearchFailed`
     fn search_failed(&mut self) -> bool;
     /// `G::mAcceptNearest`
@@ -30,8 +68,8 @@ pub trait Host {
     fn is_rev_limit(&mut self, revs: i32) -> bool;
     fn is_cheaper(&mut self, cost: u32, old: u32) -> bool;
     /// `G::mStartTile`, `G::mGoalTile`
-    fn start_tile(&mut self) -> (i32, i32);
-    fn goal_tile(&mut self) -> (i32, i32);
+    fn start_tile(&mut self) -> TilePoint;
+    fn goal_tile(&mut self) -> TilePoint;
     /// The machine's members.
     fn state(&mut self) -> MachineState;
     fn set_state(&mut self, state: &MachineState);
@@ -66,7 +104,7 @@ pub fn test_tile<H: Host + ?Sized>(st: &mut Storage, host: &mut H, x: u32, y: u3
         if flags & TILE_ACCEPTED != 0 || flags & TILE_REJECTED != 0 {
             result = flags & TILE_ACCEPTED != 0;
         } else {
-            result = host.accept_tile(x as i32, y as i32, false);
+            result = host.accept_tile(TilePoint { x: x as i32, y: y as i32 }, false);
             // the original held the flag's address across the call: the grid is not reallocated by a goal
             let i = (st.width.wrapping_mul(x as i32).wrapping_add(y as i32)) as usize;
             let f = &mut st.flags.as_mut().expect("the tile flags")[i];
@@ -79,18 +117,18 @@ pub fn test_tile<H: Host + ?Sized>(st: &mut Storage, host: &mut H, x: u32, y: u3
 
 /// 0x1d184 `Start`: the start node, the goal tile as the machine's tile
 pub fn start<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> bool {
-    let (sx, sy) = host.start_tile();
-    let result = test_tile(st, host, sx as u32, sy as u32);
+    let start = host.start_tile();
+    let result = test_tile(st, host, start.x as u32, start.y as u32);
     let goal = host.goal_tile();
     with(host, |s| {
-        s.tile_x = goal.0;
-        s.tile_y = goal.1;
+        s.tile_x = goal.x;
+        s.tile_y = goal.y;
     });
-    let (sx, sy) = host.start_tile();
-    let node = st.new_node(sx, sy);
+    let start = host.start_tile();
+    let node = st.new_node(start.x, start.y);
     st.current = node;
     let state = host.state();
-    let estimate = host.estimate(sx, sy, state.tile_x, state.tile_y);
+    let estimate = host.estimate(start, TilePoint { x: state.tile_x, y: state.tile_y });
     let n = &mut st.nodes[node as usize];
     n.path_cost = 0;
     n.estimate = estimate;
@@ -109,7 +147,7 @@ pub fn expand<H: Host + ?Sized>(st: &mut Storage, host: &mut H) {
     loop {
         st.current = st.remove_best_open();
         let cur = st.current;
-        let node = if cur == NIL { None } else { Some((st.node(cur).x, st.node(cur).y)) };
+        let node = st.node_tile(cur);
         if host.is_goal_node(node) {
             with(host, |s| s.found = false);
             break;
@@ -182,7 +220,7 @@ pub fn expand<H: Host + ?Sized>(st: &mut Storage, host: &mut H) {
     }
     if !host.state().found {
         let cur = st.current;
-        let current = if cur == NIL { None } else { Some((st.node(cur).x, st.node(cur).y)) };
+        let current = st.node_tile(cur);
         let has_open = st.has_open();
         host.search_done(current, has_open);
     }
@@ -225,7 +263,7 @@ pub fn restart<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> bool {
         let node = next_node(st, host);
         if node != NIL {
             let (x, y) = (st.node(node).x, st.node(node).y);
-            done = host.accept_tile(x, y, true);
+            done = host.accept_tile(TilePoint { x, y }, true);
             if done {
                 st.path = node;
                 st.current = node;
@@ -248,8 +286,8 @@ pub fn restart<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> bool {
 
 /// Restart's fallback: a node at the start tile with cost 1, the path.
 fn new_start_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H) {
-    let (sx, sy) = host.start_tile();
-    let node = st.new_node(sx, sy);
+    let start = host.start_tile();
+    let node = st.new_node(start.x, start.y);
     st.current = node;
     let n = &mut st.nodes[node as usize];
     n.path_cost = 0;
@@ -283,13 +321,9 @@ pub fn add_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H, parent: i32, x
     let p = *st.node(parent);
     // GetCost reads the current node's parent (the path goals' modifiers)
     let cur = st.current;
-    let cur_parent = if cur != NIL && st.node(cur).parent != NIL {
-        let pp = st.node(st.node(cur).parent);
-        Some((pp.x, pp.y))
-    } else {
-        None
-    };
-    let cost = (host.get_cost(p.x, p.y, x, y, cur_parent) as u32).wrapping_add(p.path_cost as u32);
+    let cur_parent = if cur == NIL { None } else { st.node_tile(st.node(cur).parent) };
+    let step = TileStep { from: TilePoint { x: p.x, y: p.y }, to: TilePoint { x, y }, parent: cur_parent };
+    let cost = (host.get_cost(step) as u32).wrapping_add(p.path_cost as u32);
     let open = st.find_open(x, y);
     let closed = st.find_closed(x, y);
     if open != NIL && !host.is_cheaper(cost, st.node(open).path_cost as u32) {
@@ -307,7 +341,7 @@ pub fn add_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H, parent: i32, x
         st.nodes[node as usize].parent = parent;
         st.nodes[node as usize].path_cost = cost as i32;
         let s = host.state();
-        let estimate = host.estimate(x, y, s.tile_x, s.tile_y);
+        let estimate = host.estimate(step.to, TilePoint { x: s.tile_x, y: s.tile_y });
         let n = &mut st.nodes[node as usize];
         n.estimate = estimate;
         n.cost = (n.estimate as u32).wrapping_add(cost);

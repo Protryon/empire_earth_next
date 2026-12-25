@@ -9,9 +9,6 @@
 //! The manager owns its helpers by value. Dropping it frees them without the world's release (no cure, no unit
 //! dereferenced), as the original's destructor left them; `DestroyContagionHelper` and `Load`'s clear release them.
 
-// the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{CalamityClassHandle, CastHandle, PlayerHandle, UnitHandle};
 use crate::tech::contagion::{self, EeContagionParams};
 use crate::tech::contagion_save::{

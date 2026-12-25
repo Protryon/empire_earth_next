@@ -101,7 +101,7 @@ impl TerrainScan {
     pub(super) fn publish(&mut self, world: &mut crate::World, (area, bounds): (Landform, AStarRect)) {
         match area {
             Landform::Continent(obj) => {
-                let (id, category, count) = (obj.rec.id, obj.rec.category, obj.base.tiles.set.size() as i32);
+                let (id, category, count) = (obj.rec.id, obj.rec.category, obj.base.tiles.set.size());
                 let h = objects::publish_in(world, AreaPayload::Continent(obj));
                 self.continents.insert(id, (h, category, count));
             }
@@ -221,7 +221,7 @@ impl Cm {
             rec.width = p.size as u32;
             rec.height = p.size as u32;
             rec.set_grid(EeAStarCmGrid::ContinentIds, Some(size * size));
-            rec.flags_width = fill.state_ref().next_id as i32;
+            rec.flags_width = fill.state_ref().next_id;
             let w = rec.flags_width as usize;
             rec.set_grid(EeAStarCmGrid::TileFlags, Some(w * w));
         }

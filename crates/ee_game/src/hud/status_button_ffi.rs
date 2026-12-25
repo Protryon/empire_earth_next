@@ -21,7 +21,7 @@ use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::{MouseHost, MouseMode};
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
-use crate::ui_host::{tk_direct, ui14a_direct as game, ui15a_direct};
+use crate::ui_host::{hud_controls as game, screen_actions, tk_direct};
 use crate::ui_runtime::{uit_direct, uit_globals};
 
 struct LiveHost<'a, 'scope> {
@@ -46,7 +46,7 @@ impl<'scope> LiveHost<'_, 'scope> {
         game::current_node(self.call, self.research()?.technology, world)
     }
     fn hot_key_name(&mut self, key: Option<crate::input::hotkeyobj::HotKey>) -> Option<Vec<u8>> {
-        ui15a_direct::sbt_hot_key_name(self.call, key?);
+        screen_actions::sbt_hot_key_name(self.call, key?);
         Some(self.call.text.bytes().to_vec())
     }
 }

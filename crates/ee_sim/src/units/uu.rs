@@ -13,9 +13,8 @@
 //! sorts (`crate::msvc_sort`: an insertion sort up to 32 tiles, the introsort above), the random draws through the host in
 //! the C++'s order and number.
 
-// `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there. The C++'s negated float comparisons
-// (`!(a < b)`) are kept as written: they differ from the flipped comparison for a NaN.
-#![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
+// Negating a float comparison preserves the original result for NaN.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 mod farms;
 mod places;
@@ -84,12 +83,12 @@ pub struct UuComplexFields {
 impl UuComplexFields {
     pub fn from_fields(f: &EeUnitsComplexUnitFields) -> Self {
         Self {
-            garrison_count: f.garrison_count as i32,
-            animation: f.animation as u32,
-            water_state: f.water_state as i32,
-            physics_action: f.current_physics_action as u32,
+            garrison_count: f.garrison_count,
+            animation: f.animation,
+            water_state: f.water_state,
+            physics_action: f.current_physics_action,
             launch_yaw: f.launch_yaw,
-            num_builders: f.num_builders as i32,
+            num_builders: f.num_builders,
             is_built: f.is_built,
         }
     }
@@ -318,7 +317,7 @@ impl UuView {
         &self.0.rts
     }
     pub fn id(&self) -> u32 {
-        self.rts().unit_id as u32
+        self.rts().unit_id
     }
     pub fn tile_x(&self) -> i32 {
         self.rts().tile_or_far()[0]
@@ -333,13 +332,13 @@ impl UuView {
         &self.0.unit
     }
     pub fn hit_points(&self) -> i32 {
-        self.unit_fields().hit_points as i32
+        self.unit_fields().hit_points
     }
     pub fn resource_type(&self) -> ResourceType {
         self.unit_fields().resource_type
     }
     pub fn resource_amount(&self) -> i32 {
-        self.unit_fields().resource_amount as i32
+        self.unit_fields().resource_amount
     }
     pub fn has_complex(&self) -> bool {
         self.0.cx.is_some()
@@ -573,7 +572,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
     }
     fn id(&mut self, obj: Option<UnitHandle>) -> u32 {
         UnitView::from_world_handle(self.0, obj)
-            .map_or_else(|| UuView(EeUnitsUuUnit::default()).id(), |u| u.rts_fields().unit_id as u32)
+            .map_or_else(|| UuView(EeUnitsUuUnit::default()).id(), |u| u.rts_fields().unit_id)
     }
     fn reservation(&mut self, group: GroupId, point: [f32; 3]) -> bool {
         let group = self.0.groups().get(group).expect("live group handle");

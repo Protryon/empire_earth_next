@@ -207,7 +207,6 @@ fn place_resource(map: &mut Map, sites: &mut [Vec<Point>], kind: &ResourceKind, 
 }
 
 /// `PlaceResourcesNear`: a herd's animals on random valid, unclaimed, gentle tiles in the square around a point.
-#[allow(clippy::too_many_arguments)]
 fn place_resources_near(
     map: &mut Map,
     sites: &mut [Vec<Point>],

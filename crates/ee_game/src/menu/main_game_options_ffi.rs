@@ -1,9 +1,6 @@
-//! In-game options on the active iced navigation model. Game effects call the
-//! session services directly. Only the posted Play Scenario flag is shared
-//! across events, and no callback runs while it is borrowed.
+//! In-game options belong to the active pause menu. Game effects call the session services directly.
 
 use crate::iced_ui::ScreenId;
-use std::cell::RefCell;
 
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::nav::{HotKey, Trigger};
@@ -19,16 +16,6 @@ use crate::ui_runtime::{
     ui_objects::{self, UiSignal},
     ui_objects_ffi,
 };
-
-thread_local! {
-    /// The Play Scenario event's posted flag (the UI thread's; borrowed only around its own reads and writes).
-    static MAIN_GAME_OPTIONS: RefCell<MainGameOptions> = const { RefCell::new(MainGameOptions::new()) };
-}
-
-/// One of the menu's events and its result.
-pub(crate) fn dispatch(host: &mut Form, event: OptionsEvent, sim_world: &mut ee_sim::World) {
-    MAIN_GAME_OPTIONS.with(|state| crate::menu::main_game_options::dispatch(host, state, event, sim_world));
-}
 
 /// The menu's open event (`OptionsEvent::Open`, which its opener hangs on the form) run at its screen's push on the
 /// formless host, whose control ops are the top screen's model's.
@@ -58,6 +45,9 @@ impl OptionsHost for Form {
     }
     fn exit_game(&mut self, world: &mut ee_sim::World) {
         game_calls::go_exit(&mut Ffi, world);
+    }
+    fn replace_scenario_posted(&mut self, posted: bool) -> bool {
+        on_model(ScreenId::PauseMenu, |model| model.replace_scenario_posted(posted))
     }
     fn post_event(&mut self, event: MenuEvent) {
         game_calls::post_event(&mut Ffi, event);

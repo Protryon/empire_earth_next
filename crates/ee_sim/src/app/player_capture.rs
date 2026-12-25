@@ -2,7 +2,6 @@
 //! tools/sim_capture.py): the player's id and the game time, FNV-1a digests of its statistics, events, queued
 //! improvements and plain members, then its resources and counts. Read through the world views and the Rust objects
 //! the player holds (the statistics, the events, the queue).
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::units::player::queued_digest;
 use crate::units::player_events::events_digest;
@@ -33,17 +32,17 @@ impl Digest {
 /// wall clock): its maximum, history flag, point count and points.
 pub fn statistics_digest(stats: &EeUnitsPlayerStats, end_time: u32) -> u64 {
     let mut d = Digest::default();
-    d.u32(end_time as u32);
+    d.u32(end_time);
     for (s, series) in Statistic::ALL.into_iter().zip(&stats.series) {
         if matches!(s, Statistic::HotKeys | Statistic::MouseClicks) {
             continue;
         }
-        d.u32(series.max as u32);
+        d.u32(series.max);
         d.u32(series.keep as u32);
         d.u32(series.points.len() as u32);
         for p in &series.points {
-            d.u32(p.value as u32);
-            d.u32(p.time as u32);
+            d.u32(p.value);
+            d.u32(p.time);
         }
     }
     d.0

@@ -3,9 +3,6 @@
 //! over a `UIBackgroundTable` (its only base is its record, `EeUiBgTableFields`). The logic over
 //! [`Cpp`](crate::ui_host::game_cpp::Cpp) is unchanged.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
-#![allow(clippy::unnecessary_cast)]
-
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::app::options_fields::{EeAppOptionsPlayerFields, PlayerKind};
 use ee_sim::ids::LobbySeat;

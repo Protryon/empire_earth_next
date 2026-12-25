@@ -32,14 +32,14 @@ pub(crate) fn option_rules() -> OptionRules {
 /// `EERuleLong` (ee/EERulesWorld.h): a rule number as an unsigned integer, a constant or a dbworld value.
 pub(crate) fn rule_long(n: &ee_data::rules::RuleNumber) -> u32 {
     if n.world_row < 0 {
-        return n.long as i32 as u32;
+        return n.long as u32;
     }
     let e = super::database::data().entry(n.world_row as u32);
     match n.world_value {
         0 => e.float_value as i32 as u32,
         1 => e.float_value2 as i32 as u32,
-        2 => e.long_value as i32 as u32,
-        _ => e.long_value2 as u32,
+        2 => e.long_value as u32,
+        _ => e.long_value2,
     }
 }
 
@@ -139,7 +139,7 @@ pub(super) fn set_defaults(options: &mut GameOptions, catalog: &GeneratorCatalog
 pub(crate) fn map_dimensions(size: u32) -> (i32, i32) {
     let rules = option_rules();
     let sizes = &rules.map_sizes;
-    let tiles = if (size as usize) < sizes.len() { sizes[size as usize].tiles as i32 } else { 0 };
+    let tiles = if (size as usize) < sizes.len() { sizes[size as usize].tiles } else { 0 };
     (tiles, tiles)
 }
 

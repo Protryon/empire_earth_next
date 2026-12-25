@@ -10,6 +10,12 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+# Use this in every crate whose targets can all forbid unsafe code, including tests and tools.
+# ee_base, ee_lua and ee_game_platform contain platform or Lua bindings. ee_game denies it
+# except on legacy symbol names. ee_data forbids it in the library but times a counting allocator in a binary.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
 # wgpu's shader translator at the wgpu crate's version (ee_gx's shader tests)
 [workspace.dependencies.naga]
 version = "27.0.0"

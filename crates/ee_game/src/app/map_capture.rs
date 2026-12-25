@@ -5,7 +5,6 @@
 //! - MAPC: one of EEMap's terrain edits entered from outside the map; when the outermost one returns, its kind and
 //!   arguments and an FNV-1a of the map around its rectangle (the tiles' terrain types, the mesh's tiles, points and
 //!   normals). Nested edits record nothing.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::{Map, MapView};
@@ -81,7 +80,7 @@ pub(crate) fn capture_map_edit(outer: bool, map: &Map, kind: MapEdit, args: [i32
     let mut r = Payload::default();
     r.u32(kind as u32);
     for a in args {
-        r.i32(a as i32);
+        r.i32(a);
     }
     r.hash64(map_rect_hash(view, terrain, rect.map(|v| v as i64)));
     recording.commit(tag(b"MAPC"), &r.0);

@@ -45,7 +45,7 @@ fn the_checksum_sums_bits_ids_and_flags() {
     // the wrap of a 32-bit long
     let big =
         EeCalamityFields { target_unit_id: 0xffff_fff0, originating_unit_id: 0x20, ..EeCalamityFields::default() };
-    assert_eq!(checksum(&big, [0.0; 3], [0, 0]) as i32, 0x10);
+    assert_eq!(checksum(&big, [0.0; 3], [0, 0]), 0x10);
 }
 
 #[test]

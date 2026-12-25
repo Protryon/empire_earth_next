@@ -1,7 +1,6 @@
 //! Allocate game actions, HUD and scenario editor records.
 
 #![cfg(not(test))]
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ui_runtime::world_form::{self, FormKey, FormSpec, Slot};
 

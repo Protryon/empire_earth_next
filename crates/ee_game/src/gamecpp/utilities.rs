@@ -5,7 +5,6 @@
 //!
 //! None of it is simulation code: the sounds, the report, the devices, the camera point and the effects run on the
 //! UI and graphics threads (only a live game reaches them: the tour).
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::CStr;
 

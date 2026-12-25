@@ -1,5 +1,4 @@
 //! Connect the Units tab to placement actions, the world picker and the editor model.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::commands::game_actions::ActionKind;
 use crate::editor::editor_groups::{EditorPage, TabKey};
@@ -122,7 +121,7 @@ impl<'a> Host<'a> {
             _ => return,
         };
         let tiles = build::wall_tiles(start, mouse);
-        crate::ui_host::ui15a_direct::preview_wall_rust(
+        crate::ui_host::screen_actions::preview_wall_rust(
             self.owner,
             self.session,
             &tiles,
@@ -252,7 +251,7 @@ impl UnitHost for Host<'_> {
 
     fn move_build(&mut self, tool: BuildTool, at: Ge2DPoint, sim_world: &mut ee_sim::World) {
         use crate::hud::main_form_ffi::{gate_update, wall_update};
-        crate::ui_host::ui14a_direct::with_form_call(
+        crate::ui_host::hud_controls::with_form_call(
             crate::sim_world::WorldScope::outputs(sim_world),
             crate::ui_runtime::ui_objects::main_game_form(),
             |call| match tool {
@@ -437,7 +436,7 @@ impl UnitHost for Host<'_> {
     }
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World) {
         if let Some(unit) = crate::ui_host::tk_direct::pick_at_mouse(self.owner, 0, sim_world) {
-            crate::ui_host::ui15a_direct::delete_unit(unit, sim_world);
+            crate::ui_host::screen_actions::delete_unit(unit, sim_world);
             crate::gamecpp::unit_dereference(self.owner, unit, sim_world);
         }
     }
@@ -454,7 +453,7 @@ impl UnitHost for Host<'_> {
     fn select_world(&mut self, rect: Option<ee_base::math::types::GeRectangle>, sim_world: &mut ee_sim::World) {
         let mut action =
             GameAction::new(if rect.is_some() { ActionKind::EditorLasso } else { ActionKind::EditorClick });
-        crate::ui_host::ui14a_direct::select_world(
+        crate::ui_host::hud_controls::select_world(
             self.owner,
             &mut action,
             rect,
@@ -486,7 +485,7 @@ impl UnitHost for Host<'_> {
             let record = world.class(class);
             let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,
-                UnitSort::Epoch => class.fields.epoch as i32,
+                UnitSort::Epoch => class.fields.epoch,
                 UnitSort::Family => class.fields.family.raw(),
             });
             let name = record.map_or(0, |class| i64::from(class.fields.name_string_id));

@@ -8,9 +8,6 @@
 //! The capture records (EVRN, EVAT, EVUN's unit steps and walks, EVHP) are built here with the C++'s bytes: the
 //! player's and the upgrade's blocks are the records `EETechCapturePlayer` and `EETechCaptureUpgrade` wrote.
 
-// the C++ member names; c_long/c_ulong are 32 bits on Windows
-#![allow(clippy::unnecessary_cast)]
-
 mod edits;
 mod roster;
 mod run;

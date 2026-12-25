@@ -3,7 +3,6 @@
 //! (sed_run.rs: an action of its own in the UI thread's action queue, so under the world's write lock, as every
 //! editor action runs, then a marker; the clock pinned by step). The language is [`super::editor`]'s; the objects are
 //! reached through [`super::sed_host`].
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 #[cfg(not(test))]
 use crate::editor::editor_groups::EditorPage;
@@ -369,7 +368,7 @@ fn put_ghosts(
         let px = gx as f32 + half;
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
-        if x::has_tile(gx as i32, gy as i32, sim_world) {
+        if x::has_tile(gx, gy, sim_world) {
             let map = crate::gamecpp::map::map_in(sim_world);
             // the tile under the point exists
             pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
@@ -391,7 +390,7 @@ fn put_ghosts(
         }) else {
             continue;
         };
-        if !x::has_tile(gx as i32, gy as i32, sim_world) {
+        if !x::has_tile(gx, gy, sim_world) {
             ({
                 let world = &mut *sim_world;
                 if let Some(ghost) = world.ghost_mut(id) {
@@ -725,7 +724,7 @@ fn with_command(
                     let w = &mut *sim_world;
                     if let Some(ghost) = id.and_then(|id| w.ghost_mut(id)) {
                         ghost.transformation = t;
-                        (ghost.fields.tile_x, ghost.fields.tile_y) = (l(1) as i32, l(2) as i32);
+                        (ghost.fields.tile_x, ghost.fields.tile_y) = (l(1), l(2));
                         ghost.fields.can_place = true;
                     }
                 });
@@ -797,7 +796,7 @@ fn with_command(
                 let player = gc::records::player_in(sim_world, slot as usize);
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
-                    ee_sim::ids::ClassId::from_record(l(2) as i32),
+                    ee_sim::ids::ClassId::from_record(l(2)),
                     player,
                     f(5),
                     false,
@@ -975,7 +974,7 @@ fn with_command(
                     }
                     "slide" => {
                         #[cfg(not(test))]
-                        crate::editor::editor_tabsx::update_condition_hour(x::editor(), |hour| hour.set(l(4) as i32));
+                        crate::editor::editor_tabsx::update_condition_hour(x::editor(), |hour| hour.set(l(4)));
                     }
                     _ =>
                     {
@@ -997,7 +996,7 @@ fn with_command(
                     }
                     "slide" => {
                         #[cfg(not(test))]
-                        crate::editor::editor_form_ffi::update_effect_slider(x::editor(), i, |s| s.set(l(4) as i32));
+                        crate::editor::editor_form_ffi::update_effect_slider(x::editor(), i, |s| s.set(l(4)));
                     }
                     _ => {
                         #[cfg(not(test))]
@@ -1182,13 +1181,11 @@ fn with_command(
             if c == "slider" {
                 match trigger_slider(w1, x::editor_snapshot().trigger_draft.effect_slider_start) {
                     Some(TriggerSlider::Hour) => {
-                        return crate::editor::editor_tabsx::update_condition_hour(x::editor(), |hour| {
-                            hour.set(l(2) as i32)
-                        })
+                        return crate::editor::editor_tabsx::update_condition_hour(x::editor(), |hour| hour.set(l(2)))
                     }
                     Some(TriggerSlider::Effect(index)) => {
                         return crate::editor::editor_form_ffi::update_effect_slider(x::editor(), index, |s| {
-                            s.set(l(2) as i32)
+                            s.set(l(2))
                         })
                     }
                     None => {}
@@ -1198,7 +1195,7 @@ fn with_command(
                 }) {
                     return crate::editor::editor_form_ffi::update_model(x::editor(), |model| {
                         if let Some(field) = SliderField::by_id(id) {
-                            model.player_slider(field).set(l(2) as i32);
+                            model.player_slider(field).set(l(2));
                         }
                     });
                 }
@@ -1603,7 +1600,7 @@ fn with_command(
                         placement_ffi::wall_build(target().0, &tools.wall, sim_world);
                     }
                     "gate" => {
-                        let (x, y, direction) = (l(2) as i32, l(3) as i32, l(4) as i32);
+                        let (x, y, direction) = (l(2), l(3), l(4));
                         tools.gate.set(|g| {
                             g.tile_x = x;
                             g.tile_y = y;
@@ -1748,7 +1745,7 @@ fn with_command(
             }
             #[cfg(not(test))]
             match x::unit_list_control(w1) {
-                Some(0x3f4) => return crate::ui_host::ui15a_direct::remove_cargo(x::editor(), sim_world),
+                Some(0x3f4) => return crate::ui_host::screen_actions::remove_cargo(x::editor(), sim_world),
                 Some(0x3f1) => {
                     return crate::editor::editor_unit_ffi::send_unit_event(
                         x::tab(EditorPage::Units),
@@ -2003,7 +2000,7 @@ fn with_command(
                     x::form_call(FormCommand::ClearSelection, sim_world);
                 }
                 _ => {
-                    let id = unit_ref(w.get(2).map_or("", |s| s.as_str()), sim_world) as u32;
+                    let id = unit_ref(w.get(2).map_or("", |s| s.as_str()), sim_world);
                     let u = {
                         let world = &*sim_world;
                         ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)

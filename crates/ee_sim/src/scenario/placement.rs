@@ -5,8 +5,6 @@
 //! The membership tests the original made with `std::find` over vectors are set lookups here (the same
 //! answers; no set is ever iterated).
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::host::ScenarioRead;
 use std::collections::HashSet;
