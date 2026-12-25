@@ -65,3 +65,15 @@ Final checks on `bd0e0a148b` on December 19, 2026
 - The release LAN fixture passed direct join, two-way staging chat, launch and play. The live tour passed input and view checks with all 54 distinct trace lines matching.
 - The release editor produced all 9,358 expected lines byte for byte. The trace numbers threads by first access. Under parallel load a view read can precede the version lookup and split a repeat count. That run matched a pre-change trace with the same startup order (25,317 lines). A repeat with CPU affinity limited to one core matched the original 25,315 ordered trace lines. Both produced identical editor output.
 - The release seed-2 simulation ran for 2,700 game seconds and matched all 3,086 baseline checksum samples byte for byte. Loading the save taken at 600,000 ms matched all 2,400 remaining samples starting at offset 686.
+
+## Editor map updates (batch 47)
+
+A `PaintRect` includes both end tiles. Painting starts on the highest row, proceeds left to
+right and then descends. A `CliffBounds` scan visits a column at a time and stops before the
+top and right edges. The editor expands the paint area by the existing margin when it requests
+a cliff scan. A negative corner remains signed until the scan clips it to the map.
+
+The editor, random map adapter and simulation share these types. Terrain changes take a
+`TilePoint` and vertex color changes take a `ColorSetId`. The capture still writes the same
+coordinate fields in the same order. All 15 simulation map tests and 41 game map and editor
+tests passed on Linux.
