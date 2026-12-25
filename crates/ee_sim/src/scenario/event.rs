@@ -18,7 +18,8 @@ mod table;
 
 use crate::game_ids::TerrainType;
 use crate::ids::{
-    ClassId, PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle,
+    AreaEffectId, ClassId, PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, TechnologyId, UnitClassHandle,
+    UnitHandle,
 };
 use std::os::raw::c_uchar;
 use std::sync::{
@@ -90,7 +91,7 @@ pub struct EeScenarioEvEffect {
     /// +0x34 an EEButtonObject index (kind 1)
     pub button: i32,
     /// +0x38 an EEAEManager index (kind 2)
-    pub area_effect: i32,
+    pub area_effect: AreaEffectId,
     pub terrain_type: i32,
     pub unused2: i32,
     /// +0x44 (RunEffect 0x1ca7cf: while loading (gLoadingSavedGame) only effects with 1 run)
@@ -132,7 +133,7 @@ impl EeScenarioEvEffect {
             attribute: i32_at(44),
             sound_id: i32_at(48),
             button: i32_at(52),
-            area_effect: i32_at(56),
+            area_effect: AreaEffectId::new(i32_at(56)),
             terrain_type: i32_at(60),
             unused2: i32_at(64),
             run_on_load: b[68],
@@ -367,7 +368,7 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
     }
     out.extend_from_slice(&f.camera_focus.to_le_bytes());
     for v in f.area_effect_templates {
-        out.extend_from_slice(&v.to_le_bytes());
+        out.extend_from_slice(&v.raw().to_le_bytes());
     }
     out.extend_from_slice(&f.wonder_unit_set.to_le_bytes());
     for v in f.gather_times {

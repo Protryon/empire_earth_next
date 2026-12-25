@@ -6,7 +6,7 @@ use super::{
     calamity_class::ClassSnapshot,
     calamity_record::OrderMedia,
 };
-use crate::ids::{AreaEffectHandle, CastHandle, UnitHandle, UnitId};
+use crate::ids::{AreaEffectHandle, AreaEffectId, CastHandle, UnitHandle, UnitId};
 use crate::tech_consts::EEAreaEffectKind;
 use crate::units::{
     rec,
@@ -22,7 +22,7 @@ use ee_data::known;
 use std::sync::Arc;
 
 /// The area effect of a cloaked capitol.
-const CLOAK_TEMPLATE: u32 = ee_data::known::area_effect::CLOAKING_FROM_CAPITOL as u32;
+const CLOAK_TEMPLATE: AreaEffectId = ee_data::known::area_effect::CLOAKING_FROM_CAPITOL;
 
 pub(super) struct Cloak {
     caster: UnitId,
@@ -157,8 +157,8 @@ mod tests {
             EeAreaEffectTemplateFields { kind: Some(EEAreaEffectKind::kAreaEffectCloaking), ..Default::default() },
             Default::default(),
         );
-        let mut slots = vec![None; CLOAK_TEMPLATE as usize + 1];
-        slots[CLOAK_TEMPLATE as usize] = Some(template);
+        let mut slots = vec![None; CLOAK_TEMPLATE.raw() as usize + 1];
+        slots[CLOAK_TEMPLATE.raw() as usize] = Some(template);
         world.area_templates = slots;
     }
 

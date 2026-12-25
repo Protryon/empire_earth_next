@@ -12,12 +12,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
+use crate::unit_ids::WonderPower;
 use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerEdit, PlayerHost};
 use crate::world::game_hooks::GameWorld;
-
-/// `mWonders`' count of power `i[0]` (the Rust list: player_units.rs)
-const POWER_ENEMY_SIGHT: i32 = 5;
 
 /// Save loading fills ally lists before the players occupy their slots.
 /// The old game can still own those same player IDs. References are not
@@ -267,9 +265,7 @@ impl Relations for PlayerEdit<'_> {
         }
     }
     fn enemy_sight_powers(&self) -> usize {
-        self.world
-            .player_by_handle(self.player)
-            .map_or(0, |pl| pl.fields.wonder_state.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT).count())
+        self.world.player_by_handle(self.player).map_or(0, |pl| pl.fields.wonder_state.count(WonderPower::EnemySight))
     }
     fn reconcile(&mut self, other: PlayerHandle, change: TeamChange) -> bool {
         Reconcile { other, change }.apply_in(self.world)

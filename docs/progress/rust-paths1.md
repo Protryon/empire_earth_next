@@ -140,6 +140,10 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 35. A special power of a civilization is `CivPower`. It has two numbers, 38 apart: its own, which the record and the recordings hold, and its row in dbcivpowers, which the rules name (`of_row`, `row`). The powers that the code names are `known::civ_power`, and the game compares them with the table when it loads it; `EECivPowerID` and the constants beside it are gone.
 
+36. An area effect is `AreaEffectId`, its row in dbareaeffect. The slots of a unit type keep any number, because the effect of an event sets it and a save holds it; one without a row has no template (`World::area_template`) and no radius (`World::area_radius`). A saved area effect keeps the place of its template and the template's own number, and the load compares both.
+
+37. What a wonder does for its player is `WonderPower`; a number of the table that names none is `None`.
+
 ## Left
 
 Nothing of the handles is left: the lists of the searches, the contacts, the formations, a player's upgrades and the graphic objects have their types since the lanes `rust-handles2`, `rust-players1` and the model lanes. The counts above are from the day this lane's part landed. The unit types that stay numbers are in item 33.

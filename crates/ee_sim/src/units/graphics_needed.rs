@@ -1,8 +1,8 @@
 //! The graphics that players are about to see: the preloader loads them, so that few graphics load at their first
 //! drawing. This only reads the World, and nothing in the simulation depends on the result.
 
-use crate::ids::CalamityId;
 use crate::ids::TechnologyId;
+use crate::ids::{AreaEffectId, CalamityId};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -118,7 +118,7 @@ impl<'w> GraphicsNeeded<'w> {
             let Some(effect) = step.and_then(|step| step.effect) else { continue };
             match effect.kind() {
                 Some(Effect::kTechEffectAttribute) if effect.attribute == ATTRIBUTE_AREA_EFFECT => {
-                    self.area_template(effect.area_effect as u32);
+                    self.area_template(effect.area_effect);
                 }
                 Some(Effect::kTechEffectUnitModel) => {
                     if let Some(row) = world.graphics().at_index(effect.media_index as u32) {
@@ -162,7 +162,7 @@ impl<'w> GraphicsNeeded<'w> {
             Some(upgrade) => {
                 self.object(upgrade.links.model);
                 for template in upgrade.fields.area_effect_templates {
-                    self.area_template(template as u32);
+                    self.area_template(template);
                 }
             }
             None => self.object(class.links.model),
@@ -187,8 +187,8 @@ impl<'w> GraphicsNeeded<'w> {
         }
     }
 
-    fn area_template(&mut self, index: u32) {
-        let Some(links) = self.world.area_template(index).map(|template| template.links) else { return };
+    fn area_template(&mut self, id: AreaEffectId) {
+        let Some(links) = self.world.area_template(id).map(|template| template.links) else { return };
         for effect in [links.graphic_effect, links.graphic_effect18].into_iter().flatten() {
             self.effect(Some(effect));
         }

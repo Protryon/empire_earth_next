@@ -1650,7 +1650,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             c.is_vital = vital;
             c.technology = TechnologyId::from_record(tech);
             if id == 245 {
-                c.wonder_bonus = 6;
+                c.wonder_power = Some(ee_sim::unit_ids::WonderPower::Healing);
                 c.wonder_unit_set = 54;
             }
             let map = world.map_mut().unwrap();

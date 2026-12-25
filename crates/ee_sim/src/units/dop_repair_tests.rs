@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::AreaEffectId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 
@@ -391,7 +392,7 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
         world.area_templates.push(template);
     }
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.area_effect_templates = [2, 0, -1, 1];
+    stats.fields.area_effect_templates = [2, 0, -1, 1].map(AreaEffectId::new);
     let stats = world.register_upgrade(stats);
     let goals: Vec<_> = [true, false, true, true]
         .into_iter()

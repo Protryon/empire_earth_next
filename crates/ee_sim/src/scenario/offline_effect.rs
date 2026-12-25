@@ -895,7 +895,9 @@ impl TimedEffect {
                         // scenario conditions and stance edits need the same rules.
                         let inconsistent = inputs.population.zip(world.population_rules).is_some_and(|(a, b)| a != b);
                         let missing_limit = inputs.population.or(world.population_rules).is_none()
-                            && world.players().any(|(_, p)| p.fields.wonder_state.powers.contains(&4));
+                            && world.players().any(|(_, p)| {
+                                p.fields.wonder_state.powers.contains(&crate::unit_ids::WonderPower::Population)
+                            });
                         let sight = || world.players().filter(|(_, p)| p.rts.save_vis_map);
                         let missing_lists = sight().nth(1).is_some() && sight().any(|(_, p)| p.lists.is_none());
                         if inconsistent || missing_limit || missing_lists {

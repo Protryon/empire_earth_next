@@ -739,7 +739,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         p.rts.save_vis_map = true;
         p.lists = Some(Box::default());
         if wonder_with_rules.is_some() {
-            p.fields.wonder_state.powers.push(4);
+            p.fields.wonder_state.powers.push(ee_sim::unit_ids::WonderPower::Population);
         }
         p.saved.enemies[1] = 1;
         p.saved.resource_caps[2] = 0;

@@ -16,7 +16,7 @@ use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
 #[cfg(not(test))]
 use crate::tech_tree_ids::EETechKind;
 #[cfg(not(test))]
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, WonderPower};
 #[cfg(not(test))]
 use ee_data::known;
 
@@ -508,7 +508,8 @@ fn installed_building(
         }
     }
     if wonder
-        && (c.wonder_bonus != 6 || crate::app::unit_sets::set_handle_in(world, c.wonder_unit_set as usize).is_none())
+        && (c.wonder_power != Some(WonderPower::Healing)
+            || crate::app::unit_sets::set_handle_in(world, c.wonder_unit_set as usize).is_none())
     {
         return false;
     }

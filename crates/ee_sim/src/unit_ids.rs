@@ -84,6 +84,38 @@ impl core::ops::BitOrAssign for Domains {
     }
 }
 
+/// What a wonder does for its player: the column `mWonderBonus`. Any other number, 0 as a rule, does nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WonderPower {
+    /// The Tower of Babylon: a priest converts the units around his target too.
+    AreaConversion = 1,
+    /// The Ishtar Gates: more hit points for the units of the wonder's set.
+    HitPoints = 2,
+    /// The lighthouses: the wonder itself sees far.
+    FarSight = 3,
+    /// The Coliseum: a higher population limit for its player and his allies, a lower one for the others.
+    Population = 4,
+    /// The Library of Alexandria: its player sees what his enemies see.
+    EnemySight = 5,
+    /// The Temple of Zeus: the units of the wonder's set heal.
+    Healing = 6,
+}
+
+impl WonderPower {
+    /// The power with this number in the table.
+    pub const fn from_record(number: i32) -> Option<Self> {
+        Some(match number {
+            1 => Self::AreaConversion,
+            2 => Self::HitPoints,
+            3 => Self::FarSight,
+            4 => Self::Population,
+            5 => Self::EnemySight,
+            6 => Self::Healing,
+            _ => return None,
+        })
+    }
+}
+
 /// What a unit's class is for the player: `kind_flags`, one kind by its category and what may carry it. A group holds
 /// its units' together; the pointer, the right click's order and the group's buttons are chosen by them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -512,7 +512,7 @@ pub(super) fn apply_class(
             *result = 0;
             if class.is_some() {
                 if let Some(u) = records.fields(upgrade) {
-                    u.area_effect_templates[0] = e.area_effect as i32;
+                    u.area_effect_templates[0] = e.area_effect;
                 }
                 return follow(UnitWork::Area);
             }

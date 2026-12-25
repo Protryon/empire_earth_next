@@ -512,14 +512,7 @@ impl PlaceHost for Game<'_> {
     }
     fn effect_radii(&mut self, class: ClassId) -> [Option<f32>; 4] {
         players::Upgrade(Owner::Player(self.ctx.player), class)
-            .read_in(self.world, |world, u| {
-                u.fields.area_effect_templates.map(|index| {
-                    (index != 0).then(|| {
-                        let t = world.area_template(index as u32).expect("live area template");
-                        t.fields.radius
-                    })
-                })
-            })
+            .read_in(self.world, |world, u| u.fields.area_effect_templates.map(|index| world.area_radius(index)))
             .unwrap_or_default()
     }
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records

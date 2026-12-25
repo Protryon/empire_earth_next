@@ -9,7 +9,7 @@ pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
 use ee_data::known;
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaEffectHandle, GraphicObjectHandle, UnitHandle};
+use crate::ids::{AreaEffectHandle, AreaEffectId, GraphicObjectHandle, UnitHandle};
 use crate::tech::area_effect::{
     self as ae, AreaModify, EeAreaEffectFields, EeAreaEffectTemplateFields, PlayerRelation, UnitEffectList,
 };
@@ -28,9 +28,9 @@ pub struct AreaVariant {
 }
 
 impl AreaVariant {
-    pub fn capture(world: &crate::World, index: u32) -> Self {
+    pub fn capture(world: &crate::World, id: AreaEffectId) -> Self {
         Self {
-            template: world.area_template(index).cloned(),
+            template: world.area_template(id).cloned(),
             morale: crate::world::view::game_variant(world).map(|variant| variant.morale_bonus),
         }
     }
@@ -446,8 +446,14 @@ impl ae::EeAreaEffectData {
 }
 
 impl crate::World {
-    pub fn area_template(&self, index: u32) -> Option<&AreaTemplate> {
-        self.area_templates.get(index as usize)?.as_ref()
+    pub fn area_template(&self, id: AreaEffectId) -> Option<&AreaTemplate> {
+        self.area_templates.get(usize::try_from(id.raw()).ok()?)?.as_ref()
+    }
+
+    /// The radius of the area effect that a unit type names. A unit type may name none (0 or -1) or one that the data
+    /// does not have: the effect of an event or a mod sets any number, and a save keeps it.
+    pub fn area_radius(&self, id: AreaEffectId) -> Option<f32> {
+        Some(self.area_template(id)?.fields.radius)
     }
 
     /// The template references own only graphic records. Actual effects

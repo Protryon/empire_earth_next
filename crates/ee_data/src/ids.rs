@@ -108,6 +108,24 @@ impl FamilyId {
     }
 }
 
+/// An area effect, such as healing or a rise of morale around a unit: its row in dbareaeffect. The default, 0, is the row
+/// "None". The slots of a unit type, a save and the effects of events may hold any number, also -1 for none, and keep it:
+/// one without a row has no template.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct AreaEffectId(i32);
+
+impl AreaEffectId {
+    /// The area effect of this row.
+    pub const fn new(row: i32) -> Self {
+        Self(row)
+    }
+
+    /// Its row as the data and the saves write it.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+}
+
 /// A calamity or spell: its row in dbcalamity, and the place of its class among the loaded calamity classes.
 #[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct CalamityId(u16);

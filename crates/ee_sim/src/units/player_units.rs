@@ -30,7 +30,7 @@ pub(crate) mod wonders;
 use crate::ids::{ClassId, MapHandle, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::{AiKind, EEUnitCategory};
+use crate::unit_ids::{AiKind, EEUnitCategory, WonderPower};
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 use ee_data::known;
@@ -48,13 +48,13 @@ pub struct EeUnitsPlayerUnit {
     /// `GetComplexUnit()`
     pub complex: Option<UnitHandle>,
     /// the class (`unit_class`): `unit_type`, `technology`, `GetPopulationCost()`, `category`, `ai_kind`,
-    /// `wonder_bonus`, `wonder_unit_set`
+    /// `wonder_power`, `wonder_unit_set`
     pub unit_type: ClassId,
     pub technology: Option<TechnologyId>,
     pub population: i32,
     pub category: Option<EEUnitCategory>,
     pub ai_kind: AiKind,
-    pub wonder_bonus: i32,
+    pub wonder_power: Option<WonderPower>,
     pub wonder_unit_set: i32,
     /// the class's `IsLandBuilding()`, `is_vital`, `is_inactive`, `blocks_tile`, `is_wall`, `is_tree`
     pub land_building: bool,
@@ -1199,7 +1199,12 @@ impl super::player::PlayerQuery for ImprovedUnits {
 }
 
 impl EeUnitsPlayerWonders {
-    fn remove_power(&mut self, power: i32) {
+    /// How many of the player's wonder types give this power.
+    pub fn count(&self, power: WonderPower) -> usize {
+        self.powers.iter().filter(|&&p| p == power).count()
+    }
+
+    fn remove_power(&mut self, power: WonderPower) {
         if let Some(i) = self.powers.iter().position(|&p| p == power) {
             self.powers.remove(i);
         }
@@ -2264,7 +2269,10 @@ pub fn apply_share_bonus(
         .map(|i| {
             let id = crate::ids::PlayerId::from_index(i)?;
             let pl = world.player(id)?;
-            Some(ShareView { holds: pl.fields.wonder_state.powers.contains(&4), enemies: pl.saved.enemies })
+            Some(ShareView {
+                holds: pl.fields.wonder_state.powers.contains(&WonderPower::Population),
+                enemies: pl.saved.enemies,
+            })
         })
         .collect();
     for i in 1..num_players {
@@ -2290,7 +2298,7 @@ pub fn share_bonus_records(
         .iter()
         .map(|p| {
             p.as_ref().map(|(saved, fields)| ShareView {
-                holds: fields.wonder_state.powers.contains(&4),
+                holds: fields.wonder_state.powers.contains(&WonderPower::Population),
                 enemies: saved.enemies,
             })
         })
@@ -2300,11 +2308,6 @@ pub fn share_bonus_records(
         let change = share_change(share_balance(&views, i), remove, bonus, bonus2, limit);
         fields.share_bonus = fields.share_bonus.wrapping_add(change);
     }
-}
-
-/// Whether the player holds wonder power `power` (`std::find` over `mWonderPowers`; SetDiplomaticStance's test).
-pub fn wonders_count(wonders: &EeUnitsPlayerWonders, power: i32) -> u32 {
-    wonders.powers.iter().filter(|&&p| p == power).count() as u32
 }
 
 #[cfg(test)]

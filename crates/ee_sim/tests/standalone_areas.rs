@@ -2,7 +2,7 @@
 //! receiving world regenerates templates and owners before its first tick.
 use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
-use ee_sim::ids::{CalamityClassHandle, CalamityId};
+use ee_sim::ids::{AreaEffectId, CalamityClassHandle, CalamityId};
 use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
@@ -32,8 +32,10 @@ fn native_area_templates_preserve_disabled_slots_and_reject_truncated_rows() {
     bytes.extend(row);
     assert!(world.install_native_area_templates(&bytes[..bytes.len() - 1]).is_err());
     world.install_native_area_templates(&bytes).unwrap();
-    assert!(world.area_template(0).is_none());
-    assert_eq!(world.area_template(1).unwrap().fields.id, 7);
+    assert!(world.area_template(AreaEffectId::default()).is_none());
+    assert_eq!(world.area_template(AreaEffectId::new(1)).unwrap().fields.id, 7);
+    // a unit type may name no area effect, or one that the data does not have
+    assert_eq!([-1, 0, 1, 2].map(|index| world.area_radius(AreaEffectId::new(index))), [None, None, Some(0.0), None]);
     assert!(world.install_native_area_templates(&bytes).is_err());
 }
 
@@ -80,7 +82,7 @@ fn replace_healing_template(
     modify: impl FnOnce(&mut ee_sim::tech::area_effect::EeAreaEffectTemplateFields),
 ) {
     let areas = &world.shared.areas;
-    let t = world.area_template(1).unwrap();
+    let t = world.area_template(AreaEffectId::new(1)).unwrap();
     let mut fields = t.fields;
     modify(&mut fields);
     let replacement = areas.template_from_parts(fields, t.links);
@@ -133,9 +135,9 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
                 None,
             );
             let variant = store.update(|world| {
-                let index = world.area_templates.len() as u32;
+                let id = AreaEffectId::new(world.area_templates.len() as i32);
                 world.area_templates.push(template);
-                AreaVariant::capture(world, index)
+                AreaVariant::capture(world, id)
             });
             store.update(|sim_world| areas.install_generated(&store, handle, variant, sim_world).unwrap())
         });
@@ -159,14 +161,14 @@ fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
         }
         world.active_area_effects.items.extend([heal, morale]);
         world.units_mut().get_mut(key).unwrap().complex.affecting_area_effects.items.push(heal);
-        (AreaCheckpoint::capture(world).unwrap(), Arc::downgrade(world.area_template(1).unwrap()))
+        (AreaCheckpoint::capture(world).unwrap(), Arc::downgrade(world.area_template(AreaEffectId::new(1)).unwrap()))
     });
     assert_eq!(template.strong_count(), 2);
     store.update(World::clear);
     let (key, handle) = store.update(|world| {
         assert!(world.active_area_effects.is_empty());
         assert_eq!(template.strong_count(), 1);
-        assert!(Arc::ptr_eq(world.area_template(1).unwrap(), &template.upgrade().unwrap()));
+        assert!(Arc::ptr_eq(world.area_template(AreaEffectId::new(1)).unwrap(), &template.upgrade().unwrap()));
         let mut unit = Box::new(Unit::new(true));
         unit.rts.unit_id = ID;
         let (key, handle) = world.units_mut().insert(unit, false);
@@ -530,7 +532,7 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     target.retire();
     let second = target.store.update(|world| {
         world.install_legacy_physics(EeUnitsPhysicsSaved { area_effects_clock: 875., ..world.saved_physics() });
-        let t = world.area_template(1).unwrap();
+        let t = world.area_template(AreaEffectId::new(1)).unwrap();
         let mut fields = t.fields;
         fields.id += 1;
         let bad = world.shared.areas.template_from_parts(fields, t.links);

@@ -314,7 +314,7 @@ fn template_lifetime_spans_the_last_effect() {
     };
     world.area_templates = vec![Some(make(None, Default::default())), None];
     for i in 0..3 {
-        let template = world.area_template(i).cloned();
+        let template = world.area_template(AreaEffectId::new(i)).cloned();
         assert!(world.area_effects.construct(template, || panic!()).is_none());
     }
     let healing = world
@@ -332,12 +332,12 @@ fn template_lifetime_spans_the_last_effect() {
     let sound = GraphicObjectHandle::fixture(8);
     let links = EeAreaEffectTemplateLinks { graphic_effect: None, graphic_effect18: Some(g), media: Some(sound) };
     world.area_templates[0] = Some(make(Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings), links));
-    let template = world.area_template(0).unwrap();
+    let template = world.area_template(AreaEffectId::default()).unwrap();
     let weak = std::sync::Arc::downgrade(template);
     let (_, indices, media_id) = records.capture_template(template);
     assert_eq!((indices, media_id), ([-1, 1], 8));
     records.graphic_effects.replace(Vec::new());
-    let head = AreaEffects::prepare(world.area_template(0).cloned(), || 2).unwrap();
+    let head = AreaEffects::prepare(world.area_template(AreaEffectId::default()).cloned(), || 2).unwrap();
     world.release_area_templates();
     let effect = world.area_effects.effects.insert(head);
     assert_eq!(weak.strong_count(), 1);

@@ -95,6 +95,7 @@ pub fn set_max_velocity(u: &mut EeUnitsUnitClassUpgradeFields, c: &EeUnitsUnitCl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::AreaEffectId;
 
     fn class() -> Box<EeUnitsUnitClassFields> {
         let mut c = Box::<EeUnitsUnitClassFields>::default();
@@ -117,7 +118,7 @@ mod tests {
         c.regeneration = 2;
         c.can_fire_over_walls = true;
         c.converts_priests = true;
-        c.area_effect_templates = [9, 8, 7, 6];
+        c.area_effect_templates = [9, 8, 7, 6].map(AreaEffectId::new);
         c.wonder_unit_set = 11;
         c.terrain_types[0] = true;
         c.terrain_types[3] = true;
@@ -145,7 +146,7 @@ mod tests {
         assert_eq!((u.range, u.launch_speed), (6.0, 1.5));
         assert!(!u.is_initialized);
         init_finish(&mut u, &c);
-        assert_eq!((u.area_effect_templates, u.wonder_unit_set), ([9, 8, 7, 6], 11));
+        assert_eq!((u.area_effect_templates, u.wonder_unit_set), ([9, 8, 7, 6].map(AreaEffectId::new), 11));
         assert!(u.is_initialized);
         assert_eq!(u.camera_focus, 0.5);
         assert_eq!(u.terrain_mask, 1 | 8 | 0x1_0000 | 0x4000);

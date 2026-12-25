@@ -13,7 +13,7 @@ use crate::astar::{
     request,
 };
 use crate::formations::FormationKind;
-use crate::ids::GroupId;
+use crate::ids::{AreaEffectId, GroupId};
 use crate::ids::{
     ClassId, GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey,
 };
@@ -228,8 +228,8 @@ impl GroupRecords for World {
     fn selection_pair(&self, _player: impl PlayerKey) -> SelectionPair {
         SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
-    fn area_effect_radius(&self, _template: i64) -> f32 {
-        2.0
+    fn area_effect_radius(&self, template: AreaEffectId) -> Option<f32> {
+        (1..=3).contains(&template.raw()).then_some(2.0)
     }
     fn current_selection(&self) -> Option<(PlayerHandle, Option<GroupId>)> {
         Some((self.current?, self.selected))
@@ -1740,7 +1740,8 @@ fn a_unit_type_only_change_does_not_refresh_members() {
     let before = UpgradeValues { unit_type: ClassId::new(4), ..Default::default() };
     let after = UpgradeValues { unit_type: ClassId::new(7), ..before };
     assert!(UpgradeBatch::prepare(&w, PLAYER, before, after).is_none());
-    assert!(UpgradeBatch::prepare(&w, PLAYER, before, UpgradeValues { kind: 1, ..after }).is_some());
+    assert!(UpgradeBatch::prepare(&w, PLAYER, before, UpgradeValues { area_effect: AreaEffectId::new(1), ..after })
+        .is_some());
 }
 
 #[test]
@@ -2477,7 +2478,7 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
     let u = w.u(building);
     u.category = Some(EEUnitCategory::kUnitCategoryBuilding);
     u.built = true;
-    u.ae_templates[0] = 1;
+    u.ae_templates[0] = AreaEffectId::new(1);
     u.ae_scale = 1.0;
     let g = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Selected, Some(PLAYER), 0, sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, g, building, sim_world));
@@ -2486,10 +2487,17 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
     w.log.clear();
     w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
     assert!(w.log[0].starts_with("outlines "));
-    w.u(building).ae_templates[0] = 0;
+    w.u(building).ae_templates[0] = AreaEffectId::default();
     w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
     w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
     assert_eq!(&w.log[1..], ["clear outlines"]);
+    // an event's effect may set a number that names no area effect
+    w.u(building).ae_templates = [-1, 9, 0, 0].map(AreaEffectId::new);
+    w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
+    assert_eq!(&w.log[1..], ["clear outlines"]);
+    w.u(building).ae_templates[2] = AreaEffectId::new(3);
+    w.arena.clone().edit(|sim_world| show_selection_areas(&mut w, g, sim_world));
+    assert!(w.log[2].starts_with("outlines "));
     w.arena.clone().edit(|sim_world| dereference(&mut w, g, sim_world));
 }
 
