@@ -63,23 +63,20 @@ impl Image {
     /// The next MIP level: half the size each way (at least 1), filtered as the classic textures' MIP levels were
     /// made (`DX7Surface::Copy32BitWithFilter`: each texel the bilinear sample at its centre, rounded to even).
     pub fn half(&self) -> Image {
-        use crate::renderer::filter::{copy_with_filter, Rect};
+        use crate::renderer::filter::{filter_rgba, Rect};
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let mut out = vec![0u32; (width * height) as usize];
-        let rect = |w: u32, h: u32| Rect { left: 0.0, top: 0.0, right: w as f32, bottom: h as f32 };
-        // the texels as A8R8G8B8 words, the classic surfaces' format (GE's pixel format 0)
-        let source: Vec<u32> =
-            self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
-        copy_with_filter(
-            &crate::renderer::filter::FormatOps(ee_data::pixel::PixelFormatId::A8R8G8B8),
-            rect(self.width, self.height),
-            rect(width, height),
+        // PNG channels already arrive in the order the filter needs.
+        let source = self.rgba.as_chunks::<4>().0;
+        let mut rgba = vec![0; width as usize * height as usize * 4];
+        let pixels = rgba.as_chunks_mut::<4>().0;
+        filter_rgba(
+            Rect::from_size([self.width, self.height]),
+            Rect::from_size([width, height]),
             self.width,
             width,
             |i| source[i as usize],
-            |i, v| out[i as usize] = v,
+            |i, v| pixels[i as usize] = v,
         );
-        let rgba = out.iter().map(|v| v.to_le_bytes()).flat_map(|[b, g, r, a]| [r, g, b, a]).collect();
         Image { width, height, rgba }
     }
 }
@@ -126,7 +123,6 @@ pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
     if load.opaque {
         image.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
     }
-    let ops = crate::renderer::filter::FormatOps(A4R4G4B4);
     let mut w = image.width;
     let mut h = image.height;
     let mut buf: Vec<u16> = image
@@ -136,14 +132,15 @@ pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
         .iter()
         .map(|&channels| pixel::pack_channels(A4R4G4B4, channels.map(u32::from)) as u16)
         .collect();
+    // The packed chain no longer needs the original eight-bit image.
+    drop(image);
     let half_a4 = |src: &[u16], sw: u32, sh: u32| -> (Vec<u16>, u32, u32) {
         let (dw, dh) = ((sw / 2).max(1), (sh / 2).max(1));
         let mut dst = vec![0u16; (dw * dh) as usize];
-        let rect = |rw: u32, rh: u32| Rect { left: 0.0, top: 0.0, right: rw as f32, bottom: rh as f32 };
         copy_with_filter(
-            &ops,
-            rect(sw, sh),
-            rect(dw, dh),
+            A4R4G4B4,
+            Rect::from_size([sw, sh]),
+            Rect::from_size([dw, dh]),
             sw,
             dw,
             |i| u32::from(src[i as usize]),
