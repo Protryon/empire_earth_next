@@ -27,6 +27,8 @@ to its own [result tables](results/).
 * [Follow the original assault party through a retreat and a second attempt](CLASSIC_SIEGE_SORTIES.md).
 * [Replay the cavalry sortie that caught a Trebuchet after a breach](CLASSIC_GUN_ESCAPE.md).
 * [Follow infantry out of tower fire and measure what happens to the siege gun](CLASSIC_ESCORT_COVER.md).
+* [Track who takes the next shot when one soldier retreats](CLASSIC_ESCORT_REACH.md).
+* [Trace the requests behind an attack with twelve Catapults and no escort](CLASSIC_BATTERY_ESCORTS.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).

@@ -1,0 +1,63 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1627,6 +1627,52 @@
+     return first
+ end
+
++-- When siege is the only thing arriving, give an affordable
++-- escort a chance to train before the release check.
++local function train_screen(g, view, memory)
++    if g.screen or g.role ~= "army" or g.mission ~= 2 or g.air or g.sea
++            or g.phase ~= "wait" or view.era < ERA.bronze or not U.hire_for_jobs(memory)
++            or #g.units < 3 or #g.slots < 3 or view.time-g.phase_t < 60000
++            or view.time < (g.screen_at or 0) then return end
++    g.screen_at = view.time + 30000
++    for _, id in ipairs(g.units) do
++        local u = ai.unit(id)
++        if not u or not TAC.SIEGE[u.type] then return end
++    end
++    local open = 0
++    for _, s in ipairs(g.slots) do
++        if TAC.SIEGE[s.c] then open = open+1 end
++    end
++    if open < 3 then return end
++    local by = candidate_classes(view, 0, "land")
++    local choice, quantity, price = nil, 0
++    for _, kind in ipairs(ai.keys(by)) do
++        for _, c in ipairs(by[kind]) do
++            if favorite_land_ok(c) and not TAC.SIEGE[c] and #U.producers(view,c,true)>0 then
++                local cost, total = U.cost(c), 0
++                for _, r in ipairs(R.RES) do total = total + (cost[r] or 0) end
++                local n = math.min(8, open)
++                while n >= 3 and not U.can_afford(view, memory, cost, n, c) do n = n-1 end
++                if n>=3 and (n > quantity or n == quantity and total < price) then
++                    choice, quantity, price = c,n,total
++                end
++            end
++        end
++    end
++    if not choice then return end
++    local left = quantity
++    for i,s in ipairs(g.slots) do
++        if left > 0 and TAC.SIEGE[s.c] then
++            if s.asked then U.cancel_request(memory, s.c, 1) end
++            g.slots[i] = {c=choice, asked=false}
++            left = left-1
++        end
++    end
++    g.screen = true
++    print(string.format("classic_lua fort.recruit group=%d guns=%d open=%d class=%s n=%d",
++        g.id,#g.units,open,choice,quantity))
++end
++
+ -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
+ -- deadline drops the open slots (Cancel)
+ local function fill_requests(view, memory)
+@@ -1653,6 +1699,7 @@
+                 end
+                 g.slots = {}
+             else
++                train_screen(g, view, memory)
+                 local ids, keep = {}, {}
+                 for _, s in ipairs(g.slots) do
+                     local got = nil

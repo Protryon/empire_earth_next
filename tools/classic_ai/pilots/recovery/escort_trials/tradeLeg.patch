@@ -1,0 +1,15 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -1118,7 +1118,11 @@
+                 for _, u in ipairs(recs) do
+                     if defended(defs, u.x, u.y) then exposed = true; break end
+                 end
+-                if exposed then
++                -- No more destinations does not mean the enemy workers
++                -- have left. A large group can still hurt the economy.
++                local attack = exposed and #ai.seen{
++                    enemy=true, category="citizen", near={cx,cy,M.ENGAGE}, limit=1} > 0
++                if exposed and not attack then
+                     M.retreat(view, mem, g, home_x, home_y)
+                     print(string.format("classic_lua fort.return group=%d n=%d at=%d,%d to=%d,%d",
+                         g.id, #recs, cx, cy, home_x, home_y))

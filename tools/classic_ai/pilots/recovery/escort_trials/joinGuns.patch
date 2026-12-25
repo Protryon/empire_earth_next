@@ -1,0 +1,58 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1534,6 +1534,45 @@
+     end
+ end
+
++-- If the counter request is mostly guns, trade excess gun slots for
++-- real unassigned soldiers now. Leave the town its last six.
++local function ready_escorts(view, memory, sel)
++    local guns, claimed, pending, soldiers = 0, {}, {}, 0
++    for _, u in ipairs(sel.held) do claimed[u.id] = true end
++    for _, name in ipairs(sel.slots) do
++        if TAC.SIEGE[name] then guns = guns+1 end
++        pending[name] = (pending[name] or 0)+1
++    end
++    if guns < 4 or guns*3 < #sel.slots then return end
++    local free, pool = {}, free_pool(memory)
++    for _, id in ipairs(ai.keys(pool)) do
++        local u = pool[id]
++        if not claimed[id] and domain_of(cls(u.type)) == "land" and favorite_land_ok(u.type)
++                and not TAC.SIEGE[u.type] then
++            if (pending[u.type] or 0) > 0 then
++                pending[u.type] = pending[u.type]-1
++            else
++                free[#free+1] = u
++            end
++        end
++    end
++    local keep = math.min(3, math.max(1, #sel.slots//12))
++    local take = math.min(12, guns-keep, #free-6)
++    if take < 1 then return end
++    local slots = {}
++    for _, name in ipairs(sel.slots) do
++        if TAC.SIEGE[name] and soldiers < take then
++            soldiers = soldiers+1
++            local u = free[soldiers]
++            sel.held[#sel.held+1] = {id=u.id, type=u.type}
++        else
++            slots[#slots+1] = name
++        end
++    end
++    sel.slots = slots
++    print(string.format("classic_lua fort.ready guns=%d free=%d join=%d first=%s", guns,#free,soldiers,free[1].type))
++end
++
+ local function create_group(view, memory, kind, mission, target, why, naval, domain, preset)
+     local mem = army(memory)
+     -- EECPACPrehistoricPeace (CreateGroup / CreateGroupFromStrategy): with the personality's Prehistoric or Stone
+@@ -1550,6 +1589,9 @@
+         print(string.format("classic_lua army.%s kind=%d target=%d none", why, kind, target or 0))
+         return nil
+     end
++    if mission == 2 and view.era >= ERA.bronze and U.hire_for_jobs(memory) and not naval and not domain and not preset then
++        ready_escorts(view, memory, sel)
++    end
+     give_improvements(view, memory, sel)
+     local rx, ry = rally_point(view)
+     if rx == nil or rx < 0 then

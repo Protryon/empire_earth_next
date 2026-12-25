@@ -1,0 +1,79 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -455,11 +455,76 @@
+     end
+ end
+
++-- A detachment can take fire while the guns are still coming up.
++-- Take just the soldier hit clear of the tower, on the near side.
++local function support_for(group, t)
++    for _, v in ipairs(group) do
++        if weapon[v.type] and not G.committed[v.id] and (v.range or 0)>t.range+50
++                and near(v.x, v.y, t.x, t.y, 15) then return end
++    end
++    local best, shortest
++    for _, kind in ipairs({"siege", "soldier"}) do
++        for _, id in ipairs(ai.units{category=kind, near={t.x, t.y, 30}}) do
++            local v = ai.unit(id)
++            if v and weapon[v.type] and not G.committed[id] and not v.inside
++                    and (v.range or 0)>t.range+50 and ai.can_hurt(v.type, t.type) then
++                local dist = d2(v.x, v.y, t.x, t.y)
++                if not shortest or dist < shortest then best, shortest = v, dist end
++            end
++        end
++    end
++    return best
++end
++
++local function stand_clear(g, recs, view)
++    local now, hits, h = view.time, view.guard_hits, g.safety
++    if h and (not same_goal(g,h) or now >= h.expires) then g.safety, h = nil, nil end
++    if not hits and not h then return end
++    for _, u in ipairs(recs) do
++        if not G.committed[u.id] and u.category == "soldier" and not weapon[u.type]
++                and not u.type:find("^siege") and (u.attack or 0)>0 then
++            local shot = hits and hits[u.id]
++            local t = shot and ai.unit(shot)
++            local p = h and h.wait[u.id]
++            if t and t.armed and t.type:find("^b_guard_tower_") and t.player ~= ai.me()
++                    and (g.target == 0 or t.player == g.target) and (not p or p.tower ~= t.id or now >= p.expires) then
++                local gun = support_for(recs, t)
++                if gun then
++                    local dx, dy = u.x-t.x, u.y-t.y
++                    if dx == 0 and dy == 0 then dx, dy = gun.x-t.x, gun.y-t.y end
++                    local scale = (t.range/100+4)/math.max(1, math.sqrt(dx*dx+dy*dy))
++                    local x, y = t.x+round(dx*scale), t.y+round(dy*scale)
++                    if x >= 0 and y >= 0 and ai.reach(u.x,u.y,x,y)
++                            and not G.defended(G.defences_near(x,y,24,2),x,y)
++                            and ai.move({u.id},x,y,{forced=true}) == "ok" then
++                        h = h or {gx=g.x, gy=g.y, task=g.task, wait={}}
++                        g.safety, h.expires = h, now+14000
++                        p = {x=x, y=y, tower=t.id, expires=h.expires}
++                        h.wait[u.id] = p
++                        G.committed[u.id], g.aims[u.id] = true, nil
++                        print(string.format("classic_lua fort.distant group=%d gun=%d hit=%d target=%d n=1 at=%d,%d"
++                            .. " from=%d,%d origin=%d,%d tower=%d,%d",
++                            g.id, gun.id, u.id, t.id, x, y, u.x, u.y, gun.x, gun.y, t.x, t.y))
++                    end
++                end
++            end
++            if p and not G.committed[u.id] and now < p.expires then
++                local moving = u.action == "move" and u.tx and near(u.tx,u.ty,p.x,p.y,2)
++                if moving or (u.action=="idle" and near(u.x,u.y,p.x,p.y,2))
++                        or ai.move({u.id},p.x,p.y,{forced=true}) == "ok" then
++                    G.committed[u.id], g.aims[u.id] = true, nil
++                end
++            end
++        end
++    end
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+     shelter(g, recs, view)
++    stand_clear(g, recs, view)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end

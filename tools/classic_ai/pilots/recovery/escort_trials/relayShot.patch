@@ -1,0 +1,81 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -249,6 +249,44 @@
+     end
+ end
+
++-- Pass a seen tower to the detachment's supporting battery.
++-- A wall can be left for the next volley. A gun already engaging
++-- a closer tower or a live sortie has first claim on its orders.
++local function signal(mem, g, gun, t, now, victim)
++    for _, a in ipairs(G.all(mem)) do
++        if offensive(a) and (a.target == 0 or a.target == t.player) then
++            for _, id in ipairs(a.units) do
++                if id == gun.id then
++                    if a.cover_fire and now < a.cover_fire.expires then return end
++                    a.cover_fire = {request=g.id, hit=victim.id, gun=id, id=t.id, expires=now+30000,
++                                    task=a.task, gx=a.x, gy=a.y}
++                    return
++                end
++            end
++        end
++    end
++end
++
++local function supporting_fire(g, gun, range, now)
++    local q = g.cover_fire
++    if not q or now >= q.expires or not same_goal(g, q) or q.gun ~= gun.id then return end
++    local t = ai.unit(q.id)
++    if not t or not t.armed or t.player == ai.me() or t.range + 100 >= range
++            or not near(gun.x,gun.y,t.x,t.y,30) or not ai.can_hurt(gun.type,t.type) then return end
++    -- Beyond the normal scan, insist on an explored firing tile
++    -- we can reach outside the sweep of all known towers.
++    if not (g.line and g.line.id == t.id) and not near(gun.x,gun.y,t.x,t.y,range/100) then
++        local x,y = post(gun, t, range)
++        if not x or G.defended(G.defences_near(x,y,24,1),x,y) then return end
++    end
++    if not q.answered then
++        q.answered = true
++        print(string.format("classic_lua fort.assist group=%d request=%d gun=%d hit=%d target=%d at=%d,%d",
++            g.id, q.request, gun.id, q.hit, q.id, t.x, t.y))
++    end
++    return t
++end
++
+ -- Called before the ordinary raid strength check. Towers the
+ -- battery can shell safely need not send the whole force home.
+ function M.battery(g, recs, view)
+@@ -281,6 +319,7 @@
+     if escorts < 3 then return end
+     local ok, tower, wall, blocked = choose(g, recs, view, sx, sy, range)
+     if not ok then return end
++    if not tower then tower = supporting_fire(g, guns[1], range, now) end
+     if line and not blocked and not ai.unit(line.id) then
+         local tile = ai.tile(line.x, line.y)
+         -- Pulling the forward spotter out can hide a tower before the
+@@ -396,7 +435,7 @@
+     return best
+ end
+
+-local function stand_clear(g, recs, view)
++local function stand_clear(g, recs, view, mem)
+     local now, hits, h = view.time, view.guard_hits, g.safety
+     if h and (not same_goal(g,h) or now >= h.expires) then g.safety, h = nil, nil end
+     if not hits and not h then return end
+@@ -421,6 +460,7 @@
+                         g.safety, h.expires = h, now+14000
+                         p = {x=x, y=y, tower=t.id, expires=h.expires}
+                         h.wait[u.id] = p
++                        signal(mem, g, gun, t, now, u)
+                         G.committed[u.id], g.aims[u.id] = true, nil
+                         print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=1 at=%d,%d"
+                             .. " from=%d,%d origin=%d,%d tower=%d,%d",
+@@ -443,7 +483,7 @@
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+-    stand_clear(g, recs, view)
++    stand_clear(g, recs, view, mem)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end
