@@ -136,10 +136,10 @@ fn an_effect_may_name_no_area_effect() {
     let loaded = run_one(
         "no_area_effect",
         r#"
-        local temple = effect "ancestor_worship_researched_2"
-        assert(temple.area_effect ~= nil)
-        temple.area_effect = nil
-        assert(temple.area_effect == nil)
+        local temple = effect "@ancestor_worship_researched_2"
+        assert(temple.area_effect ~= -1)
+        temple.area_effect = -1
+        assert(temple.area_effect == -1)
         "#,
     );
     compiles(&loaded);
