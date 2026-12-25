@@ -617,18 +617,18 @@ mod tests {
     fn transferring_a_formation_preserves_the_shared_owner() {
         let mut w = crate::World::new();
         let first = replace_in(&mut w, None, FormationSource::New(FormationKind::StaggeredLine));
-        let shared = Some(formation_new_in(&mut w, FormationKind::InwardCircle));
-        assert_eq!(replace_in(&mut w, first, FormationSource::Shared(shared)), shared);
+        let shared = formation_new_in(&mut w, FormationKind::InwardCircle);
+        assert_eq!(replace_in(&mut w, first, FormationSource::Shared(Some(shared))), Some(shared));
         assert!(!w.formations.entries.contains_key(&first.unwrap()));
-        replace_in(&mut w, shared, FormationSource::Shared(shared));
-        assert_eq!(w.formations.entries[&shared.unwrap()].references, 2);
+        replace_in(&mut w, Some(shared), FormationSource::Shared(Some(shared)));
+        assert_eq!(w.formations.entries[&shared].references, 2);
         formation_dereference_in(&mut w, shared);
         let center = [8.0, 9.0, 3.0];
         use crate::units::group_obj::PathLayout;
         let original = formation_fields_in(&w, shared).center;
         assert!(PathFormation::new(&w, shared, &[]).positions(center).is_empty());
         assert_eq!(formation_fields_in(&w, shared).center, original);
-        replace_in(&mut w, shared, FormationSource::Shared(None));
+        replace_in(&mut w, Some(shared), FormationSource::Shared(None));
         assert!(w.formations.entries.is_empty());
     }
 
@@ -717,8 +717,8 @@ mod tests {
     #[test]
     fn active_group_uses_its_own_formation_and_preserves_unset_yaw() {
         let mut w = crate::World::new();
-        let f = Some(formation_new_in(&mut w, FormationKind::InwardCircle));
-        let g = w.groups_mut().alloc(crate::world::Group { formation: f, ..Default::default() });
+        let f = formation_new_in(&mut w, FormationKind::InwardCircle);
+        let g = w.groups_mut().alloc(crate::world::Group { formation: Some(f), ..Default::default() });
         place_at_in(&mut w, [0.0; 3], g, Some(0.25));
         let orientation = formation_fields_in(&w, f).orientation;
         place_at_in(&mut w, [1.0; 3], g, None);
@@ -726,8 +726,8 @@ mod tests {
         assert_eq!(fields.center, [1.0; 3]);
         assert_eq!(fields.heading, 0.25);
         assert_eq!(fields.orientation, orientation);
-        let new = replace_in(&mut w, f, FormationSource::New(FormationKind::DeepWedge));
-        assert!(!w.formations.entries.contains_key(&f.unwrap()));
+        let new = replace_in(&mut w, Some(f), FormationSource::New(FormationKind::DeepWedge));
+        assert!(!w.formations.entries.contains_key(&f));
         assert_eq!(formation_fields_in(&w, new).kind, FormationKind::DeepWedge);
     }
 
