@@ -15,7 +15,7 @@ use crate::astar::pm::*;
 use crate::astar::pm_record::RequestStamp;
 use crate::astar::world_view::search_terrain;
 use crate::game_ids::TerrainType;
-use crate::ids::{GroupId, MapHandle, UnitHandle};
+use crate::ids::{GroupId, MapHandle, SavedUnitId, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::step::{StepUnit, UnitStep};
@@ -448,7 +448,7 @@ fn complex_unit(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHa
 
 /// Region pruning must follow the current owner bucket, not an older
 /// generation still retained by the path it is about to cancel.
-pub(super) fn saved_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
+pub(super) fn saved_unit(world: &crate::World, id: SavedUnitId) -> Option<UnitHandle> {
     complex_unit(world, crate::units::uu_cases::saved_order_unit(world, id))
 }
 
@@ -853,7 +853,7 @@ mod tests {
         assert_eq!(resolve(&a, 7), tag(0x1100));
         assert_eq!(resolve(&b, 7), tag(0x2200));
         assert!(a.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100))));
-        assert_eq!(saved_unit(&a, 7), None);
+        assert_eq!(saved_unit(&a, SavedUnitId::new(7)), None);
         assert_eq!(resolve(&a, 7), tag(0x1100));
         assert_eq!(resolve(&b, 7), tag(0x2200));
         assert!(!a.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100))));

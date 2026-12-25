@@ -1129,7 +1129,7 @@ impl<'a> TileClaim<'a> {
         match self {
             Self::Fresh(spec) => Some((spec, None)),
             Self::Saved(s, _) => {
-                let unit = Some(super::pm_host::saved_unit(world, s.unit)?);
+                let unit = Some(super::pm_host::saved_unit(world, crate::ids::SavedUnitId::new(s.unit))?);
                 let spec = TileSpec { map: world.map()?.key(), kind: MachineType::new(s.m.fields[0]) };
                 Some((spec, Some(TileLoad { unit, saved: &s.m, lists: &s.lists })))
             }

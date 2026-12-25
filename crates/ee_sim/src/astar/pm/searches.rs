@@ -434,7 +434,7 @@ impl PathManager {
     pub(super) fn resume_pending(&mut self, host: &mut dyn PathHost, remaining: usize, sim_world: &mut crate::World) {
         for i in (0..remaining).rev() {
             let p = self.pending[i];
-            self.resume_unit_path(host, PathWalker::Saved(p.unit), PathOrigin::Pending { to: (p.x, p.y) }, sim_world);
+            self.resume_unit_path(host, PathWalker::Saved(p.unit), PathOrigin::Pending { to: p.tile }, sim_world);
         }
         self.pending.clear();
     }

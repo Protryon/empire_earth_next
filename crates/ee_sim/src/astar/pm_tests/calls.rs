@@ -155,7 +155,7 @@ fn synchronous_replies_leave_the_installed_queues_in_place() {
         (PathCall::IsPathDone { unit: None }, PathReply::Flag(true)),
         (PathCall::PathGoal { unit: None }, PathReply::Goal(None)),
         (PathCall::SetRegionUpdates { on: true, now: true }, PathReply::Done),
-        (PathCall::AddPending { unit: 17, tile: (6, 2) }, PathReply::Done),
+        (PathCall::AddPending(Pending { unit: SavedUnitId::new(17), tile: (6, 2) }), PathReply::Done),
     ] {
         let result = owner.update(|sim_world| run_call(owner, |_| Some((operation, ())), sim_world)).unwrap();
         assert_eq!(result.reply, expected);
@@ -167,7 +167,7 @@ fn synchronous_replies_leave_the_installed_queues_in_place() {
             with_manager(
                 owner,
                 |m, _, sim_world| {
-                    assert_eq!(m.pending, [Pending { unit: 17, x: 6, y: 2 }]);
+                    assert_eq!(m.pending, [Pending { unit: SavedUnitId::new(17), tile: (6, 2) }]);
                     assert!(m.updating_regions);
                     assert_eq!(m.next_region_time, 1);
                     call_then::<(), _>(
@@ -511,7 +511,7 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
         (PathCall::HasAutoPath { unit: None }, PathReply::Flag(true)),
         (PathCall::HasAutoPath { unit: Some(unit) }, PathReply::Flag(false)),
         (PathCall::SetRegionUpdates { on: true, now: true }, PathReply::Done),
-        (PathCall::AddPending { unit: 17, tile: (6, 2) }, PathReply::Done),
+        (PathCall::AddPending(Pending { unit: SavedUnitId::new(17), tile: (6, 2) }), PathReply::Done),
     ] {
         assert_eq!(
             (&probe as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| call(&probe, call_kind, sim_world)),

@@ -948,7 +948,7 @@ impl<'a> GraphClaim<'a> {
                     if id == -1 {
                         return Some(None);
                     }
-                    super::pm_host::saved_unit(world, id as u32).map(Some)
+                    super::pm_host::saved_unit(world, SavedUnitId::new(id as u32)).map(Some)
                 };
                 *walker = resolve(s.unit)?;
                 let unit = resolve(s.g.goal[14])?;
