@@ -2,8 +2,8 @@
 //! `EELandClumps.cpp`, `EEIslandClumps.cpp`, `EETreeClumps.cpp`). The C++ class hierarchy is one struct and a `Kind`;
 //! the virtual calls are `match`es, in the same order (several of them draw random numbers).
 
-use super::map::{is_cell_set, Circle, Map, Object};
-use crate::rmap::grid::{is_square_open, is_tile_of_type};
+use super::map::{is_cell_set, Circle, LandId, LandOwner, Map, Object};
+use crate::rmap::grid::{is_land_of, is_square_open};
 use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::math::{floor, lrintf, Point, Rotation, Vector, PI, TWO_PI};
 use crate::rmap::resources::can_place_resource;
@@ -11,9 +11,9 @@ use crate::rmap::resources::can_place_resource;
 #[derive(Clone, Debug)]
 pub enum Kind {
     /// `EEFlatClumps`: claims in the flat-tile grid, on its owner's land.
-    Flat { flag: bool },
+    Flat { owner: LandOwner },
     /// `EELandClumps` (`river_width: None`) and `EEIslandClumps`: claims map tiles, tracks clump circles.
-    Land { tile_index: u32, flag: bool, river_width: Option<u32> },
+    Land { land: LandId, owner: LandOwner, river_width: Option<u32> },
     /// `EETreeClumps`.
     Tree { centers_to_avoid: Vec<Point>, minimum_distance_squared: f32, tree_type: i32 },
 }
@@ -21,8 +21,6 @@ pub enum Kind {
 #[derive(Clone, Debug)]
 pub struct Clumps {
     pub kind: Kind,
-    /// The owner: the player index for land, the player's `index` field for flat and tree growers.
-    pub owner: i32,
     direction: Vector,
     pub centers: Vec<Point>,
     pub placed: Vec<Point>,
@@ -41,18 +39,9 @@ pub struct Clumps {
 }
 
 impl Clumps {
-    fn base(
-        map: &Map,
-        kind: Kind,
-        spread: f32,
-        clump_count: u32,
-        target_size: u32,
-        owner: i32,
-        distances: Vec<u32>,
-    ) -> Self {
+    fn base(map: &Map, kind: Kind, spread: f32, clump_count: u32, target_size: u32, distances: Vec<u32>) -> Self {
         Clumps {
             kind,
-            owner,
             direction: Vector::default(),
             centers: Vec::new(),
             placed: Vec::new(),
@@ -72,41 +61,25 @@ impl Clumps {
     }
 
     /// `EEFlatClumps`' constructor.
-    pub fn new_flat(
-        map: &Map,
-        distances: Vec<u32>,
-        count: u32,
-        spread: f32,
-        target: u32,
-        owner: i32,
-        flag: bool,
-    ) -> Self {
-        Self::base(map, Kind::Flat { flag }, spread, count, target, owner, distances)
+    pub fn new_flat(map: &Map, distances: Vec<u32>, count: u32, spread: f32, target: u32, owner: LandOwner) -> Self {
+        Self::base(map, Kind::Flat { owner }, spread, count, target, distances)
     }
 
     /// `EELandClumps`' and `EEIslandClumps`' constructor (`CreatePlayerClumps` chooses): the player's circles are
     /// resized here.
-    pub fn new_land(
-        map: &mut Map,
-        distances: Vec<u32>,
-        count: u32,
-        spread: f32,
-        target: u32,
-        player: u32,
-        flag: bool,
-    ) -> Self {
-        let p = &map.players[player as usize];
-        let tile_index = p.index;
+    pub fn new_land(map: &mut Map, distances: Vec<u32>, count: u32, spread: f32, target: u32, land: LandId) -> Self {
+        let p = map.land(land);
+        let owner = p.owner;
         let river_width = if !p.is_moon && map.s.river_width != 0 { Some(map.s.river_width) } else { None };
-        map.clump_circles[player as usize].resize(count as usize, Circle::default());
-        let kind = Kind::Land { tile_index, flag, river_width };
-        Self::base(map, kind, spread, count, target, player as i32, distances)
+        map.clump_circles[land.index()].resize(count as usize, Circle::default());
+        let kind = Kind::Land { land, owner, river_width };
+        Self::base(map, kind, spread, count, target, distances)
     }
 
     /// `EETreeClumps`' constructor: draws the forest's tree type unless the map picks per tile.
     #[allow(clippy::too_many_arguments)]
-    pub fn new_tree(map: &mut Map, spread: f32, count: u32, target: u32, distances: Vec<u32>, owner: i32) -> Self {
-        let centers_to_avoid = map.players.iter().filter(|p| !p.is_neutral).map(|p| p.position).collect();
+    pub fn new_tree(map: &mut Map, spread: f32, count: u32, target: u32, distances: Vec<u32>) -> Self {
+        let centers_to_avoid = map.lands.iter().filter(|p| !p.is_neutral()).map(|p| p.position).collect();
         let radius = map.s.forest_free_radius;
         let tree_type = if map.s.map_characteristics.has_any(MapCharacteristics::PLANETS) {
             -1
@@ -115,7 +88,7 @@ impl Clumps {
             map.tree_types[map.random_integers.generate_int(0, last) as usize]
         };
         let kind = Kind::Tree { centers_to_avoid, minimum_distance_squared: radius * radius, tree_type };
-        Self::base(map, kind, spread, count, target, owner, distances)
+        Self::base(map, kind, spread, count, target, distances)
     }
 
     /// `EEClumps::Begin`.
@@ -186,16 +159,14 @@ impl Clumps {
     /// `IsValidLocation` (slot 2): the land and island tests draw random numbers.
     fn is_valid_location(&self, map: &mut Map, x: i32, y: i32) -> bool {
         match &self.kind {
-            Kind::Flat { flag } => {
-                self.is_free(map, x, y) && is_tile_of_type(&map.tiles, x as u32, y as u32, self.owner as u32, *flag)
-            }
-            Kind::Land { river_width, .. } => {
-                let river_width = *river_width;
-                if !self.land_is_valid(map, x, y) {
+            Kind::Flat { owner } => self.is_free(map, x, y) && is_land_of(&map.tiles, x as u32, y as u32, *owner),
+            Kind::Land { land, river_width, .. } => {
+                let (land, river_width) = (*land, *river_width);
+                if !self.land_is_valid(map, land, x, y) {
                     return false;
                 }
                 match river_width {
-                    Some(width) => !self.is_near_other(map, x as u32, y as u32, width),
+                    Some(width) => !self.is_near_other(map, land, x as u32, y as u32, width),
                     None => true,
                 }
             }
@@ -216,11 +187,11 @@ impl Clumps {
     }
 
     /// `EELandClumps::IsValidLocation`.
-    fn land_is_valid(&self, map: &mut Map, x: i32, y: i32) -> bool {
+    fn land_is_valid(&self, map: &mut Map, land: LandId, x: i32, y: i32) -> bool {
         if !self.is_free(map, x, y) {
             return false;
         }
-        if map.players[self.owner as usize].is_moon {
+        if map.land(land).is_moon {
             let point = Point::new(x as f32, y as f32);
             if self.centers[self.index as usize].distance_to(point) > map.s.moon_size as f32 * 0.8 {
                 return false;
@@ -242,7 +213,7 @@ impl Clumps {
     }
 
     /// `EEIslandClumps::IsNearOther`.
-    fn is_near_other(&self, map: &mut Map, x: u32, y: u32, river_width: u32) -> bool {
+    fn is_near_other(&self, map: &mut Map, land: LandId, x: u32, y: u32, river_width: u32) -> bool {
         let point = Point::new(x as f32, y as f32);
         let mut minimum = 1u32;
         if river_width > 1 {
@@ -250,11 +221,9 @@ impl Clumps {
         }
         let mut found = false;
         let distance = map.random_integers.generate_int(minimum as i32, river_width as i32) as f32;
-        let player_count = map.players.len();
-        let owner = self.owner as usize;
         if map.s.team_growth == 0 {
-            for i in 0..player_count {
-                if i != owner {
+            for i in 0..map.lands.len() {
+                if i != land.index() {
                     let mut j = 0;
                     while j < map.clump_circles[i].len() && !found {
                         let circle = map.clump_circles[i][j];
@@ -265,8 +234,8 @@ impl Clumps {
                 }
             }
         } else {
-            for i in 0..player_count {
-                if map.players[i].team != map.players[owner].team {
+            for i in 0..map.lands.len() {
+                if map.lands[i].team != map.land(land).team {
                     let mut j = 0;
                     while j < map.clump_circles[i].len() && !found {
                         let circle = map.clump_circles[i][j];
@@ -307,20 +276,16 @@ impl Clumps {
     fn claim(&mut self, map: &mut Map, x: i32, y: i32, mark: bool) {
         match &self.kind {
             Kind::Flat { .. } => self.base_claim(map, x, y, mark),
-            Kind::Land { tile_index, flag, .. } => {
-                let (tile_index, flag) = (*tile_index, *flag);
+            Kind::Land { land, owner, .. } => {
+                let (land, owner) = (*land, *owner);
+                let mut value = owner.tile_mark();
                 let point = Point::new(x as f32, y as f32);
                 self.base_claim(map, x, y, false);
-                if flag {
-                    let mut value = tile_index.wrapping_add(0x400);
-                    if map.players[self.owner as usize].is_moon {
-                        value |= 0x8000;
-                    }
-                    map.tiles.set(x as u32, y as u32, value);
-                } else {
-                    map.tiles.set(x as u32, y as u32, tile_index.wrapping_add(1));
+                if matches!(owner, LandOwner::Neutral(_)) && map.land(land).is_moon {
+                    value |= 0x8000;
                 }
-                map.clump_circles[self.owner as usize][self.index as usize].extend(point);
+                map.tiles.set(x as u32, y as u32, value);
+                map.clump_circles[land.index()][self.index as usize].extend(point);
             }
             Kind::Tree { tree_type, .. } => {
                 let mut object_type = *tree_type;
@@ -373,12 +338,12 @@ impl Clumps {
     /// clump resets its circle, even when the start failed.
     fn add_location(&mut self, map: &mut Map, location: Point) -> bool {
         let result = self.base_add_location(map, location);
-        let (is_land, claims_area) = match self.kind {
-            Kind::Flat { flag } => (false, !flag),
-            Kind::Land { flag, .. } => (true, !flag),
+        let (land, owner) = match self.kind {
+            Kind::Flat { owner } => (None, owner),
+            Kind::Land { land, owner, .. } => (Some(land), owner),
             Kind::Tree { .. } => return result,
         };
-        if result && self.index == 0 && claims_area {
+        if result && self.index == 0 && matches!(owner, LandOwner::Player(_)) {
             let area = map.s.flat_area;
             let left = floor(area.left + location.x);
             let bottom = floor(area.bottom + location.y);
@@ -396,8 +361,8 @@ impl Clumps {
                 x = x.wrapping_add(1);
             }
         }
-        if is_land {
-            let circle = &mut map.clump_circles[self.owner as usize][self.index as usize];
+        if let Some(land) = land {
+            let circle = &mut map.clump_circles[land.index()][self.index as usize];
             circle.center = location;
             circle.radius = 0.0;
         }
@@ -414,8 +379,8 @@ impl Clumps {
         self.targets.push(remaining);
         self.distances.push(self.distances[i]);
         self.targets[i] = self.sizes[i];
-        if matches!(self.kind, Kind::Land { .. }) {
-            map.clump_circles[self.owner as usize].push(Circle::default());
+        if let Kind::Land { land, .. } = self.kind {
+            map.clump_circles[land.index()].push(Circle::default());
         }
     }
 
@@ -625,7 +590,8 @@ impl Clumps {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rmap::map::{Grid, Player, URandomState};
+    use crate::ids::PlayerId;
+    use crate::rmap::map::{Grid, Land, URandomState};
     use ee_base::random::URandom;
 
     fn test_map() -> Map {
@@ -642,7 +608,11 @@ mod tests {
         map.heights = Grid::new(17, 0.0);
         map.random = URandomState(URandom::new(7));
         map.random_integers = URandomState(URandom::new(9));
-        map.players = vec![Player { index: 1, position: Point::new(8.0, 8.0), ..Player::default() }];
+        map.lands = vec![Land {
+            owner: LandOwner::Player(PlayerId::new(1).unwrap()),
+            position: Point::new(8.0, 8.0),
+            ..Land::default()
+        }];
         map.clump_circles = vec![Vec::new()];
         map
     }
@@ -650,7 +620,7 @@ mod tests {
     #[test]
     fn land_grows_to_its_target_and_writes_owner_plus_one() {
         let mut map = test_map();
-        let mut clumps = Clumps::new_land(&mut map, vec![2], 1, 0.5, 10, 0, false);
+        let mut clumps = Clumps::new_land(&mut map, vec![2], 1, 0.5, 10, LandId::new(0));
         clumps.begin(&mut map, Point::new(8.0, 8.0));
         while clumps.step(&mut map) {}
         assert_eq!(clumps.total_size(), 10);
@@ -663,9 +633,9 @@ mod tests {
     fn a_neutral_moon_tile_gets_the_flag_bits() {
         let mut map = test_map();
         map.s.moon_size = 5;
-        map.players[0].is_moon = true;
-        map.players[0].is_neutral = true;
-        let mut clumps = Clumps::new_land(&mut map, vec![1], 1, 0.5, 3, 0, true);
+        map.lands[0].is_moon = true;
+        map.lands[0].owner = LandOwner::Neutral(1);
+        let mut clumps = Clumps::new_land(&mut map, vec![1], 1, 0.5, 3, LandId::new(0));
         clumps.begin(&mut map, Point::new(8.0, 8.0));
         while clumps.step(&mut map) {}
         assert_eq!(map.tiles.get(8, 8), 0x401 | 0x8000);
@@ -674,11 +644,11 @@ mod tests {
     #[test]
     fn flat_only_grows_on_its_owners_land() {
         let mut map = test_map();
-        // a neutral (flag): owner index 1 is tile value 0x401, and no flat-area claim runs
+        // neutral land 1 is tile value 0x401, and no flat-area claim runs
         map.tiles.set(8, 8, 0x401);
         map.tiles.set(8, 9, 0x401);
         map.tiles.set(9, 8, 0x409); // someone else's
-        let mut clumps = Clumps::new_flat(&map, vec![1], 1, 0.5, 4, 1, true);
+        let mut clumps = Clumps::new_flat(&map, vec![1], 1, 0.5, 4, LandOwner::Neutral(1));
         clumps.begin(&mut map, Point::new(8.0, 8.0));
         clumps.generate(&mut map);
         assert_eq!(map.flat_tiles.get(8, 8), 1);
@@ -691,7 +661,7 @@ mod tests {
     fn a_dead_end_adds_a_clump_with_the_remaining_size() {
         let mut map = test_map();
         map.tiles.set(8, 8, 0x401);
-        let mut clumps = Clumps::new_flat(&map, vec![1], 1, 0.5, 4, 1, true);
+        let mut clumps = Clumps::new_flat(&map, vec![1], 1, 0.5, 4, LandOwner::Neutral(1));
         clumps.begin(&mut map, Point::new(8.0, 8.0));
         clumps.generate(&mut map);
         // the frontier is empty after one tile: a second clump of 3 is added, and fails to start
@@ -708,9 +678,9 @@ mod tests {
         map.s.resource_to_edge_distance = 1;
         map.s.resource_to_water_distance = 0;
         map.tiles = Grid::new(17, 1);
-        map.players[0].is_neutral = true; // no start position to keep clear
-        map.players[0].position = Point::new(1.0, 1.0);
-        let mut clumps = Clumps::new_tree(&mut map, 0.5, 1, 4, vec![1], 0);
+        map.lands[0].owner = LandOwner::Neutral(1); // no start position to keep clear
+        map.lands[0].position = Point::new(1.0, 1.0);
+        let mut clumps = Clumps::new_tree(&mut map, 0.5, 1, 4, vec![1]);
         clumps.begin(&mut map, Point::new(8.0, 8.0));
         clumps.generate(&mut map);
         assert_eq!(map.objects.len(), 4);
@@ -721,7 +691,8 @@ mod tests {
     #[test]
     fn step_reports_done_once_past_the_last_clump() {
         let mut map = test_map();
-        let mut clumps = Clumps::new_land(&mut map, vec![1], 1, 0.5, 1, 0, true);
+        map.lands[0].owner = LandOwner::Neutral(1);
+        let mut clumps = Clumps::new_land(&mut map, vec![1], 1, 0.5, 1, LandId::new(0));
         clumps.begin(&mut map, Point::new(8.0, 8.0));
         let mut steps = 0;
         while clumps.step(&mut map) {

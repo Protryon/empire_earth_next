@@ -58,8 +58,8 @@ pub struct MapPlayer {
 pub struct RandomMapPlan {
     /// The slots of the players on the map.
     pub players: Vec<usize>,
-    /// The local player's place among them.
-    pub local: u32,
+    /// The local player's number on the map: the place among them.
+    pub local: Option<PlayerId>,
     pub style: u32,
     pub epoch: i32,
 }
@@ -640,11 +640,11 @@ fn random_map<H: ActionHost + ?Sized>(h: &mut H, size: u32, style: u32, world: &
     h.create_influence_table(world);
     h.set_minimap(world);
     let slots = h.player_slots(world).max(0) as usize;
-    let mut plan = RandomMapPlan { players: Vec::new(), local: 0, style, epoch: 14 };
+    let mut plan = RandomMapPlan { players: Vec::new(), local: None, style, epoch: 14 };
     for slot in 0..slots {
         let Some(player) = h.map_player(slot, world).filter(|player| !player.observer) else { continue };
         if slot as i32 == local {
-            plan.local = plan.players.len() as u32;
+            plan.local = PlayerId::from_index(plan.players.len());
         }
         plan.players.push(slot);
         if slot != 0 && player.human {
@@ -1194,7 +1194,7 @@ mod tests {
             .map(|(observer, human, start_epoch)| MapPlayer { observer, human, start_epoch })
             .to_vec();
         SewAction { kind: SewKind::RandomMap { size: 2, style: 4 } }.run(&mut h, world);
-        let plan = RandomMapPlan { players: vec![0, 1, 3, 4], local: 2, style: 4, epoch: 3 };
+        let plan = RandomMapPlan { players: vec![0, 1, 3, 4], local: PlayerId::new(2), style: 4, epoch: 3 };
         assert_eq!(h.log[0], "reset");
         assert_eq!(h.log[1], "map: 100x90 players 6 terrain 5");
         assert_eq!(h.log[2..5], ["clear continents", "influence", "set minimap"]);
