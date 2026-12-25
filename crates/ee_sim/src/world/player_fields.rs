@@ -6,6 +6,7 @@
 
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle};
+use crate::unit_ids::WonderPower;
 use std::collections::BTreeMap;
 
 /// The directed enemy flag and bilateral alliance are separate. A player
@@ -190,7 +191,7 @@ impl Default for EeUnitsPlayerFields {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerWonders {
     pub counts: BTreeMap<ClassId, i32>,
-    pub powers: Vec<i32>,
+    pub powers: Vec<WonderPower>,
 }
 
 #[cfg(test)]

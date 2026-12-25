@@ -1439,7 +1439,9 @@ impl crate::units::player::PlayerMutation for DiplomacyOrder<'_> {
                 return None;
             }
             if world.population_rules.is_none()
-                && world.players().any(|(_, p)| p.fields.wonder_state.powers.contains(&4))
+                && world
+                    .players()
+                    .any(|(_, p)| p.fields.wonder_state.powers.contains(&crate::unit_ids::WonderPower::Population))
             {
                 return None;
             }

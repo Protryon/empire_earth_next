@@ -40,7 +40,7 @@ impl PreparedSight {
         let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.line_of_sight);
         let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.key()));
         let hit_points: i32 = view.hit_points() as i32;
-        let wonder_bonus: i32 = class.unit_class().fields.wonder_bonus;
+        let wonder_power = class.unit_class().fields.wonder_power;
         let publication = crate::world::view::WorldPublication::for_player(player);
         let footprint_visible = if hit_points > 0 && view.is_built() {
             false
@@ -69,7 +69,7 @@ impl PreparedSight {
                 is_built: u8::from(view.is_built()),
                 land_building: u8::from(crate::units::cls_dispatch::is_land_building(class.category())),
                 tile_size: class.tile_size() as i32,
-                wonder_bonus,
+                wonder_power,
                 node_kind: player
                     .and_then(|p| p.tech_tree_in(world))
                     .and_then(|tree| tree.node(class.technology()?))

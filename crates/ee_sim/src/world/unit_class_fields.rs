@@ -7,7 +7,7 @@
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::{AreaEffectId, FamilyId};
-use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
+use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds, WonderPower};
 use ee_data::unit_roles::{Role, Roles};
 
 use crate::ids::{
@@ -112,7 +112,7 @@ pub struct EeUnitsUnitClassFields {
     pub last_unit_gone_time: i32,
     pub mini_map_color: i32,
     pub initial_garrison_count: i32,
-    pub wonder_bonus: i32,
+    pub wonder_power: Option<WonderPower>,
     pub wonder_unit_set: i32,
     pub min_conversion_time: i32,
     /// the area-effect template ids

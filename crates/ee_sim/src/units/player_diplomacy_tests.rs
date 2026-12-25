@@ -139,7 +139,7 @@ fn reciprocal_stance_is_rechecked_after_sharing() {
     let mut w = world(0);
     w.stance_after_sharing = Some(1);
     let mut r = Records::new();
-    r.fields.wonder_state.powers = vec![5];
+    r.fields.wonder_state.powers = vec![WonderPower::EnemySight];
     r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 0, true, redraw, sim_world));
     assert_eq!(w.log, ["request 7 false", "visibility", "store", "share true", "share false", "redraw"]);
 }
@@ -196,7 +196,7 @@ impl Records {
         let saved = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *self.saved)));
         let fields = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *self.fields)));
         w.saved = saved.clone();
-        w.powers = fields.borrow().wonder_state.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT).count();
+        w.powers = fields.borrow().wonder_state.count(WonderPower::EnemySight);
         let mut p = Player {
             h: w,
             backing: crate::units::player::PlayerBacking::Test {
@@ -231,7 +231,7 @@ fn a_mutual_alliance_moves_both_players_sight_and_lists_the_allies() {
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = world(0);
     let mut r = Records::new();
-    r.fields.wonder_state.powers = vec![5, 3, 5];
+    r.fields.wonder_state.powers = vec![WonderPower::EnemySight, WonderPower::FarSight, WonderPower::EnemySight];
     r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 0, true, redraw, sim_world));
     assert_eq!(r.saved.enemies[2], 0);
     assert_eq!(
@@ -293,7 +293,7 @@ fn breaking_a_mutual_alliance_drops_the_allies_and_the_viewed_unit() {
     w.current = 7;
     let mut r = Records::new();
     r.saved.enemies[2] = 0;
-    r.fields.wonder_state.powers = vec![5];
+    r.fields.wonder_state.powers = vec![WonderPower::EnemySight];
     r.run(&mut w, |p| p.set_diplomatic_stance(owner, PlayerHandle::fixture(7), 2, true, redraw, sim_world));
     assert_eq!(r.saved.enemies[2], 2);
     assert_eq!(

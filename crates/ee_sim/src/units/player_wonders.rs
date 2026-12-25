@@ -13,49 +13,50 @@ use crate::units::player_views::{PlayerAt, Players};
 use crate::world::game_hooks::GameWorld;
 
 #[derive(Clone, Copy)]
-struct Power {
-    kind: i32,
+struct Grant {
+    /// None for a wonder that does nothing for its player
+    power: Option<WonderPower>,
     set: i32,
     add: bool,
 }
 
-impl Power {
+impl Grant {
     fn of(u: &EeUnitsPlayerUnit, add: bool) -> Self {
-        Self { kind: u.wonder_bonus, set: u.wonder_unit_set, add }
+        Self { power: u.wonder_power, set: u.wonder_unit_set, add }
     }
 
     fn apply(self, fields: &mut EeUnitsPlayerFields, saved: &mut EeUnitsPlayerSaved) {
-        match self.kind {
-            1 => fields.area_conversion = self.add,
-            2..=5 => {}
-            6 => {
+        let Some(power) = self.power else { return };
+        match power {
+            WonderPower::AreaConversion => fields.area_conversion = self.add,
+            WonderPower::HitPoints | WonderPower::FarSight | WonderPower::Population | WonderPower::EnemySight => {}
+            WonderPower::Healing => {
                 fields.heals_units = self.add;
                 if self.add {
                     saved.heal_timer = EE_UNITS_PLAYER_HEAL_INTERVAL;
                 }
             }
-            _ => return,
         }
         if self.add {
-            fields.wonder_state.powers.push(self.kind);
+            fields.wonder_state.powers.push(power);
         } else {
-            fields.wonder_state.remove_power(self.kind);
+            fields.wonder_state.remove_power(power);
         }
     }
 
     fn apply_in(self, world: &mut crate::World, player: PlayerHandle) {
-        if self.kind == 4 {
+        if self.power == Some(WonderPower::Population) {
             share_bonus_in(world, true);
         }
-        let healed = (self.kind == 6 && self.add)
+        let healed = (self.power == Some(WonderPower::Healing) && self.add)
             .then(|| crate::app::unit_sets::set_handle_in(world, self.set as u32 as usize))
             .flatten();
         let pl = world.player_by_handle_mut(player).expect("wonder owner");
         self.apply(&mut pl.fields, &mut pl.saved);
-        if self.kind == 6 {
+        if self.power == Some(WonderPower::Healing) {
             pl.objects.healed_unit_set = healed;
         }
-        if self.kind == 4 {
+        if self.power == Some(WonderPower::Population) {
             share_bonus_in(world, false);
         }
     }
@@ -91,7 +92,7 @@ struct Change {
 }
 
 impl Change {
-    fn apply(self, world: &mut crate::World, player: PlayerHandle) -> Option<(Power, ClassId)> {
+    fn apply(self, world: &mut crate::World, player: PlayerHandle) -> Option<(Grant, ClassId)> {
         if !self.loading {
             let time = if self.add {
                 crate::world::WorldView::from_world(world)
@@ -116,10 +117,10 @@ impl Change {
         if !transition(state, &u, self.add) {
             return None;
         }
-        let power = Power::of(&u, self.add);
-        power.apply_in(world, player);
-        if matches!(power.kind, 2 | 5) {
-            return Some((power, kind));
+        let grant = Grant::of(&u, self.add);
+        grant.apply_in(world, player);
+        if matches!(grant.power, Some(WonderPower::HitPoints | WonderPower::EnemySight)) {
+            return Some((grant, kind));
         }
         if !self.add {
             world.player_by_handle_mut(player).unwrap().fields.wonder_state.counts.remove(&kind);
@@ -160,11 +161,11 @@ impl Walk {
             }
         }
         if let Self::Power(change) = self {
-            let (power, kind) = change.apply(world, player)?;
-            *cleanup = (!power.add).then_some(kind);
-            if power.kind == 2 {
+            let (grant, kind) = change.apply(world, player)?;
+            *cleanup = (!grant.add).then_some(kind);
+            if grant.power == Some(WonderPower::HitPoints) {
                 *self = Self::Finished;
-                return Some(Callback::Health(crate::units::uu_body::WonderHealth { set: power.set, next: 0 }));
+                return Some(Callback::Health(crate::units::uu_body::WonderHealth { set: grant.set, next: 0 }));
             }
             *self = Self::Sight(Enemies::default());
         }
@@ -307,7 +308,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         let u = self.unit(unit);
         let kind = u.unit_type;
         if self.wonders(|w| transition(w, &u, add)) {
-            self.fixture_power(owner, Power::of(&u, add), sim_world);
+            self.fixture_power(owner, Grant::of(&u, add), sim_world);
             if !add {
                 self.wonders(|w| w.counts.remove(&kind));
             }
@@ -316,7 +317,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
 
     pub(super) fn add_wonder_power(&mut self, owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         let u = self.unit(unit);
-        self.fixture_power(owner, Power::of(&u, true), sim_world);
+        self.fixture_power(owner, Grant::of(&u, true), sim_world);
     }
     pub(super) fn remove_wonder_power(
         &mut self,
@@ -325,41 +326,41 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         sim_world: &mut crate::World,
     ) {
         let u = self.unit(unit);
-        self.fixture_power(owner, Power::of(&u, false), sim_world);
+        self.fixture_power(owner, Grant::of(&u, false), sim_world);
     }
-    fn fixture_power(&mut self, owner: &dyn GameWorld, power: Power, sim_world: &mut crate::World) {
-        if power.kind == 4 {
+    fn fixture_power(&mut self, owner: &dyn GameWorld, grant: Grant, sim_world: &mut crate::World) {
+        if grant.power == Some(WonderPower::Population) {
             self.h.share_bonus(true);
         }
         let PlayerBacking::Test { fields, saved, .. } = &self.backing else { unreachable!() };
-        power.apply(&mut fields.borrow_mut(), &mut saved.borrow_mut());
-        match power.kind {
-            2 => {
+        grant.apply(&mut fields.borrow_mut(), &mut saved.borrow_mut());
+        match grant.power {
+            Some(WonderPower::HitPoints) => {
                 let mut i = 0;
                 while let Some(kind) = self.h.upgrade_type(i) {
-                    if let Some(ty) = kind.filter(|t| self.h.set_contains(power.set, *t)) {
+                    if let Some(ty) = kind.filter(|t| self.h.set_contains(grant.set, *t)) {
                         let (factor, bonus) = self.h.wonder_factors(ty);
                         let value = (factor + 1.) * bonus;
-                        self.h.upgrade_hit_points(i, if power.add { value } else { -value });
+                        self.h.upgrade_hit_points(i, if grant.add { value } else { -value });
                     }
                     i += 1;
                 }
             }
-            4 => self.h.share_bonus(false),
-            5 => {
+            Some(WonderPower::Population) => self.h.share_bonus(false),
+            Some(WonderPower::EnemySight) => {
                 let me = self.h.player_id();
                 let mut p = 1;
                 while p < self.h.player_count() {
                     if p != me && self.saved_ref(|s| s.enemies.get(p as usize).copied()) == Some(1) {
                         if let Some(other) = self.h.player_at(p) {
-                            self.h.request_sharing(owner, other, power.add, sim_world);
+                            self.h.request_sharing(owner, other, grant.add, sim_world);
                         }
                     }
                     p += 1;
                 }
             }
-            6 => self.h.changes().heal_set(power.add.then_some(power.set as u32)),
-            _ => {}
+            Some(WonderPower::Healing) => self.h.changes().heal_set(grant.add.then_some(grant.set as u32)),
+            Some(WonderPower::AreaConversion | WonderPower::FarSight) | None => {}
         }
     }
 }
@@ -392,7 +393,7 @@ mod tests {
         }
         let holder = world.player_key(slots[1]).unwrap();
         for (add, expected) in [(true, [23, 23, -37]), (false, [3, 3, 3])] {
-            Power { kind: 4, set: 0, add }.apply_in(&mut world, holder);
+            Grant { power: Some(WonderPower::Population), set: 0, add }.apply_in(&mut world, holder);
             assert_eq!(slots.map(|id| world.player(id).unwrap().fields.share_bonus), expected);
         }
         world.clear();
@@ -408,16 +409,16 @@ mod tests {
         ReplaceSets(&[DbUnitSet::default(), DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut world);
         let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
         let store = WorldStore::new(world);
-        store.update(|world| Power { kind: 6, set: 1, add: true }.apply_in(world, player));
+        store.update(|world| Grant { power: Some(WonderPower::Healing), set: 1, add: true }.apply_in(world, player));
         store.update(|world| {
             let p = world.player_by_handle_mut(player).unwrap();
             assert!(p.fields.heals_units);
             assert_eq!(p.objects.healed_unit_set, Some(crate::ids::UnitSetHandle::fixture(2)));
             assert_eq!(p.saved.heal_timer, EE_UNITS_PLAYER_HEAL_INTERVAL);
-            assert_eq!(p.fields.wonder_state.powers, [6]);
+            assert_eq!(p.fields.wonder_state.powers, [WonderPower::Healing]);
             p.saved.heal_timer = 3.0;
         });
-        store.update(|world| Power { kind: 6, set: 1, add: false }.apply_in(world, player));
+        store.update(|world| Grant { power: Some(WonderPower::Healing), set: 1, add: false }.apply_in(world, player));
         store.inspect(|world| {
             let p = world.player_by_handle(player).unwrap();
             assert!(!p.fields.heals_units);
@@ -506,7 +507,7 @@ mod tests {
         let id = ClassId::new(3);
         let mut class = crate::world::unit_class::UnitClass::new();
         class.fields.unit_type = ClassId::new(77);
-        class.fields.wonder_bonus = 1;
+        class.fields.wonder_power = Some(WonderPower::AreaConversion);
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(Unit::new(true));
         unit.complex.cloaked = 123;
