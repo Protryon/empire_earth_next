@@ -658,3 +658,14 @@ a nested editor event.
 
 The three passes took the thread-local count in `ee_game` from 18 to 15. The respective
 Linux checks passed 109, 95 and 125 tests. The test sets overlap.
+
+## Starting the lobby services (batch 80)
+
+The Internet page, LAN page and game launch now belong to one lobby on the UI thread.
+Before the workers start, an early Internet query can read the offline page. Startup installs
+the two connected pages together. Starting twice cannot replace the workers that own an
+active game. The two pages still borrow their own state separately, as a launch on one
+page can need the other. This removes two thread locals.
+
+The 87 focused screen, launch and lobby tests passed. With a local PostgreSQL service
+the six lobby crates passed 247 tests, including the server's integration suites.

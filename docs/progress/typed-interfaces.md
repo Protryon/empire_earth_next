@@ -142,3 +142,40 @@ For example, a radius of one around (0.5, −2.25) gives the following bounds.
 | Units in radius, centre near a tile edge | −1 | −4 | 0 | −3 |
 
 The focused Linux runs passed 449, 809 and 820 tests. They overlap.
+
+## Strategy scans and Lua routes (batches 81 through 89)
+
+### Distance and storage
+
+The strategy subtracts signed tile coordinates at 32 bits, then squares and adds at
+64 bits. The unit orders, attacks and reflexes also square and add at 32 bits. The two
+rules disagree on some distant tiles. The comparisons covered 248,832 strategy reach
+queries and 50,625 pairs for the unit rule.
+
+A scan closes by averaging the armies of players with soldiers, then forgetting missing
+enemies. A comparison of 1,024 scans included 104,659 sightings. The roster can count
+a building under construction. A worker delivering wood needs a finished site on the
+map. Granaries accept only food, and sites equally far from town keep their order in
+the player's list. The comparison matched 1,179,648 reach results and 4,096 wood
+search orders. The three storage tests live in `next_drops`, beside `next_game`.
+The latter is excluded from unit tests.
+
+### Reports and routes
+
+A hit records the visible attacker and an optional tile. Repeated hits that share a
+report still charge each loss to its own cell and minute. The save retains the same
+four signed words per trade. The report and trade comparison matched 393,216 cases,
+including 77,806 dropped reports.
+
+The danger grid and its route search are in `units_state/danger.rs`. The file split
+preserved 108 function bodies, including 41 tests. The later changes pass both corners
+of a region and both endpoints of a route as signed tiles. The grid divides by the
+cell size before clipping. The checks matched 57,344 updates, 344,064 queries and
+169,984 routes. These included every arrangement of blocked cells in a three-by-three
+grid. They checked the route and cost, the order of visits and the work charged to
+the Lua script.
+
+`ai.drop_site` returns the whole number of tiles to the site. It now handles the
+largest signed squared distance without counting past the last representable square.
+The test calls the installed binding with a real granary and checks both the site
+and the distance.
