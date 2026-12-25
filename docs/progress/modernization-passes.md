@@ -264,3 +264,35 @@ With the later Classic defender change at `1b44254261` on both sides, the six ga
 matched on 18,516 ticks and 30,508 AI lines. The two late games, editor replay, scenario
 suite, eight live exercises, 27 core render views and Linux gate passed again. The reserve
 checks ran with Lua 5.5.1 and all 17 Python tests for the new analysis tools passed.
+
+## Batches 78 through 89
+
+The [log changes](rust-base1.md#redirecting-the-game-logs-batches-78-and-79) keep Unicode
+paths and close a Windows file handle if installing it as standard error fails. The
+[lobby services](rust-game1.md#starting-the-lobby-services-batch-80) share an owner with the
+launch state. The [AI changes](typed-interfaces.md#strategy-scans-and-lua-routes-batches-81-through-89)
+preserve distance rounding and route order. A Lua query for a drop site at extreme
+coordinates now terminates.
+
+At `f7e0a18408`, the survey counted 205 functions with at least three plain integer
+parameters, down from 221 at batch 77. It counted 23 thread locals, down from 25.
+The Linux gate passed 10,722 Rust tests with 10 ignored. Both profiles linked and
+Clippy passed for Linux, Windows and macOS.
+
+- The six comparison games matched batch 77 on 18,516 ticks and 30,508 AI decisions.
+  Both late games matched on 2,744 ticks. All 28 scenario cases, 9,358 lines of the
+  editor replay, 32 save continuations, sea and space crossings and the weatherless
+  save passed. Four recordings matched their Rust comparisons on 2,578 digests.
+  The older C++ recordings still differ.
+- The 19 Lua binding traces matched byte for byte, including 24,266,552 event lines
+  and 19 script headers. Eight additional pairs matched on 16,121 ticks, 34,803 AI
+  lines and 244 player samples. One pair also reproduced a prior fault on both builds.
+  With calamities and seed 4, Age of AI raised a division by zero in `core_spot`
+  at 320,062 game milliseconds. These batches leave the AI scripts unchanged.
+- Eight live exercises, 27 core render views, both LAN games and all 25 lobby
+  captures passed. Both Internet clients received the same 254,701-byte save
+  and resumed play. The Internet exercise passed all 18 stages.
+
+With the later Classic defender scripts on both sides the six comparisons matched
+on 18,516 ticks and 30,508 AI lines. The Linux gate, late games, editor replay,
+scenarios, eight live checks and 27 core render views passed again.
