@@ -49373,3 +49373,11 @@ Restore the areas from the surviving casts in file order, after the units' class
 cloak timer misses a cast whose timer an action has cleared. Starting the cast from scratch would repeat its sounds,
 spread and timer changes. Test the first tick after loading as well as the rest of the game. The original 0.303 save
 then matched uninterrupted play for the remaining 342 ticks.
+
+## A lost host can leave the survivors one turn apart (2026-12-25)
+
+Killing the host between broadcasts can give an entirely clean run after the 90 s wait. Stopping it
+partway through a single broadcast exposed the difference. The first bad tick still has the same random
+state and units, with four inputs on one side and none on the other. The host turns the other player
+into an observer and the fixture used to wait for movement for four minutes. The check now compares
+the logs at the loss of the seat. See [the two delivery orders](docs/progress/rust-game1.md#losing-part-of-the-last-turn-25-december-2026).

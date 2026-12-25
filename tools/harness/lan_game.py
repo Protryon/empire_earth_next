@@ -1311,6 +1311,20 @@ def lost_client(a, host, joiner, third, late, summary):
 LOST_HOST_WAIT = 240    # the others may take this long to find a new host: 80 s of silence, 7 s, 20 s for the players
 
 
+def check_survivors(a, ends, survivors, view, summary):
+    """Once the new host has made a survivor an observer, waiting longer cannot restore their seat."""
+    if view['role'] != 'host':
+        return
+    lost = sorted(survivors.intersection(view['observers']))
+    if not lost:
+        return
+    summary['dropped_survivors'] = lost
+    if a.checksums:
+        # A partial final turn can look like a timeout. Report the first mismatch while both logs are available.
+        check_checksums(a, ends, summary, None)
+    raise RuntimeError(f'the new host made surviving players {lost} observers')
+
+
 def lost_host(a, host, joiner, third, summary):
     """The host leaves the running game, with or without warning. One of the other two must
     become the host and the other its client, in a game that both play on: an order of the new client must run at both.
@@ -1318,8 +1332,9 @@ def lost_host(a, host, joiner, third, summary):
     fg, ends = fixture_game, (joiner, third)
     host.iclick('ws_launch', 'Start Game')
     wait_launched((host, *ends), 1)
-    for g in (host, *ends):
-        fixture_driver.wait_running(g, players=4 + a.ai_players, timeout=240)
+    live = {g.label: fixture_driver.wait_running(g, players=4 + a.ai_players, timeout=240)
+            for g in (host, *ends)}
+    survivors = {live[g.label]['local'] for g in ends}
     if a.dialogue == 'migration':
         for g in (host, *ends):
             g.wait(lambda s: s['telemetry'].get('cinematic') == 1 and s['telemetry']['game_ms'] >= 8000,
@@ -1363,6 +1378,7 @@ def lost_host(a, host, joiner, third, summary):
                 g.note(f'HOST LOST {now:.1f} s PT {tel.get("ticks")}: {view}')
             if tel.get('ticks') != moved[g.label][-1][1]:
                 moved[g.label].append((now, tel.get('ticks')))
+            check_survivors(a, ends, survivors, view, summary)
         return now
 
     try:
@@ -1640,7 +1656,8 @@ def check_checksums(a, ends, summary, wounded):
         return
     if found is not None:
         raise RuntimeError(f'the ends differ from PT {found["pt"]} on: '
-                           + ', '.join(f'{k} host {v[0]} joiner {v[1]}' for k, v in found['fields'].items()))
+                           + ', '.join(f'{k} {ends[0].label} {v[0]} {ends[1].label} {v[1]}'
+                                       for k, v in found['fields'].items()))
     ends[0].note(f'CHECKSUMS equal at {result["ticks"]} ticks, PT {result["first"]} to {result["last"]}')
 
 

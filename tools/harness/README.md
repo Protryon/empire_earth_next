@@ -222,7 +222,8 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
   without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are
   compared, those after the change of host included. `summary.json` has what each saw (`seen`) and its longest
-  standstill (`stalls`), also when the run fails.
+  standstill (`stalls`), also when the run fails. If the new host makes a survivor an observer, the run
+  fails immediately and records the lost seats and any first checksum difference.
   `--lost-client` and `--lost-host` read the fixture's `seats server <0/1> state <n> <kind>:<connected>:<name>...`:
   the eight seats of the game's own network session as this end has them (kind 1 human, 2 observer; state 0 open),
   absent without a session.
