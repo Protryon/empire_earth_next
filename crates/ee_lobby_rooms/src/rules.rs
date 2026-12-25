@@ -81,7 +81,8 @@ impl Game {
         if !self.is_player_slot(index) {
             return Err(RoomError::with_detail(ProblemCode::Invalid, "an observer seat has no settings"));
         }
-        let slot = &mut self.slots[index];
+        // A combined patch may still fail after changing the occupant. Commit the whole seat together.
+        let mut slot = self.slots[index].clone();
         if let Some(kind) = patch.kind.filter(|&kind| kind != slot.kind()) {
             let occupant = match (kind, &slot.occupant) {
                 (_, Occupant::Human(_)) => {
@@ -101,7 +102,7 @@ impl Game {
                     return Err(RoomError::with_detail(ProblemCode::Invalid, "people take slots by joining"));
                 }
             };
-            *slot = SlotState::new(occupant);
+            slot = SlotState::new(occupant);
         } else if let Some(name) = &patch.reserved_name {
             // a reserved seat kept for another of the saved game's players
             match &mut slot.occupant {
@@ -115,15 +116,21 @@ impl Game {
             }
         }
         let seated = matches!(slot.occupant, Occupant::Human(_) | Occupant::Computer | Occupant::Reserved(_));
-        let touches_seat = patch.team.is_some() || patch.color.is_some() || patch.civilization.is_some();
+        let touches_seat = patch.team.is_some()
+            || patch.color.is_some()
+            || patch.civilization.is_some()
+            || patch.starting_citizens.is_some();
         if touches_seat && !seated {
-            return Err(RoomError::with_detail(ProblemCode::Invalid, "an open or closed slot has no team or colour"));
+            return Err(RoomError::with_detail(ProblemCode::Invalid, "an open or closed slot has no player settings"));
         }
         if patch.computer_difficulty.is_some() && slot.occupant != Occupant::Computer {
             return Err(RoomError::with_detail(ProblemCode::Invalid, "computerDifficulty: only for a computer"));
         }
         if patch.computer_engine.is_some() && slot.occupant != Occupant::Computer {
             return Err(RoomError::with_detail(ProblemCode::Invalid, "computerEngine: only for a computer"));
+        }
+        if patch.starting_citizens.is_some_and(|citizens| !(1..=20).contains(&citizens)) {
+            return Err(RoomError::with_detail(ProblemCode::Invalid, "startingCitizens: 1 to 20"));
         }
         if let Some(team) = patch.team {
             slot.team = team;
@@ -140,6 +147,10 @@ impl Game {
         if let Some(civilization) = &patch.civilization {
             slot.civilization.clone_from(civilization);
         }
+        if let Some(citizens) = patch.starting_citizens {
+            slot.starting_citizens = Some(citizens);
+        }
+        self.slots[index] = slot;
         Ok(())
     }
 
