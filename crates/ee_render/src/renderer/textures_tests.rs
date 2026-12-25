@@ -280,6 +280,37 @@ fn an_uploaded_texture_drops_its_decoded_levels() {
 }
 
 #[test]
+fn half_size_rgba_matches_packed_colour_for_odd_and_single_pixel_axes() {
+    use super::super::filter::{copy_with_filter, Rect};
+    use ee_data::pixel::PixelFormatId;
+    for [w, h] in [[1u32, 1], [1, 9], [8, 1], [2, 2], [7, 4], [5, 7], [8, 6]] {
+        let rgba = (0..w * h * 4).map(|i| (i * 37 + i / 5) as u8).collect();
+        let image = Image { width: w, height: h, rgba };
+        let half = image.half();
+        let [dw, dh] = [(w / 2).max(1), (h / 2).max(1)];
+        assert_eq!([half.width, half.height], [dw, dh]);
+        let source = image.rgba.as_chunks::<4>().0;
+        let mut packed = vec![0u8; half.rgba.len()];
+        copy_with_filter(
+            PixelFormatId::A8R8G8B8,
+            Rect::from_size([w, h]),
+            Rect::from_size([dw, dh]),
+            w,
+            dw,
+            |i| {
+                let [r, g, b, a] = source[i as usize];
+                u32::from_le_bytes([b, g, r, a])
+            },
+            |i, pixel| {
+                let [b, g, r, a] = pixel.to_le_bytes();
+                packed.as_chunks_mut::<4>().0[i as usize] = [r, g, b, a];
+            },
+        );
+        assert_eq!(half.rgba, packed, "{w} x {h}");
+    }
+}
+
+#[test]
 fn a_texture_knows_whether_every_texel_is_opaque() {
     let image = |alpha: &[u8]| Image {
         width: alpha.len() as u32,
