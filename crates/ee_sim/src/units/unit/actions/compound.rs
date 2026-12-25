@@ -318,7 +318,14 @@ impl ActionReads<'_> {
             self.note(ActionNote::QueueTakeoff, 0, 0, sim_world);
             let units = sim_world.units();
             if let (Some((atc, plane)), Some(airport)) = (request, units.id_of_handle(unit)) {
-                crate::units::atc::host_queue_request(self.owner, atc, airport, plane, 0, sim_world);
+                crate::units::atc::host_queue_request(
+                    self.owner,
+                    atc,
+                    airport,
+                    plane,
+                    crate::units::atc::RequestKind::TAKEOFF,
+                    sim_world,
+                );
             }
         }
     }

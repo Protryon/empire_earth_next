@@ -91,15 +91,34 @@ impl From<SavedUnitId> for Listed {
     }
 }
 
-/// One queued plane: the unit and the kind of request (1 a landing, any other a takeoff).
+/// Only one means landing. Other saved values go in the departure queue,
+/// but only zero can request a departure while cargo exceeds capacity.
+/// Preserve all bits for saves, checksums and the signed diagnostic dump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestKind(u32);
+
+impl RequestKind {
+    pub const TAKEOFF: Self = Self(0);
+    pub const LANDING: Self = Self(1);
+
+    pub const fn from_saved(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    pub const fn saved(self) -> u32 {
+        self.0
+    }
+}
+
+/// One queued plane and its request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item {
     pub unit: Listed,
-    pub kind: u32,
+    pub kind: RequestKind,
 }
 
 impl Item {
-    pub fn new(unit: impl Into<Listed>, kind: u32) -> Self {
+    pub fn new(unit: impl Into<Listed>, kind: RequestKind) -> Self {
         Self { unit: unit.into(), kind }
     }
 }
@@ -574,12 +593,12 @@ pub(super) const REFUSED: i32 = 3;
 struct Request {
     airport: UnitId,
     unit: UnitId,
-    kind: Option<i32>,
+    kind: Option<RequestKind>,
     previous: Option<Sweep>,
 }
 
 impl Request {
-    fn new(airport: UnitId, unit: UnitId, kind: Option<i32>) -> Self {
+    fn new(airport: UnitId, unit: UnitId, kind: Option<RequestKind>) -> Self {
         Self { airport, unit, kind, previous: None }
     }
 }
@@ -588,7 +607,7 @@ impl Phase for Request {
     type Output = i32;
     fn advance(&mut self, t: &mut Traffic<'_, impl PlaneRecords>) -> ControlFlow<Action, i32> {
         if self.previous.is_none() {
-            if self.kind.is_some_and(|kind| kind != 0) && t.atc().used_cargo > t.atc().max_cargo {
+            if self.kind.is_some_and(|kind| kind != RequestKind::TAKEOFF) && t.atc().used_cargo > t.atc().max_cargo {
                 return Continue(REFUSED);
             }
             let Some(slot) = t.find(self.airport) else { return Continue(REFUSED) };
@@ -598,8 +617,8 @@ impl Phase for Request {
         previous.advance(t)?;
         let Some(kind) = self.kind else { return Continue(0) };
         let s = previous.slot;
-        let item = Item::new(self.unit, kind as u32);
-        if kind == 1 {
+        let item = Item::new(self.unit, kind);
+        if kind == RequestKind::LANDING {
             let weight = t.planes.weight(t.world, self.unit);
             if t.planes.slot_room(t.world, &t.atc().slots[s]).wrapping_sub(weight) < 0 {
                 return Continue(7);
@@ -712,7 +731,7 @@ fn dump(world: &crate::World, p: AtcRef, planes: &impl PlaneRecords, lines: &mut
         for (name, queue) in [("Landing", &slot.landing), ("Takeoff", &slot.takeoff)] {
             for (i, item) in queue.iter().enumerate() {
                 let id = unit_id(item.unit);
-                lines.push(format!("EEAirTrafficControl::DumpOOSInformation - The {name} Request {i} has a unit ID of #{id:08x} with a request of {}\n",item.kind as i32));
+                lines.push(format!("EEAirTrafficControl::DumpOOSInformation - The {name} Request {i} has a unit ID of #{id:08x} with a request of {}\n",item.kind.saved() as i32));
             }
         }
     }
@@ -862,7 +881,7 @@ impl Phase for Landings {
                 let airport = slot.airport.live().expect("airport slot");
                 let found = t.atc().candidates_in(t.world, t.planes, airport);
                 if let Some(target) = first_with_room(&found, weight) {
-                    self.divert = Some(Request::new(target, unit, Some(1)));
+                    self.divert = Some(Request::new(target, unit, Some(RequestKind::LANDING)));
                     continue;
                 }
                 self.index += 1;
@@ -1036,7 +1055,7 @@ impl EeUnitsAtc {
         for slot in &self.slots {
             sum = sum.wrapping_add(id(slot.airport));
             for item in slot.landing.iter().chain(&slot.takeoff) {
-                sum = sum.wrapping_add(id(item.unit)).wrapping_add(item.kind);
+                sum = sum.wrapping_add(id(item.unit)).wrapping_add(item.kind.saved());
             }
         }
         sum
@@ -1309,7 +1328,7 @@ pub fn host_queue_request(
     p: AtcId,
     airport: UnitId,
     unit: UnitId,
-    kind: i32,
+    kind: RequestKind,
     sim_world: &mut crate::World,
 ) -> i32 {
     run(owner, AtcRef(p), Request::new(airport, unit, Some(kind)), sim_world)

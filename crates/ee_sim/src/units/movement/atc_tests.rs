@@ -168,7 +168,7 @@ impl World {
         self.unit(plane).home = Some(target);
         self.unit(plane).rerouted = Some(target);
         if let Some(control) = self.requeue_on_reroute {
-            assert_eq!(queue_request(control, self, target, plane, 1), 0);
+            assert_eq!(queue_request(control, self, target, plane, RequestKind::LANDING), 0);
         }
     }
 }
@@ -176,7 +176,7 @@ impl World {
 fn add_airport(control: AtcRef, planes: &mut World, airport: UnitId) {
     crate::world::game_hooks::with_world_mut(|world| Traffic { world, control, planes }.add_airport(airport));
 }
-fn queue_request(p: AtcRef, w: &mut World, airport: UnitId, unit: UnitId, kind: i32) -> i32 {
+fn queue_request(p: AtcRef, w: &mut World, airport: UnitId, unit: UnitId, kind: RequestKind) -> i32 {
     w.run(p, Request::new(airport, unit, Some(kind)))
 }
 fn clear_airport_queue(p: AtcRef, w: &mut World, airport: UnitId, kind: i32) -> bool {
@@ -224,7 +224,7 @@ fn restore_replaces_the_saved_control_without_touching_another_players_airports(
     let p = arena.atcs_mut().insert(control.clone());
     let other = arena.atcs_mut().insert(control.clone());
     let mut loaded = EeUnitsAtc { used_cargo: -2, max_cargo: 12, slots: vec![Slot::new(u(7))] };
-    loaded.slots[0].takeoff.push_back(Item::new(u(31), 2));
+    loaded.slots[0].takeoff.push_back(Item::new(u(31), RequestKind::from_saved(2)));
     RestoreControl(p, loaded.clone()).apply_in(&mut arena);
     assert_eq!(arena.atcs().get(p), Some(&loaded));
     assert_eq!(arena.atcs().get(other), Some(&control));
@@ -241,33 +241,38 @@ fn airports_add_their_capacity_and_a_reference() {
 #[test]
 fn queue_request_refuses_unknown_airports_full_landings_and_overused_cargo() {
     let (mut w, p) = world();
-    assert_eq!(queue_request(p, &mut w, u(9), u(10), 1), 3);
-    assert_eq!(queue_request(p, &mut w, u(1), u(10), 1), 0);
-    assert_eq!(queue_request(p, &mut w, u(1), u(11), 1), 0);
+    assert_eq!(queue_request(p, &mut w, u(9), u(10), RequestKind::LANDING), 3);
+    assert_eq!(queue_request(p, &mut w, u(1), u(10), RequestKind::LANDING), 0);
+    assert_eq!(queue_request(p, &mut w, u(1), u(11), RequestKind::LANDING), 0);
     // airport 1 has room 4: a third plane of weight 2 does not fit
-    assert_eq!(queue_request(p, &mut w, u(1), u(12), 1), 7);
+    assert_eq!(queue_request(p, &mut w, u(1), u(12), RequestKind::LANDING), 7);
     assert_eq!(w.units[&10].refs, 1);
     assert_eq!(w.units[&12].refs, 0);
     // a requeue moves the plane: still one entry
     w.unit(u(10)).clearance = true;
-    assert_eq!(queue_request(p, &mut w, u(1), u(10), 0), 0);
+    assert_eq!(queue_request(p, &mut w, u(1), u(10), RequestKind::TAKEOFF), 0);
     assert!(!w.units[&10].clearance);
     assert_eq!(p.with(|a| a.slots[0].landing.len()), 1);
     assert_eq!(p.with(|a| a.slots[0].takeoff.len()), 1);
     assert_eq!(w.units[&10].refs, 1);
+    // Other takeoff codes remain distinct from the ordinary request.
+    let unusual = RequestKind::from_saved(u32::MAX);
+    assert_eq!(queue_request(p, &mut w, u(2), u(13), unusual), 0);
+    assert_eq!(p.with(|a| a.slots[1].takeoff.back().unwrap().kind.saved()), u32::MAX);
     // used over max: only kind 0 still queues
     p.with(|a| a.used_cargo = 100);
-    assert_eq!(queue_request(p, &mut w, u(2), u(13), 1), 3);
-    assert_eq!(queue_request(p, &mut w, u(2), u(13), 0), 0);
+    assert_eq!(queue_request(p, &mut w, u(2), u(13), unusual), REFUSED);
+    assert_eq!(queue_request(p, &mut w, u(2), u(13), RequestKind::LANDING), 3);
+    assert_eq!(queue_request(p, &mut w, u(2), u(13), RequestKind::TAKEOFF), 0);
 }
 
 #[test]
 fn room_counts_landings_outside_and_departures_inside() {
     let (mut w, p) = world();
-    queue_request(p, &mut w, u(2), u(10), 1);
-    queue_request(p, &mut w, u(2), u(11), 1);
+    queue_request(p, &mut w, u(2), u(10), RequestKind::LANDING);
+    queue_request(p, &mut w, u(2), u(11), RequestKind::LANDING);
     w.unit(u(2)).cargo = vec![u(11), u(12)];
-    queue_request(p, &mut w, u(2), u(12), 0);
+    queue_request(p, &mut w, u(2), u(12), RequestKind::TAKEOFF);
     // 10 - 2 (plane 10 not inside) + 2 (plane 12 inside, leaving)
     assert_eq!(with_atc(p.id(), |a| a.slots[1].room(10, |x| x == u(11) || x == u(12), |_| 2)), Some(10));
     assert_eq!(crate::world::game_hooks::with_world(|world| free_cargo_weight(world, p, &w, u(2))), 10);
@@ -298,7 +303,7 @@ fn candidates_are_the_other_airports_with_room_nearest_first() {
 fn clearing_departures_observes_command_changes_made_by_release() {
     let (mut w, p) = world();
     for n in [10, 11, 12] {
-        assert_eq!(queue_request(p, &mut w, u(1), u(n), 0), 0);
+        assert_eq!(queue_request(p, &mut w, u(1), u(n), RequestKind::TAKEOFF), 0);
         w.unit(u(n)).clearance = true;
     }
     w.unit(u(11)).command = EEUnitActionID::kActionIdle;
@@ -322,7 +327,7 @@ fn clear_airport_queue_drops_idle_planes_of_the_kind() {
     w.unit(u(12)).command = EEUnitActionID::kActionIdle;
     w.unit(u(1)).exiting = Some(u(10));
     for n in 10..13 {
-        queue_request(p, &mut w, u(1), u(n), 0);
+        queue_request(p, &mut w, u(1), u(n), RequestKind::TAKEOFF);
     }
     assert!(clear_airport_queue(p, &mut w, u(1), 2));
     assert_eq!(p.with(|a| planes(&a.slots[0].takeoff)), vec![11, 12]);
@@ -336,9 +341,9 @@ fn clear_airport_queue_drops_idle_planes_of_the_kind() {
 #[test]
 fn queue_position_and_length_read_the_home_airport() {
     let (mut w, p) = world();
-    queue_request(p, &mut w, u(2), u(10), 0);
-    queue_request(p, &mut w, u(2), u(11), 0);
-    queue_request(p, &mut w, u(2), u(12), 1);
+    queue_request(p, &mut w, u(2), u(10), RequestKind::TAKEOFF);
+    queue_request(p, &mut w, u(2), u(11), RequestKind::TAKEOFF);
+    queue_request(p, &mut w, u(2), u(12), RequestKind::LANDING);
     w.unit(u(11)).home = Some(u(2));
     w.unit(u(12)).home = Some(u(2));
     assert_eq!(
@@ -365,7 +370,7 @@ fn queue_position_and_length_read_the_home_airport() {
 fn takeoffs_clear_until_the_first_still_leaving() {
     let (mut w, p) = world();
     for n in 10..13 {
-        queue_request(p, &mut w, u(2), u(n), 0);
+        queue_request(p, &mut w, u(2), u(n), RequestKind::TAKEOFF);
     }
     w.unit(u(10)).loc = [0.0, 0.0, 1.0]; // 1 >= 20 * 0.05 + 0: done
     w.unit(u(11)).hp = 0; // dead: dropped
@@ -386,9 +391,9 @@ fn takeoffs_clear_until_the_first_still_leaving() {
 fn landings_stop_at_the_first_landed_and_reroute_an_overfull_airport() {
     let (mut w, p) = world();
     p.with(|a| {
-        a.slots[0].landing.push_back(Item::new(u(10), 1));
-        a.slots[0].landing.push_back(Item::new(u(11), 1));
-        a.slots[0].landing.push_back(Item::new(u(12), 1));
+        a.slots[0].landing.push_back(Item::new(u(10), RequestKind::LANDING));
+        a.slots[0].landing.push_back(Item::new(u(11), RequestKind::LANDING));
+        a.slots[0].landing.push_back(Item::new(u(12), RequestKind::LANDING));
     });
     w.unit(u(1)).cargo_room = -4; // overfull: -4 - 6 < -2
     w.unit(u(11)).container = true;
@@ -419,9 +424,9 @@ fn a_lost_airport_kills_low_departures_and_sends_landings_away() {
         let weight = w.weight(world, u(12));
         add_cargo_weight(world, p, weight)
     });
-    queue_request(p, &mut w, u(1), u(10), 0);
-    queue_request(p, &mut w, u(1), u(11), 1);
-    p.with(|a| a.slots[0].landing.push_back(Item::new(u(12), 1)));
+    queue_request(p, &mut w, u(1), u(10), RequestKind::TAKEOFF);
+    queue_request(p, &mut w, u(1), u(11), RequestKind::LANDING);
+    p.with(|a| a.slots[0].landing.push_back(Item::new(u(12), RequestKind::LANDING)));
     w.unit(u(12)).refs += 1;
     w.unit(u(1)).hp = 0;
     w.atc = Some(p.id());
@@ -441,7 +446,7 @@ fn a_lost_airport_kills_low_departures_and_sends_landings_away() {
 #[test]
 fn rerouting_can_reenter_the_control_before_the_lost_airport_is_removed() {
     let (mut w, p) = world();
-    assert_eq!(queue_request(p, &mut w, u(1), u(10), 1), 0);
+    assert_eq!(queue_request(p, &mut w, u(1), u(10), RequestKind::LANDING), 0);
     w.requeue_on_reroute = Some(p);
     w.run(p, Airports { remove: Some(u(1)), ..Default::default() });
     assert_eq!(w.units[&10].home, Some(u(3)));
@@ -462,8 +467,8 @@ fn replaced_planes_hand_over_their_entries_and_weight() {
         let weight = w.weight(world, u(10));
         add_cargo_weight(world, p, weight)
     });
-    queue_request(p, &mut w, u(1), u(10), 1);
-    queue_request(p, &mut w, u(2), u(10), 0);
+    queue_request(p, &mut w, u(1), u(10), RequestKind::LANDING);
+    queue_request(p, &mut w, u(2), u(10), RequestKind::TAKEOFF);
     w.unit(u(11)).weight = 3;
     w.run(p, Swaps { remaining: &[(Some(u(10)), Some(u(11)))], sweep: None });
     assert_eq!(p.with(|a| a.used_cargo), 3);
@@ -483,8 +488,8 @@ fn repair_turns_ids_into_units_and_drops_the_missing() {
     w.add(10, plane(2));
     let mut a = EeUnitsAtc::default();
     let mut s = Slot::new(SavedUnitId::new(0x1001));
-    s.landing.push_back(Item::new(SavedUnitId::new(0x1000 + 10), 1));
-    s.landing.push_back(Item::new(SavedUnitId::new(0x1099), 1));
+    s.landing.push_back(Item::new(SavedUnitId::new(0x1000 + 10), RequestKind::LANDING));
+    s.landing.push_back(Item::new(SavedUnitId::new(0x1099), RequestKind::LANDING));
     a.slots.push(s);
     a.slots.push(Slot::new(SavedUnitId::new(0x1077)));
     let p = AtcRef::new(alloc_atc(a));
@@ -498,8 +503,8 @@ fn repair_turns_ids_into_units_and_drops_the_missing() {
 #[test]
 fn the_checksum_and_the_dump_read_every_entry() {
     let (mut w, p) = world();
-    queue_request(p, &mut w, u(2), u(10), 1);
-    queue_request(p, &mut w, u(2), u(11), 0);
+    queue_request(p, &mut w, u(2), u(10), RequestKind::LANDING);
+    queue_request(p, &mut w, u(2), u(11), RequestKind::TAKEOFF);
     p.with(|a| a.used_cargo = 3);
     let ids = 0x1001 + 0x1002 + 0x1003 + 0x100a + 1 + 0x100b;
     let queues = p.with(|atc| atc.clone());
@@ -522,8 +527,8 @@ fn the_checksum_and_the_dump_read_every_entry() {
 #[test]
 fn the_destructor_releases_every_plane_and_airport() {
     let (mut w, p) = world();
-    queue_request(p, &mut w, u(2), u(10), 1);
-    queue_request(p, &mut w, u(2), u(11), 0);
+    queue_request(p, &mut w, u(2), u(10), RequestKind::LANDING);
+    queue_request(p, &mut w, u(2), u(11), RequestKind::TAKEOFF);
     destroy(p, &mut w);
     assert!(p.with(|a| a.slots.is_empty()));
     assert!(w.units.values().all(|x| x.refs == 0));
@@ -534,8 +539,8 @@ fn destroy_rechecks_slots_after_reentrant_dereference() {
     let (mut w, p) = world();
     w.add(4, airport(2, 2, (5, 5)));
     w.append_on_release = Some((p, u(4)));
-    queue_request(p, &mut w, u(2), u(10), 1);
-    queue_request(p, &mut w, u(2), u(11), 0);
+    queue_request(p, &mut w, u(2), u(10), RequestKind::LANDING);
+    queue_request(p, &mut w, u(2), u(11), RequestKind::TAKEOFF);
     w.released.clear();
     destroy(p, &mut w);
     assert_eq!(w.released, [1, 11, 10, 2, 3, 4]);
@@ -547,7 +552,7 @@ fn removing_a_plane_reenters_before_revocation_and_keeps_the_next_item() {
     let (mut w, p) = world();
     w.add(4, airport(4, 4, (8, 8)));
     for n in [10, 11] {
-        assert_eq!(queue_request(p, &mut w, u(1), u(n), 0), 0);
+        assert_eq!(queue_request(p, &mut w, u(1), u(n), RequestKind::TAKEOFF), 0);
         w.unit(u(n)).clearance = true;
     }
     w.append_on_release = Some((p, u(4)));
@@ -632,9 +637,26 @@ fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
     assert_eq!(id, other);
     (&a as &dyn GameWorld).update(|world| add_airport_in(world, id, airport));
     (&b as &dyn GameWorld).update(|world| add_airport_in(world, other, second));
-    assert_eq!((&a as &dyn GameWorld).update(|sim_world| host_queue_request(&a, id, airport, plane, 0, sim_world)), 0);
     assert_eq!(
-        (&b as &dyn GameWorld).update(|sim_world| host_queue_request(&b, other, airport, plane, 0, sim_world)),
+        (&a as &dyn GameWorld).update(|sim_world| host_queue_request(
+            &a,
+            id,
+            airport,
+            plane,
+            RequestKind::TAKEOFF,
+            sim_world
+        )),
+        0
+    );
+    assert_eq!(
+        (&b as &dyn GameWorld).update(|sim_world| host_queue_request(
+            &b,
+            other,
+            airport,
+            plane,
+            RequestKind::TAKEOFF,
+            sim_world
+        )),
         3
     );
     let state = |owner: &dyn GameWorld| {
@@ -670,7 +692,7 @@ fn borrowed_departures_resume_in_their_own_world_after_release() {
         let plane = insert();
         let mut t = Traffic { world, control, planes };
         t.add_airport(airport);
-        assert_eq!(Request::new(airport, plane, Some(0)).advance(&mut t), Continue(0));
+        assert_eq!(Request::new(airport, plane, Some(RequestKind::TAKEOFF)).advance(&mut t), Continue(0));
         (t, plane)
     }
     let (mut a, mut b) = (crate::World::new(), crate::World::new());
@@ -868,15 +890,15 @@ fn native_air_traffic_binds_saved_ids_once_and_rejects_partial_queues() {
     };
     let [base, incoming, outgoing] = [0x0200_0001, 0x0200_0002, 0x0200_0003].map(&mut insert);
     let mut slot = Slot::new(SavedUnitId::new(0x0200_0001));
-    slot.landing.push_back(Item::new(SavedUnitId::new(0x0200_0002), 1));
-    slot.takeoff.push_back(Item::new(SavedUnitId::new(0x0200_0004), 3));
+    slot.landing.push_back(Item::new(SavedUnitId::new(0x0200_0002), RequestKind::LANDING));
+    slot.takeoff.push_back(Item::new(SavedUnitId::new(0x0200_0004), RequestKind::from_saved(3)));
     let mut saved = std::array::from_fn(|_| EeUnitsAtc::default());
     saved[3] = EeUnitsAtc { slots: vec![slot], max_cargo: 10, used_cargo: 4 };
 
     assert_eq!(restore_native(&mut world, player, &saved), Err("unresolved native air traffic unit"));
     assert_eq!(world.units().holders(base), Some(1));
     assert!(world.atcs().get(control).unwrap().slots.is_empty());
-    saved[3].slots[0].takeoff[0] = Item::new(SavedUnitId::new(0x0200_0003), 3);
+    saved[3].slots[0].takeoff[0] = Item::new(SavedUnitId::new(0x0200_0003), RequestKind::from_saved(3));
     restore_native(&mut world, player, &saved).unwrap();
     let current = world.atcs().get(control).unwrap();
     let bound = &current.slots[0];

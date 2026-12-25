@@ -4,7 +4,7 @@ use super::{BTreeMap, BTreeSet, FsFile, FsWrite, MemoryBuffer, PlayerId, SavedUn
 use crate::{
     ids::AtcId,
     units::{
-        atc::{Item, Listed, Slot},
+        atc::{Item, Listed, RequestKind, Slot},
         player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC,
     },
 };
@@ -18,7 +18,7 @@ struct Airport {
     id: SavedUnitId,
     capacity: i32,
     landing: Vec<SavedUnitId>,
-    takeoff: Vec<(SavedUnitId, u32)>,
+    takeoff: Vec<(SavedUnitId, RequestKind)>,
 }
 
 impl Airport {
@@ -57,7 +57,7 @@ impl Airports {
                     let class = airport.unit.unit_class.and_then(|id| world.class(id)).ok_or("classless airport")?;
                     let room = class.fields.transport_capacity;
                     capacity = capacity.checked_add(room).ok_or("airport capacity overflow")?;
-                    if slot.landing.iter().any(|x| x.kind != 1) {
+                    if slot.landing.iter().any(|x| x.kind != RequestKind::LANDING) {
                         return Err("invalid landing request");
                     }
                     slots.push(Airport {
@@ -96,7 +96,7 @@ impl Airports {
             }
             let mut capacity = 0i32;
             for slot in slots {
-                if slot.capacity < 0 || slot.takeoff.iter().any(|&(_, kind)| kind == 1) {
+                if slot.capacity < 0 || slot.takeoff.iter().any(|&(_, kind)| kind == RequestKind::LANDING) {
                     return Err("invalid airport slot");
                 }
                 capacity = capacity.checked_add(slot.capacity).ok_or("airport capacity overflow")?;
@@ -168,8 +168,8 @@ impl Airports {
                 .iter()
                 .map(|row| Slot {
                     airport: retain(row.id),
-                    landing: row.landing.iter().map(|&id| Item { unit: retain(id), kind: 1 }).collect(),
-                    takeoff: row.takeoff.iter().map(|&(id, kind)| Item { unit: retain(id), kind }).collect(),
+                    landing: row.landing.iter().map(|&id| Item::new(retain(id), RequestKind::LANDING)).collect(),
+                    takeoff: row.takeoff.iter().map(|&(id, kind)| Item::new(retain(id), kind)).collect(),
                 })
                 .collect();
             let control = world.atcs_mut().get_mut(key).unwrap();
@@ -194,7 +194,7 @@ impl Airports {
                 f.write_u32(row.takeoff.len() as u32)?;
                 for &(id, kind) in &row.takeoff {
                     f.write_u32(id.raw())?;
-                    f.write_u32(kind)?;
+                    f.write_u32(kind.saved())?;
                 }
             }
         }
@@ -225,7 +225,7 @@ impl Airports {
                 remaining = remaining.checked_sub(depart).ok_or(Failed)?;
                 let mut takeoff = Vec::new();
                 for _ in 0..depart {
-                    takeoff.push((SavedUnitId::new(f.read_u32()?), f.read_u32()?));
+                    takeoff.push((SavedUnitId::new(f.read_u32()?), RequestKind::from_saved(f.read_u32()?)));
                 }
                 slots.push(Airport { id, capacity, landing, takeoff });
             }

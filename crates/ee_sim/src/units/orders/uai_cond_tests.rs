@@ -487,7 +487,11 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     plane.rts.unit_id = 0x0100_0001;
     let (id, plane) = world.units_mut().insert(plane, true);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
-    let slot = atc::Slot { airport: key.into(), landing: Default::default(), takeoff: [atc::Item::new(id, 0)].into() };
+    let slot = atc::Slot {
+        airport: key.into(),
+        landing: Default::default(),
+        takeoff: [atc::Item::new(id, atc::RequestKind::TAKEOFF)].into(),
+    };
     let controller = world.atcs_mut().insert(atc::EeUnitsAtc { slots: vec![slot], ..Default::default() });
     let mut player = Box::new(crate::world::Player::new());
     player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();

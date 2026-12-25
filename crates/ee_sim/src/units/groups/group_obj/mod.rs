@@ -740,13 +740,13 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(dump.running, [Vec::new(), expected.clone()]);
     assert_eq!(dump.selected, Some(expected));
     assert_eq!(PlayerGroups { world: &world, player: &player }.checksum(), 9);
-    use crate::units::atc::{EeUnitsAtc, Item, Slot};
+    use crate::units::atc::{EeUnitsAtc, Item, RequestKind, Slot};
     world.units_mut().get_by_handle_mut(first).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let [airport, simple] = [first, second].map(|handle| world.units().id_of_handle(handle).unwrap());
     let slot = Slot {
         airport: airport.into(),
-        landing: [Item::new(simple, 1)].into(),
-        takeoff: [Item::new(airport, 3)].into(),
+        landing: [Item::new(simple, RequestKind::LANDING)].into(),
+        takeoff: [Item::new(airport, RequestKind::from_saved(3))].into(),
     };
     let atc = EeUnitsAtc { slots: vec![slot], max_cargo: 11, used_cargo: 5 };
     player.objects.air_traffic[2] = Some(world.atcs_mut().insert(atc));

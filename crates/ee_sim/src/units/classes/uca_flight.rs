@@ -357,7 +357,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         let listed = units.id_of_handle(field.home).zip(units.id_of_handle(unit));
         // A plane without a home is refused like one naming an unlisted airport.
         let Some((home, plane)) = listed else { return atc::REFUSED };
-        atc::host_queue_request(self.records.owner, id, home, plane, 1, sim_world)
+        atc::host_queue_request(self.records.owner, id, home, plane, atc::RequestKind::LANDING, sim_world)
     }
     fn attack_ground(&mut self, unit: Option<UnitHandle>, target: [f32; 3], flag: bool, sim_world: &mut crate::World) {
         let goal = attack_ground_goal_in(self.records.owner, target, flag, sim_world);
