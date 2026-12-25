@@ -49,7 +49,7 @@ fn members(r: &mut Record, m: &NetMessage, extension: &[u8]) {
     r.u32(u32::from(message_type.byte()));
     r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::for_specific_slot(m))));
     r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::originating_slot(m))));
-    if !message_type.game().is_some_and(|kind| kind.is_received()) {
+    if message_type.game().is_none() {
         r.u32(u32::MAX);
         return;
     }

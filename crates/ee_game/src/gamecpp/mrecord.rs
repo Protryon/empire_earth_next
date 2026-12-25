@@ -412,11 +412,6 @@ mod tests {
     use ee_sim::message_ids::EngineMessageKind as Engine;
     use ee_sim::netmsg::records::RecordField;
 
-    /// The types that come from the network.
-    fn received() -> impl Iterator<Item = GameMessageKind> {
-        GameMessageKind::ALL.into_iter().filter(|kind| kind.is_received())
-    }
-
     fn import(data: &[u8]) -> Option<NetMessage> {
         crate::lle::nemsg::convert_memory(data, None)
     }
@@ -456,7 +451,7 @@ mod tests {
     #[test]
     fn a_tick_sent_again_after_its_orders_ran_has_the_same_bytes() {
         use crate::lle::{nemsg, netrecord};
-        for kind in received() {
+        for kind in GameMessageKind::ALL {
             let mut tick = netrecord::new_filled(Engine::CommunicationsTick, &[], &[]);
             let mut order = new_record(kind, &[]);
             assert!(netrecord::add_player_input(&mut tick, &order));
@@ -509,7 +504,7 @@ mod tests {
     #[test]
     fn every_game_factory_layout_preserves_exported_bytes_and_slots() {
         use crate::lle::nemsg;
-        for kind in received() {
+        for kind in GameMessageKind::ALL {
             let mut m = new_record(kind, &[]);
             let r = m.game_mut();
             r.fast_selection_id = 7;
@@ -584,7 +579,9 @@ mod tests {
             nemsg::set_for_specific_slot(&mut m, Some(NetSlot::Client(3)));
             m
         };
-        for kind in received() {
+        // (the digest was taken when the end of a cinematic was no message of the network)
+        let kinds = || GameMessageKind::ALL.into_iter().filter(|&kind| kind != GameMessageKind::EndCinematic);
+        for kind in kinds() {
             add(nemsg::export_msg_bytes(&order(kind)));
         }
         for kind in Engine::ALL {
@@ -600,7 +597,7 @@ mod tests {
             let strings: Vec<_> = of(true).map(|i| &b"abcdefgh"[..=i as usize % 8]).collect();
             let mut m = netrecord::new_filled(kind, &numbers, &strings);
             if [Engine::CommunicationsTick, Engine::CommunicationsTickResponse].contains(&kind) {
-                for input in received().take(40) {
+                for input in kinds().take(40) {
                     assert!(netrecord::add_player_input(&mut m, &order(input)));
                 }
                 assert!(netrecord::add_player_input(

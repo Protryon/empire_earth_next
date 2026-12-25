@@ -92,7 +92,6 @@ pub enum GameMessageKind {
     LoadOrSaveGameResponse = 0x9a,
     AddRemoveResources = 0x9b,
     SendFlare = 0x9c,
-    /// Never taken from a packet or a tick that came over the network, as in the original.
     EndCinematic = 0x9d,
     SetUnitBehavior = 0x9e,
     AttackGround = 0x9f,
@@ -233,11 +232,6 @@ impl GameMessageKind {
 
     pub const fn byte(self) -> u8 {
         self as u8
-    }
-
-    /// Whether a message of the type is taken from the network's bytes.
-    pub fn is_received(self) -> bool {
-        self != Self::EndCinematic
     }
 }
 

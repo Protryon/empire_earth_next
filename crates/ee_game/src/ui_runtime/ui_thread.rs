@@ -313,7 +313,8 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         | UiSignal::EnterEditor { .. }
         | UiSignal::CancelGame
         | UiSignal::Capture { .. }
-        | UiSignal::Restart => {}
+        | UiSignal::Restart
+        | UiSignal::QuitAfterGoodbye => {}
     }
 }
 

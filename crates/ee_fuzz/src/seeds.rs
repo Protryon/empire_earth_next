@@ -52,18 +52,14 @@ fn message(kind: MessageKind, inputs: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// The game's types that come from the network.
-fn received() -> impl Iterator<Item = GameMessageKind> {
-    GameMessageKind::ALL.into_iter().filter(|kind| kind.is_received())
-}
-
 /// Every message type once; the ticks with inputs, one of them a tick itself.
 pub fn netmsg() -> Vec<Vec<u8>> {
     use EngineMessageKind::{
         AddPlayerResponse, ClientDisconnectionNotification, CommunicationsTick, CommunicationsTickResponse,
     };
     let plain = vec![vec![0, AddPlayerResponse.byte(), 0xff, 1]];
-    let types = received().map(MessageKind::from).chain(EngineMessageKind::ALL.map(MessageKind::from));
+    let types =
+        GameMessageKind::ALL.map(MessageKind::from).into_iter().chain(EngineMessageKind::ALL.map(MessageKind::from));
     let mut seeds: Vec<Vec<u8>> = types.map(|kind| message(kind, &[])).collect();
     let nested: [MessageKind; 3] =
         [GameMessageKind::AttackUnit.into(), ClientDisconnectionNotification.into(), CommunicationsTick.into()];
@@ -184,7 +180,7 @@ fn messages_of(sent: fn(MessageKind) -> bool) -> Vec<Vec<u8>> {
     let select = filled(select, [1, 0, 0, 0], &mine);
     let fillings = [1, unit_id(me, 1), unit_id(other, 2), CLASSES[1].0.into(), 8.5_f32.to_bits()];
     let mut seeds = Vec::new();
-    for kind in received().filter(|&kind| sent(kind.into())) {
+    for kind in GameMessageKind::ALL.into_iter().filter(|&kind| sent(kind.into())) {
         for filling in fillings {
             let order = filled(kind, filling.to_le_bytes(), &mine);
             seeds.push(wire(&[(1, &select), (1, &order), (2, &order)]));

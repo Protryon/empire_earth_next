@@ -317,6 +317,56 @@ pub(crate) trait LoopHost: StartHost {
     fn update_interface(&mut self, world: &mut ReleasedWorld<'_>);
     fn free_camera(&mut self) -> bool;
     fn update_camera(&mut self, seconds: f32, world: &mut World);
+    /// The players of the network game are told that this one leaves, as Exit Game tells them. Whether an answer comes:
+    /// [`UiSignal::CancelGame`].
+    fn leave_match(&mut self, world: &mut World) -> bool;
+    /// The game's room in the lobby is left, if this player is in one.
+    fn leave_room(&mut self);
+    /// The lobby's service has not yet said that the room is left.
+    fn in_room(&mut self) -> bool;
+    /// The loop ends with this pass.
+    fn end(&mut self);
+}
+
+/// How long the others have to answer the goodbye of a player who closes the window. What the program does after it
+/// takes its part of the two seconds in which it must be gone.
+const GOODBYE_WAIT: u32 = 1200;
+
+/// The goodbye of a player who closed the window in a game with other people.
+struct Goodbye {
+    /// When the window was closed, in the loop's milliseconds.
+    since: u32,
+    to: Told,
+}
+
+/// Who is told, one after the other: the room's end could close the match's connection.
+#[derive(Clone, Copy, PartialEq)]
+enum Told {
+    Match,
+    Room,
+}
+
+impl Goodbye {
+    fn begin(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) -> Self {
+        let since = h.time();
+        let mut goodbye = Self { since, to: Told::Match };
+        if !owner.command(|world| h.leave_match(world)) {
+            goodbye.match_left(h);
+        }
+        goodbye
+    }
+
+    fn match_left(&mut self, h: &mut impl LoopHost) {
+        if self.to == Told::Match {
+            self.to = Told::Room;
+            h.leave_room();
+        }
+    }
+
+    /// Everybody knows, or nobody answers.
+    fn is_over(&self, h: &mut impl LoopHost) -> bool {
+        h.time().wrapping_sub(self.since) >= GOODBYE_WAIT || self.to == Told::Room && !h.in_room()
+    }
 }
 
 /// One queued signal, taken before the World: one that stops the running game does so with the World released, any
@@ -348,6 +398,7 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
     }
     owner.command(|_| h.start_graphics());
     let mut signals = Vec::new();
+    let mut goodbye: Option<Goodbye> = None;
     while !h.quitting() {
         loop {
             let mut signal = h.receive();
@@ -364,8 +415,15 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
             // Hold local sends until the command has released both the world
             // borrow and the writer guarding it. The server can be waiting for
             // that writer while dispatching a communications tick.
-            crate::gamecpp::net::before_local_delivery(|| {
-                dispatch_queued(h, signal, &mut ReleasedWorld::new(owner));
+            crate::gamecpp::net::before_local_delivery(|| match signal {
+                UiSignal::QuitAfterGoodbye => {
+                    goodbye.get_or_insert_with(|| Goodbye::begin(h, owner));
+                }
+                // the program ends: no summary is shown
+                UiSignal::CancelGame if goodbye.is_some() => {
+                    goodbye.iter_mut().for_each(|goodbye| goodbye.match_left(h));
+                }
+                signal => dispatch_queued(h, signal, &mut ReleasedWorld::new(owner)),
             });
         }
         h.round_to_nearest();
@@ -382,6 +440,9 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
             let seconds = time.wrapping_sub(last) as f32 * 0.001;
             owner.command(|world| h.update_camera(seconds, world));
             last = time;
+        }
+        if goodbye.as_ref().is_some_and(|goodbye| goodbye.is_over(h)) {
+            h.end();
         }
         h.pause_after_pass();
     }

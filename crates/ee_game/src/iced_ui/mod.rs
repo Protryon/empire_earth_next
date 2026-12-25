@@ -114,6 +114,28 @@ pub fn lobby_game_returned() {
     lobby_screens::lobby_launch::returned();
 }
 
+/// This player is in a game's room in the lobby, which stays while the game is played.
+pub(crate) fn in_lobby_game() -> bool {
+    #[cfg(not(test))]
+    return lobby_screens::in_room();
+    #[cfg(test)]
+    false
+}
+
+/// The program ends: the game's room, if this player is in one, is left without a question (a host's leaving ends it).
+pub(crate) fn leave_lobby_game() {
+    #[cfg(not(test))]
+    lobby_screens::leave_room();
+}
+
+/// Looks at the lobby service's answers: whether this player is still in the room.
+pub(crate) fn lobby_game_goes_on() -> bool {
+    #[cfg(not(test))]
+    return lobby_screens::poll_room();
+    #[cfg(test)]
+    false
+}
+
 /// The Internet lobby service behind its screens (once, at the network start-up).
 pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle, build: &crate::gamecpp::entry::BuildIdentity) {
     #[cfg(not(test))]

@@ -804,7 +804,7 @@ impl<'a> In<'a> {
     /// The tiles of `world`'s map are the most that an area has.
     fn new(bytes: &'a [u8], world: &crate::World) -> Self {
         let most_tiles = crate::world::MapView::from_world(world)
-            .map_or(i32::MAX, |map| i32::try_from(i64::from(map.size()).pow(2)).unwrap_or(i32::MAX));
+            .map_or(i32::MAX, |map| i32::try_from(map.size().pow(2)).unwrap_or(i32::MAX));
         Self { bytes, at: 0, most_tiles }
     }
 }
