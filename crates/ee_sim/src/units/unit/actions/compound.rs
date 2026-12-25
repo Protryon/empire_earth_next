@@ -63,10 +63,9 @@ fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::id
     let (_, plane) = crate::units::cu_records::passenger(world.units(), unit, saved)?;
     let plane = world.units().id_of_handle(plane)?;
     let u = world.units().get(plane)?;
-    let owner = world.player_key(u.rts.player?);
     let class = u.unit.unit_class.and_then(|id| world.class(id));
-    let idx = class.map_or(1, |c| c.fields.air_traffic_type as usize) - 1;
-    Some((world.player_by_handle(owner)?.objects.air_traffic[idx]?, plane))
+    let slot = crate::units::atc::ControllerSlot::for_class_or_first(class)?;
+    Some((slot.for_unit(world, u)?, plane))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -478,6 +477,15 @@ mod tests {
         let mut carrier = crate::world::Unit::new(true);
         carrier.complex.exiting_unit_id = 0xffff_1234u32 as _;
         carrier.complex.cargo.push(Some(id));
+        assert_eq!(takeoff(&world, &carrier), Some((control, id)));
+        let slot = crate::ids::ClassId::new(11);
+        world.unit_classes_mut().insert(slot, crate::world::UnitClass::new());
+        world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(slot);
+        for invalid in [0, -1, 5, i32::MIN, i32::MAX] {
+            world.class_mut(slot).unwrap().fields.air_traffic_type = invalid;
+            assert!(takeoff(&world, &carrier).is_none());
+        }
+        world.class_mut(slot).unwrap().fields.air_traffic_type = 1;
         assert_eq!(takeoff(&world, &carrier), Some((control, id)));
         world.units_mut().remove(id);
         assert!(takeoff(&world, &carrier).is_none());

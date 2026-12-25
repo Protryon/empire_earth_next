@@ -87,7 +87,7 @@ impl TrafficLoad {
         let control = world
             .units()
             .get_by_handle(producer)
-            .and_then(|unit| crate::units::atc::controller(world, unit, i64::from(traffic)));
+            .and_then(|unit| crate::units::atc::ControllerSlot::from_type(traffic)?.for_unit(world, unit));
         let load = control.and_then(|id| world.atcs().get(id));
         Self { control, used: load.map_or(0, |a| a.used_cargo), capacity: load.map_or(0, |a| a.max_cargo) }
     }

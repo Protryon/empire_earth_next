@@ -595,8 +595,8 @@ impl super::step::UnitStep<'_> {
         self.change(Change::Field(Field::DisabledReason(None)));
         if let Some((record, Some(class))) = super::rec::unit_and_class_in(self.world, unit) {
             if class.fields.is_air_base() {
-                let traffic = i64::from(class.fields.air_traffic_type);
-                let control = super::atc::controller(self.world, record, traffic);
+                let control = super::atc::ControllerSlot::from_type(class.fields.air_traffic_type)
+                    .and_then(|slot| slot.for_unit(self.world, record));
                 if let Some((control, airport)) = control.zip(self.key) {
                     super::atc::add_airport_in(self.world, control, airport);
                 }

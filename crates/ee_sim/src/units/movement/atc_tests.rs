@@ -830,10 +830,13 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     let selected = order.queue.as_mut().unwrap();
     assert_eq!(Some(selected.source.resolve(&world).unwrap().id()), controls[0]);
     assert!(matches!(selected.phase.mode,Cancel::Idle{airport,filter:DepartureFilter::All} if airport == key));
-    let mut remove = Controller::Airport { unit, traffic: Some(3) };
+    let mut remove = Controller::Airport { unit, traffic: Some(ControllerSlot::from_type(3).unwrap()) };
     assert_eq!(Some(remove.resolve(&world).unwrap().id()), controls[2]);
-    let mut invalid = Controller::Airport { unit, traffic: Some(0) };
-    assert!(invalid.resolve(&world).is_none());
+    for invalid in [0, 5, i32::MIN, i32::MAX] {
+        world.class_mut(slot).unwrap().fields.air_traffic_type = invalid;
+        assert!(Controller::Airport { unit, traffic: None }.resolve(&world).is_none());
+        assert!(Controller::Aircraft(unit).resolve(&world).is_none());
+    }
 }
 
 #[test]

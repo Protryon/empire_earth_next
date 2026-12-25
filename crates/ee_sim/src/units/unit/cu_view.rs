@@ -238,7 +238,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn atc_remove_airport(&mut self, unit: Option<UnitHandle>, traffic_type: i64, sim_world: &mut crate::World) {
         let Some(unit) = unit else { return };
-        atc::remove_airport(self.world_owner(), unit, traffic_type, sim_world);
+        let Some(slot) = i32::try_from(traffic_type).ok().and_then(atc::ControllerSlot::from_type) else { return };
+        atc::remove_airport(self.world_owner(), unit, slot, sim_world);
     }
     fn atc_clear_airport_queue(&mut self, unit: Option<UnitHandle>, queue: i64, sim_world: &mut crate::World) {
         let Some(unit) = unit else { return };

@@ -34,13 +34,9 @@ pub(super) fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option
     crate::world::game_hooks::with_world(|w| w.atcs().get(id).map(f))
 }
 
-/// Traffic types are one-based. The player may still be in a staging
-/// slot during construction or teardown, so resolve its published handle.
-pub(super) fn controller(world: &crate::World, unit: &crate::world::Unit, kind: i64) -> Option<AtcId> {
-    let player = world.player_by_handle(world.player_key(unit.rts.player?))?;
-    let index = usize::try_from(kind.checked_sub(1)?).ok()?;
-    *player.objects.air_traffic.get(index)?
-}
+#[path = "atc_slot.rs"]
+mod slot;
+pub(crate) use slot::ControllerSlot;
 
 /// Resolve a single slot and the aircraft's container together. Setting a
 /// home can change both, so the next slot needs a new snapshot.
@@ -274,15 +270,14 @@ trait Phase {
 
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (None for no control).
 pub(crate) fn air_traffic(u: &crate::world::UnitView<'_>) -> Option<crate::ids::AtcId> {
-    let kind: i32 = u.class()?.unit_class().fields.air_traffic_type;
-    let atc = u.player()?.player().objects.air_traffic;
-    usize::try_from(kind as i64 - 1).ok().and_then(|i| atc.get(i).copied()).flatten()
+    let slot = ControllerSlot::from_type(u.class()?.unit_class().fields.air_traffic_type)?;
+    slot.get(u.player()?.player())
 }
 
 enum Controller {
     Known(AtcRef),
     Aircraft(UnitHandle),
-    Airport { unit: UnitHandle, traffic: Option<i64> },
+    Airport { unit: UnitHandle, traffic: Option<ControllerSlot> },
 }
 
 impl From<AtcRef> for Controller {
@@ -303,11 +298,11 @@ impl Controller {
             }
             Self::Airport { unit, traffic } => {
                 let record = world.units().get_by_handle(unit)?;
-                let kind = match traffic {
-                    Some(kind) => kind,
-                    None => i64::from(world.class(record.unit.unit_class?)?.fields.air_traffic_type),
+                let slot = match traffic {
+                    Some(slot) => slot,
+                    None => ControllerSlot::from_type(world.class(record.unit.unit_class?)?.fields.air_traffic_type)?,
                 };
-                AtcRef(controller(world, record, kind)?)
+                AtcRef(slot.for_unit(world, record)?)
             }
         };
         *self = Self::Known(control);
@@ -1254,7 +1249,8 @@ impl TrafficLoss {
         let id = world.units().id_of_handle(self.unit)?;
         let (unit, class) = super::rec::unit_and_class_in(world, self.unit)?;
         let class = class?;
-        let control = AtcRef(controller(world, unit, i64::from(class.fields.air_traffic_type))?);
+        let slot = ControllerSlot::from_type(class.fields.air_traffic_type)?;
+        let control = AtcRef(slot.for_unit(world, unit)?);
         if !class.fields.is_air_base() {
             Traffic { world, control, planes: &mut Planes }.remove_weight(id);
             return None;
@@ -1295,13 +1291,13 @@ impl Airport {
     /// Traffic type belongs to the part. The complex unit owns the air base.
     pub(crate) fn resolve(world: &crate::World, handle: UnitHandle) -> Option<Self> {
         let unit = world.units().get_by_handle(handle)?;
-        let kind = world.class(unit.unit.unit_class?)?.fields.air_traffic_type as usize;
+        let slot = ControllerSlot::from_type(world.class(unit.unit.unit_class?)?.fields.air_traffic_type)?;
         let id = unit.unit.complex_unit?;
         let complex = world.units().get(id)?;
         if !world.class(complex.unit.unit_class?)?.fields.is_air_base() {
             return None;
         }
-        let control = (*world.player(complex.rts.player?)?.objects.air_traffic.get(kind.checked_sub(1)?)?)?;
+        let control = slot.get(world.player(complex.rts.player?)?)?;
         Some(Self { control, unit: id })
     }
 
@@ -1358,7 +1354,12 @@ pub(super) fn clear_airport_queue(
 }
 
 #[cfg(not(test))]
-pub(super) fn remove_airport(owner: &dyn GameWorld, unit: UnitHandle, traffic: i64, sim_world: &mut crate::World) {
+pub(super) fn remove_airport(
+    owner: &dyn GameWorld,
+    unit: UnitHandle,
+    traffic: ControllerSlot,
+    sim_world: &mut crate::World,
+) {
     let Some(airport) = sim_world.units().id_of_handle(unit) else { return };
     run(
         owner,
@@ -1378,9 +1379,7 @@ impl ClearOrder {
     fn select(&self, world: &crate::World) -> Option<OneController<Departures>> {
         let order = super::unit_queries::UnitQueries::order(self.id).resolve(world);
         let class = order.unit()?.unit.unit_class.and_then(|id| world.class(id));
-        // An unclassified airport historically uses the first control.
-        let index = class.map_or(1, |class| class.fields.air_traffic_type as usize).checked_sub(1)?;
-        let control = (*order.owner()?.objects.air_traffic.get(index)?)?;
+        let control = ControllerSlot::for_class_or_first(class)?.get(order.owner()?)?;
         let airport = world.units().id_of_handle(order.handle)?;
         Some(OneController {
             source: Controller::Known(AtcRef(control)),

@@ -425,7 +425,7 @@ impl super::step::UnitStep<'_> {
         let exiting = airport.complex.exiting_unit_id;
         if !clearance {
             let queued = class
-                .and_then(|c| atc::controller(world, airport, i64::from(c.fields.air_traffic_type)))
+                .and_then(|c| atc::ControllerSlot::from_type(c.fields.air_traffic_type)?.for_unit(world, airport))
                 .zip(world.units().id_of_handle(unit))
                 .is_some_and(|(id, airport)| world.atcs().get(id).expect("live AtcId").queue_length(airport) != 0);
             return Departure::Ready(!queued || exiting == -1);
@@ -442,7 +442,9 @@ impl super::step::UnitStep<'_> {
         let target = UnitQuery::WorldId(id).resolve(world);
         if let Some(plane) = rec::complex_of(world, target) {
             if let Some((airport, Some(class))) = rec::unit_and_class_in(world, unit) {
-                if let Some(controller) = atc::controller(world, airport, i64::from(class.fields.air_traffic_type)) {
+                if let Some(controller) = atc::ControllerSlot::from_type(class.fields.air_traffic_type)
+                    .and_then(|slot| slot.for_unit(world, airport))
+                {
                     return Departure::Remove { controller, plane };
                 }
             }
