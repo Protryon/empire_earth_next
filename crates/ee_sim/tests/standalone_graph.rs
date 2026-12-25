@@ -215,7 +215,7 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
 fn path_map(diamond: bool) -> (World, EeAStarCmRecord) {
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.configure_dimensions(2, 1, 2);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 2, height: 1, players: 2 });
     map.rts.b195620 = true;
     map.terrain.create_flat_mesh(2, 1);
     map.reserve_tiles(9);

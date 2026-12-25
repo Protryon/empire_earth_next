@@ -76,47 +76,12 @@ use worksites::BuildAction;
 pub use worksites::{add_build_target, order_repair};
 pub(super) use worksites::{add_contact_in, BuildOrder};
 
-/// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Placement {
-    pub unit: Option<UnitHandle>,
-    pub x: u32,
-    pub y: u32,
-    pub size: i32,
-    pub rings: i32,
-    pub corners: bool,
-    pub include_center: bool,
-    pub face_point: bool,
-    pub linked: bool,
-}
-
-#[cfg(not(test))]
-impl Placement {
-    pub(super) fn find(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        matrix: &mut [[f32; 4]; 4],
-        sim_world: &crate::World,
-    ) -> bool {
-        let request = crate::units::uc_produce::FindPlacement {
-            point: [0.; 3],
-            unit: self.unit,
-            class: None,
-            x: self.x,
-            y: self.y,
-            size: self.size,
-            rings: self.rings,
-            flags: [self.corners, self.include_center, self.face_point, self.linked],
-            target: None,
-        };
-        crate::units::uu_ffi::find_placement_of_in(owner, &request, matrix, sim_world)
-    }
-}
+use crate::units::uc_produce::FindPlacement;
 
 /// The production and cargo bodies' host: the statements, and the placement search.
 pub trait CuCargoHost: CuHost {
-    /// `ee_units_uu_find_placement(&origin, p.unit, 0, p.x, p.y, p.size, p.rings, ..., m, 0)`
-    fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4], sim_world: &crate::World) -> bool;
+    /// Search for an unload spot with the cargo unit and its current footprint.
+    fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4], sim_world: &crate::World) -> bool;
 }
 
 #[cfg(test)]

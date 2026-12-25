@@ -37,14 +37,7 @@ pub trait MapIo: SaveIo {
 
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
-/// Only the six serialized words and the derived grid size travel across file
-/// and terrain callbacks. No map reference survives a call to the stream.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct GridHeader {
-    pub width: i32,
-    pub height: i32,
-    pub players: u32,
-}
+pub use crate::world::map::GridHeader;
 
 impl GridHeader {
     /// A grid that is no wider than this takes little memory, whatever the file says.
@@ -69,6 +62,8 @@ impl GridHeader {
     }
 }
 
+/// Only the six saved words and the derived grid size cross the file
+/// and terrain callbacks. No map reference survives a stream call.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct MapRecords {
     pub grid: GridHeader,
@@ -123,38 +118,7 @@ impl MapChange {
     }
 }
 
-/// The map's diamond, row by row: for each row `y` of a `size`-wide map of height `height`, the first and last
-/// column that hold a tile (`left <= x < right + 1`). The left edge shrinks to 0 then grows; the right edge grows to
-/// `size - 1`, then shrinks (`Create`'s and `Load`'s walk).
-pub fn diamond_rows(size: i32, height: i32) -> Vec<(i32, i32)> {
-    let mut rows = Vec::with_capacity(size.max(0) as usize);
-    let mut left_shrinking = true;
-    let mut right_growing = true;
-    let mut right = height;
-    let mut left = right.wrapping_sub(1);
-    for _ in 0..size {
-        rows.push((left, right));
-        if left_shrinking {
-            if left != 0 {
-                left -= 1;
-            } else {
-                left_shrinking = false;
-            }
-        } else {
-            left += 1;
-        }
-        if right_growing {
-            right += 1;
-            if right == size {
-                right_growing = false;
-                right = size - 1;
-            }
-        } else {
-            right -= 1;
-        }
-    }
-    rows
-}
+pub use crate::terrain::mesh::tile_row_bounds as diamond_rows;
 
 /// `RTSMap::Load`: the width, height and player count, the map made again, its diamond's tiles loaded row by row (the
 /// rest NULL), the terrain mesh; the first read error.
@@ -177,7 +141,7 @@ fn rts_load(h: &mut impl MapIo, version: SaveVersion, sim_world: &mut crate::Wor
     h.create_map(grid, sim_world);
     let records = h.records(sim_world);
     let (size, height) = (records.size, records.grid.height);
-    for (y, (left, right)) in diamond_rows(size, height).into_iter().enumerate() {
+    for (y, (left, right)) in diamond_rows(size, height).enumerate() {
         for x in 0..size {
             h.load_tile([x, y as i32], x >= left && x < right.wrapping_add(1), version, sim_world);
         }
@@ -451,7 +415,7 @@ mod tests {
             [(1, 1), (1, 2), (2, 1), (1, 600), (600, 1), (3, 2), (42, 42), (150, 50), (20, 200), (220, 220)]
         {
             let size = width + height;
-            let rows = diamond_rows(size, height).into_iter();
+            let rows = diamond_rows(size, height);
             let tiles: i32 =
                 rows.map(|(left, right)| (0..size).filter(|&x| x >= left && x < right + 1).count() as i32).sum();
             let grid = GridHeader { width, height, players: 0 };
@@ -463,8 +427,8 @@ mod tests {
     #[test]
     fn the_diamond() {
         // a 3 x 2 map: size 5, rows from the height
-        assert_eq!(diamond_rows(5, 2), vec![(1, 2), (0, 3), (0, 4), (1, 4), (2, 3)]);
-        assert_eq!(diamond_rows(0, 2), vec![]);
+        assert_eq!(diamond_rows(5, 2).collect::<Vec<_>>(), vec![(1, 2), (0, 3), (0, 4), (1, 4), (2, 3)]);
+        assert_eq!(diamond_rows(0, 2).next(), None);
     }
 
     #[test]
@@ -480,7 +444,7 @@ mod tests {
             },
             ..Default::default()
         };
-        for (y, (l, r)) in diamond_rows(5, 2).into_iter().enumerate() {
+        for (y, (l, r)) in diamond_rows(5, 2).enumerate() {
             for x in 0..5 {
                 h.tiles.insert((x, y as i32), x >= l && x <= r);
             }

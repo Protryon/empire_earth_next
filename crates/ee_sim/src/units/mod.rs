@@ -449,8 +449,6 @@ pub mod us_check;
 pub mod us_fill;
 #[path = "searches/uu/mod.rs"]
 pub mod uu;
-#[path = "searches/uu_adapt.rs"]
-pub mod uu_adapt;
 #[path = "searches/uu_body/mod.rs"]
 pub mod uu_body;
 #[path = "searches/uu_cases.rs"]

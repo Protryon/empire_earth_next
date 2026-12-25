@@ -3,9 +3,9 @@ use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_cargo::CuCargoHost;
-use crate::units::cu_cargo::Placement;
 use crate::units::cu_life::{GraphicComponents, LifeUpdate};
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
+use crate::units::uc_produce::FindPlacement;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -78,7 +78,7 @@ impl CuHost for Mock {
 }
 
 impl CuCargoHost for Mock {
-    fn find_placement(&mut self, _p: &Placement, _m: &mut [[f32; 4]; 4], _sim_world: &crate::World) -> bool {
+    fn find_placement(&mut self, _p: &FindPlacement, _m: &mut [[f32; 4]; 4], _sim_world: &crate::World) -> bool {
         unreachable!()
     }
 }

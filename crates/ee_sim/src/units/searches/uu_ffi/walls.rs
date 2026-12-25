@@ -82,7 +82,7 @@ pub fn plan_wall_in(
                     (plan, note.pause())
                 });
                 loop {
-                    match plan.next(&mut super::super::uu_cases::View(world), skip_player_checks, world) {
+                    match plan.next(&mut super::super::uu_cases::View(world), skip_player_checks) {
                         Some(WallAction::CheckCost(class)) => {
                             let class = super::super::rec::ClassRef::from(class).resolve(world);
                             let owner = world.player_by_handle(player);

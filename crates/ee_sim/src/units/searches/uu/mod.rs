@@ -50,7 +50,9 @@ pub(crate) use farms::installed_harvest_target;
 pub(super) use farms::{available_farm, FarmScan};
 pub use farms::{farm_drop_sites, resource_spots};
 pub(super) use farms::{find_free_farm, installed_farm};
-pub use places::{distance_squared_to_tile, find_place_on_tile, nearest_footprint_tile, pick_tile_near, tiles_around};
+pub use places::{
+    distance_squared_to_tile, find_place_on_tile, nearest_footprint_tile, pick_tile_near, tiles_around, SubTileSearch,
+};
 pub(super) use places::{find_placement, turn_away, PlacementActor, PlacementSearch};
 #[cfg(not(test))]
 pub(super) use places::{nearest_footprint_tile_from, pick_near, place_on_tile, surrounding};

@@ -977,14 +977,12 @@ pub mod game {
             line: &mut EeUnitsSrLine,
             sim_world: &crate::World,
         ) -> bool {
-            let (blocked, blocker, x, y) =
-                crate::units::uu_line::game::line_blocked_with_blocker(self.owner, unit, target, sim_world);
-            if let Some(blocker) = blocker {
+            let result = crate::units::uu_line::game::line_blocked_with_blocker(self.owner, unit, target, sim_world);
+            if let crate::units::uu_line::WallProbe::Checked(blocker) = result.wall {
                 line.blocker = blocker;
             }
-            line.x = x;
-            line.y = y;
-            blocked
+            [line.x, line.y] = result.last;
+            result.blocked
         }
         fn reachable(
             &mut self,

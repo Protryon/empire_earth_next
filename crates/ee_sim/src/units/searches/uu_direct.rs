@@ -41,9 +41,31 @@ pub(super) fn can_stand_on(world: &crate::World, tile: Tile, unit: Option<UnitHa
     super::uu_note::stand_check(&mut reader, tile, unit, handle, world)
 }
 
+#[cfg(not(test))]
+pub(super) enum LineOrigin {
+    Unit(Option<UnitHandle>),
+    Tile(Tile),
+}
+
+/// Keep a moving unit's start tile with the blockers it sees.
+#[cfg(not(test))]
+pub(super) fn line_blocked_in(owner: &dyn GameWorld, from: LineOrigin, to: Tile, sim_world: &crate::World) -> bool {
+    super::uu_cases::read_records_in(
+        owner,
+        |reader| {
+            let start = match from {
+                LineOrigin::Unit(unit) => super::rec::unit_in(reader.0, unit).map_or([0, 0], |u| u.rts.tile_or_far()),
+                LineOrigin::Tile(tile) => tile,
+            };
+            ffi::line_blocked_in(reader.0, start, to).blocked
+        },
+        sim_world,
+    )
+}
+
 /// `EEIsLineBlocked` with its outputs dropped.
 pub fn line_blocked(owner: &dyn GameWorld, from: Tile, to: Tile, sim_world: &crate::World) -> bool {
-    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile(from), to, sim_world))
+    game!(line_blocked_in(owner, LineOrigin::Tile(from), to, sim_world))
 }
 
 /// `EEDepositLoad`.
@@ -245,7 +267,7 @@ pub fn place_on_tile(
 ) -> bool {
     game!({
         let mut at = [0.; 3];
-        ffi::find_place_on_tile_in(world, (unit, class), [x, y], 1, [x, y], 1, &mut at)
+        ffi::find_place_on_tile_in(world, (unit, class), [x, y], &mut at)
     })
 }
 

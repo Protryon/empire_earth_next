@@ -33,7 +33,7 @@ impl super::uu::SearchHost for &crate::World {
     fn line_blocked(&mut self, from: Tile, to: Tile, _sim_world: &crate::World) -> bool {
         let mut reader = super::uu_cases::View(self);
         let endpoints = super::uu_world::LineEndpoints::read(&mut reader, from, to);
-        super::uu_world::check_line(&mut reader, endpoints).0
+        super::uu_world::check_line(&mut reader, endpoints).blocked
     }
 }
 
@@ -415,8 +415,7 @@ impl UuWorld for Session<'_> {
         &mut self,
         class: Option<UnitClassHandle>,
         player: Option<PlayerHandle>,
-        x: i32,
-        y: i32,
+        at: Tile,
         corner: i32,
         placement: &mut crate::units::uu_world::WallPlacement<'_>,
         sim_world: &mut crate::World,
@@ -425,8 +424,7 @@ impl UuWorld for Session<'_> {
             &mut super::uu_cases::OwnedOps(self.0),
             class,
             player,
-            x,
-            y,
+            at,
             corner,
             placement,
             sim_world,

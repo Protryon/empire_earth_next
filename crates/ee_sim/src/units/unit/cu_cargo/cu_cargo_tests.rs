@@ -15,7 +15,7 @@ struct Mock {
     log: Vec<(Trace, u64, i64, i64)>,
     answers: BTreeMap<(Trace, u64), i64>,
     sequences: BTreeMap<(Trace, u64), Vec<i64>>,
-    placements: Vec<Placement>,
+    placements: Vec<FindPlacement>,
     placed: bool,
 }
 
@@ -64,7 +64,7 @@ impl CuHost for Mock {
 }
 
 impl CuCargoHost for Mock {
-    fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4], _sim_world: &crate::World) -> bool {
+    fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4], _sim_world: &crate::World) -> bool {
         assert_eq!(m[0][0], 1.0, "the search starts from the identity");
         self.placements.push(*p);
         self.placed
@@ -695,7 +695,9 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     assert!(transport);
     let search = UnloadSearch { cargo: Some(cargo), transport, at: Some((3, 4, true)) };
     let p = search.resolve(&world, Some(unit)).unwrap();
-    assert_eq!((p.x, p.y, p.rings, p.corners, p.linked), (3, 4, 3, true, false));
+    assert_eq!((p.footprint.origin, p.footprint.side, p.rings), ([3, 4], 1, 3));
+    assert!(p.corners && p.include_center && !p.linked && !p.face_point);
+    assert_eq!((p.point, p.class, p.target), ([0.0; 3], None, None));
     world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
     assert!(search.resolve(&world, Some(unit)).is_none());
 }

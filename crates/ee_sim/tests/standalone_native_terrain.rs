@@ -760,13 +760,13 @@ fn terrain(file: &mut MemoryBuffer, version: SaveVersion) -> Box<Map> {
     let height = file.read_i32().unwrap();
     let players = file.read_u32().unwrap();
     let mut map = Box::new(Map::new(1.));
-    map.configure_dimensions(width, height, players);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width, height, players });
     map.rts.b195620 = true;
     let side = width + height;
     let len = (side * side) as usize;
     map.reserve_tiles(len);
     map.reset_grid(len);
-    for (y, (left, right)) in diamond_rows(side, height).into_iter().enumerate() {
+    for (y, (left, right)) in diamond_rows(side, height).enumerate() {
         for x in left..=right {
             let (index, _) = map.take_next_tile(file.read_f32().unwrap()).unwrap();
             map.set_grid_slot(x as usize, y, Some(index));

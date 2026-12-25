@@ -220,13 +220,40 @@ fn target_top<H: LfHost + ?Sized>(
 }
 
 /// The line of fire's world (the C++'s `EELineOfFireHost`): the shooter, the target, the blocker written.
+/// A line that never queried a tile leaves the caller's wall unchanged.
+/// A checked tile without a wall explicitly clears it, even on raised ground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WallProbe {
+    #[default]
+    Unchecked,
+    Checked(Option<UnitHandle>),
+}
+
+impl WallProbe {
+    pub fn unit(self) -> Option<UnitHandle> {
+        match self {
+            Self::Unchecked => None,
+            Self::Checked(wall) => wall,
+        }
+    }
+}
+
+/// At a diagonal corner the last probe and the last tile reached can be
+/// different. A shot may also pass above a wall without being blocked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LineResult {
+    pub blocked: bool,
+    pub last: crate::units::uu_tiles::Tile,
+    pub wall: WallProbe,
+}
+
 struct Line<'h, H: LfHost + ?Sized, F> {
     tile_top: F,
     h: &'h mut H,
     capture: &'h CombatCapture,
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
-    blocker: Option<Option<UnitHandle>>,
+    blocker: WallProbe,
 }
 
 impl<H: LfHost + ?Sized, F: FnMut(&mut H, i32, i32, f32, bool) -> (bool, Option<UnitHandle>)> LineHost
@@ -243,7 +270,7 @@ impl<H: LfHost + ?Sized, F: FnMut(&mut H, i32, i32, f32, bool) -> (bool, Option<
     }
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> bool {
         let (above, wall) = (self.tile_top)(self.h, x, y, height, bare);
-        self.blocker = Some(wall);
+        self.blocker = WallProbe::Checked(wall);
         above
     }
 }
@@ -263,7 +290,7 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
     check: LineCheck,
     tile_top: impl FnMut(&mut H, i32, i32, f32, bool) -> (bool, Option<UnitHandle>),
     sim_world: &crate::World,
-) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
+) -> LineResult {
     let Some((i, recording)) = h.read_line(
         |w| {
             // A high shot passes a range check without tracing a line or
@@ -286,9 +313,9 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
         },
         sim_world,
     ) else {
-        return (false, None, 0, 0);
+        return LineResult::default();
     };
-    let mut line = Line { tile_top, h, capture: &recording, unit, target, blocker: None };
+    let mut line = Line { tile_top, h, capture: &recording, unit, target, blocker: WallProbe::Unchecked };
     let out = line_blocked(&i, &mut line, sim_world);
     let blocker = line.blocker;
     let blocked = out.blocked;
@@ -303,7 +330,7 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
                         unit_in(w, handle).map_or(0, |u| u.rts.unit_id as i32)
                     }
                 };
-                ([id(unit), id(target)], blocker.map_or(-1, id))
+                ([id(unit), id(target)], id(blocker.unit()))
             },
             sim_world,
         );
@@ -314,11 +341,11 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
         r.i32(i32::from(blocked));
         r.i32(x);
         r.i32(y);
-        r.i32(i32::from(blocker.is_some()));
+        r.i32(i32::from(matches!(blocker, WallProbe::Checked(_))));
         r.i32(b);
         h.commit(&r);
     }
-    (blocked, blocker, x, y)
+    LineResult { blocked, wall: blocker, last: out.last }
 }
 
 /// `EEIsLineToUnitBlocked(unit, target, ...)`'s answer for an explicit simulation owner.
@@ -329,7 +356,7 @@ pub(crate) fn line_blocked_for(
     target: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
-    game::line_blocked_with_blocker(owner, unit, target, sim_world).0
+    game::line_blocked_with_blocker(owner, unit, target, sim_world).blocked
 }
 
 #[cfg(not(test))]
@@ -372,7 +399,7 @@ pub(crate) mod game {
         unit: Option<UnitHandle>,
         target: Option<UnitHandle>,
         sim_world: &crate::World,
-    ) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
+    ) -> LineResult {
         line_for(owner, unit, target, LineCheck::Shot, sim_world)
     }
 
@@ -382,7 +409,7 @@ pub(crate) mod game {
         target: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> bool {
-        line_for(owner, unit, target, LineCheck::Range, sim_world).0
+        line_for(owner, unit, target, LineCheck::Range, sim_world).blocked
     }
 
     fn line_for(
@@ -391,7 +418,7 @@ pub(crate) mod game {
         target: Option<UnitHandle>,
         check: LineCheck,
         sim_world: &crate::World,
-    ) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
+    ) -> LineResult {
         line_to_unit_blocked(
             &mut Game::for_owner(owner),
             unit,

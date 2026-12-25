@@ -2,32 +2,28 @@
 
 use super::*;
 
-/// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).
+/// UUTL 4. Gatherers search the entire requested tile, with a one-tile
+/// footprint based at that same tile. The record includes both coordinates.
 pub fn find_place_on_tile_in(
     world: &crate::World,
     (unit, unit_class): (Option<UnitHandle>, Option<UnitClassHandle>),
-    [x, y]: Tile,
-    size: i32,
-    [to_x, to_y]: Tile,
-    square: i32,
+    tile @ [x, y]: Tile,
     io: &mut [f32; 3],
 ) -> bool {
     let reader = &mut super::super::uu_cases::View(world);
     let actor = uu::PlacementActor::read(reader, unit, unit_class);
     let n = Note::begin(world, 4);
     let class_id = if unit_class.is_none() { -2 } else { actor.class.unit_type().raw().into() };
+    let area = uu_tiles::TileSquare::new(tile, 1);
     n.i(actor.unit.as_ref().map_or(-2, recorded_id))
         .i(class_id)
         .i(x.into())
         .i(y.into())
-        .i(size.into())
-        .i(to_x.into())
-        .i(to_y.into())
-        .i(square.into());
-    let mut p = *io;
-    let found = uu::place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, &mut p, world);
-    io[0] = p[0];
-    io[1] = p[1];
+        .i(area.side.into())
+        .i(x.into())
+        .i(y.into())
+        .b(true);
+    let found = uu::place_on_tile(reader, actor, uu::SubTileSearch::Whole(area), io);
     n.b(found).p(*io);
     found
 }
@@ -137,8 +133,9 @@ pub(in crate::units) fn place_at(
     let target_id = noted_unit(reader.0, p.target);
     let n = Note::begin(reader.0, 10);
     let class_id = if p.class.is_none() { -2 } else { search.class.unit_type().raw().into() };
-    n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
-    n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).i(target_id);
+    let [x, y] = p.footprint.origin;
+    n.p(p.point).i(unit_id).i(class_id).i(x.into()).i(y.into()).i(p.footprint.side.into()).i(p.rings.into());
+    n.b(p.corners).b(p.include_center).b(p.face_point).b(p.linked).i(target_id);
     let found = uu::find_placement(&mut reader.0, search, t, sim_world);
     n.b(found).m(&t.m);
     found
@@ -148,47 +145,51 @@ pub(in crate::units) fn place_at(
 pub(crate) fn footprint_distance_in(world: &crate::World, unit: Option<UnitHandle>, tile: (i32, i32)) -> f32 {
     let record = super::super::uu_cases::View(world).record(unit);
     let map = super::super::rec::MapSource::Order.select(world);
-    let point = super::super::uu_adapt::tile_center(tile);
+    let (x, y) = tile;
+    let point = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
 
-/// Inputs for [`can_place_unit_on_tile_in`].
-pub(crate) struct PlaceTileCheck {
-    pub player: Option<PlayerHandle>,
-    pub unit: Option<UnitHandle>,
-    pub unit_type: ClassId,
-    pub tile: [i32; 2],
-    pub skip_player_checks: bool,
-    pub ignore_owner: bool,
-}
-
-/// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
-pub(crate) fn can_place_unit_on_tile_in(world: &crate::World, req: PlaceTileCheck) -> (bool, Option<bool>) {
+/// UUTL 49 records the decision after both blocker passes.
+pub(crate) fn can_place_unit_on_tile_in(
+    world: &crate::World,
+    unit_type: ClassId,
+    tile: Tile,
+    rules: uu_place::PlacementRules,
+) -> uu_place::PlacementResult {
     let reader = &mut super::super::uu_cases::View(world);
-    let site = uu_place::PlacementSite::read(reader, req.unit_type, req.tile);
-    let player_id = noted_player(reader.0, req.player);
-    let unit_id = noted_unit(reader.0, req.unit);
+    let site = uu_place::PlacementSite::read(reader, unit_type, tile);
+    let player_id = noted_player(reader.0, rules.player);
+    let unit_id = noted_unit(reader.0, rules.unit);
     let n = Note::begin(world, 49);
     n.i(player_id)
         .i(unit_id)
-        .i(req.unit_type.raw().into())
-        .i(req.tile[0].into())
-        .i(req.tile[1].into())
-        .i(u8::from(req.skip_player_checks).into());
-    n.i(i64::from(req.ignore_owner));
-    let mut f = None;
-    let ok = uu_place::check_site(
-        reader,
-        req.player,
-        req.unit,
-        site,
-        req.skip_player_checks,
-        req.ignore_owner,
-        &mut f,
-        world,
-    );
-    n.b(ok);
-    (ok, f)
+        .i(unit_type.raw().into())
+        .i(tile[0].into())
+        .i(tile[1].into())
+        .i(i64::from(rules.skip_player_checks))
+        .i(i64::from(rules.ignore_owner));
+    let result = uu_place::check_site(reader, site, rules);
+    n.b(result.allowed());
+    result
+}
+
+/// `EECanPlace` tests the editor's exact position under the free camera.
+/// All normal previews check a new unit on the requested tile with the
+/// player's visibility, reachability and ownership rules.
+pub fn can_place_at(
+    world: &crate::World,
+    free_camera: bool,
+    player: Option<PlayerHandle>,
+    unit_type: ClassId,
+    at: [f32; 3],
+    tile: Tile,
+) -> bool {
+    if free_camera {
+        return editor_can_place_in(world, player, unit_type, at, tile);
+    }
+    let rules = uu_place::PlacementRules { player, ..Default::default() };
+    can_place_unit_on_tile_in(world, unit_type, tile, rules).allowed()
 }
 
 /// Check a new building without an existing unit or blocker flag.
@@ -216,9 +217,11 @@ pub fn can_build_at(
         |reader| {
             can_place_unit_on_tile_in(
                 reader.0,
-                PlaceTileCheck { player, unit: None, unit_type, tile, skip_player_checks: false, ignore_owner },
+                unit_type,
+                tile,
+                uu_place::PlacementRules { player, ignore_owner, ..Default::default() },
             )
-            .0
+            .allowed()
         },
         sim_world,
     )
@@ -257,7 +260,6 @@ pub(crate) fn block_takes_at(
         [x, y],
         [width, height],
         false,
-        world,
     );
     n.b(result);
     result

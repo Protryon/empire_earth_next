@@ -171,7 +171,7 @@ mod tests {
         });
         player_diplomacy::restore_shared_sight(&mut world, &seats);
         let mut map = Box::new(Map::new(1.));
-        map.configure_dimensions(4, 4, 4);
+        map.configure_dimensions(crate::world::map::GridHeader { width: 4, height: 4, players: 4 });
         map.terrain.create_flat_mesh(4, 4);
         map.reserve_tiles(1);
         map.reset_grid(64);

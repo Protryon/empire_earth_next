@@ -201,7 +201,7 @@ mod live {
             let marked = tile.units().iter().find_map(|&u| wall_in(world, u)).and_then(|w| w.marked_direction);
             let ghosts = std::array::from_fn(|i| ghosts::at_in(world, i));
             let mut points = Vec::new();
-            ucn_noted::wall_gate_tiles_into(world, x, y, marked.unwrap_or(direction) as i32, &mut points);
+            ucn_noted::wall_gate_tiles_into(world, [x, y], marked.unwrap_or(direction) as i32, &mut points);
             Some(GateSite { ghosts, marked, points })
         }
         fn turn_gate(&mut self, g: GhostId, direction: i32, part: i32) {

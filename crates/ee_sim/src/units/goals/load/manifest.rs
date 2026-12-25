@@ -186,7 +186,7 @@ pub(super) fn is_loadable(goal: GoalId, unit: UnitHandle, host: &mut dyn LoadHos
             let world = record.world;
             let Some(GoalKind::Load(load)) = record.kind else { return false };
             load.boarding_line_in(world, unit)
-                .is_some_and(|(from, to)| !super::super::uu_adapt::blocked_in(world, from.into(), to.into()))
+                .is_some_and(|(from, to)| !super::super::uu_ffi::line_blocked_in(world, from.into(), to.into()).blocked)
         },
         sim_world,
     )

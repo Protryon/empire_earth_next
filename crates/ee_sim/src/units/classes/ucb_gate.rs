@@ -600,9 +600,9 @@ pub mod game {
     /// The nested fit body has its own tile lists. Only the selected walls
     /// cross the call boundary, including any incoming contents for tracing.
     impl GateSite for crate::units::uu_cases::View<'_> {
-        fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
+        fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
-            ucn_noted::wall_gate_tiles_into(self.0, x, y, direction, &mut tiles);
+            ucn_noted::wall_gate_tiles_into(self.0, tile, direction, &mut tiles);
             tiles
         }
         fn on_tiles(

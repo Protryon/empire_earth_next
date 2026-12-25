@@ -24,6 +24,7 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player_stats::Statistic;
+use crate::units::uu_line::{LineResult, WallProbe};
 use ee_data::known;
 use std::collections::BTreeMap;
 
@@ -117,15 +118,13 @@ pub trait UuWorld: UnitEdits {
         walls: bool,
         sim_world: &mut crate::World,
     ) -> Option<Tile>;
-    /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
-    /// foundation of one hit point (`foundation`) or a finished piece (with a space wall's energy wall); paid for
-    #[allow(clippy::too_many_arguments)]
+    /// Create and shape a wall on this tile, then pay for a foundation
+    /// at one hit point or complete the wall with its energy field.
     fn make_wall_piece(
         &mut self,
         class: Option<UnitClassHandle>,
         player: Option<PlayerHandle>,
-        x: i32,
-        y: i32,
+        at: Tile,
         corner: i32,
         placement: &mut WallPlacement<'_>,
         sim_world: &mut crate::World,
@@ -676,20 +675,11 @@ impl TileTop {
     }
 }
 
-/// `EEIsLineBlocked` (0x24dd2e): whether a wall blocks the tile line (thin, without its ends) from the first tile at
-/// its height, a diagonal step between two raised tiles included; the last free tile and the last wall asked
-/// (None: never asked) go back.
-pub fn line_blocked<H: UuWorld + ?Sized>(
-    h: &mut H,
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-    sim_world: &crate::World,
-) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
+/// Ground-level line of sight. Both endpoints are excluded from the thin line.
+pub fn line_blocked<H: UuWorld + ?Sized>(h: &mut H, from: Tile, to: Tile, sim_world: &crate::World) -> LineResult {
     h.read_placement(
         |reader| {
-            let endpoints = LineEndpoints::read(reader, [x1, y1], [x2, y2]);
+            let endpoints = LineEndpoints::read(reader, from, to);
             check_line(reader, endpoints)
         },
         sim_world,
@@ -717,60 +707,20 @@ impl LineEndpoints {
     }
 }
 
-pub(super) fn check_line(
-    reader: &mut dyn PlacementReader,
-    endpoints: LineEndpoints,
-) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
-    let LineEndpoints { start: [x1, y1], end: [x2, y2], capture, from, to } = endpoints;
+pub(super) fn check_line(reader: &mut dyn PlacementReader, endpoints: LineEndpoints) -> LineResult {
+    let LineEndpoints { start, end, capture, from, to } = endpoints;
     if from.is_none() || to.is_none() {
-        return (false, None, 0, 0);
+        return LineResult::default();
     }
-    let line = reader.obstruction_line(&capture, [x1, y1], [x2, y2]);
-    scan_line(reader, [x1, y1], [x2, y2], from, &line)
-}
-
-fn scan_line(
-    reader: &mut dyn PlacementReader,
-    [x1, y1]: Tile,
-    [x2, y2]: Tile,
-    from: Option<TileHandle>,
-    line: &[Tile],
-) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
-    let mut last_y = y1;
-    let mut blocked = false;
-    let mut blocker = None;
+    let line = reader.obstruction_line(&capture, start, end);
     let height = reader.height(from);
-    let mut above = |x, y| {
-        let tile = TileTop::read(reader, [x, y]);
-        blocker = Some(tile.wall);
+    let mut blocker = WallProbe::Unchecked;
+    let result = crate::combat::walks::scan_obstructions(start, end, line, height, None, |at, height| {
+        let tile = TileTop::read(reader, at);
+        blocker = WallProbe::Checked(tile.wall);
         tile.bare_above(height)
-    };
-    let mut cx = x1;
-    for &[x, y] in line {
-        let dx = x.wrapping_sub(cx);
-        let dy = y.wrapping_sub(last_y);
-        if dx.unsigned_abs() == 1 && dy.unsigned_abs() == 1 && above(x, last_y) && above(cx, y) {
-            blocked = true;
-        } else {
-            blocked = above(x, y);
-            last_y = y;
-        }
-        cx = x;
-        if blocked {
-            break;
-        }
-    }
-    let mut last_x = cx;
-    if !blocked
-        && x2.wrapping_sub(cx).unsigned_abs() == 1
-        && y2.wrapping_sub(last_y).unsigned_abs() == 1
-        && above(x2, last_y)
-        && above(cx, y2)
-    {
-        blocked = true;
-        last_x = x2;
-    }
-    (blocked, blocker, last_x, last_y)
+    });
+    LineResult { blocked: result.blocked, wall: blocker, last: result.last }
 }
 
 // ---- the path length ----

@@ -319,7 +319,8 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * cost);
     let found = s.read(|world, state| {
-        use crate::units::uu_ffi::{block_takes_at, can_place_unit_on_tile_in, PlaceTileCheck};
+        use crate::units::uu_ffi::{block_takes_at, can_place_unit_on_tile_in};
+        use crate::units::uu_place::PlacementRules;
         let map = crate::world::MapView::from_world_handle(world, handle)?;
         let explored = |x, y| map.tile(i64::from(x), i64::from(y)).is_some_and(|t| g.tile_explored(&t));
         // Reject disconnected islands during ranking. Otherwise a single
@@ -359,14 +360,7 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                             continue;
                         }
                     }
-                    let req = PlaceTileCheck {
-                        player: Some(me_handle.0),
-                        unit: None,
-                        unit_type: class,
-                        tile: [tx, ty],
-                        skip_player_checks: false,
-                        ignore_owner: true,
-                    };
+                    let rules = PlacementRules { player: Some(me_handle.0), ignore_owner: true, ..Default::default() };
                     // Generic placement permits inland docks whose production
                     // can never launch. The dock check takes the center of the
                     // 2x2 footprint, while Lua build orders take its origin.
@@ -380,7 +374,7 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     {
                         continue;
                     }
-                    if !can_place_unit_on_tile_in(world, req).0 {
+                    if !can_place_unit_on_tile_in(world, class, [tx, ty], rules).allowed() {
                         continue;
                     }
                     if margin || farms {

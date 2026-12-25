@@ -448,7 +448,7 @@ fn terrain(width: i32, height: i32) -> (Vec<u8>, Vec<u8>) {
     let rows = ee_sim::units::map_save::diamond_rows(side, height);
     let mut map = Vec::new();
     words(&mut map, &[width as u32, height as u32, 2]);
-    for &(left, right) in &rows {
+    for (left, right) in rows.clone() {
         for _ in left..=right {
             // the height, one word of visibility, no images
             words(&mut map, &[1f32.to_bits(), 3, 0]);
@@ -463,9 +463,8 @@ fn terrain(width: i32, height: i32) -> (Vec<u8>, Vec<u8>) {
 
     let mut types = Vec::new();
     words(&mut types, &[side as u32]);
-    for y in 0..side {
+    for (left, right) in rows {
         for x in 0..side {
-            let (left, right) = rows[y as usize];
             words(&mut types, &[1, if (left..=right).contains(&x) { 4 } else { u32::MAX }]);
         }
     }

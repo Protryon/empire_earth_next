@@ -3172,7 +3172,7 @@ mod graph;
 
 fn install_patrol_graph(w: &mut World, naval: bool) {
     let map = w.map_mut().unwrap();
-    map.configure_dimensions(4, 4, map.rts.u19561c);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 4, height: 4, players: map.rts.u19561c });
     if naval {
         graph::install_surface(w, 8, true);
     } else {

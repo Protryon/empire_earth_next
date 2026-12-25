@@ -444,3 +444,25 @@ impl Regions {
         }
     }
 }
+
+#[test]
+fn ranged_corners_use_half_a_step_then_the_last_height_and_stop_on_the_first_low_side() {
+    let mut probes = Vec::new();
+    let out = scan_obstructions([1, 1], [3, 3], [[2, 2]], 2.0, Some(4.0), |tile, z| {
+        probes.push((tile, z));
+        matches!(tile, [3, 2] | [2, 3])
+    });
+    assert_eq!(probes, [([2, 1], 4.0), ([2, 2], 6.0), ([3, 2], 6.0), ([2, 3], 6.0)]);
+    assert_eq!(out, EeCombatLineOut { blocked: true, last: [3, 2] });
+}
+
+#[test]
+fn a_level_walk_remembers_the_first_corner_tile_but_checks_both_sides_in_order() {
+    let mut probes = Vec::new();
+    let out = scan_obstructions([3, 3], [1, 1], [[2, 2]], 1.25, None, |tile, z| {
+        probes.push((tile, z));
+        true
+    });
+    assert_eq!(probes, [([2, 3], 1.25), ([3, 2], 1.25)]);
+    assert_eq!(out, EeCombatLineOut { blocked: true, last: [2, 3] });
+}

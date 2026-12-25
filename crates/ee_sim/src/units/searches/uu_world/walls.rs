@@ -225,7 +225,6 @@ impl WallPlan {
         &mut self,
         reader: &mut impl WorldSearch,
         skip_player_checks: bool,
-        sim_world: &crate::World,
     ) -> Option<WallAction> {
         if let Some(complex) = self.reshaped.take() {
             if reader.record(Some(complex)).animation() != 0xb {
@@ -243,7 +242,12 @@ impl WallPlan {
             let corner = self.corners.next().expect("one corner per wall tile");
             if allowed {
                 let site = PlacementSite::read(reader, self.unit_type, at);
-                if check_site(reader, self.player, None, site, skip_player_checks, false, &mut None, sim_world) {
+                let rules = crate::units::uu_place::PlacementRules {
+                    player: self.player,
+                    skip_player_checks,
+                    ..Default::default()
+                };
+                if check_site(reader, site, rules).allowed() {
                     self.placed.push(at);
                     return Some(WallAction::Place(at, corner));
                 }
@@ -287,8 +291,8 @@ impl WallPlan {
         sim_world: &mut crate::World,
     ) {
         match action {
-            WallAction::Place([x, y], corner) => {
-                out.push(h.make_wall_piece(self.class, self.player, x, y, corner, placement, sim_world));
+            WallAction::Place(at, corner) => {
+                out.push(h.make_wall_piece(self.class, self.player, at, corner, placement, sim_world));
             }
             WallAction::Shape(complex, corner, transform) => {
                 shape_wall(h, complex, corner, transform, sim_world);

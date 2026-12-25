@@ -822,12 +822,24 @@ fn a_unit_stands_on_free_land_and_finds_a_spot() {
     let _ = other;
     // an empty tile entered from (3, 3) away: the first spot, a quarter in (the corner case (3, 3))
     let mut at = [0.0, 0.0, 7.0];
-    assert!(find_place_on_tile(&mut m, Some(me), None, 2, 2, 1, 5, 5, 0, &mut at, sim_world));
+    assert!(find_place_on_tile(
+        &mut m,
+        Some(me),
+        None,
+        SubTileSearch::Approach { from: TileSquare::new([2, 2], 1), to: [5, 5] },
+        &mut at
+    ));
     assert_eq!(at, [5.25, 5.25, 7.0]);
     // a collidable unit in the middle of the tile takes every spot of a big unit
     m.add(5, 5, ClassId::new(52), 2, |c| c.is_collidable = true);
     m.units[0].class.inner_collision_sphere = 1.0;
-    assert!(!find_place_on_tile(&mut m, Some(me), None, 5, 5, 1, 5, 5, 0, &mut at, sim_world));
+    assert!(!find_place_on_tile(
+        &mut m,
+        Some(me),
+        None,
+        SubTileSearch::Approach { from: TileSquare::new([5, 5], 1), to: [5, 5] },
+        &mut at
+    ));
 }
 
 #[test]
@@ -855,11 +867,12 @@ fn the_placement_turns_and_grounds_the_place_found() {
         point: [0.0; 3],
         unit: Some(me),
         class: None,
-        x: 5,
-        y: 5,
-        size: 1,
+        footprint: TileSquare::new([5, 5], 1),
         rings: 2,
-        flags: [true, false, false, false],
+        corners: true,
+        include_center: false,
+        face_point: false,
+        linked: false,
         target: None,
     };
     let search = PlacementSearch::read(&mut m, request, sim_world);
@@ -982,125 +995,36 @@ fn footprints_and_resource_spots() {
 
 #[test]
 fn a_site_takes_a_unit_on_free_land_with_neighbours() {
-    let sim_world = &mut crate::World::new();
-    use crate::units::uu_place::{block_takes, can_place_unit_on_tile};
+    use crate::units::uu_place::{block_takes, check_site, PlacementResult, PlacementRules, PlacementSite};
     let mut m = Mock::with_tiles(8, 8);
-    m.add(7, 7, ClassId::new(90), 1, |c| c.terrain_types[0] = true);
-    let mut flag = None;
-    assert!(can_place_unit_on_tile(
-        &mut m,
-        Some(PlayerHandle::fixture(1)),
-        None,
-        ClassId::new(90),
-        3,
-        3,
-        false,
-        false,
-        &mut flag,
-        sim_world
-    ));
-    assert_eq!(flag, Some(false));
-    // off the map; on its border (a neighbour missing)
-    assert!(!can_place_unit_on_tile(
-        &mut m,
-        Some(PlayerHandle::fixture(1)),
-        None,
-        ClassId::new(90),
-        9,
-        3,
-        false,
-        false,
-        &mut flag,
-        sim_world
-    ));
-    assert!(!can_place_unit_on_tile(
-        &mut m,
-        Some(PlayerHandle::fixture(1)),
-        None,
-        ClassId::new(90),
-        0,
-        3,
-        false,
-        false,
-        &mut flag,
-        sim_world
-    ));
-    // a blocking friend (no speed); then a foe standing still makes way
+    let class = ClassId::new(90);
+    let player = Some(PlayerHandle::fixture(1));
+    let rules = PlacementRules { player, ..Default::default() };
+    let check = |m: &mut Mock, tile, rules| {
+        m.search_terrain(|reader| {
+            let site = PlacementSite::read(reader, class, tile);
+            check_site(reader, site, rules)
+        })
+    };
+    m.add(7, 7, class, 1, |c| c.terrain_types[0] = true);
+    assert_eq!(check(&mut m, [3, 3], rules), PlacementResult::Clear);
+    // Off the map, then on its border with a neighbour missing.
+    assert_eq!(check(&mut m, [9, 3], rules), PlacementResult::Rejected);
+    assert_eq!(check(&mut m, [0, 3], rules), PlacementResult::Rejected);
+    // An immobile friend blocks. A foe standing still makes way.
     m.add(4, 4, ClassId::new(91), 1, |_| {});
-    assert!(!can_place_unit_on_tile(
-        &mut m,
-        Some(PlayerHandle::fixture(1)),
-        None,
-        ClassId::new(90),
-        4,
-        4,
-        false,
-        false,
-        &mut flag,
-        sim_world
-    ));
+    assert_eq!(check(&mut m, [4, 4], rules), PlacementResult::Rejected);
     m.add(5, 5, ClassId::new(92), 2, |_| {});
-    assert!(can_place_unit_on_tile(
-        &mut m,
-        Some(PlayerHandle::fixture(1)),
-        None,
-        ClassId::new(90),
-        5,
-        5,
-        false,
-        false,
-        &mut flag,
-        sim_world
-    ));
-    assert_eq!(flag, Some(true));
+    assert_eq!(check(&mut m, [5, 5], rules), PlacementResult::MakeWay);
     let before = m.scans;
-    assert!(m.search_terrain(|r| block_takes(
-        r,
-        Some(PlayerHandle::fixture(1)),
-        ClassId::new(90),
-        [1, 1],
-        [3, 2],
-        false,
-        sim_world
-    )));
+    assert!(m.search_terrain(|r| block_takes(r, player, class, [1, 1], [3, 2], false)));
     assert_eq!(m.scans, before + 1);
-    assert!(!m.search_terrain(|r| block_takes(
-        r,
-        Some(PlayerHandle::fixture(1)),
-        ClassId::new(90),
-        [3, 3],
-        [2, 2],
-        false,
-        sim_world
-    )));
+    assert!(!m.search_terrain(|r| block_takes(r, player, class, [3, 3], [2, 2], false)));
     assert_eq!(m.scans, before + 2);
     m.selection = Some((AreaHandle::fixture(2), Some(crate::astar::kinds::ContinentCategory::Land)));
-    assert!(!can_place_unit_on_tile(
-        &mut m,
-        Some(PlayerHandle::fixture(1)),
-        None,
-        ClassId::new(90),
-        3,
-        3,
-        false,
-        false,
-        &mut flag,
-        sim_world
-    ));
-    assert_eq!(flag, Some(true)); // a rejected placement leaves the output untouched
-    assert!(can_place_unit_on_tile(
-        &mut m,
-        Some(PlayerHandle::fixture(1)),
-        None,
-        ClassId::new(90),
-        3,
-        3,
-        true,
-        false,
-        &mut flag,
-        sim_world
-    ));
-    assert_eq!(flag, Some(false));
+    assert_eq!(check(&mut m, [3, 3], rules), PlacementResult::Rejected);
+    let skipped = PlacementRules { skip_player_checks: true, ..rules };
+    assert_eq!(check(&mut m, [3, 3], skipped), PlacementResult::Clear);
 }
 
 #[test]

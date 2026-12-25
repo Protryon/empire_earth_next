@@ -587,12 +587,11 @@ mod game {
             &mut self,
             class: Option<crate::ids::UnitClassHandle>,
             player: Option<PlayerHandle>,
-            x: i32,
-            y: i32,
+            at: [i32; 2],
             foundation: bool,
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            crate::units::uck_dispatch::game::create_wall(self.0, class, player, [x, y], foundation, sim_world)
+            crate::units::uck_dispatch::game::create_wall(self.0, class, player, at, foundation, sim_world)
         }
         fn set_hit_points(&mut self, unit: Option<UnitHandle>, amount: i32, sim_world: &mut crate::World) {
             crate::units::eu_body::game::set_hit_points_in(self.0, unit, i64::from(amount), sim_world);

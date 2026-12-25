@@ -160,8 +160,8 @@ pub(crate) fn aoi_noise(f: &Fractal, dim: u32, x: f32, y: f32) -> f32 {
 }
 
 /// A deterministic 0..1 value for a cell (`lattice noise`): the river's drift.
-pub(crate) fn aoi_hash(x: i32, y: i32, seed: u32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed;
+fn aoi_hash(cell: Cell, seed: u32) -> f32 {
+    let mut h = cell.x.wrapping_mul(0x9E37_79B1) ^ cell.y.wrapping_mul(0x85EB_CA77) ^ seed;
     h ^= h >> 15;
     h = h.wrapping_mul(0x2C1B_3C6D);
     h ^= h >> 12;
@@ -512,7 +512,7 @@ fn aoi_carve_river(map: &mut Map, start: f32, extent: i32, seed: u32, deep: f32)
     let mut rx = start.round() as i32;
     for y in 0..=extent {
         if y % 4 == 0 {
-            let drift = aoi_hash(0, y / 4, seed ^ 0xA01F_21FE);
+            let drift = aoi_hash(Cell::new(0, (y / 4) as u32), seed ^ 0xA01F_21FE);
             if drift < 0.40 {
                 rx -= 1;
             } else if drift > 0.60 {
@@ -579,7 +579,7 @@ pub fn aoi_highlands(map: &mut Map) {
         if off - plate_r - fall < 7.0 {
             continue;
         }
-        let ang = aoi_hash(pi as i32, 60, map.s.seed ^ 0xA01F_00C1) * 6.2831853;
+        let ang = aoi_hash(Cell::new(pi as u32, 60), map.s.seed ^ 0xA01F_00C1) * 6.2831853;
         let (ax, ay) = (um_cos(ang), um_sin(ang));
         let (px, py) = (cx + ax * off, cy + ay * off);
         // a long ridge rather than a disc: upstream's ranges (a crest line with flanks)

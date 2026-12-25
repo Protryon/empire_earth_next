@@ -6,7 +6,7 @@ use ee_base::ustring::startup_path;
 use ee_sim::ids::{ClassId, MapHandle, PlayerHandle, PlayerId};
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
-use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
+use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, ScriptSettings, World};
 use ee_sim::rmap::rmv::{script_generator, script_name};
 
 /// The folders with random map scripts: the mods', the one that wins first, then the game's.
@@ -66,7 +66,8 @@ pub(crate) fn create_random_map(
         let size = game
             .script_size(grid.height())
             .expect("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)");
-        generator.initialize_values(&grid, seed, players.len(), start_epoch, size);
+        generator
+            .initialize_values(&grid, ScriptSettings { seed, slots: players.len(), start_epoch, script_size: size });
         generator.cliff_names = game.cliff_names();
         let options = if script == b"Age of AI" { game.read_input(b"AgeOfAI Options.txt") } else { None };
         let count = generator.set_up(&game, script, grid, options.as_deref());

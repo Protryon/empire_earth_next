@@ -15,13 +15,11 @@ mod game {
         target: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> Option<Obstruction> {
-        let (blocked, blocker, x, y) =
-            crate::units::uu_line::game::line_blocked_with_blocker(owner, unit, target, sim_world);
-        if !blocked {
+        let result = crate::units::uu_line::game::line_blocked_with_blocker(owner, unit, target, sim_world);
+        if !result.blocked {
             return None;
         }
-        let blocker = blocker.flatten();
-        Some(blocker.map_or(Obstruction::Terrain([x, y]), Obstruction::Unit))
+        Some(result.wall.unit().map_or(Obstruction::Terrain(result.last), Obstruction::Unit))
     }
     pub(crate) fn wall_spot(
         owner: &dyn GameWorld,

@@ -323,7 +323,7 @@ fn diamond() -> WorldStore {
     let mut world = World::new();
     let mut map = Box::new(ee_sim::world::Map::new(1.));
     // Non-square mesh, so transposing the tile grid changes its corners.
-    map.configure_dimensions(7, 5, 3);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 7, height: 5, players: 3 });
     map.rts.b195620 = true;
     map.terrain.create_flat_mesh(7, 5);
     map.reserve_tiles(144);
@@ -649,4 +649,63 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     let mut legacy = bytes;
     legacy[4] = 5;
     assert!(TerrainArchive::decode_with_units(&legacy, &units).is_err());
+}
+
+#[test]
+fn free_camera_placement_uses_editor_rules_but_still_requires_all_four_neighbours() {
+    use ee_sim::units::uu_ffi::can_place_at;
+    let source = diamond();
+    source.update(|w| {
+        w.set_standalone_rate(1, 1.);
+        w.map_mut().unwrap().tile_mut(6, 6).unwrap().set_terrain_type(TerrainType::LAND);
+        let camera = ee_data::known::unit::X_CAMERA_OBJECT;
+        let at = [6.5, 6.5, 0.];
+        assert!(can_place_at(w, true, None, camera, at, [6, 6]));
+        assert!(!can_place_at(w, false, None, camera, at, [6, 6]));
+        assert!(!can_place_at(w, true, None, camera, at, [-1, 6]));
+    });
+}
+
+#[test]
+fn the_recorded_ground_line_distinguishes_no_tile_from_a_tile_without_a_wall() {
+    use ee_sim::units::{
+        uu_ffi::line_blocked_in,
+        uu_line::{LineResult, WallProbe},
+    };
+    let source = diamond();
+    source.update(|w| {
+        w.set_standalone_rate(1, 1.);
+        assert_eq!(line_blocked_in(w, [-1, 6], [6, 6]), LineResult::default());
+        let adjacent = line_blocked_in(w, [7, 6], [6, 6]);
+        assert_eq!(adjacent.wall, WallProbe::Unchecked);
+        assert_eq!(adjacent.last, [7, 6]);
+        let across = line_blocked_in(w, [7, 6], [5, 6]);
+        assert_eq!(across.wall, WallProbe::Checked(None));
+        assert_eq!(across.last, [6, 6]);
+    });
+}
+
+#[test]
+fn a_restored_diamond_has_the_same_editor_sites_and_line_answers() {
+    use ee_sim::units::uu_ffi::{can_place_at, line_blocked_in};
+    let source = diamond();
+    let survey = |w: &mut World| {
+        w.set_standalone_rate(1, 1.);
+        let camera = ee_data::known::unit::X_CAMERA_OBJECT;
+        let mut results = Vec::new();
+        for y in 0..12 {
+            for x in 0..12 {
+                let site = can_place_at(w, true, None, camera, [x as f32 + 0.5, y as f32 + 0.5, 0.0], [x, y]);
+                results.push((site, line_blocked_in(w, [6, 6], [x, y])));
+            }
+        }
+        results
+    };
+    let expected = source.update(survey);
+    let bytes = source.inspect(TerrainArchive::save).unwrap();
+    let mut restored = World::new();
+    TerrainArchive::decode(&bytes).unwrap().install(&mut restored).unwrap();
+    assert!(expected.iter().any(|(allowed, _)| *allowed));
+    assert!(expected.iter().any(|(allowed, _)| !*allowed));
+    assert_eq!(survey(&mut restored), expected);
 }

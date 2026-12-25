@@ -38,11 +38,10 @@ pub(crate) use near::{tile_unit_of_type_in, PlayerUnits};
 pub(super) use near::{units_of_player, units_of_type_on_tiles_in, units_on_tiles, PlayerSource};
 pub(crate) use placement::{
     block_takes_at, block_takes_in, can_place_unit_on_tile_in, footprint_distance_in, pick_tile_near_in, Approach,
-    PlaceTileCheck,
 };
 pub use placement::{
-    can_build_at, dock_ship_placement_in, find_next_free_tile_in, find_place_on_tile_in, find_placement_of_in,
-    find_resource_spot_in, wall_spot_in,
+    can_build_at, can_place_at, dock_ship_placement_in, find_next_free_tile_in, find_place_on_tile_in,
+    find_placement_of_in, find_resource_spot_in, wall_spot_in,
 };
 pub(super) use placement::{place_at, PlacementSource};
 pub(super) use walls::WallShape;
@@ -457,19 +456,15 @@ pub fn tile_top_above_in(
     (above, found)
 }
 
-/// `EEIsLineBlocked` (78) (`wall` Some when a tile was asked, `last`: the last free tile).
-pub fn line_blocked_in(
-    world: &crate::World,
-    [x1, y1]: Tile,
-    [x2, y2]: Tile,
-) -> (bool, Option<Option<UnitHandle>>, [i32; 2]) {
+/// UUTL 78 records the last tile reached even when no wall was probed.
+pub fn line_blocked_in(world: &crate::World, start: Tile, end: Tile) -> crate::units::uu_line::LineResult {
     let reader = &mut super::uu_cases::View(world);
-    let endpoints = uu_world::LineEndpoints::read(reader, [x1, y1], [x2, y2]);
+    let endpoints = uu_world::LineEndpoints::read(reader, start, end);
     let n = Note::begin(world, 78);
-    n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
-    let (blocked, found, last_x, last_y) = uu_world::check_line(reader, endpoints);
-    n.b(blocked).i(last_x.into()).i(last_y.into());
-    (blocked, found, [last_x, last_y])
+    n.i(start[0].into()).i(start[1].into()).i(end[0].into()).i(end[1].into());
+    let result = uu_world::check_line(reader, endpoints);
+    n.b(result.blocked).i(result.last[0].into()).i(result.last[1].into());
+    result
 }
 
 /// `EEGetPathLengthTo` (80) (`tile` in and out).
