@@ -326,8 +326,7 @@ impl Model {
             if icon == -1 {
                 continue;
             }
-            let kind = kind as usize;
-            let (class, stats_class, stat) = c.armor[kind];
+            let (class, stats_class, stat) = c.armor[kind.index()];
             let (base, bonus) = armor_attribute(stat, class, stats_class);
             let (a, b) = attribute_text(base, bonus);
             self.cost(10 + icon as u32, &format!("{a}+{b}"));

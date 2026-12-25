@@ -1,7 +1,7 @@
 //! The status box's live host: its unit in the world, its fields in the call's record and its controls in the HUD
 //! model (or the scenario editor's own).
 
-use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::game_ids::{ArmorKind, EEImprovementKind};
 use ee_sim::ids::ClassId;
 use ee_sim::World;
 
@@ -56,13 +56,9 @@ impl StatusBoxHost for Host<'_> {
         Ffi.sb_text_civ(self.call, world);
         self.held_text()
     }
-    fn armor(&mut self, kind: u32, world: &World) -> ArmorValues {
-        let kind = kind.into();
-        ArmorValues {
-            stat: Ffi.sb_stats_armor(self.call, kind, world),
-            class: Ffi.sb_class_armor(self.call, kind, world) as i32,
-            stats_class: Ffi.sb_stats_class_armor(self.call, kind, world) as i32,
-        }
+    fn armor(&mut self, kind: ArmorKind, world: &World) -> ArmorValues {
+        let id = self.call.o.unit.expect("armor needs a selected unit");
+        crate::hud::hud_views::status_box_armor(id, kind, world)
     }
     fn unit_type(&mut self, world: &World) -> Option<ClassId> {
         Ffi.sb_complex_unit_type(self.call, world)

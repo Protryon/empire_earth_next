@@ -209,11 +209,11 @@ impl<T: Numbered> StatusBoxHost for T {
         self.a(OP_CIV, 0);
         String::new()
     }
-    fn armor(&mut self, kind: u32, _: &World) -> ArmorValues {
+    fn armor(&mut self, kind: ArmorKind, _: &World) -> ArmorValues {
         ArmorValues {
-            stat: f32::from_bits(self.ab(OP_ARMOR, kind.into(), 0) as u32),
-            class: self.ab(OP_ARMOR, kind.into(), 1) as i32,
-            stats_class: self.ab(OP_ARMOR, kind.into(), 2) as i32,
+            stat: f32::from_bits(self.ab(OP_ARMOR, kind as i64, 0) as u32),
+            class: self.ab(OP_ARMOR, kind as i64, 1) as i32,
+            stats_class: self.ab(OP_ARMOR, kind as i64, 2) as i32,
         }
     }
     fn unit_type(&mut self, _: &World) -> Option<ClassId> {

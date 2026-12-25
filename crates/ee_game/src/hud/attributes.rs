@@ -9,8 +9,8 @@
 use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
 use ee_data::known;
-use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::game_ids::ResourceType;
+use ee_sim::game_ids::{ArmorKind, EEImprovementKind};
 use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
 
@@ -22,9 +22,10 @@ pub fn attribute_text(base: f32, bonus: f32) -> (i32, i32) {
     (shown_base, shown_bonus)
 }
 
-/// The armor kind each of the six armor attributes shows (`attributes[4..9]`): shock, arrow, pierce, gun, laser,
-/// missile as the original's blocks read `armor`.
-pub const ARMOR_KINDS: [u32; 6] = [0, 2, 1, 3, 5, 4];
+/// The panel shows slots 4 through 9 in this order. The same order
+/// controls the class flags, the icon pairs and the displayed values.
+pub const ARMOR_KINDS: [ArmorKind; 6] =
+    [ArmorKind::Shock, ArmorKind::Pierce, ArmorKind::Arrow, ArmorKind::Gun, ArmorKind::Missile, ArmorKind::Laser];
 
 /// One armor attribute's `GetAttributeText` arguments: the unit class's base armor (a `long`, through a `double`
 /// as the original) and the stats' bonus over their own class's base (`stat - class + ±0.0001`, in `float`, the
@@ -161,15 +162,10 @@ pub fn fill_icons(unit: &EeScreensHudUnit) -> EeScreensHudIcons {
 
 /// `FillArmorAttributes`' icons from icon `start`: the armor kinds the class upgrades.
 pub fn armor_icons(start: i32, upgrades: [bool; 6]) -> EeScreensHudIcons {
-    let kinds = [
-        (8, EEImprovementKind::kImprovementShockArmor),
-        (10, EEImprovementKind::kImprovementPierceArmor),
-        (12, EEImprovementKind::kImprovementArrowArmor),
-        (14, EEImprovementKind::kImprovementGunArmor),
-        (16, EEImprovementKind::kImprovementMissileArmor),
-        (18, EEImprovementKind::kImprovementLaserArmor),
-    ];
-    let entries = std::array::from_fn::<_, 6, _>(|k| (4 + k as u32, upgrades[k], kinds[k].0, kinds[k].1));
+    let entries = std::array::from_fn::<_, 6, _>(|k| {
+        let slot = 4 + k as u32;
+        (slot, upgrades[k], 2 * slot, ARMOR_KINDS[k].improvement())
+    });
     group(start, &entries, true)
 }
 
@@ -389,7 +385,25 @@ mod tests {
         assert_eq!((base, bonus), (5.0, 0.0001));
         let (_, below) = armor_attribute(4.0, 5, 5);
         assert_eq!(below, -1.0001);
-        assert_eq!(ARMOR_KINDS.iter().sum::<u32>(), 15);
+    }
+
+    #[test]
+    fn armor_icons_use_panel_order_and_paired_cells() {
+        assert_eq!(ARMOR_KINDS.map(ArmorKind::index), [0, 2, 1, 3, 5, 4]);
+        let all = armor_icons(2, [true; 6]);
+        assert_eq!(all.next, 8);
+        let improvements = [
+            EEImprovementKind::kImprovementShockArmor,
+            EEImprovementKind::kImprovementPierceArmor,
+            EEImprovementKind::kImprovementArrowArmor,
+            EEImprovementKind::kImprovementGunArmor,
+            EEImprovementKind::kImprovementMissileArmor,
+            EEImprovementKind::kImprovementLaserArmor,
+        ];
+        for (k, expected) in improvements.into_iter().enumerate() {
+            let icon = all.icons[k];
+            assert_eq!((icon.improvement, icon.bitmap, icon.rect_icon), (expected, 8 + 2 * k as u32, 2));
+        }
     }
 
     #[test]

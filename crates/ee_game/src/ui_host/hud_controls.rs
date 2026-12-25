@@ -290,13 +290,6 @@ pub(crate) fn sb_is_gate(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool 
         sim_world,
     ) == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate
 }
-pub(crate) fn sb_class_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::with_class(
-        r::class_of(unit_of(call.o.unit, sim_world), sim_world),
-        |rec| rec.fields.armor,
-        sim_world,
-    )[index as usize] as i64
-}
 pub(crate) fn sb_complex_unit_type(call: &BoxCallHead, sim_world: &ee_sim::World) -> Option<ClassId> {
     r::try_with_unit_class_in(unit_of(call.o.complex, sim_world)?, |class| class.id(), sim_world)
 }

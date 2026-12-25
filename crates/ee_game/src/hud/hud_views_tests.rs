@@ -42,6 +42,32 @@ fn a_panels_call_finds_the_local_players_unit() {
     assert_eq!(current_player_index(&world), 1);
 }
 
+#[test]
+fn armor_uses_the_stats_own_class_when_available() {
+    let mut world = ee_sim::World::new();
+    let class_id = ClassId::new(10);
+    let base_id = ClassId::new(11);
+    let mut class = FakeClass::new();
+    class.fields.armor = [1, 2, 3, 4, 5, 6];
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(Unit::new(true));
+    unit.unit.unit_class = Some(class_id);
+    let (id, _) = world.units_mut().insert(unit, false);
+    let read = |world: &ee_sim::World| status_box_armor(id, ArmorKind::Missile, world);
+    assert_eq!(read(&world), ArmorValues { class: 6, stat: 0., stats_class: 0 });
+
+    let mut stats = FakeStats::new(Some(base_id));
+    stats.fields.armor = [10., 20., 30., 40., 50., 60.5];
+    let handle = world.register_upgrade(stats);
+    world.units_mut().get_mut(id).unwrap().unit.stats = Some(handle);
+    assert_eq!(read(&world), ArmorValues { class: 6, stat: 60.5, stats_class: 0 });
+
+    let mut base = FakeClass::new();
+    base.fields.armor = [7, 8, 9, 10, 11, 12];
+    world.unit_classes_mut().insert(base_id, base);
+    assert_eq!(read(&world), ArmorValues { class: 6, stat: 60.5, stats_class: 12 });
+}
+
 /// A two-unit selection of the local player (1): a land citizen (complex, on the map, cargo of one, a queue of two)
 /// and an enemy's airport (player 2) without a complex unit.
 #[test]

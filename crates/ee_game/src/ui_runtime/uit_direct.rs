@@ -163,33 +163,6 @@ pub(crate) fn sb_gate_locked(call: &BoxCallHead, sim_world: &ee_sim::World) -> b
         })
         .unwrap_or(false)
 }
-/// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
-pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> i64 {
-    let Some(id) = call.o.unit else { return 0 };
-    read_unit_in(
-        UnitKey::Id(id),
-        |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?)?;
-            let class = world.class(stats.class_id()?)?;
-            class.fields.armor.get(usize::try_from(index).ok()?).copied().map(i64::from)
-        },
-        sim_world,
-    )
-    .unwrap_or(0)
-}
-/// The upgrade's own armor, independent of the base class.
-pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> f32 {
-    let Some(id) = call.o.unit else { return 0.0 };
-    read_unit_in(
-        UnitKey::Id(id),
-        |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?)?;
-            stats.fields.armor.get(usize::try_from(index).ok()?).copied()
-        },
-        sim_world,
-    )
-    .unwrap_or(0.)
-}
 /// The portrait queries the technology and its owner's upgrade in one world snapshot.
 /// A zero build scale is distinct from missing data or a non-production technology.
 pub(crate) fn portrait_build_scale(

@@ -1421,9 +1421,6 @@ shims! {
     @sim_world: &ee_sim::World; fn sb_text_civ(call: &mut BoxCallHead) = screen_actions::sb_text_civ;
     fn sb_verify_armor_count() = screen_actions::sb_verify_armor_count;
     fn sb_verify_count() = screen_actions::sb_verify_count;
-    @sim_world: &ee_sim::World; fn sb_class_armor(call: &BoxCallHead, index: i64) -> i64 = hud_controls::sb_class_armor;
-    @sim_world: &ee_sim::World; fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 = uit_direct::sb_stats_class_armor;
-    @sim_world: &ee_sim::World; fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 = uit_direct::sb_stats_armor;
     @sim_world: &ee_sim::World; fn sb_complex_unit_type(call: &BoxCallHead) -> Option<ClassId> = hud_controls::sb_complex_unit_type;
     @sim_world: &ee_sim::World; fn sb_count_queued(call: &BoxCallHead, unit_type: ClassId, improvement: EEImprovementKind) -> i64 = hud_controls::sb_count_queued;
     // EEUIFMGStatusButton.cpp's (status_button_calls.rs)

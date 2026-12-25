@@ -5,7 +5,7 @@
 //! ([`StatusBoxHost`]) keeps the box's fields and controls and reads the shown unit.
 
 use ee_base::string_ids;
-use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::game_ids::{ArmorKind, EEImprovementKind};
 use ee_sim::ids::ClassId;
 use ee_sim::World;
 
@@ -109,7 +109,7 @@ pub trait StatusBoxHost {
     /// The unit's name with the gate's lock state (`refresh`: read again for the same selection).
     fn unit_name(&mut self, refresh: bool, world: &World) -> String;
     fn civilization_name(&mut self, world: &World) -> String;
-    fn armor(&mut self, kind: u32, world: &World) -> ArmorValues;
+    fn armor(&mut self, kind: ArmorKind, world: &World) -> ArmorValues;
     /// The complex unit's type.
     fn unit_type(&mut self, world: &World) -> Option<ClassId>;
     /// How often the unit's player has queued the improvement for units of the type.
