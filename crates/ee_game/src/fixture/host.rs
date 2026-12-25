@@ -2,14 +2,6 @@
 
 use ee_base::input::{system, DeviceEvent};
 use ee_base::plat_ui::event::MouseButton;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-static CONFIGURED: AtomicBool = AtomicBool::new(false);
-
-/// Marks the fixture host configured (EETestFixtureConfigure calls this, first).
-pub fn mark_configured() {
-    CONFIGURED.store(true, Ordering::Release);
-}
 
 /// A text line to stderr through the C library's stream (the C++ fixture's `fputs(.., stderr)` and `fflush`).
 pub fn stderr(text: &str) {
@@ -25,9 +17,9 @@ pub fn exit(code: i32) -> ! {
     std::process::exit(code)
 }
 
-/// Fixtures are inactive before configuration and between worlds.
+/// A poll can run between games while the world lock is unavailable.
 pub(super) fn world_ready() -> bool {
-    CONFIGURED.load(Ordering::Acquire) && crate::sim_world::is_lock_ready()
+    super::poll::is_on() && crate::sim_world::is_lock_ready()
 }
 
 /// Facilities that are present when a command arrives. A menu can have
