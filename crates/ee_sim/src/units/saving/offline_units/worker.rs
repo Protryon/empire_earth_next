@@ -263,11 +263,20 @@ impl Worker {
             EEUnitCategory::kUnitCategoryLandCitizen => self.command.is_none_or(|(kind, _)| {
                 // A worker can die or consider pursuit during an attack.
                 // Both preserve the citizen bit and the ongoing animation.
-                if matches!(kind, kActionDying | kActionShouldIFollowEnemyUnit) {
+                if matches!(
+                    kind,
+                    kActionDying
+                        | kActionShouldIFollowEnemyUnit
+                        | kActionCheckBuildSiteVisibility
+                        | kActionTaskSmartCitizen
+                        | kActionReacquireEnemyUnit
+                        | kActionRepathAroundObstacle
+                ) {
                     return self.citizen;
                 }
                 ![
                     kActionUnloadTransport,
+                    kActionPickedUpLoadableUnits,
                     kActionTrackEnemyUnit,
                     kActionDead,
                     kActionFly,
@@ -290,6 +299,9 @@ impl Worker {
                         .is_none_or(|(kind, _)| [kActionAdvance, kActionUnitRotting, kActionDead].contains(&kind))
             }
             EEUnitCategory::kUnitCategoryNavalCitizen => self.command.is_none_or(|(kind, _)| {
+                if kind == kActionRepathAroundObstacle {
+                    return self.citizen;
+                }
                 [
                     kActionIdle,
                     kActionAdvance,
@@ -303,7 +315,9 @@ impl Worker {
             }),
             EEUnitCategory::kUnitCategoryBuilding => {
                 !self.citizen
-                    && self.command.is_none_or(|(kind, _)| matches!(kind, kActionIdle | kActionTrackEnemyUnit))
+                    && self.command.is_none_or(|(kind, _)| {
+                        matches!(kind, kActionIdle | kActionTrackEnemyUnit | kActionPickedUpLoadableUnits)
+                    })
             }
             EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategoryLandPriest => {
                 !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle)
@@ -347,7 +361,13 @@ impl Worker {
                             ]
                             .contains(&kind))
                             || (category == EEUnitCategory::kUnitCategoryLand
-                                && matches!(kind, kActionShouldIReturnToInitialContactLocation | kActionDead))
+                                && matches!(
+                                    kind,
+                                    kActionShouldIReturnToInitialContactLocation
+                                        | kActionDead
+                                        | kActionReacquireEnemyUnit
+                                        | kActionRepathAroundObstacle
+                                ))
                             || (category == EEUnitCategory::kUnitCategoryLandTransport
                                 && kind == kActionUnloadTransport)
                     })
@@ -364,44 +384,34 @@ impl Worker {
         let Some((kind, _)) = self.command else {
             return true;
         };
-        if kind == kActionGetNextPatrolPoint {
-            return goal == Some(EEUnitGoalKind::kGoalPatrol);
-        }
-        if kind == kActionFindUnexploredArea {
-            return goal == Some(EEUnitGoalKind::kGoalExplore);
-        }
-        if kind == kActionUnloadTransport {
-            return goal == Some(EEUnitGoalKind::kGoalUnloadTransport);
-        }
-        if [kActionRepairBuilding, kActionMoveToRepairSite, kActionWaitForBuildSiteToClear].contains(&kind) {
-            return goal == Some(EEUnitGoalKind::kGoalBuildRepair);
-        }
-        if [
-            kActionLoadIntoContainer,
-            kActionReacquireLoadContainer,
-            kActionWaitForTransport,
-            kActionCannotReachContainer,
-        ]
-        .contains(&kind)
-        {
-            return matches!(goal, Some(EEUnitGoalKind::kGoalLoadTransport | EEUnitGoalKind::kGoalLoadGarrison));
-        }
-        if Self::gather_action(kind) {
-            return goal == Some(EEUnitGoalKind::kGoalGather);
-        }
-        if kind == kActionAttackLocation {
-            return goal == Some(EEUnitGoalKind::kGoalAttackGround);
-        }
-        if matches!(
-            kind,
-            kActionAttackEnemyUnit | kActionFaceEnemyUnit | kActionTrackEnemyUnit | kActionShouldIFollowEnemyUnit
-        ) {
-            return goal == Some(EEUnitGoalKind::kGoalAttackUnit);
-        }
-        if [kActionInitialAttackState, kActionCheckRange, kActionWaitForReload].contains(&kind) {
-            matches!(goal, Some(EEUnitGoalKind::kGoalAttackGround | EEUnitGoalKind::kGoalAttackUnit))
-        } else {
-            kind != kActionTurnToFaceHealee || goal == Some(EEUnitGoalKind::kGoalHealUnit)
+        use EEUnitGoalKind::*;
+        match kind {
+            kActionGetNextPatrolPoint => goal == Some(kGoalPatrol),
+            kActionFindUnexploredArea => goal == Some(kGoalExplore),
+            kActionUnloadTransport => goal == Some(kGoalUnloadTransport),
+            kActionRepairBuilding
+            | kActionMoveToRepairSite
+            | kActionWaitForBuildSiteToClear
+            | kActionCheckBuildSiteVisibility
+            | kActionTaskSmartCitizen => goal == Some(kGoalBuildRepair),
+            kActionLoadIntoContainer
+            | kActionReacquireLoadContainer
+            | kActionWaitForTransport
+            | kActionCannotReachContainer => matches!(goal, Some(kGoalLoadTransport | kGoalLoadGarrison)),
+            kActionPickedUpLoadableUnits => goal == Some(kGoalLoadGarrison),
+            kActionAttackLocation => goal == Some(kGoalAttackGround),
+            kActionAttackEnemyUnit
+            | kActionFaceEnemyUnit
+            | kActionTrackEnemyUnit
+            | kActionShouldIFollowEnemyUnit
+            | kActionReacquireEnemyUnit => goal == Some(kGoalAttackUnit),
+            kActionInitialAttackState | kActionCheckRange | kActionWaitForReload => {
+                matches!(goal, Some(kGoalAttackGround | kGoalAttackUnit))
+            }
+            kActionTurnToFaceHealee => goal == Some(kGoalHealUnit),
+            kActionRepathAroundObstacle => goal.is_some(),
+            other if Self::gather_action(other) => goal == Some(kGoalGather),
+            _ => true,
         }
     }
 
@@ -440,6 +450,11 @@ impl Worker {
     fn validate(&self) -> Result<()> {
         use EEUnitActionID::*;
         let actions = [
+            kActionCheckBuildSiteVisibility,
+            kActionTaskSmartCitizen,
+            kActionPickedUpLoadableUnits,
+            kActionReacquireEnemyUnit,
+            kActionRepathAroundObstacle,
             kActionReacquireGoal,
             kActionResourcesRotting,
             kActionResourcesDepleting,
@@ -1007,4 +1022,38 @@ fn a_submarine_binds_its_own_idle_script_and_water_state() {
     assert!(!saved.accepts_class(boat, kUnitCategorySubmergedNaval));
     saved.ship = None;
     assert!(!saved.accepts_class(boat, kUnitCategorySubmergedNaval));
+}
+
+#[test]
+fn transition_commands_need_their_actor_and_current_goal() {
+    use EEUnitActionID::*;
+    use EEUnitCategory::*;
+    use EEUnitGoalKind::*;
+    for (action, category, citizen, goal) in [
+        (kActionCheckBuildSiteVisibility, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionTaskSmartCitizen, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionPickedUpLoadableUnits, kUnitCategoryBuilding, false, kGoalLoadGarrison),
+        (kActionReacquireEnemyUnit, kUnitCategoryLand, false, kGoalAttackUnit),
+        (kActionReacquireEnemyUnit, kUnitCategoryLandCitizen, true, kGoalAttackUnit),
+        (kActionRepathAroundObstacle, kUnitCategoryLand, false, kGoalPatrol),
+        (kActionRepathAroundObstacle, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionRepathAroundObstacle, kUnitCategoryNavalCitizen, true, kGoalGather),
+    ] {
+        let id = ClassId::new(24);
+        let ship = has_ship_motion(category).then_some(ShipMotion { water_state: 0, bob_phase: 0.5 });
+        let worker = Worker { command: Some((action, 1)), citizen, ship, ..Default::default() };
+        assert!(worker.validate().is_ok());
+        assert!(worker.accepts_class(id, category));
+        assert!(!worker.accepts_class(id, kUnitCategoryGate));
+        assert!(!worker.accepts_class(id, kUnitCategoryNaval));
+        assert!(worker.accepts_goal(Some(goal)));
+        assert!(!worker.accepts_goal(None));
+        if action != kActionRepathAroundObstacle {
+            assert!(!worker.accepts_goal(Some(kGoalExplore)));
+        }
+        if category == kUnitCategoryLandCitizen {
+            let wrong = Worker { citizen: false, ..worker };
+            assert!(!wrong.accepts_class(id, category));
+        }
+    }
 }
