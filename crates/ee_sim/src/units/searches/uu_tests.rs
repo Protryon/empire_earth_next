@@ -21,6 +21,14 @@ use crate::units::uu_tiles::*;
 // ---- the pure geometry ----
 
 #[test]
+fn squared_tile_distance_keeps_the_wrapped_signed_word() {
+    assert_eq!(wrapping_distance_squared([-3, 7], [1, 4]), 25);
+    assert_eq!(wrapping_distance_squared([i32::MIN, 4], [i32::MAX, -1]), 26);
+    assert_eq!(wrapping_distance_squared([0, 0], [65_536, 4]), 16);
+    assert_eq!(wrapping_distance_squared([32_768, 32_768], [0, 0]), i32::MIN);
+}
+
+#[test]
 fn the_sub_tile_steps_follow_the_cases() {
     // the tile itself: four spots of a half-tile unit, the square always
     let s = sub_tile_steps(0.5, 1, [0, 0], false);

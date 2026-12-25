@@ -11,6 +11,15 @@ use std::f32::consts::{PI, TAU};
 
 pub type Tile = [i32; 2];
 
+/// Squared tile distance for the original 32-bit comparisons. The Lua
+/// bindings, short-range reactions and combat wrap *both* squares before
+/// the sum. Long-range strategy instead widens the differences to i64.
+pub(crate) fn wrapping_distance_squared([x, y]: Tile, [tx, ty]: Tile) -> i32 {
+    let dx = x.wrapping_sub(tx);
+    let dy = y.wrapping_sub(ty);
+    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+}
+
 /// Map tiles between two inclusive corners. Do not reorder the edges.
 /// A search can be empty or extend beyond the map.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

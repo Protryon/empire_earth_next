@@ -9,6 +9,7 @@ use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::units::uu_tiles::{wrapping_distance_squared, Tile};
 use crate::units::world::WorldHost;
 use ee_data::known;
 
@@ -68,13 +69,6 @@ pub(super) trait ResourceSite {
     fn place_on_tile(&mut self, unit: UnitHandle, class: Option<UnitClassHandle>, x: i32, y: i32) -> bool;
 }
 
-/// `EETileDistanceLess(center)(a, b)` on units: the farther tile first (the sort puts the nearest last)
-fn tile_distance_squared(center: (i32, i32), tile: (i32, i32)) -> i32 {
-    let dy = center.1.wrapping_sub(tile.1);
-    let dx = center.0.wrapping_sub(tile.0);
-    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
-}
-
 /// The unit utilities' `EEWorkFarm(farm, unit)`: a gather goal on a built, unhurt farm, else a build/repair goal
 /// for its player; the move started, then the class told.
 pub fn work_farm(
@@ -129,11 +123,12 @@ impl FarmChoice {
         if free.is_empty() {
             return None;
         }
-        let center = records.tile(worker?);
-        let tiles: Vec<_> = free.iter().map(|&f| records.tile(f)).collect();
+        let center: Tile = records.tile(worker?).into();
+        let tiles: Vec<Tile> = free.iter().map(|&f| records.tile(f).into()).collect();
         let mut order: Vec<usize> = (0..free.len()).collect();
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| {
-            tile_distance_squared(center, tiles[a]) > tile_distance_squared(center, tiles[b])
+            // Farthest first, so the last entry is the farm to use.
+            wrapping_distance_squared(center, tiles[a]) > wrapping_distance_squared(center, tiles[b])
         });
         records.complex(Some(free[*order.last()?]))
     }

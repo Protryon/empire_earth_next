@@ -102,7 +102,7 @@ pub(super) fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             let half = tile_size(&class) / 2;
             let Some([ux, uy]) = u.rts_fields().tile_xy else { continue };
-            let d = d2(ux + half, uy + half, x, y);
+            let d = wrapping_distance_squared([ux + half, uy + half], [x, y]);
             let better = match &best {
                 None => true,
                 Some((id, bd, _, _, _)) => d < *bd || (d == *bd && u.id() < *id),

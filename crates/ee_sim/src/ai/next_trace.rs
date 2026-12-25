@@ -9,6 +9,7 @@ use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::units::uu_tiles::{wrapping_distance_squared, Tile};
 use ee_data::known;
 
 /// `EECPIsBuildingCategory`
@@ -42,9 +43,8 @@ fn unit_goal_name(world: &crate::World, c: &UnitView<'_>) -> &'static str {
 }
 
 /// `(long)sqrt((double)(dx * dx + dy * dy))` (the squares in `long`)
-fn tiles(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
-    let (dx, dy) = (ax.wrapping_sub(bx), ay.wrapping_sub(by));
-    (dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f64).sqrt() as i32
+fn tiles(from: Tile, to: Tile) -> i32 {
+    f64::from(wrapping_distance_squared(from, to)).sqrt() as i32
 }
 
 enum LossKind {
@@ -73,7 +73,7 @@ impl DeathTrace {
 }
 
 fn distance_from_town(town: Option<(i32, i32)>, u: &UnitView<'_>) -> i32 {
-    town.zip(u.rts_fields().tile_xy).map_or(-1, |((tx, ty), [x, y])| tiles(x, y, tx, ty))
+    town.zip(u.rts_fields().tile_xy).map_or(-1, |(center, tile)| tiles(tile, center.into()))
 }
 
 fn soldier_lost(
@@ -93,7 +93,7 @@ fn soldier_lost(
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
         kc = kclass.unit_type().raw() as i32;
         if let (Some([kx, ky]), Some([x, y])) = (k.rts_fields().tile_xy, u.rts_fields().tile_xy) {
-            kd = tiles(kx, ky, x, y);
+            kd = tiles([kx, ky], [x, y]);
         }
         kind = if kp == 0 {
             'a'
@@ -167,10 +167,8 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
             Some(k) if k.player_in(world).is_some_and(|p| p.id() != 0) => 0,
             Some(_) => 1,
         };
-        let near = town.map(|(tx, ty)| {
-            let (x, y) = xy(&u);
-            let (dx, dy) = (x.wrapping_sub(tx), y.wrapping_sub(ty));
-            let sq = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
+        let near = town.map(|center| {
+            let sq = wrapping_distance_squared(u.rts_fields().tile_or_far(), center.into());
             if sq < 225 {
                 0
             } else if sq < 900 {

@@ -24,6 +24,7 @@ use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::units::uu_tiles::wrapping_distance_squared;
 use ee_data::known;
 use std::ffi::{c_int, CStr, CString};
 
@@ -975,7 +976,7 @@ fn passes(
     }
     let d = if f.has_near {
         let (x, y) = u.tile_or_far();
-        let d = d2(x as i32, y as i32, f.x, f.y);
+        let d = wrapping_distance_squared([x as i32, y as i32], [f.x, f.y]);
         if d > f.r.wrapping_mul(f.r) || !on_map() {
             return None;
         }

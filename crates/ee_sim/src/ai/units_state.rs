@@ -729,13 +729,6 @@ impl Default for UnitsState {
     }
 }
 
-/// The squared distance (`EECPUnitsD2`).
-pub fn d2(x1: i32, y1: i32, x2: i32, y2: i32) -> i32 {
-    let dx = x1.wrapping_sub(x2);
-    let dy = y1.wrapping_sub(y2);
-    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
-}
-
 /// The integer square root as the C++ counted it up (`while ((d + 1) * (d + 1) <= q) d++`).
 pub fn isqrt_up(q: i32) -> i32 {
     let mut d: i32 = 0;

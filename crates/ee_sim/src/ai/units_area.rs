@@ -1,7 +1,7 @@
 //! The Lua map queries borrow one world's manager and area tables for a
 //! complete search. No live area or manager reference crosses a Lua call.
 
-use super::units_state::{d2, DANGER_CELL};
+use super::units_state::DANGER_CELL;
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList as List;
@@ -10,6 +10,7 @@ use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::ContinentCategory;
 use crate::astar::{area_ops, cm_queries, objects};
 use crate::ids::{AreaHandle, MapHandle};
+use crate::units::uu_tiles::wrapping_distance_squared;
 
 pub(super) struct Areas<'w> {
     world: &'w crate::World,
@@ -221,7 +222,7 @@ impl<'w> Areas<'w> {
                         };
                         if area_ops::hull_contains(recording, &area.area, point) || {
                             let near = area_ops::closest_hull_point(recording, &area.area, point);
-                            d2(near.x, near.y, x, y) <= radius.wrapping_mul(radius)
+                            wrapping_distance_squared([near.x, near.y], [x, y]) <= radius.wrapping_mul(radius)
                         } {
                             candidates.push(handle);
                         }
@@ -243,7 +244,7 @@ impl<'w> Areas<'w> {
                             t.set.closest_point(TilePoint { x, y })
                         })
                         .unwrap_or_default();
-                        d2(near.x, near.y, x, y)
+                        wrapping_distance_squared([near.x, near.y], [x, y])
                     });
                     candidates.truncate(radius as usize);
                 }
@@ -318,7 +319,7 @@ impl<'w> Areas<'w> {
             if !(tile.visibility(player) > 0 || sees_all) || !tile.terrain_type().is_water() {
                 continue;
             }
-            st.sites.push((d2(tx, ty, x, y), ty, tx));
+            st.sites.push((wrapping_distance_squared([tx, ty], [x, y]), ty, tx));
         }
         st.sites.sort(); // the distance, then the tile: the same order on every machine
         for (slot, &(_, ty, tx)) in out.iter_mut().zip(&st.sites) {

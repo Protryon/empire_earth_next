@@ -1991,9 +1991,10 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let fresh = map.tile(gx as i64, gy as i64).is_some_and(|tile| tile.visibility(me_id) == 0);
                 let skip = !fresh
                     || i32::from(areas.region(gx, gy, sea)) != land
-                    || skip_points[..nskip].iter().any(|p| d2(gx, gy, p[0], p[1]) <= grid * grid);
+                    || skip_points[..nskip].iter().any(|p| wrapping_distance_squared([gx, gy], *p) <= grid * grid);
                 if !skip {
-                    let score = isqrt_up(d2(gx, gy, x, y)) - isqrt_up(d2(gx, gy, ax, ay)) / 2;
+                    let score = isqrt_up(wrapping_distance_squared([gx, gy], [x, y]))
+                        - isqrt_up(wrapping_distance_squared([gx, gy], [ax, ay])) / 2;
                     if best.is_none_or(|b| score < b.0) {
                         best = Some((score, gx, gy));
                     }
