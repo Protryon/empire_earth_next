@@ -26,7 +26,7 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "earlyChase": ("militia.lua",), "lightTower": ("militia.lua",),
              "oreSlot": ("militia.lua", "units.lua"), "queueSlot": ("militia.lua", "units.lua"),
              "clearHire": ("units.lua",), "oreSingle": ("units.lua",),
-             "visibleFree": ("units.lua",),
+             "visibleFree": ("units.lua",), "freeFoot": ("units.lua",),
              "steadyIron": ("econ.lua",),
              "stockField": ("units.lua",), "stockWave": ("units.lua",),
              "stoneField": ("econ.lua", "units.lua"), "stoneWave": ("econ.lua", "units.lua"),
