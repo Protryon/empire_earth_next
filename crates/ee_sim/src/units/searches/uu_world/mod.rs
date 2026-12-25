@@ -118,15 +118,13 @@ pub trait UuWorld: UnitEdits {
         walls: bool,
         sim_world: &mut crate::World,
     ) -> Option<Tile>;
-    /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
-    /// foundation of one hit point (`foundation`) or a finished piece (with a space wall's energy wall); paid for
-    #[allow(clippy::too_many_arguments)]
+    /// Create and shape a wall on this tile, then pay for a foundation
+    /// at one hit point or complete the wall with its energy field.
     fn make_wall_piece(
         &mut self,
         class: Option<UnitClassHandle>,
         player: Option<PlayerHandle>,
-        x: i32,
-        y: i32,
+        at: Tile,
         corner: i32,
         placement: &mut WallPlacement<'_>,
         sim_world: &mut crate::World,

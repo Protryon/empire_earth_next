@@ -291,8 +291,8 @@ impl WallPlan {
         sim_world: &mut crate::World,
     ) {
         match action {
-            WallAction::Place([x, y], corner) => {
-                out.push(h.make_wall_piece(self.class, self.player, x, y, corner, placement, sim_world));
+            WallAction::Place(at, corner) => {
+                out.push(h.make_wall_piece(self.class, self.player, at, corner, placement, sim_world));
             }
             WallAction::Shape(complex, corner, transform) => {
                 shape_wall(h, complex, corner, transform, sim_world);

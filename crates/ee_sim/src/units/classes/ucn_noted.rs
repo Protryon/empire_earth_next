@@ -1052,7 +1052,7 @@ pub(super) fn wall_gate_fit_in(
 
 /// `GetWallGateTiles` (note 33) appended to a Rust-owned list (the ghost preview's: units round 16, was
 /// EEGhostUnit.cpp's `sGhostPoints`).
-pub(crate) fn wall_gate_tiles_into(world: &crate::World, x: i32, y: i32, direction: i32, tiles: &mut Vec<[i32; 2]>) {
+pub(crate) fn wall_gate_tiles_into(world: &crate::World, tile: [i32; 2], direction: i32, tiles: &mut Vec<[i32; 2]>) {
     fn list(n: &mut Note, tiles: &[[i32; 2]]) {
         n.i(tiles.len() as i64);
         for t in tiles {
@@ -1060,9 +1060,9 @@ pub(crate) fn wall_gate_tiles_into(world: &crate::World, x: i32, y: i32, directi
         }
     }
     let mut n = note(world, CaptureTag::GetWallGateTiles);
-    n.t([x, y]).i(i64::from(direction));
+    n.t(tile).i(i64::from(direction));
     list(&mut n, tiles);
-    tiles.extend(crate::units::cls_building::wall_gate_tiles([x, y], direction));
+    tiles.extend(crate::units::cls_building::wall_gate_tiles(tile, direction));
     list(&mut n, tiles);
     n.commit(world);
 }

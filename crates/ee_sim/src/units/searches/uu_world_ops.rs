@@ -2,6 +2,7 @@
 
 use crate::ids::{ClassId, PlayerHandle, SavedUnitId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::units::uu_tiles::Tile;
 use ee_data::known;
 
 /// the UUTL notes' third values (the C++'s UUEvent)
@@ -60,8 +61,7 @@ pub trait UuOps {
         &mut self,
         class: Option<UnitClassHandle>,
         player: Option<PlayerHandle>,
-        x: i32,
-        y: i32,
+        at: Tile,
         foundation: bool,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle>;
@@ -82,7 +82,7 @@ pub trait UuOps {
     fn shape_new_wall(
         &mut self,
         piece: Option<UnitHandle>,
-        at: [i32; 2],
+        at: Tile,
         corner: i32,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle>;
@@ -143,21 +143,19 @@ pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: Option<UnitHandle>, p
 }
 
 /// `EEPlanWall`'s new piece (its CreateUnit, shape, health, payment and paid flag, in the C++'s order)
-#[allow(clippy::too_many_arguments)]
 pub fn make_wall_piece<H: UuOps + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     player: Option<PlayerHandle>,
-    x: i32,
-    y: i32,
+    at: Tile,
     corner: i32,
     placement: &mut crate::units::uu_world::WallPlacement<'_>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
     use crate::units::uu_world::WallPlacement;
     let foundation = matches!(placement, WallPlacement::Foundation);
-    let piece = h.create_unit(class, player, x, y, foundation, sim_world);
-    let complex = h.shape_new_wall(piece, [x, y], corner, sim_world);
+    let piece = h.create_unit(class, player, at, foundation, sim_world);
+    let complex = h.shape_new_wall(piece, at, corner, sim_world);
     match placement {
         WallPlacement::Foundation => {
             h.set_hit_points(piece, 1, sim_world);

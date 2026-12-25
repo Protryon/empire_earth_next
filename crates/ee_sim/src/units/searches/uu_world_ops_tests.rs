@@ -63,6 +63,7 @@ struct Mock {
     floats: HashMap<Event, f32>,
     spots: HashMap<Event, i32>,
     notes: Vec<(i32, i32, i32)>,
+    created_tiles: Vec<[i32; 2]>,
     shaped: Vec<(u64, i32, i32)>,
 }
 
@@ -219,12 +220,12 @@ impl UuOps for Mock {
         &mut self,
         class: Option<UnitClassHandle>,
         _player: Option<PlayerHandle>,
-        x: i32,
-        _y: i32,
+        at: [i32; 2],
         _foundation: bool,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self.record(CreateUnit, UnitClassHandle::opt_u64(class), x))
+        self.created_tiles.push(at);
+        UnitHandle::from_u64(self.record(CreateUnit, UnitClassHandle::opt_u64(class), at[0]))
     }
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, amount: i32, _sim_world: &mut crate::World) {
         self.record(SetHitPoints, UnitHandle::opt_u64(unit), amount);
@@ -257,12 +258,13 @@ impl UuOps for Mock {
     fn shape_new_wall(
         &mut self,
         piece: Option<UnitHandle>,
-        [x, _]: [i32; 2],
+        at: [i32; 2],
         corner: i32,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         let complex = self.complex(piece);
-        let raised = self.record(RaisedCorners, 0, x) as i32;
+        assert_eq!(self.created_tiles.last(), Some(&at));
+        let raised = self.record(RaisedCorners, 0, at[0]) as i32;
         self.shaped.push((UnitHandle::opt_u64(complex), corner, raised));
         complex
     }
@@ -357,12 +359,12 @@ fn wall_piece_foundation_and_built() {
         &mut m,
         Some(UnitClassHandle::fixture(1)),
         Some(PlayerHandle::fixture(2)),
-        3,
-        4,
+        [3, 4],
         5,
         &mut WallPlacement::Foundation,
         sim_world,
     );
+    assert_eq!(m.created_tiles, [[3, 4]]);
     assert_eq!(m.shaped, vec![(71, 5, 2)]);
     let w = m.which();
     assert_eq!(w.iter().filter(|&&c| c == TileVisibility).count(), 2);
@@ -379,8 +381,7 @@ fn wall_piece_foundation_and_built() {
         &mut m,
         Some(UnitClassHandle::fixture(1)),
         Some(PlayerHandle::fixture(2)),
-        3,
-        4,
+        [3, 4],
         5,
         &mut WallPlacement::Complete(&mut |unit, _| completed.push(unit)),
         sim_world,
