@@ -1650,7 +1650,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             c.is_vital = vital;
             c.technology = TechnologyId::from_record(tech);
             if id == 245 {
-                c.wonder_bonus = 6;
+                c.wonder_power = Some(ee_sim::unit_ids::WonderPower::Healing);
                 c.wonder_unit_set = 54;
             }
             let map = world.map_mut().unwrap();
@@ -3045,9 +3045,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         .update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world).unwrap());
     // A third point makes direction observable at the middle marker.
     let route = s.owner.inspect(|w| w.player(slot).unwrap().lists.as_deref().unwrap().patrols[0]);
-    s.owner.update(|sim_world| {
-        ee_sim::units::patrol_group::game_add_point(&s.owner, route, 5., 3., u32::from(slot.raw()), sim_world)
-    });
+    s.owner.update(|sim_world| ee_sim::units::patrol_group::game_add_point(&s.owner, route, 5., 3., slot, sim_world));
     // Patrol creation queues the marker units. Finish the player pass to
     // assign saved IDs and release the pending holds before checkpointing.
     let player = s.owner.inspect(|w| w.player_key(slot).unwrap());

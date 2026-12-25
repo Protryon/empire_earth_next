@@ -16,7 +16,7 @@ use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeSet;
 
-use crate::frame::walk::{music_intensity, owned_food, unit_drawn, waypoint_tint, DrawnHost, EeGfxUnitFacts};
+use crate::frame::walk::{music_intensity, owned_food, unit_drawn, waypoint_tint, DrawnHost, WalkedUnit};
 
 const GOLDEN: &str = include_str!("golden_walk.txt");
 
@@ -128,7 +128,7 @@ fn the_world_walk_matches_the_cpp() {
         let yaw = r.unit() * 6.0;
         let unit_count = if r.next() % 8 == 0 { 0x200 } else { r.next() % 0x200 };
         let object_count = if r.next() % 8 == 0 { 0x600 } else { r.next() % 0x600 };
-        let mut f = EeGfxUnitFacts {
+        let mut f = WalkedUnit {
             food: food && amount > 0,
             has_complex,
             category: class.category,

@@ -22,6 +22,7 @@ use crate::units::goals::EeUnitsGoalQueue;
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::unit_save::EeUnitsUnitSaveIn;
+use crate::world::unit_fields::TurnOrder;
 use crate::world::Unit;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
@@ -645,7 +646,16 @@ fn load_motion(rd: &mut R<'_, impl Loader>, cx: &mut EeUnitsComplexUnitFields) -
         },
         rd_ulong!(local, rd, cx, animation),
         rd_ulong!(local, rd, cx, current_physics_action),
-        rd_ulong!(local, rd, cx, current_physics_order),
+        {
+            let (r, order) = rd.ulong(i64::from(cx.current_physics_order.raw()));
+            match TurnOrder::from_raw(order as u32) {
+                Some(order) => {
+                    cx.current_physics_order = order;
+                    r
+                }
+                None => 1,
+            }
+        },
         rd_ulong!(local, rd, cx, facing),
         rd_float!(local, rd, cx, launch_yaw),
     );

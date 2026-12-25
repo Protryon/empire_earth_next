@@ -48,7 +48,7 @@ pub fn ends_in_extension(file: &[u8], extension: &[u8]) -> bool {
 
 /// Check the configured extension against the live file's name.
 pub fn is_scenario_file(file_bytes: &[u8]) -> bool {
-    ends_in_extension(file_bytes, super::global_objects::gScenarioExtension)
+    ends_in_extension(file_bytes, super::global_objects::SCENARIO_EXTENSION)
 }
 
 #[cfg(test)]

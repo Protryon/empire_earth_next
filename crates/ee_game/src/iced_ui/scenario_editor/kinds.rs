@@ -128,18 +128,6 @@ impl EditorTab {
     }
 }
 
-/// Toolbar buttons in the Scenario Editor top-right strip.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToolbarAction {
-    HomeCamera,
-    QuickLoad,
-    QuickSave,
-    Load,
-    Save,
-    Test,
-    MenuExit,
-}
-
 impl ToolbarAction {
     pub const fn probe_key(self) -> &'static str {
         match self {

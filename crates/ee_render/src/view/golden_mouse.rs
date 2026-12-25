@@ -178,7 +178,7 @@ fn mouse_matches_the_cpp_golden() {
         if !frozen {
             log.t("N 0");
             log.t("N 1");
-            let input = EeGfxMouseInput {
+            let input = MouseReading {
                 position: p,
                 bounds: r,
                 desktop_width: dw,

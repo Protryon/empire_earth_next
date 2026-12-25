@@ -6,6 +6,7 @@
 //! Each session keeps private copies of its lobby players. A new connection
 //! brings its own name and version and cannot overwrite a nested call's slots.
 
+use crate::ai::seat::ComputerEngine;
 use crate::app::options_fields::{EeAppOptionsPlayerFields, PlayerKind};
 use crate::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
 use crate::message_ids::{
@@ -623,8 +624,7 @@ pub fn boot<H: SessHost + ?Sized>(
                 s.player.fields.b36 = false;
                 let citizens = s.h.citizens_default();
                 s.player.fields.starting_citizens = citizens;
-                s.player.fields.engine = 0;
-                // port: kEECPChoiceClassic
+                s.player.fields.engine = ComputerEngine::Classic;
                 s.player.fields.computer_difficulty = None;
             }
             s.h.send_player(&s.player, None, true);
@@ -881,13 +881,13 @@ pub fn players_send(message_type: MessageKind) -> bool {
         | Kind::SendFlare
         | Kind::CheatCode
         | Kind::MakeWorldVisible => true,
-        // the game's course: loading, speed, a cinematic skipped, the answers to the host, the end
+        // the game's course: loading, speed, the answers to the host, the end. A cinematic is the host's alone to skip:
+        // it ends for everybody.
         Kind::StartLoadingResponse
         | Kind::LoadPercent
         | Kind::LoadMainScreenResponse
         | Kind::LoadOrSaveGameResponse
         | Kind::GameSpeed
-        | Kind::EndCinematic
         | Kind::ReportStatistics
         | Kind::Resign => true,
         _ => false,
@@ -1079,8 +1079,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
                     s.player.fields.slot = r.i32(1) as u32;
                     let Some(seat) = seat_of(&s.player) else { return };
                     s.other = s.h.load_slot(seat, sim_world);
-                    let engine = i64::from(s.other.fields.engine); // port: the host's choice
-                    s.player.fields.engine = engine as u32;
+                    s.player.fields.engine = s.other.fields.engine; // port: the host's choice
                     s.player.fields.computer_difficulty = s.other.fields.computer_difficulty; // port: the host's
                     s.player.fields.ping = f32::from_bits(ping);
                     let local = seat == LobbySeat::HOST || s.send_to(seat) == Some(NetSlot::Host);
@@ -1094,10 +1093,8 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
                 s.player.fields.ping = f32::from_bits(r.f32_bits(5));
                 s.player.fields.loaded_type = r.i32(3);
                 s.player.fields.starting_citizens = r.i32(8) as u32;
-                let engine = r.i32(12);
-                let choices = s.h.engine_choices();
-                let engine = if (engine as u64) < (choices as u64) { engine } else { 0 }; // port: kEECPChoiceClassic
-                s.player.fields.engine = engine as u32;
+                // (a negative number is past every count)
+                s.player.fields.engine = ComputerEngine::among(r.i32(12) as u32, s.h.engine_choices());
                 s.player.fields.computer_difficulty = u8::try_from(r.i32(13)).ok(); // port: -1 the game's
                 s.player.fields.b36 = r.bool(11);
                 s.player.fields.is_ready = r.bool(9);
@@ -2128,7 +2125,7 @@ mod tests {
             0x61, 0x66, 0x67, 0x68,
             0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7b, 0x7d, 0x7e,
             0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8e, 0x8f,
-            0x90, 0x92, 0x93, 0x94, 0x95, 0x96, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f,
+            0x90, 0x92, 0x93, 0x94, 0x95, 0x96, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9e, 0x9f,
             0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xab, 0xac, 0xad, 0xae,
             0xb0,
         ];
@@ -2143,6 +2140,7 @@ mod tests {
             Game(Kind::AttackPlayers),
             Game(Kind::LoadMainScreen),
             Game(Kind::ComputerAi),
+            Game(Kind::EndCinematic),
         ] {
             let mut h = script();
             (h.message_type, h.origin) = (message_type, Some(NetSlot::Host));

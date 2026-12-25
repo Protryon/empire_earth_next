@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_withdraw as follow
+import copper_shelter as shelter
 
 
 def event(ms, body, seat=1):
@@ -22,6 +23,106 @@ def move(t=1000, first=4, x=7):
 
 
 class Pullback(unittest.TestCase):
+    def test_support_after_a_shared_move_requires_the_same_opening(self):
+        a = dict(seed=1, seat=1, offset=0, policy="initial", sample_ms=62000, withdrawals=1)
+        b = dict(a, policy="help", order_ms=2000)
+        first = [incoming(500), *move()]
+
+        def compare(second, trial=b):
+            with patch.object(follow.cf.audit.LOG, "path_lines", side_effect=(first, second)):
+                return list(follow.paired_hits([a, trial], [Path("a"), Path("b")], shared=True, fire=True))
+
+        both = compare(first + [incoming(3000, who=5)])
+        self.assertEqual([x["other_hp_60"] for x in both], [0, 40])
+        self.assertEqual(len(compare(first, dict(b, order_ms=""))), 2)
+        with self.assertRaisesRegex(ValueError, "battle changed"):
+            compare([incoming(500), incoming(700, who=7), *move()])
+        with self.assertRaisesRegex(ValueError, "same named"):
+            compare([incoming(500), *move(first=7)])
+        with self.assertRaisesRegex(ValueError, "first change"):
+            compare(first, dict(b, tick_ms=900))
+
+    def test_dodging_a_shot_can_transfer_fire_to_another_soldier_or_the_gun(self):
+        attacks = {("9", "4"): [(500, 75), (1200, 50)], ("9", "8"): [(1300, 10), (1700, 20)],
+                   ("9", "2"): [(9000, 70)], ("1", "9"): [(3000, 101)], ("2", "9"): [(60000, 300)],
+                   ("9", "6"): [(61000, 60)], ("12", "8"): [(8000, 78)]}
+        call = dict(hit="4", target="9", gun="2")
+        out = follow.redirected(attacks, 1000, call, 90000)
+        self.assertEqual((out["tower_first_ms"], out["other_first_ms"], out["other_victims"]), (200, 300, 2))
+        self.assertEqual((out["tower_hp_8"], out["other_hp_8"], out["gun_from_tower"]), (80, 30, 70))
+        self.assertEqual((out["tower_hp_60"], out["other_hp_60"], out["all_on_tower"]), (150, 100, 401))
+        self.assertEqual(follow.redirected(attacks, 1000, call, 9000)["gun_from_tower"], 0)
+
+    def test_later_tower_losses_are_separate_and_reconcile_to_the_game(self):
+        def death(ms):
+            return event(ms, f"cp unit.death id={ms} unit=inf04_phalanx killer=2:b_guard_tower_a:t last=9")
+
+        a = dict(seed=1, seat=1, offset=0, policy="original", sample_ms=700000, fallen=3, fallen_workers=0)
+        b = dict(a, policy="pull", fallen=2, order_ms=1000)
+        base = [death(10), death(60999), death(61000), death(700000)]
+
+        def compare(right, other=b):
+            with patch.object(follow.cf.audit.LOG, "path_lines", side_effect=(base, right)):
+                return list(follow.tower_deaths([a, other], [Path("a"), Path("b")]))
+
+        pulse = [death(10), death(601000)]
+        self.assertEqual([x["before_seconds"] for x in compare(pulse)], ["60", "180", "later"])
+        with self.assertRaisesRegex(ValueError, "before the change"):
+            compare([death(20), death(601000)])
+        with self.assertRaisesRegex(ValueError, "unexpected casualties"):
+            compare(pulse, dict(b, fallen_workers=1))
+
+    def test_exact_shelter_observation_recovers_a_withheld_order(self):
+        a = dict(seed=1, seat=1, offset=0, policy="scopepost", sample_ms=62000, withdrawals=0)
+        b = dict(a, policy="safeplant", order_ms=1000, tick_ms=1060)
+        p = dict(b, ticks=1, events=3, covered=1, hit="4", gun="6", target="91",
+                 group="2", incoming="91", ms=1000)
+
+        def compare(*probes):
+            with patch.object(follow.cf.audit.LOG, "path_lines", side_effect=([incoming(500), incoming(1050)],
+                                                                            [incoming(500)])):
+                return list(follow.paired_hits([a, b], [Path("a"), Path("b")], holds=shelter.holds(probes)))
+
+        base, saved = compare(p)
+        self.assertEqual((base["sheltered"], base["early"], saved["early"], saved["ordered"],
+                          saved["sheltered"], saved["response"]), (0, 40, 0, 0, 1, "hold"))
+        for bad in (dict(p, ms=999), dict(p, policy="standoff"), dict(p, events=0),
+                    dict(p, incoming="93"), dict(p, covered=0), dict(p, seat=2)):
+            with self.assertRaises(ValueError):
+                compare(bad)
+        with self.assertRaisesRegex(ValueError, "one verified soldier"):
+            compare(p, p)
+
+    def test_preemptive_move_needs_no_prior_hit_but_must_be_the_first_change(self):
+        a = dict(seed=1, seat=1, offset=0, policy="original", sample_ms=62000)
+        b = dict(a, policy="back", order_ms=1000)
+        trial = [x.replace("fort.withdraw ", "fort.preempt ") for x in move()]
+
+        def compare(extra):
+            with patch.object(follow.cf.audit.LOG, "path_lines", side_effect=([incoming(1200)], extra+trial)):
+                return list(follow.paired_hits([a, b], [Path("a"), Path("b")], "preempt"))
+
+        base, alt = compare([])
+        self.assertEqual((base["trigger_ms"], base["incoming"], base["early"], alt["early"]), (None, None, 40, 0))
+        for bad in (move(first=9)[:1], move(x=8)[:1], ["earlier command"]):
+            with self.assertRaisesRegex(ValueError, "first changed event"):
+                compare(bad)
+
+    def test_guesses_need_a_unique_shooter_at_the_exact_time(self):
+        orders = [x.replace("fort.withdraw ", "fort.estimate hit_ms=850 ") for x in move()]
+        other = incoming(850).replace("source=91", "source=81")
+        for strikes, sources, right in (([incoming(850)], "91", 1), ([incoming(851)], "", 0),
+                                        ([other], "81", 0), ([other, incoming(850)], "81,91", 0)):
+            row, = follow.follow(strikes+orders, 1, 5000, "estimate")
+            self.assertEqual((row["sources"], row["correct"]), (sources, right))
+
+    def test_distant_support_ignores_a_prior_local_withdrawal(self):
+        old = move()
+        extra = [x.replace("fort.withdraw ", "fort.distant ") for x in move(2000)]
+        self.assertEqual(follow.trace(old+extra, 1, 3000)[0][0][0], 1000)
+        calls = follow.trace(old+extra, 1, 3000, "fort.distant ")[0]
+        self.assertEqual([ms for ms, _, _ in calls], [2000])
+
     def test_first_withdrawal_follows_the_same_escort_in_both_games(self):
         a = dict(seed=1, seat=1, offset=0, policy="original", sample_ms=62000, withdrawals=0)
         b = dict(a, policy="pull", withdrawals=2, order_ms=1000, tick_ms=1100)

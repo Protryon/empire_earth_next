@@ -6,7 +6,7 @@
 //! selection (`active_group`, an `EESelectedGroup`) is the one these members change; `selected_group` is the network
 //! selection.
 
-use crate::ids::ClassId;
+use crate::ids::{AreaEffectId, ClassId};
 use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use ee_data::known;
@@ -720,7 +720,7 @@ impl UpgradeCursor {
 pub struct UpgradeValues {
     pub flight: i32,
     pub hit_points: i32,
-    pub kind: i32,
+    pub area_effect: AreaEffectId,
     pub unit_type: ClassId,
 }
 
@@ -741,7 +741,10 @@ impl UpgradeBatch {
         before: UpgradeValues,
         after: UpgradeValues,
     ) -> Option<Self> {
-        if before.hit_points == after.hit_points && before.flight == after.flight && before.kind == after.kind {
+        if before.hit_points == after.hit_points
+            && before.flight == after.flight
+            && before.area_effect == after.area_effect
+        {
             return None;
         }
         Some(Self {
@@ -832,7 +835,7 @@ impl UpgradeBatch {
                 super::step::UnitStep::for_tick(world, complex)
                     .rescale_flight_time(self.before.flight, self.after.flight);
             }
-            if self.before.kind != self.after.kind {
+            if self.before.area_effect != self.after.area_effect {
                 self.effects = Some(super::cu_world::UnitEffects::rebuild(Some(complex)));
             }
         }
@@ -900,7 +903,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     base.fields.unit_type = ClassId::new(7);
     world.unit_classes_mut().insert(class, base);
     let mut stats = crate::world::UnitClassUpgrade::new(Some(class));
-    stats.fields.area_effect_templates = [3, 0, 0, 0];
+    stats.fields.area_effect_templates = [3, 0, 0, 0].map(AreaEffectId::new);
     let stats = Some(world.register_upgrade(stats));
     let [(first, handle), (second, other)] = [1, 2].map(|id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -931,8 +934,10 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 
-    let before = UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: ClassId::new(7) };
-    let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: ClassId::new(7) };
+    let before =
+        UpgradeValues { flight: 10, hit_points: 10, area_effect: AreaEffectId::default(), unit_type: ClassId::new(7) };
+    let after =
+        UpgradeValues { flight: 20, hit_points: 30, area_effect: AreaEffectId::new(1), unit_type: ClassId::new(7) };
     let mut refresh =
         UpgradeRefresh { members: UpgradeBatch::prepare(&world, player, before, after), ..Default::default() };
     let Some(UpgradeAction::Panel(panel)) = refresh.advance(&mut world, player) else {

@@ -261,16 +261,11 @@ pub fn execute(
     }
 }
 
-/// The type of a received message, `None` when the byte names none that [`convert_memory`] can build.
-pub(super) fn received_kind(byte: u8) -> Option<MessageKind> {
-    MessageKind::from_byte(byte).filter(|kind| kind.game().is_none_or(|kind| kind.is_received()))
-}
-
 /// Select the factory from the type byte within the received packet. None: the type names no message, or the bytes are
 /// not one.
 pub fn convert_memory(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> Option<NetMessage> {
     // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
-    match received_kind(*data.get(1)?)? {
+    match MessageKind::from_byte(*data.get(1)?)? {
         MessageKind::Engine(kind) => super::netrecord::build(kind, data, recording),
         MessageKind::Game(kind) => {
             let message = mrecord::new_record_from(kind, data)?;

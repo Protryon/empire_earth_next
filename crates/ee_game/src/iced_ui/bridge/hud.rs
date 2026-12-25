@@ -7,6 +7,8 @@ use super::super::actions::InGameAction;
 use super::super::mailbox::mailbox;
 #[cfg(not(test))]
 use super::super::{chat_input, diplomacy, hud};
+#[cfg(not(test))]
+use hud::Control;
 
 #[cfg(not(test))]
 struct LiveHudHost<'a> {
@@ -20,8 +22,9 @@ struct LiveHudHost<'a> {
 #[cfg(not(test))]
 impl LiveHudHost<'_> {
     /// How a mod's button is, if the control is one.
-    fn button(&self, control: u32) -> Option<ee_mods::ui::hud::ButtonNow> {
-        self.mods.as_ref()?.buttons.get(super::super::hud_mods::button_of(control)?).copied()
+    fn button(&self, control: Control) -> Option<ee_mods::ui::hud::ButtonNow> {
+        let Control::Mod(button) = control else { return None };
+        self.mods.as_ref()?.buttons.get(button).copied()
     }
 }
 
@@ -41,7 +44,7 @@ impl hud::HudHost for LiveHudHost<'_> {
             .unwrap_or_default()
     }
 
-    fn label_text(&mut self, control: u32) -> String {
+    fn label_text(&mut self, control: Control) -> String {
         if let Some(line) = self.model.label(control) {
             return line.to_owned();
         }
@@ -49,7 +52,7 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn is_visible(&mut self, ctl: &hud::ControlDef) -> bool {
-        match self.button(ctl.index) {
+        match self.button(ctl.control) {
             Some(button) => self.model.button_visible(ctl, button.shown),
             None => self.model.visible(ctl),
         }
@@ -57,7 +60,7 @@ impl hud::HudHost for LiveHudHost<'_> {
 
     fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
         let mut rect = ctl.layout_pixels(self.form_size());
-        if super::super::hud_model::chat::slot(ctl.index).is_some() {
+        if super::super::hud_model::chat::slot(ctl.control).is_some() {
             let offset = self.model.chat.offset as f32;
             rect[1] += offset;
             rect[3] += offset;
@@ -65,37 +68,37 @@ impl hud::HudHost for LiveHudHost<'_> {
         Some(rect)
     }
 
-    fn player_color(&self, control: u32) -> Option<[f32; 3]> {
+    fn player_color(&self, control: Control) -> Option<[f32; 3]> {
         self.model.player_colors.get(&control).copied()
     }
 
-    fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
+    fn status_bar(&mut self, control: Control) -> Option<(i32, i32)> {
         self.status_bar_detail(control).map(|d| (d.cur, d.max))
     }
 
-    fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
+    fn status_bar_detail(&mut self, control: Control) -> Option<hud::StatusBarDetail> {
         // Fill sets the range and current value before showing any bar, including garrisons.
         self.model.bar(control)
     }
 
-    fn blink_start(&self, control: u32) -> Option<u64> {
+    fn blink_start(&self, control: Control) -> Option<u64> {
         let of_mod = self.button(control).filter(|button| button.blinking).map(|_| 0);
         of_mod.or_else(|| self.model.blinking.get(&control).copied())
     }
 
-    fn command_sprite(&self, control: u32) -> Option<u32> {
+    fn command_sprite(&self, control: Control) -> Option<Control> {
         self.model.command_sprite(control)
     }
 
-    fn command_face(&mut self, control: u32) -> hud::CommandFace {
+    fn command_face(&mut self, control: Control) -> hud::CommandFace {
         self.model.command(control).unwrap_or_default()
     }
 
-    fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
+    fn attr_icon_indices(&mut self, control: Control) -> (Option<usize>, Option<usize>) {
         self.model.attr_icons(control)
     }
 
-    fn upgrade_available(&mut self, control: u32, sim_world: &mut ee_sim::World) -> bool {
+    fn upgrade_available(&mut self, control: Control, sim_world: &mut ee_sim::World) -> bool {
         self.model.improvement(control).is_some_and(|i| crate::hud::upgrade::hud_available(i, sim_world))
     }
 
@@ -125,15 +128,15 @@ impl hud::HudHost for LiveHudHost<'_> {
         std::mem::take(&mut self.model.dialog.frame)
     }
 
-    fn chat_line(&mut self, control: u32) -> Option<hud::ChatLine> {
+    fn chat_line(&mut self, control: Control) -> Option<hud::ChatLine> {
         let slot = super::super::hud_model::chat::slot(control)?;
         let line = &self.model.chat.lines[slot];
         (line.expires > ee_base::plat_core::time::milliseconds64()).then(|| line.clone())
     }
 
     fn improvement_help(&mut self, ctl: &hud::ControlDef, sim_world: &mut ee_sim::World) -> Option<String> {
-        let improvement = self.model.improvement(ctl.index);
-        let command = self.model.command_input(ctl.index);
+        let improvement = self.model.improvement(ctl.control);
+        let command = self.model.command_input(ctl.control);
         if improvement.is_none() && command.is_none() {
             return None;
         }
@@ -148,7 +151,7 @@ impl hud::HudHost for LiveHudHost<'_> {
         crate::hud::upgrade::hud_help(improvement?, sim_world)
     }
 
-    fn control_help_id(&mut self, control: u32) -> u32 {
+    fn control_help_id(&mut self, control: Control) -> u32 {
         self.model.help_ids.get(&control).copied().unwrap_or_default()
     }
 

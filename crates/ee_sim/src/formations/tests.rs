@@ -16,12 +16,12 @@ fn the_recorded_cpp_calls_replay_bit_for_bit() {
     for &(tag, text) in crate::formations::golden::CALLS {
         let payload = hex(text);
         let call = decode(&Record { tag, payload: &payload }).expect("a formation tag").expect("a whole record");
-        assert!(constructed_as_preset(&call), "type {}", call.kind);
+        assert!(constructed_as_preset(&call), "{:?}", call.kind);
         assert!(!call.slots.is_empty());
-        assert!(slots_eq(&replay(&call), &call.slots), "type {}: {:?}", call.kind, replay(&call));
+        assert!(slots_eq(&replay(&call), &call.slots), "{:?}: {:?}", call.kind, replay(&call));
         kinds.push(call.kind);
     }
-    assert_eq!(kinds, vec![0, 1, 2, 3, 4, 5, 6, 7, 7]);
+    assert_eq!(kinds, [&FormationKind::ALL[..], &[FormationKind::OutwardCircle]].concat());
 }
 
 #[test]
@@ -41,8 +41,8 @@ fn frame(yaw: f32) -> EeFormationFrame {
     EeFormationFrame { orientation: Rotation::yaw_pitch_roll(yaw, 0.0, 0.0).0, center: [50.0, 60.0, 2.0], heading: yaw }
 }
 
-fn line(kind: i32) -> (EeFormationLine, Vec<f32>) {
-    let Some(Preset::Line(spacing, depth, count, rows)) = preset(kind) else { panic!("not a line") };
+fn line(kind: FormationKind) -> (EeFormationLine, Vec<f32>) {
+    let Preset::Line(spacing, depth, count, rows) = preset(kind) else { panic!("not a line") };
     (EeFormationLine { count, rows: rows + 1, spacing, depth }, line_offsets(spacing, count))
 }
 
@@ -82,7 +82,7 @@ fn rotation_by_yaw_turns_y_towards_minus_x() {
 
 #[test]
 fn a_line_fills_rows_and_leaves_a_gap_row_after_five() {
-    let (l, offsets) = line(0);
+    let (l, offsets) = line(FormationKind::ShortLine);
     let radii = vec![1.0f32; 30];
     let slots = line_place(&frame(0.0), &l, &offsets, &radii);
     assert_eq!(slots.len(), 30);
@@ -95,7 +95,7 @@ fn a_line_fills_rows_and_leaves_a_gap_row_after_five() {
 
 #[test]
 fn a_staggered_line_shifts_its_even_rows() {
-    let (l, offsets) = line(3);
+    let (l, offsets) = line(FormationKind::StaggeredLine);
     let slots = line_place(&frame(0.0), &l, &offsets, &[1.0; 10]);
     assert_eq!(slots[0].position[0], 50.0);
     assert_eq!(slots[5].position[0], 50.0 + 0.75);
@@ -103,7 +103,7 @@ fn a_staggered_line_shifts_its_even_rows() {
 
 #[test]
 fn a_wedge_puts_a_leader_first_then_pairs() {
-    let Some(Preset::Wedge(spacing, angle, count)) = preset(4) else { panic!() };
+    let Preset::Wedge(spacing, angle, count) = preset(FormationKind::DeepWedge) else { panic!() };
     let w = wedge_geometry(spacing, angle, count);
     assert_eq!(w.left_arm[0], -w.right_arm[0]);
     assert_eq!(w.left_arm[1], w.right_arm[1]);
@@ -124,8 +124,9 @@ fn a_wedge_of_more_than_count_starts_a_second_wedge_behind() {
 }
 
 #[test]
-fn a_circle_places_the_last_unit_first_and_faces_by_mode() {
-    let circle = EeFormationCircle { mode: 1, half_arc: CIRCLE_HALF_ARC, min_radius: CIRCLE_MIN_RADIUS };
+fn a_circle_places_the_last_unit_first_and_faces_as_told() {
+    let circle =
+        EeFormationCircle { facing: CircleFacing::Inward, half_arc: CIRCLE_HALF_ARC, min_radius: CIRCLE_MIN_RADIUS };
     let slots = circle_place(&frame(0.0), &circle, &[1.0; 4]);
     assert_eq!(slots.iter().map(|s| s.unit).collect::<Vec<_>>(), vec![3, 2, 1, 0]);
     for s in &slots {
@@ -140,8 +141,7 @@ fn a_circle_places_the_last_unit_first_and_faces_by_mode() {
 }
 
 #[test]
-fn every_create_type_has_a_preset() {
-    assert!((0..8).all(|k| preset(k).is_some()));
-    assert_eq!(preset(8), None);
-    assert_eq!(preset(-1), None);
+fn the_numbers_of_the_formations_are_those_of_saves_and_orders() {
+    assert_eq!(FormationKind::ALL.map(|kind| kind as u32), [0, 1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!([7, 8, u32::MAX].map(FormationKind::from_id), [Some(FormationKind::OutwardCircle), None, None]);
 }

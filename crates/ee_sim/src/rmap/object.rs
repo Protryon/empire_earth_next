@@ -15,7 +15,7 @@
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
 use crate::game_ids::ResourceType;
-use crate::ids::ClassId;
+use crate::ids::{ClassId, PlayerId};
 use crate::rmap::kinds::MapCharacteristics;
 use ee_base::plat_core::utf8;
 
@@ -25,14 +25,14 @@ use ee_base::random::URandom;
 use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::rmap::game::{
-    grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
+    grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLand, EeRmapGameLists, EeRmapGameRadii,
     EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
     EeRmapGameWall, Game, GameHost, HeightMesh, PaintScan, Rows, TileGrid, Tiles,
 };
 use crate::rmap::generator::{run_step, Step};
 use crate::rmap::map::{
-    Circle, Feature, Grid, Map, Object, Player, Rect, ResourceKind, ResourceSlot, Ring, Settings, SpacingRule, Team,
-    URandomState,
+    Circle, Feature, Grid, Land, LandId, LandOwner, Map, Object, Rect, ResourceKind, ResourceSlot, Ring, Settings,
+    SpacingRule, Team, URandomState,
 };
 use crate::rmap::math::Point;
 use crate::rmap::rmv::{
@@ -73,7 +73,7 @@ pub struct RandomMap {
     pub heights: Grid<f32>,
     pub tiles: Grid<u32>,
     pub claimed_tiles: Grid<u8>,
-    pub players: Vec<Player>,
+    pub lands: Vec<Land>,
     pub valid_tiles: Grid<u8>,
     /// `mUnitNames`: name, unit class, size
     pub unit_names: Vec<(Vec<u8>, ClassId, u32)>,
@@ -118,8 +118,8 @@ pub struct RandomMap {
     /// the block from `map_size` to `mIsSpaceMap`
     pub sc: EeRmapScriptScalars,
     /// BuildPlayerOrder's order (the adapter's globals, reset by every script read)
-    pub player_order: Vec<i32>,
-    pub player_order_index: u32,
+    pub neutral_order: Vec<LandId>,
+    pub neutral_order_index: u32,
 }
 
 impl RandomMap {
@@ -129,7 +129,7 @@ impl RandomMap {
         let mut s = Settings {
             random_seed: self.random.0.seed,
             random_integers_seed: self.random_integers.0.seed,
-            player_order_index: self.player_order_index,
+            neutral_order_index: self.neutral_order_index,
             seed: m.seed as u32,
             maximum_x: m.maximum_x as u32,
             maximum_y: m.maximum_y as u32,
@@ -227,7 +227,7 @@ impl RandomMap {
             tiles: std::mem::take(&mut self.tiles),
             claimed_tiles: std::mem::take(&mut self.claimed_tiles),
             valid_tiles: self.valid_tiles.clone(),
-            players: std::mem::take(&mut self.players),
+            lands: std::mem::take(&mut self.lands),
             teams: self.teams.clone(),
             objects: std::mem::take(&mut self.objects),
             water_points: self.water_points.clone(),
@@ -238,7 +238,7 @@ impl RandomMap {
             resource_kind_ids: self.resource_kind_ids.clone(),
             resource_slots: self.resource_slots.clone(),
             spacing_rules: self.spacing_rules.clone(),
-            player_order: std::mem::take(&mut self.player_order),
+            neutral_order: std::mem::take(&mut self.neutral_order),
             aoi: self.aoi,
             aoi_opts: self.aoi_opts,
         };
@@ -250,7 +250,7 @@ impl RandomMap {
         self.claimed_tiles = map.claimed_tiles;
         self.heights = map.heights;
         self.tiles = map.tiles;
-        self.players = map.players;
+        self.lands = map.lands;
         for (team, out) in self.teams.iter_mut().zip(map.teams.iter()) {
             for (position, new) in team.positions.iter_mut().zip(out.positions.iter()) {
                 *position = *new;
@@ -259,8 +259,8 @@ impl RandomMap {
         self.objects = map.objects;
         self.features = map.features;
         self.clump_circles = map.clump_circles;
-        self.player_order = map.player_order;
-        self.player_order_index = map.s.player_order_index;
+        self.neutral_order = map.neutral_order;
+        self.neutral_order_index = map.s.neutral_order_index;
     }
 }
 
@@ -279,6 +279,7 @@ pub trait MapGame {
 pub struct World<'a> {
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub game: &'a dyn MapGame,
+    /// The game's players by the number the map gives them: Gaia, then everyone who starts on it.
     pub players: &'a [Option<PlayerHandle>],
     /// The map the generator fills; `None` in tests without one.
     pub map: Option<MapHandle>,
@@ -297,8 +298,8 @@ impl World<'_> {
         unreachable!("no live buildings in map tests: {unit:?}");
     }
 
-    fn player(&self, index: u32) -> Option<PlayerHandle> {
-        self.players[index as usize]
+    fn player(&self, player: PlayerId) -> Option<PlayerHandle> {
+        self.players[player.index()]
     }
 }
 
@@ -476,12 +477,12 @@ impl GameHost for PassHost<'_> {
             .and_then(|c| c.terrain_types.get(terrain_type.index()).copied())
             .unwrap_or(false)
     }
-    fn max_starting_citizens(&mut self, player: u32, sim_world: &crate::World) -> i32 {
+    fn max_starting_citizens(&mut self, player: PlayerId, sim_world: &crate::World) -> i32 {
         self.world.game.max_starting_citizens(self.world.player(player), sim_world)
     }
     fn create_unit_at_point(
         &mut self,
-        owner: u32,
+        owner: PlayerId,
         class: ClassId,
         x: f32,
         y: f32,
@@ -508,7 +509,7 @@ impl GameHost for PassHost<'_> {
     }
     fn create_unit_at_tile(
         &mut self,
-        owner: u32,
+        owner: PlayerId,
         class: ClassId,
         x: i32,
         y: i32,
@@ -524,7 +525,7 @@ impl GameHost for PassHost<'_> {
             sim_world,
         );
     }
-    fn place_wall(&mut self, class: ClassId, start: Point, end: Point, player: u32, sim_world: &mut crate::World) {
+    fn place_wall(&mut self, class: ClassId, start: Point, end: Point, player: PlayerId, sim_world: &mut crate::World) {
         let player = self.world.player(player);
         let world = self.world;
         let mut line = WallLine { tiles: wall_line_tiles(sim_world, start, end), ..Default::default() };
@@ -874,8 +875,8 @@ impl RandomMap {
     /// The Default generator's `SetRandomMapValues`: resets the player order, then reads the script into the map (the
     /// defaults, the script, the rescaled elevations, the flat area, the forests' tree types).
     pub fn set_random_map_values(&mut self, script: &[u8], read: impl Fn(&[u8]) -> Option<Vec<u8>>) {
-        self.player_order.clear();
-        self.player_order_index = 0;
+        self.neutral_order.clear();
+        self.neutral_order_index = 0;
         let tables = ScriptTables {
             units: self.unit_names.iter().map(|(n, _, size)| (n.clone(), *size)).collect(),
             terrains: self.terrain_names.clone(),
@@ -895,7 +896,7 @@ impl RandomMap {
                 angle: f.angle,
                 position: Point::new(f.x, f.y),
                 unit_type: f.unit_type as i32,
-                index: f.index as i32,
+                land: None,
                 is_world_unit: f.is_world_unit as u8,
                 in_ring: f.in_ring as u8,
                 is_herd: f.is_herd as u8,
@@ -969,22 +970,22 @@ impl RandomMap {
     /// `CreateTeams`: each player not yet placed starts a team with the later players it is not at war with.
     pub fn create_teams(&mut self, world: World, sim_world: &crate::World) {
         self.teams.clear();
-        let count = world.players.len() as u32;
-        let mut assigned = vec![false; count as usize];
-        for i in 1..count {
-            if assigned[i as usize] {
+        let seats = || (1..world.players.len()).filter_map(PlayerId::from_index);
+        let mut assigned = [false; PlayerId::MAX_SLOTS];
+        for i in seats() {
+            if assigned[i.index()] {
                 continue;
             }
-            let mut team = Team { players: vec![i as i32], positions: vec![Point::default()] };
-            assigned[i as usize] = true;
-            for j in i + 1..count {
-                if assigned[j as usize] {
+            let mut team = Team { players: vec![i], positions: vec![Point::default()] };
+            assigned[i.index()] = true;
+            for j in seats().filter(|&j| j > i) {
+                if assigned[j.index()] {
                     continue;
                 }
                 if !world.game.enemies(world.player(i), world.player(j), sim_world) {
-                    team.players.push(j as i32);
+                    team.players.push(j);
                     team.positions.push(Point::default());
-                    assigned[j as usize] = true;
+                    assigned[j.index()] = true;
                 }
             }
             self.teams.push(team);
@@ -1006,11 +1007,12 @@ impl RandomMap {
 
     /// The state as the game passes read it (`EERMGameView`), with the buffers it points into.
     fn pass<R>(&mut self, world: World, pass: impl FnOnce(&mut Game, &mut PassHost) -> R) -> R {
-        let players: Vec<EeRmapGamePlayer> = self
-            .players
-            .iter()
-            .map(|p| EeRmapGamePlayer { position: p.position, index: p.index, is_neutral: p.is_neutral as u8 })
-            .collect();
+        let player = |owner| match owner {
+            LandOwner::Player(player) => Some(player),
+            LandOwner::Neutral(_) => None,
+        };
+        let lands: Vec<EeRmapGameLand> =
+            self.lands.iter().map(|p| EeRmapGameLand { position: p.position, player: player(p.owner) }).collect();
         let walls: Vec<EeRmapGameWall> = self
             .walls
             .iter()
@@ -1078,7 +1080,7 @@ impl RandomMap {
             aoi: self.aoi as u8,
         };
         let lists = EeRmapGameLists {
-            players: &players,
+            lands: &lands,
             features: &self.features,
             walls: &walls,
             unit_names: &unit_names,
@@ -1180,9 +1182,9 @@ impl RandomMap {
         self.pass(world, |g, host| g.place_objects(host, sim_world));
     }
 
-    pub fn start_point(&self, installed: Option<MapHandle>, player: u32, complete: bool) -> StartPoint {
-        let position = (player > 0).then(|| {
-            let p = self.players[player as usize - 1].position;
+    pub fn start_point(&self, installed: Option<MapHandle>, player: Option<PlayerId>, complete: bool) -> StartPoint {
+        let position = player.and_then(LandId::of_player).map(|start| {
+            let p = self.lands[start.index()].position;
             [p.x, p.y]
         });
         let characteristics = complete.then_some(self.sc.map_characteristics);
@@ -1283,254 +1285,8 @@ impl Generator {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn point_placement_and_explicit_tiles_preserve_their_distinct_conversions() {
-        assert_eq!(Site::Point(1.9, 0.5).coordinates(), ([1.9, 0.5, 0.0], [1, 0]));
-        assert_eq!(Site::Point(-0.6, 3.0).coordinates(), ([-0.6, 3.0, 0.0], [-1, 3]));
-        assert_eq!(Site::Tile(-1, 3).coordinates(), ([u32::MAX as f32, 3.5, 0.0], [-1, 3]));
-    }
-
-    struct TestGame {
-        hostile: bool,
-    }
-    impl MapGame for TestGame {
-        fn paint_terrain(&self, _tile: [i32; 2], _texture: i32, _sim_world: &mut crate::World) {
-            unreachable!()
-        }
-        fn terrain(&self, _texture: i32) -> Option<EeRmapGameTerrainInfo> {
-            unreachable!()
-        }
-        fn terrain_unit_class(&self, _texture: i32, _index: u32) -> ClassId {
-            unreachable!()
-        }
-        fn max_starting_citizens(&self, _player: Option<PlayerHandle>, _sim_world: &crate::World) -> i32 {
-            unreachable!()
-        }
-        fn enemies(
-            &self,
-            player: Option<PlayerHandle>,
-            other: Option<PlayerHandle>,
-            _sim_world: &crate::World,
-        ) -> bool {
-            assert_eq!([player, other], [41, 52].map(PlayerHandle::from_raw));
-            self.hostile
-        }
-        fn script(&self, _: &[u8]) -> Option<Vec<u8>> {
-            unreachable!()
-        }
-    }
-
-    #[test]
-    fn map_attempts_use_their_own_diplomacy_for_identical_player_handles() {
-        let sim_world = &mut crate::World::new();
-        let allied = World {
-            owner: &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
-            game: &TestGame { hostile: false },
-            players: &[0, 41, 52].map(PlayerHandle::from_raw),
-            map: None,
-        };
-        let hostile = World { game: &TestGame { hostile: true }, ..allied };
-        let mut map = RandomMap::default();
-        for (world, expected) in [(allied, 1), (hostile, 2), (allied, 1)] {
-            map.create_teams(world, sim_world);
-            assert_eq!(map.teams.len(), expected);
-            assert_eq!(map.teams.iter().flat_map(|t| t.players.iter().copied()).collect::<Vec<_>>(), [1, 2]);
-        }
-    }
-
-    #[test]
-    fn script_grid_uses_the_bound_mesh_even_when_the_grid_clips_a_row() {
-        let mut map = crate::world::Map::new(1.0);
-        map.terrain.create_flat_mesh(8, 4);
-        let layout = GridLayout::capture(&map);
-        for n in [0, 3, 8, 17] {
-            let (points, count) = layout.valid_points(n);
-            let mut expected = 0;
-            for x in 0..n {
-                for y in 0..n {
-                    let valid = u8::from(map.terrain.is_valid_point(x, y));
-                    assert_eq!(points.get(x, y), valid);
-                    expected += u32::from(valid);
-                }
-            }
-            assert_eq!(count, expected);
-        }
-        assert_eq!(GridLayout::default().valid_points(3), (Grid::new(3, 0), 0));
-    }
-
-    #[test]
-    fn editor_generation_reads_its_installed_map_but_edits_only_the_active_map() {
-        use crate::world::game_hooks::{GameWorld, TestOwner};
-        let mut arena = crate::World::new();
-        arena.unit_classes_mut().insert(crate::ids::ClassId::new(0), crate::world::UnitClass::new());
-        let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.size = 2;
-        map.rts.l195610 = 7;
-        map.rts.l195614 = 8;
-        map.reserve_tiles(1);
-        map.reset_grid(4);
-        let (i, _) = map.take_next_tile(1.0).unwrap();
-        map.set_grid_slot(1, 1, Some(i));
-        let installed = Some(arena.install_map(map));
-        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(arena));
-        let mut host = PassHost {
-            world: World { owner, game: &TestGame { hostile: false }, players: &[], map: installed },
-            classes: &[],
-            water_points: &mut Vec::new(),
-        };
-        let other = owner.update(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
-        let mut generator = RandomMap::default();
-        generator.terrain_names.push((b"Space".to_vec(), 17));
-        let layout = owner.update(|w| generator.bind(w, installed));
-        assert_eq!(layout.height(), 7);
-        generator.initialize_values(&layout, 71, 4, 2, 5);
-        assert_eq!((generator.sc.maximum_x, generator.sc.maximum_y), (16, 14));
-        assert_eq!((generator.sc.player_count, generator.sc.start_epoch, generator.sc.map_size), (3, 2, 5));
-        let grid = layout.dimensions;
-        let start = |position, characteristics| {
-            owner.update(|w| StartPoint { installed, position, characteristics }.publish(w))
-        };
-        let set_height =
-            || owner.update(|w| Surface::installed(w, installed).map(|mut s| s.set_tile_height(1, 1, 7.5)));
-        assert_eq!((grid.l195610, grid.l195614, grid.size), (7, 8, 2));
-        assert_eq!(generator.space_terrain, 17);
-        assert_eq!(generator.classes.len(), 1);
-        set_height().unwrap();
-        assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 1.0);
-        assert_eq!(start(None, Some(MapCharacteristics::from_bits(17))), [1.5, 1.5, 1.0]);
-        assert_eq!(start(None, None), [1.5, 1.5, 1.0]);
-        let removed = owner.update(|w| w.remove_map(other)).unwrap();
-        assert_eq!(removed.fields.map_characteristics.bits(), 17);
-        set_height().unwrap();
-        assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 7.5);
-        assert!(owner.update(|sim_world| host.tile(u32::MAX, 0, sim_world)).is_none());
-        owner.update(|w| w.remove_map(installed)).unwrap();
-        assert!(owner.update(|sim_world| host.tile(0, 0, sim_world)).is_none());
-        assert!(owner.update(|sim_world| host.terrain_pass(|grid| grid.tile(0, 0, sim_world), sim_world)).is_none());
-        assert!(set_height().is_none());
-        assert_eq!(start(Some([2., 3.]), None), [2.5, 3.5, 0.]);
-        assert_eq!(start(None, None), [0.5, 0.5, 0.]);
-    }
-
-    #[test]
-    fn a_step_keeps_what_the_adapter_copied_back() {
-        let mut m = RandomMap::default();
-        m.sc.grid_size = 64;
-        m.sc.num_team_players = 3;
-        m.random.0.seed = 7;
-        m.random_integers.0.seed = 9;
-        m.water_points = vec![Point::new(1.0, 2.0)];
-        m.tree_types = vec![4];
-        let s = m.settings();
-        assert_eq!((s.grid_size, s.num_team_players, s.random_seed, s.random_integers_seed), (64, 3, 7, 9));
-        // a step of no players changes nothing it does not own; the lists it does not return stay
-        m.run_step(Step::Shallows);
-        assert_eq!(m.water_points, vec![Point::new(1.0, 2.0)]);
-        assert_eq!(m.tree_types, vec![4]);
-    }
-
-    #[test]
-    fn wall_planning_filters_edges_and_rechecks_occupancy_after_completion() {
-        let mut world = crate::World::new();
-        let mut map = Box::new(crate::world::Map::new(1.0));
-        map.terrain.create_flat_mesh(2, 2);
-        map.rts.size = 4;
-        map.rts.l195608 = 1;
-        map.rts.l19560c = 8;
-        map.rts.l195610 = 7;
-        map.reserve_tiles(4);
-        map.reset_grid(16);
-        for x in 0..4 {
-            let (i, _) = map.take_next_tile(0.0).unwrap();
-            map.set_grid_slot(x, 1, Some(i));
-        }
-        map.tile_mut(3, 1).unwrap().set_terrain_type(TerrainType::CLIFF);
-        let handle = world.install_map(map);
-        let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
-        let class = crate::ids::ClassId::new(1);
-        let original = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-        let (tile, corner, profile) =
-            line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, class).unwrap();
-        assert_eq!((tile, corner, profile.handle), ([1, 1], 0, Some(original)));
-        assert_eq!(line.tiles, [[1, 1], [2, 1]]);
-        world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(crate::ids::UnitHandle::fixture(913));
-        assert!(line.next_piece(&world, world.map().unwrap(), None, class).is_none());
-        assert!(line.existing.is_empty());
-    }
-
-    /// `EERandomMap::PlaceWall` skips deep and shallow water, whatever their numbers, and builds on every dry terrain.
-    #[test]
-    fn walls_stand_on_dry_land_only() {
-        let mut world = crate::World::new();
-        let mut map = Box::new(crate::world::Map::new(1.0));
-        map.terrain.create_flat_mesh(4, 4);
-        map.rts.size = 8;
-        map.rts.l195608 = 1;
-        map.rts.l19560c = 16;
-        map.rts.l195610 = 15;
-        map.reserve_tiles(6);
-        map.reset_grid(64);
-        // the types 2 and 3 are plain land types of the terrain table
-        let row = [
-            TerrainType::SHALLOW_WATER,
-            TerrainType::ROCK,
-            TerrainType::DEEP_WATER,
-            TerrainType::new(3),
-            TerrainType::SNOW,
-            TerrainType::SPACE,
-        ];
-        for (x, terrain) in (1..).zip(row) {
-            let (i, _) = map.take_next_tile(0.0).unwrap();
-            map.set_grid_slot(x, 3, Some(i));
-            map.tile_mut(x as i64, 3).unwrap().set_terrain_type(terrain);
-        }
-        let handle = world.install_map(map);
-        let class = ClassId::new(1);
-        world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-        let mut line = WallLine { tiles: (1..7).map(|x| [x, 3]).collect(), ..Default::default() };
-        let mut built = Vec::new();
-        while let Some((tile, ..)) = line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, class) {
-            built.push(tile);
-        }
-        assert_eq!(line.tiles.len(), 6);
-        assert_eq!(built, [[2, 3], [4, 3], [5, 3], [6, 3]]);
-    }
-
-    #[test]
-    fn wall_line_tiles_truncate_and_drop_repeats() {
-        let world = &crate::World::new();
-        let tiles = wall_line_tiles(world, Point::new(1.5, 1.5), Point::new(1.5, 1.5));
-        assert_eq!(tiles, vec![[1, 1]]);
-        let tiles = wall_line_tiles(world, Point::new(0.0, 0.0), Point::new(3.0, 0.0));
-        assert_eq!(tiles, vec![[0, 0], [1, 0], [2, 0], [3, 0]]);
-    }
-
-    #[test]
-    fn rows_point_at_each_x() {
-        let mut g = Grid::new(3, 0u8);
-        g.set(2, 1, 5);
-        let r = Rows::from_grid(&mut g);
-        assert_eq!(r.len(), 3);
-        assert_eq!(r.get(2, 1), 5);
-    }
-
-    #[test]
-    fn settings_carry_the_scalars_and_the_rings() {
-        let mut m = RandomMap::default();
-        m.sc.percent_land = 0.5;
-        m.sc.is_space_map = true;
-        m.kind_spacing[3] = [4, 5];
-        m.ring.min_radius = 2.0;
-        let s = m.settings();
-        assert_eq!(s.percent_land, 0.5);
-        assert_eq!(s.is_space_map, 1);
-        assert_eq!(s.kind_spacing[3], [4, 5]);
-        assert_eq!(s.ring.min_radius, 2.0);
-    }
-}
+#[path = "object_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 mod generator_tests {

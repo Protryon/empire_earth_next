@@ -12,7 +12,6 @@ use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GraphicObjectHandle, TechNodeId, TechTreeId};
 use crate::mods::Given;
-use crate::tech::civ::LEVEL_MASK;
 use crate::tech::store::{TechNodeData, TechStore};
 use crate::tech_tree_ids::EETechEffectKind;
 use crate::world::{Player, UnitClass};
@@ -57,7 +56,7 @@ pub(crate) fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: 
     let tags = tags_of(mods, player, given);
     let bought = |level: i32| {
         let mut upgrades = player.civilization.purchased_upgrades.as_slice().iter();
-        upgrades.any(|upgrade| (upgrade & LEVEL_MASK) as i32 == level)
+        upgrades.any(|upgrade| upgrade.level() as i32 == level)
     };
     let has = |t: &&Trait| {
         t.tags.iter().any(|tag| tags.contains(tag))
@@ -234,7 +233,7 @@ impl TechStore {
 #[cfg(not(test))]
 mod live {
     use super::{traits_of, wanted, ReplacedUnit};
-    use crate::ids::{ButtonHandle, ClassId, PlayerHandle, TechnologyId};
+    use crate::ids::{AreaEffectId, ButtonHandle, ClassId, PlayerHandle, TechnologyId};
     use crate::scenario::event::{run_trait_effect, set_model, EeScenarioEvEffect};
     use crate::tech::nodes::active_tree;
     use crate::tech_tree_ids::EETechEffectKind;
@@ -250,7 +249,7 @@ mod live {
             attribute: -1,
             sound_id: -1,
             button: -1,
-            area_effect: -1,
+            area_effect: AreaEffectId::new(-1),
             run_on_load: 1,
             ..Default::default()
         }

@@ -21,10 +21,10 @@ use super::textures::{TextureLoad, TextureStage};
 use super::world2d::{World2dAlign, World2dLabel};
 use super::{Pass, RecordTarget, Renderer};
 use crate::gestate::CompareFunction;
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, LabelFont};
-use crate::gfx::units::label_targets;
 use crate::model_cache::RenderEntries;
+use crate::scene::draw_names::{DrawnLabel, DrawnLine, DrawnModel, DrawnTexture, LabelFont};
+use crate::scene::quads::GeColor;
+use crate::scene::unit_marks::{label_targets, LabelTargets};
 
 /// The texture of the building placement's dotted lines.
 const DOTTED_LINE: &str = "textures\\DottedLine";
@@ -65,7 +65,7 @@ fn rect(r: &GeRectangle) -> Rect {
     Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
 }
 
-fn rgba(c: EeGfxColor) -> Rgba {
+fn rgba(c: GeColor) -> Rgba {
     Rgba::new(c.red, c.green, c.blue, 1.0)
 }
 
@@ -158,7 +158,7 @@ impl System {
         &mut self,
         batch: EffectBatchKind,
         vertices: &[EffectVertex],
-        texture: EeGfxTexture,
+        texture: DrawnTexture,
         state: ModelState,
     ) {
         let r = self.renderer();
@@ -222,12 +222,12 @@ impl System {
         let view = r.model_view();
         let handle = match model {
             // a model built in Rust is the renderer's: its draw is recorded from its table
-            EeGfxModel::Built(id) => {
+            DrawnModel::Built(id) => {
                 r.record_built_for(target, id, &pose, &view, detail, state);
                 return;
             }
-            EeGfxModel::Loaded(h) => h,
-            EeGfxModel::None => return,
+            DrawnModel::Loaded(h) => h,
+            DrawnModel::None => return,
         };
         // (the model keeps the pose until its next draw: an effect that draws a unit's own model once more shows it as
         // the unit had it)
@@ -260,7 +260,7 @@ impl System {
     // ---- the 2D over the world
 
     /// A bar's rhombus drawn now in `area`, with these colours at its corners.
-    pub fn record_bar(&mut self, area: &GeRectangle, colors: [EeGfxColor; 4]) {
+    pub fn record_bar(&mut self, area: &GeRectangle, colors: [GeColor; 4]) {
         self.world2d_view();
         if let Some(frame) = self.renderer().frame_mut() {
             frame.world2d.push_bar_rhombus(rect(area), colors.map(rgba));
@@ -268,7 +268,7 @@ impl System {
     }
 
     /// The building placement's dotted lines, drawn now, from the texture coordinate `start_u` to `end_u`.
-    pub fn draw_placement_lines(&mut self, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) {
+    pub fn draw_placement_lines(&mut self, lines: &[DrawnLine], start_u: f32, end_u: f32) {
         self.draw_recorded_models(); // the building the lines go over
         self.world2d_view();
         let r = self.renderer();
@@ -307,7 +307,7 @@ impl System {
         &mut self,
         text: &[u8],
         (x, y): (f32, f32),
-        color: EeGfxColor,
+        color: GeColor,
         font: LabelFont,
         clips: &[GeRectangle],
     ) {
@@ -332,7 +332,7 @@ impl System {
 
     /// A unit's label, in the clips `label_targets` gives for its height: the main game form's view and strip, or the
     /// scenario editor's view (none under the free camera).
-    pub fn record_unit_label(&mut self, l: &EeGfxLabel<'_>) {
+    pub fn record_unit_label(&mut self, l: &DrawnLabel<'_>) {
         let free_camera = self.renderer().media().camera.free();
         let rects = [*l.view, *l.strip];
         let clips = label_clips(&rects, l.y, f32::from(l.font.height()), l.bottom, free_camera);
@@ -360,10 +360,9 @@ impl System {
 /// A label crossing the boundary is drawn once in each clip, in view then strip order.
 fn label_clips(rects: &[GeRectangle; 2], y: f32, height: f32, bottom: f32, free_camera: bool) -> &[GeRectangle] {
     match label_targets(y, height, bottom, free_camera) {
-        1 | 4 => &rects[..1],
-        2 => &rects[1..],
-        3 => rects,
-        _ => &[],
+        LabelTargets::View | LabelTargets::Editor => &rects[..1],
+        LabelTargets::Strip => &rects[1..],
+        LabelTargets::ViewAndStrip => rects,
     }
 }
 

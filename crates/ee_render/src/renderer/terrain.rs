@@ -21,7 +21,7 @@ use glam::{Mat3, Mat4, Vec3, Vec3Swizzles};
 
 use super::terrain_corners::PlanPolygons;
 use super::textures::TextureId;
-use crate::renderer::terrain_visible::VisiblePlan;
+use crate::renderer::terrain_visible::{TerrainVertex, VisiblePlan};
 use ee_sim::terrain::PointsRevision;
 
 /// A chunk's side in points.
@@ -446,7 +446,7 @@ pub struct TerrainDraw {
     pub water: Option<super::water::WaterDraw>,
 }
 
-/// One planned polygon as the terrain pass reads it (`GeVisiblePolygon` resolved to map points).
+/// One planned polygon as the terrain pass reads it (a `PlanPolygon` resolved to map points).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlannedPolygon {
     pub corners: [CornerAt; 3],
@@ -577,7 +577,7 @@ pub fn plan_window(plan: &VisiblePlan, size: (u32, u32)) -> Option<PointRect> {
     Some(PointRect { x, y, w, h })
 }
 
-/// The plan's terrain polygons on the map's points: a terrain corner `[a][b]` is the point (left + a, bottom + b),
+/// The plan's terrain polygons on the map's points: a corner on the ground is its point of the window,
 /// darkened by its own visibility, lit; a skirt corner is its world point, black and fully visible; a cliff corner is
 /// its world point, white, darkened by the visibility of the terrain point it follows. (A skirt's texture coordinates
 /// are its slot's leftovers in the classic: it is untextured, so they read as 0 here.)
@@ -600,25 +600,23 @@ impl PlanPolygons for TerrainPolygons {
         let mut visibility = [None; 3];
         let mut color = [CornerColor::Lit; 3];
         for (i, v) in p.vertices.iter().enumerate() {
-            match v.kind {
-                0 => {
-                    let (x, y) = point(v.a, v.b);
+            match *v {
+                TerrainVertex::Point([a, b]) => {
+                    let (x, y) = point(a, b);
                     corners[i] = CornerAt::Point(x, y);
                     visibility[i] = Some((x, y));
                 }
-                2 => {
-                    let w = plan.edge_points.get(v.a as usize).copied().unwrap_or_default();
+                TerrainVertex::Skirt(index) => {
+                    let w = plan.edge_points.get(index as usize).copied().unwrap_or_default();
                     corners[i] = CornerAt::World([w.x, w.y, w.z]);
                     color[i] = CornerColor::Black;
                 }
-                _ => {
-                    let w = plan.cliff_points.get(v.a as usize).copied().unwrap_or_default();
+                TerrainVertex::Cliff(index) => {
+                    let cliff = plan.cliffs.get(index as usize);
+                    let w = cliff.map(|c| c.at).unwrap_or_default();
                     corners[i] = CornerAt::World([w.x, w.y, w.z]);
                     color[i] = CornerColor::White;
-                    let k = v.a as usize * 2;
-                    if let (Some(&a), Some(&b)) = (plan.cliff_links.get(k), plan.cliff_links.get(k + 1)) {
-                        visibility[i] = Some(point(a, b));
-                    }
+                    visibility[i] = cliff.map(|c| point(c.follows[0], c.follows[1]));
                 }
             }
         }
@@ -627,7 +625,7 @@ impl PlanPolygons for TerrainPolygons {
             visibility,
             color,
             alpha: p.alpha,
-            uv: if p.uv_set != 0 { p.uv } else { [[0.0; 2]; 3] },
+            uv: p.uv.unwrap_or_default(),
             material: p.material,
         }
     }

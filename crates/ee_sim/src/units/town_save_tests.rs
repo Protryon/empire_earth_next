@@ -1,5 +1,7 @@
 use super::*;
 
+const FIRST: PlayerId = PlayerId::new(1).unwrap();
+
 /// A mock world: the towns by player (None an empty slot) and a file of words and byte runs.
 #[derive(Default)]
 struct Mock {
@@ -57,13 +59,13 @@ impl FilePrims for Mock {
     }
 }
 impl TownHost for Mock {
-    fn occupied(&mut self, p: u32) -> Vec<usize> {
-        self.towns[p as usize].iter().enumerate().filter_map(|(i, t)| t.as_ref().map(|_| i)).collect()
+    fn occupied(&mut self, p: PlayerId) -> Vec<usize> {
+        self.towns[p.index()].iter().enumerate().filter_map(|(i, t)| t.as_ref().map(|_| i)).collect()
     }
-    fn snapshot(&mut self, p: u32, t: usize) -> SavedTown {
-        self.towns[p as usize][t].clone().unwrap()
+    fn snapshot(&mut self, p: PlayerId, t: usize) -> SavedTown {
+        self.towns[p.index()][t].clone().unwrap()
     }
-    fn stage(&mut self, _: u32, saved: &SavedTown) -> bool {
+    fn stage(&mut self, _: PlayerId, saved: &SavedTown) -> bool {
         if Some(saved.id) == self.unreadable_id {
             return false;
         }
@@ -74,20 +76,20 @@ impl TownHost for Mock {
         self.made.clear();
         self.log.push("discard".into());
     }
-    fn commit(&mut self, p: u32) {
-        self.towns[p as usize].extend(self.made.drain(..).map(Some));
+    fn commit(&mut self, p: PlayerId) {
+        self.towns[p.index()].extend(self.made.drain(..).map(Some));
         self.log.push("commit".into());
     }
-    fn restore(&mut self, p: u32, t: usize, saved: &SavedTown) {
-        let town = self.towns[p as usize][t].as_mut().unwrap();
+    fn restore(&mut self, p: PlayerId, t: usize, saved: &SavedTown) {
+        let town = self.towns[p.index()][t].as_mut().unwrap();
         town.id = saved.id;
         town.counters = saved.counters;
         town.near_water = saved.near_water;
         town.near_map_edge = saved.near_map_edge;
     }
-    fn reorder(&mut self, p: u32, order: &[usize]) {
-        let old = std::mem::take(&mut self.towns[p as usize]);
-        self.towns[p as usize] = order.iter().map(|&s| old[s].clone()).collect();
+    fn reorder(&mut self, p: PlayerId, order: &[usize]) {
+        let old = std::mem::take(&mut self.towns[p.index()]);
+        self.towns[p.index()] = order.iter().map(|&s| old[s].clone()).collect();
         self.log.push(format!("reorder {order:?}"));
     }
     fn debug(&mut self, text: &str) {
@@ -140,8 +142,20 @@ fn a_save_loads_back_as_pending_towns() {
     assert!(arena.fixups.is_empty());
     assert!(arena.pending_towns.is_none());
     assert_eq!(pending.counter, 41);
-    assert!(!pending.players.contains_key(&0), "a player without towns has no entry");
-    assert_eq!(pending.players[&1], vec![town(7, &[(1, 2), (3, 4)], &[9, 8]), town(8, &[(5, 6)], &[])]);
+    assert!(!pending.players.contains_key(&PlayerId::GAIA), "a player without towns has no entry");
+    assert_eq!(pending.players[&FIRST], vec![town(7, &[(1, 2), (3, 4)], &[9, 8]), town(8, &[(5, 6)], &[])]);
+}
+
+#[test]
+fn a_list_past_the_seats_is_read_and_left_out() {
+    let mut w = Mock { towns: vec![vec![]; 18], ..world() };
+    w.towns[16] = vec![Some(town(7, &[], &[]))];
+    w.towns[17] = vec![Some(town(8, &[], &[]))];
+    assert_eq!(save(&mut w), OK);
+    let (result, pending) = load(&mut w, true);
+    let players = pending.unwrap().players;
+    assert_eq!((result, players.len()), (OK, 1));
+    assert_eq!(players[&PlayerId::new(16).unwrap()], vec![town(7, &[], &[])]);
 }
 
 #[test]
@@ -166,51 +180,51 @@ fn a_save_stops_at_the_first_failed_write() {
 #[test]
 fn the_towns_are_made_from_the_save_or_none_when_one_cannot_be_read() {
     let pending = PendingTowns {
-        players: BTreeMap::from([(1, vec![town(7, &[], &[1]), town(8, &[], &[2])])]),
+        players: BTreeMap::from([(FIRST, vec![town(7, &[], &[1]), town(8, &[], &[2])])]),
         counter: 9,
         areas: true,
     };
     let mut w = Mock { towns: vec![vec![], vec![]], ..Default::default() };
-    assert!(make(&mut w, Some(&pending), 1));
+    assert!(make(&mut w, Some(&pending), FIRST));
     assert_eq!(w.towns[1].iter().map(|t| t.as_ref().unwrap().id).collect::<Vec<_>>(), [7, 8]);
     assert_eq!(w.towns[1][1].as_ref().unwrap().area, [2]);
     let mut w = Mock { towns: vec![vec![], vec![]], unreadable_id: Some(8), ..Default::default() };
-    assert!(!make(&mut w, Some(&pending), 1));
+    assert!(!make(&mut w, Some(&pending), FIRST));
     assert!(w.towns[1].is_empty());
     assert_eq!(w.log[1], "discard");
     assert!(w.log[0].contains("player 1's saved town 8 could not be read"));
-    assert!(!make(&mut w, Some(&PendingTowns { areas: false, ..pending.clone() }), 1), "no areas: rebuilt");
-    assert!(!make(&mut w, None, 1));
+    assert!(!make(&mut w, Some(&PendingTowns { areas: false, ..pending.clone() }), FIRST), "no areas: rebuilt");
+    assert!(!make(&mut w, None, FIRST));
 }
 
 #[test]
 fn rebuilt_towns_take_the_saved_ids_and_order_by_hull() {
     let pending = PendingTowns {
-        players: BTreeMap::from([(1, vec![town(20, &[(5, 6)], &[]), town(21, &[(1, 2), (3, 4)], &[])])]),
+        players: BTreeMap::from([(FIRST, vec![town(20, &[(5, 6)], &[]), town(21, &[(1, 2), (3, 4)], &[])])]),
         counter: 50,
         areas: false,
     };
     let mut w = world();
     restore_counter(&mut w.counter, Some(&pending));
-    apply(&mut w, Some(&pending), 1);
+    apply(&mut w, Some(&pending), FIRST);
     assert_eq!(w.counter, 50);
     let ids: Vec<i32> = w.towns[1].iter().map(|t| t.as_ref().unwrap().id).collect();
     assert_eq!(ids, [20, 21], "matched and put in the saved order");
     assert_eq!(w.log, ["reorder [2, 0]"]);
     // one saved town unmatched: ids taken where matched, the order kept
     let pending = PendingTowns {
-        players: BTreeMap::from([(1, vec![town(30, &[(9, 9)], &[]), town(31, &[(1, 2), (3, 4)], &[])])]),
+        players: BTreeMap::from([(FIRST, vec![town(30, &[(9, 9)], &[]), town(31, &[(1, 2), (3, 4)], &[])])]),
         ..pending
     };
     let mut w = world();
     restore_counter(&mut w.counter, Some(&pending));
-    apply(&mut w, Some(&pending), 1);
+    apply(&mut w, Some(&pending), FIRST);
     let ids: Vec<i32> = w.towns[1].iter().flatten().map(|t| t.id).collect();
     assert_eq!(ids, [31, 8]);
     assert!(w.log[0].contains("player 1 rebuilt 2 towns, 1 of the 2 saved ones"));
     let mut w = world();
     restore_counter(&mut w.counter, None);
-    apply(&mut w, None, 1);
+    apply(&mut w, None, FIRST);
     assert_eq!(w.counter, 41, "nothing pending: the counter is the game's");
 }
 
@@ -225,7 +239,7 @@ fn only_applying_to_a_live_player_restores_the_saved_town_sequence() {
     w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: 12, ..Default::default() }));
     assert!(prepare(&mut w, crate::ids::PlayerHandle::fixture(999), true).is_none());
     let staged = prepare(&mut w, p, false).unwrap();
-    assert_eq!(staged.player, 4);
+    assert_eq!(staged.player.raw(), 4);
     assert_eq!(w.area_ids.town, 90);
     let applied = prepare(&mut w, p, true).unwrap();
     assert_eq!(w.area_ids.town, 12);
@@ -284,10 +298,10 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     let (result, pending) = load(&mut file, true);
     assert_eq!(result, OK);
     let mut pending = pending.unwrap();
-    let mut corrupt = pending.players[&1][0].clone();
+    let mut corrupt = pending.players[&FIRST][0].clone();
     corrupt.id = 43;
     corrupt.area.push(0);
-    pending.players.get_mut(&1).unwrap().push(corrupt);
+    pending.players.get_mut(&FIRST).unwrap().push(corrupt);
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().towns.clear();
     world.area_ids.town = 2;
     world.pending_towns = Some(std::sync::Arc::new(pending.clone()));
@@ -297,7 +311,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap().towns.is_empty());
     assert_eq!(world.area_ids.town, 2);
 
-    pending.players.get_mut(&1).unwrap().pop();
+    pending.players.get_mut(&FIRST).unwrap().pop();
     world.pending_towns = Some(std::sync::Arc::new(pending));
     world.continent_record = Some(std::sync::Arc::new(manager));
     assert_eq!(repair_in(&mut world, player, false), (true, None));

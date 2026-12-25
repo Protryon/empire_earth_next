@@ -12,8 +12,8 @@ use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
 use super::texture_blocks::{BlockLevel, BlockTexture, TextureFile, BLOCK_BYTES};
 use super::texture_files::{self, TextureFiles, TexturePack, TextureRequest};
-use crate::gfx::raster::EeGfxTextureLoad;
 use crate::holder::{Held, Holder};
+use crate::scene::draw_names::TextureLoading;
 
 /// An RGBA image, 8 bits a channel, top row first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -545,7 +545,7 @@ impl TextureLibrary {
     /// the player's texture pack; a name loaded before and not released by all its users is the same texture (its first
     /// load decides its files), its stage set again. Each load is a use [`TextureLibrary::release`] gives back. None
     /// when its file is not found.
-    pub fn load(&self, name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId> {
+    pub fn load(&self, name: &str, load: &TextureLoading) -> Option<AnimatedTextureId> {
         let source = self.source.as_ref()?;
         self.load_animated(name, load.stage, &load.request, || source.pack(), |file| source.read(file))
     }

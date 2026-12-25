@@ -491,6 +491,18 @@ pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: PlayerH
     change_roster(owner, player, Action::BeginKills, sim_world);
 }
 
+/// Kill every unit of a player whose units come back as copies with the same numbers.
+///
+/// The units that wait to join the player join it first. They have places on the map already, and would stay there with
+/// nobody to take them off. The queues of units to start and stop know a unit by its number alone, so they are settled
+/// here, while the numbers still name the dead: later the copies would give up the holders that the dead have there.
+#[cfg(not(test))]
+pub fn make_way(owner: &dyn crate::world::game_hooks::GameWorld, player: PlayerHandle, sim_world: &mut crate::World) {
+    super::player_units::add_pending_units(owner, player, false, true, sim_world);
+    kill_all(owner, player, sim_world);
+    crate::app::active::update_active_units(owner, sim_world);
+}
+
 #[cfg(not(test))]
 pub fn remove_killed_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -875,6 +887,59 @@ mod tests {
         assert_eq!(w.player_by_handle(p).unwrap().rts.unit_count, 1);
         // A simple object at the beginning skips even populated queues.
         assert_eq!(Action::after_removal(&mut w, p, (unit, 5), 0), Release { unit: simple, index: 6 });
+    }
+
+    #[test]
+    fn loaded_units_have_numbers_of_their_own_below_their_players_counters() {
+        // Gaia's and player 1's units; the counters are 5 and 3
+        let fit = |numbers: [&[u32]; 2], counters: [u32; 2]| {
+            let mut w = World::new();
+            let players = [0, 1].map(|index: usize| {
+                let mut pl = Box::new(crate::world::Player::new());
+                pl.rts.player_id = index as u32;
+                pl.rts.next_unique_id = counters[index];
+                pl.lists = Some(Box::default());
+                w.register_unplaced_player(pl)
+            });
+            for (player, numbers) in players.into_iter().zip(numbers) {
+                for &id in numbers {
+                    let mut record = Box::new(crate::world::unit::Unit::new(false));
+                    record.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+                    record.rts.unit_id = id;
+                    let unit = w.units_mut().insert(record, false).1;
+                    RosterWalk::single(player, Register { unit, keep_id: true }).advance(&mut w);
+                }
+            }
+            crate::units::player_units::loaded_numbers_fit(&w, &players)
+        };
+        assert!(fit([&[4, 1], &[0x100_0002, 0x100_0000]], [5, 3]));
+        assert!(fit([&[], &[]], [0, 0x7f_ffff]));
+        // a unit that came from another player, or from one who is not in the file
+        assert!(fit([&[0x100_0001], &[4, 0x700_0009]], [5, 3]));
+        for (gaia, one) in [(&[5][..], &[][..]), (&[], &[0x100_0003]), (&[0x100_0003], &[]), (&[4], &[4])] {
+            assert!(!fit([gaia, one], [5, 3]), "{gaia:x?} {one:x?}");
+        }
+        assert!(!fit([&[], &[]], [5, 1 << 23]));
+    }
+
+    #[test]
+    fn a_loaded_unit_that_is_nowhere_does_not_fit() {
+        let fit = |axis: usize, value: f32| {
+            let mut w = World::new();
+            let mut pl = Box::new(crate::world::Player::new());
+            pl.lists = Some(Box::default());
+            let player = w.register_unplaced_player(pl);
+            let mut record = Box::new(crate::world::unit::Unit::new(false));
+            record.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+            record.physical_model.location.m[axis][3] = value;
+            let unit = w.units_mut().insert(record, false).1;
+            RosterWalk::single(player, Register { unit, keep_id: false }).advance(&mut w);
+            crate::units::player_units::loaded_places_fit(&w, &[player])
+        };
+        for axis in 0..3 {
+            assert!([0., 200., -40.5].iter().all(|&value| fit(axis, value)), "{axis}");
+            assert!([f32::NAN, f32::INFINITY, 1e30, -1e6].iter().all(|&value| !fit(axis, value)), "{axis}");
+        }
     }
 
     #[test]

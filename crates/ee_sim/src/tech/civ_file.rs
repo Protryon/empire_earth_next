@@ -7,7 +7,8 @@
 //! Discovery and localization supply an owned civilization before gameplay starts.
 //! The server validates requests separately over the incoming message snapshot.
 
-use crate::tech::civ::{self, EeTechCivUpgrade};
+use crate::ids::CivUpgrade;
+use crate::tech::civ;
 use ee_base::fs::Error;
 
 /// What a civilization file's bytes give (`EELoadCivilization` after the file opened).
@@ -18,7 +19,7 @@ pub struct CivFile {
     /// the name, when the file sets it (the caller's name is kept otherwise)
     pub name: Option<Vec<u8>>,
     /// the upgrades read, appended to the caller's
-    pub upgrades: Vec<EeTechCivUpgrade>,
+    pub upgrades: Vec<CivUpgrade>,
     /// a keyed text's problem, shown to the player
     pub error: Option<Vec<u8>>,
 }
@@ -55,7 +56,7 @@ pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: 
     };
     for _ in 0..count {
         match r.u32() {
-            Ok(legacy) => out.upgrades.push(civ::from_legacy(legacy)),
+            Ok(legacy) => out.upgrades.push(CivUpgrade::from_file(legacy)),
             Err(e) => {
                 out.failure = Some(e);
                 break;
@@ -99,7 +100,7 @@ fn read_keyed(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Civilization {
     pub name: Vec<u8>,
-    pub upgrades: Vec<EeTechCivUpgrade>,
+    pub upgrades: Vec<CivUpgrade>,
 }
 
 impl Civilization {
@@ -132,7 +133,7 @@ pub struct RequestRules {
 /// after releasing the borrow. Only a later approval spends the points.
 pub struct UpgradeRequest<'a> {
     pub name: &'a [u8],
-    pub upgrades: &'a [EeTechCivUpgrade],
+    pub upgrades: &'a [CivUpgrade],
 }
 
 impl UpgradeRequest<'_> {
@@ -191,7 +192,7 @@ mod tests {
     fn a_legacy_name_ends_at_its_nul() {
         let file = read(b"\x05\0\0\0Ro\0me\x01\0\0\0\x41\0\0\0");
         assert_eq!((file.failure, file.name), (None, Some(b"Ro".to_vec())));
-        assert_eq!(file.upgrades, [civ::from_legacy(0x41)]);
+        assert_eq!(file.upgrades, [CivUpgrade::from_file(0x41)]);
         assert_eq!(read(b"\0\0\0\0\0\0\0\0").name, Some(Vec::new()));
     }
 
@@ -200,7 +201,7 @@ mod tests {
     fn a_name_longer_than_the_file_is_not_set() {
         let file = read(b"\xff\xff\xff\xff\x01\0\0\0\x41\0\0\0");
         assert_eq!((file.failure, file.name), (None, None));
-        assert_eq!(file.upgrades, [civ::from_legacy(0x41)]);
+        assert_eq!(file.upgrades, [CivUpgrade::from_file(0x41)]);
         assert!(read(b"\xff\xff\xff\xff").failure.is_some());
     }
 }

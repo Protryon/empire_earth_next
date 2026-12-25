@@ -1,9 +1,10 @@
 //! Golden maps: small synthetic scenarios run through the C++ generator before it was deleted (`rmap_dump --synthetic`,
 //! tools/rmap_gate/rmap_dump.cpp), compared by digest. The full matrix over the real scripts is `tools/rmap_gate`.
 
+use crate::ids::PlayerId;
 use crate::rmap::generator::{run_step, Step};
 use crate::rmap::kinds::{LandTeam, MapObject};
-use crate::rmap::map::{Grid, Map, ResourceKind, ResourceSlot, SpacingRule, Team, URandomState};
+use crate::rmap::map::{Grid, LandOwner, Map, ResourceKind, ResourceSlot, SpacingRule, Team, URandomState};
 use crate::rmap::math::Point;
 use ee_base::random::URandom;
 
@@ -57,11 +58,14 @@ fn digest(map: &Map) -> u64 {
             h.u32(u32::from(map.claimed_tiles.get(x, y)));
         }
     }
-    h.u32(map.players.len() as u32);
-    for p in &map.players {
+    h.u32(map.lands.len() as u32);
+    for p in &map.lands {
         h.point(p.position);
         h.f32(p.radius);
-        h.u32(p.index);
+        h.u32(match p.owner {
+            LandOwner::Player(player) => player.raw().into(),
+            LandOwner::Neutral(number) => number,
+        });
         h.u32(match p.team {
             LandTeam::Of(index) => index,
             LandTeam::InnerNeutral => -16i32 as u32,
@@ -70,7 +74,7 @@ fn digest(map: &Map) -> u64 {
         });
         h.u32(p.tile_count as u32);
         h.u32(
-            u32::from(p.is_neutral)
+            u32::from(p.is_neutral())
                 | u32::from(p.is_outer) << 1
                 | u32::from(p.is_moon) << 2
                 | u32::from(p.is_placed) << 3,
@@ -97,7 +101,7 @@ fn digest(map: &Map) -> u64 {
         h.f32(f.angle);
         h.point(f.position);
         h.u32(f.unit_type as u32);
-        h.u32(f.index as u32);
+        h.u32(f.land.map_or(0, |land| land.index() as u32));
     }
     h.u32(map.clump_circles.len() as u32);
     for list in &map.clump_circles {
@@ -218,10 +222,10 @@ fn setup(case: u32, seed: u32) -> Map {
     }
     let mut number = 1;
     while number <= players {
-        let mut team = Team { players: vec![number], positions: vec![Point::default()] };
+        let mut team = Team { players: vec![PlayerId::new(number).unwrap()], positions: vec![Point::default()] };
         number += 1;
         if paired && number <= players {
-            team.players.push(number);
+            team.players.push(PlayerId::new(number).unwrap());
             team.positions.push(Point::default());
             number += 1;
         }

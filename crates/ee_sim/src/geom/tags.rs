@@ -25,24 +25,24 @@ const PARTS: usize = 14;
 /// One tag point: the model it is tagged on and the index of the tag point in
 /// that model's per-frame arrays (`EETagPoint`).
 #[derive(Clone, Debug)]
-pub struct EeGfxTagPoint<I = ModelHandle> {
+pub struct TagPoint<I = ModelHandle> {
     pub model: I,
     pub index: u32,
 }
 
 /// The tag points of one kind (`EETagPointList`).
 #[derive(Clone, Debug)]
-pub struct EeGfxTagList<I = ModelHandle> {
-    points: Vec<EeGfxTagPoint<I>>,
+pub struct TagList<I = ModelHandle> {
+    points: Vec<TagPoint<I>>,
 }
 
-impl<I> Default for EeGfxTagList<I> {
+impl<I> Default for TagList<I> {
     fn default() -> Self {
         Self { points: Vec::new() }
     }
 }
 
-impl<I: Copy + Ord> EeGfxTagList<I> {
+impl<I: Copy + Ord> TagList<I> {
     /// Number of points in the list.
     pub fn len(&self) -> usize {
         self.points.len()
@@ -54,18 +54,18 @@ impl<I: Copy + Ord> EeGfxTagList<I> {
     }
 
     /// The points (`mPoints`).
-    pub fn points(&self) -> &[EeGfxTagPoint<I>] {
+    pub fn points(&self) -> &[TagPoint<I>] {
         &self.points
     }
 
     /// Point `i`.
-    pub fn point(&self, i: usize) -> &EeGfxTagPoint<I> {
+    pub fn point(&self, i: usize) -> &TagPoint<I> {
         &self.points[i]
     }
 
     /// `Add` (0xd9a5d): a new point for tag point `index` of `model`.
     pub fn push(&mut self, model: I, index: u32) {
-        self.points.push(EeGfxTagPoint { model, index });
+        self.points.push(TagPoint { model, index });
     }
 }
 
@@ -89,16 +89,16 @@ pub trait TagModels<I = ModelHandle> {
 
 /// A graphic object's tag points and attack points.
 #[derive(Debug)]
-pub struct EeGfxGraphicTags<I = ModelHandle> {
+pub struct GraphicTags<I = ModelHandle> {
     /// `mTagPointMaps`: by kind, then by root model (both in key order, as the `std::map`s).
-    kinds: BTreeMap<i32, BTreeMap<I, Box<EeGfxTagList<I>>>>,
+    kinds: BTreeMap<i32, BTreeMap<I, Box<TagList<I>>>>,
     /// `mTagPoints`: the "weapon_mount" points by part.
-    weapons: [Option<Box<EeGfxTagList<I>>>; PARTS],
+    weapons: [Option<Box<TagList<I>>>; PARTS],
     /// `mPoints`: every "attack" point
     points: Vec<Ge3DPoint>,
 }
 
-impl<I> Default for EeGfxGraphicTags<I> {
+impl<I> Default for GraphicTags<I> {
     fn default() -> Self {
         Self { kinds: BTreeMap::new(), weapons: Default::default(), points: Vec::new() }
     }
@@ -127,7 +127,7 @@ pub(super) fn pick_attack(points: &[Ge3DPoint], time: i32) -> Option<&Ge3DPoint>
     points.get(i as usize)
 }
 
-impl<I: Copy + Ord> EeGfxGraphicTags<I> {
+impl<I: Copy + Ord> GraphicTags<I> {
     /// `CollectTagPoints(part, model, parent)` (0xd8bb2): `model`'s tag points (and its sub-models', under the
     /// combined transformation) into the kinds' lists for its root model (not for part 0's model's own when `part`
     /// is not 0), "weapon_mount" into the part's list, "attack" the default point (and the top point at frame
@@ -180,12 +180,12 @@ impl<I: Copy + Ord> EeGfxGraphicTags<I> {
     }
 
     /// `GetTagPoints(part, kind)`'s lookup: the list of `kind` for the part's model `model` (None without one).
-    pub fn find(&self, model: I, kind: i32) -> Option<&EeGfxTagList<I>> {
+    pub fn find(&self, model: I, kind: i32) -> Option<&TagList<I>> {
         self.kinds.get(&kind).and_then(|lists| lists.get(&model)).map(|b| &**b)
     }
 
     /// The part's "weapon_mount" list (`mTagPoints[part]`).
-    pub fn weapon(&self, part: usize) -> Option<&EeGfxTagList<I>> {
+    pub fn weapon(&self, part: usize) -> Option<&TagList<I>> {
         self.weapons.get(part).and_then(|w| w.as_deref())
     }
 
@@ -204,7 +204,7 @@ impl<I: Copy + Ord> EeGfxGraphicTags<I> {
 /// model's and every parent model's internal transformation at that frame.
 pub fn offset<I: Copy>(
     models: &impl TagModels<I>,
-    point: &EeGfxTagPoint<I>,
+    point: &TagPoint<I>,
     frame: usize,
     part: Option<&GeTransformation>,
 ) -> Ge3DPoint {
@@ -219,7 +219,7 @@ pub fn offset<I: Copy>(
 /// `GetPoint(frame, transformation[, part])`: the offset through `transformation`.
 pub fn point_at<I: Copy>(
     models: &impl TagModels<I>,
-    point: &EeGfxTagPoint<I>,
+    point: &TagPoint<I>,
     frame: usize,
     transformation: &GeTransformation,
     part: Option<&GeTransformation>,

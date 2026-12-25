@@ -29,10 +29,6 @@ pub const UNIT: u32 = 3;
 /// `kConnectionAccepted`
 pub const CONNECTION_ACCEPTED: i32 = 1;
 
-/// The threads this object starts (`QHost::thread_new`), as the record tells them apart
-pub const THREAD_CL_MAIN: u32 = 4;
-pub const THREAD_CL_RECEIVE: u32 = 5;
-
 // the members the client reads (NEMRecord's numbering: ee_netmsg engine.rs's wire order)
 /// the tick's tick; the tick response's servers' tick; the start game's offset start time
 const TICK_CT: u32 = 0;
@@ -82,8 +78,8 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn wait_any_real(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny {
         self.wait_any(events, timeout)
     }
-    /// `SetPriority(TimeCritical)`
-    fn thread_priority(&self, t: &Self::Thread);
+    /// The calling thread runs at time-critical priority.
+    fn time_critical(&self);
 
     /// `Connect(name, host, address, 2, event, out, timeout)`
     fn connect(&self, name: &[u8], event: &Self::Event, timeout: u32) -> Result<Self::Connection, ProtocolError>;
@@ -341,21 +337,22 @@ impl<H: ClientHost> Client<H> {
         let body = |run: fn(&Self), waited_for: fn(&Events<H::Event>) -> Vec<&H::Event>| {
             let (me, lost) = (Arc::clone(self), Arc::clone(self));
             thread_body(
-                move || run(&me),
+                move || {
+                    me.host.time_critical();
+                    run(&me);
+                },
                 move || waited_for(&lost.events).into_iter().for_each(|e| lost.host.event_set(e)),
             )
         };
         // (the receive thread waits for the main thread's word, too)
         let main = body(Self::main_thread, |e| vec![&e.main_started, &e.main_finished, &e.receive_can_go]);
-        let t = self.host.thread_new(THREAD_CL_MAIN, "CommMain", main);
+        let t = self.host.thread_new(CommThread::ClientMain, main);
         self.verify(t.is_some(), 1245);
         self.main_thread.put(t);
         let receive = body(Self::receive_thread, |e| vec![&e.receive_started, &e.receive_finished]);
-        let t = self.host.thread_new(THREAD_CL_RECEIVE, "CommRecv", receive);
+        let t = self.host.thread_new(CommThread::ClientReceive, receive);
         self.verify(t.is_some(), 1246);
         self.receive_thread.put(t);
-        self.main_thread.with(|t| self.host.thread_priority(t));
-        self.receive_thread.with(|t| self.host.thread_priority(t));
         self.host.event_wait(&self.events.main_started, None);
         self.host.event_wait(&self.events.receive_started, None);
     }

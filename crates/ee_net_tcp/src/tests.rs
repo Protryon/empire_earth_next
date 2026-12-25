@@ -35,8 +35,6 @@ struct State {
     binds: Vec<SocketAddrV4>,
     events: Vec<Sock>,
     resolve: Vec<u32>,
-    reverse_ok: bool,
-    parse: Option<u32>,
     host_name_ok: Option<bool>,
     adapters: Vec<Adapter>,
     time: u32,
@@ -140,12 +138,6 @@ impl Host for Mock {
     }
     fn resolve_ipv4(&self, _name: &[u8]) -> Vec<Ipv4Addr> {
         self.0.lock().unwrap().resolve.iter().copied().map(ip).collect()
-    }
-    fn reverse_lookup(&self, _address: Ipv4Addr) -> Option<Vec<u8>> {
-        self.0.lock().unwrap().reverse_ok.then(|| b"name".to_vec())
-    }
-    fn parse_ipv4(&self, _text: &[u8]) -> Option<Ipv4Addr> {
-        self.0.lock().unwrap().parse.map(ip)
     }
     fn adapters(&self, max: u32) -> Vec<Adapter> {
         let s = self.0.lock().unwrap();
@@ -267,21 +259,19 @@ fn connect_datagram_by_dns() {
 }
 
 #[test]
-fn connect_falls_back_to_a_dotted_address_and_reverse_lookup() {
-    let tcp = activated();
-    {
-        let mut s = tcp.host.0.lock().unwrap();
-        s.parse = Some(0x0200_0002);
-        s.reverse_ok = true;
+fn a_dotted_address_may_stand_among_spaces() {
+    use crate::host::parse_ipv4;
+    for dotted in [&b"127.0.0.1"[..], b"  127.0.0.1\t"] {
+        assert_eq!(parse_ipv4(dotted), Some(Ipv4Addr::LOCALHOST));
     }
-    let c = tcp.connect(b"1.2.3.4", &null_event(), 0).unwrap();
-    assert_eq!(*c.address.ip(), ip(0x0200_0002));
+    for bad in [&b""[..], b"127.1", b"256.0.0.1", b"not-an-ip"] {
+        assert_eq!(parse_ipv4(bad), None);
+    }
 }
 
 #[test]
 fn connect_unknown_name_is_unavailable_and_closes_the_socket() {
     let tcp = activated();
-    tcp.host.0.lock().unwrap().parse = None;
     let before = tcp.host.0.lock().unwrap().closed.len();
     assert_eq!(tcp.connect(b"nowhere", &null_event(), 0).map(drop), UNAVAILABLE);
     assert_eq!(tcp.host.0.lock().unwrap().closed.len(), before + 1);
@@ -621,7 +611,6 @@ fn send_single_uses_the_local_host_index_and_codes() {
     tcp.host.0.lock().unwrap().open_fails = 1;
     assert_eq!(tcp.send_single(b"remote", 1, b"xxxx"), OK, "as the C++: an open failure is OK");
     tcp.host.0.lock().unwrap().resolve = Vec::new();
-    tcp.host.0.lock().unwrap().parse = None;
     assert_eq!(tcp.send_single(b"remote", 1, b"xxxx"), UNAVAILABLE);
     let tcp2 = activated();
     {

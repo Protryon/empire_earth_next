@@ -293,10 +293,10 @@ impl Case {
         self.by_id.get(&id).copied()
     }
 
-    fn priority_of(&mut self, u: usize, prefer: bool) -> i32 {
+    fn priority_of(&mut self, u: usize, prefer: bool) -> PickPriority {
         let unit = self.units[u];
         let class = self.classes[unit.class];
-        let facts = EeGfxPickUnit {
+        let facts = PickUnit {
             complex: unit.complex,
             gaia: unit.player == self.gaia,
             armed: false,
@@ -310,12 +310,12 @@ impl Case {
         let log = &mut self.log;
         let players = &self.players;
         priority(&facts, prefer, |q| match q {
-            EeGfxPickQuestion::LandBuilding => {
+            PickQuestion::LandBuilding => {
                 log.t(&format!("C{}.21", unit.class));
                 class.land
             }
             // the current player (1) IsAlly
-            EeGfxPickQuestion::Ally => unit.player == 1 || players[1].enemies[unit.player] == 0,
+            PickQuestion::Ally => unit.player == 1 || players[1].enemies[unit.player] == 0,
         })
     }
 
@@ -356,18 +356,18 @@ impl Case {
                 z: ray.rear.z - ray.front.z,
             },
         };
-        let mut hits: Vec<EeGfxPickHit> = vec![];
+        let mut hits: Vec<PickHit> = vec![];
         let mut distance = 0.0f32;
         for i in (0..count).rev() {
             let Some(u) = self.get_unit(self.entries[i].id) else { continue };
             let saved = self.entries[i].scale;
             let kind = self.priority_of(u, false);
-            self.entries[i].scale = pick_scale(kind == PRIORITY_TREE, saved);
+            self.entries[i].scale = pick_scale(kind == PickPriority::Tree, saved);
             if self.units[u].on_map {
                 if let Some(d) = self.intersects(i, &line, 1) {
                     distance = d;
-                    let priority = self.priority_of(u, prefer) as u32;
-                    hits.push(EeGfxPickHit { distance, priority, kind, index: i as u32, exact: false, large: false });
+                    let priority = self.priority_of(u, prefer);
+                    hits.push(PickHit { distance, priority, kind, index: i as u32, exact: false, large: false });
                 }
             }
             self.entries[i].scale = saved;
@@ -376,7 +376,7 @@ impl Case {
         let mut saved = 1.0;
         for h in (0..hits.len()).rev() {
             let index = hits[h].index as usize;
-            if hits[h].kind == 2 {
+            if hits[h].kind == PickPriority::Tree {
                 saved = self.entries[index].scale;
                 self.entries[index].scale = TREE_PICK_SCALE * saved;
             }
@@ -389,9 +389,9 @@ impl Case {
                 self.log.i(ortho as i64);
                 self.log.h(self.entries[index].scale);
                 let pixels = self.answers[index].pixels;
-                hits[h].large = is_large(pixels, t.pixel, hits[h].kind == PRIORITY_TREE);
+                hits[h].large = is_large(pixels, t.pixel, hits[h].kind == PickPriority::Tree);
             }
-            if hits[h].kind == 2 {
+            if hits[h].kind == PickPriority::Tree {
                 self.entries[index].scale = saved;
             }
         }
@@ -617,7 +617,7 @@ fn picker_matches_the_cpp_golden() {
             c.log.i(c.free_camera as i64);
             c.log.h(pixels);
             let class = c.classes[c.units[u].class];
-            let a = EeGfxPickAdd {
+            let a = PickAdd {
                 count,
                 capacity: 32,
                 pixel_size: pixels,

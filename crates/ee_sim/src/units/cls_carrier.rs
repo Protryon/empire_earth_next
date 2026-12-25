@@ -19,6 +19,7 @@ use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use crate::world::unit_fields::TurnOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
 use ee_data::known;
@@ -398,11 +399,18 @@ pub(super) fn away_from_deck(deck: Ge3DPoint, goal: Ge3DPoint) -> bool {
 /// The side determines the aircraft physics order.
 #[derive(Clone, Copy)]
 pub enum CircleSide {
-    Left = 0,
-    Right = 1,
+    Left,
+    Right,
 }
 
 impl CircleSide {
+    pub(super) fn turn(self) -> TurnOrder {
+        match self {
+            Self::Left => TurnOrder::Left,
+            Self::Right => TurnOrder::Right,
+        }
+    }
+
     pub(super) fn from_draw(draw: f32) -> Self {
         if draw < 0.5 {
             Self::Left
@@ -432,9 +440,7 @@ impl CircleSide {
     }
 
     pub(super) fn apply(self, cx: &mut crate::units::unit_fields::EeUnitsComplexUnitFields) {
-        if cx.current_physics_order != self as u32 {
-            cx.current_physics_order = self as u32;
-        }
+        cx.current_physics_order = self.turn();
     }
 }
 

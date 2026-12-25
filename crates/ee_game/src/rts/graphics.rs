@@ -734,7 +734,6 @@ use ee_base::seam::Live as Ffi;
 pub fn construct_direct(
     owner: &'static crate::sim_world::WorldCell,
     shared: Arc<ee_sim::world::game_hooks::SharedWorld>,
-    priority: ee_base::ts::ThreadPriority,
 ) {
     let state = Arc::new(GraphicsState::default());
     let (requests, queue) = channel();
@@ -748,8 +747,7 @@ pub fn construct_direct(
         worker.fill = FillState::new(&ambient);
         graphics_main(Plat(queue), worker);
     };
-    let thread = ee_base::ts::MessageThread::spawn("graphics", 0, run).expect("a started graphics thread");
-    thread.set_priority(priority);
+    ee_base::ts::MessageThread::spawn("graphics", 0, run).expect("a started graphics thread");
     assert!(owner.graphics_thread.0.set(made).is_ok(), "the graphics thread is made once");
 }
 

@@ -532,6 +532,27 @@ fn weather_load_preserves_partial_records_and_stops_at_the_first_failed_manager_
     assert_eq!([x, y], [3, 4]);
 }
 
+#[test]
+fn more_storms_or_path_tiles_than_the_file_can_hold_are_not_read() {
+    use ee_base::fs::{Error, FsWrite};
+    let archive = |words: &[u32]| {
+        let mut archive = MemoryBuffer::new(128, true, 1);
+        for &word in words {
+            archive.write_u32(word).unwrap();
+        }
+        archive.rewind();
+        archive
+    };
+    for count in [2, u32::MAX] {
+        assert_eq!(load_storms(&mut archive(&[count, 0])).err(), Some(Error::EndOfFile));
+    }
+    // One storm whose path claims two tiles, or all there can be, with the numbers of one after it.
+    for tiles in [2, u32::MAX] {
+        let mut file = archive(&[1, tiles, 5, 6]);
+        assert!(load_storms(&mut file).unwrap().next().unwrap().state.path.is_empty());
+    }
+}
+
 mod offline_weather {
     use super::climate::Climate;
     use super::*;

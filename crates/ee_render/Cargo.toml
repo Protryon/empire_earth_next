@@ -1,4 +1,4 @@
-# ee_render: the wgpu renderer (`renderer/`), what the game draws with it (`gfx/`) and the open media files
+# ee_render: the wgpu renderer (`renderer/`), what the game draws with it (`scene/`, `effects/`) and the open media files
 [package]
 name = "ee_render"
 version.workspace = true

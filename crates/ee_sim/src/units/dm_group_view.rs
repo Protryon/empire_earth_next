@@ -4,7 +4,7 @@ use super::{
     dm_dop::{SaveRecord, SaveView},
     rec,
 };
-use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
+use crate::ids::{DoppelgangerId, PlayerHandle, PlayerId, TileHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::world::{view::WorldView, UnitView};
 
@@ -120,7 +120,7 @@ impl Records for crate::World {
         }
     }
     fn player_at(&self, index: i64) -> Option<PlayerHandle> {
-        rec::order_player(self, index as usize).map(|p| p.key())
+        rec::order_player(self, PlayerId::from_index(index as usize)?).map(|p| p.key())
     }
     fn map_size(&self) -> i64 {
         rec::order_map(self).map_or(0, |m| m.size())

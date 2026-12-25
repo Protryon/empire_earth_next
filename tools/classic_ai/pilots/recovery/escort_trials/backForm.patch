@@ -1,0 +1,11 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -275,7 +275,7 @@
+         end
+     end
+     if not foe then return end
+-    if soldiers < 2 or closest > 81 then return end
++    if threat*2 <= g.strength*3 then return end
+
+     local x,y = view.town_x, view.town_y
+     if not x or x < 0 or not ai.reach(sx,sy,x,y) then return end

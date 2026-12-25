@@ -4,7 +4,7 @@
 //!
 //! The graphics object's list ([`super::graphics::GraphicsWorker`]'s `render_objects`) holds kinds; each pass
 //! ([`pass`]: FrameStarting 0, SceneStarting 1, RenderScene 2, FrameDone 3) is a match on the kind over the game's
-//! bodies (gamecpp ro_views.rs, ro_units.rs, render_object.rs, ro_misc.rs); the slots a class left empty match
+//! bodies (gamecpp ro_views.rs, scene/units.rs, render_object.rs, ro_misc.rs); the slots a class left empty match
 //! nothing. No render object has a state of its own. The screens provide
 //! their live form data for the UI passes.
 

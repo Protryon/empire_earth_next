@@ -203,10 +203,10 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
         fn units(&self) -> Vec<u32> {
             self.units.iter().map(|&id| id as u32).collect()
         }
-        fn selected(&self, _: i32, _: i32) -> bool {
+        fn selected(&self, _: crate::ids::PlayerId, _: i32) -> bool {
             unreachable!()
         }
-        fn visible(&self, _: i32, _: i32) -> bool {
+        fn visible(&self, _: crate::ids::PlayerId, _: i32) -> bool {
             unreachable!()
         }
         fn selection(&mut self, member: Option<objeval::MemberCheck>) -> objeval::Selection {

@@ -336,7 +336,8 @@ fn repair_loaded_player(
 }
 
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's
-/// units killed, its alliances, pending units and media moved to the copy.
+/// units killed, its alliances, pending units and media moved to the copy. The original killed the units after the
+/// load.
 fn world_replace_player(
     owner: &crate::sim_world::WorldCell,
     index: u32,
@@ -361,6 +362,9 @@ fn world_replace_player(
         sim_world,
     );
     super::mem_file_rewind(file);
+    // (the copy's units have the numbers of these: none of them may be left when the copy loads)
+    ee_sim::units::player_roster::make_way(owner, replaced, sim_world);
+    drop_queued(owner, sim_world);
     super::player_archive::load_base(
         owner,
         replacement,
@@ -372,8 +376,6 @@ fn world_replace_player(
         },
         sim_world,
     );
-    ee_sim::units::player_roster::kill_all(owner, replaced, sim_world);
-    drop_queued(owner, sim_world);
     let players: Vec<_> = (0..num_players(sim_world)).filter_map(|i| player(i, sim_world)).collect();
     ee_sim::units::player_lists::transfer_allies(sim_world, &players, replaced, replacement);
     let tech = set_player(owner, index as i32, replacement, pb::TreeBinding::Bind, sim_world);
@@ -415,18 +417,17 @@ fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 /// alliance ends.
 pub fn set_stance(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    id: u32,
-    other: i32,
-    stance: i32,
+    ids: [PlayerId; 2],
+    stance: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    let [Some(player), Some(target)] = [id, other as u32].map(|slot| player(slot, sim_world)) else {
+    let [Some(player), Some(target)] = ids.map(|id| player(id.raw().into(), sim_world)) else {
         return;
     };
     ee_sim::units::player_diplomacy::WorldStance {
-        ids: [id, other as u32],
+        ids,
         players: [player, target],
-        stance: stance as u32,
+        stance,
         map: map(sim_world).is_some(),
     }
     .apply_with_redraw(owner, super::minimap::minimap_redraw, sim_world);
@@ -579,7 +580,7 @@ pub(crate) fn apply_engines(
         };
         let id = super::records::player_rts(pl, sim_world).player_id as u64;
         let Some(slot) = sim_world.game_options.player(id as usize) else { continue };
-        let choice = u64::from(slot.fields.engine);
+        let choice = slot.fields.engine;
         let picked = crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, choice, u64::from(seed), id - 1, id);
         crate::ai_host::engine_set_fresh(owner, cp, picked, sim_world);
     }
@@ -598,7 +599,7 @@ fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::T
         let players = num_players(sim_world);
         ({
             let world = &mut *sim_world;
-            ee_sim::app::teams_ffi::rebuild_in(world, players)
+            ee_sim::app::teams_ffi::rebuild_in(world, players as usize)
         });
         gaia_stances(owner, sim_world);
     }
@@ -845,8 +846,10 @@ pub(crate) fn start_game(
             let campaign = options.campaign_name.bytes_vec();
             let scenario = options.scenario_name.bytes_vec();
             let checksum = options.fields.campaign_checksum;
-            crate::campaign::EeCampaignProgress::default()
-                .restore_civilization(owner, b"default", &campaign, &scenario, checksum, sim_world);
+            // (without one the player starts with the scenario's own civilization)
+            crate::campaign::CampaignProgress::default()
+                .restore_civilization(owner, &campaign, &scenario, checksum, sim_world)
+                .ok();
         }
     }
     if let Some(name) = sim_world.lobby_options.campaign_map().map(WideText::bytes_vec) {

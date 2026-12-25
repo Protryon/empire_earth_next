@@ -66,6 +66,7 @@ mod tests {
     #[test]
     fn missing_player_has_no_tree() {
         let world = crate::World::new();
-        assert!(!ScenarioPrerequisite(TechnologyId::new(4)).query_in(&world, Roster::Slot(1)));
+        assert!(!ScenarioPrerequisite(TechnologyId::new(4))
+            .query_in(&world, Roster::Slot(crate::ids::PlayerId::new(1).unwrap())));
     }
 }

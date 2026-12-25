@@ -1,0 +1,25 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -275,8 +275,20 @@
+         end
+     end
+     if not foe then return end
+-    print(string.format("classic_lua fort.force group=%d gun=%d target=%d at=%d,%d own=%d other=%d ratio=%d vs=%d n=%d close=%s:%d,%d d2=%d",
+-        g.id, line.gun, t.id, sx, sy, g.strength, threat, threat*100//math.max(1,g.strength), soldiers, #recs, foe.type, foe.x, foe.y, closest))
++    if soldiers < 2 or closest > 81 then return end
++
++    local x,y = view.town_x, view.town_y
++    if not x or x < 0 or not ai.reach(sx,sy,x,y) then return end
++    local ids = {}
++    for _, u in ipairs(recs) do
++        if not G.committed[u.id] then ids[#ids+1] = u.id end
++    end
++    if #ids == 0 or ai.move(ids,x,y,{forced=true}) ~= "ok" then return end
++    G.retreat(view,nil,g)
++    g.was_fighting, g.line, g.shelter = nil, nil, nil
++    print(string.format("classic_lua fort.escape group=%d gun=%d target=%d at=%d,%d own=%d other=%d soldiers=%d n=%d to=%d,%d",
++        g.id,line.gun,t.id,sx,sy,g.strength,threat,soldiers,#ids,x,y))
++    return true
+ end
+
+ -- Called before the ordinary raid strength check. Towers the

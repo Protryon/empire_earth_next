@@ -13,9 +13,9 @@
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
 
-use crate::gfx::mesh::{MeshTriangle, MeshVertex};
 use crate::renderer::model_geom;
 use crate::renderer::vertex_color::{unit_to_byte, with_alpha, with_rgb};
+use crate::scene::mesh::{MeshTriangle, MeshVertex};
 
 use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds, IDENTITY_TRANSFORM};
 use super::ids::{Id, Table};
@@ -50,9 +50,9 @@ struct SharedBuilt {
 /// One of the effects' shared plane models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectPlane {
-    /// On the ground, facing up (0x4e8df4).
+    /// On the ground, facing up.
     Ground,
-    /// Standing, facing -y (0x4e8df8, the 2D effects' quad).
+    /// Standing, facing -y (the 2D effects' quad).
     Standing,
 }
 

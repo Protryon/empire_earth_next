@@ -272,7 +272,7 @@ The `EE_*` constants went from 885 to 821 (`7b5928825a` to this round).
 
 December 23, on `rust-ops2-codes`.
 
-- The pointer's shapes, the HUD's modes and bars and the main form's controls (`HudControl`) have names. The control numbers of forms that no longer exist are gone.
+- The pointer's shapes, the HUD's modes and bars and the main form's controls (`iced_ui::hud::Control`) have names. The control numbers of forms that no longer exist are gone.
 - The unit hack is removed in a commit of its own, the last of the branch, so that it can be left out. The commit says why it could never place a unit.
 - `ee_game` has 1,382 lines with `const EE_` instead of 1,414 (`2f7977d870` to this round, unit hack removed).
 
@@ -773,6 +773,23 @@ December 24, on `rust-sim-rmap-kinds`.
 - `rmap_ids.rs` is gone: but for two of its bits, nothing used it.
 - A test laid out an object of kind 9 to see it skipped. The type cannot hold one, so that line is gone.
 
+## The notes of a unit's update, the dry orders, and the way a plane turns
+
+December 25, on `rust-sim-ops`.
+
+| Was | Now |
+| --- | --- |
+| An operation of a unit's update in the state digest: a bare number where it is noted, and a list of the same numbers in `update.rs`'s tests | `UpdateNote`, `StoreNote` (`units/notes.rs`); `Notes::action` takes an `ActionNote` |
+| The 95 events that the dry host logs, and the numbers of a goal's constructor (`units/dry.rs`) | `DryEvent`, `DryConstructor` |
+| The 22 group commands of the sweep (`units/group_sweep.rs`) | `SweepBody` |
+| `current_physics_order`, a `u32` with 0, 1 or 5 | `TurnOrder` (`world/unit_fields.rs`): left, right, ahead |
+
+- The digests, the USGC record and a save keep their numbers.
+- A unit with another turn than these three does not load.
+- `ui_host/screen_numbers.rs` and `commands/game_actions_numbers.rs` stay: only tests use them, and they are the format
+  of the golden files.
+- `current_physics_action` is still a number.
+
 ## Thirtieth round: the types of the messages
 
 December 24, on `rust-sim-message-kinds`.
@@ -784,7 +801,40 @@ December 24, on `rust-sim-message-kinds`.
 | A member of a record that is not there: kind 0 | `None` from `record_member` and `engine::field` |
 | The sweep's items and the kinds of a member as numbers | `SweepItem`, `FieldKind` |
 
-- A byte becomes a type at four places, and each treats an unknown one as before. `nemsg::received_kind` drops the message; inside a tick it ends the walk and keeps the inputs before it. The fuzz targets step over it. The offline tape (`RestoredBatch`) refuses the batch, one step earlier than before: it failed when the message ran. No program writes such a tape, because the recorder takes messages that were built.
-- `EndCinematic` is a type that no machine takes from the network (`is_received`).
+- A byte becomes a type at four places, and each treats an unknown one as before. `nemsg::convert_memory` drops the message; inside a tick it ends the walk and keeps the inputs before it. The fuzz targets step over it. The offline tape (`RestoredBatch`) refuses the batch, one step earlier than before: it failed when the message ran. No program writes such a tape, because the recorder takes messages that were built.
+- `EndCinematic` was a type that no machine took from the network, as in the original. It is now one like the others: in a game with several people the cinematic ended on the host's machine alone.
 - `ee_net` does not know the game's types. Where it looked for one, it asks its host (`msg_goes_while_migrating`) or takes a condition (`pending_local_inputs`).
 - The game log, the captures, the tapes and the checksum of the decisions keep the numbers. `every_message_has_the_bytes_it_had` compares the bytes of one message of every type with those of the build before the messages were values.
+
+## Thirty-first round: the computer player's notes about itself
+
+December 24, on `rust-sim-player-ops`.
+
+| Was | Now |
+| --- | --- |
+| The calls that a capture records (CPEV and PLCE) as `u32` constants in four files, with a `bool` for which of the two records it is | `EventCall` and `PlacementCall`, and `Call` for either (`cp/place_capture.rs`) |
+| An event of a path search as a byte, and the question that a search asks the world as an `i32` | `NoteKind`, `Question` |
+| An event that waits for a unit script as an `i32` in two identical records, its name from a table by number, and its lowest and highest number given to each decode | `UnitEventKind` in one `UnitsEvent`, which the state and its saved block share |
+| What the scan sees an enemy unit as, with -1 for what it passes over | `SeenKind`, `None` |
+| What a payment buys, 0 to 7 | `Purchase`, which has its word in the trace |
+
+- The captures and the saved blocks keep their numbers. `units_block` still writes blocks with an event of no kind, as the original's recording has them, and a decode still refuses them.
+- The events of the strategy scripts (`ViewEvent`) stay numbers for now: a saved block may hold any, and the script then reads "unknown".
+
+## Thirty-second round: formations, and the kinds in the panel
+
+December 25, on `rust-sim-formation-kind`.
+
+| Was | Now |
+| --- | --- |
+| A group's formation as an `i32`, 0 to 7, with 8 in a save for none; making one could fail | `FormationKind` (`ee_sim::formations`); making one cannot fail |
+| Where the members of a circle look, as 0, 1 and 2 | `CircleFacing` |
+| The formation in the save of an active group as a number and a record that counts only if the number is not 8 | `Option<SavedFormation>` |
+| The kind of a technology in the panel, its buttons and research orders as `i32` and `i64` | `Option<EETechKind>` |
+| The kind of a chat line as a `u32` | `ChatKind` |
+| Who had a seat of a saved game as a `u32` | `SavedSeat` |
+| The threads of the network client and server as numbers beside their names | `CommThread` |
+
+- Saves, orders, captures and scripts keep the numbers. A number that names no formation does what it did: in an order the group keeps its formation, in the save of an active group it has none afterwards, and a tape or an offline save with it is refused.
+- `ChatKind::Other` keeps a number from a save that has no meaning, so the next save has it again.
+- The tables use the technology kinds 0, 1, 3 to 7 and 9. The comparisons also named 2, 8 and 10. A number that names no kind goes to the shortest queue in a research order, as 2 and 8 did, and its button is not that of a unit, as with 10. A mod's table could tell the difference: with any of them but 10 the button was a unit's before, and with any but 2 and 8 the order went to every building.

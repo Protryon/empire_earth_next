@@ -71,7 +71,6 @@ fn install(
             || group.index != index as i32
             || !group.units.is_empty()
             || !group.type_counts.is_empty()
-            || saved.formation > 8
         {
             return Err("invalid native player group");
         }
@@ -128,8 +127,8 @@ fn install(
         plans.push((handle, saved.formation, members));
     }
     for (group, formation, members) in plans {
-        if formation != 8 {
-            replace_group_in(world, group, FormationSource::New(formation as i32));
+        if let Some(kind) = formation {
+            replace_group_in(world, group, FormationSource::New(kind));
         }
         for member in members {
             // Button notices have no consumer during private staging.
@@ -146,6 +145,7 @@ fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::formations::FormationKind;
     use crate::unit_ids::UnitKinds;
     use crate::units::group_obj as go;
     use crate::{
@@ -231,9 +231,9 @@ mod tests {
         let key = world.units().id_by_saved(own).unwrap();
         let ids = [foreign, own, zero];
         let handles = ids.map(|id| world.units().get_by_saved(id).unwrap().key().unwrap());
-        let selection = NativeGroup { formation: 3, members: ids.to_vec() };
-        let mut hotkeys = std::array::from_fn(|_| NativeGroup { formation: 8, members: vec![] });
-        hotkeys[19] = NativeGroup { formation: 5, members: vec![foreign] };
+        let selection = NativeGroup { formation: Some(FormationKind::StaggeredLine), members: ids.to_vec() };
+        let mut hotkeys = std::array::from_fn(|_| NativeGroup { formation: None, members: vec![] });
+        hotkeys[19] = NativeGroup { formation: Some(FormationKind::ShallowWedge), members: vec![foreign] };
         assert!(install(&mut world, seat, &selection, Some(19), &hotkeys).is_err());
         hotkeys[19].members = vec![own, own];
         assert!(install(&mut world, seat, &selection, Some(19), &hotkeys).is_err());
@@ -256,8 +256,8 @@ mod tests {
         assert_eq!(world.units().holders(key), Some(4));
         let hotkey = world.groups().get(slots.hot_keys[19].unwrap()).unwrap();
         assert_eq!(hotkey.units, [handles[1]]);
-        assert_eq!(formation_fields_in(&world, hotkey.formation).kind, 5);
-        for (raw, kind) in [(slots.active, 3), (slots.selected, 0)] {
+        assert_eq!(formation_fields_in(&world, hotkey.formation).kind, FormationKind::ShallowWedge);
+        for (raw, kind) in [(slots.active, FormationKind::StaggeredLine), (slots.selected, FormationKind::ShortLine)] {
             let group = world.groups().get(raw.unwrap()).unwrap();
             assert_eq!(group.units, handles);
             assert_eq!(group.saved_group, HotKeyLink::Group(slots.hot_keys[19].unwrap()));

@@ -49286,6 +49286,19 @@ A single run says little about a race. Thirty rounds of the same few steps in on
 - **Fix:** a rejected click has done nothing, so `click_widget` reads the listing again and tries up to three times. A
   widget that stays rejected fails the run as before.
 
+## A scenario's message closed by the clock of the screen (2026-12-24)
+
+- **Symptom:** a scenario loaded with EE-SIM's `--load-save` gave another checksum in some runs, from one tick on. In 9
+  runs under load there were three results. The random numbers differed too, but only from that tick on.
+- **Cause:** an effect may end a cinematic "after the dialogue": it waits until the message on the screen is closed.
+  The HUD closes a message by the wall clock, so the effect ran at another tick each time. EE-SIM closes the messages
+  itself, one a communications tick, but did so only for `--scenario` and `--campaign`.
+- **Fix:** `Options::answers_dialogs` also holds for a loaded game. Checksums of old runs with `--load-save` of a
+  scenario that shows messages do not compare with new ones.
+- **Finding it:** `--checksum-trace` gives the first tick that differs, `--dump-tick` before and after it with
+  `xtask world-diff` the fields, and `--input-tape` holds what came from outside: here the tick at which the message
+  was closed, the one thing that sorted the runs by their result.
+
 ## Units stood still in the editor's test, and painted ground was gone (2026-12-24)
 
 - **Symptom:** in a scenario's test no unit placed since the last load moved, whatever its order. It had a goal and a
@@ -49300,3 +49313,48 @@ A single run says little about a race. Thirty rounds of the same few steps in on
 - **How it was found:** the live editor run, once it looked at whether a unit moves and not only at its goal. The same
   scenario made by the editor's script and played as a game had been right, because nothing was loaded before it.
 - **Where else:** whatever waits for "the first tick" must say what happens when none comes.
+
+## EE-SIM turned on the spot for an hour after loading a map from the editor (branch rust-sim-civ-choice-stop, 2026-12-24)
+
+- **Symptom:** a game loaded with `--load-save` ran to 300 s of game time and then stood there at full processor load,
+  until the run's limit of one hour.
+- **Cause:** the local player of a map saved in the scenario editor has no civilization yet. After five minutes the choice
+  opens and pauses the game, as it should. EE-SIM has nobody to choose. In a new game its driver marks the human's
+  civilization as chosen (`prepare_human`); a loaded game keeps what the save says.
+- **Fix:** the driver looks once a second whether the choice or the builder is open over the running game, and ends the
+  run with the outcome `waits-for-player` and exit code 3.
+- **Read the game's log first.** `--checksum-trace` is written through a buffer: its last line was 40 s of game time
+  behind the place where the game really stood. Three stacks from different places of the main loop mean a paused game,
+  not an endless loop.
+
+## Windows did not list or open files with letters outside ASCII (2026-12-24)
+
+- **Symptom:** none seen by a player yet; found by reading. On Windows a saved game, scenario or campaign named "Räuber"
+  or by a Korean word was not in its list, or was listed and could not be opened.
+- **Cause:** the directory search was `FindFirstFileA`, which gives names in the machine's code page. Everything else
+  takes a path for UTF-8 (`native_path`), as Linux and macOS do. A test on Linux could not see it.
+- **Fix:** one search on every system (`game_file::Search`, on `std::fs::read_dir`). The test
+  `a_name_outside_ascii_is_listed_opened_saved_and_deleted` runs on Windows too.
+- **Where else:** a Win32 call that ends in `A` and takes or gives a name. None that is left opens or lists a file.
+  `MessageBoxA` (`plat_core/message.rs`) can still show such a name with wrong letters.
+
+## A LAN scenario stopped at its first tick when a person took a computer player's seat (2026-12-25)
+
+- **Symptom:** a scenario has a seat that is stored as a computer player's and open to people. A person takes it in a
+  LAN game, and both machines stop on the first tick: `RTSUnit.cpp (119) : Verification failure (this->mIsValid ==
+  false)`. A game with one person does not go this way.
+- **Cause:** such a person gets a copy of the player, through a save and a load in memory
+  (`world_replace_player`). A town makes the points of its patrol while the players are set up, and these wait to join
+  the player, with places on the map already. The replacement dropped that list, so the points had no player who would
+  take them off the map. The copy's town then deleted some of them, and the first tick let them go as valid units.
+- **A second fault in the same place:** the queues of units to start and to stop know a unit by its number, and a copy
+  has the number of its original. The entries of the dead were settled on the first tick and took the holders of the
+  copies. The original's queues hold pointers.
+- **Fix:** `player_roster::make_way`: the waiting units join the old player, all its units die, and the queues are
+  settled, before the copy loads.
+- **How it was found:** a simulator that says when a unit loses its last holder while it is valid, and who took each
+  holder before; then the order in which the points were made and killed.
+- **Checksums of a game that is saved and left** (`lan_game.py --share-file saved`) are equal only up to the turn in
+  which the first player leaves: afterwards each end goes on alone, with a scenario or without one.
+- **Where else:** whoever loads units with the numbers of living ones must first empty every list that knows units by
+  number.

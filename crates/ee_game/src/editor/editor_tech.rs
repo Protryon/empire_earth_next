@@ -79,7 +79,7 @@ const FIRST_CAPPED: usize = 2;
 
 pub(crate) fn resource_cap(player: PlayerId, column: usize, sim_world: &ee_sim::World) -> i32 {
     debug_assert!(column < CAPPED_RESOURCES);
-    with_player_in(sim_world, Roster::Slot(player.index()), |p| {
+    with_player_in(sim_world, Roster::Slot(player), |p| {
         p.saved.resource_caps.get(FIRST_CAPPED + column).copied().unwrap_or_default()
     })
     .unwrap_or_default()
@@ -88,7 +88,7 @@ pub(crate) fn resource_cap(player: PlayerId, column: usize, sim_world: &ee_sim::
 /// Returns the cap as it now stands.
 pub(crate) fn set_resource_cap(player: PlayerId, (column, cap): (usize, i32), sim_world: &mut ee_sim::World) -> i32 {
     debug_assert!(column < CAPPED_RESOURCES);
-    with_player_mut_in(sim_world, Roster::Slot(player.index()), |p| {
+    with_player_mut_in(sim_world, Roster::Slot(player), |p| {
         if let Some(slot) = p.saved.resource_caps.get_mut(FIRST_CAPPED + column) {
             *slot = cap;
         }
@@ -97,12 +97,12 @@ pub(crate) fn set_resource_cap(player: PlayerId, (column, cap): (usize, i32), si
 }
 
 pub(crate) fn shared_los(player: PlayerId, sim_world: &ee_sim::World) -> bool {
-    with_player_in(sim_world, Roster::Slot(player.index()), |p| p.saved.shared_los).unwrap_or_default()
+    with_player_in(sim_world, Roster::Slot(player), |p| p.saved.shared_los).unwrap_or_default()
 }
 
 /// Reads the AI of a player that has one attached.
 fn with_ai<R: Default>(player: PlayerId, read: impl FnOnce(&EeCpFields) -> R, sim_world: &ee_sim::World) -> R {
-    with_player_in(sim_world, Roster::Slot(player.index()), |p| {
+    with_player_in(sim_world, Roster::Slot(player), |p| {
         p.computer().filter(|_| linked(p)).map(|ai| read(&ai.fields)).unwrap_or_default()
     })
     .unwrap_or_default()
@@ -119,7 +119,7 @@ pub(crate) fn ai_flag(player: PlayerId, flag: usize, sim_world: &ee_sim::World) 
 /// Not for the first flag, active: setting it notifies the unit manager (`player_ops::set_active_in`).
 pub(crate) fn set_ai_flag(player: PlayerId, flag: usize, on: bool, sim_world: &mut ee_sim::World) {
     debug_assert_ne!(flag, 0);
-    with_player_mut_in(sim_world, Roster::Slot(player.index()), |p| {
+    with_player_mut_in(sim_world, Roster::Slot(player), |p| {
         if !linked(p) {
             return;
         }

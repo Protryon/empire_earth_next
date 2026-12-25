@@ -10,7 +10,7 @@ use super::events::{self as ev, PlayerHost};
 use super::fields::EeCpFields;
 use super::file::SaveFile;
 use super::lists;
-use super::place_capture as pc;
+use super::place_capture::{self as pc, PlacementCall};
 use super::place_host::{AreaSite, Block, Building, CandidateAreas, Layout, SiteAccess};
 use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
@@ -148,7 +148,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
             }
         }
         if let SiteAccess::Land { from, continent } = self.access {
-            let power = crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32;
+            let power = known::civ_power::PATHFINDING;
             let pathfinding = world
                 .player_by_handle(self.player.0)
                 .is_some_and(|player| crate::units::player_civ::has_power(world.data(), player, power));
@@ -307,8 +307,8 @@ impl PlaceHost for Game<'_> {
     fn unit_handle(&mut self, unit: UnitHandle) -> u32 {
         self.unit(unit).id
     }
-    fn scope_open(&mut self, method: u32, unit: Option<UnitHandle>) -> u64 {
-        let Some(mut s) = pc::placement_in(self.world, &self.ctx.session.recording, self.ctx.player, method) else {
+    fn scope_open(&mut self, call: PlacementCall, unit: Option<UnitHandle>) -> u64 {
+        let Some(mut s) = pc::placement_in(self.world, &self.ctx.session.recording, self.ctx.player, call) else {
             return 0;
         };
         if let Some(unit) = unit {
@@ -512,14 +512,7 @@ impl PlaceHost for Game<'_> {
     }
     fn effect_radii(&mut self, class: ClassId) -> [Option<f32>; 4] {
         players::Upgrade(Owner::Player(self.ctx.player), class)
-            .read_in(self.world, |world, u| {
-                u.fields.area_effect_templates.map(|index| {
-                    (index != 0).then(|| {
-                        let t = world.area_template(index as u32).expect("live area template");
-                        t.fields.radius
-                    })
-                })
-            })
+            .read_in(self.world, |world, u| u.fields.area_effect_templates.map(|index| world.area_radius(index)))
             .unwrap_or_default()
     }
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
@@ -715,12 +708,11 @@ impl SiteSearch {
 /// Record the request, run the candidate search, and digest the resulting
 /// centres before returning to Lua. No game callbacks interrupt placement.
 pub(crate) fn search_site(world: &mut crate::World, me: PlayerHandle, request: pl::SiteRequest<'_>) -> EeCpPlaceResult {
-    const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
     let player = world.player_by_handle(me).expect("registered player");
     let mut ctx = super::player_game::controller(world, player).expect("computer player");
     collect_sites(world, &ctx, &request);
     let player = world.player_by_handle(me).expect("registered player");
-    let mut scope = pc::placement_in(world, &ctx.session.recording, me, PLCE_NEXT_PLACE_SEARCH);
+    let mut scope = pc::placement_in(world, &ctx.session.recording, me, PlacementCall::NextPlaceSearch);
     let search = SiteSearch::read(world, player, &request);
     ctx.capture = ctx.session.recording.active();
     if let Some(note) = &mut scope {
@@ -812,12 +804,8 @@ impl CenterReleases {
                 (center, scope, true)
             } else {
                 let center = self.remaining.next()?;
-                let mut scope = pc::placement_in(
-                    game.world,
-                    &ctx.session.recording,
-                    ctx.player,
-                    lists::EE_CP_PLCE_CENTER_RELEASE_UNIT,
-                );
+                let mut scope =
+                    pc::placement_in(game.world, &ctx.session.recording, ctx.player, PlacementCall::CenterReleaseUnit);
                 if let Some(s) = &mut scope {
                     s.word(super::LiveUnit(unit.into()).select_in(game.world).map_or(0xffff_fffe, |u| u.id()));
                 }
@@ -856,8 +844,7 @@ pub(super) fn center_load_in(
         cp.owner,
         &cp.session().recording,
         cp.me(),
-        lists::EE_CP_PLCE_CENTER_LOAD,
-        false,
+        pc::Call::Placement(PlacementCall::CenterLoad),
         None,
         sim_world,
     );
@@ -885,7 +872,7 @@ pub(super) fn center_save_at_in(
     let (scope, record) = cp.owner.update_in(sim_world, |world| {
         let mut h = game_in(world, &cp.ctx);
         let c = h.with_fields(|r| r.lists().handle_at(i));
-        let mut scope = pc::placement_in(h.world, &cp.session().recording, cp.me(), lists::EE_CP_PLCE_CENTER_SAVE);
+        let mut scope = pc::placement_in(h.world, &cp.session().recording, cp.me(), PlacementCall::CenterSave);
         if let Some(scope) = &mut scope {
             scope.word(version.0);
             scope.word(version.1);
@@ -927,7 +914,7 @@ pub(crate) fn strategy_center(world: &crate::World, player: PlayerHandle, index:
     let owner = world.player_by_handle(player).expect("registered computer player");
     let center = &owner.computer().expect("computer player").fields.lists().centers[index];
     let recording = &owner.ai_session().recording;
-    let mut scope = pc::placement_in(world, recording, player, lists::EE_CP_PLCE_CENTER_GET_CENTER);
+    let mut scope = pc::placement_in(world, recording, player, PlacementCall::CenterGetCenter);
     if let Some(s) = &mut scope {
         s.center_state(center);
     }

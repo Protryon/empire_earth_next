@@ -403,6 +403,14 @@ what is drawn already and writes the depth, so what comes later behind it stays 
 
 ## Next: the old style inside `gfx/`
 
+`gfx/` itself is gone since the last step (25 December 2026). Its files are in two folders: `scene/` has the draw list
+and what is put into it (units, map objects, shadows, sky), `effects/` the effects, without `effect_` in their names
+(`gfx/effect_smoke.rs` is `effects/smoke.rs`). These files got another name: `effect_batch.rs` is `scene/quad_batches.rs`,
+`effects.rs` `scene/quads.rs`, `models.rs` `scene/rings.rs`, `raster.rs` `scene/draw_names.rs`, `raster_direct.rs`
+`scene/tables.rs`, `ro_units.rs` `scene/units.rs`, `effect_obj.rs` `effects/effect.rs` and `manager_obj.rs`
+`effects/live_effects.rs`. The types lost their prefix `EeGfx`. This text and the other documents keep the names of their
+time; `git log --follow` finds a file's history.
+
 The folders are gone; what is left is how the draws reach the renderer. One step a batch, each against its own base's
 pictures, and each commit says what a mod could do or no longer do after it.
 
@@ -487,6 +495,24 @@ pictures, and each commit says what a mod could do or no longer do after it.
 21. Done. The scene's own textures and models have names (`SceneMedia` in `gfx/ro_media.rs`) where a table had numbers.
     Two textures that were loaded at every start and never drawn are not loaded any more. A built mesh's vertex holds
     its values as `Option`s instead of a number whose bits said which of them count.
+22. Done. The last numbers and bits of a frame's values are types: the bars over units (`Bar`), the outline of a building
+    being placed, whom a label goes to (`LabelTargets`), how buildings that hide units are drawn (`HiddenUnits`, whose
+    setting is called `hidden_units` in the frame's environment as well), which way the light fades and the film's bars
+    move. A model that is not there is `None` everywhere. The render states' enums have no numbers of the old driver any
+    more, and seven blend factors that no draw asks for are gone. The comments of the scene and the effects say what the
+    code does; the addresses and class names of the original are gone where they explained nothing.
+    - For a mod later: nothing changes. No table names any of these values.
+23. Done. The game's camera holds its two units by their ids (`CameraSlot`, `Option<SavedUnitId>`), and its update says
+    what is left to do (`CameraUpdate`) instead of a number and a size beside it.
+24. Done. What an effect may lack is an `Option` or a variant instead of a flag beside a value that then means nothing:
+    a tag point, the icons' unit, a goal's target. The rain's thunder and a unit's command have types as well.
+25. Done. The terrain plan of a frame (`renderer/terrain_visible.rs`) says what it holds: a corner is a point of the window,
+    of the skirt or of a cliff, a row of tiles is a `TileRow`, the cliffs' directions and the ground's sets are types.
+    The click's choice ranks by `PickPriority`, an effect's region is an `Option`.
+26. Done. The detail of a model is a `ModelDetail`, and the selection rings are lists of their shades instead of arrays with
+    a count. A smoke's tick has its unit as `Option<SmokeUnit>`.
+27. Done. The lints against needless casts run on every system in `ee_render`. They were off outside Windows because of
+    `c_long`; nothing uses it any more, and only GitHub's Windows job showed the faults.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
@@ -555,6 +581,15 @@ The second and third group, against the first, paced, on the same base:
 - `seen-through`: only `seen-through-mid` differs (9694 pixels, at most 50 levels), on purpose: what is far is blended
   first. The owner has seen the pair of pictures and said yes.
 - The scaffolding of a remembered building shows in no picture; it rests on its unit test.
+
+Steps 14 to 20 against the flag's repair (505ef0e8f9), paced, on the same base: all sets, 89 pictures, are the same, with
+the editor, `seen-through` and `remembered` with the mod's textures.
+
+Steps 21 to 27 against the same pictures (25 December 2026, with everything of batch 32 in the program): 91 of 92 pictures
+are the same, those of units and buildings being placed among them. `stone-volcano-later` differs in 843 pixels by at most
+3 levels. It is the variation described above: of three runs of the new program one is byte for byte the old picture, and
+the program without step 26 makes the other form as well. Two games of 45 minutes (seeds 2 and 3) have the same
+checksums as batch 32's.
 
 The set `effects` did not notice that the turning parts of effects had lost their models (PORT_LEARNINGS.md, "A square
 without ground under every rally flag"). Both sides had the fault, and a comparison shows only what changed. So a new

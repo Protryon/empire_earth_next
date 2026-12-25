@@ -151,7 +151,7 @@ struct Class {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Binding {
+pub(super) struct Binding {
     owner: PlayerId,
     class: Option<Class>,
     previous: Option<SavedUnitId>,

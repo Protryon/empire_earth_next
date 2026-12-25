@@ -4,6 +4,7 @@
 //! - [`ClassId`]: a unit type, the fixed unit-class table index (`u16`), no generation.
 //! - [`TechnologyId`]: a technology by its `id` in the data.
 //! - [`FamilyId`]: a family of unit types by its row in the data.
+//! - [`AreaEffectId`]: an area effect by its row in the data.
 //! - [`CalamityId`]: a calamity by its row in the data.
 //! - [`PlayerId`]: fixed player slot (`0..17`), no generation.
 //! - [`LobbySeat`]: a line of the lobby (`0..16`); [`NetSlot`]: a machine of a network game.
@@ -16,7 +17,7 @@
 //! pointers.
 
 pub use ee_base::net_slot::NetSlot;
-pub use ee_data::ids::{CalamityId, ClassId, FamilyId, TechnologyId};
+pub use ee_data::ids::{AreaEffectId, CalamityId, CivPower, CivUpgrade, ClassId, FamilyId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
 use core::fmt;

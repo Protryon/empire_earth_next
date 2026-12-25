@@ -108,7 +108,7 @@ fn dump(log: &ChatLog) -> String {
             e.colour[0].to_bits(),
             e.colour[1].to_bits(),
             e.colour[2].to_bits(),
-            e.kind,
+            e.kind.number(),
             e.time,
             s(&e.name),
             s(&e.text)
@@ -148,7 +148,7 @@ fn golden_chat_log() {
                     colour: [bits(0), bits(1), bits(2)],
                     name: q[0].clone().into_bytes(),
                     text: q[1].clone().into_bytes(),
-                    kind: tail[1].parse().unwrap(),
+                    kind: ChatKind::from_number(tail[1].parse().unwrap()),
                     time: tail[0].parse().unwrap(),
                 });
             }

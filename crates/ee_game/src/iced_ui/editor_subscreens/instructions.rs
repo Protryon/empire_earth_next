@@ -25,7 +25,7 @@ impl EditorSubscreensScreen {
         let y = TOPS[index];
         let bounds = Rectangle { x: 20.0, y, width: 965.0, height: 120.0 };
         let design = theme::DESIGN.height;
-        let font = self.fonts.control(ControlFont::global(FONT_U531938), bounds, 2.0, design, design)?;
+        let font = self.fonts.control(ControlFont::global(FONT_ARIAL14), bounds, 2.0, design, design)?;
         let geometry = TextBoxGeometry {
             rect: UiRect::new(20.0, y, 1004.0, y + 120.0),
             border: 2,

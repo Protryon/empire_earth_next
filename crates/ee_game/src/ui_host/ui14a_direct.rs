@@ -387,8 +387,12 @@ pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> Fa
 pub(crate) fn mm_send_flare(x: i64, y: i64) {
     send(M::SendFlare, &[long(x), long(y)]);
 }
-/// `EENewMRecord(EndCinematic, {gWorld.saved_game_speed})`.
+/// `EENewMRecord(EndCinematic, {gWorld.saved_game_speed})`. The host alone skips a cinematic: it would not take the order
+/// from a client (`players_send` in `ee_sim::netmsg::session`).
 pub(crate) fn ev_end_cinematic(sim_world: &ee_sim::World) {
+    if crate::gamecpp::net::global().is_client() {
+        return;
+    }
     send(M::EndCinematic, &[V::float(sim_world.world_record.saved_game_speed)]);
 }
 pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
@@ -1195,7 +1199,7 @@ pub(crate) fn update_command(
     sim_world: &mut ee_sim::World,
 ) {
     use crate::hud::hud_views;
-    use crate::iced_ui::{hud::CTL_COMMAND_UNITS, hud_model};
+    use crate::iced_ui::{hud::Control, hud_model};
     use crate::input::input_direct;
     use crate::input::{command_units::gesture::Gesture, cu_direct as cu};
     use crate::ui_host::obj_direct;
@@ -1235,7 +1239,7 @@ pub(crate) fn update_command(
             };
             if let Some(camera) = begin.filter(|_| drag.slot.is_none()) {
                 drag = Gesture::new(
-                    CTL_COMMAND_UNITS,
+                    Control::CommandUnits.number(),
                     owner.camera.viewport().view_rectangle,
                     #[cfg(not(test))]
                     camera,

@@ -49,7 +49,18 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
     let citizen = world.tech_mut().prepare_node(epoch);
     world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
     world.tech_mut().index_database_node(epoch, 0, citizen);
-    let owner = world.player_key(slot());
+    let store = WorldStore::new(world);
+    enlist_pair(&store, first_class);
+    store
+}
+
+fn enlist(store: &WorldStore) {
+    enlist_pair(store, CLASS);
+}
+
+/// Give the player two new units with these numbers.
+fn enlist_pair(store: &WorldStore, first_class: ClassId) {
+    let owner = store.inspect(|world| world.player_key(slot()));
     let actors = [A, B].map(|id| {
         let mut actor = Box::new(Unit::new(true));
         actor.rts.player = Some(slot());
@@ -59,17 +70,17 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
         actor.rts.unit_id = id;
         actor.unit.unit_class = Some(if id == A { first_class } else { CLASS });
         actor.unit.hit_points = 100;
-        let (key, handle) = world.units_mut().insert(actor, false);
-        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
-        (key, handle)
+        store.update(|world| {
+            let (key, handle) = world.units_mut().insert(actor, false);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
+            (key, handle)
+        })
     });
-    let store = WorldStore::new(world);
-    let refs = refs_of(&store, owner).unwrap();
+    let refs = refs_of(store, owner).unwrap();
     for (key, handle) in actors {
-        with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, handle, true, sim_world)));
+        with_ref(&refs, |p| store.update(|sim_world| p.add_unit(store, handle, true, sim_world)));
         store.update(|world| assert_eq!(world.units_mut().release_holder(key), Some(2)));
     }
-    store
 }
 
 fn check(store: &WorldStore, lists: [Vec<u32>; 3], holders: [u32; 2]) {
@@ -93,6 +104,45 @@ fn save(store: &WorldStore) -> Vec<u8> {
 /// The weather manager a test numbers so.
 fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
     ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
+}
+
+/// A person who takes a computer player's seat in a scenario gets a copy of its units, with their numbers.
+#[test]
+fn units_that_come_back_with_the_numbers_of_the_dead_start_with_their_own_holders() {
+    let store = registered();
+    let player = store.inspect(|w| w.player_key(slot())).unwrap();
+    store.update(|sim_world| ee_sim::units::player_roster::make_way(&store, player, sim_world));
+    store.inspect(|w| assert!([A, B].iter().all(|&id| w.units().get_by_saved(SavedUnitId::new(id)).is_none())));
+    enlist(&store);
+    check(&store, [vec![], vec![A, B], vec![]], [2, 2]);
+    store.update(|sim_world| update_active_units(&store, sim_world));
+    check(&store, [vec![A, B], vec![], vec![]], [3, 3]);
+}
+
+/// The points of a town's patrol wait to join their player when the person's copy takes the player's place.
+#[test]
+fn a_unit_that_still_waits_to_join_its_player_dies_with_the_others() {
+    let store = registered();
+    let player = store.inspect(|w| w.player_key(slot())).unwrap();
+    let mut point = Box::new(Unit::new(true));
+    point.rts.player = Some(slot());
+    point.rts.tile_xy = Some([1, 1]);
+    point.rts.is_valid = true;
+    point.rts.object_kind = ObjectKind::ComplexUnit;
+    point.rts.unit_id = u32::MAX;
+    point.unit.unit_class = Some(CLASS);
+    point.unit.hit_points = 100;
+    let point = store.update(|world| {
+        let (key, handle) = world.units_mut().insert(point, false);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
+        world.player_mut(slot()).unwrap().lists.as_mut().unwrap().pending.push(handle);
+        handle
+    });
+    store.update(|sim_world| ee_sim::units::player_roster::make_way(&store, player, sim_world));
+    store.inspect(|w| {
+        assert!(w.units().get_by_handle(point).is_none_or(|unit| !unit.rts.is_valid));
+        assert!(w.player(slot()).unwrap().lists.as_ref().unwrap().pending.is_empty());
+    });
 }
 
 #[test]
@@ -255,7 +305,10 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
 #[test]
 fn saved_and_network_selections_resume_shared_formation_orders() {
     use ee_sim::{
-        formations::units::{formation_fields_in, formation_fields_mut_in},
+        formations::{
+            units::{formation_fields_in, formation_fields_mut_in},
+            FormationKind,
+        },
         message_ids::GameMessageKind,
         netmsg::{
             batch::FastSelection,
@@ -277,9 +330,9 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
             AcceptedSelection::decode(1, kind, &mut fields, &id.to_le_bytes(), false).unwrap().apply(store, sim_world)
         });
     }
-    fn formation(store: &WorldStore, kind: i32) {
+    fn formation(store: &WorldStore, kind: FormationKind) {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
-        Record::new(FORM, &mut fields).set_i32(1, kind);
+        Record::new(FORM, &mut fields).set_i32(1, kind as i32);
         let order = AcceptedCommand::decode(1, FORM, &mut fields).unwrap();
         store.update(|w| order.apply_in(w));
     }
@@ -304,7 +357,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
     select(&source, SELECT, B);
     select(&source, RECALL, 0);
     source.update(|sim_world| FastSelection::copy_local(&source, sender, sim_world));
-    formation(&source, 6);
+    formation(&source, FormationKind::InwardCircle);
     source.update(|w| {
         let active = w.player(slot()).unwrap().objects.active_group;
         let handle = w.groups().get(active).unwrap().formation;
@@ -339,17 +392,17 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
             let active = w.groups().get(p.active_group).unwrap();
             assert_eq!(active.formation, saved.formation);
             let f = formation_fields_in(w, active.formation);
-            assert_eq!((f.kind, f.center, f.min_radius), (6, [5., 7., 11.], 2.5));
+            assert_eq!((f.kind, f.center, f.min_radius), (FormationKind::InwardCircle, [5., 7., 11.], 2.5));
         });
         assert_eq!(save(store), bytes);
         check(store, [vec![A, B], vec![], vec![]], [6, 3]);
-        formation(store, 3);
+        formation(store, FormationKind::StaggeredLine);
         select(store, SELECT, B);
         select(store, RECALL, 0);
         store.inspect(|w| {
             let p = &w.player(slot()).unwrap().objects;
             let active = w.groups().get(p.active_group).unwrap();
-            assert_eq!(formation_fields_in(w, active.formation).kind, 3);
+            assert_eq!(formation_fields_in(w, active.formation).kind, FormationKind::StaggeredLine);
             assert_eq!(active.units, [w.units().get_by_saved(SavedUnitId::new(A)).unwrap().key().unwrap()]);
         });
     }

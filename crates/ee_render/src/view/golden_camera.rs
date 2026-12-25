@@ -120,7 +120,7 @@ struct Mesh {
     seed: u32,
     tiles: Vec<Row>,
     points: Vec<Row>,
-    planes: EeGfxEdgePlanes,
+    planes: EdgePlanes,
 }
 
 impl Mesh {
@@ -283,14 +283,8 @@ impl World {
         let raw: Vec<GeTmRow<()>> = tiles.iter().map(|r| GeTmRow::span(r.start as _, r.count as _)).collect();
         let p = edge_planes(&raw);
         let seed = self.rng.r();
-        self.mesh = Mesh {
-            w,
-            h,
-            seed,
-            tiles,
-            points,
-            planes: EeGfxEdgePlanes { front: p[0], back: p[1], left: p[2], right: p[3] },
-        };
+        self.mesh =
+            Mesh { w, h, seed, tiles, points, planes: EdgePlanes { front: p[0], back: p[1], left: p[2], right: p[3] } };
         let l = &mut self.log;
         l.t("mesh");
         l.i(w as i64);
@@ -543,7 +537,7 @@ impl World {
     }
     fn build_view(&mut self, step: f32) -> GeTransformation {
         let c = &self.cam;
-        let pose = EeGfxCameraPose {
+        let pose = CameraPose {
             view_start: c.q014,
             view_end: c.q04c,
             offset_start: c.q024,
@@ -561,7 +555,7 @@ impl World {
         let mut camera = Ge3DPoint::default();
         let v = &self.vp;
         if !self.g.ortho {
-            rays = Some(EeGfxCameraRays {
+            rays = Some(CameraRays {
                 center: screen_line(v, v.x_center, v.y_center),
                 top: screen_line(v, v.x_center, v.y_center + v.half_height),
                 bottom: screen_line(v, v.x_center, v.y_center - v.half_height),
@@ -641,7 +635,7 @@ impl World {
     }
     fn update(&mut self, elapsed: f32) {
         let c = &mut self.cam;
-        let mut s = EeGfxCameraStep {
+        let mut s = CameraStep {
             fraction: c.fraction,
             rate: c.rate,
             wait: c.wait,
@@ -653,7 +647,7 @@ impl World {
         c.fraction = s.fraction;
         c.waited = s.waited;
         c.changed = s.changed;
-        if action == CAMERA_STEP_NEXT_KEY {
+        if action == CameraAction::NextKey {
             // NextKey
             c.path_index += 1;
             if c.path_index < c.keys.len() as i32 {
@@ -667,7 +661,7 @@ impl World {
             }
             return;
         }
-        if action == CAMERA_STEP_DONE {
+        if action == CameraAction::Stay {
             return;
         }
         if !self.g.ortho {
@@ -700,7 +694,7 @@ fn camera_matches_the_cpp_golden() {
     let mut golden = GOLDEN.lines();
     let mut w = World {
         rng: Rng(1),
-        mesh: Mesh { w: 1, h: 1, seed: 0, tiles: Vec::new(), points: Vec::new(), planes: EeGfxEdgePlanes::default() },
+        mesh: Mesh { w: 1, h: 1, seed: 0, tiles: Vec::new(), points: Vec::new(), planes: EdgePlanes::default() },
         vp: GeViewport::default(),
         g: Globals::default(),
         cam: Cam {

@@ -232,9 +232,9 @@ pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags:
     ee_base::plat_core::message::show_message(title, text, flags);
 }
 /// Whether the campaign file loads.
-pub(crate) fn campaign_loads(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
+pub(crate) fn campaign_loads(file: &[u8]) -> bool {
     let mut campaign = crate::campaign::Campaign::new();
-    crate::campaign::campaign_load(&mut campaign, file, &mut None, false, sim_world)
+    crate::campaign::campaign_load(&mut campaign, file, &mut None, false)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -376,10 +376,10 @@ pub(crate) fn window_os_op(owner: &crate::sim_world::WorldCell, op: u8) {
 /// Draws the effects of `queue` in the graphics system the caller holds, in the effects' scene block.
 pub(crate) fn effect_queues_draw_in(
     g: &mut ee_render::renderer::system::System,
-    queue: ee_render::gfx::effect_draw::EffectQueue,
+    queue: ee_render::effects::draw::EffectQueue,
 ) {
     g.begin_block(ee_render::renderer::RecordTarget::Effects);
-    ee_render::gfx::effect_obj::queues_draw(g, queue);
+    ee_render::effects::effect::queues_draw(g, queue);
     g.end_block(ee_render::renderer::RecordTarget::Effects);
 }
 

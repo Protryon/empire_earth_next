@@ -93,6 +93,26 @@ impl<T> ThreadSlot<T> {
     }
 }
 
+/// The threads that the client and the server run on. The recorded sessions tell them apart by these numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommThread {
+    ClientMain = 4,
+    ClientReceive = 5,
+    ServerMain = 7,
+    ServerSend = 8,
+}
+
+impl CommThread {
+    /// The thread's name for the system.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ClientMain | Self::ServerMain => "CommMain",
+            Self::ClientReceive => "CommRecv",
+            Self::ServerSend => "CommSend",
+        }
+    }
+}
+
 /// What a started thread runs; it holds the object it works on.
 pub type ThreadBody = Box<dyn FnOnce() + Send>;
 
@@ -139,8 +159,8 @@ pub trait QHost {
     fn event_clear(&self, e: &Self::Event);
     /// `TSEvent::Wait`
     fn event_wait(&self, e: &Self::Event, timeout: Option<Duration>) -> Wait;
-    /// `TSScheduler::CreateThread` of `kind` over `body`: None when it could not start
-    fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<Self::Thread>;
+    /// `TSScheduler::CreateThread` over `body`: None when it could not start
+    fn thread_new(&self, thread: CommThread, body: ThreadBody) -> Option<Self::Thread>;
     /// `TSScheduler::DestroyThread`
     fn thread_free(&self, t: Self::Thread);
     fn msg_export_size(&self, m: &Self::Msg) -> u32;

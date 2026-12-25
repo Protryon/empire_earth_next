@@ -12,7 +12,7 @@ use crate::net::handles::{NetError, Slot};
 use crate::net::message_io::{MessageIo, QueueAdapter};
 use crate::net::native;
 use crate::net::protocol::Plugin;
-use crate::net::qhost::{Message, QHost, ThreadBody, Wait, WaitAny};
+use crate::net::qhost::{CommThread, Message, QHost, ThreadBody, Wait, WaitAny};
 use ee_base::engine_message::EngineMessageKind as Kind;
 use ee_base::net_slot::NetSlot;
 
@@ -89,8 +89,8 @@ impl<M: Message> QHost for ClientAdapter<M> {
     fn event_wait(&self, e: &native::Event, timeout: Option<Duration>) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
-        self.q.thread_new(kind, name, body)
+    fn thread_new(&self, thread: CommThread, body: ThreadBody) -> Option<native::Thread> {
+        self.q.thread_new(thread, body)
     }
     fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
@@ -114,8 +114,8 @@ impl<M: Message> ClientHost for ClientAdapter<M> {
     fn wait_any_real(&self, events: &[&native::Event], timeout: Option<Duration>) -> WaitAny {
         native::wait_any_real(events, timeout)
     }
-    fn thread_priority(&self, t: &native::Thread) {
-        native::thread_priority(t)
+    fn time_critical(&self) {
+        native::time_critical()
     }
     /// The plug-in takes the timeout as its network adapter.
     fn connect(&self, name: &[u8], event: &native::Event, timeout: u32) -> Result<Connection, ProtocolError> {

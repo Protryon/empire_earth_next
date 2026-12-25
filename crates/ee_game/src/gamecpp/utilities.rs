@@ -82,7 +82,7 @@ pub fn report_load_failure(message: &CStr, expected: Option<&ErrorChecksum>, sim
         {
             let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
             // The diagnostic list is hidden. Only the load-failure line (0x1c) ever receives text.
-            crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_ERROR_LOG, &text[..end]);
+            crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::Control::ErrorLog, &text[..end]);
         }
     }
 }
@@ -322,6 +322,30 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
             super::post_action(super::app_direct::remove_player_action(NetSlot::Host, true));
         }
     }
+}
+
+/// This machine is in a game over the network, as its host or a client.
+pub(crate) fn in_network_game() -> bool {
+    let net = super::net::global();
+    net.is_multiplayer()
+        && if net.is_client() {
+            net.client.is_some_and(|client| client.is_connected())
+        } else {
+            matches!(net.game_state(), GameState::Open | GameState::Running | GameState::Paused)
+        }
+}
+
+/// Exit Game for a player who closes the window. Whether the removal comes back in a tick (`UiSignal::CancelGame`): a
+/// host whose game has not begun turns its clients away at once.
+pub(crate) fn leave_network_game(sim_world: &mut ee_sim::World) -> bool {
+    if !in_network_game() {
+        return false;
+    }
+    eprintln!("the window is closed in a network game: leaving it");
+    let net = super::net::global();
+    let answered = net.is_client() || net.game_state() != GameState::Open;
+    exit_game(sim_world);
+    answered
 }
 
 #[cfg(test)]

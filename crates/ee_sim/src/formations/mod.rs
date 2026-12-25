@@ -52,11 +52,54 @@ pub struct EeFormationWedge {
     pub count: u32,
 }
 
+ee_data::with_from_id! {
+    /// The formations a group can take. The numbers are those of saves, orders and recorded games.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+    pub enum FormationKind {
+        #[default]
+        ShortLine = 0,
+        LongLine = 1,
+        LooseLine = 2,
+        StaggeredLine = 3,
+        DeepWedge = 4,
+        ShallowWedge = 5,
+        InwardCircle = 6,
+        OutwardCircle = 7,
+    }
+}
+
+impl FormationKind {
+    pub const ALL: [Self; 8] = [
+        Self::ShortLine,
+        Self::LongLine,
+        Self::LooseLine,
+        Self::StaggeredLine,
+        Self::DeepWedge,
+        Self::ShallowWedge,
+        Self::InwardCircle,
+        Self::OutwardCircle,
+    ];
+
+    pub fn is_circle(self) -> bool {
+        matches!(self, Self::InwardCircle | Self::OutwardCircle)
+    }
+}
+
+ee_data::with_from_id! {
+    /// Where the members of a circle look. The numbers are those of recorded games.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CircleFacing {
+        /// The way the formation looks.
+        Forward = 0,
+        Inward = 1,
+        Outward = 2,
+    }
+}
+
 /// An `EEFCircle`'s members that `Place` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeFormationCircle {
-    /// 0: the formation heading, 1: facing the centre, 2: facing out
-    pub mode: i32,
+    pub facing: CircleFacing,
     pub half_arc: f32,
     pub min_radius: f32,
 }
@@ -306,41 +349,38 @@ pub fn circle_place(frame: &EeFormationFrame, circle: &EeFormationCircle, radii:
             rotated = true;
         }
         let position = add(frame.center, transformation.apply([0.0, distance, 0.0]));
-        let heading = match circle.mode {
-            0 => frame.heading,
-            1 => heading_between(position, frame.center),
-            2 => heading_between(frame.center, position),
-            _ => 0.0,
+        let heading = match circle.facing {
+            CircleFacing::Forward => frame.heading,
+            CircleFacing::Inward => heading_between(position, frame.center),
+            CircleFacing::Outward => heading_between(frame.center, position),
         };
         slots.push(EeFormationSlot { position, heading, unit: j as u32 });
     }
     slots
 }
 
-/// The presets of `EEFormation::Create` (types 0-7) and their constructor arguments.
+/// The presets of `EEFormation::Create` and their constructor arguments.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Preset {
     /// spacing, depth, count, rows (`inRows`, stored + 1)
     Line(f32, f32, i32, i32),
     /// spacing, angle, count
     Wedge(f32, f32, u32),
-    /// mode
-    Circle(i32),
+    Circle(CircleFacing),
 }
 
-/// The preset of a formation type, `None` for a type `Create` does not make.
-pub fn preset(kind: i32) -> Option<Preset> {
-    Some(match kind {
-        0 => Preset::Line(1.0, 0.0, 5, 5),
-        1 => Preset::Line(1.0, 0.0, 10, 5),
-        2 => Preset::Line(2.0, 0.0, 5, 5),
-        3 => Preset::Line(1.5, 0.75, 5, 5),
-        4 => Preset::Wedge(1.0, 0.785398185, 0x15),
-        5 => Preset::Wedge(1.0, 1.39626348, 0x15),
-        6 => Preset::Circle(1),
-        7 => Preset::Circle(2),
-        _ => return None,
-    })
+/// The preset of a formation.
+pub fn preset(kind: FormationKind) -> Preset {
+    match kind {
+        FormationKind::ShortLine => Preset::Line(1.0, 0.0, 5, 5),
+        FormationKind::LongLine => Preset::Line(1.0, 0.0, 10, 5),
+        FormationKind::LooseLine => Preset::Line(2.0, 0.0, 5, 5),
+        FormationKind::StaggeredLine => Preset::Line(1.5, 0.75, 5, 5),
+        FormationKind::DeepWedge => Preset::Wedge(1.0, 0.785398185, 0x15),
+        FormationKind::ShallowWedge => Preset::Wedge(1.0, 1.39626348, 0x15),
+        FormationKind::InwardCircle => Preset::Circle(CircleFacing::Inward),
+        FormationKind::OutwardCircle => Preset::Circle(CircleFacing::Outward),
+    }
 }
 
 #[cfg(test)]

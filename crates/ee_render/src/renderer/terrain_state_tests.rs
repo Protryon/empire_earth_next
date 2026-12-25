@@ -122,7 +122,7 @@ fn a_frame_lists_its_materials_by_texture() {
     r.update_visible_terrain(&terrain, &v, false);
     assert!(!r.terrain_materials.is_empty() && r.plan().num_visible_tiles > 0);
     assert_eq!(r.terrain_materials, r.plan().materials);
-    assert_eq!(r.visible_rows().len(), r.plan().rows.len() / 3);
+    assert_eq!(r.visible_rows().len(), r.plan().rows.len());
     assert!(!r.visible_rows().is_empty());
     assert_eq!(r.visible_bottom_left(), (r.plan().bottom_left_x, r.plan().bottom_left_y));
     // the map: one entry per texture, in id order, at its first index
@@ -135,7 +135,7 @@ fn a_frame_lists_its_materials_by_texture() {
     // the fog of war writes the visible points' visibility
     r.update_fog_of_war(&terrain, true);
     assert!(r.terrain_visibility.contains(&1.0));
-    let [y, first, _] = r.visible_rows()[0];
+    let TileRow { y, first, .. } = r.visible_rows()[0];
     let (x0, y0) = r.visible_bottom_left();
     assert_eq!(r.point_visibility(first as u32 - x0, y as u32 - y0), Some(1.0));
     // the next frame rebuilds the lists

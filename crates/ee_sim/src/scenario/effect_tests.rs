@@ -84,10 +84,10 @@ impl Host for World {
     fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
         match op {
             ScenarioRead::NumPlayers => self.players as i64,
-            ScenarioRead::PlayerExists(a) => (0..self.players).contains(&a) as i64,
-            ScenarioRead::PlayerHuman(a) => (a == 1) as i64,
-            ScenarioRead::PlayerComputer(a) => (a >= 2) as i64,
-            ScenarioRead::PlayerId(a) => a as i64,
+            ScenarioRead::PlayerExists(a) => (i32::from(a.raw()) < self.players) as i64,
+            ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
+            ScenarioRead::PlayerComputer(a) => (a.raw() >= 2) as i64,
+            ScenarioRead::PlayerId(a) => a.raw().into(),
             ScenarioRead::Enemy(a, b) => (a != b) as i64,
             ScenarioRead::CaptureSeed => -1,
             ScenarioRead::ClassSelectable(a) => (a != 99) as i64,
@@ -114,12 +114,17 @@ impl Host for World {
     }
     fn set_player_attribute(
         &mut self,
-        player: i32,
+        player: crate::ids::PlayerId,
         change: crate::scenario::player::SetAttribute,
         _sim_world: &mut crate::World,
     ) {
-        self.log
-            .push(format!("player {player} SetAttribute({}, {}, {})", change.attribute, change.mode, change.amount));
+        self.log.push(format!(
+            "player {} SetAttribute({}, {}, {})",
+            player.raw(),
+            change.attribute,
+            change.mode,
+            change.amount
+        ));
     }
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)
@@ -144,8 +149,8 @@ impl Host for World {
             turns: true,
             tile: (u.x != -10000).then_some((u.x as i32, u.y as i32)),
             on_tile: u.x != -10000,
-            player: u.player as i32,
-            player_index: u.player as i32,
+            player: crate::ids::PlayerId::from_index(u.player as usize),
+            player_index: crate::ids::PlayerId::from_index(u.player as usize),
             unit_type: ClassId::new(u.ty as u16),
             category: Some(u.category),
             command: u.command,

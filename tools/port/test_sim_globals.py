@@ -24,7 +24,7 @@ class CensusTests(unittest.TestCase):
         sites = rows('', **{'units/player.rs': """
             static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = init();
             static OTHER: std::sync::OnceLock<&'static dyn PlayerServices> = init();
-        """, 'units/pm.rs': """
+        """, 'units/pm/steps.rs': """
             static MODELS: [Kind; 12] = init();
             static EXTRA: [Kind; 12] = init();
             static LOCK: Mutex<[Kind; 12]> = init();

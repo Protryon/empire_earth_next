@@ -14,7 +14,7 @@ use crate::rts::minimap::WorkingMap;
 use crate::sim_world::WorldScope;
 use ee_base::fs::{FsFile as _, FsWrite, GameFile, ResultCode as _};
 use ee_base::plat_core::time::SystemTimer;
-use ee_base::ts::{Event, MessageThread};
+use ee_base::ts::{Event, MessageThread, ThreadPriority};
 use std::sync::{Arc, OnceLock};
 
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class. The UI and the
@@ -238,8 +238,12 @@ pub trait PhysicsPlat {
     fn event_set(&mut self, event: &Event);
     fn event_clear(&mut self, event: &Event);
     fn event_wait(&mut self, event: &Event, timeout: u32) -> i32;
-    fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, worker: Arc<EePhysicsObject>) -> i32;
-    fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32;
+    fn thread_new(
+        &mut self,
+        slot: &mut Option<Arc<MessageThread>>,
+        worker: Arc<EePhysicsObject>,
+        priority: ThreadPriority,
+    ) -> i32;
     fn thread_receive(
         &mut self,
         thread: Option<&MessageThread>,
@@ -339,7 +343,7 @@ pub fn construct<P: PhysicsPlat>(
     p: &mut P,
     worker: &Arc<EePhysicsObject>,
     default_ticks_per_second: i32,
-    priority: ee_base::ts::ThreadPriority,
+    priority: ThreadPriority,
     sim_world: &mut ee_sim::World,
 ) {
     let f = &worker.rts;
@@ -356,11 +360,11 @@ pub fn construct<P: PhysicsPlat>(
     f.slow_playback.set(true);
     // The thread waits for start_thread_main_loop before it reads thread.
     let mut thread = None;
-    let r = p.thread_new(&mut thread, Arc::clone(worker));
-    let thread = thread.map(|thread| &**f.thread.get_or_init(|| thread));
+    let r = p.thread_new(&mut thread, Arc::clone(worker), priority);
+    if let Some(thread) = thread {
+        f.thread.get_or_init(|| thread);
+    }
     p.verify(r == OK, 81, b"TSScheduler::CreateThread(this->mThread, RTSPhysics::Main, (void*)this) == keseOK");
-    let r = p.thread_set_priority(thread, priority);
-    p.verify(r == OK, 82, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
     p.event_wait(&f.thread_created, u32::MAX);
 }
 
@@ -389,7 +393,8 @@ pub fn load<P: PhysicsPlat>(
     r
 }
 
-/// The record's fields, each set as soon as it is read.
+/// The record's fields, each set as soon as it is read, the timer's together. A game that is saved has a timer that runs
+/// and a thread that goes on.
 fn read_record(
     physics: &EePhysicsObject,
     file: &mut GameFile,
@@ -399,12 +404,18 @@ fn read_record(
     install_gameplay_seed(physics.owner, &physics.shared, file.read_u32()?, sim_world);
     f.l28.set(file.read_u32()?);
     let _running = file.read_bool()?;
-    physics.shared.clock.set_timer_seconds(file.read_f32()?);
-    f.timer_interval.set(file.read_u32()?);
-    f.ticks_per_second.set(file.read_u32()?);
+    let (seconds, interval, ticks_per_second) = (file.read_f32()?, file.read_u32()?, file.read_u32()?);
+    if !(seconds.is_finite() && seconds > 0.0) || ticks_per_second == 0 {
+        return Err(ee_base::fs::Error::Failed);
+    }
+    physics.shared.clock.set_timer_seconds(seconds);
+    f.timer_interval.set(interval);
+    f.ticks_per_second.set(ticks_per_second);
     f.ticks_run.set(file.read_u32()?);
     f.default_ticks_per_second.set(file.read_u32()?);
-    f.stop_thread.store(file.read_bool()?, Ordering::Release);
+    if file.read_bool()? {
+        return Err(ee_base::fs::Error::Failed);
+    }
     f.slow_playback.set(file.read_bool()?);
     Ok(())
 }
@@ -685,12 +696,18 @@ impl PhysicsPlat for Plat {
             WAIT_TIMEOUT
         }
     }
-    fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, worker: Arc<EePhysicsObject>) -> i32 {
+    fn thread_new(
+        &mut self,
+        slot: &mut Option<Arc<MessageThread>>,
+        worker: Arc<EePhysicsObject>,
+        priority: ThreadPriority,
+    ) -> i32 {
         let spawned = MessageThread::spawn_with(
             "simulation",
             0,
             |thread| *slot = Some(Arc::clone(thread)),
             move || {
+                ee_base::ts::set_priority(priority);
                 // Done is signaled from inside the loop. Retain the allocation
                 // until the loop has returned and released its record borrow.
                 main_loop(&mut Ffi, &mut Plat, &Physics::from_worker(worker));
@@ -702,10 +719,6 @@ impl PhysicsPlat for Plat {
             *slot = None;
             THREAD_NOT_CREATED
         }
-    }
-    fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32 {
-        thread.expect("live physics thread").set_priority(priority);
-        OK
     }
     fn thread_receive(
         &mut self,
@@ -772,7 +785,7 @@ use ee_base::seam::Live as Ffi;
 #[cfg(not(test))]
 pub struct PhysicsConfig {
     pub default_ticks_per_second: i32,
-    pub priority: ee_base::ts::ThreadPriority,
+    pub priority: ThreadPriority,
 }
 
 /// `RTSPhysics::RTSPhysics`.
@@ -848,13 +861,14 @@ mod tests {
                 self.waits.remove(0)
             }
         }
-        fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, _worker: Arc<EePhysicsObject>) -> i32 {
-            self.note("thread_new".into());
+        fn thread_new(
+            &mut self,
+            slot: &mut Option<Arc<MessageThread>>,
+            _worker: Arc<EePhysicsObject>,
+            priority: ThreadPriority,
+        ) -> i32 {
+            self.note(format!("thread_new({priority:?})"));
             *slot = None;
-            0
-        }
-        fn thread_set_priority(&mut self, _t: Option<&MessageThread>, p: ee_base::ts::ThreadPriority) -> i32 {
-            self.note(format!("priority({p:?})"));
             0
         }
         fn thread_receive(&mut self, _t: Option<&MessageThread>, m: &mut u32, _a: &mut usize, _b: &mut usize) -> i32 {
@@ -934,11 +948,11 @@ mod tests {
         let log = std::cell::RefCell::new(Vec::new());
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
-        construct(&mut p, &object, 15, ee_base::ts::ThreadPriority::Highest, &mut ee_sim::World::new());
+        construct(&mut p, &object, 15, ThreadPriority::Highest, &mut ee_sim::World::new());
         assert_eq!(f.default_ticks_per_second.get(), 15);
         assert!(f.slow_playback.get());
         assert_eq!(f.timer_interval.get(), 1000);
-        assert_eq!(log.borrow().join(" "), "plat:thread_new plat:priority(Highest) plat:event_wait(4294967295)");
+        assert_eq!(log.borrow().join(" "), "plat:thread_new(Highest) plat:event_wait(4294967295)");
         assert!(f.lock_timer().is_none(), "the timer starts with the game");
         let queued = save_request();
         let held = queued.watch();
@@ -983,6 +997,45 @@ mod tests {
         let r = load(&mut p, &other, seed_only.file(), &mut ee_sim::World::new());
         assert_eq!(r, ee_base::fs::Error::EndOfFile.code());
         assert_eq!(other.rts.l28.get(), before);
+    }
+
+    #[test]
+    fn a_saved_timer_that_stands_still_is_an_error() {
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
+        // the seconds of a tick, the ticks of a second, and whether the thread stops
+        for (seconds, ticks, stops, loads) in [
+            (0.025_f32, 40_u32, false, true),
+            (0.0, 40, false, false),
+            (-1.0, 40, false, false),
+            (f32::NAN, 40, false, false),
+            (f32::INFINITY, 40, false, false),
+            (0.025, 0, false, false),
+            (0.025, 40, true, false),
+        ] {
+            let mut world = ee_sim::World::new();
+            let object = Arc::new(EePhysicsObject { shared: world.shared.clone(), ..Default::default() });
+            let before = object.shared.clock.timer_seconds();
+            let mut memory = MemFile::new(64, 1);
+            let file = memory.file();
+            for word in [77, 0] {
+                file.write_u32(word).unwrap();
+            }
+            file.write_bool(false).unwrap();
+            file.write_f32(seconds).unwrap();
+            for word in [25, ticks, 0, 1] {
+                file.write_u32(word).unwrap();
+            }
+            file.write_bool(stops).unwrap();
+            file.write_bool(true).unwrap();
+            memory.with_state(|s| s.set_position(0, 0)).unwrap();
+            let r = load(&mut p, &object, memory.file(), &mut world);
+            assert_eq!(r == 0, loads, "{seconds} {ticks} {stops}");
+            assert!(!object.rts.stop_thread.load(Ordering::Acquire));
+            let speed = if loads || stops { seconds } else { before };
+            assert_eq!(object.shared.clock.timer_seconds(), speed);
+        }
     }
 
     #[test]

@@ -17,6 +17,7 @@ use ee_lobby_api::{
     ChatScope, GameMode as ApiMode, GameSettings as ApiSettings, GameStatus as ApiStatus, Id, Presence, ProblemCode,
     SkillLevel, SlotKind as ApiSlotKind, SlotPatch, UserSummary,
 };
+use ee_sim::ai::seat::ComputerEngine;
 
 use super::super::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
 use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, ShareRefusal};
@@ -724,7 +725,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 ApiSlotKind::Closed => ws::SlotKind::Closed,
                 // port: the computer's AI and own difficulty (none: the classic at the game's)
                 ApiSlotKind::Computer => ws::SlotKind::Computer(crate::computer_menu::ComputerChoice {
-                    engine: slot.computer_engine.unwrap_or(crate::cp_engine::CHOICE_CLASSIC as u8),
+                    engine: slot
+                        .computer_engine
+                        .map(|number| ComputerEngine::from_number(number.into()))
+                        .unwrap_or_default(),
                     difficulty: slot.computer_difficulty,
                 }),
                 ApiSlotKind::Human => match human(self) {
@@ -873,7 +877,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 };
                 // port: a computer's AI and own difficulty go with it
                 let (computer_engine, computer_difficulty) = match kind {
-                    ws::SlotKind::Computer(choice) => (Some(choice.engine), choice.difficulty),
+                    ws::SlotKind::Computer(choice) => (u8::try_from(choice.engine.number()).ok(), choice.difficulty),
                     _ => (None, None),
                 };
                 self.slot(

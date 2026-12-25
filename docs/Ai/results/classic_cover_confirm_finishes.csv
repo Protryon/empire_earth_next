@@ -1,0 +1,5 @@
+seed,seat,offset,policy,final_result,final_ms,verified_events,verified_ticks
+1876,1,0,holdLine,win,9910706,79790,10544
+1885,1,10,home,win,9468671,73035,10544
+1887,1,1,holdLine,win,10997411,69750,10544
+1887,1,10,home,win,9171131,61664,10544

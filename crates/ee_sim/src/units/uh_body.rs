@@ -25,7 +25,7 @@ pub enum Creation {
 
 #[derive(Default)]
 pub struct ResearchProperties {
-    pub kind: i32,
+    pub kind: Option<crate::tech_tree_ids::EETechKind>,
     pub hero: bool,
     pub epoch: bool,
     pub bundeswehr: bool,
@@ -53,10 +53,10 @@ impl ResearchProperties {
         let hero = super::tech_cases::node_class(world, Some(node))
             .and_then(|class| world.class(class))
             .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO);
-        let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+        let power = known::civ_power::BUNDESWEHR;
         let bundeswehr =
             world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisites[0].raw() == p.technology);
-        Self { kind: data.fields.kind, hero, bundeswehr, makes_unit: data.fields.makes_unit, epoch: false }
+        Self { kind: data.fields.kind(), hero, bundeswehr, makes_unit: data.fields.makes_unit, epoch: false }
     }
 }
 
@@ -234,8 +234,10 @@ pub fn goal_patrol_add_point<H: UhHost + ?Sized>(
 
 impl Target<'_> {
     #[cfg(not(test))]
-    pub(super) fn sender_id(&self, player: Option<PlayerHandle>) -> u32 {
-        crate::world::PlayerView::from_world_handle(self.world, player).map_or(0, |p| p.id())
+    pub(super) fn sender_id(&self, player: Option<PlayerHandle>) -> crate::ids::PlayerId {
+        crate::world::PlayerView::from_world_handle(self.world, player)
+            .and_then(|p| p.player_id())
+            .unwrap_or(crate::ids::PlayerId::GAIA)
     }
 
     pub(super) fn rally_attack(&self, id: u32, viewer: Option<PlayerHandle>, aircraft: Option<u32>) -> bool {

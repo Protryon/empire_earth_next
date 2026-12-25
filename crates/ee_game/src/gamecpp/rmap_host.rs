@@ -3,7 +3,7 @@ use super::db_media;
 use super::map_more as mx;
 use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
-use ee_sim::ids::{ClassId, MapHandle, PlayerHandle};
+use ee_sim::ids::{ClassId, MapHandle, PlayerHandle, PlayerId};
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
@@ -30,12 +30,12 @@ struct RmapWorld<'a> {
     inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
 
-/// `EERandomMap::CreateRandomMap` for `options`, `players`, `local_index`, `generator`, `seed`, `map`.
+/// `EERandomMap::CreateRandomMap` for `options`, `players`, `local_player`, `generator`, `seed`, `map`.
 pub(crate) fn create_random_map(
     owner: &crate::sim_world::WorldCell,
     start_epoch: i32,
     players: &[Option<PlayerHandle>],
-    local_index: u32,
+    local_player: Option<PlayerId>,
     generator: Option<&ee_sim::rmap::object::Generator>,
     (seed, map): (u32, MapHandle),
     out_location: &mut [f32; 3],
@@ -74,7 +74,7 @@ pub(crate) fn create_random_map(
         game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
         generator.create_teams(world, sim_world);
         let complete = game.generate(world, &mut generator, sim_world);
-        let start = generator.start_point(world.map, local_index, complete);
+        let start = generator.start_point(world.map, local_player, complete);
         let location = {
             let w = &mut *sim_world;
             start.publish(w)

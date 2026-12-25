@@ -1,7 +1,7 @@
 //! Saved control groups in the in-game HUD. The simulation and hotkeys publish the first unit's
 //! database icon; iced sends the group number and click modifiers without a toolkit button.
 
-use crate::iced_ui::hud::{CTL_CONTROL_GROUP_COUNT, CTL_CONTROL_GROUP_FIRST};
+use crate::iced_ui::hud::Control;
 use crate::ui_host::game_cpp::Cpp;
 use ee_sim::ids::UnitHandle;
 
@@ -20,13 +20,12 @@ fn face(c: &mut (impl Cpp + ?Sized), unit: Option<UnitHandle>, sim_world: &ee_si
 /// Hotkeys use the current selection before the simulation has processed a newly saved group.
 pub(crate) fn refresh(
     c: &mut (impl Cpp + ?Sized),
-    control: u32,
+    group: u32,
     from_selection: bool,
     record: impl FnOnce(u32, SavedGroup),
     sim_world: &ee_sim::World,
 ) -> bool {
-    let Some(group) = control.checked_sub(CTL_CONTROL_GROUP_FIRST) else { return false };
-    if group >= CTL_CONTROL_GROUP_COUNT as u32 || c.current_player(sim_world).is_none() {
+    if group >= Control::SAVED_GROUPS || c.current_player(sim_world).is_none() {
         return false;
     }
     let unit =

@@ -6,7 +6,7 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{CivUpgrade, PlayerId};
 use ee_sim::tech::civ::civ_count_in_category;
 
 use crate::civilization::civ_whole::{CivCatalog, CivGame};
@@ -18,7 +18,7 @@ use ee_base::string_ids::IDS_DEFAULT_CIVILIZATION;
 /// calls, which may ask the builder to format another upgrade.
 #[derive(Debug, Default)]
 pub(super) struct Choices {
-    pub upgrades: Vec<u32>,
+    pub upgrades: Vec<CivUpgrade>,
     pub points: i32,
     name: Vec<u8>,
 }
@@ -115,19 +115,19 @@ impl Editable {
     }
 
     /// `ComputeCost`: the upgrade's base cost, and its category's extra cost for each one picked.
-    fn cost_after<H: CivCatalog>(h: &mut H, upgrade: u32, picked: u32, sim_world: &ee_sim::World) -> i32 {
+    fn cost_after<H: CivCatalog>(h: &mut H, upgrade: CivUpgrade, picked: u32, sim_world: &ee_sim::World) -> i32 {
         let extra = h.extra_cost(upgrade, sim_world);
         h.base_cost(upgrade, sim_world).wrapping_add(extra.wrapping_mul(picked as i32))
     }
 
     /// `GetCost`: the cost given how many of its category are picked.
-    pub fn cost<H: CivCatalog>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
+    pub fn cost<H: CivCatalog>(&self, h: &mut H, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> i32 {
         let picked = self.picked_in_category(h, upgrade, sim_world);
         Self::cost_after(h, upgrade, picked, sim_world)
     }
 
     /// `GetRefund`: the cost with one fewer of its category picked.
-    pub fn refund<H: CivCatalog>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
+    pub fn refund<H: CivCatalog>(&self, h: &mut H, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> i32 {
         let picked = self.picked_in_category(h, upgrade, sim_world).saturating_sub(1);
         Self::cost_after(h, upgrade, picked, sim_world)
     }
@@ -140,7 +140,7 @@ impl Editable {
     }
 
     /// `PickedInCategory`: the upgrades of its category picked here and owned by the civilization.
-    pub fn picked_in_category<H: CivCatalog>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> u32 {
+    pub fn picked_in_category<H: CivCatalog>(&self, h: &mut H, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> u32 {
         let here = civ_count_in_category(upgrade, &self.choices().upgrades) as u32;
         let owned = civ_count_in_category(upgrade, &self.purchased(h, sim_world)) as u32;
         owned.wrapping_add(here)
@@ -177,9 +177,10 @@ impl Editable {
         }
     }
 
-    /// `AddUpgrade`: picked and paid when affordable (the unlimited creator: always, its cost counted as spent).
-    pub fn add_upgrade<H: CivGame>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> bool {
-        if upgrade == 0 {
+    /// `AddUpgrade`: picked and paid when affordable (the unlimited creator: always, its cost counted as spent). There
+    /// is no level 0.
+    pub fn add_upgrade<H: CivGame>(&self, h: &mut H, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> bool {
+        if upgrade.level() == 0 {
             return false;
         }
         // an unsigned long cost against the unsigned points left
@@ -197,7 +198,7 @@ impl Editable {
     }
 
     /// `RemoveUpgrade`: a picked upgrade dropped and refunded (the unlimited creator: taken off the points spent).
-    pub fn remove_upgrade<H: CivGame>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> bool {
+    pub fn remove_upgrade<H: CivGame>(&self, h: &mut H, upgrade: CivUpgrade, sim_world: &ee_sim::World) -> bool {
         if !self.choices().upgrades.contains(&upgrade) {
             return false;
         }
@@ -211,7 +212,7 @@ impl Editable {
     }
 
     /// `CopyUpgradeIDs`: the picked upgrades, then the civilization's purchased ones.
-    pub fn copy_upgrade_ids<H: CivGame>(&self, h: &mut H, sim_world: &ee_sim::World) -> Vec<u32> {
+    pub fn copy_upgrade_ids<H: CivGame>(&self, h: &mut H, sim_world: &ee_sim::World) -> Vec<CivUpgrade> {
         let mut ids = self.choices().upgrades.clone();
         ids.extend(self.civilization_upgrades(h, sim_world));
         ids
@@ -242,11 +243,11 @@ impl Editable {
     }
 
     /// `GetCivilizationUpgrades`: the civilization's purchased upgrades.
-    pub fn civilization_upgrades<H: CivGame>(&self, h: &mut H, sim_world: &ee_sim::World) -> Vec<u32> {
+    pub fn civilization_upgrades<H: CivGame>(&self, h: &mut H, sim_world: &ee_sim::World) -> Vec<CivUpgrade> {
         self.purchased(h, sim_world)
     }
 
-    fn purchased<H: CivCatalog>(&self, h: &mut H, sim_world: &ee_sim::World) -> Vec<u32> {
+    fn purchased<H: CivCatalog>(&self, h: &mut H, sim_world: &ee_sim::World) -> Vec<CivUpgrade> {
         self.read(|civ| h.purchased_upgrades(civ, sim_world))
     }
 }

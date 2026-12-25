@@ -1,0 +1,38 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -263,6 +263,7 @@
+ local function on_sortie(g, recs, view, sx, sy, range)
+     local line, now = g.line, view.time
+     if line.wall or not same_goal(g,line) or now-line.last > 25000 then return end
++    if now < (g.pause_until or 0) then return true end
+     local t = ai.unit(line.id)
+     if not t or (t.range or 0) + 50 >= range then return end
+     local threat, soldiers, closest, foe = 0, 0, 10000
+@@ -275,18 +276,21 @@
+         end
+     end
+     if not foe then return end
+-    if soldiers < 2 or closest > 81 then return end
+
+-    local x,y = view.town_x, view.town_y
+-    if not x or x < 0 or not ai.reach(sx,sy,x,y) then return end
++    if soldiers < 2 or closest > 81 or now < (g.break_again or 0) then return end
++    local dx,dy = view.town_x-sx,view.town_y-sy
++    local k = 12/math.max(1,math.sqrt(dx*dx+dy*dy))
++    local x,y = sx+round(dx*k),sy+round(dy*k)
++    local tile = ai.tile(x,y)
++    if not tile or not tile.explored or not ai.reach(sx,sy,x,y) or G.defended(G.defences_near(x,y,24,1),x,y) then return end
+     local ids = {}
+     for _, u in ipairs(recs) do
+         if not G.committed[u.id] then ids[#ids+1] = u.id end
+     end
+     if #ids == 0 or ai.move(ids,x,y,{forced=true}) ~= "ok" then return end
+-    G.retreat(view,nil,g)
+-    g.was_fighting, g.line, g.shelter = nil, nil, nil
+-    print(string.format("classic_lua fort.escape group=%d gun=%d target=%d at=%d,%d own=%d other=%d soldiers=%d n=%d to=%d,%d",
++    g.pause_until, g.break_again = now + 17000, now + 90000
++    g.was_fighting, g.aims = nil, {}
++    print(string.format("classic_lua fort.peel group=%d gun=%d target=%d at=%d,%d own=%d other=%d soldiers=%d n=%d to=%d,%d",
+         g.id,line.gun,t.id,sx,sy,g.strength,threat,soldiers,#ids,x,y))
+     return true
+ end

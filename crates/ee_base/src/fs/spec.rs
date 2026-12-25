@@ -718,7 +718,7 @@ impl FileSpec {
         }
         loop {
             let next = match &mut self.handle {
-                Handle::Search(search) => search.next_entry(),
+                Handle::Search(search) => Ok(search.next_entry()),
                 // `PlatFindNext` of a file handle
                 _ => Err(game_file::coded_error(io::ErrorKind::InvalidInput, win32::INVALID_HANDLE)),
             };
@@ -1353,6 +1353,51 @@ pub(crate) mod tests {
         assert_eq!(s.0.lock(), Err(Error::AlreadyExists));
         assert_eq!(s.0.unlock(), Ok(()));
         assert_eq!(s.0.basic_delete(), Ok(()));
+        crate::plat_core::test_remove_dir(&dir);
+    }
+
+    /// What the saved games' list does with a name: found by the pattern, opened, written over and deleted by the name
+    /// found. Windows' own search gave names in the machine's code page, which name no file as UTF-8.
+    #[test]
+    fn a_name_outside_ascii_is_listed_opened_saved_and_deleted() {
+        let dir = crate::plat_core::test_dir("spec_names");
+        let game = crate::plat_core::path::game_path(&dir).unwrap();
+        let (v, d) = (ByteText::from_bytes(&game[..2]), ByteText::from_bytes(&[&game[2..], b"\\"].concat()));
+        // the letters of a Western code page, of a Central European one and of none but Korea's
+        let names = ["R\u{e4}uber.ees", "\u{17b}ubr.ees", "\u{c81c}\u{ad6d}.ees"];
+        for name in names {
+            let mut save = spec(&v, &d);
+            save.0.file.assign_bytes(name.as_bytes());
+            assert_eq!(save.0.create(), Ok(()), "{name}");
+        }
+        let list = || {
+            let (mut folder, mut file, mut found) = (spec(&v, &d), spec(&v, &d), Vec::new());
+            let mut status = folder.0.first_file(c"*.ees", &mut file.0, &v, &d);
+            while status == Ok(()) {
+                found.push(file.0.file.bytes().to_vec());
+                status = folder.0.next_file(&mut file.0);
+            }
+            found
+        };
+        assert_eq!(list(), names.map(|name| name.as_bytes().to_vec()));
+        for name in list() {
+            let mut save = spec(&v, &d);
+            save.0.file.assign_bytes(&name);
+            let native = dir.join(std::str::from_utf8(&name).unwrap());
+            for contents in [&b"first save"[..], b"again"] {
+                assert_eq!(save.0.fopen(c"wb"), Ok(()));
+                assert_eq!(save.0.write_stream(contents), contents.len());
+                assert_eq!(save.0.close(), Ok(()));
+                assert_eq!(std::fs::read(&native).unwrap(), contents);
+            }
+            assert_eq!(save.0.open(FileAccess::Read), Ok(()));
+            assert_eq!(save.0.length(), Ok(5));
+            assert_eq!(save.0.close(), Ok(()));
+            assert!(native.is_file());
+            assert_eq!(save.0.basic_delete(), Ok(()));
+            assert!(!native.exists());
+        }
+        assert_eq!(list(), Vec::<Vec<u8>>::new());
         crate::plat_core::test_remove_dir(&dir);
     }
 }

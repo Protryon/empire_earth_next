@@ -88,14 +88,12 @@ fn replays_the_golden() {
     for (header, expected) in &blocks {
         let words: Vec<&str> = header.split(' ').collect();
         let code: u32 = words[2].parse().unwrap();
-        let open: i32 = words[3].parse().unwrap();
         let mut h = Captured::new(Replay { calls: expected.iter(), case: header });
-        let want = if code == ScenarioEvent::OpenCivBuilder.number() { open } else { 0 };
         if matches!(code, 0x2426 | 0x2427) {
             use crate::editor::{editor_effects_tests::replay_effect_radio, editor_tscreen::RadioAction};
             // Those two radios used to post form events. Replay their captured
-            // entity and expected result through the direct effect handler.
-            assert_eq!(dispatch_captured(&mut h, code, sim_world), None, "{header}");
+            // entity through the direct effect handler.
+            assert!(!dispatch_captured(&mut h, code, sim_world), "{header}");
             let first = h.log.call(Op::EntityId, 0, 0) == 0x988;
             if code == 0x2426 {
                 let visible = u32::from(replay_effect_radio(RadioAction::Message, first, sim_world));
@@ -106,7 +104,7 @@ fn replays_the_golden() {
                 h.log.call(Op::EffectAreas, u32::from(areas), 0);
             }
         } else {
-            assert_eq!(dispatch_captured(&mut h, code, sim_world), Some(want), "{header}");
+            assert!(dispatch_captured(&mut h, code, sim_world), "{header}");
         }
         assert!(h.log.calls.next().is_none(), "{header}: calls left");
         *seen.entry(code).or_insert(0) += 1;

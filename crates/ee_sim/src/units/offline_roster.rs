@@ -313,8 +313,7 @@ impl Roster {
             }
         }
         for (index, team) in self.teams.iter().enumerate() {
-            let ids: Vec<_> = team.iter().map(|id| u32::from(id.raw())).collect();
-            teams_ffi::set_team_in(world, index, &ids);
+            teams_ffi::set_team_in(world, index, team);
         }
         Ok(())
     }
@@ -372,14 +371,7 @@ impl Roster {
                 identity: SeatIdentity::capture(p),
             });
         }
-        let mut teams = Vec::new();
-        for team in teams_ffi::all_in(world) {
-            let mut members = Vec::new();
-            for &member in team {
-                members.push(PlayerId::from_index(member as usize).ok_or("invalid team member")?);
-            }
-            teams.push(members);
-        }
+        let teams = teams_ffi::all_in(world).clone();
         let roster = Self { seats, teams };
         roster.validate()?;
         Ok(roster)

@@ -5,8 +5,9 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{ClassId, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, SavedUnitId, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::world::camera_targets::CameraSlot;
 use ee_data::known;
 
 /// Read together before any off-map, visibility or movement callback.
@@ -405,10 +406,13 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+/// The camera's slots that a leaving unit has yet to be taken out of.
+pub(super) type CameraSlots = std::array::IntoIter<CameraSlot, 2>;
+
 pub(super) struct CameraRelease {
     pub camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
-    pub slot: u32,
-    pub id: u32,
+    pub slot: CameraSlot,
+    pub id: Option<SavedUnitId>,
     pub unit: Option<UnitHandle>,
     pub release: super::cu_records::Release<()>,
 }
@@ -416,19 +420,20 @@ pub(super) struct CameraRelease {
 impl super::step::UnitStep<'_> {
     /// A retained target needs no callback. A last holder must finish
     /// destruction before clearing this slot or inspecting the next one.
-    pub(super) fn release_camera(self, slots: &mut std::ops::Range<u32>) -> Option<CameraRelease> {
+    pub(super) fn release_camera(self, slots: &mut CameraSlots) -> Option<CameraRelease> {
         use super::ffi::UnitLookup;
         self.key?;
         let world = self.world;
         for slot in slots.by_ref() {
             let camera = &world.shared.camera;
-            if UnitLookup::Live.resolve_in(world, camera.unit(slot)) != self.handle {
+            let held = |id: Option<SavedUnitId>| UnitLookup::Live.resolve_in(world, id?.raw());
+            if held(camera.unit(slot)) != self.handle {
                 continue;
             }
             // The camera can change independently. Drop the holder the
             // release actually observes, which can differ from the match.
             let id = camera.unit(slot);
-            let unit = UnitLookup::Live.resolve_in(world, id);
+            let unit = held(id);
             let release = super::step::UnitStep::for_tick(world, unit).release(|_, _| ());
             match release {
                 None | Some(super::cu_records::Release::Retained(())) => world.shared.camera.finish_release(slot, id),

@@ -21,11 +21,21 @@ use super::LobbyProblem;
 /// The room's player slots a launch maps to game players (the original lobby's eight).
 pub const ROOM_PLAYERS: usize = 8;
 
+/// Who had a seat of a saved game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SavedSeat {
+    #[default]
+    Computer,
+    Human,
+    Observer,
+    Open,
+    Closed,
+}
+
 /// A game player of a saved game's options (`EEGameOptionsPlayer`, the eight lobby seats).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedPlayer {
-    /// `kind`: 0 a computer, 1 a human, 2 an observer, 3 open, 4 closed.
-    pub kind: u32,
+    pub kind: SavedSeat,
     pub name: String,
     pub team: u32,
     pub color: u32,
@@ -167,7 +177,9 @@ pub fn seat_patches(saved: &[SavedPlayer], staging: &Staging) -> Result<Vec<(u8,
     let saved = &saved[..saved.len().min(ROOM_PLAYERS)];
     // the saved humans' and observers' names, each at its last place (the original's std::map)
     let place = |name: &str| {
-        saved.iter().rposition(|player| matches!(player.kind, 1 | 2) && player.name.eq_ignore_ascii_case(name))
+        saved.iter().rposition(|player| {
+            matches!(player.kind, SavedSeat::Human | SavedSeat::Observer) && player.name.eq_ignore_ascii_case(name)
+        })
     };
     let mut free_players: Vec<usize> = (0..saved.len()).collect();
     let mut free_slots: Vec<u8> = Vec::new();
@@ -184,7 +196,7 @@ pub fn seat_patches(saved: &[SavedPlayer], staging: &Staging) -> Result<Vec<(u8,
         free_players.retain(|&free| free != at);
         let patch = SlotPatch {
             team: Some(team(player)),
-            color: (player.kind == 1).then(|| color(player)),
+            color: (player.kind == SavedSeat::Human).then(|| color(player)),
             reserved_name: Some(player.name.clone()),
             ..SlotPatch::default()
         };
@@ -210,14 +222,14 @@ fn color(player: &SavedPlayer) -> u8 {
 fn seat_patch(player: &SavedPlayer) -> SlotPatch {
     let kind = |kind| SlotPatch { kind: Some(kind), ..SlotPatch::default() };
     match player.kind {
-        0 => SlotPatch { team: Some(team(player)), ..kind(SlotKind::Computer) },
-        1 | 2 if !player.name.is_empty() => SlotPatch {
+        SavedSeat::Computer => SlotPatch { team: Some(team(player)), ..kind(SlotKind::Computer) },
+        SavedSeat::Human | SavedSeat::Observer if !player.name.is_empty() => SlotPatch {
             reserved_name: Some(player.name.clone()),
             team: Some(team(player)),
-            color: (player.kind == 1).then(|| color(player)),
+            color: (player.kind == SavedSeat::Human).then(|| color(player)),
             ..kind(SlotKind::Reserved)
         },
-        3 => kind(SlotKind::Open),
+        SavedSeat::Open => kind(SlotKind::Open),
         _ => kind(SlotKind::Closed),
     }
 }

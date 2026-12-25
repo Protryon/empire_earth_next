@@ -1,7 +1,7 @@
 //! The game's message I/O and the host adapter of the Network Engine's client and server.
 
 use crate::net::native;
-use crate::net::qhost::{Message, QHost, ThreadBody, Wait};
+use crate::net::qhost::{CommThread, Message, QHost, ThreadBody, Wait};
 use ee_base::engine_message::EngineMessageKind as Kind;
 use std::time::Duration;
 
@@ -51,8 +51,8 @@ impl<M: Message> QHost for QueueAdapter<M> {
     fn event_wait(&self, e: &native::Event, timeout: Option<Duration>) -> Wait {
         native::event_wait(e, timeout)
     }
-    fn thread_new(&self, _kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
-        native::thread_new(name, body)
+    fn thread_new(&self, thread: CommThread, body: ThreadBody) -> Option<native::Thread> {
+        native::thread_new(thread.name(), body)
     }
     fn thread_free(&self, t: native::Thread) {
         native::thread_free(t)

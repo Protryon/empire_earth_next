@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 import csv
 from pathlib import Path
+import re
 from statistics import mean, median
 import sys
 from types import SimpleNamespace
@@ -17,8 +18,11 @@ panel = confirm.panel
 audit = panel.audit
 BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua",),
              "scopepost": ("units.lua", "siege.lua"), "safeplant": ("units.lua", "siege.lua"),
-             "catSight": ("units.lua", "siege.lua"),
+             "catSight": ("units.lua", "siege.lua"), "wideStep": ("units.lua", "siege.lua"),
+             "fieldPost": ("siege.lua",), "fieldShelter": ("siege.lua", "lib/groups.lua"),
+             "holdLine": ("siege.lua", "lib/groups.lua"),
              "standoff": ("units.lua", "siege.lua", "lib/groups.lua"),
+             "stockCount": ("units.lua", "siege.lua", "lib/groups.lua", "army.lua"),
              "bothorders": ("units.lua", "siege.lua", "lib/groups.lua")}
 
 
@@ -164,7 +168,31 @@ def recent(run, row, lines):
     return totals
 
 
-def opening_rows(runs):
+def improvements(lines, seat):
+    # GiveImprovements can spend resources during group creation, before
+    # any next.cmd. Compare the purchase, including its class and price.
+    tag = f" p{seat} next next.print classic_lua army."
+    for line in lines:
+        if line.startswith("EE-AI ") and tag in line:
+            event = line.split(tag, 1)[1].partition(" |")[0]
+            if event.startswith(("improve bought=", "upgrade class=")):
+                yield int(line.split()[1]), event
+
+
+def old_group_line(line, seat):
+    """Translate a validated subgroup count back to the former whole-plan field."""
+    if f" p{seat} next next.print classic_lua army." not in line or " goal=" not in line:
+        return line
+    m = re.search(r" size=(\d+) held=(\d+) slots=(\d+) str=.+? airslots=\d+ goal=(\d+) carriers=", line)
+    if not m:
+        return line
+    if int(m[1]) != int(m[2])+int(m[3]):
+        raise ValueError("inconsistent army subgroup size")
+    tail = line[m.end(1):].replace(f" goal={m[4]} carriers=", " carriers=", 1)
+    return line[:m.start(1)] + m[4] + tail
+
+
+def opening_rows(runs, army_logs=None):
     """A change to group orders can affect the game before anyone reaches Copper."""
     base, trial = runs
     end = min(max(g.game[2][g.seat]) for g in runs)
@@ -172,6 +200,11 @@ def opening_rows(runs):
     if rows[0]["sample_ms"] != rows[1]["sample_ms"]:
         raise ValueError("unmatched game clocks")
     first = rows[1]["order_ms"]
+    if army_logs is not None:
+        bought = audit.first_order(*(improvements(log, trial.seat) for log in army_logs))[0]
+        rows[0]["improve_ms"], rows[1]["improve_ms"] = None, bought
+        if bought is not None:
+            first = min(first, bought) if first is not None else bought
     if first is not None and any(rows[1][k] is not None and rows[1][k] < first
                                  for k in ("tick_ms", "opponent_ms")):
         raise ValueError("simulation changed before the first group order")
@@ -186,26 +219,33 @@ def check_reference(original, anchor, pilot):
             raise ValueError(f"reference module changed: {name}")
 
 
-def policies(baseline, trial, modules, offset, from_start, replace_siege):
+def policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army=False):
     original = BASELINES[baseline]
+    if replace_army:
+        if (trial == baseline or replace_siege or not from_start or offset or
+                "army.lua" not in original or tuple(modules) != ("army.lua",)):
+            raise ValueError("only replace an existing army planner from the start")
+        return original, original
     if replace_siege:
-        # An escort policy can add a private group controller at
-        # the same time as it replaces an existing siege policy.
+        # A trial can introduce the private group controller, or keep it
+        # fixed and supply attack observations from the army script.
         extra = tuple(modules[1:])
+        addition = "army.lua" if "lib/groups.lua" in original else "lib/groups.lua"
         if (baseline == trial or "siege.lua" not in original or not modules or modules[0] != "siege.lua"
-                or extra not in ((), ("lib/groups.lua",)) or set(extra) & set(original) or from_start):
+                or extra not in ((), (addition,)) or set(extra) & set(original) or from_start):
             raise ValueError("only replace an existing siege module after Copper")
         return original, original + extra
     if trial == baseline or set(modules) & set(original) or len(set(modules)) != len(modules):
         raise ValueError("expected a separate treatment on top of the reference policy")
-    if from_start and (offset or set(modules) - {"siege.lua"} != {"lib/groups.lua"}):
-        raise ValueError("only test general group orders from the opening")
+    general_orders = set(modules) - {"siege.lua"} == {"lib/groups.lua"}
+    if from_start and (offset or not (general_orders or tuple(modules) == ("army.lua",))):
+        raise ValueError("only test general group orders or army planning from the opening without extra draws")
     return original, original + tuple(modules)
 
 
 def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_contact, from_start=False,
-            replace_siege=False):
-    original, changed = policies(baseline, trial, modules, offset, from_start, replace_siege)
+            replace_siege=False, replace_army=False):
+    original, changed = policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army)
     runs = [audit.load(root, seed, arm, files, offset, seen, keep_openings=True, from_start=from_start)
             for arm, files in ((baseline, original), (trial, changed))]
     if any(g.seat != seat or g.seconds != 9000 for g in runs):
@@ -214,16 +254,25 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
     activity = plan(logs[0], seat)
     if require_contact and not activity["contacts"]:
         raise ValueError("selected a game without a reference volley")
-    rows = opening_rows(runs) if from_start else list(audit.score(runs, versus=baseline))
-    if rows[1].get("order_ms") is None:
-        audit.check_replay(runs[1], runs[0].path)
+    army_plan = from_start and tuple(modules) == ("army.lua",)
+    rows = opening_rows(runs, logs if army_plan else None) if from_start else list(audit.score(runs, versus=baseline))
+    if rows[1].get("order_ms") is None and rows[1].get("improve_ms") is None:
+        if army_plan and not replace_army:
+            # These two replays carry different trace formats. Keep the
+            # full log, including all other fields on the changed lines.
+            if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes() or
+                    logs[0] != [old_group_line(line, seat) for line in logs[1]]):
+                raise ValueError("army control failed to repeat")
+        else:
+            audit.check_replay(runs[1], runs[0].path)
     anchor, pilot = [audit.verified_modules(g.path/"scripts", seat) for g in runs]
     if "lib/groups.lua" in modules:
         anchor = audit.private_reference(runs[0].path/"scripts"/audit.bank.duel.ENGINES[seat-1], anchor)
-    if replace_siege:
-        if anchor["siege.lua"] == pilot["siege.lua"]:
-            raise ValueError("the siege module did not change")
-        original = tuple(name for name in original if name != "siege.lua")
+    if replace_siege or replace_army:
+        changed_file = "army.lua" if replace_army else "siege.lua"
+        if anchor[changed_file] == pilot[changed_file]:
+            raise ValueError(f"the {changed_file} module did not change")
+        original = tuple(name for name in original if name != changed_file)
     check_reference(original, anchor, pilot)
     prices = escort.exchange.prices()
     ships = confirm.battles.classes(escort.exchange.TREE.with_name("dbobjects.csv"))
@@ -293,7 +342,8 @@ def main():
     p.add_argument("--baseline", choices=tuple(BASELINES), default="livegun")
     p.add_argument("--modules", nargs="+", choices=("siege.lua", "army.lua", "units.lua", "lib/groups.lua"), required=True)
     p.add_argument("--require-contact", action="store_true")
-    p.add_argument("--from-start", action="store_true", help="test a groups change from Prehistoric at zero extra draws")
+    p.add_argument("--from-start", action="store_true", help="test groups or army planning from Prehistoric without extra draws")
+    p.add_argument("--replace-army", action="store_true", help="compare two private army.lua planners from the start")
     p.add_argument("--replace-siege", action="store_true", help="replace siege.lua, optionally adding lib/groups.lua")
     p.add_argument("--effects", type=Path, help="summarize a balanced set of both seats by map")
     p.add_argument("--longer", nargs=2, type=Path, help="seat banks at 300 minutes for one-sided time limits")
@@ -305,7 +355,7 @@ def main():
     with a.pairs.open(newline="") as source:
         rows = [r for n, s, i in cases(csv.DictReader(source))
                 for r in compare(a.root[s-1], n, s, i, a.trial, a.baseline, a.modules, seen[s],
-                                 a.require_contact, a.from_start, a.replace_siege)]
+                                 a.require_contact, a.from_start, a.replace_siege, a.replace_army)]
     panel.write(a.output, rows)
     if a.longer:
         later = list(finishes(rows, a.root, a.longer, all_caps=a.all_caps))

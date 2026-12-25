@@ -111,22 +111,22 @@ fn manifest_and_seats() {
             choice.push(format!(
                 "choice {case} {} {}",
                 hex(name.as_bytes()),
-                seat::choice_by_name(name.as_bytes(), &ids)
+                seat::choice_by_name(name.as_bytes(), &ids).map_or(-1, |choice| i64::from(choice.number()))
             ));
         }
         for env in ["", "classic", "rush,,x,random", "next", "boom,classic_lua,random", "random", ","] {
             let (overrides, unknown) = seat::overrides(env.as_bytes(), &ids);
             let mut results = String::new();
-            for c in 0..(2 + ids.len() as u64 + 3) {
+            for c in (0..2 + ids.len() as u32 + 3).map(seat::ComputerEngine::from_number) {
                 for s in [0u64, 1, 2, 3, 7, 12345, 0xffff_ffff, 0x8000_0000] {
                     for slot in 0..16u64 {
                         for p in [0u64, 1, 2, 5, 9] {
-                            results += &format!("{},", seat::resolve(c, s, slot, p, &overrides, &random));
+                            results += &format!("{},", seat::resolve(c, s, slot, p, &overrides, &random).number());
                         }
                     }
                 }
             }
-            let choices: String = overrides.iter().map(|c| format!("{c},")).collect();
+            let choices: String = overrides.iter().map(|c| format!("{},", c.number())).collect();
             let logs: Vec<u8> = unknown
                 .iter()
                 .flat_map(|n| log_line(&[b"EE_AI_ENGINE: unknown engine '".as_slice(), n, b"' ignored"].concat()))

@@ -2,6 +2,7 @@
 
 use super::text::*;
 use super::{fields::EeScenarioEffectFields, lists::ScenarioElementKind, world_views};
+use crate::ids::PlayerId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::wide_text::WideText;
 use crate::world::view::Header;
@@ -101,8 +102,8 @@ impl<'a> Document<'a> {
             TextSlot::NewName => &mut elem.as_effect_mut()?.new_name,
         })
     }
-    fn player_handle(&self, index: u32) -> Option<crate::ids::PlayerHandle> {
-        self.header?.of(self.world).player_key(index as usize)
+    fn player_handle(&self, player: PlayerId) -> Option<crate::ids::PlayerHandle> {
+        self.header?.of(self.world).player_key(player.index())
     }
 }
 
@@ -139,14 +140,14 @@ impl Text for Document<'_> {
     fn players(&self) -> u32 {
         self.header.map_or(0, |header| header.of(self.world).num_players() as u32)
     }
-    fn player_name(&mut self, player: u32) -> Option<Vec<u8>> {
+    fn player_name(&mut self, player: PlayerId) -> Option<Vec<u8>> {
         let handle = self.player_handle(player)?;
         Some(
             crate::units::player::with_player_in(self.world, handle, |pl| pl.names.name.bytes_vec())
                 .unwrap_or_default(),
         )
     }
-    fn set_player_name(&mut self, player: u32, name: &[u8]) {
+    fn set_player_name(&mut self, player: PlayerId, name: &[u8]) {
         if let Some(handle) = self.player_handle(player) {
             crate::units::player::with_player_mut_in(self.world, handle, |pl| {
                 pl.names.name.assign_bytes(before_nul(name))
@@ -304,8 +305,8 @@ mod tests {
         let header = Some(world.publish_in(&mut sim));
         let mut doc = Document { world: &mut sim, header, file: &mut file.0, manager, eof: false };
         assert_eq!(doc.players(), 4);
-        doc.set_player_name(1, b"missing");
-        assert_eq!(doc.player_name(1), None);
+        doc.set_player_name(PlayerId::new(1).unwrap(), b"missing");
+        assert_eq!(doc.player_name(PlayerId::new(1).unwrap()), None);
         doc.header = None;
         assert_eq!(doc.players(), 0);
         sim.scenario_mut().remove_manager(manager);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerId, UnitHandle};
+use crate::ids::{AreaEffectId, PlayerId, UnitHandle};
 use crate::tech::area_effect as ae;
 use crate::tech::area_effect_save::{EeAreaEffectSavedOwn, SavedUnit};
 use crate::tech::area_records::AreaVariant;
@@ -118,7 +118,7 @@ fn last_active_release_reenters_the_same_world_to_drop_its_owner() {
     );
     let variant = store.update(|world| {
         world.area_templates.push(template);
-        AreaVariant::capture(world, 0)
+        AreaVariant::capture(world, AreaEffectId::default())
     });
     let effect = (&store as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| shared.areas.install_generated(&store, handle, variant, sim_world))

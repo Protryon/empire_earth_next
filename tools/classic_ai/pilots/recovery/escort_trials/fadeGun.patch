@@ -1,0 +1,55 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -455,11 +455,52 @@
+     end
+ end
+
++-- If a sortie can shoot the gun from under a tower,
++-- let the gun yield ground before the horsemen surround it.
++local function give_ground(g, recs, view)
++    local now, h = view.time, g.evade
++    if h and (not same_goal(g,h) or now >= h.expires) then g.evade, h = nil, nil end
++    if h then
++        for _, u in ipairs(recs) do
++            if h.list[u.id] then G.committed[u.id] = true end
++        end
++        return
++    end
++    local line = g.line
++    if not line or line.wall or not same_goal(g,line) or now-line.last > 25000
++            or now < (g.evade_again or 0) or not view.guard_hits then return end
++    for _, u in ipairs(recs) do
++        local id = view.guard_hits[u.id]
++        if u.id == line.gun and id and not G.committed[u.id] then
++            local foe, t = ai.unit(id), ai.unit(line.id)
++            if not t or not foe or foe.category ~= "soldier" or not foe.armed or foe.player ~= t.player
++                    or not near(foe.x,foe.y,t.x,t.y,t.range/100+2)
++                    or not near(foe.x,foe.y,u.x,u.y,10) then return end
++            local dx, dy = u.x-t.x, u.y-t.y
++            local k = 5/math.max(1, math.sqrt(dx*dx+dy*dy))
++            local x, y = u.x+round(dx*k), u.y+round(dy*k)
++            if x<0 or y<0 or not ai.reach(u.x,u.y,x,y)
++                    or G.defended(G.defences_near(x,y,24,1),x,y) then return end
++            local ids = {u.id}
++            if ai.move(ids,x,y,{forced=true}) ~= "ok" then return end
++            h = {gx=g.x,gy=g.y,task=g.task,expires=now+8000,list={}}
++            g.evade, g.evade_again = h, now+20000
++            for _, member in ipairs(ids) do
++                G.committed[member], g.aims[member], h.list[member] = true, nil, true
++            end
++            print(string.format("classic_lua fort.dodge group=%d gun=%d target=%d foe=%d n=%d at=%d,%d",
++                g.id, u.id, t.id, id, #ids, x,y))
++            return
++        end
++    end
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+     shelter(g, recs, view)
++    give_ground(g, recs, view)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end

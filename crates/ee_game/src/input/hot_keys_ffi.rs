@@ -39,10 +39,9 @@ impl HotKeyHost for Shortcut<'_> {
         hud_sends::send(&hud_sends::shortcut(selection));
     }
     fn refresh_group(&mut self, group: u8, world: &ee_sim::World) {
-        let control = crate::iced_ui::hud::CTL_CONTROL_GROUP_FIRST + u32::from(group);
         crate::menu::shells_saved::refresh(
             &mut Ffi,
-            control,
+            group.into(),
             true,
             crate::iced_ui::hud_model::record_saved_group,
             world,

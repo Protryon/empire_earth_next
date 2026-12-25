@@ -181,7 +181,7 @@ mod tests {
                 ScenarioRead::NumPlayers => 4,
                 ScenarioRead::PlayerExists(_a) => 1,
                 // the variables: player * 100 + variable
-                ScenarioRead::Variable(a, b) => (a * 100 + b) as i64,
+                ScenarioRead::Variable(a, b) => i64::from(a.raw()) * 100 + i64::from(b),
                 _ => 0,
             }
         }

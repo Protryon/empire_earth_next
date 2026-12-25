@@ -30,6 +30,11 @@ pub trait FsFile {
         true
     }
 
+    /// How many bytes are left to read, where that is known: a count that needs more of them is wrong.
+    fn bytes_left(&self) -> Option<usize> {
+        None
+    }
+
     /// Reads a scalar's bytes (`FSFile::ReadBytes`): a short read is a failure. A failed read may have written part
     /// of `out`.
     fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
@@ -163,6 +168,9 @@ impl<T: FsFile + ?Sized> FsFile for &mut T {
     }
     fn is_open(&self) -> bool {
         (**self).is_open()
+    }
+    fn bytes_left(&self) -> Option<usize> {
+        (**self).bytes_left()
     }
     fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
         (**self).read_value(out)

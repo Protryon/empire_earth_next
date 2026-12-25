@@ -32,6 +32,7 @@ use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
+use crate::world::unit_fields::TurnOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::floor;
 use ee_data::known;
@@ -50,7 +51,7 @@ pub(super) trait HeightMap {
         unit: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> (GeTransformation, crate::units::uu_line::CombatCapture);
-    fn physics_order(&mut self, unit: Option<UnitHandle>) -> u32;
+    fn physics_order(&mut self, unit: Option<UnitHandle>) -> TurnOrder;
     fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32);
     fn height_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<TileHandle>;
     fn ground_z(&mut self, tile: TileHandle) -> f32;
@@ -176,10 +177,10 @@ fn ground_height<H: HeightMap + ?Sized>(
     let ground = h.height_tile(floor(location.x), floor(location.y), sim_world).map(|tile| h.ground_z(tile));
     let base = ground.filter(|&z| z >= 0.0).map_or(height, |z| height - z);
     let state = h.physics_order(unit);
-    let tiles = if state == 0 || state == 1 {
+    let tiles = if state != TurnOrder::Ahead {
         let (velocity, angular) = h.circle_speeds(unit);
         let distance = velocity / angular;
-        let step = GeVector { x: if state != 0 { -distance } else { distance }, y: 0.0, z: 0.0 };
+        let step = GeVector { x: if state == TurnOrder::Right { -distance } else { distance }, y: 0.0, z: 0.0 };
         let offset = at.apply_vector(step);
         position.x += offset.x;
         position.y += offset.y;
@@ -249,11 +250,15 @@ pub struct FlightTurn {
     pub(super) location: GeTransformation,
 }
 
-/// `GetNextFlightState`: 0 (left) or 1 (right) when the next waypoint or goal lies inside the turning circle beside or
-/// behind the plane, else 5.
-pub fn next_flight_state<H: FlightHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
+/// `GetNextFlightState`: left or right when the next waypoint or goal lies inside the turning circle beside or
+/// behind the plane, else ahead.
+pub fn next_flight_state<H: FlightHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> TurnOrder {
     let Some(FlightTurn { speeds: (velocity, angular), target, location }) = h.flight_turn(unit, sim_world) else {
-        return 5;
+        return TurnOrder::Ahead;
     };
     let radius = velocity / angular;
     let radius2 = radius * radius;
@@ -268,12 +273,12 @@ pub fn next_flight_state<H: FlightHost + ?Sized>(h: &mut H, unit: Option<UnitHan
     let near_ahead = ahead.distance_to_squared(offset) <= radius2;
     if near_left || near_right || near_ahead {
         if offset.x < 0.0 {
-            0
+            TurnOrder::Left
         } else {
-            1
+            TurnOrder::Right
         }
     } else {
-        5
+        TurnOrder::Ahead
     }
 }
 
@@ -884,7 +889,7 @@ mod tests {
         ) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
             (self.location(UnitHandle::opt_u64(unit)), Default::default())
         }
-        fn physics_order(&mut self, _unit: Option<UnitHandle>) -> u32 {
+        fn physics_order(&mut self, _unit: Option<UnitHandle>) -> TurnOrder {
             self.cx.current_physics_order
         }
         fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32) {
@@ -915,8 +920,8 @@ mod tests {
         t
     }
 
-    fn mock(order: u32) -> Mock {
-        let cx = EeUnitsComplexUnitFields { current_physics_order: order as _, ..Default::default() };
+    fn mock(order: TurnOrder) -> Mock {
+        let cx = EeUnitsComplexUnitFields { current_physics_order: order, ..Default::default() };
         Mock {
             cx: Box::new(cx),
             at: at(2.5, 3.5, 4.0),
@@ -937,7 +942,7 @@ mod tests {
     #[test]
     fn a_helicopter_flies_its_cruise_altitude_over_the_highest_corner_on_the_line() {
         let sim_world = &mut crate::World::new();
-        let mut m = mock(5);
+        let mut m = mock(TurnOrder::Ahead);
         // the helicopter (7): the line from x 2 to 6, the last corner x 7: 3.5 + 1.5
         let c = class(EEUnitCategory::kUnitCategoryHelicopter, 1.5);
         assert_eq!(
@@ -959,7 +964,7 @@ mod tests {
     #[test]
     fn the_priest_and_the_transport_helicopters_only_cap_it() {
         let sim_world = &mut crate::World::new();
-        let mut m = mock(5);
+        let mut m = mock(TurnOrder::Ahead);
         let c = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 14.0);
         assert_eq!(
             height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
@@ -975,7 +980,7 @@ mod tests {
     #[test]
     fn a_landable_circling_looks_at_the_point_ahead_on_its_circle() {
         let sim_world = &mut crate::World::new();
-        let mut m = mock(1);
+        let mut m = mock(TurnOrder::Right);
         // the airplane (3, a landable), the point 2 above its tile (height 1)
         let c = class(EEUnitCategory::kUnitCategoryAirplane, 3.0);
         let h = height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 3.0 }, sim_world);
@@ -983,7 +988,7 @@ mod tests {
         assert_eq!(m.near, vec![(Ge3DPoint { x: -1.5, y: 3.5, z: 4.0 }, 6.0)]);
         assert_eq!(h, 3.0);
         // in a straight line: the corners up to x 7 plus 2
-        let mut m = mock(5);
+        let mut m = mock(TurnOrder::Ahead);
         assert_eq!(
             height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 6.5, y: 3.5, z: 3.0 }, sim_world),
             5.5
@@ -993,7 +998,7 @@ mod tests {
     #[test]
     fn the_spaceships_take_the_min_and_max_and_others_the_point() {
         let sim_world = &mut crate::World::new();
-        let mut m = mock(5);
+        let mut m = mock(TurnOrder::Ahead);
         let c = class(EEUnitCategory::kUnitCategorySpaceTransport, 13.0);
         assert_eq!(
             height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
@@ -1009,20 +1014,20 @@ mod tests {
     #[test]
     fn the_flight_state_turns_toward_a_point_inside_the_circle() {
         let sim_world = &mut crate::World::new();
-        let mut m = mock(5);
+        let mut m = mock(TurnOrder::Ahead);
         // radius 4: a point 1 to the left of the plane is inside the left circle
         m.waypoints = vec![Ge3DPoint { x: 1.5, y: 3.5, z: 0.0 }];
-        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 0);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), TurnOrder::Left);
         m.waypoints = vec![Ge3DPoint { x: 3.5, y: 3.5, z: 0.0 }];
-        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 1);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), TurnOrder::Right);
         // far ahead: outside every circle
         m.waypoints = vec![Ge3DPoint { x: 2.5, y: 20.0, z: 0.0 }];
-        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 5);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), TurnOrder::Ahead);
         // no waypoints: the goal's target, none: 5
         m.waypoints.clear();
-        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 5);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), TurnOrder::Ahead);
         m.target = Some(Ge3DPoint { x: 2.5, y: 0.5, z: 0.0 });
-        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 1);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), TurnOrder::Right);
     }
 
     impl Mock {
@@ -1105,7 +1110,7 @@ mod tests {
     #[test]
     fn a_runway_approach_lines_up_descends_and_lands_at_the_airport() {
         let sim_world = &mut crate::World::new();
-        let mut m = mock(5);
+        let mut m = mock(TurnOrder::Ahead);
         let start = m.runway(4.0);
         approach_runway(
             &mut m,
@@ -1135,7 +1140,7 @@ mod tests {
     #[test]
     fn a_navy_yard_approach_ends_on_its_pier_and_snaps_the_low_point() {
         let sim_world = &mut crate::World::new();
-        let mut m = mock(5);
+        let mut m = mock(TurnOrder::Ahead);
         m.base_class = class(EEUnitCategory::kUnitCategoryNavalBuilding, 0.0);
         m.base_class.unit_type = known::unit::B_NAVY_YARD;
         let start = m.runway(4.0);
@@ -1155,7 +1160,7 @@ mod tests {
     #[test]
     fn a_runway_take_off_rolls_low_then_climbs() {
         let sim_world = &mut crate::World::new();
-        let mut m = mock(5);
+        let mut m = mock(TurnOrder::Ahead);
         let start = m.runway(4.0);
         take_off_from_runway(
             &mut m,

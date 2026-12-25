@@ -1,0 +1,12 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -489,6 +489,9 @@
+             if x<0 or y<0 or not ai.reach(u.x,u.y,x,y)
+                     or G.defended(G.defences_near(x,y,24,1),x,y) then return end
+             local ids = {u.id}
++            for _, v in ipairs(recs) do
++                if v.id ~= u.id and not G.committed[v.id] and near(v.x,v.y,u.x,u.y,9) then ids[#ids+1] = v.id end
++            end
+             if ai.move(ids,x,y,{forced=true}) ~= "ok" then return end
+             h = {gx=g.x,gy=g.y,task=g.task,expires=now+12000,list={}}
+             g.evade, g.evade_again = h, now+20000

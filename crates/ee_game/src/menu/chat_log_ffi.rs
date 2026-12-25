@@ -6,7 +6,7 @@ use crate::ui_runtime::ui_posts::ChatMessage;
 
 #[cfg(test)]
 use crate::menu::chat_log::ChatLog;
-use crate::menu::chat_log::ChatLogEntry;
+use crate::menu::chat_log::{ChatKind, ChatLogEntry};
 use ee_base::fs::{FileIo, ResultCode as _};
 use ee_base::math::types::GeColor;
 
@@ -75,7 +75,7 @@ pub(crate) enum ChatDuration {
     DisplayTimes(u32),
 }
 
-pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], duration: ChatDuration, kind: u32) {
+pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], duration: ChatDuration, kind: ChatKind) {
     if let Some(owner) = crate::ui_runtime::ui_objects::ui() {
         // Resolve the display interval against the same session that receives the line.
         let time = match duration {
@@ -91,7 +91,7 @@ pub(crate) fn add(owner: &WorldCell, line: ChatLogEntry) {
 }
 
 fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
-    ChatLogEntry { colour: [1.0; 3], text, kind: 1, ..Default::default() }
+    ChatLogEntry { colour: [1.0; 3], text, kind: ChatKind::Scenario, ..Default::default() }
 }
 
 /// Dialogs are already on the UI thread. They never enter the network chat queue.
@@ -144,7 +144,7 @@ mod entry_tests {
     #[test]
     fn one_delivery_shows_then_logs_once_unless_transient() {
         let sim_world = &mut ee_sim::World::new();
-        for kind in [0, 1, 2, 3] {
+        for kind in [ChatKind::Said, ChatKind::Scenario, ChatKind::Passing, ChatKind::Other(3)] {
             let entry = std::thread::spawn(move || {
                 ChatLogEntry::from(ChatMessage {
                     colour: [0.5, 0.25, 1.],
@@ -160,8 +160,8 @@ mod entry_tests {
             let mut host = Dispatch { hud: true, ..Default::default() };
             handle_signal(&mut host, UiSignal::Chat(entry.clone()), sim_world);
             assert_eq!(host.shown, std::slice::from_ref(&entry));
-            assert_eq!(host.log.entries.len(), usize::from(kind != 2));
-            assert_eq!(host.log.entries.front(), (kind != 2).then_some(&entry));
+            assert_eq!(host.log.entries.len(), usize::from(kind != ChatKind::Passing));
+            assert_eq!(host.log.entries.front(), (kind != ChatKind::Passing).then_some(&entry));
         }
     }
 
@@ -178,7 +178,7 @@ mod entry_tests {
         for text in [Vec::new(), b"hello".to_vec()] {
             assert_eq!(
                 dialog_line(text.clone()),
-                ChatLogEntry { colour: [1.; 3], kind: 1, text, ..Default::default() }
+                ChatLogEntry { colour: [1.; 3], kind: ChatKind::Scenario, text, ..Default::default() }
             );
         }
     }

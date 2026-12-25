@@ -430,7 +430,7 @@ pub fn map_load_tile(
             map_set_tile_terrain(owner, m, x, y, fields(m, sim_world).u195650 as i32, true, sim_world);
         }
     }
-    super::tile::tile_load(owner, tile, (major, minor), file, rts(m, sim_world).u19561c, sim_world);
+    super::tile::tile_load(tile, (major, minor), file, rts(m, sim_world).u19561c, sim_world);
     tile
 }
 
@@ -512,16 +512,17 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
 
 /// TILE_SAVE: the tile at (x, y), if any, saved.
 pub(super) fn map_save_tile(
-    owner: &crate::sim_world::WorldCell,
     m: MapHandle,
     file: &mut GameFile,
     x: i32,
     y: i32,
     sim_world: &ee_sim::World,
-) -> i32 {
+) -> ee_base::fs::Result<()> {
     let size = rts(m, sim_world).size;
-    let Some(tile) = map_rts_tile(m, size.wrapping_mul(y).wrapping_add(x) as i64, sim_world) else { return 0 };
-    super::tile::tile_save(owner, tile, file, rts(m, sim_world).u19561c, sim_world) as i32
+    let Some(tile) = map_rts_tile(m, size.wrapping_mul(y).wrapping_add(x) as i64, sim_world) else {
+        return Ok(());
+    };
+    super::tile::tile_save(tile, file, rts(m, sim_world).u19561c, sim_world)
 }
 
 /// Resolve the saved terrain or select the configured default.

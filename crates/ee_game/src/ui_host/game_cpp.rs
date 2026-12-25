@@ -6,6 +6,7 @@ use crate::hud::command_panel::PanelMode;
 use crate::hud::main_form::{ControlGroup, HotKeyMode, MainPanel, UnitMenu};
 use crate::hud::main_form_fields::PanelKey;
 use crate::hud::resource::Resource;
+use crate::iced_ui::hud::Control;
 use crate::iced_ui::ScreenId;
 use crate::menu::campaign_model::Directory;
 use crate::menu::debug_sound::Slider;
@@ -27,7 +28,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{
-    CalamityId, ClassId, LobbySeat, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, TechnologyId,
+    CalamityId, CivUpgrade, ClassId, LobbySeat, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, TechnologyId,
     UnitClassHandle, UnitHandle,
 };
 use ee_sim::tech::calamity_class::TargetKind;
@@ -170,11 +171,15 @@ impl ShimArg for ControlGroup {}
 #[cfg(test)]
 impl ShimArg for UnitMenu {}
 #[cfg(test)]
+impl ShimArg for ee_sim::ai::seat::ComputerEngine {}
+#[cfg(test)]
 impl ShimArg for Directory {}
 #[cfg(test)]
 impl ShimArg for Slider {}
 #[cfg(test)]
 impl ShimArg for ScreenId {}
+#[cfg(test)]
+impl ShimArg for Control {}
 #[cfg(test)]
 impl ShimArg for ee_sim::game_ids::EESoundID {}
 #[cfg(test)]
@@ -398,7 +403,6 @@ plain_args!(
     EEImprovementKind,
     CivSource,
     &[u8],
-    &[u32],
     &[PlayerId],
     &[Vec<u8>],
     DataFile,
@@ -417,7 +421,25 @@ impl ShimArg for &mut Vec<u8> {
     }
 }
 
-impl ShimArg for &mut Vec<u32> {}
+/// The upgrades as the fake's record shows them: their numbers.
+#[cfg(test)]
+fn upgrade_numbers(upgrades: &[CivUpgrade]) -> String {
+    format!("{:?}", upgrades.iter().map(|upgrade| upgrade.to_record()).collect::<Vec<_>>())
+}
+
+impl ShimArg for &[CivUpgrade] {
+    #[cfg(test)]
+    fn shown(&self) -> String {
+        upgrade_numbers(self)
+    }
+}
+
+impl ShimArg for &mut Vec<CivUpgrade> {
+    #[cfg(test)]
+    fn shown(&self) -> String {
+        upgrade_numbers(self)
+    }
+}
 
 impl ShimArg for &mut Vec<i32> {}
 
@@ -1044,7 +1066,7 @@ shims! {
     fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
     fn lobby_keep_save(header: SaveHeader) = lobby_form_ffi::keep_save;
     @world_cell: &crate::sim_world::WorldCell; fn physics_timer(timer: PhysicsTimer) = es_direct::physics_timer;
-    fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
+    fn post_enter_scenario_editor() = es_direct::post_enter_scenario_editor;
     fn post_user_pause() = ui15a_direct::post_user_pause;
     fn form_music(screen: ScreenId, out: EeScreensShimOut) = scr_direct::form_music;
     fn form_set_music(screen: ScreenId, text: EeScreensShimText) = scr_direct::form_set_music;
@@ -1064,7 +1086,7 @@ shims! {
     @sim_world: &ee_sim::World; fn header_new() -> SaveHeader = fs_direct::header_new;
     @sim_world: &ee_sim::World; fn header_load(header: &mut SaveHeader, file: &mut DataFile) -> i32 = es_direct::header_load;
     fn header_set_versions(header: &mut SaveHeader) = crate::gamecpp::server::set_header_versions;
-    @sim_world: &mut ee_sim::World; fn campaign_update_checksum() = es_direct::campaign_update_checksum;
+    fn campaign_update_checksum() = es_direct::campaign_update_checksum;
     fn intro_media_from_header(header: &SaveHeader) = ui15a_direct::intro_media_from_header;
     fn intro_prefix_media() = crate::menu::scenario_intro::live::prefix_media;
     fn intro_set_scenario(name: EeScreensShimText) = crate::menu::scenario_intro::live::set_scenario;
@@ -1077,7 +1099,7 @@ shims! {
     fn display_message(text: EeScreensShimText, flag: bool) = scr_direct::display_message;
     fn campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
     fn campaign_error_reset() = ui15a_direct::campaign_error_reset;
-    @sim_world: &mut ee_sim::World; fn campaign_load(file: EeScreensShimText) -> bool = ui15a_direct::campaign_load;
+    fn campaign_load(file: EeScreensShimText) -> bool = ui15a_direct::campaign_load;
     fn send_connection_request(name: EeScreensShimText) = ui15a_direct::send_connection_request;
     fn startup_file_opens(directory: EeScreensShimText, name: EeScreensShimText) -> bool = fs_direct::startup_file_opens;
     fn data_file_open(file: &mut DataFile) -> ee_base::fs::Result<()> = fs_direct::data_file_open;
@@ -1104,7 +1126,7 @@ shims! {
     fn time_of_day() -> ee_base::time::TimeOfDay = crate::gamecpp::time_of_day;
     fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
     fn settings_set_last_quick_save(name: EeScreensShimText) = es_direct::settings_set_last_quick_save;
-    fn preferences_save() -> bool = cpp_direct::preferences_save;
+    fn preferences_save() = crate::gamecpp::preferences::save_g_prefs;
     fn send_save_to_all(name: EeScreensShimText) = es_direct::send_save_to_all;
     @sim_world: &ee_sim::World; fn current_player() -> Option<PlayerHandle> = uit_world::mg_current_player;
     @sim_world: &ee_sim::World; fn current_lead_unit() -> Option<UnitHandle> = scr_rec::current_lead_unit;
@@ -1123,8 +1145,8 @@ shims! {
     fn pgs_campaign_set_name(name: EeScreensShimText) = es_direct::pgs_campaign_set_name;
     fn pgs_campaign_set_first(name: EeScreensShimText) = es_direct::pgs_campaign_set_first;
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
-    fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_send;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_run;
+    fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrades: &[CivUpgrade]) = civ_direct2::civ_request_send;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: PlayerId, name: EeScreensShimText, upgrades: &[CivUpgrade]) = civ_direct2::civ_request_run;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     @sim_world: &mut ee_sim::World; fn random_map_options() = lobby_form_ffi::random_map_options;
     // EEUserInterface.cpp's (ui_calls.rs)
@@ -1393,8 +1415,8 @@ shims! {
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
     fn mg_remove_hot_keys(group: PanelKey) = ui15a_direct::mg_remove_hot_keys;
-    fn mg_hide(control: u32) = tk_direct::mg_hide;
-    fn mg_show(control: u32) = tk_direct::mg_show;
+    fn mg_hide(control: Control) = tk_direct::mg_hide;
+    fn mg_show(control: Control) = tk_direct::mg_show;
     fn mg_cancel_hidden() -> bool = tk_direct::mg_cancel_hidden;
     fn mg_mode(group: PanelKey) -> PanelMode = ui15a_direct::mg_mode;
     @sim_world: &ee_sim::World; fn mg_unit_complex(unit: UnitHandle) -> Option<UnitHandle> = uit_direct::mg_unit_complex;
@@ -1442,9 +1464,8 @@ shims! {
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
     fn mg_object_hot_key(index: u32) -> Option<HotKey> = ui14a_direct::mg_object_hot_key;
     @sim_world: &ee_sim::World; fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) = uit_globals::mg_minutes_seconds;
-    fn mg_timer_text(control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
+    fn mg_timer_text(control: Control, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
     @sim_world: &ee_sim::World; fn mg_world_unit(id: u32) -> Option<UnitHandle> = uit_world::mg_world_unit;
-    @sim_world: &ee_sim::World; fn mg_formation_type() -> i64 = es_direct::mg_formation_type;
     fn mg_verify(line: i64) = ui15a_direct::mg_verify;
     @sim_world: &ee_sim::World; fn mg_time_left(unit: UnitHandle, queue: i64) -> i64 = ui14a_direct::mg_time_left;
     @sim_world: &ee_sim::World; fn mg_queue_size(unit: UnitHandle) -> i64 = ui14a_direct::mg_queue_size;
@@ -1465,13 +1486,13 @@ shims! {
     fn cem_set_description(text: EeScreensShimText) = es_direct::cem_set_description;
     fn cem_set_password(text: EeScreensShimText) = es_direct::cem_set_password;
     fn cem_set_scenarios(names: &[Vec<u8>]) = ui15a_direct::cem_set_scenarios;
-    @sim_world: &mut ee_sim::World; fn cem_load(file: EeScreensShimText, why: EeScreensShimOut) -> u32 = ui15a_direct::cem_load;
+    fn cem_load(file: EeScreensShimText, why: EeScreensShimOut) -> bool = ui15a_direct::cem_load;
     @sim_world: &mut ee_sim::World; fn cem_save(why: EeScreensShimOut) -> u32 = ui15a_direct::cem_save;
     @sim_world: &mut ee_sim::World; fn cem_list(lines: &mut Vec<Vec<u8>>, why: EeScreensShimOut) -> u32 = ui15a_direct::cem_list;
     fn cem_delete(name: EeScreensShimText) -> bool = fs_direct::cem_delete;
     fn cem_set_directory() = es_direct::cem_set_directory;
     fn files_in(folder: Directory) -> Vec<Vec<u8>> = str_direct::files_in;
-    @sim_world: &mut ee_sim::World; fn cem_built_in(text: EeScreensShimText) -> u32 = es_direct::cem_built_in;
+    fn cem_built_in(text: EeScreensShimText) -> u32 = es_direct::cem_built_in;
     fn cem_archived_sum(text: EeScreensShimText) -> ee_base::fs::Result<u32> = ui15a_direct::cem_archived_sum;
     fn cem_file_checksum(text: EeScreensShimText) -> u64 = fs_direct::cem_file_checksum;
     fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensShimText) = scr_direct::cem_differs_show;
@@ -1484,8 +1505,8 @@ shims! {
     fn cem_password(out: EeScreensShimOut) = es_direct::cem_password;
     fn cem_scenario_count() -> u32 = ui15a_direct::cem_scenario_count;
     fn cem_scenario(index: u32, out: EeScreensShimOut) = ui15a_direct::cem_scenario;
-    fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
-    fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::cem_campaign_extension;
+    fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
+    fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
     // what the screens read of the game (game_view.rs)
     fn gv_has_conductor() -> bool = es_direct::gv_has_conductor;
     fn gv_conductor() -> Option<ConductorId> = ee_audio::sound::mixerobj::active_conductor;
@@ -1536,10 +1557,11 @@ shims! {
     fn gt_campaign_pacific(out: EeScreensShimOut) = str_direct::gt_campaign_pacific;
     fn gt_campaign_asian(out: EeScreensShimOut) = str_direct::gt_campaign_asian;
     fn gt_campaign_learning(out: EeScreensShimOut) = str_direct::gt_campaign_learning;
-    fn gt_saved_game_extension(out: EeScreensShimOut) = str_direct::gt_saved_game_extension;
-    fn gt_scenario_extension(out: EeScreensShimOut) = str_direct::gt_scenario_extension;
-    fn gt_campaign_extension(out: EeScreensShimOut) = str_direct::gt_campaign_extension;
-    fn gt_u530bc8(out: EeScreensShimOut) = str_direct::gt_u530bc8;
+    fn gt_saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
+    fn gt_scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
+    fn gt_campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
+    // (the original read a text that nothing set)
+    fn gt_registered_name(out: EeScreensShimOut) = str_direct::registered_name;
     fn gt_campaign_error(out: EeScreensShimOut) = ui15a_direct::gt_campaign_error;
     fn gt_load_saved_game_name(out: EeScreensShimOut) = str_direct::gt_load_saved_game_name;
     fn gt_load_scenario_name(out: EeScreensShimOut) = str_direct::gt_load_scenario_name;
@@ -1573,14 +1595,13 @@ shims! {
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_gate_ghosts(form: Option<FormKey>) = uit_direct::sc_mg_clear_gate_ghosts;
     @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: Option<FormKey>, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_pointer(pointer: PointerShape) = input_direct::sc_mg_pointer;
-    fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
+    fn sc_mg_show_dialog() = cpp_direct::sc_mg_show_dialog;
     @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: Option<FormKey>, group: ControlGroup) = ui15a_direct::sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = es_direct::sc_mg_set_hidden_mode;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
     @world_cell: &crate::sim_world::WorldCell; fn sc_cam_freeze(frozen: bool) = scr_rec::sc_cam_freeze;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
-    fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     // (the shim sweep: Rust called directly, by its symbol)
     fn world_pause(pause: bool) -> i32 = crate::gamecpp::world::pause;
     @sim_world: &ee_sim::World; fn first_selected_unit() -> Option<UnitHandle> = debug_sound_ffi::first_selected_unit;
@@ -1595,7 +1616,6 @@ shims! {
     fn tp_player(text: EeScreensShimText) = es_direct::tp_player;
     fn tp_rasterizer_setting(text: EeScreensShimText) = es_direct::tp_rasterizer_setting;
     fn tp_audio_device(text: EeScreensShimText) = es_direct::tp_audio_device;
-    @sim_world: &mut ee_sim::World; fn tp_campaign_built_in(text: EeScreensShimText) -> u32 = es_direct::tp_campaign_built_in;
     fn tp_message_none_found(text: EeScreensShimText) = scr_direct::tp_message_none_found;
     fn tp_message_close_campaign(text: EeScreensShimText) = scr_direct::tp_message_close_campaign;
     fn tp_cs_scenario_name(text: EeScreensShimText) = es_direct::tp_cs_scenario_name;
@@ -1610,16 +1630,16 @@ shims! {
     fn tp_load_scenario_name(text: EeScreensShimText) = es_direct::tp_load_scenario_name;
     @sim_world: &mut ee_sim::World; fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
-    @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> u32 = ui15a_direct::tp_pgs_campaign_load;
+    fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> bool = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
     fn stats_server_of(report: EeScreensShimText) -> Option<StatsServer> = ui15a_direct::stats_server_of;
     fn tt_adapters(out: EeScreensShimOut) = ui15a_direct::tt_adapters;
     fn tt_cs_scenarios(out: EeScreensShimOut) = ui15a_direct::tt_cs_scenarios;
-    @sim_world: &mut ee_sim::World; fn tt_cs_completed(out: EeScreensShimOut) = ui15a_direct::tt_cs_completed;
+    fn tt_cs_completed(out: EeScreensShimOut) = ui15a_direct::tt_cs_completed;
     fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimOut) = str_direct::tt_cs_progress;
     fn tt_generator_display(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_display;
     fn tt_generator_name(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_name;
-    fn tt_engine_ai(choice: u64) -> Option<usize> = crate::cp_engine::by_choice;
+    fn tt_engine_ai(choice: ee_sim::ai::seat::ComputerEngine) -> Option<usize> = crate::cp_engine::by_choice;
     fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) = ui15a_direct::tt_engine_ai_name;
     // EEScreens.cpp's root calls (screens_calls.rs)
     @sim_world: &mut ee_sim::World; fn rc_resize_menu() = es_direct::rc_resize_menu;
@@ -1644,7 +1664,6 @@ shims! {
     fn rc_open_saved_main_form() = crate::menu::scenario_intro::live::open_game_form;
     fn rc_si_get_scenario() -> u32 = es_direct::rc_si_get_scenario;
     fn rc_si_post_load() = ui15a_direct::rc_si_post_load;
-    @sim_world: &mut ee_sim::World; fn rc_campaign_update_checksum() = es_direct::rc_campaign_update_checksum;
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     @sim_world: &ee_sim::World; fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
     fn rc_le_rule(rule: LobbyRule) -> u32 = lobby_form::le_rule;
@@ -1665,13 +1684,13 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mf_preview_placement_mouse(rec:&FormCallHead) = ui15a_direct::mf_preview_placement_mouse;
     @sim_world: &ee_sim::World; fn mf_population() -> i64 = ui14a_direct::mf_population;
     @sim_world: &mut ee_sim::World; fn mf_population_limit(rec:&FormCallHead) -> i64 = ui15a_direct::mf_population_limit;
-    @sim_world: &ee_sim::World; fn mf_label_player_color(rec: &FormCallHead, control: u32, player: PlayerHandle) = ui15a_direct::mf_label_player_color;
+    @sim_world: &ee_sim::World; fn mf_label_player_color(rec: &FormCallHead, control: Control, player: PlayerHandle) = ui15a_direct::mf_label_player_color;
     @sim_world: &ee_sim::World; fn mf_wonder_print(rec: &mut FormCallHead, player: PlayerHandle, seconds: u32) = ui15a_direct::mf_wonder_print;
     fn mf_text_time(rec: &mut FormCallHead) = ui15a_direct::mf_text_time;
     fn mf_comms_paused() -> bool = ui14a_direct::mf_comms_paused;
     @sim_world: &mut ee_sim::World; fn mf_pause_text(rec: &FormCallHead, value: i64) = ui14a_direct::mf_pause_text;
     @sim_world: &ee_sim::World; fn mf_lag_status() -> i64 = uit_world::mf_lag_status;
-    @sim_world: &ee_sim::World; fn mf_lag_color(rec: &FormCallHead, control: u32, player: PlayerId) = ui15a_direct::mf_lag_color;
+    @sim_world: &ee_sim::World; fn mf_lag_color(rec: &FormCallHead, control: Control, player: PlayerId) = ui15a_direct::mf_lag_color;
     @sim_world: &ee_sim::World; fn mf_has_instructions() -> bool = ui15a_direct::mf_has_instructions;
     @sim_world: &mut ee_sim::World; fn mf_update_cursor(rec: &FormCallHead) = ui14a_direct::mf_update_cursor;
     fn mf_info_duration(rec: &FormCallHead) -> i64 = uit_direct::mf_info_duration;
@@ -1737,8 +1756,8 @@ shims! {
     fn sh_screen_line(x: f32, y: f32) -> Ge3DLine = ui15a_direct::sh_screen_line;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
     fn sci_main_form() -> Option<FormKey> = scr_direct::sci_main_form;
-    fn hud_blink(index: u32, enabled: bool) = hud_model::record_blink;
-    fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
+    fn hud_blink(control: Control, enabled: bool) = hud_model::record_blink;
+    fn hud_visible(control: Control, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) = scr_rec::sci_set_info_blinking;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
     @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> Option<ClassId> = ui14a_direct::up_unit_type;
@@ -1792,7 +1811,7 @@ shims! {
     @sim_world: &ee_sim::World; fn cbh_civ_available(civ: CivSource) -> i32 = civ_direct::cbh_civ_available;
     @sim_world: &ee_sim::World; fn cbh_civ_unchanged(civ: CivSource) -> bool = civ_direct::cbh_civ_unchanged;
     @sim_world: &ee_sim::World; fn cbh_civ_max(civ: CivSource) -> i32 = civ_direct::cbh_civ_max;
-    @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: CivSource, out: &mut Vec<u32>) = civ_direct::cbh_civ_purchased;
+    @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: CivSource, out: &mut Vec<CivUpgrade>) = civ_direct::cbh_civ_purchased;
     @sim_world: &ee_sim::World; fn cbh_civ_name(civ: CivSource, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
     @sim_world: &ee_sim::World; fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
@@ -1901,7 +1920,7 @@ shims! {
     fn civl_directory(user: bool, out: EeScreensShimOut) = civ_direct2::civl_directory;
     fn civl_file(directory: EeScreensShimText, name: EeScreensShimText, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civl_file;
     fn civl_message(text: EeScreensShimText) = civ_direct2::civl_message;
-    fn civl_capture(name: EeScreensShimText, user: bool, result: i32, civ_name: EeScreensShimText, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
+    fn civl_capture(name: EeScreensShimText, user: bool, result: i32, civ_name: EeScreensShimText, upgrades: &[CivUpgrade], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
     // the status button's bodies (hud_more.rs, UI lane round 13)
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
     fn uh_translate(text: EeScreensShimText, id: Option<u32>, out: EeScreensShimOut) = str_direct::uh_translate;

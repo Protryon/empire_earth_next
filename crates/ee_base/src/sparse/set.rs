@@ -85,6 +85,15 @@ fn random_between(r: f32, min: i32, max: i32) -> i32 {
 }
 
 impl Column {
+    /// Whether it has runs, each past the one before it, and their points are its size.
+    fn is_whole(&self) -> bool {
+        let points: i64 = self.runs.iter().map(|run| i64::from(run.end) - i64::from(run.start) + 1).sum();
+        !self.runs.is_empty()
+            && self.runs.iter().all(|run| !run.is_empty())
+            && self.runs.windows(2).all(|pair| pair[0].end < pair[1].start)
+            && points == i64::from(self.size)
+    }
+
     fn contains(&self, y: i32) -> bool {
         for run in &self.runs {
             if run.contains(y) {
@@ -253,12 +262,16 @@ impl SparseArray {
                             let end = next(&mut at)?;
                             column.runs.push(Run { start, end });
                         }
+                        if !column.is_whole() {
+                            return None;
+                        }
                         set.columns.push(Some(column));
                     }
                     _ => return None,
                 }
             }
-            if at != data.len() {
+            let points: i64 = set.columns.iter().flatten().map(|column| i64::from(column.size)).sum();
+            if at != data.len() || points != i64::from(set.count) {
                 return None;
             }
             Some(set)
@@ -519,6 +532,12 @@ mod tests {
         assert_eq!(s.size(), 0);
         assert!(!s.set_raw(&[0, 0, 1, 7])); // a column flag that is neither 0 nor 1
         assert!(!s.set_raw(&[0, 0, 0, 9])); // numbers past the list
+        assert!(!s.set_raw(&[0, 0, 1, 1, 0, 0])); // a column without points
+        assert!(!s.set_raw(&[0, 1, 1, 1, 1, 1, 3, 2])); // a run that ends before it starts
+        assert!(!s.set_raw(&[0, 4, 1, 1, 4, 2, 5, 6, 1, 2])); // runs out of order
+        assert!(!s.set_raw(&[0, 2, 1, 1, 2, 1, 1, 3])); // a column of three points that says two
+        assert!(!s.set_raw(&[0, 2, 1, 1, 3, 1, 1, 3])); // three points in all, and it says two
+        assert!(s.set_raw(&[0, 3, 1, 1, 3, 1, 1, 3]));
         assert!(s.set_raw(&[0, 0, 0]));
     }
 

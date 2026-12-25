@@ -39,9 +39,9 @@ fn read_settings(epochs: i32, game_options: bool) {
     gobj::commit_config(records, game_options);
 }
 
-/// `EEWriteSettings`: one part's rows written -> the first failure, else 0.
-fn write_settings(game_options: bool) -> i32 {
-    settings::write(&mut PlatConfig, &gobj::config_records(), game_options)
+/// `EEWriteSettings`: one part's rows written.
+fn write_settings(game_options: bool) {
+    settings::write(&mut PlatConfig, &gobj::config_records(), game_options);
 }
 
 /// `IsNotKorean`: neither the game resources' language nor the system's is Korean.
@@ -110,12 +110,12 @@ pub(crate) fn apply_port(graphics: &ee_render::renderer::system::Graphics) {
 
 /// `EEGamePreferences::Load` but its full-screen line: every setting read from config.yaml (the default written
 /// for each missing value; no blood in Korean), the settings that are not stored, the port's switches, then the
-/// game options -> their result.
+/// game options.
 pub fn load_g_prefs(
     owner: &crate::sim_world::WorldCell,
     effects: &ee_sim::world::graphic_effects::GraphicEffects,
     sim_world: &ee_sim::World,
-) -> i32 {
+) {
     let epochs = sim_world.tech().epoch_count();
     read_settings(epochs, false);
     let korean = !is_not_korean();
@@ -132,18 +132,12 @@ pub fn load_g_prefs(
     apply_port(&owner.graphics());
     log_texture_resolution(gobj::with_settings(|live| live.texture_resolution));
     read_settings(epochs, true);
-    0
 }
 
-/// Save settings and game options even if the first pass fails. Return the first failure.
-pub fn save_g_prefs() -> i32 {
-    let result = write_settings(false);
-    let options = write_settings(true);
-    if result != 0 {
-        result
-    } else {
-        options
-    }
+/// Save the settings, and the game options even if a setting cannot be written.
+pub fn save_g_prefs() {
+    write_settings(false);
+    write_settings(true);
 }
 
 /// Keep a new random-map game's options (load type 0) as the last ones, then save.

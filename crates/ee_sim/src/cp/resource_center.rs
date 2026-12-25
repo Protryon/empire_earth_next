@@ -604,7 +604,8 @@ pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, versio
     let recording = owner.ai_session().recording.clone();
     let count = owner.computer().expect("computer player").fields.lists().centers.len();
     for index in 0..count {
-        let mut scope = place_capture::placement_in(world, &recording, player, lists::EE_CP_PLCE_CENTER_RESTORE);
+        let mut scope =
+            place_capture::placement_in(world, &recording, player, place_capture::PlacementCall::CenterRestore);
         let center = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers[index];
         if let Some(note) = scope.as_mut() {
             note.word(version.0);

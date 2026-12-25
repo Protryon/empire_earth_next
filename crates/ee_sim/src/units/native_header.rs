@@ -46,7 +46,7 @@ impl NativeHeader {
                 is_local: file.flag()?,
                 is_ready: file.flag()?,
                 b36: file.flag()?,
-                engine: file.number()?,
+                engine: crate::ai::seat::ComputerEngine::from_number(file.number()?),
                 computer_difficulty: None,
             };
         }
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(header.version, (0, 283));
         assert_eq!(header.options.unit_limit, 1200);
         assert_eq!(header.slots[15].slot, 15);
-        assert_eq!(header.slots[15].engine, 7);
+        assert_eq!(header.slots[15].engine.number(), 7);
         assert_eq!(header.checksum, 77);
         assert!(!header.options.lock_difficulty);
 

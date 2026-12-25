@@ -11,7 +11,7 @@
 use ee_lobby_api::GameMode;
 
 pub use ee_net::lobby::seats::{
-    scenario_patches, scenario_people, seat_patches, seat_plan, FileSeats, SavedPlayer, SeatError,
+    scenario_patches, scenario_people, seat_patches, seat_plan, FileSeats, SavedPlayer, SavedSeat, SeatError,
 };
 
 /// The data folder and the extension of a game type's files (`None`: a random map has none).
@@ -67,6 +67,7 @@ pub fn read(mode: GameMode, name: &str) -> Result<Vec<u8>, String> {
 #[cfg(not(test))]
 pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Option<FileSeats> {
     use crate::gamecpp::persist_parts;
+    use ee_sim::app::options_fields::PlayerKind;
     let (folder, _) = folder(mode)?;
     let directory = format!("{folder}\\");
     let mut file = crate::ui_host::data_file::DataFile::find(&[directory.as_bytes(), name.as_bytes()].concat()).ok()?;
@@ -79,7 +80,10 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
                 // EECheckSavedGameOptions (load type 1): the scenario's human and every open player of its count
                 // that is not kept for the computer (b36)
                 let count = header.fields.num_players.saturating_sub(1) as usize;
-                let open = players.iter().take(count).filter(|player| player.fields.kind == 0 && !player.fields.b36);
+                let open = players
+                    .iter()
+                    .take(count)
+                    .filter(|player| player.fields.kind() == PlayerKind::Computer && !player.fields.b36);
                 FileSeats::Scenario(1 + open.count())
             }
             _ => FileSeats::Saved(
@@ -88,7 +92,14 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
                     .map(|player| {
                         let fields = &player.fields;
                         let name = String::from_utf8_lossy(player.name.bytes()).into_owned();
-                        SavedPlayer { kind: fields.kind, name, team: fields.team, color: fields.color }
+                        let kind = match fields.kind() {
+                            PlayerKind::Computer => SavedSeat::Computer,
+                            PlayerKind::Human => SavedSeat::Human,
+                            PlayerKind::Observer => SavedSeat::Observer,
+                            PlayerKind::Open => SavedSeat::Open,
+                            PlayerKind::Closed | PlayerKind::Unknown => SavedSeat::Closed,
+                        };
+                        SavedPlayer { kind, name, team: fields.team, color: fields.color }
                     })
                     .collect(),
             ),

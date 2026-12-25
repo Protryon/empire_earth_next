@@ -87,7 +87,7 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
             assert!(w.active_area_effects.is_empty());
             if effects_only {
                 assert_eq!(w.area_templates.len(), 2);
-                assert!(std::sync::Arc::ptr_eq(w.area_template(1).unwrap(), &template));
+                assert!(std::sync::Arc::ptr_eq(w.area_template(ee_sim::ids::AreaEffectId::new(1)).unwrap(), &template));
                 assert_eq!(std::sync::Arc::strong_count(&template), 2);
             } else {
                 assert!(w.area_templates.is_empty());

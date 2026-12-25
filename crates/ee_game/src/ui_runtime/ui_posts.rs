@@ -9,6 +9,40 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
+/// What a chat line is. Its number is saved with the log.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatKind {
+    /// A player's words or a message of the game.
+    #[default]
+    Said,
+    /// A scenario's text or dialogue.
+    Scenario,
+    /// Shown, but not logged.
+    Passing,
+    /// Another number in a saved log. It is saved again as it was.
+    Other(u32),
+}
+
+impl ChatKind {
+    pub const fn from_number(number: u32) -> Self {
+        match number {
+            0 => Self::Said,
+            1 => Self::Scenario,
+            2 => Self::Passing,
+            _ => Self::Other(number),
+        }
+    }
+
+    pub const fn number(self) -> u32 {
+        match self {
+            Self::Said => 0,
+            Self::Scenario => 1,
+            Self::Passing => 2,
+            Self::Other(number) => number,
+        }
+    }
+}
+
 /// A chat log line (`EEChatLogEntry`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChatLogEntry {
@@ -16,8 +50,7 @@ pub struct ChatLogEntry {
     /// The sender (empty: a game message).
     pub name: Vec<u8>,
     pub text: Vec<u8>,
-    /// The line's kind (2: not logged; the caller filters).
-    pub kind: u32,
+    pub kind: ChatKind,
     pub time: u32,
 }
 
@@ -32,16 +65,16 @@ pub struct ChatMessage<'a> {
     pub name: &'a [u8],
     pub text: &'a [u8],
     pub time: u32,
-    pub kind: u32,
+    pub kind: ChatKind,
 }
 
 impl<'a> ChatMessage<'a> {
     pub fn announcement(display_ms: u32, colour: [f32; 3], name: &'a [u8], text: &'a [u8]) -> Self {
-        Self { colour, name, text, time: display_ms.wrapping_mul(2), kind: 0 }
+        Self { colour, name, text, time: display_ms.wrapping_mul(2), kind: ChatKind::Said }
     }
 
     pub fn insurance(colour: [f32; 3], text: &'a [u8]) -> Self {
-        Self { colour, name: b"", text, time: 5000, kind: 2 }
+        Self { colour, name: b"", text, time: 5000, kind: ChatKind::Passing }
     }
 }
 
@@ -427,7 +460,13 @@ mod tests {
         let colour = [0.1, 0.2, 0.3];
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                ui.post_chat(ChatMessage { colour, name: b"Ann\0skip", text: b"adapted\0skip", time: 12000, kind: 0 });
+                ui.post_chat(ChatMessage {
+                    colour,
+                    name: b"Ann\0skip",
+                    text: b"adapted\0skip",
+                    time: 12000,
+                    kind: ChatKind::Said,
+                });
                 ui.post_chat(ChatMessage::insurance(colour, b"insurance"));
             });
         });
@@ -435,8 +474,14 @@ mod tests {
         let replacement = Arc::new(UiPosts::default());
         ui.register(&replacement);
         for expected in [
-            ChatLogEntry { colour, name: b"Ann".to_vec(), text: b"adapted".to_vec(), time: 12000, kind: 0 },
-            ChatLogEntry { colour, name: Vec::new(), text: b"insurance".to_vec(), time: 5000, kind: 2 },
+            ChatLogEntry {
+                colour,
+                name: b"Ann".to_vec(),
+                text: b"adapted".to_vec(),
+                time: 12000,
+                kind: ChatKind::Said,
+            },
+            ChatLogEntry { colour, name: Vec::new(), text: b"insurance".to_vec(), time: 5000, kind: ChatKind::Passing },
         ] {
             assert!(matches!(game.next(), Some(UiSignal::Chat(line)) if line == expected));
         }

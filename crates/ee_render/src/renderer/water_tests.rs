@@ -13,7 +13,8 @@ use super::terrain_pass::{Kind, TerrainPass};
 use super::test_gpu;
 use super::textures::{Image, TextureLibrary, TextureLoad, Textures};
 use super::water::*;
-use crate::renderer::terrain_visible::{GeVisiblePolygon, GeVisibleVertex, VisiblePlan, WATER_POLYGON_CAPACITY};
+use crate::renderer::terrain_visible::{PlanPolygon, VisiblePlan, WATER_POLYGON_CAPACITY};
+use crate::renderer::terrain_volume::TileRow;
 
 const RIPPLE: Ripple = Ripple { time_rate: 1.0, water_height: 0.2, terrain_height: 0.1 };
 
@@ -31,19 +32,18 @@ fn the_water_s_surface_is_the_wave_over_sunken_ground_and_half_a_wave_below_zero
     assert_eq!(window_texel(0.5, None), water_texel(0.5, None, 0.0));
 }
 
-fn water_polygon(corners: [(u32, u32); 3], alpha: [f32; 3], material: u32) -> GeVisiblePolygon {
-    GeVisiblePolygon {
-        vertices: corners.map(|(a, b)| GeVisibleVertex { kind: 1, a, b }),
+fn water_polygon(corners: [(u32, u32); 3], alpha: [f32; 3], material: u32) -> PlanPolygon<[u32; 2]> {
+    PlanPolygon {
+        vertices: corners.map(|(a, b)| [a, b]),
         alpha,
-        uv: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0]],
-        uv_set: 1,
+        uv: Some([[1.0, 0.0], [0.0, 0.0], [0.0, 1.0]]),
         material,
     }
 }
 
-fn plan(water: Vec<GeVisiblePolygon>) -> VisiblePlan {
+fn plan(water: Vec<PlanPolygon<[u32; 2]>>) -> VisiblePlan {
     VisiblePlan {
-        rows: vec![0, 0, 4],
+        rows: vec![TileRow { y: 0, first: 0, last: 4 }],
         bottom_left_x: 10,
         bottom_left_y: 20,
         tile_width: 4,

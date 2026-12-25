@@ -110,21 +110,21 @@ fn sees_outside_alerts(setup: &world_save::NativeSetup) -> bool {
 // replacement upgrades they grant, independently for every player.
 fn check_power_research(linked: &world_save::NativeSetup, source: &World) {
     use ee_data::generated::rules_gen::K_POWER_RESEARCH_IF_RESEARCHED;
-    use ee_sim::{tech::civ, tech_consts::EECivPowerID::*};
+    use ee_data::known::civ_power;
+    use ee_sim::tech::civ;
 
     let rules = &source.data().rules;
     for (state, _) in &linked.pending().players {
         let player = state.staged.player.player;
         let purchased = state.civilization.purchased_upgrades.as_slice();
         let researched = |id| linked.technology(player, TechnologyId::new(id)).unwrap().is_researched;
-        for power in [kCivPowerCrusaders, kCivPowerBundeswehr, kCivPowerConquistadors] {
-            let id = power as i32;
-            if !civ::has_power(rules, purchased, id) {
+        for power in [civ_power::CRUSADERS, civ_power::BUNDESWEHR, civ_power::CONQUISTADORS] {
+            if !civ::has_power(rules, purchased, power) {
                 continue;
             }
-            let tech = source.tech().civ_tables().power(id).unwrap().technology;
+            let tech = source.tech().civ_tables().power(power).unwrap().technology;
             assert!(researched(tech), "missing power technology {tech} for {player:?}");
-            let Some(rule) = civ::find_power_rule(rules, id - kCivPowerFlamingArrows as i32) else { continue };
+            let Some(rule) = civ::find_power_rule(rules, power) else { continue };
             for effect in &rule.effects {
                 if effect.action == K_POWER_RESEARCH_IF_RESEARCHED && researched(effect.if_tech) {
                     assert!(researched(effect.tech), "missing power upgrade {} for {player:?}", effect.tech);
@@ -307,7 +307,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         if !header.teams.is_empty()
             && header.teams.iter().flatten().all(|&slot| (slot as usize) < setup.pending().seats.count)
         {
-            assert_eq!(setup.teams(), header.teams);
+            let teams =
+                setup.teams().iter().map(|team| team.iter().map(|seat| u32::from(seat.raw())).collect::<Vec<_>>());
+            assert!(teams.eq(header.teams.iter().cloned()));
         }
         check_placement(&setup, roster);
         eprintln!("Restored {} native tile images", setup.staged_image_count());
@@ -444,7 +446,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let id = state.staged.player.player;
             let player = ee_sim::world::PlayerView::from_player(player);
             assert_eq!(player.herds().len(), state.herds.len());
-            assert_eq!(player.towns().len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
+            assert_eq!(player.towns().len(), roster.towns.players.get(&id).map_or(0, Vec::len));
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };
                 let unit = linked.unit(base.id).unwrap();

@@ -19,12 +19,12 @@ use ee_sim::ids::PlayerHandle;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::unit::ModelVolumes;
 
-use crate::view::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
+use crate::view::pick::{self, PickHit, PickPriority, PickQuestion, PickUnit};
 
 /// `EEUnitPickerEntry`: its `GEPhysicalModel` (`location`, `model`, `scale`, `frame`) and the
 /// unit's id.
 #[derive(Clone, Debug)]
-pub struct EeGfxPickEntry {
+pub struct PickEntry {
     pub location: GeTransformation,
     pub model: Option<ModelId>,
     /// a built model's bounding volumes instead of `model` (the farm's ground: its unit's physical model's)
@@ -36,7 +36,7 @@ pub struct EeGfxPickEntry {
     pub unit_id: u32,
 }
 
-impl EeGfxPickEntry {
+impl PickEntry {
     /// The model to test and its frame. A farm's ground and crops share a generated, single-frame model; its
     /// ordinary model slot is empty.
     fn collision_frame(&self) -> (WalkModel, u32) {
@@ -54,16 +54,16 @@ impl EeGfxPickEntry {
 
 /// What `FindUnit` reads of an entry's unit.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct EeGfxPickFindUnit {
+pub struct PickFindUnit {
     /// `GetUnitPickPriority`'s facts
-    pub facts: EeGfxPickUnit,
+    pub facts: PickUnit,
     /// it has a tile
     pub on_map: bool,
 }
 
 /// What the box selection reads of an entry's unit (its own class; a part's carrier's id and class).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct EeGfxPickBoxUnit {
+pub struct PickBoxUnit {
     /// `GetComplexUnit() != NULL`
     pub complex: bool,
     /// the class's `IsPickable()`
@@ -87,37 +87,32 @@ pub trait PickHost {
     type Candidate: Copy;
     type Picked;
     /// Resolve this frame's entry and copy its facts together. Deleted units are skipped.
-    fn find_unit(
-        &mut self,
-        index: u32,
-        id: u32,
-        sim_world: &ee_sim::World,
-    ) -> Option<(Self::Candidate, EeGfxPickFindUnit)>;
-    fn ask(&mut self, unit: Self::Candidate, question: EeGfxPickQuestion) -> bool;
+    fn find_unit(&mut self, index: u32, id: u32, sim_world: &ee_sim::World) -> Option<(Self::Candidate, PickFindUnit)>;
+    fn ask(&mut self, unit: Self::Candidate, question: PickQuestion) -> bool;
     fn group_nonempty(&mut self, sim_world: &ee_sim::World) -> bool;
-    fn pixel_size(&mut self, entry: &EeGfxPickEntry) -> f32;
+    fn pixel_size(&mut self, entry: &PickEntry) -> f32;
     fn carrier(&mut self, unit: Self::Candidate, sim_world: &ee_sim::World) -> Option<Self::Picked>;
-    fn box_unit(&mut self, index: u32, id: u32, sim_world: &ee_sim::World) -> Option<EeGfxPickBoxUnit>;
+    fn box_unit(&mut self, index: u32, id: u32, sim_world: &ee_sim::World) -> Option<PickBoxUnit>;
     fn push(&mut self, id: u32);
 }
 
 /// What the walks ask of an entry's model.
 pub trait PickModels {
     /// `GEPhysicalModel::Intersects(line, lod, distance, false)`: the hit's distance, None for a miss.
-    fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32) -> Option<f32>;
+    fn intersects(&self, entry: &PickEntry, line: &Ge3DLine, lod: u32) -> Option<f32>;
     /// `GetIsEntryInView`.
-    fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool;
+    fn entry_in_view(&self, entry: &PickEntry, planes: &[Ge3DPlane; 4]) -> bool;
 }
 
 impl PickModels for ModelCatalog {
-    fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32) -> Option<f32> {
+    fn intersects(&self, entry: &PickEntry, line: &Ge3DLine, lod: u32) -> Option<f32> {
         let models = entry.models(self);
         let (model, frame) = entry.collision_frame();
         let mut distance = 0.0f32;
         line_walk(&models, entry.scale, &entry.location, model, frame, line, lod, &mut distance, false)
             .then_some(distance)
     }
-    fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
+    fn entry_in_view(&self, entry: &PickEntry, planes: &[Ge3DPlane; 4]) -> bool {
         entry_in_view(&entry.models(self), entry.collision_frame(), entry, planes)
     }
 }
@@ -170,12 +165,7 @@ fn model_in_view<A: Models>(
 
 /// `GetIsEntryInView`: whether an entry's model lies inside the side planes 2..5 of a selection frustum: its bounding
 /// sphere's centre above them all, or the sphere reaching every plane it is below and a vertex inside.
-fn entry_in_view<A: Models>(
-    a: &A,
-    (model, frame): (A::M, u32),
-    entry: &EeGfxPickEntry,
-    planes: &[Ge3DPlane; 4],
-) -> bool {
+fn entry_in_view<A: Models>(a: &A, (model, frame): (A::M, u32), entry: &PickEntry, planes: &[Ge3DPlane; 4]) -> bool {
     let t = pick::entry_transform(&entry.location, &a.internal_transform(model, frame), entry.scale);
     let center = t.apply_point(a.center(model));
     let below = pick::sphere_below(center, planes);
@@ -186,14 +176,13 @@ fn entry_in_view<A: Models>(
     if pick::sphere_outside(center, planes, &below, radius) != 0 {
         return false;
     }
-    #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
-    let lod = pick::view_lod(a.lod_count(model) as u32) as u32;
+    let lod = pick::view_lod(a.lod_count(model));
     model_in_view(a, model, &t, frame, lod, planes)
 }
 
 /// The view's facts `FindUnit` reads (`mViewport`, `mOrthographic`, `mShowHiddenUnits`, `gFreeCamera`, the window).
 #[derive(Clone, Copy, Debug)]
-pub struct EeGfxPickView {
+pub struct PickView {
     pub viewport: GeViewport,
     pub orthographic: bool,
     pub show_hidden: bool,
@@ -201,7 +190,7 @@ pub struct EeGfxPickView {
     pub window_width: u32,
 }
 
-fn priority<H: PickHost>(h: &mut H, unit: H::Candidate, facts: &EeGfxPickUnit, prefer: bool) -> i32 {
+fn priority<H: PickHost>(h: &mut H, unit: H::Candidate, facts: &PickUnit, prefer: bool) -> PickPriority {
     pick::priority(facts, prefer, |q| h.ask(unit, q))
 }
 
@@ -211,8 +200,8 @@ fn priority<H: PickHost>(h: &mut H, unit: H::Candidate, facts: &EeGfxPickUnit, p
 pub fn find_unit<H: PickHost, M: PickModels>(
     h: &mut H,
     a: &M,
-    entries: &mut [EeGfxPickEntry],
-    view: &EeGfxPickView,
+    entries: &mut [PickEntry],
+    view: &PickView,
     point: Ge2DPoint,
     prefer_resources: bool,
     sim_world: &ee_sim::World,
@@ -226,7 +215,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         start: ray.front,
         direction: GeVector { x: ray.rear.x - ray.front.x, y: ray.rear.y - ray.front.y, z: ray.rear.z - ray.front.z },
     };
-    let mut hits: Vec<EeGfxPickHit> = Vec::new();
+    let mut hits: Vec<PickHit> = Vec::new();
     let mut units: Vec<H::Candidate> = Vec::new();
     for i in (0..entries.len()).rev() {
         let Some((unit, facts)) = h.find_unit(i as u32, entries[i].unit_id, sim_world) else {
@@ -234,18 +223,11 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         };
         let saved = entries[i].scale;
         let kind = priority(h, unit, &facts.facts, false);
-        entries[i].scale = pick::pick_scale(kind == pick::PRIORITY_TREE, saved);
+        entries[i].scale = pick::pick_scale(kind == PickPriority::Tree, saved);
         let hit = if facts.on_map { a.intersects(&entries[i], &line, 1) } else { None };
         if let Some(distance) = hit {
             let priority = priority(h, unit, &facts.facts, prefer_resources);
-            hits.push(EeGfxPickHit {
-                distance,
-                priority: priority as u32,
-                kind,
-                index: i as u32,
-                exact: false,
-                large: false,
-            });
+            hits.push(PickHit { distance, priority, kind, index: i as u32, exact: false, large: false });
             units.push(unit);
         }
         entries[i].scale = saved;
@@ -253,7 +235,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     for i in (0..hits.len()).rev() {
         let e = hits[i].index as usize;
         let saved = entries[e].scale;
-        let tree = hits[i].kind == pick::PRIORITY_TREE;
+        let tree = hits[i].kind == PickPriority::Tree;
         if tree {
             entries[e].scale = pick::pick_scale(true, saved);
         }
@@ -274,7 +256,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
 }
 
 /// Projectiles, bombs and missiles but those of the player (and with `torpedoes` the torpedoes) are never selected.
-fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {
+fn is_shot(u: &PickBoxUnit, torpedoes: bool) -> bool {
     u.category == EEUnitCategory::kUnitCategoryProjectile
         || u.category == EEUnitCategory::kUnitCategoryBomb
         || (u.category == EEUnitCategory::kUnitCategoryMissile && !u.player_missile)
@@ -288,7 +270,7 @@ fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {
 pub fn pick_units_of_type<H: PickHost, M: PickModels>(
     h: &mut H,
     a: &M,
-    entries: &[EeGfxPickEntry],
+    entries: &[PickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<PlayerHandle>,
     unit_type: Option<ClassId>,
@@ -338,7 +320,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
 pub fn pick_units<H: PickHost, M: PickModels>(
     h: &mut H,
     a: &M,
-    entries: &[EeGfxPickEntry],
+    entries: &[PickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<PlayerHandle>,
     unit_type: Option<ClassId>,
@@ -357,7 +339,7 @@ pub fn pick_units<H: PickHost, M: PickModels>(
 pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
     h: &mut H,
     a: &M,
-    entries: &[EeGfxPickEntry],
+    entries: &[PickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     unit_type: Option<ClassId>,
     sim_world: &ee_sim::World,
@@ -397,11 +379,11 @@ mod tests {
     }
 
     impl PickModels for Triangles {
-        fn intersects(&self, entry: &EeGfxPickEntry, _line: &Ge3DLine, lod: u32) -> Option<f32> {
+        fn intersects(&self, entry: &PickEntry, _line: &Ge3DLine, lod: u32) -> Option<f32> {
             (self.hit.iter().any(|(l, yes)| *l == lod && *yes) && shape(entry) != Shape(99))
                 .then_some(entry.location.m[0][3] + entry.scale)
         }
-        fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
+        fn entry_in_view(&self, entry: &PickEntry, planes: &[Ge3DPlane; 4]) -> bool {
             entry_in_view(self, (shape(entry), entry.frame), entry, planes)
         }
     }
@@ -457,7 +439,7 @@ mod tests {
     }
 
     /// The model [`entry`] was given.
-    fn shape(entry: &EeGfxPickEntry) -> Shape {
+    fn shape(entry: &PickEntry) -> Shape {
         Shape(entry.model.map_or(0, |id| id.to_raw() as u32 - 1))
     }
 
@@ -470,10 +452,10 @@ mod tests {
         [wall, open, open, open]
     }
 
-    fn entry(model: u32, x: f32) -> EeGfxPickEntry {
+    fn entry(model: u32, x: f32) -> PickEntry {
         let mut location = GeTransformation::IDENTITY;
         location.m[0][3] = x;
-        EeGfxPickEntry {
+        PickEntry {
             location,
             model: ModelId::from_raw(u64::from(model) + 1),
             volumes: None,
@@ -486,13 +468,13 @@ mod tests {
 
     #[test]
     fn a_new_farm_plot_is_pickable_across_its_ground_without_a_loaded_model() {
-        use ee_sim::geom::farm::{EeGfxFarmField, FarmGeometry, Surface};
+        use ee_sim::geom::farm::{FarmField, FarmGeometry, Surface};
         let store = ModelCatalog::default();
         let mut terrain = ee_sim::terrain::TerrainField::new(42);
         terrain.create_flat_mesh(32, 32);
         let mid = (terrain.tile_row_count() / 2) as f32;
         let field =
-            EeGfxFarmField { left: mid, top: mid, right: mid + 1.0, bottom: mid + 1.0, row_length: 3, tile_size: 2.0 };
+            FarmField { left: mid, top: mid, right: mid + 1.0, bottom: mid + 1.0, row_length: 3, tile_size: 2.0 };
         let (ground, _) = Surface::ground(&field, &terrain, None);
         let farm = FarmGeometry::new(ground);
         let mut plot = entry(42, 0.5);
@@ -531,8 +513,8 @@ mod tests {
 
     #[derive(Default)]
     struct Host {
-        units: Vec<Option<EeGfxPickBoxUnit>>,
-        facts: Vec<EeGfxPickFindUnit>,
+        units: Vec<Option<PickBoxUnit>>,
+        facts: Vec<PickFindUnit>,
         pixels: f32,
         seen: Vec<(u32, u32)>,
         pushed: Vec<u32>,
@@ -546,23 +528,23 @@ mod tests {
             index: u32,
             id: u32,
             _sim_world: &ee_sim::World,
-        ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
+        ) -> Option<(Self::Candidate, PickFindUnit)> {
             self.seen.push((index, id));
             Some((index as usize + 1, *self.facts.get(index as usize)?))
         }
-        fn ask(&mut self, _unit: Self::Candidate, question: EeGfxPickQuestion) -> bool {
-            question == EeGfxPickQuestion::Ally
+        fn ask(&mut self, _unit: Self::Candidate, question: PickQuestion) -> bool {
+            question == PickQuestion::Ally
         }
         fn group_nonempty(&mut self, _sim_world: &ee_sim::World) -> bool {
             false
         }
-        fn pixel_size(&mut self, _entry: &EeGfxPickEntry) -> f32 {
+        fn pixel_size(&mut self, _entry: &PickEntry) -> f32 {
             self.pixels
         }
         fn carrier(&mut self, unit: Self::Candidate, _sim_world: &ee_sim::World) -> Option<Self::Picked> {
             Some(unit * 10)
         }
-        fn box_unit(&mut self, index: u32, id: u32, _sim_world: &ee_sim::World) -> Option<EeGfxPickBoxUnit> {
+        fn box_unit(&mut self, index: u32, id: u32, _sim_world: &ee_sim::World) -> Option<PickBoxUnit> {
             self.seen.push((index, id));
             *self.units.get(index as usize)?
         }
@@ -571,8 +553,8 @@ mod tests {
         }
     }
 
-    fn soldier(id: u32, building: bool) -> Option<EeGfxPickBoxUnit> {
-        Some(EeGfxPickBoxUnit {
+    fn soldier(id: u32, building: bool) -> Option<PickBoxUnit> {
+        Some(PickBoxUnit {
             complex: true,
             pickable: true,
             alive: true,
@@ -615,24 +597,22 @@ mod tests {
         assert!(h.pushed.is_empty());
     }
 
-    fn view() -> EeGfxPickView {
+    fn view() -> PickView {
         let viewport = GeViewport {
             half_width: 400.0,
             front_clipping_distance: 1.0,
             rear_clipping_distance: 4.0,
             ..Default::default()
         };
-        EeGfxPickView { viewport, orthographic: true, show_hidden: false, free_camera: false, window_width: 800 }
+        PickView { viewport, orthographic: true, show_hidden: false, free_camera: false, window_width: 800 }
     }
 
     #[test]
     fn find_takes_the_exact_hit_and_puts_the_scale_back() {
         let sim_world = &mut ee_sim::World::new();
-        let unit = EeGfxPickFindUnit {
-            facts: EeGfxPickUnit { complex: true, hit_points: 5, ..Default::default() },
-            on_map: true,
-        };
-        let mut h = Host { facts: vec![unit, unit, EeGfxPickFindUnit { on_map: false, ..unit }], ..Default::default() };
+        let unit =
+            PickFindUnit { facts: PickUnit { complex: true, hit_points: 5, ..Default::default() }, on_map: true };
+        let mut h = Host { facts: vec![unit, unit, PickFindUnit { on_map: false, ..unit }], ..Default::default() };
         let mut entries = [entry(1, 3.0), entry(99, 1.0), entry(1, 0.5)];
         let a = Triangles { radius: 1.0, hit: vec![(1, true), (2, true)] };
         let got = find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false, sim_world);
@@ -678,7 +658,7 @@ mod tests {
 
         let mut loc = GeTransformation::IDENTITY;
         loc.m[0][3] = 3.0;
-        let mut entries = [EeGfxPickEntry {
+        let mut entries = [PickEntry {
             location: loc,
             model: ModelId::from_raw(1),
             volumes: None,
@@ -689,8 +669,8 @@ mod tests {
         }];
         let mut h = Host {
             units: vec![soldier(42, false)],
-            facts: vec![EeGfxPickFindUnit {
-                facts: EeGfxPickUnit { complex: true, hit_points: 10, ..Default::default() },
+            facts: vec![PickFindUnit {
+                facts: PickUnit { complex: true, hit_points: 10, ..Default::default() },
                 on_map: true,
             }],
             pixels: 1.0,

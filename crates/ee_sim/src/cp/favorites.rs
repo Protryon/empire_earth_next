@@ -10,18 +10,18 @@ use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-pub(super) struct Lines(BTreeMap<AiKind, Vec<i32>>);
+pub(super) struct Lines(BTreeMap<AiKind, Vec<ClassId>>);
 impl Lines {
-    fn add(&mut self, line: AiKind, unit: i32) {
+    fn add(&mut self, line: AiKind, unit: ClassId) {
         if line != AiKind::NONE {
             self.0.entry(line).or_default().push(unit);
         }
     }
-    pub(super) fn draw(self, world: &mut crate::World) -> u32 {
+    pub(super) fn draw(self, world: &mut crate::World) -> ClassId {
         let index = world.draw_int(0, self.0.len() as i32 - 1);
         let line = self.0.into_values().nth(index as usize).expect("selected line");
         let at = world.draw_int(0, line.len() as i32 - 1);
-        line[at as usize] as u32
+        line[at as usize]
     }
 }
 
@@ -87,7 +87,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
                 w,
                 &player.ai_session().recording,
                 player.handle(),
-                ops::plce::COUNT_OWN,
+                super::place_capture::PlacementCall::CountOwn,
             );
             let placements = owned.get_or_insert_with(|| super::place_world::owned_placements_in(w, player));
             let count = first.map_or(0, |first| super::placement::count_living(placements, first));
@@ -101,7 +101,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
             }
         }
         if eligible {
-            lines.add(f.ai_kind, f.unit_type.raw().into());
+            lines.add(f.ai_kind, f.unit_type);
         }
     }
     lines
@@ -112,11 +112,6 @@ pub(super) struct Favorites {
     index: usize,
 }
 
-/// Whether the class a saved record names is in this world's tables.
-fn installed(world: &crate::World, unit_type: u32) -> bool {
-    ClassId::from_record(unit_type as i32).is_some_and(|class| world.class(class).is_some())
-}
-
 impl Favorites {
     pub(super) fn new(restore: bool) -> Self {
         Self { restore, index: 0 }
@@ -125,7 +120,7 @@ impl Favorites {
         &mut self,
         world: &mut crate::World,
         player: PlayerHandle,
-        mut selected: Option<u32>,
+        mut selected: Option<ClassId>,
     ) -> Option<Lines> {
         use Domain::{Air, Land, Sea, Space};
         let order = if self.restore { [Air, Land, Sea, Space] } else { [Land, Sea, Air, Space] };
@@ -139,7 +134,7 @@ impl Favorites {
                 Space => (fields.favorite_space_type, known::unit::SP15_CAPITAL_SHIP),
             };
             if selected.is_none() {
-                if self.restore && installed(world, current) {
+                if self.restore && world.class(current).is_some() {
                     self.index += 1;
                     continue;
                 }
@@ -151,10 +146,10 @@ impl Favorites {
             let choice = selected.take();
             FavoriteChoice { player, domain, selected: choice }.apply_in(world);
             // The original history records the choice before load fallback.
-            if self.restore && !installed(world, choice.unwrap_or(current)) {
+            if self.restore && world.class(choice.unwrap_or(current)).is_none() {
                 let p = world.player_by_handle_mut(player).expect("registered player");
                 let fields = &mut p.computer_mut().expect("computer player").fields;
-                super::events::apply_favorite(fields, domain, Some(default.raw().into()));
+                super::events::apply_favorite(fields, domain, Some(default));
             }
             self.index += 1;
         }
@@ -169,15 +164,21 @@ mod tests {
     fn favorite_by_line() {
         let mut lines = Lines::default();
         for (kind, unit) in [(5, 40), (2, 41), (5, 42), (0, 43)] {
-            lines.add(AiKind::new(kind), unit);
+            lines.add(AiKind::new(kind), ClassId::new(unit));
         }
-        assert_eq!(lines.0, BTreeMap::from([(AiKind::new(2), vec![41]), (AiKind::new(5), vec![40, 42])]));
+        assert_eq!(
+            lines.0,
+            BTreeMap::from([
+                (AiKind::new(2), vec![ClassId::new(41)]),
+                (AiKind::new(5), [40, 42].map(ClassId::new).to_vec())
+            ])
+        );
         let mut world = crate::World::new();
         let mut expected = ee_base::random::LcgRandom { seed: 31, ..Default::default() };
         world.restore_gameplay_seed(31);
         let index = expected.generate_int(0, 1);
         let at = expected.generate_int(0, index);
-        assert_eq!(lines.draw(&mut world), if index == 0 { 41 } else { 40 + 2 * at as u32 });
+        assert_eq!(lines.draw(&mut world), ClassId::new(if index == 0 { 41 } else { 40 + 2 * at as u16 }));
         assert_eq!(world.gameplay_seed(), expected.seed);
     }
 
@@ -187,17 +188,17 @@ mod tests {
         let mut owner = Box::new(crate::world::Player::new_computer());
         let f = &mut owner.computer_mut().unwrap().fields;
         f.lists = Some(Box::default());
-        f.favorite_air_type = 10;
-        f.favorite_land_type = 11;
-        f.favorite_sea_type = 12;
-        f.favorite_space_type = 13;
+        f.favorite_air_type = ClassId::new(10);
+        f.favorite_land_type = ClassId::new(11);
+        f.favorite_sea_type = ClassId::new(12);
+        f.favorite_space_type = ClassId::new(13);
         let player = world.register_unplaced_player(owner);
         let mut pass = Favorites::new(false);
-        assert!(pass.advance(&mut world, player, Some(25)).is_none());
+        assert!(pass.advance(&mut world, player, Some(ClassId::new(25))).is_none());
         assert!(pass.advance(&mut world, player, None).is_none());
         let f = &world.player_by_handle(player).unwrap().computer().unwrap().fields;
-        assert_eq!(f.lists().history, [(25, 0), (12, 0), (10, 0), (13, 0)]);
-        assert_eq!(f.favorite_land_type, 25);
+        assert_eq!(f.lists().history, [25, 12, 10, 13].map(|unit| (ClassId::new(unit), 0)));
+        assert_eq!(f.favorite_land_type, ClassId::new(25));
     }
 
     #[test]
@@ -206,18 +207,18 @@ mod tests {
         let mut owner = Box::new(crate::world::Player::new_computer());
         let f = &mut owner.computer_mut().unwrap().fields;
         f.lists = Some(Box::default());
-        f.favorite_air_type = 10;
-        f.favorite_land_type = 11;
-        f.favorite_sea_type = 12;
-        f.favorite_space_type = 13;
+        f.favorite_air_type = ClassId::new(10);
+        f.favorite_land_type = ClassId::new(11);
+        f.favorite_sea_type = ClassId::new(12);
+        f.favorite_space_type = ClassId::new(13);
         let player = world.register_unplaced_player(owner);
         world.unit_classes_mut().insert(crate::ids::ClassId::new(12), crate::world::UnitClass::new());
         assert!(Favorites::new(true).advance(&mut world, player, None).is_none());
         let f = &world.player_by_handle(player).unwrap().computer().unwrap().fields;
-        assert_eq!(f.lists().history, [(10, 0), (11, 0), (13, 0)]);
+        assert_eq!(f.lists().history, [10, 11, 13].map(|unit| (ClassId::new(unit), 0)));
         assert_eq!(
-            (f.favorite_land_type, f.favorite_sea_type, f.favorite_air_type, f.favorite_space_type),
-            (20, 12, 72, 730)
+            [f.favorite_land_type, f.favorite_sea_type, f.favorite_air_type, f.favorite_space_type],
+            [20, 12, 72, 730].map(ClassId::new)
         );
     }
 }

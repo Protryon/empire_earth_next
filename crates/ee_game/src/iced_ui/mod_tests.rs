@@ -996,7 +996,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn label_text(&mut self, _control: hud::Control) -> String {
             String::new()
         }
         fn is_visible(&mut self, _control: &hud::ControlDef) -> bool {
@@ -1005,17 +1005,17 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn control_rect(&mut self, _control: &hud::ControlDef) -> Option<[f32; 4]> {
             None
         }
-        fn status_bar(&mut self, _control: u32) -> Option<(i32, i32)> {
+        fn status_bar(&mut self, _control: hud::Control) -> Option<(i32, i32)> {
             None
         }
-        fn control_help_id(&mut self, control: u32) -> u32 {
+        fn control_help_id(&mut self, control: hud::Control) -> u32 {
             match control {
-                hud::CTL_DIPLOMACY => string_ids::IDS_ALLIANCES_TRIBUTES,
-                hud::CTL_CHAT => string_ids::IDS_CHAT_ENTER_KEY,
-                hud::CTL_OPTIONS => string_ids::IDS_GAME_OPTIONS_F10,
-                hud::CTL_CIV_BUILDER => string_ids::IDS_CIVILIZATION_SELECTIONS,
-                hud::CTL_BRIEFING => string_ids::IDS_INGAME_BRIEFING,
-                hud::CTL_PREV_MESSAGES => string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP,
+                hud::Control::Diplomacy => string_ids::IDS_ALLIANCES_TRIBUTES,
+                hud::Control::Chat => string_ids::IDS_CHAT_ENTER_KEY,
+                hud::Control::Options => string_ids::IDS_GAME_OPTIONS_F10,
+                hud::Control::CivBuilder => string_ids::IDS_CIVILIZATION_SELECTIONS,
+                hud::Control::Briefing => string_ids::IDS_INGAME_BRIEFING,
+                hud::Control::PreviousMessages => string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP,
                 _ => 0,
             }
         }
@@ -1039,7 +1039,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn campaign_name(&mut self) -> Vec<u8> {
             Vec::new()
         }
-        fn load_campaign(&mut self, _: &[u8], _: &mut ee_sim::World) -> bool {
+        fn load_campaign(&mut self, _: &[u8]) -> bool {
             false
         }
         fn set_campaign_name(&mut self, _: &[u8]) {}
@@ -1140,7 +1140,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn scenarios(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
             Vec::new()
         }
-        fn completed(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        fn completed(&mut self) -> Vec<Vec<u8>> {
             Vec::new()
         }
         fn progress(&mut self, _: usize, _: usize) -> Vec<u8> {
@@ -1266,15 +1266,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         // (paused in an editor test: the menu asks for its Unpause and Return to Editor strings)
         fn resign(&mut self) {}
         fn restart(&mut self) {}
-        fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) -> i32 {
-            0
-        }
-        fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
-            0
-        }
-        fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
-            0
-        }
+        fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) {}
+        fn close_screen(&mut self, _: &mut ee_sim::World) {}
+        fn open_settings(&mut self, _: &mut ee_sim::World) {}
         fn is_server(&mut self, _: &ee_sim::World) -> bool {
             false
         }
@@ -1325,7 +1319,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn rule(&mut self, _rule: crate::lobby::lobby_form::LobbyRule) -> u32 {
             0
         }
-        fn engine_name(&mut self, _choice: u32) -> Vec<u8> {
+        fn engine_name(&mut self, _choice: ee_sim::ai::seat::ComputerEngine) -> Vec<u8> {
             Vec::new()
         }
         fn generator_display(&mut self, _line: u32) -> Vec<u8> {
@@ -2469,7 +2463,7 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
         }
     }
 
-    // 3. HUD TiledSprite (BG_RESOURCE_BAR and BG_UNIT_INFO_TRANSLUCENT) at 2560x1440 (logical 2048x1152, 1.25x).
+    // 3. HUD TiledSprite (the resource bar and the unit panel) at 2560x1440 (logical 2048x1152, 1.25x).
     let tile_tex = ee_iced::Rgba {
         width: 88,
         height: 70,

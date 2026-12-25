@@ -16,36 +16,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 
 use crate::ai::units_lua::EeAiUnitsSortEntry;
-use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
+use crate::ai::units_save::{
+    self, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave,
+};
 use crate::cp::Selection;
-use crate::ids::{MapHandle, PathRequestId, UnitHandle};
+use crate::ids::{ClassId, MapHandle, PathRequestId, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
-
-pub const EV_ATTACKED: i32 = 1;
-pub const EV_DIED: i32 = 2;
-pub const EV_CREATED: i32 = 3;
-pub const EV_BUILT: i32 = 4;
-pub const EV_IDLE: i32 = 5;
-pub const EV_SWAPPED: i32 = 6;
-pub const EV_CONVERTED: i32 = 7;
-pub const EV_ATTACK_PLAYER: i32 = 8;
-pub const EV_DEFEND_PLAYER: i32 = 9;
-pub const EV_FLARE: i32 = 10;
-/// The events' names by kind (`kEventNames`).
-pub const EVENT_NAMES: [&std::ffi::CStr; 11] = [
-    c"",
-    c"attacked",
-    c"died",
-    c"created",
-    c"built",
-    c"idle",
-    c"swapped",
-    c"converted",
-    c"attack_player",
-    c"defend_player",
-    c"flare",
-];
 
 /// The danger layers' and the route's cell (tiles).
 pub const DANGER_CELL: i32 = 4;
@@ -102,22 +79,11 @@ impl MicroDeadline {
 /// A swap's forwarding entry lives 10 minutes.
 pub const FORWARD_MS: i32 = 600_000;
 
-/// One queued event (`UnitsEvent`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct UnitsEvent {
-    pub kind: i32,
-    pub unit: i32,
-    pub other: i32,
-    pub unit_type: i32,
-    pub amount: i32,
-    pub time: i32,
-}
-
 /// The enemy memory's entry (`Remembered`, AI_LUA_UNITS §2.5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Remembered {
     pub player: i32,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub x: i32,
     pub y: i32,
     pub hp: i32,
@@ -460,7 +426,7 @@ pub(super) enum BindingInput<'a> {
     Call,
     DirectCommand { admitted: bool },
     Reflex(&'a mut [bool; 4]),
-    Events(&'a mut [UnitsEvent; MAX_EVENTS]),
+    Events(&'a mut Vec<UnitsEvent>),
     Ids(&'a [i32]),
 }
 
@@ -488,9 +454,8 @@ impl PlayerMutation for BindingEntry<'_> {
                 0
             }
             BindingInput::Events(out) => {
-                let n = state.events.len();
-                out[..n].copy_from_slice(&state.events);
-                n
+                out.clone_from(&state.events);
+                out.len()
             }
             BindingInput::Ids(ids) => {
                 state.ids.clear();
@@ -842,7 +807,7 @@ impl UnitsState {
     }
 
     /// `EECPUnitsEventAdd`.
-    pub fn event_add(&mut self, kind: i32, unit: i32, other: i32, unit_type: i32, amount: i32, now: i32) {
+    pub fn event_add(&mut self, kind: UnitEventKind, unit: i32, other: i32, unit_type: i32, amount: i32, now: i32) {
         if self.events.len() >= MAX_EVENTS {
             self.dropped += 1;
             return;
@@ -889,7 +854,7 @@ impl UnitsState {
         if let Some(&at) = self.attacked_at.get(&id) {
             if at < self.events.len() as i32
                 && self.events[at as usize].unit == id
-                && self.events[at as usize].kind == EV_ATTACKED
+                && self.events[at as usize].kind == UnitEventKind::Attacked
             {
                 let e = &mut self.events[at as usize];
                 e.amount = e.amount.wrapping_add(amount);
@@ -903,7 +868,7 @@ impl UnitsState {
             }
         }
         self.attacked_at.insert(id, self.events.len() as i32);
-        self.event_add(EV_ATTACKED, id, attacker, attacker_player, amount, now);
+        self.event_add(UnitEventKind::Attacked, id, attacker, attacker_player, amount, now);
         self.trade(on_map, x, y, lost, 0, now);
         if citizen && attacker_player > 0 && on_map && self.hurt.len() < 256 {
             self.hurt.push((x + y * 65536, now));
@@ -917,7 +882,7 @@ impl UnitsState {
             if self.held.remove(&old) && new_mine {
                 self.held.insert(new);
             }
-            self.event_add(EV_SWAPPED, old, new, new_type, 0, now);
+            self.event_add(UnitEventKind::Swapped, old, new, new_type, 0, now);
         }
         self.forward.retain(|_, v| now.wrapping_sub(v.1) <= FORWARD_MS);
     }
@@ -1291,18 +1256,7 @@ impl UnitsState {
         UnitsSave {
             version: 0,
             held: self.held.iter().map(|&v| v as i32).collect(),
-            events: self
-                .events
-                .iter()
-                .map(|e| EeAiUnitsEvent {
-                    kind: e.kind as i32,
-                    unit: e.unit as i32,
-                    other: e.other as i32,
-                    unit_type: e.unit_type as i32,
-                    amount: e.amount as i32,
-                    time: e.time as i32,
-                })
-                .collect(),
+            events: self.events.clone(),
             forward: self.forward.iter().map(|(&k, &(a, b))| [k as i32, a as i32, b as i32]).collect(),
             memory: self
                 .memory
@@ -1310,7 +1264,7 @@ impl UnitsState {
                 .map(|(&id, r)| EeAiUnitsRemembered {
                     id: id as i32,
                     player: r.player as i32,
-                    unit_type: r.unit_type as i32,
+                    unit_type: r.unit_type.raw().into(),
                     x: r.x as i32,
                     y: r.y as i32,
                     hit_points: r.hp as i32,
@@ -1353,8 +1307,6 @@ impl UnitsState {
             max_events: MAX_EVENTS as i32,
             max_remembered: MAX_REMEMBERED as i32,
             max_trades: MAX_TRADES as i32,
-            event_kind_min: EV_ATTACKED as i32,
-            event_kind_max: EV_FLARE as i32,
         };
         let Some(v) = units_save::decode(bytes, &limits) else {
             return false;
@@ -1362,16 +1314,8 @@ impl UnitsState {
         self.held = v.held.iter().map(|&h| h as i32).collect();
         self.events.clear();
         self.attacked_at.clear();
-        for e in &v.events {
-            let e = UnitsEvent {
-                kind: e.kind as i32,
-                unit: e.unit as i32,
-                other: e.other as i32,
-                unit_type: e.unit_type as i32,
-                amount: e.amount as i32,
-                time: e.time as i32,
-            };
-            if e.kind == EV_ATTACKED {
+        for e in v.events {
+            if e.kind == UnitEventKind::Attacked {
                 self.attacked_at.insert(e.unit, self.events.len() as i32); // a later hit adds to it
             }
             self.events.push(e);
@@ -1385,7 +1329,7 @@ impl UnitsState {
                     m.id as i32,
                     Remembered {
                         player: m.player as i32,
-                        unit_type: m.unit_type as i32,
+                        unit_type: ClassId::from_saved(m.unit_type),
                         x: m.x as i32,
                         y: m.y as i32,
                         hp: m.hit_points as i32,
@@ -1649,13 +1593,13 @@ mod tests {
         let (key, n) = BindingEntry { player, input: BindingInput::Open }.apply_in(&mut world);
         assert_eq!(n, 0);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
-        state.event_add(EV_IDLE, 123, 0, 0, 0, 100);
-        let mut events = [UnitsEvent::default(); MAX_EVENTS];
+        state.event_add(UnitEventKind::Idle, 123, 0, 0, 0, 100);
+        let mut events = Vec::new();
         let (same, n) = BindingEntry { player, input: BindingInput::Events(&mut events) }.apply_in(&mut world);
         assert_eq!((same, n), (key, 1));
         let state = player.units_in(&world).unwrap();
         assert!(state.used);
-        assert_eq!(state.events, events[..n]);
+        assert_eq!(state.events, events);
         assert_eq!(events[0].unit, 123);
     }
 
@@ -1972,7 +1916,7 @@ mod tests {
     fn events_stop_at_the_cap_and_count_the_dropped() {
         let mut s = UnitsState::default();
         for k in 0..(MAX_EVENTS + 3) {
-            s.event_add(EV_CREATED, k as i32, 0, 5, 0, 7);
+            s.event_add(UnitEventKind::Created, k as i32, 0, 5, 0, 7);
         }
         assert_eq!(s.events.len(), MAX_EVENTS);
         assert_eq!(s.dropped, 3);
@@ -1986,7 +1930,10 @@ mod tests {
         s.on_damage(5, 3, 4, 4, 0, true, true, 9, 9, 1500);
         assert_eq!(s.events.len(), 1);
         let e = s.events[0];
-        assert_eq!((e.kind, e.unit, e.other, e.unit_type, e.amount, e.time), (EV_ATTACKED, 5, 77, 3, 14, 1500));
+        assert_eq!(
+            (e.kind, e.unit, e.other, e.unit_type, e.amount, e.time),
+            (UnitEventKind::Attacked, 5, 77, 3, 14, 1500)
+        );
         assert_eq!(s.hurt, vec![(9 + 9 * 65536, 1000)]);
         assert_eq!(s.trades.get(&(0, 2 * 10 + 2)), Some(&(14, 0)));
     }
@@ -2061,11 +2008,11 @@ mod tests {
     /// An ally's request or flare can wait for the script when the game is saved: the save must load again.
     #[test]
     fn every_kind_of_pending_event_loads_again() {
-        for kind in EV_ATTACKED..EVENT_NAMES.len() as i32 {
+        for kind in (0..32).filter_map(UnitEventKind::from_id) {
             let mut s = UnitsState::default();
             s.event_add(kind, 3, 4, 2, 10, 500);
             let mut t = UnitsState::default();
-            assert!(t.load(&s.save()), "event {kind}");
+            assert!(t.load(&s.save()), "event {kind:?}");
             assert_eq!(t.events, s.events);
         }
     }
@@ -2075,10 +2022,13 @@ mod tests {
         let mut s = UnitsState::default();
         s.held.insert(3);
         s.held.insert(9);
-        s.event_add(EV_ATTACKED, 3, 4, 2, 10, 500);
-        s.event_add(EV_DIED, 9, 0, 7, 0, 600);
+        s.event_add(UnitEventKind::Attacked, 3, 4, 2, 10, 500);
+        s.event_add(UnitEventKind::Died, 9, 0, 7, 0, 600);
         s.forward.insert(1, (2, 300));
-        s.memory.insert(40, Remembered { player: 2, unit_type: 12, x: 5, y: 6, hp: 80, seen: 700, building: 1 });
+        s.memory.insert(
+            40,
+            Remembered { player: 2, unit_type: ClassId::new(12), x: 5, y: 6, hp: 80, seen: 700, building: 1 },
+        );
         s.hurt.push((7, 800));
         s.marks.push(DangerMark { x: 1, y: 2, r: 3, value: 4, until: 5000 });
         s.trades.insert((1, 2), (30, 4));
