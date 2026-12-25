@@ -12,7 +12,7 @@ pub fn mark_configured() {
 /// A text line to stderr through the C library's stream (the C++ fixture's `fputs(.., stderr)` and `fflush`).
 pub fn stderr(text: &str) {
     #[cfg(not(test))]
-    crate::sim_driver::stdio::write(2, text.as_bytes(), true);
+    crate::sim_driver::stdio::write(crate::sim_driver::stdio::Output::Stderr, text.as_bytes());
     #[cfg(test)]
     eprint!("{text}");
 }

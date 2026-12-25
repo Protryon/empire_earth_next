@@ -59,7 +59,7 @@ impl Driver {
             Some(f) => {
                 let _ = f.write_all(&head);
             }
-            None => self.game.write(1, &head, false),
+            None => self.game.write(Output::Stdout { flush: false }, &head),
         }
         let head = out.preamble_log.clone();
         if let Some(f) = out.log.as_mut() {
@@ -76,7 +76,7 @@ impl Driver {
         {
             let mut out = lock(&self.out);
             out.state = OutState::Between;
-            self.game.write(1, b"", true);
+            self.game.write(Output::Stdout { flush: true }, b"");
             for mut f in [out.trace.take(), out.log.take()].into_iter().flatten() {
                 code = trace_status(code, "batch trace", f.flush());
             }

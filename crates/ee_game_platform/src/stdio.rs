@@ -2,15 +2,13 @@
 //! On Windows the CRT owns descriptor 2 independently of the process standard
 //! handles. Keep writes and redirection on the same CRT there.
 
-#[cfg(any(windows, test))]
-use std::ffi::CString;
 #[cfg(any(unix, not(test)))]
 use std::io::Write as _;
 
-/// A NUL-ended copy of the text (any NUL in it dropped).
+/// The CRT's wide path, dropping embedded NULs just as on Unix.
 #[cfg(any(windows, test))]
-fn c(text: &str) -> CString {
-    CString::new(text.replace('\0', "")).unwrap_or_default()
+fn wide_path(text: &str) -> Vec<u16> {
+    text.encode_utf16().filter(|&c| c != 0).chain([0]).collect()
 }
 
 /// The batch's original stderr. Keep the duplicate alive for markers and
@@ -93,15 +91,19 @@ impl SavedStderr {
             }
         }
         #[cfg(windows)]
-        // SAFETY: the CRT file stays live through _dup2, which duplicates its
-        // descriptor. Restoration borrows the original _dup result.
+        // SAFETY: _wopen borrows a terminated path. _dup2 takes its own
+        // reference, so only the temporary descriptor needs closing.
         unsafe {
             libc::fflush(std::ptr::null_mut());
             if let Some(path) = path {
-                let file = libc::fopen(c(path).as_ptr(), c"w".as_ptr());
-                if !file.is_null() {
-                    libc::dup2(libc::fileno(file), 2);
-                    libc::fclose(file);
+                let fd = libc::wopen(
+                    wide_path(path).as_ptr(),
+                    libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
+                    libc::S_IREAD | libc::S_IWRITE,
+                );
+                if fd >= 0 && fd != 2 {
+                    libc::dup2(fd, 2);
+                    libc::close(fd);
                 }
             } else {
                 libc::dup2(self.fd, 2);
@@ -110,38 +112,49 @@ impl SavedStderr {
     }
 }
 
-/// Stdout (1) or stderr (2), flushed when asked and always for stderr.
-pub fn write(stream: i32, bytes: &[u8], flush: bool) {
-    #[cfg(all(unix, not(test)))]
-    if stream == 1 {
-        let mut out = std::io::stdout().lock();
-        let _ = out.write_all(bytes);
-        if flush {
-            let _ = out.flush();
+/// Trace rows can wait for a flush. Diagnostics always go out immediately.
+#[derive(Clone, Copy)]
+pub enum Output {
+    Stdout { flush: bool },
+    Stderr,
+}
+
+pub fn write(output: Output, bytes: &[u8]) {
+    #[cfg(unix)]
+    match output {
+        Output::Stdout { flush } => {
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(bytes);
+            if flush {
+                let _ = out.flush();
+            }
         }
-    } else {
-        let mut err = std::io::stderr().lock();
-        let _ = err.write_all(bytes);
-        let _ = err.flush();
+        Output::Stderr => {
+            let mut err = std::io::stderr().lock();
+            let _ = err.write_all(bytes);
+            let _ = err.flush();
+        }
     }
-    #[cfg(all(windows, not(test)))]
+    #[cfg(windows)]
     {
         extern "C" {
             fn __acrt_iob_func(index: u32) -> *mut libc::FILE;
         }
+        let (index, flush) = match output {
+            Output::Stdout { flush } => (1, flush),
+            Output::Stderr => (2, true),
+        };
         // SAFETY: the standard UCRT streams, the bytes borrowed through fwrite.
         unsafe {
-            let out = __acrt_iob_func(if stream == 1 { 1 } else { 2 });
+            let out = __acrt_iob_func(index);
             if !bytes.is_empty() {
                 libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), out);
             }
-            if flush || stream == 2 {
+            if flush {
                 libc::fflush(out);
             }
         }
     }
-    #[cfg(test)]
-    let _ = (stream, bytes, flush);
 }
 
 /// HostQuit: flush the standard streams and exit with the code (Windows: TerminateProcess,
@@ -176,11 +189,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn c_strips_nuls() {
-        assert_eq!(c("a\0b").as_bytes(), b"ab");
+    fn wide_path_drops_nuls_and_keeps_surrogate_pairs() {
+        let path = wide_path("川\0🦀.err\0");
+        assert_eq!(path.last(), Some(&0));
+        assert_eq!(String::from_utf16(&path[..path.len() - 1]).unwrap(), "川🦀.err");
     }
 
-    #[cfg(unix)]
     #[test]
     fn batch_stderr_redirect_and_restore_in_a_child() {
         // Never change the test runner's process-wide descriptor.
@@ -192,19 +206,27 @@ mod tests {
                 .output()
                 .unwrap();
             assert!(output.status.success(), "{output:?}");
-            assert_eq!(output.stderr, b"marker\nrestored\n");
+            assert_eq!(output.stderr, b"marker|restored");
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            assert!(stdout.contains("row|end"), "{stdout}");
             return;
         }
         let dir = std::env::temp_dir().join(format!("ee-stderr-test-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
-        let path = dir.join("game.err");
+        let path = dir.join("游戏-Łódź-🦀.err");
+        std::fs::write(&path, b"stale contents").unwrap();
         let saved = SavedStderr::capture().unwrap();
         saved.redirect(Some(path.to_str().unwrap()));
-        eprintln!("game");
-        saved.marker(b"marker\n");
+        write(Output::Stderr, b"game");
+        // A failed open must leave the current destination in place.
+        saved.redirect(Some(path.join("missing.err").to_str().unwrap()));
+        write(Output::Stderr, b"|after");
+        write(Output::Stdout { flush: false }, b"row|");
+        write(Output::Stdout { flush: true }, b"end");
+        saved.marker(b"marker|");
         saved.redirect(None);
-        eprintln!("restored");
-        assert_eq!(std::fs::read(&path).unwrap(), b"game\n");
+        write(Output::Stderr, b"restored");
+        assert_eq!(std::fs::read(&path).unwrap(), b"game|after");
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }
