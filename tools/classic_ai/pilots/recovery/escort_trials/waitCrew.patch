@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -278,6 +278,8 @@
+                 x, y, #raiders, #eligible, #soldiers))
+             eligible = {}
+         end
++        -- Diagnostic only. Keep the soldier's order in the mixed response.
++        if time >= 2627876 and time < 2657876 then eligible = {} end
+         nearest_first(eligible, x, y)
+         for _, c in ipairs(eligible) do
+             if nhp * nat * 1000 >= required then

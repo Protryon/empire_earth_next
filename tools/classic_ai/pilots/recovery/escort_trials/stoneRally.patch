@@ -1,0 +1,10 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -465,6 +465,7 @@
+     if not draws_on(view.stock, cost, n, reserved, share) then return true end
+     if n == 1 and share == 1000 and memory.spears and view.era == ERA.stone
+         and class == "inf02_spearman" and view.army_count < 8
++        and (view.army_count < 4 or view.threat_strength > view.army_strength)
+         and view.stock.food - (cost.food or 0) >= 2 * (M.cost(C.citizen).food or 0) then
+         for _, producer in ipairs(M.producers(view, class, true)) do
+             if producer.queue == 0 and view.army_count + M.military_in_production_now(view) < 8 then

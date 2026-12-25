@@ -1,0 +1,14 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -712,6 +712,11 @@
+             wanted[best] = wanted[best] + 1
+             left = left - 1
+         end
++        if memory.spears and view.era == ERA.stone then
++            local crew = math.min(room.iron, T.b(memory, "mining_limit"))
++            local add = math.max(0, math.min(crew - wanted.iron, wanted.food - 18))
++            wanted.iron, wanted.food = wanted.iron + add, wanted.food - add
++        end
+     end
+     if memory.spears and view.era == ERA.prehistoric then
+         wanted = require("classic_lua.spears").wanted(gatherers)

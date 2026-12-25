@@ -1,0 +1,9 @@
+panel,seed,seat,policy,order_ms,crew,targets,followed_2m,returned_2m,wood_2m,reassigned_2m,hit_2m,lost_2m,followed_5m,returned_5m,wood_5m,reassigned_5m,hit_5m,lost_5m
+sapFirst,1951,2,home,2527145,33554646,442,1,0,0,1,0,0,1,0,0,1,0,0
+sapFirst,1951,2,stoneTrees,2527145,33554646,526,1,1,15,0,0,0,1,1,30,0,0,0
+sapFirst,1952,2,home,2905100,33554935,414,1,0,0,0,0,0,1,1,30,0,0,0
+sapFirst,1952,2,stoneTrees,2905100,33554935,515,1,1,15,0,0,0,1,1,30,0,0,0
+waveTrees,1951,2,stockWave,2547575,33554727,442,1,0,0,0,1,1,1,0,0,0,1,1
+waveTrees,1951,2,waveTrees,2547575,33554727,521,1,0,0,0,0,0,1,1,30,0,0,0
+meetTrees,1951,2,stockWaveMeet,2547575,33554727,442,1,0,0,1,0,0,1,0,0,1,0,0
+meetTrees,1951,2,meetTrees,2547575,33554727,521,1,0,0,0,0,0,1,1,30,0,0,0
