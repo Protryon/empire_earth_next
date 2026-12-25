@@ -1717,11 +1717,11 @@ struct RestoreRoster {
     links: ManagerLinks,
     player: PlayerHandle,
     seed: u32,
-    version: (u32, u32),
+    version: SaveVersion,
 }
 
 impl RestoreRoster {
-    fn new(ctx: &EeCpPlaceCtx, version: (u32, u32), links: ManagerLinks) -> Self {
+    fn new(ctx: &EeCpPlaceCtx, version: SaveVersion, links: ManagerLinks) -> Self {
         Self { player: ctx.player, seed: u32::from(ctx.player_id.raw() % 10), version, links }
     }
 }
@@ -1758,7 +1758,7 @@ impl PlayerMutation for RestoreRoster {
             .collect();
         crate::units::player_lists::append_stranded(world, self.player, stranded);
         let p = world.player_by_handle_mut(self.player).expect("registered player");
-        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version.0, self.version.1);
+        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version.major, self.version.minor);
     }
 }
 
@@ -1817,7 +1817,7 @@ impl<'a> FavoritePass<'a> {
 pub(crate) fn stage_managers(
     world: &mut crate::World,
     slot: crate::ids::PlayerId,
-    version: (u32, u32),
+    version: SaveVersion,
 ) -> Result<(), &'static str> {
     let ctx = world.player(slot).and_then(|p| controller(world, p)).ok_or("missing native manager owner")?;
     let roster = RestoreRoster::new(&ctx, version, ManagerLinks::Staged);
@@ -1850,7 +1850,7 @@ pub(crate) fn restore_managers(
 ) -> i32 {
     let s = cp.scope(EventCall::RestoreManagers, sim_world);
     s.i(major as i64).i(minor as i64).i(result as i64);
-    let roster = RestoreRoster::new(&cp.ctx, (major, minor), ManagerLinks::Live);
+    let roster = RestoreRoster::new(&cp.ctx, SaveVersion::new(major, minor), ManagerLinks::Live);
     let r = choose_favorites(cp, Some((result, roster)), sim_world);
     s.i(r as i64);
     s.finish_event(sim_world);

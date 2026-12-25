@@ -2,6 +2,7 @@
 //! exposes individual records only. No owner can tick a partially linked
 //! roster while units, group members and AI references are pending.
 use super::{NativeHeader, NativePlayerState, NativePlayers, NativeResearch};
+use crate::save_versions::SaveVersion;
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId, TechTreeId, UnitId},
     tech::nodes::EeTechTreeFields,
@@ -63,7 +64,7 @@ pub struct NativeSetup {
     counters: [u32; 8],
     phase: Phase,
     calamities_staged: bool,
-    version: (u32, u32),
+    version: SaveVersion,
     time_of_day: f32,
     round: Option<crate::scenario::round::OfflineRound>,
     unit_order: Option<super::Pending>,

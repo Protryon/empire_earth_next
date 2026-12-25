@@ -213,10 +213,10 @@ pub(super) fn restored_behavior(
     world: &crate::World,
     unit: &Unit,
     class: Option<&crate::world::UnitClass>,
-    (major, minor): (u32, u32),
+    version: SaveVersion,
 ) -> Option<BehaviorId> {
     let index = unit.pending_load_refs().map_or(0, |p| p.behavior);
-    behavior(SaveVersion { major, minor }, index, unit.complex.behavior, class.and_then(|c| c.links.behavior), |i| {
+    behavior(version, index, unit.complex.behavior, class.and_then(|c| c.links.behavior), |i| {
         crate::world::unit_fields::behavior_id_from_index(world, i)
     })
 }
@@ -259,8 +259,8 @@ enum FollowUp {
 
 impl Repaired {
     /// The native staging pass requires a class and rejects failed repairs.
-    pub(super) fn native(goal: Option<GoalId>, (major, minor): (u32, u32), primary: bool) -> Self {
-        Self { goal, version: SaveVersion { major, minor }, classed: true, primary, success: true }
+    pub(super) fn native(goal: Option<GoalId>, version: SaveVersion, primary: bool) -> Self {
+        Self { goal, version, classed: true, primary, success: true }
     }
 
     fn follow_up(self, kind: Goal) -> FollowUp {
@@ -450,11 +450,10 @@ enum TailWork {
 pub(super) fn stage_effects(
     world: &mut crate::World,
     unit: UnitHandle,
-    (major, minor): (u32, u32),
+    version: SaveVersion,
     auto: bool,
 ) -> Result<(), &'static str> {
     use super::cu_world::EffectWork;
-    let version = SaveVersion { major, minor };
     let mut tail = RepairTail::begin(world, unit, version);
     while let Some(work) = tail.advance(world, unit, version, auto) {
         match work {
@@ -533,7 +532,7 @@ impl RepairTail {
         if rot < u.complex.rotting_away_time {
             RecordEdit::Unit(UnitEdit::RottingTime(rot)).apply(world, unit);
         }
-        if version.major == 0 && version.minor <= 0xca {
+        if version <= SaveVersion::minor(0xca) {
             RecordEdit::ClassDeletability.apply(world, unit);
         }
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {

@@ -6,6 +6,7 @@
 
 use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
+use crate::save_versions::SaveVersion;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_stats::Statistic;
@@ -209,9 +210,9 @@ pub fn remove_ally(world: &mut crate::World, players: &[PlayerHandle], other: Pl
 
 /// Finish the player's roster in list order after a save has loaded. A save up to version 0.200 did not say which
 /// buildings are foundations: `legacy` finds them.
-pub fn finish_units(world: &mut crate::World, player: PlayerHandle, version: (u32, u32)) {
+pub fn finish_units(world: &mut crate::World, player: PlayerHandle, version: SaveVersion) {
     use super::dop_records::{RecordEdit, RecordUpdate};
-    let legacy = matches!(version, (0, 0..=200));
+    let legacy = version <= SaveVersion::minor(200);
     let mut previous = None;
     while let Some(unit) = super::player_units::next_unit_in(world, player, previous) {
         let Some(row) = world.units().get_by_handle(unit) else { return };

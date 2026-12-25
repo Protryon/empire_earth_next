@@ -8,6 +8,7 @@
 //! EE_SIM_NATIVE_REQUIRE_TAPE=1 requires a matching EEIT save marker and recorded continuation.
 use ee_sim::ids::TechnologyId;
 use ee_sim::rmap::kinds::MapCharacteristics;
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::units::player_stats::Statistic;
 #[path = "support/native_reference.rs"]
 mod native_reference;
@@ -1092,18 +1093,18 @@ fn native_world_prefix_stops_before_effects_and_retains_ordered_repairs() {
         bytes.extend(word.to_le_bytes());
     }
     bytes.push(1);
-    let legacy = NativeStart::read(&mut bytes.as_slice(), (0, 289)).unwrap();
+    let legacy = NativeStart::read(&mut bytes.as_slice(), SaveVersion::minor(289)).unwrap();
     assert!(legacy.pending_replants.is_empty());
     let queued = [2u32, 0x0300_0ab6, 0x8000_0002];
     bytes.splice(orders..orders, queued.into_iter().flat_map(u32::to_le_bytes));
     for cut in 0..bytes.len() {
         let mut input = &bytes[..cut];
-        assert!(NativeStart::read(&mut input, (0, 290)).is_err());
+        assert!(NativeStart::read(&mut input, SaveVersion::minor(290)).is_err());
         assert_eq!(input.len(), cut);
     }
     bytes.extend([0xaa, 0x11, 0x22]);
     let mut input = &bytes[..];
-    let header = NativeStart::read(&mut input, (0, 290)).unwrap();
+    let header = NativeStart::read(&mut input, SaveVersion::minor(290)).unwrap();
     assert_eq!(input, &[0xaa, 0x11, 0x22]);
     assert_eq!(header.pending_replants, &queued[1..]);
     assert!(header.victory_enabled);

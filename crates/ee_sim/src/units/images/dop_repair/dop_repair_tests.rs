@@ -424,7 +424,7 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
     record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: goals.clone(), ..Default::default() }));
     let (id, unit) = world.units_mut().insert(record, true);
     let before = world.units().holders(id).unwrap();
-    stage_effects(&mut world, unit, (NEW.major, NEW.minor), true).unwrap();
+    stage_effects(&mut world, unit, NEW, true).unwrap();
     let record = world.units().get(id).unwrap();
     assert_eq!(record.complex.num_area_effects, 17);
     assert_eq!(world.units().holders(id), Some(before + 2));

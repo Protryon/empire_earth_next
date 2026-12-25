@@ -668,7 +668,7 @@ pub struct NativeStart {
 
 impl NativeStart {
     /// Read a current game save (0.283+), consuming nothing on failure.
-    pub fn read(bytes: &mut &[u8], version: (u32, u32)) -> Result<Self, &'static str> {
+    pub fn read(bytes: &mut &[u8], version: SaveVersion) -> Result<Self, &'static str> {
         let mut file = super::save_prim::NativeFields(bytes);
         let word = |file: &mut super::save_prim::NativeFields<'_>| {
             file.take().map(u32::from_le_bytes).ok_or("truncated native world")
@@ -695,7 +695,7 @@ impl NativeStart {
         if !speed.is_finite() || speed <= 0. || !time_of_day.is_finite() {
             return Err("invalid world clock");
         }
-        let pending_replants = read_replants(&mut file, version.into()).map_err(|_| "invalid pending farm orders")?;
+        let pending_replants = read_replants(&mut file, version).map_err(|_| "invalid pending farm orders")?;
         let units = OrderSection::Units.read(&mut file).map_err(|_| "invalid world unit order")?;
         let forests = read_forests(&mut file).map_err(|_| "invalid forest timers")?;
         let schedule = SavedSchedule { next_player: word(&mut file)?, next_time: word(&mut file)? };

@@ -102,7 +102,7 @@ pub(super) fn repair_research(world: &mut World, unit: UnitId) -> Result<(), &'s
 /// Match the live walk in queue and goal order. The caller owns a private
 /// candidate and discards it on failure, including any ghosts already made.
 /// The final follow-up flag belongs to the post-effects waypoint trim.
-pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)) -> Result<bool, &'static str> {
+pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: SaveVersion) -> Result<bool, &'static str> {
     let owner = world.units().get(unit).ok_or("missing native queue owner")?;
     let handle = owner.key().ok_or("unregistered native queue owner")?;
     let count = owner.goal_queue_count();
@@ -123,7 +123,7 @@ pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)
     Ok(auto)
 }
 
-fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u32, u32)) -> Result<(), &'static str> {
+fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: SaveVersion) -> Result<(), &'static str> {
     use crate::units::gather::Edit;
     let goal = goal.ok_or("missing native order")?;
     let record = world.goals().get(goal).ok_or("missing native order")?;
@@ -131,7 +131,9 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
         (EEUnitGoalKind::kGoalLocation, GoalKind::Location(_))
         | (EEUnitGoalKind::kGoalExplore, GoalKind::Explore(_)) => {}
         (EEUnitGoalKind::kGoalBuildRepair, GoalKind::Build(order)) => {
-            if !matches!(order.target, Held::Saved(_)) || crate::units::build::restore(world, goal, version) != 0 {
+            if !matches!(order.target, Held::Saved(_))
+                || crate::units::build::restore(world, goal, (version.major, version.minor)) != 0
+            {
                 return Err("unresolved native construction site");
             }
         }
@@ -142,7 +144,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
             attack.target = Some(super::native_target(world, SavedUnitId::new(target), false)?);
             let restore = crate::combat::goal_attack::RestoreAttack {
                 goal: Some(goal),
-                live: SaveVersion::from(version).has(SaveFeature::LiveState),
+                live: version.has(SaveFeature::LiveState),
             };
             if restore.publish(world, attack) != 0 {
                 return Err("unresolved native attack target");
@@ -308,7 +310,7 @@ mod tests {
         let (owner, attacker) = complex(&mut world, 7);
         let (target, victim) = complex(&mut world, 21);
         saved.stage_queues(&mut world, owner).unwrap();
-        assert!(repair_queues(&mut world, owner, crate::save_versions::CURRENT).unwrap());
+        assert!(repair_queues(&mut world, owner, SaveVersion::CURRENT).unwrap());
         let worker = world.units().get(owner).unwrap();
         let queue = &worker.owned_goal_queue(0).unwrap().goals;
         assert_eq!(worker.complex.goal_state, queue[0]);
@@ -336,13 +338,13 @@ mod tests {
         gather.waiting = true;
         saved.queues = vec![queue];
         saved.stage_queues(&mut world, owner).unwrap();
-        assert!(!repair_queues(&mut world, owner, crate::save_versions::CURRENT).unwrap());
+        assert!(!repair_queues(&mut world, owner, SaveVersion::CURRENT).unwrap());
         let goal = world.units().get(owner).unwrap().complex.goal_state.unwrap();
         let GoalKind::Gather(g) = &world.goals().get(goal).unwrap().state else { panic!() };
         assert_eq!((g.resource, g.storage, g.gathering, g.waiting), (Held::None, Held::None, false, false));
         let (other, _) = complex(&mut world, 8);
         orders().stage_queues(&mut world, other).unwrap();
-        assert!(repair_queues(&mut world, other, crate::save_versions::CURRENT).is_err());
+        assert!(repair_queues(&mut world, other, SaveVersion::CURRENT).is_err());
         assert!(world.units().get(other).unwrap().complex.goal_state.is_none());
     }
 

@@ -64,7 +64,7 @@ impl Repair {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
-        let restored = restored_behavior(world, u, class, (self.walk.version.major, self.walk.version.minor));
+        let restored = restored_behavior(world, u, class, self.walk.version);
         let player = rec::player_key_in(world, u.rts.player);
         let Some(u) = rec::unit_mut_in(world, unit) else {
             return;

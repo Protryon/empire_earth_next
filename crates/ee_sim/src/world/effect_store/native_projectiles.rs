@@ -66,7 +66,7 @@ fn farm_surface(input: &mut NativeFields<'_>) -> Result<bool> {
     Ok(true)
 }
 
-fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) -> Result<()> {
+fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: SaveVersion) -> Result<()> {
     match kind {
         GraphicKind::ICON | GraphicKind::GOAL => {
             // icon or goal
@@ -121,12 +121,12 @@ fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) 
             skip(input, 28)?; // rectangle and center
             input.flag()?;
             input.flag()?;
-            if SaveVersion::from(version).has(SaveFeature::FarmSway) {
+            if version.has(SaveFeature::FarmSway) {
                 let phase = f32::from_bits(input.number()?);
                 let frame = input.number()? as i32;
                 crate::geom::farm::Sway::from_saved(phase, frame).ok_or("invalid native farm sway")?;
             }
-            if SaveVersion::from(version).has(SaveFeature::FarmHeights) && farm_surface(input)? {
+            if version.has(SaveFeature::FarmHeights) && farm_surface(input)? {
                 farm_surface(input)?; // Only the ground exists during construction.
             }
         }
@@ -203,7 +203,7 @@ fn admission(
     world: &World,
     input: &mut NativeFields<'_>,
     saved: SavedEffect,
-    version: (u32, u32),
+    version: SaveVersion,
 ) -> Result<Option<Admission>> {
     let SavedEffect { kind, graphic, unit, handle, at, keeps_unit } = saved;
     let mut binding = Binding { keeps_unit, attachment: None };
@@ -297,7 +297,7 @@ fn admission(
 impl World {
     /// Read the complete native manager before publishing holders. The
     /// returned footprints are paired with the environment chunk separately.
-    pub fn restore_native_effects(&mut self, bytes: &[u8], version: (u32, u32)) -> Result<Vec<SavedFootprint>> {
+    pub fn restore_native_effects(&mut self, bytes: &[u8], version: SaveVersion) -> Result<Vec<SavedFootprint>> {
         if self.offline_projectiles.is_some() || self.shared.effect_handles.last_reserved() != 0 {
             return Err("native effects require a fresh manager");
         }

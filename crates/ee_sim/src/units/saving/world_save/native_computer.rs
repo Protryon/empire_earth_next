@@ -162,12 +162,11 @@ impl NativeComputer {
 
     /// Start immediately after NativePlayerState for a computer. On success
     /// the cursor is at the next player's controller or the end of the chunk.
-    pub fn read(bytes: &mut &[u8], version: (u32, u32), sim_world: &mut crate::World) -> Result<Self, &'static str> {
-        if !((0, 283)..=crate::save_versions::CURRENT).contains(&version) {
+    pub fn read(bytes: &mut &[u8], version: SaveVersion, sim_world: &mut crate::World) -> Result<Self, &'static str> {
+        if !super::NativeHeader::supports(version) {
             return Err("unsupported computer version");
         }
         let mut file = NativeFields(bytes);
-        let version = SaveVersion::from(version);
         let mut pending = Pending { minor: version.minor, town: [0; 2], centers: Vec::new() };
         let mut fields = EeCpFields { lists: Some(Default::default()), ..Default::default() };
         let mut running = EeCpLoaded::default();
@@ -270,20 +269,20 @@ mod tests {
         data.extend([0; 8]);
         data.push(99);
         let mut input = data.as_slice();
-        let mut ai = NativeComputer::read(&mut input, (0, 283), sim_world).unwrap();
+        let mut ai = NativeComputer::read(&mut input, SaveVersion::minor(283), sim_world).unwrap();
         assert_eq!(input, &[99]);
         assert_eq!(ai.own_difficulty, None);
         for (minor, byte, expected) in [(286, 0, Some(0)), (287, 2, Some(2)), (287, 255, None)] {
             let mut saved = data[..data.len() - 1].to_vec();
             let mut truncated = saved.as_slice();
             assert_eq!(
-                NativeComputer::read(&mut truncated, (0, minor), sim_world).err(),
+                NativeComputer::read(&mut truncated, SaveVersion::minor(minor), sim_world).err(),
                 Some("truncated computer difficulty")
             );
             assert_eq!(truncated, saved.as_slice());
             saved.extend([byte, 99]);
             let mut input = saved.as_slice();
-            let loaded = NativeComputer::read(&mut input, (0, minor), sim_world).unwrap();
+            let loaded = NativeComputer::read(&mut input, SaveVersion::minor(minor), sim_world).unwrap();
             assert_eq!(loaded.own_difficulty, expected);
             assert_eq!(input, &[99]);
         }
@@ -313,7 +312,7 @@ mod tests {
         for len in [3, u32::MAX] {
             data[end..end + 4].copy_from_slice(&len.to_le_bytes());
             let mut input = data.as_slice();
-            assert!(NativeComputer::read(&mut input, (0, 283), sim_world).is_err());
+            assert!(NativeComputer::read(&mut input, SaveVersion::minor(283), sim_world).is_err());
             assert_eq!(input, data.as_slice());
         }
     }
