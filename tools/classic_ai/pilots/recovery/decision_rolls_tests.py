@@ -1,0 +1,154 @@
+"""Regressions for exact opening decisions, intervention receipts and passive soldier probes."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decision_rolls as d
+import recruit_followup as r
+
+
+class Decisions(unittest.TestCase):
+    def setUp(self):
+        self.a = dict(seed="101", seat="2", offset="0", order_ms="", policy="home", sample_ms="9000000")
+        self.b = self.a | dict(policy="pilot", order_ms="211", original="gather n=1 a=6 result=ok",
+                               changed="gather n=1 a=5 result=ok reason=none")
+
+    def test_only_selected_pairs_with_a_changed_order(self):
+        pair = [self.a, self.b]
+        expected = [(101, 2, 211, *pair)]
+        self.assertEqual(list(d.cases(pair, {(101, 2)})), expected)
+        silent = [self.a, self.b | dict(order_ms="")]
+        self.assertFalse(list(d.cases(silent, set())))
+        for cases, wanted in ((silent, {(101, 2)}), (pair, {(101, 1)}), (pair*2, set()),
+                              (pair[::-1], set()), (pair[:-1], set())):
+            with self.assertRaises(ValueError):
+                list(d.cases(cases, wanted))
+        for edits in (dict(seed="100"), dict(offset="1"), dict(seat="1"), dict(policy="home"),
+                      dict(order_ms="0"), dict(order_ms="9000001"), dict(sample_ms="8999999")):
+            with self.assertRaises(ValueError):
+                list(d.cases([self.a, self.b | edits], set()))
+
+    def test_exact_order_and_draw_point(self):
+        actual = self.b | dict(order_ms=211)
+        d.first_change(actual, self.b, 211)
+        for edit in (dict(order_ms=212), dict(changed=self.b["original"]), dict(original="")):
+            with self.assertRaises(ValueError):
+                d.first_change(actual | edit, self.b, 211)
+        for verb in ("train", "gather"):
+            _, line = d.event(dict(changed=verb+" n=1 result=ok"))
+            body = line.encode()+b"    return false\nend\n"
+            code = d.alter(body, line, 211, 5)
+            self.assertTrue(code.startswith(line.encode()))
+            for marker in (b"view.time == 211", b"not memory.test_draw", b"for i = 1, 5", b"decision.roll "):
+                self.assertEqual(code.count(marker), 1)
+            for src, time, n in ((b"", 1, 1), (body*2, 1, 1), (code, 1, 1),
+                                 (body, -1, 1), (body, 1, 0), (body, 1, 11)):
+                with self.assertRaises(ValueError):
+                    d.alter(src, line, time, n)
+        for change in ("move result=ok", "train result=denied", "gather result=okay", ""):
+            with self.assertRaises(ValueError):
+                d.event(dict(changed=change))
+
+    def test_existing_arms_are_immutable(self):
+        with TemporaryDirectory() as name:
+            folder = Path(name)
+            data = {"units.lua":b"hello"}
+            plans = [("", None, "home", 0, data, {}), ("", None, "branch", 1, data, {})]
+            d.prepare(folder, plans)
+            d.prepare(folder, plans)
+            self.assertEqual(list(folder.iterdir()), [folder/"rngbranch00"])
+            with self.assertRaisesRegex(ValueError, "conflicting"):
+                d.write_arm(folder, "branch", {"units.lua":b"changed"})
+            with self.assertRaisesRegex(ValueError, "extra modules"):
+                d.write_arm(folder, "branch", {"main.lua":b"new"})
+            self.assertEqual((folder/"rngbranch00"/"units.lua").read_bytes(), b"hello")
+            self.assertFalse((folder/"rngbranch00"/"main.lua").exists())
+
+    def test_militia_call_uses_event_time_before_the_next_update(self):
+        row = dict(policy="stockWaveMeet", original="attack n=1 result=ok", changed="move n=1 result=ok")
+        name, hook = d.event(row)
+        self.assertEqual(name, "militia.lua")
+        body = d.alter(hook.encode(), hook, 312, 2)
+        self.assertIn(b"if time == 312", body)
+        self.assertNotIn(b"view.time", body)
+        for changes in (dict(policy="otherMeet"), dict(original="attack n=1 result=denied")):
+            with self.assertRaises(ValueError):
+                d.event(row | changes)
+
+    def test_source_seat_and_content(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            game = root/"rngpilot00"/"101"
+            module = d.cf.audit.bank.duel.ENGINES[1]
+            folder = game/"scripts"/module
+            folder.mkdir(parents=True)
+            (folder/"main.lua").write_text(f'require("{module}.units")')
+            source = b'require("classic_lua.units")'
+            hashes = {"main.lua":sha256(source).hexdigest()}
+            cfg = dict(seeds=[101], candidate=hashes, seconds=9000, candidate_seat=2)
+            with patch.object(d.cf.audit, "verified_modules", return_value=hashes):
+                for changes in ({}, {"seeds":[102]}, {"candidate_seat":1}, {"candidate":{"main.lua":"invalid"}},
+                                {"seconds":18000}):
+                    (game/"config.json").write_text(json.dumps(cfg | changes))
+                    if changes:
+                        with self.assertRaises(ValueError):
+                            d.template(root, 101, 2, "pilot")
+                    else:
+                        self.assertEqual(d.template(root, 101, 2, "pilot"), (game, {"main.lua"}, hashes))
+                        self.assertEqual(d.source(game, 2, "main.lua"), source)
+                with self.assertRaises(ValueError):
+                    d.template(root, 101, 2, "../pilot")
+
+    def test_draw_receipts_must_agree_in_both_seats(self):
+        with TemporaryDirectory() as name:
+            a, b = (Path(name)/k for k in ("base", "pilot"))
+            for root in (a, b):
+                root.mkdir()
+                (root/"ticks").write_bytes(b"ms=30 state=abc\n")
+            (a/"game.log").write_text("original\n")
+            marker = "EE-AI 211 p2 next next.print classic_lua decision.roll draws="
+            history = {}
+            def values(line, n):
+                (b/"game.log").write_text("original\n"+line+"\n")
+                return d.rolls.check_prefix(b, a, 211, n, history, d.TAG, marker)
+            self.assertEqual(list(values(marker+"4", 1)), [4])
+            self.assertEqual(list(values(marker+"4,9", 2)), [4, 9])
+            for line in (marker+"5,9", marker+"4,65536", marker+"4", marker.replace("p2", "p1")+"4,9",
+                         marker+"4,9\n"+marker+"4,9", "unexpected\n"+marker+"4,9"):
+                with self.assertRaises(ValueError):
+                    values(line, 2)
+
+    def test_soldier_probe_runs_once_at_each_hook(self):
+        body = "-- ordinary recruits.\n"+"".join(v for v, _ in r.HOOKS)
+        code = r.observe(body.encode())
+        for receipt in (b"classic_lua recruits.paid ", b"classic_lua recruits.seen ", b"classic_lua recruits.places "):
+            self.assertEqual(code.count(receipt), 1)
+        for invalid in (b"", body.encode()*2, code):
+            with self.assertRaises(ValueError):
+                r.observe(invalid)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            r.panel(None, (101, 2, 8999999, self.a, self.b), None, (300000, 900000))
+
+    def test_support_counts_the_previous_positions_and_excludes_the_recruit(self):
+        def report(t, data):
+            return f"EE-AI {t} p2 next next.print classic_lua recruits.places units={data} | f=100"
+        rows = [report(90, "-"), report(110, "7:2:2/8:6:2/9:8:2/10:11:2/11:11:3"), report(132, "7:12:2")]
+        positions = r.snapshots(rows, 2, 100, 90)
+        soldier = dict(unit=7, first_received_ms=34, first_dealt_ms=30)
+        self.assertEqual(r.support(positions, soldier),
+                         dict(contact_ms=30, lag_ms=20, prior_x=2, prior_y=2, allies4=1, allies6=2, allies9=3))
+        self.assertEqual(r.support(positions, soldier | dict(first_dealt_ms=None))["allies6"], 0)
+        for edits in (dict(unit=1), dict(first_received_ms=0), dict(first_dealt_ms=None, first_received_ms=None),
+                      dict(first_dealt_ms=None, first_received_ms=20000)):
+            self.assertIsNone(r.support(positions, soldier | edits)["allies6"])
+        for invalid in (rows*2, [], [report(100, "1:3:4/1:4:4")], [rows[0].replace("p2", "p1")]):
+            with self.assertRaises(ValueError):
+                r.snapshots(invalid, 2, 100, 90)
+
+if __name__ == "__main__":
+    unittest.main()

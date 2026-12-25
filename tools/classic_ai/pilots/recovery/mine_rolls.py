@@ -75,7 +75,12 @@ def prepare(directory, points, draws):
 def same_prefix(path, original, point, n, seat, history):
     """Only the draw receipt can interrupt the replay at first contact."""
     t, worker, mine, _ = point
+    marker = f"EE-AI {t} p{seat} - next.print classic_lua miner.roll worker={worker} mine={mine} draws="
+    return check_prefix(path, original, t, n, history, "miner.roll", marker)
 
+
+def check_prefix(path, original, t, n, history, tag, marker):
+    """Check the pre-branch simulation and every earlier draw in this prefix."""
     def early(file):
         with file.open("rb") as f:
             for line in f:
@@ -85,8 +90,8 @@ def same_prefix(path, original, point, n, seat, history):
 
     if list(early(path/"ticks")) != list(early(original/"ticks")):
         raise ValueError("ticks changed before contact")
-    marker = f"EE-AI {t} p{seat} - next.print classic_lua miner.roll worker={worker} mine={mine} draws="
-    receipts = [line for line in economy.log.path_lines(path/"game.log") if " miner.roll " in line]
+    token = f" {tag} "
+    receipts = [line for line in economy.log.path_lines(path/"game.log") if token in line]
     if not n:
         if receipts:
             raise ValueError("extra draws in original game")
@@ -101,7 +106,7 @@ def same_prefix(path, original, point, n, seat, history):
             raise ValueError("different draws on the same hit")
     with (path/"game.log").open("rb") as f, (original/"game.log").open("rb") as ref:
         for line in f:
-            if b" miner.roll " in line:
+            if token.encode() in line:
                 break
             if line != ref.readline():
                 raise ValueError("log diverged before draw")

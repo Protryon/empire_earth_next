@@ -9,6 +9,9 @@ rate from it. Keep the playtest log and private chat off the branch.
 The [player-seat replay](CLASSIC_BRONZE_MATERIALS.md) tests
 the same opening with Classic in both seats. Those simulations
 have different orders and opponents from the recorded playtest.
+The [Stone defense trials](CLASSIC_STONE_DEFENDERS.md) repeat
+the decision to replace missing spearmen and follow individual
+recruits through their first fight.
 
 ## When did income fall behind?
 

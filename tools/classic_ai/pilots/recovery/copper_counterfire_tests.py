@@ -21,11 +21,49 @@ class Combat(unittest.TestCase):
         self.assertEqual(marker("home", "oreSlot", ["units.lua"]), "defense.thin")
         self.assertEqual(marker("home", "oreStand", ["units.lua"]), "defense.thin")
         self.assertEqual(marker("lightTower", "oreHead", ["units.lua"]), "defense.thin")
-        self.assertIsNone(marker("home", "oreSingle", ["units.lua"]))
+        self.assertEqual(marker("home", "oreSingle", ["units.lua"]), "defense.thin")
+        self.assertIsNone(marker("home", "oreHead", ["units.lua"]))
         self.assertEqual(marker("pikeLine", "bankWood", ["units.lua"]), "fort.lumber")
         self.assertIsNone(marker("lightTower", "oreIdle", ("militia.lua",)))
         self.assertIsNone(marker("lightTower", "other", ("units.lua",)))
         self.assertIsNone(marker("other", "oreStand", ("units.lua",)))
+
+    def test_stone_treatment_keeps_the_parent_worker_policy(self):
+        files = ("units.lua",)
+        for base, tag, original in (("home", "stockField", ()), ("steadyIron", "stoneGuard", ("econ.lua",))):
+            self.assertEqual(cf.policies(base, tag, files, 0, True, False), (original, original+files))
+            self.assertEqual(cf.passive_marker(base, tag, files), "defense.stone")
+            with self.assertRaises(ValueError):
+                cf.policies(base, tag, files, 1, True, False)
+        for base, tag in (("home", "stoneGuard"), ("steadyIron", "stockField"), ("home", "oreSlot")):
+            self.assertFalse(cf.stone_receipt(base, tag, files))
+            with self.assertRaises(ValueError):
+                cf.policies(base, tag, files, 0, True, False)
+
+    def test_stone_assembly_keeps_paid_orders_and_staffing(self):
+        modules = ("militia.lua",)
+        for base, anchor in (("home", ()), ("stockWave", ("units.lua",)), ("stoneField", ("econ.lua", "units.lua"))):
+            for tag in (base+"Pause", base+"Meet", base+"Post"):
+                self.assertEqual(cf.policies(base, tag, modules, 0, True, False), (anchor, anchor+modules))
+                self.assertEqual(cf.passive_marker(base, tag, modules), "militia.assemble")
+                with self.assertRaises(ValueError):
+                    cf.policies(base, tag, modules, 1, True, False)
+        with self.assertRaises(ValueError):
+            cf.policies("stockField", "stockWaveMeet", modules, 0, True, False)
+        order = ("units.lua", "militia.lua")
+        for name in ("skipCrew", "waitCrew"):
+            self.assertEqual(cf.policies("stockWaveMeet", name, modules, 0, True, False,
+                                         replace_after="militia.lua"), (order, order))
+
+    def test_woodcutter_pilots_start_before_copper_and_keep_the_original_crew(self):
+        for base, arm, old in (("home", "stoneTrees", ()), ("stockWave", "waveTrees", ("units.lua",)),
+                               ("stockWaveMeet", "meetTrees", ("units.lua", "militia.lua"))):
+            module = ("resource.lua",)
+            self.assertEqual(cf.policies(base, arm, module, 0, True, False), (old, old+module))
+            with self.assertRaises(ValueError):
+                cf.policies(base, arm, module, 1, True, False)
+        with self.assertRaises(ValueError):
+            cf.policies("stockWave", "meetTrees", ("resource.lua",), 0, True, False)
 
     def test_factory_queue_and_relief_replacements_are_independent(self):
         pair = ("militia.lua", "units.lua")

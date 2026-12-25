@@ -1,0 +1,44 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -82,7 +82,7 @@
+ end
+
+ -- Send a nearby screen when the raiders are too strong for the militia.
+-local function cover_workers(mi, time, soldiers, raiders, x, y)
++local function cover_workers(memory, mi, time, soldiers, raiders, x, y)
+     if #soldiers == 0 or time < (mi.cover_at or 0) then return end
+     mi.cover_at = time + 8000
+     local target, best
+@@ -99,6 +99,23 @@
+         end
+     end
+     if #ids == 0 then return end
++    if memory.cp and memory.cp.era == ERA.stone and not memory.t.deathmatch
++        and #ids < DEFENDERS and #raiders > DEFENDERS then
++        -- Keep fighting at close quarters. Avoid sending the next
++        -- recruit alone across town to a much larger force.
++        local close = false
++        for _, id in ipairs(ids) do
++            local s = ai.unit(id)
++            for _, r in ipairs(raiders) do
++                if near(s, r.x, r.y, math.max(5, (s.range or 0) // 100 + 1)) then close = true break end
++            end
++            if close then break end
++        end
++        if not close and #ai.units{category="soldier", near={target.x, target.y, 6}} < 2 then
++            print(string.format("classic_lua militia.assemble waiting=%d at=%d,%d raiders=%d", #ids, x, y, #raiders))
++            return
++        end
++    end
+     local code, _, n = ai.attack(ids, target.id)
+     if code ~= "ok" or (n or 0) == 0 then return end
+     mi.fight = mi.fight or {}
+@@ -301,7 +318,7 @@
+             mi.fight[s.id] = time + 20000
+         end
+     elseif full_strength < required then
+-        if not remote and #citizens > 0 then cover_workers(mi, time, soldiers, raiders, x, y) end
++        if not remote and #citizens > 0 then cover_workers(memory, mi, time, soldiers, raiders, x, y) end
+         if #citizens > 0 then
+             add_zone(memory, x, y, time, "militia")
+             -- Retain the town alarm used by the raid planner. It is
