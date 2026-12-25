@@ -161,6 +161,9 @@ attack. The table above isolates the earlier change to area retreats.
 Use the counts `own` and `own0` for nearby troops in this playtest.
 The [nearest soldier and arrival fields](CLASSIC_RAID_SUPPORT.md)
 only became available in later builds.
+The [tower follow-up](CLASSIC_TOWER_DODGE.md) compares small raids
+with attacks by six to twenty soldiers. It counts the time bought
+and the work other miners finish even if the first miner dies.
 
 ## Reproduce the paired games
 

@@ -82,6 +82,8 @@ human despite an early metal deficit. Repeated withdrawals disrupted
 work during sustained attacks. Classic now keeps workers on their
 jobs. A miner taking a close hit can [dodge near a defender](CLASSIC_MINER_DEFENSE.md)
 while the rest of the crew keeps working.
+Against up to four visible raiders, [a completed tower](CLASSIC_TOWER_DODGE.md)
+can cover the dodge when it reaches both the deposit and the pursuer.
 The [raid log](CLASSIC_RAID_SUPPORT.md) now records the nearest
 soldier and when troops first reach the site.
 In Prehistoric and Stone a worker who joins a local fight now

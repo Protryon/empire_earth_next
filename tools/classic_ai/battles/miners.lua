@@ -29,11 +29,23 @@ local function stage(m, now)
         spawn("res_stone_mine", 0, 0, 24)
         spawn("res_gold_mine", 0, 0, 0)
         spawn("b_settlement", spec.owner, 3, 0)
+        if spec.tower and spec.tower ~= 0 then
+            spawn("b_guard_tower_bronze", spec.owner, spec.tower, spec.tower_y or 5)
+        end
         for i = 1, 6 do spawn("citizen", spec.owner, (i-1)%3-1, (i-1)//3*4-2) end
     end
     if not m.attack and now >= 18000 then
         m.attack = true
-        for i = 1, spec.count do spawn(spec.raider, 3-spec.owner, -5, i-1-spec.count//2) end
+        for i = 1, spec.count do
+            local rank = i-1-spec.count//2
+            if spec.count > 6 then
+                spawn(spec.raider, 3-spec.owner, -5-(i-1)//5, (i-1)%5-2)
+            elseif spec.approach and spec.approach ~= 0 then
+                spawn(spec.raider, 3-spec.owner, rank, 6*spec.approach)
+            else
+                spawn(spec.raider, 3-spec.owner, -5, rank)
+            end
+        end
     end
     if spec.help > 0 and not m.relief and now >= 18000 + spec.delay then
         m.relief = true
@@ -110,6 +122,13 @@ local function crew(view, m, soldiers)
         local site = assert(ai.unit(m.site))
         print(string.format("mine.start mine=%d x=%d y=%d amount=%d store=%d",
             m.site, site.x, site.y, site.amount, store.id))
+        if spec.tower and spec.tower ~= 0 then
+            local towers = ai.units{type="b_guard_tower_bronze", built=true}
+            assert(#towers == 1, "expected one guard tower")
+            local tower = ai.unit(towers[1])
+            print(string.format("mine.tower id=%d x=%d y=%d range=%d attack=%d",
+                tower.id, tower.x, tower.y, tower.range, tower.attack))
+        end
         for _, id in ipairs(ids) do
             local u = assert(ai.unit(id))
             print(string.format("mine.miner id=%d x=%d y=%d hp=%d", id, u.x, u.y, u.hp))
@@ -164,7 +183,8 @@ function M.step(view, m)
         m.me = ai.me()
         print("mine.case token=" .. spec.token .. " policy=" .. spec.policy)
         m.town_x, m.town_y = pos(14, 0)
-        m.t = {personality={militia=true}, behavior={mining_limit=6}}
+        m.t = {personality={militia=true, militia_towers=spec.tower and spec.tower ~= 0},
+               behavior={mining_limit=6}}
         m.cp = {era=view.era}
         R.state(m)
     end

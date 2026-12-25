@@ -26,6 +26,14 @@ def example():
 
 
 class ContactTests(unittest.TestCase):
+    def test_only_tower_supported_steps(self):
+        lines = example()[:4] + record(4200, 1000)
+        lines[-1] += " cover=tower"
+        self.assertEqual(len(c.read(lines, 2, 40000)[-1]), 2)
+        self.assertEqual(c.read(lines, 2, 40000, towers=True)[-1], [(4200, 11, 13, 77, (8, 5))])
+        with self.assertRaisesRegex(ValueError, "missing accepted"):
+            c.read(lines[:2]+lines[3:], 2, 40000, towers=True)
+
     def test_trigger_and_change_in_victim_are_not_seconds_spent_in_pursuit(self):
         run = c.read(example(), 2, 40000)
         hits, outcome = c.follow(run, run[-1][0], 2)

@@ -15,6 +15,9 @@ from score import checked_report, csv_file, fields, fingerprint, require
 RAIDERS = ((3, spec.SWORD), (3, spec.HORSE), (4, spec.PIKE), (2, spec.LANCER))
 SPAWN = 18_000
 WINDOW = 30_000
+PLACEMENTS = ((-3, 0), (-3, 2), (-1, 4), (3, 3), (-3, 5), (3, 5), (7, 5))
+SIDE_SITES = ((-3, 0), (-3, 2), (-1, 4), (3, 3), (-3, 4), (3, 4), (-3, 5))
+MASS_SITES = ((-3, 0), (-3, 2), (3, 3))
 
 
 @dataclass(frozen=True)
@@ -29,43 +32,85 @@ class Case:
     mode: int
     policy: str
     epoch: int = 3
+    tower: int = 0
+    tower_y: int | None = None
+    approach: int = 0
 
     def __post_init__(self):
         require(all(type(x) is int for x in (self.seed, self.seat, self.facing, self.count, self.delay,
                                              self.help, self.mode, self.epoch)), "expected integer parameters")
         require(0 < self.seed < 2**31 and self.seat in (1, 2) and self.facing in (1, -1) and self.epoch == 3,
                 "invalid deployment")
-        require(self.raider in spec.FIELD and 1 <= self.count <= 6 and 0 <= self.help <= 8 and
-                0 <= self.delay <= 30_000 and (self.help or not self.delay), "invalid forces")
+        require(self.raider in spec.FIELD and (1 <= self.count <= 6 or self.count in (10, 20))
+                and 0 <= self.help <= 8 and 0 <= self.delay <= 30_000 and (self.help or not self.delay),
+                "invalid forces")
         require(0 <= self.mode < 8 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", self.policy), "invalid policy")
+        require(type(self.tower) is int, "invalid tower offset")
+        require(type(self.approach) is int and self.approach in (-1, 0, 1), "invalid approach")
+        if self.count > 6:
+            require(not self.approach and (self.tower, self.tower_y) in MASS_SITES, "invalid large raid")
+        if self.tower_y is None:
+            require(not self.approach and self.tower in (0, -3, 3, 7), "invalid tower position")
+        else:
+            sites = SIDE_SITES if self.approach else PLACEMENTS
+            require(type(self.tower_y) is int and (self.tower, self.tower_y) in sites,
+                    "invalid tower position")
 
     def record(self):
-        return asdict(self)
+        data = asdict(self)
+        if not self.approach:
+            del data["approach"]
+        if self.tower_y is None:
+            del data["tower_y"]
+        if not self.tower:
+            del data["tower"]
+        return data
 
     def settings(self):
         return dict(owner=self.seat, x=58, y=58, facing=self.facing, count=self.count, raider=self.raider,
                     delay=self.delay, policy=f"mode{self.mode}", guard=spec.PIKE, help=self.help,
-                    token=fingerprint(self.record())[:16])
+                    tower=self.tower, tower_y=5 if self.tower_y is None else self.tower_y,
+                    approach=self.approach, token=fingerprint(self.record())[:16])
 
     def encounter(self):
-        return self.seed, self.seat, self.facing, self.count, self.raider, self.delay, self.help
+        return (self.seed, self.seat, self.facing, self.count, self.raider, self.delay, self.help,
+                self.tower, self.tower_y, self.approach)
 
 
-def cases(seeds, labels):
+def cases(seeds, labels, towers=False, placement=False, sides=False, mass=False):
     require(len(labels) == len(set(labels)) and 2 <= len(labels) <= 8, "expected distinct policies")
     require(seeds and len(seeds) == len(set(seeds)), "expected distinct seeds")
+    require(sum((towers, placement, sides, mass)) <= 1, "choose one deployment")
+    raids = [(n, name) for _, name in RAIDERS for n in (6, 10, 20)] if mass else RAIDERS
+    sites = ((0, None),)
+    if mass:
+        sites = MASS_SITES
+    elif sides:
+        sites = SIDE_SITES
+    elif placement:
+        sites = PLACEMENTS
+    elif towers:
+        sites = ((-3, None), (3, None), (7, None))
     for seed in seeds:
         for seat in (1, 2):
             for facing in (-1, 1):
-                for count, raider in RAIDERS:
-                    for delay, guards in ((0, 0), (4000, 1), (3000, count+2), (10000, count+2), (21000, count+2)):
-                        for mode, label in enumerate(labels):
-                            yield Case(seed, seat, facing, count, raider, delay, guards, mode, label)
+                for count, raider in raids:
+                    if mass or placement or towers or sides:
+                        forces = ((0, 0), (21000, 6 if mass else count+2))
+                    else:
+                        forces = ((0, 0), (4000, 1), (3000, count+2), (10000, count+2), (21000, count+2))
+                    for offset, side in sites:
+                        for approach in ((-1, 1) if sides else (0,)):
+                            for delay, guards in forces:
+                                for mode, label in enumerate(labels):
+                                    yield Case(seed, seat, facing, count, raider, delay, guards, mode, label,
+                                               tower=offset, tower_y=side, approach=approach)
 
 
 def run_games(args):
     labels = [label for label, _ in args.policy]
-    run.policy_games(args, list(cases(args.seeds, labels)), HERE / "miners.lua", Path(__file__))
+    run.policy_games(args, list(cases(args.seeds, labels, args.towers, args.placement, args.sides, args.mass)),
+                     HERE / "miners.lua", Path(__file__))
     score_games(args.out)
 
 
@@ -95,9 +140,11 @@ def targets(data):
 def read_trace(lines, case, engine, end):
     roles, scripts, starts, checked = {}, {}, {}, set()
     miners, raiders, guards = set(), set(), set()
-    hits, steps, samples, focus, checks, roster = [], [], [], [], [], []
+    impacts, steps, samples, focus, checks, roster = [], [], [], [], [], []
     dead, site, amount, resume = {}, None, None, 0
     attacked = set()
+    tower = None
+    pathpoints, structures = {}, set()
     last_order = None
     for raw in lines:
         line = raw.removeprefix("debugstring ").partition(" |")[0].rstrip()
@@ -135,6 +182,14 @@ def read_trace(lines, case, engine, end):
                         "invalid mine")
                 site, amount = int(data["mine"]), int(data["amount"])
                 roles[int(data["store"])] = seat
+            elif tag == "mine.tower":
+                ident, x, y = (int(data[k]) for k in ("id", "x", "y"))
+                require(own and t < 2000 and case.tower and not tower and ident > 0 and ident not in roles
+                        and (x, y) == (58+case.tower*case.facing, 58+case.settings()["tower_y"]*case.facing)
+                        and int(data["range"]) > 0 and int(data["attack"]) > 0, "invalid tower")
+                tower = ident
+                roles[tower] = seat
+                roster.append((t, seat, tower, x, y, int(data["range"]), int(data["attack"])))
             elif tag in ("mine.miner", "mine.soldier"):
                 i, x, y, hp = (int(data[k]) for k in ("id", "x", "y", "hp"))
                 require(i not in roles and hp > 0, "duplicate or dead unit")
@@ -144,9 +199,15 @@ def read_trace(lines, case, engine, end):
                     miners.add(i)
                 else:
                     at = SPAWN + (case.delay if own else 0)
+                    if case.count > 6 and not own:
+                        depth = (58-x)*case.facing
+                        placed = 4 <= depth <= 5+case.count//5 and abs(y-58) <= 3
+                    elif case.approach and not own:
+                        placed = abs(y-58-6*case.approach*case.facing) <= 1 and abs(x-58) <= 3
+                    else:
+                        placed = abs(x-58-(7 if own else -5)*case.facing) <= 1 and abs(y-58) <= 5
                     require(at <= t < at+2100 and data["type"] == (spec.PIKE if own else case.raider)
-                            and abs(x-58-(7 if own else -5)*case.facing) <= 1 and abs(y-58) <= 5,
-                            "unexpected deployment")
+                            and placed, "unexpected deployment")
                     (guards if own else raiders).add(i)
                 if i not in guards:
                     roster.append((t, seat, i, x, y, hp))
@@ -183,7 +244,9 @@ def read_trace(lines, case, engine, end):
                 last_order = None
                 # A micro step can already see the reinforcement before
                 # its seat logs the roster on the next regular step.
-                steps.append((t, i, int(data["guard"])))
+                guard = int(data["guard"])
+                require((data.get("cover") == "tower") == (guard == tower), "incorrect tower support")
+                steps.append((t, i, guard))
             elif tag == "militia.resume":
                 i = int(data["worker"])
                 require(own and i in attacked and int(data["mine"]) == site and last_order
@@ -194,16 +257,34 @@ def read_trace(lines, case, engine, end):
                 resume += 1
         elif group == "combat" and code in ("hit", "own_hit"):
             source, victim, hp = (int(data[k]) for k in ("source", "victim", "hp"))
-            require(roles.get(source) == seat and roles.get(victim) == int(data["owner"])
-                    and seat != int(data["owner"]) and hp > 0, "outside interference")
-            hits.append((t, source, victim, hp))
+            impacts.append((t, seat, source, int(data["owner"]), victim, hp))
         elif code in ("unit.death", "next.death", "building.lost"):
             victim = int(data["id"])
+            if code == "unit.death" and data["unit"] == "pathpoint":
+                # A destroyed building also loses its noncombat rally point.
+                require(victim not in pathpoints, "duplicate rally point")
+                pathpoints[victim] = (t, seat, int(data["x"]), int(data["y"]))
+                continue
             require(roles.get(victim) == seat and victim not in dead, "unrecognized loss")
+            if code == "building.lost":
+                require(own and victim not in miners | guards, "lost unit is not a building")
+                structures.add((t, seat, int(data["x"]), int(data["y"])))
             dead[victim] = t
     require(scripts == starts == {1: engine, 2: engine} and checked == {1, 2}, "wrong scripts")
     require(len(miners) == 6 and len(raiders) == case.count and len(guards) == case.help, "missing troops")
-    require(len(roles) == 7 + case.count + case.help, "duplicate deployment")
+    require(not pathpoints.keys() & roles.keys() and len(set(pathpoints.values())) == len(pathpoints)
+            and set(pathpoints.values()) <= structures, "unmatched rally point")
+    require(bool(tower) == bool(case.tower), "missing or unexpected tower")
+    require(len(roles) == 7 + case.count + case.help + bool(tower), "duplicate deployment")
+    # An automatic tower shot can land between the spawn and the
+    # attacker's first regular update. Check every hit against the
+    # completed roster and the scheduled arrival of both units.
+    hits = []
+    for t, seat, source, owner, victim, hp in impacts:
+        arrived = SPAWN + (case.delay if source in guards or victim in guards else 0)
+        require(t >= arrived and roles.get(source) == seat and roles.get(victim) == owner
+                and seat != owner and hp > 0, "outside interference")
+        hits.append((t, source, victim, hp))
     require(checks and 0 <= end-checks[-1] < 11000 and samples and focus and
             samples[0].time < 2000 and samples[0].alive == 6 and focus[0][0] < SPAWN + 2100 and
             0 <= end-samples[-1].time <= 1300 and 0 <= end-focus[-1][0] <= 900, "incomplete trace")
@@ -213,7 +294,8 @@ def read_trace(lines, case, engine, end):
     for t, active in focus:
         require(all(i in active for i in raiders if dead.get(i, end+1) > t)
                 and all(dead.get(i, end+1) >= t for i in active), "missing or dead attacker")
-    return measure(case, samples, focus, miners, raiders, guards, hits, dead, steps, resume, roster, amount, end)
+    return measure(case, samples, focus, miners, raiders, guards, hits, dead, steps, resume, roster, amount, end,
+                   tower=tower)
 
 
 def commitment(focus, dead, attacker, victim, start, end):
@@ -226,9 +308,66 @@ def commitment(focus, dead, attacker, victim, start, end):
     return locked
 
 
-def measure(case, samples, focus, miners, raiders, guards, hits, dead, steps, resume, roster, amount, end):
+def first_minute(samples, focus, miners, raiders, dead, hits):
+    """Use one clock from the spawn even when no attacker can reach a worker."""
+    stop = SPAWN+60_000
+    require(samples[0].time <= SPAWN and samples[-1].time >= stop and focus[-1][0] >= stop,
+            "incomplete minute after raid")
+    working = sum(max(0, min(stop, t.time, dead.get(i, stop))-max(SPAWN, s.time))
+                  for s, t in zip(samples, samples[1:]) for i in s.pit)
+    busy = sum(commitment(focus, dead, a, i, SPAWN, stop) for a in raiders for i in miners)
+    alive = sum(max(0, min(stop, dead.get(i, stop))-SPAWN) for i in miners)
+    damage = sum(hp for t, a, i, hp in hits if SPAWN <= t < stop and a in raiders and i in miners)
+
+    def at(time):
+        return next(s.amount for s in reversed(samples) if s.time <= time)
+
+    return dict(crew_alive_ms=alive, crew_work_ms=working, crew_focus_ms=busy, crew_damage=damage,
+                crew_gold=at(SPAWN)-at(stop), crew_lost=sum(dead.get(i, stop) < stop for i in miners),
+                killed=sum(dead.get(i, stop) < stop for i in raiders))
+
+
+def measure(case, samples, focus, miners, raiders, guards, hits, dead, steps, resume, roster, amount, end, *, tower=None):
+    """Always count defended starts, including a tower that stops the entire raid."""
+    s = samples[-1]
+    require(all((g == tower or (t >= SPAWN+case.delay and g in guards)) and dead.get(g, end) >= t
+                for t, _, g in steps), "unavailable guard")
     blows = [(t, a, i, hp) for t, a, i, hp in hits if a in raiders and i in miners]
-    require(blows and blows[0][0] + WINDOW < samples[-1].time, "no complete contact window")
+    store_damage = sum(hp for _, a, i, hp in hits if a in raiders and i not in (guards | miners | {tower}))
+    if blows:
+        row, pursuit = contact(samples, focus, miners, raiders, guards, hits, dead, blows, roster,
+                               amount, end, store_damage)
+    else:
+        # Count an interception only with a verified fight and every raider killed.
+        require(tower and not steps and not resume and raiders <= dead.keys() and s.alive == 6
+                and any(a == tower and i in raiders for _, a, i, _ in hits), "missing contact")
+        row = dict(opening=fingerprint((roster, amount, None))[:16])
+        for name in ("first_ms worker first_dead first_life_ms focus_ms dead_ms opener_ms other_losses "
+                     "other_damage other_work_ms gold store_damage guard_near_ms guard_hit_ms until_help_ms "
+                     "focus_before_help_ms other_work_before_help_ms gold_before_help").split():
+            row[name] = None
+        row["store_damage"] = store_damage
+        pursuit = []
+    row.update(steps=len(steps), dodgers=len({i for _, i, _ in steps}), resumes=resume,
+               alive=6-sum(dead.get(i, end+1) <= end for i in miners), hp=s.hp, jobs=s.jobs, extracted=amount-s.amount,
+               guards_left=case.help-sum(dead.get(i, end+1) <= end for i in guards),
+               raiders_left=case.count-sum(dead.get(i, end+1) <= end for i in raiders))
+    if tower:
+        shots = [(t, hp) for t, a, i, hp in hits if a == tower and i in raiders]
+        start = row["first_ms"]
+        row.update(tower_steps=sum(g == tower for _, _, g in steps),
+                   tower_damage=sum(hp for _, hp in shots),
+                   tower_damage_30s=sum(hp for t, hp in shots if start <= t < start+WINDOW) if blows else None,
+                   tower_received=sum(hp for _, a, i, hp in hits if a in raiders and i == tower),
+                   tower_lost=int(dead.get(tower, end+1) <= end),
+                   tower_first_ms=shots[0][0] if shots else None,
+                   tower_before=sum(hp for t, hp in shots if start is None or t < start))
+        row.update(first_minute(samples, focus, miners, raiders, dead, hits))
+    return row, pursuit
+
+
+def contact(samples, focus, miners, raiders, guards, hits, dead, blows, roster, amount, end, store_damage):
+    require(blows[0][0] + WINDOW < samples[-1].time, "no complete contact window")
     start, leader, first, _ = blows[0]
     stop = start + WINDOW
     guard_hit = next((t for t, a, i, _ in hits if a in guards and i in raiders), None)
@@ -259,9 +398,6 @@ def measure(case, samples, focus, miners, raiders, guards, hits, dead, steps, re
                             next_victim_ms=switch-start if switch is not None else None,
                             next_miner_ms=next_miner-start if next_miner is not None else None,
                             died=loss(a, stop)))
-    s = samples[-1]
-    require(all(t >= SPAWN+case.delay and g in guards and dead.get(g, end) >= t for t, _, g in steps),
-            "unavailable guard")
     before = latest(start)
     opening = (roster, amount, blows[0], before.alive, before.jobs, before.amount)
     row = dict(opening=fingerprint(opening)[:16], first_ms=start, worker=first,
@@ -271,15 +407,10 @@ def measure(case, samples, focus, miners, raiders, guards, hits, dead, steps, re
                opener_ms=commitment(focus, dead, leader, first, start, stop),
                other_losses=sum(loss(i, stop) for i in miners-{first}),
                other_damage=sum(hp for t, a, i, hp in blows if start <= t < stop and i != first),
-               other_work_ms=coworkers(stop), gold=before.amount-latest(stop).amount,
-               store_damage=sum(hp for _, a, i, hp in hits if a in raiders and i not in (guards | miners)),
+               other_work_ms=coworkers(stop), gold=before.amount-latest(stop).amount, store_damage=store_damage,
                guard_near_ms=near-start if near else None, guard_hit_ms=guard_hit-start if guard_hit else None,
                until_help_ms=relief-start, focus_before_help_ms=focus_on(first, relief),
-               other_work_before_help_ms=coworkers(relief), gold_before_help=before.amount-latest(relief).amount,
-               steps=len(steps), dodgers=len({i for _, i, _ in steps}), resumes=resume,
-               alive=6-sum(loss(i, end) for i in miners), hp=s.hp, jobs=s.jobs, extracted=amount-s.amount,
-               guards_left=case.help-sum(loss(i, end) for i in guards),
-               raiders_left=case.count-sum(loss(i, end) for i in raiders))
+               other_work_before_help_ms=coworkers(relief), gold_before_help=before.amount-latest(relief).amount)
     return row, pursuit
 
 
@@ -309,7 +440,11 @@ def score_games(root):
         attackers.extend(dict(index=index, policy=case.policy) | v for v in chase)
     require(rows and all(group == set(setup["policies"]) for group in modes.values()), "missing pairs")
     csv_file(root / "mines.csv", rows)
-    csv_file(root / "attackers.csv", attackers)
+    if attackers:
+        csv_file(root / "attackers.csv", attackers)
+    else:
+        (root / "attackers.csv").write_text(
+            "index,policy,attacker,opened,target,focus_ms,hits,dead_ms,next_victim_ms,next_miner_ms,died\n")
     print(len(rows), "verified fights on", len(openings), "matched starts")
 
 
@@ -322,6 +457,11 @@ def main():
     p.add_argument("--seconds", type=int, choices=(120, 150, 180), default=150)
     p.add_argument("--policy", nargs=2, action="append", metavar=("NAME", "MILITIA"), default=[])
     p.add_argument("--seeds", type=int, nargs="+", default=[1843])
+    variant = p.add_mutually_exclusive_group()
+    variant.add_argument("--placement", action="store_true", help="test seven positions around the mine")
+    variant.add_argument("--sides", action="store_true", help="attack across the line from mine to drop site")
+    variant.add_argument("--mass", action="store_true", help="send six, ten or twenty attackers against one tower")
+    variant.add_argument("--towers", action="store_true", help="guard tower trials, with and without late relief")
     p.add_argument("--rescore", action="store_true")
     args = p.parse_args()
     if args.rescore:

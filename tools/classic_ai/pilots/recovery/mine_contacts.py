@@ -21,7 +21,7 @@ def dist(a, b):
     return sum((x-y)**2 for x, y in zip(a, b, strict=True))
 
 
-def read(lines, seat, end):
+def read(lines, seat, end, *, towers=False):
     hits, losses, orders, steps = [], {}, defaultdict(list), []
     last, last_hit, start = None, {}, {}
     for line in lines:
@@ -74,7 +74,10 @@ def read(lines, seat, end):
             if not orders[u] or orders[u][-1][1] != mine:
                 raise ValueError("step away from the assigned site")
             last = None
-            steps.append((t, u, guard, mine, site))
+            # Verify the full sequence even if we only report the steps
+            # taken with a friendly tower as the nearest available cover.
+            if not towers or fields.get("cover") == "tower":
+                steps.append((t, u, guard, mine, site))
     return hits, losses, orders, steps
 
 
@@ -134,13 +137,14 @@ def follow(data, step, seat):
                                          for i, (t, pos) in losses.items()))
 
 
-def matched(rows, roots):
+def matched(rows, roots, *, towers=False):
     observed, pairs = [], []
     it = iter(rows)
     seen = set()
+    control = "earlyChase" if towers else "steadyLabor"
     for a, b in zip(it, it, strict=True):
         key = tuple(a[k] for k in ("seed", "seat", "offset"))
-        if (key in seen or a["order_ms"] or a["policy"] != "steadyLabor" or a["policy"] == b["policy"]
+        if (key in seen or a["order_ms"] or a["policy"] != control or a["policy"] == b["policy"]
                 or any(a[k] != b[k] for k in ("seed", "seat", "offset", "sample_ms"))):
             raise ValueError("inconsistent mine comparison")
         seen.add(key)
@@ -148,7 +152,7 @@ def matched(rows, roots):
         runs = []
         for row in (a, b):
             path = panel.folder_for(roots[0], row, roots[1]) / "game.log"
-            data = read(economy.log.path_lines(path), seat, end)
+            data = read(economy.log.path_lines(path), seat, end, towers=towers)
             if len(data[1]) != int(row["land_combat_deaths"]):
                 raise ValueError("combat log disagrees with the score")
             runs.append(data)
@@ -175,9 +179,10 @@ def main():
     p.add_argument("root", nargs=2, type=Path)
     p.add_argument("input", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument("--towers", action="store_true", help="compare tower cover with mobile guards alone")
     args = p.parse_args()
     with args.input.open(newline="") as f:
-        observed, pairs = matched(csv.DictReader(f), args.root)
+        observed, pairs = matched(csv.DictReader(f), args.root, towers=args.towers)
     panel.write(args.output, observed)
     panel.write(args.output.with_suffix(".first.csv"), pairs, ("seed", "seat", "offset", "policy", "order_ms"))
     print(len(observed), "games and", len(pairs)//2, "matched first contacts")

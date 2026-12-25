@@ -10,7 +10,7 @@ import mines as m
 
 def example():
     case = m.Case(1843, 1, 1, 1, m.spec.SWORD, 3000, 1, 0, "trial")
-    rows = [f"EE-AI {t} p0 sim hash units=2/a" for t in range(100, 60000, 10000)]
+    rows = [f"EE-AI {t} p0 sim hash units=2/a" for t in range(100, 90000, 10000)]
     for p in (1, 2):
         rows.extend([f"EE-AI 100 p{p} next next.script name=match0",
                      f"EE-AI 100 p{p} cp start engine=match0 cheats=none cheating=0 cost100=100 "
@@ -30,19 +30,83 @@ def example():
                  "EE-AI 31250 p2 combat hit source=20 victim=10 owner=1 hp=50",
                  "EE-AI 31250 p1 next next.death unit=citizen id=10",
                  "EE-AI 34000 p2 combat hit source=20 victim=11 owner=1 hp=50"])
-    for t in range(19000, 60000, 500):
+    for t in range(19000, 90000, 500):
         rows.append(f"EE-AI {t} p2 next next.print mine.focus targets=20:{10 if t < 31500 else 11}")
-    for t in range(1000, 60000, 1000):
+    for t in range(1000, 90000, 1000):
         rows.append(f"EE-AI {t} p1 next next.print mine.sample alive={6-int(t>31250)} hp=500 jobs=5 "
                     f"amount={500-t//1000} far=2 near={int(t>=27000)} guards={int(t>=22000)} pit=11,12,13,14,15")
     return case, sorted(rows, key=lambda row: int(row.split()[1]))
 
 
 def check(case, rows):
-    return m.read_trace(rows, case, "match0", 60000)
+    return m.read_trace(rows, case, "match0", 90000)
 
 
 class Mines(unittest.TestCase):
+    def test_tower_before_enemy_roll_call_and_receipt(self):
+        case, rows = example()
+        front = replace(case, tower=-3, tower_y=0)
+        rows = [r.replace(case.settings()["token"], front.settings()["token"])
+                .replace("guard=16", "guard=17 cover=tower") for r in rows]
+        rows += ["EE-AI 1000 p1 next next.print mine.tower id=17 x=55 y=58 range=500 attack=75",
+                 "EE-AI 18500 p1 combat hit source=17 victim=20 owner=2 hp=75",
+                 "EE-AI 29000 p1 combat hit source=17 victim=20 owner=2 hp=45",
+                 "EE-AI 25500 p2 combat hit source=20 victim=17 owner=1 hp=20"]
+        rows.sort(key=lambda row: int(row.split()[1]))
+        row, _ = check(front, rows)
+        self.assertEqual((row["tower_steps"], row["tower_before"], row["tower_damage_30s"],
+                          row["tower_damage"], row["tower_received"], row["store_damage"]),
+                         (1, 75, 45, 120, 20, 0))
+        self.assertEqual((row["crew_gold"], row["crew_work_ms"], row["crew_focus_ms"]), (60, 300000, 58750))
+        self.assertEqual((row["crew_damage"], row["crew_lost"], row["crew_alive_ms"]), (150, 1, 313250))
+        point = "EE-AI 62000 p1 cp unit.death unit=pathpoint id=29 x=55 y=58"
+        lost = "EE-AI 62000 p1 cp building.lost unit=b_guard_tower_bronze id=17 x=55 y=58"
+        final, _ = check(front, rows+[point, lost])
+        self.assertEqual(final["tower_lost"], 1)
+        for extra in ([point], [point, point, lost], [point.replace("x=55", "x=59"), lost],
+                      [point.replace("id=29", "id=17"), lost]):
+            with self.assertRaises(ValueError):
+                check(front, rows+extra)
+        for old, new in (("cover=tower", ""), ("18500", "17500"), ("18500 p1", "18500 p2"),
+                         ("x=55", "x=56"), ("victim=17", "victim=36"), ("guard=17", "guard=16"),
+                         ("source=17", "source=77")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check(front, [r.replace(old, new) for r in rows])
+
+    def test_interception_has_no_invented_worker_clock(self):
+        case = replace(example()[0], tower=-3, tower_y=0, help=0, delay=0)
+        miners = set(range(10, 16))
+        samples = [m.Sample(t, 6, 660, 6, amount, 2, 0, 0, frozenset(miners))
+                   for t, amount in ((1000, 500), (79000, 441))]
+        focus = [(19000, {20: 10}), (79000, {})]
+
+        def score(impacts, deaths):
+            return m.measure(case, samples, focus, miners, {20}, set(), impacts, deaths, [], 0, [],
+                             500, 80000, tower=17)
+
+        hits = [(20000, 17, 20, 75)]
+        row, attackers = score(hits, {20: 20000})
+        self.assertEqual((attackers, row["first_ms"], row["focus_ms"], row["tower_damage_30s"]),
+                         ([], None, None, None))
+        self.assertEqual((row["crew_focus_ms"], row["crew_lost"], row["killed"]), (1000, 0, 1))
+        self.assertEqual((row["alive"], row["extracted"], row["raiders_left"]), (6, 59, 0))
+        with self.assertRaises(ValueError):
+            score([], {20: 20000})
+        with self.assertRaises(ValueError):
+            score(hits, {})
+
+    def test_tower_deployments(self):
+        for variant, total in (("towers", 96), ("placement", 224), ("sides", 448), ("mass", 288)):
+            games = list(m.cases([1981], ["a", "b"], **{variant: True}))
+            self.assertEqual(len({c.encounter() for c in games}), total)
+            self.assertEqual(len(games), total*2)
+            for case in games:
+                self.assertEqual(case, m.Case(**case.record()))
+        for bad in (dict(tower=True), dict(tower_y=5), dict(tower=-3, tower_y=1),
+                    dict(tower=3, tower_y=True), dict(approach=1), dict(approach=2)):
+            with self.assertRaises(ValueError):
+                replace(example()[0], **bad)
+
     def test_credit_a_fatal_distraction(self):
         row, (attacker,) = check(*example())
         self.assertEqual(row["first_dead"], 1)
