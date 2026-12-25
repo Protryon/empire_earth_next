@@ -9,7 +9,7 @@
 #![allow(clippy::needless_range_loop)] // the C++'s loops over parallel arrays
 
 use crate::ai::lua_host::LuaHost;
-use crate::ai::next_save::{EeAiNextEvent, EeAiNextSpot, NextSave, OrderResult, PLAYERS, RESOURCES, RING};
+use crate::ai::next_save::{EeAiNextSpot, NextSave, OrderResult, StrategyEvent, PLAYERS, RESOURCES, RING};
 use crate::ai::reflex_times::ReflexTimes;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
@@ -74,14 +74,6 @@ impl Seen {
     }
 }
 
-/// An event since the last step (`EECPNextEvent`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Event {
-    pub kind: i32,
-    pub unit_type: i32,
-    pub count: i32,
-}
-
 /// Capabilities attached to the selected AI id, independent of the loaded Lua module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Capabilities {
@@ -141,7 +133,7 @@ pub struct NextState {
     pub last_seen: [u32; PLAYERS],
     pub seen_town_x: [i32; PLAYERS],
     pub seen_town_y: [i32; PLAYERS],
-    pub events: Vec<Event>,
+    pub events: Vec<StrategyEvent>,
     pub spots: Vec<Spot>,
     pub towers: Vec<Spot>,
     pub seen_citizens: [i32; PLAYERS],
@@ -331,13 +323,14 @@ impl NextState {
     }
 
     /// `EECPNextEventAdd`'s body: merged with an event of the same kind and type, at most 256
-    pub fn event_add(&mut self, kind: i32, unit_type: i32, count: i32) {
-        if let Some(e) = self.events.iter_mut().find(|e| e.kind == kind && e.unit_type == unit_type) {
-            e.count = e.count.wrapping_add(count);
+    pub fn event_add(&mut self, event: StrategyEvent) {
+        let same = |e: &&mut StrategyEvent| e.kind == event.kind && e.unit_type == event.unit_type;
+        if let Some(e) = self.events.iter_mut().find(same) {
+            e.count = e.count.wrapping_add(event.count);
             return;
         }
         if self.events.len() < 256 {
-            self.events.push(Event { kind, unit_type, count });
+            self.events.push(event);
         }
     }
 
@@ -615,11 +608,7 @@ impl NextState {
             epoch: self.epoch as i32,
             epoch_start: self.epoch_start as u32,
             income_steps: self.income_steps as i32,
-            events: self
-                .events
-                .iter()
-                .map(|e| EeAiNextEvent { kind: e.kind as i32, unit_type: e.unit_type as i32, count: e.count as i32 })
-                .collect(),
+            events: self.events.clone(),
             script: self.script.clone(),
             started: self.started,
             failed: self.failed,
@@ -698,11 +687,7 @@ impl NextState {
             self.army_x[p] = v.army_x[p] as i32;
             self.army_y[p] = v.army_y[p] as i32;
         }
-        self.events = v
-            .events
-            .iter()
-            .map(|e| Event { kind: e.kind as i32, unit_type: e.unit_type as i32, count: e.count as i32 })
-            .collect();
+        self.events = v.events;
         self.capabilities = None;
         self.script = v.script;
         self.started = v.started;
@@ -764,6 +749,7 @@ pub fn fnv32(bytes: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::names::StrategyEventKind;
 
     #[test]
     fn native_strategy_defers_lua_and_preserves_legacy_engine_selection() {
@@ -890,15 +876,14 @@ mod tests {
     #[test]
     fn events_merge_and_cap() {
         let mut s = NextState::default();
-        s.event_add(0, 7, 1);
-        s.event_add(0, 7, 2);
-        s.event_add(1, 7, 1);
-        assert_eq!(
-            s.events,
-            vec![Event { kind: 0, unit_type: 7, count: 3 }, Event { kind: 1, unit_type: 7, count: 1 }]
-        );
+        use StrategyEventKind::*;
+        let event = |kind, unit_type, count| StrategyEvent { kind, unit_type, count };
+        s.event_add(event(UnitLost, 7, 1));
+        s.event_add(event(UnitLost, 7, 2));
+        s.event_add(event(ProductionLost, 7, 1));
+        assert_eq!(s.events, [event(UnitLost, 7, 3), event(ProductionLost, 7, 1)]);
         for k in 0..300 {
-            s.event_add(2, k, 1);
+            s.event_add(event(AdvanceLost, k, 1));
         }
         assert_eq!(s.events.len(), 256);
     }
@@ -1014,7 +999,7 @@ mod tests {
     #[test]
     fn save_round_trip() {
         let mut s = NextState { epoch: 2, ..NextState::default() };
-        s.event_add(1, 3, 4);
+        s.event_add(StrategyEvent { kind: StrategyEventKind::ProductionLost, unit_type: 3, count: 4 });
         s.spots.push(Spot { player: 2, x: 1, y: 2, time: 3, unit: 0 });
         s.threats.push(Spot { player: 2, x: 5, y: 6, time: 7, unit: 8 });
         s.home = vec![31, 32];

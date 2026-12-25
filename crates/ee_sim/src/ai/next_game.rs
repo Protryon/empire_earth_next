@@ -32,9 +32,10 @@ use std::sync::Arc;
 use crate::ai::lua_host::{self, Config, Input, LuaHost};
 use crate::ai::lua_value::{self, OwnedKey, Value};
 use crate::ai::names;
+use crate::ai::names::StrategyEventKind;
 use crate::ai::next_save;
+use crate::ai::next_save::StrategyEvent;
 use crate::ai::next_state::*;
-use crate::ai::next_value::ViewEvent;
 use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, StepView, Threat, View};
 use crate::world::view::WorldPublication;
 use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
@@ -422,16 +423,17 @@ pub(crate) fn next_income_in(player: &crate::world::Player, index: i32, amount: 
 }
 
 /// `EECPNextEventAdd`.
-pub(crate) fn next_event_add_in(player: &crate::world::Player, event: ViewEvent) {
+pub(crate) fn next_event_add_in(player: &crate::world::Player, event: StrategyEvent) {
     if let Some(state) = LiveNext::existing(&player.computer().expect("computer player").objects) {
-        state.apply(|s| s.event_add(event.kind, event.unit_type, event.count));
+        state.apply(|s| s.event_add(event));
     }
 }
 
 pub(super) fn record_tribute(world: &mut crate::World, me: CpHandle, sender: i32, amount: i32) {
     let (_, objects) = me.select_in(world).expect("registered computer player");
     if let Some(state) = LiveNext::existing(objects) {
-        state.apply(|s| s.event_add(crate::ai::names::EVENT_TRIBUTE as i32, sender, amount));
+        let event = StrategyEvent { kind: StrategyEventKind::Tribute, unit_type: sender, count: amount };
+        state.apply(|s| s.event_add(event));
     }
 }
 
@@ -1373,8 +1375,7 @@ impl ViewInputs {
             }
         }
 
-        v.events =
-            s.events.iter().map(|e| ViewEvent { kind: e.kind, unit_type: e.unit_type, count: e.count }).collect();
+        v.events.clone_from(&s.events);
         army_view(world, g.me, s, v);
     }
 }
@@ -2331,13 +2332,8 @@ fn trace_events(world: &crate::World, session: &Session, me: CpHandle, view: &Vi
                 TraceSample::capture(world, me),
                 None,
                 "next.event",
-                format!(
-                    "kind={} cls={} n={}",
-                    names::event_name(e.kind as i64, c"?").to_string_lossy(),
-                    e.unit_type,
-                    e.count
-                )
-                .as_bytes(),
+                format!("kind={} cls={} n={}", e.kind.name().unwrap_or(c"?").to_string_lossy(), e.unit_type, e.count)
+                    .as_bytes(),
             );
         }
     }

@@ -20,6 +20,8 @@
 //! The decoder keeps the C++ reader's limits: at most 256 events, `max_results` results and 2,048 spots of each list
 //! are kept (the rest are read and dropped).
 
+use crate::ai::names::StrategyEventKind;
+
 /// The resources of a per-resource field.
 pub(crate) const RESOURCES: usize = 5;
 /// The player ids of a per-player field.
@@ -46,10 +48,10 @@ pub struct EeAiNextSpot {
     pub unit: i32,
 }
 
-/// An event since the last step: kind, unit type, count.
+/// An event since the strategy's last step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeAiNextEvent {
-    pub kind: i32,
+pub struct StrategyEvent {
+    pub kind: StrategyEventKind,
     pub unit_type: i32,
     pub count: i32,
 }
@@ -76,7 +78,7 @@ pub struct NextSave {
     pub last_seen: [u32; PLAYERS],
     pub seen_town_x: [i32; PLAYERS],
     pub seen_town_y: [i32; PLAYERS],
-    pub events: Vec<EeAiNextEvent>,
+    pub events: Vec<StrategyEvent>,
     pub script: Vec<u8>,
     pub started: bool,
     pub failed: bool,
@@ -191,7 +193,7 @@ pub fn encode(s: &NextSave) -> Vec<u8> {
     }
     put(&mut out, s.events.len() as i32);
     for e in &s.events {
-        put(&mut out, e.kind);
+        put(&mut out, e.kind.number());
         put(&mut out, e.unit_type);
         put(&mut out, e.count);
     }
@@ -311,7 +313,7 @@ pub fn decode(bytes: &[u8], max_results: usize) -> Option<NextSave> {
     let events = g.get() as i64;
     let mut k = 0i64;
     while g.ok && k < events {
-        let e = EeAiNextEvent { kind: g.get(), unit_type: g.get(), count: g.get() };
+        let e = StrategyEvent { kind: StrategyEventKind::from_number(g.get()), unit_type: g.get(), count: g.get() };
         if k < EVENTS_KEPT as i64 {
             s.events.push(e);
         }
@@ -372,7 +374,7 @@ mod tests {
 
     fn sample() -> NextSave {
         let mut s = NextSave { epoch: 3, epoch_start: 0xffff_fff0, ..NextSave::default() };
-        s.events.push(EeAiNextEvent { kind: 1, unit_type: 7, count: 2 });
+        s.events.push(StrategyEvent { kind: StrategyEventKind::ProductionLost, unit_type: 7, count: 2 });
         s.script = b"boom".to_vec();
         s.started = true;
         s.results.push(OrderResult { verb: b"train".to_vec(), code: 1, reason: -1, count: 4 });
@@ -460,7 +462,7 @@ mod tests {
         let d = decode(&encode(&s), 3).unwrap();
         assert_eq!(d.results.len(), 3);
         assert_eq!(d.results[2].count, 2);
-        s.events = vec![EeAiNextEvent::default(); 300];
+        s.events = vec![StrategyEvent::default(); 300];
         assert_eq!(decode(&encode(&s), 200).unwrap().events.len(), 256);
     }
 }

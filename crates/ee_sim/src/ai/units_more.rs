@@ -1358,8 +1358,8 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         crate::ai::next_game::next_event_add_in(
             receiver,
-            crate::ai::next_value::ViewEvent {
-                kind: crate::ai::names::EVENT_HELP_REQUEST as i32,
+            crate::ai::next_save::StrategyEvent {
+                kind: crate::ai::names::StrategyEventKind::HelpRequest,
                 unit_type: sender,
                 count: n,
             },

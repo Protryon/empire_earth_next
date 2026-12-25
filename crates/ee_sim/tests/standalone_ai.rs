@@ -765,6 +765,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
     }
     let mut bytes = Vec::new();
     assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), cp, &mut bytes, sim_world)));
+    use ee_sim::ai::names::StrategyEventKind;
     let events = next_save::decode(&bytes, 0).unwrap().events;
     let stock = store.inspect(|world| [sender, receiver].map(|id| world.player(id).unwrap().saved.resource_caps[2]));
     let enemy = store.inspect(|world| world.player(sender).unwrap().saved.enemies[3]);
@@ -772,7 +773,10 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
     retire(&store, target);
     assert_eq!(enemy, u32::from(ready && (published || wonder_with_rules != Some(false))));
     assert_eq!(stock, [9, 11]);
-    assert_eq!(events.iter().map(|e| (e.kind, e.unit_type, e.count)).collect::<Vec<_>>(), [(6, 1, 20), (5, 1, 11)]);
+    assert_eq!(
+        events.iter().map(|e| (e.kind, e.unit_type, e.count)).collect::<Vec<_>>(),
+        [(StrategyEventKind::HelpRequest, 1, 20), (StrategyEventKind::Tribute, 1, 11)]
+    );
 }
 
 #[test]
