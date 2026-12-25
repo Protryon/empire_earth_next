@@ -157,7 +157,7 @@ impl SelectedOrders {
                     if class.is_none() {
                         continue;
                     }
-                    let request = Replacement { unit: u, player: SpawnOwner::Player(id), class };
+                    let request = Replacement { unit: u, player: RecordedPlayer::from(id), class };
                     if !pack && !v.can_unpack(self.player, &request, map) {
                         return Some(SelectedAction::NoRoom);
                     }

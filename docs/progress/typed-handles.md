@@ -887,10 +887,20 @@ A gate order or a calamity record can contain a number outside the 17 slots. `Re
 the all-ones value. Only a valid slot can take part in a player lookup. Creation takes a `bool`
 for a foundation, including farms, aircraft runways and the editor's placements.
 
+### Players on path requests (batch 54)
+
+A new unit search starts with the player's own `PlayerId`. Graph requests can also resume
+from saves. The saved player and the player word in the terrain flags are independent.
+`RecordedPlayer` keeps all 32 bits of a player number for a request, a replacement or a
+creation. Its `slot()` checks the entire word before indexing the world.
+
+The graph save test restores and writes the owner and the flag word separately. A high bit
+on a saved number cannot make it refer to a live player with the same low byte.
+
 Further work
 
 - `Player::raw_id()` and `PlayerView::id()` remain for callers that still need a `u32`.
-- The path tables' owners (`astar/`).
+- The player numbers in a saved route planner and its influence calculations.
 
 ### Recording orders (batch 46)
 

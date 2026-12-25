@@ -6,12 +6,12 @@
 //! entries are read again after callbacks, which can change the queues.
 
 use crate::ids::FamilyId;
+use crate::ids::RecordedPlayer;
 use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uu_body::SpawnOwner;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, floor_unsigned, um_cos};
@@ -806,7 +806,7 @@ pub fn create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     m: [[f32; 4]; 4],
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -849,7 +849,7 @@ pub fn create_unit<H: PlacementHost + ?Sized>(
     class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -898,7 +898,7 @@ pub fn mining_create_unit_at<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     m: [[f32; 4]; 4],
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -939,7 +939,7 @@ pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -958,7 +958,7 @@ pub fn space_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     t: &mut GeTransformation,
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,

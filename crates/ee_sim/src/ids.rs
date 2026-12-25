@@ -102,6 +102,31 @@ impl PlayerId {
     }
 }
 
+/// A player number as kept in a saved order, path or replacement trace.
+/// Records can contain any 32-bit word. Validate the full word before looking up a slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordedPlayer(u32);
+
+impl From<PlayerId> for RecordedPlayer {
+    fn from(player: PlayerId) -> Self {
+        Self(player.raw().into())
+    }
+}
+
+impl RecordedPlayer {
+    pub const fn from_record(number: u32) -> Self {
+        Self(number)
+    }
+
+    pub const fn number(self) -> u32 {
+        self.0
+    }
+
+    pub const fn slot(self) -> Option<PlayerId> {
+        PlayerId::from_index(self.0 as usize)
+    }
+}
+
 /// A line of the lobby, `0..16`: a place to play from before the players exist. The host sits in the first. It is
 /// neither a [`PlayerId`] (Gaia is player 0) nor a [`NetSlot`] (a computer's seat has no machine).
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -668,6 +693,21 @@ mod tests {
                 }
                 assert_eq!(UnitHandle::opt_u64(x), a);
             }
+        }
+    }
+
+    #[test]
+    fn player_records_keep_unknown_words_out_of_the_slot_table() {
+        for slot in 0..PlayerId::MAX_SLOTS {
+            let player = PlayerId::from_index(slot).unwrap();
+            let stored = RecordedPlayer::from(player);
+            assert_eq!(stored.number() as usize, slot);
+            assert_eq!(RecordedPlayer::from_record(stored.number()).slot(), Some(player));
+        }
+        for raw in [17, 256, 0x8000_0001, u32::MAX] {
+            let stored = RecordedPlayer::from_record(raw);
+            assert_eq!(stored.number(), raw);
+            assert_eq!(stored.slot(), None);
         }
     }
 

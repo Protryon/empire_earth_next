@@ -7,6 +7,7 @@ mod shots;
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
 use crate::ids::FamilyId;
+use crate::ids::RecordedPlayer;
 use crate::ids::TechnologyId;
 use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -16,7 +17,6 @@ use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
 use crate::units::uc_produce::*;
 use crate::units::unit_queries::UnitQueries;
-use crate::units::uu_body::SpawnOwner;
 use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
@@ -514,7 +514,7 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     transformation: [[f32; 4]; 4],
-    player_id: SpawnOwner,
+    player_id: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -566,7 +566,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
-    player_id: SpawnOwner,
+    player_id: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,

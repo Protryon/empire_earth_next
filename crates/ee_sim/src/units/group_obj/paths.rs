@@ -237,7 +237,7 @@ pub(in crate::units) fn next_path(
 /// Re-read the cluster's first unit and player after any preceding path
 /// callbacks. The cluster IDs are submitted in reverse member order.
 pub struct ClusterRequest {
-    pub(super) player: u32,
+    pub(super) player: crate::ids::PlayerId,
     pub(super) from: (i64, i64),
     pub(super) ids: Vec<i32>,
     pub(super) flags: [u8; 17],
@@ -256,7 +256,7 @@ impl ClusterRequest {
 
     pub(in crate::units) fn call(&self, to: (i64, i64)) -> crate::astar::pm::PathCall {
         crate::astar::pm::PathCall::RequestPath {
-            player: i64::from(self.player as i32),
+            player: self.player.into(),
             from: (self.from.0 as i32, self.from.1 as i32),
             to: (to.0 as i32, to.1 as i32),
             flags: request::EePathAsgFlags { player: 0, flags: self.flags.map(|b| b != 0) },

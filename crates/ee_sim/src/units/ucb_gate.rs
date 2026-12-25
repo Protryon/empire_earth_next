@@ -235,7 +235,7 @@ fn build_gate<H: GateConstruction + ?Sized>(
             h,
             crate::units::uu_body::Replacement {
                 unit: wall,
-                player: crate::units::uu_body::SpawnOwner::from_record(id),
+                player: crate::ids::RecordedPlayer::from_record(id),
                 class: plan.class,
             },
             sim_world,
@@ -300,7 +300,7 @@ fn gate_replaced<H: GateHost + ?Sized>(
             h,
             crate::units::uu_body::Replacement {
                 unit: old,
-                player: crate::units::uu_body::SpawnOwner::from_record(id),
+                player: crate::ids::RecordedPlayer::from_record(id),
                 class: new_class,
             },
             sim_world,

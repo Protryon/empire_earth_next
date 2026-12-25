@@ -398,7 +398,7 @@ impl SelectionStep {
                 }
                 Self::Attempt { player, unit, flag, selected_owner, resource } => {
                     if resource
-                        && (selected_owner.is_some_and(|owner| records.player_id(owner) == 0)
+                        && (selected_owner.is_some_and(|owner| records.player_id(owner) == crate::ids::PlayerId::GAIA)
                             || records.has_doppelganger(player, unit))
                     {
                         return None;

@@ -19,7 +19,7 @@ use crate::astar::pm::*;
 use crate::astar::pm_host::{neighbors, sector};
 use crate::astar::pm_record::PathRecord;
 use crate::astar::search_note::*;
-use crate::ids::{PathRequestId, UnitHandle};
+use crate::ids::{PathRequestId, PlayerId, RecordedPlayer, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 use std::ops::ControlFlow;
 
@@ -34,7 +34,7 @@ pub struct EeAStarGraphGoalRec {
     /// `mStartTile`, `mGoalTile`
     pub start: TilePoint,
     pub goal: TilePoint,
-    pub player_id: i32,
+    pub player_id: RecordedPlayer,
     /// `mRevLimit`, `mMaxRevs` (-1: none)
     pub rev_limit: i32,
     pub max_revs: i32,
@@ -61,7 +61,7 @@ impl EeAStarGraphGoalRec {
         EeAStarGraphGoalRec {
             start: TilePoint::default(),
             goal: TilePoint::default(),
-            player_id: 0,
+            player_id: PlayerId::GAIA.into(),
             rev_limit: -1,
             max_revs: -1,
             goal_sector: 0,
@@ -204,12 +204,7 @@ impl GraphHost for Hooks<'_> {
                 let world = self.world;
                 let areas = world.areas();
                 if let Some(dest) = areas.sub_object(neighbor) {
-                    (pass
-                        || crate::astar::sub_sector_pass::GateCheck::Path.allows(
-                            world,
-                            dest,
-                            crate::ids::PlayerId::from_index(g.player_id as usize),
-                        ))
+                    (pass || crate::astar::sub_sector_pass::GateCheck::Path.allows(world, dest, g.player_id.slot()))
                         && (!links || modifier_obj::has_passable_link(areas, &g.path_flags, &dest.rec, from))
                 } else {
                     pass
@@ -412,7 +407,7 @@ impl GraphSearch {
             g.rev_limit = -1;
             g.goal_sector = 0;
             g.start_sector = 0;
-            g.player_id = 0;
+            g.player_id = PlayerId::GAIA.into();
             g.flags = [false; 6];
         }
         self.modifier = None;
@@ -438,7 +433,7 @@ impl GraphSearch {
             cap.i32(g.goal.y);
             cap.i32(g.start_sector);
             cap.i32(g.goal_sector);
-            cap.i32(g.player_id);
+            cap.i32(g.player_id.number() as i32);
             cap.i32(g.rev_limit);
             cap.i32(g.max_revs);
             cap.i32(self.node_count);
@@ -687,7 +682,7 @@ impl GraphSearch {
             g.point38.y,
             g.point40.x,
             g.point40.y,
-            g.player_id,
+            g.player_id.number() as i32,
             g.rev_limit,
             g.max_revs,
             g.goal_sector,
@@ -726,7 +721,7 @@ impl GraphSearch {
             let g = self.goal_mut();
             g.start = TilePoint { x: s.goal[0], y: s.goal[1] };
             g.goal = TilePoint { x: s.goal[2], y: s.goal[3] };
-            g.player_id = s.goal[8];
+            g.player_id = RecordedPlayer::from_record(s.goal[8] as u32);
             g.rev_limit = s.goal[9];
             g.max_revs = s.goal[10];
             g.goal_sector = s.goal[11];
@@ -865,7 +860,7 @@ pub struct GraphStart {
     pub target: GraphTarget,
     pub modifier: Option<GraphPlanner>,
     pub tiles: [Tile; 2],
-    pub player: i32,
+    pub player: RecordedPlayer,
     pub unlimited: bool,
 }
 #[derive(Clone, Copy)]
@@ -1286,7 +1281,7 @@ pub(super) mod tests {
             target: GraphTarget { unit: None, request: None },
             modifier: None,
             tiles: [(1, 0), (4, 0)],
-            player: 1,
+            player: PlayerId::new(1).unwrap().into(),
             unlimited: true,
         };
         let ([_, to], budget) = (row.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -1324,7 +1319,7 @@ pub(super) mod tests {
             target: GraphTarget { unit: Some(unit), request: None },
             modifier: Some(GraphPlanner::wall(3, 4)),
             tiles: [(-2, 4), (8, 9)],
-            player: 3,
+            player: PlayerId::new(3).unwrap().into(),
             unlimited: false,
         };
         assert_eq!(
@@ -1354,7 +1349,7 @@ pub(super) mod tests {
         assert_eq!((goal.start.x, goal.goal.x), (10, 50));
         // These sector fields are reversed in the saved game layout.
         assert_eq!((goal.goal_sector, goal.start_sector), (1, 5));
-        assert_eq!((goal.player_id, goal.rev_limit), (3, 15));
+        assert_eq!((goal.player_id.slot(), goal.rev_limit), (PlayerId::new(3), 15));
         assert_eq!(row.session().inspect(|w| w.units().holders(id)), Some(2));
         (row.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| row.delete_graph(machine, sim_world));
@@ -1477,6 +1472,32 @@ pub(super) mod tests {
             .update(|sim_world| row.delete_graph(loaded.machine.unwrap(), sim_world));
         row.session().update(|sim_world| request::dereference(row.session(), next, sim_world));
         row.session().update(|sim_world| request::dereference(row.session(), next, sim_world));
+    }
+
+    #[test]
+    fn saved_path_owner_preserves_invalid_words_and_the_separate_flags_player() {
+        let mut world = crate::World::new();
+        let handles = install_row(&mut world, 5);
+        let mut search = GraphSearch::new(MachineType::LAND, 7);
+        search.st.init(7);
+        search.goal.from = handles[0];
+        search.goal.to = handles[4];
+        let mut saved = EePathSavedGraph::default();
+        let mut bytes = Vec::new();
+        assert!(search.save(&world, &mut saved, &mut bytes));
+        saved.path_flags_player = 4;
+        for (word, slot) in [(16, PlayerId::new(16)), (17, None), (257, None), (i32::MIN, None), (-1, None)] {
+            saved.goal[8] = word;
+            let mut loaded = GraphSearch::new(MachineType::LAND, 7);
+            assert!(loaded.load_storage(&world, &saved, &bytes));
+            loaded.restore_endpoints(&world, &saved);
+            assert_eq!(loaded.goal.player_id.slot(), slot);
+            let mut out = EePathSavedGraph::default();
+            let mut storage = Vec::new();
+            assert!(loaded.save(&world, &mut out, &mut storage));
+            assert_eq!((out.goal[8], out.path_flags_player), (word, 4));
+            assert_eq!(storage, bytes);
+        }
     }
 
     #[test]
@@ -1714,7 +1735,7 @@ pub(super) mod tests {
                         target: GraphTarget { unit: None, request: Some(request) },
                         modifier: None,
                         tiles: [(1, 0), (64, 0)],
-                        player: 2,
+                        player: PlayerId::new(2).unwrap().into(),
                         unlimited: false,
                     },
                     200,
@@ -1755,7 +1776,13 @@ pub(super) mod tests {
             (row.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
                 row.start_graph(
                     machine,
-                    GraphStart { target, modifier: None, tiles: [(1, 0), (5, 0)], player: 2, unlimited: true },
+                    GraphStart {
+                        target,
+                        modifier: None,
+                        tiles: [(1, 0), (5, 0)],
+                        player: PlayerId::new(2).unwrap().into(),
+                        unlimited: true,
+                    },
                     -1,
                     sim_world,
                 )

@@ -583,7 +583,7 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
     assert_eq!(
         replace(
             &mut h,
-            Replacement { unit: UNIT, player: SpawnOwner::Player(PlayerId::new(1).unwrap()), class: Some(CLASS) },
+            Replacement { unit: UNIT, player: RecordedPlayer::from(PlayerId::new(1).unwrap()), class: Some(CLASS) },
             false,
             sim_world
         ),
@@ -1356,14 +1356,14 @@ fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
     let (_, unit) = world.units_mut().insert(unit, true);
     let copy = Creation::copy(
         &world,
-        &Replacement { unit: Some(unit), player: SpawnOwner::Player(PlayerId::new(3).unwrap()), class: None },
+        &Replacement { unit: Some(unit), player: RecordedPlayer::from(PlayerId::new(3).unwrap()), class: None },
     );
     assert_eq!(
         copy,
         Creation {
             class: Some(world.class(id).unwrap().as_handle()),
             tile: [12, 17],
-            player: SpawnOwner::Player(PlayerId::new(3).unwrap()),
+            player: RecordedPlayer::from(PlayerId::new(3).unwrap()),
             foundation: true
         }
     );
@@ -1441,7 +1441,7 @@ fn refused_adaptation_yields_only_for_pending_outputs() {
 #[test]
 fn only_a_valid_replacement_number_has_a_player_slot() {
     for number in [0, 1, 16, 17, 256, u32::MAX] {
-        let owner = SpawnOwner::from_record(number);
+        let owner = RecordedPlayer::from_record(number);
         assert_eq!(owner.number(), number);
         assert_eq!(owner.slot(), PlayerId::from_index(number as usize));
     }

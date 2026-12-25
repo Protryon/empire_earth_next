@@ -193,7 +193,7 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
                 pm::PathCall::RequestPath {
                     from: (0, 0),
                     to: (0, 1),
-                    player: 1,
+                    player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
                     flags: EePathAsgFlags { player: 1, flags: [true; 17] },
                     kind: MachineType::LAND,
                     revs: 500,
@@ -272,7 +272,7 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
                     pm::PathCall::RequestPath {
                         from: (0, 1),
                         to: (2, 1),
-                        player: 1,
+                        player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
                         flags: EePathAsgFlags { player: 1, flags: [true; 17] },
                         kind: MachineType::LAND,
                         revs: 500,

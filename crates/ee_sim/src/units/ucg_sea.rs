@@ -3,12 +3,12 @@
 //! `SubmergedNavalCreateUnitAt`, `SubmergedNavalCreateUnit`, `SubmergedNavalAddToTile`, `SubmergedNavalHasArrived`,
 //! `SeaAnimalAdjustPath` and `EEComplexUnit::UpdateWheels`.
 
+use crate::ids::RecordedPlayer;
 use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
 use crate::units::kinds::ClassKinds;
 use crate::units::uc_body::*;
 #[cfg(test)]
 use crate::units::ucg_ground::UcgRust;
-use crate::units::uu_body::SpawnOwner;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor;
@@ -31,7 +31,7 @@ pub trait SeaPlacement: SeabedHost + crate::units::uc_body::PlacementHost {
         &mut self,
         class: Option<UnitClassHandle>,
         t: GeTransformation,
-        player: SpawnOwner,
+        player: RecordedPlayer,
         foundation: bool,
         creator: Option<UnitHandle>,
         sim_world: &mut crate::World,
@@ -118,7 +118,7 @@ pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
     class: Option<UnitClassHandle>,
     x: i32,
     y: i32,
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -135,7 +135,7 @@ pub fn naval_priest_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     t: &[[f32; 4]; 4],
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -193,7 +193,7 @@ pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     t: &[[f32; 4]; 4],
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -215,7 +215,7 @@ pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     mut position: [f32; 3],
-    player: SpawnOwner,
+    player: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -403,7 +403,7 @@ pub(crate) mod game {
             &mut self,
             class: Option<UnitClassHandle>,
             t: GeTransformation,
-            player: SpawnOwner,
+            player: RecordedPlayer,
             foundation: bool,
             creator: Option<UnitHandle>,
             sim_world: &mut crate::World,

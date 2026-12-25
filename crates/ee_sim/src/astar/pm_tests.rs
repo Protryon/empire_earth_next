@@ -354,7 +354,7 @@ fn graph_requests() {
     let mut m = PathManager::default();
     let request = |m: &mut PathManager, host: &mut Fake, to| {
         let call = PathCall::RequestPath {
-            player: 2,
+            player: crate::ids::PlayerId::new(2).unwrap().into(),
             from: (0, 0),
             to,
             flags: Default::default(),
@@ -596,7 +596,7 @@ fn quiet_group_request_finishes_in_the_admitting_edit() {
     let owner = install_for_test();
     let probe = Single(owner.clone(), AtomicUsize::new(0));
     let order = PathCall::RequestPath {
-        player: 2,
+        player: crate::ids::PlayerId::new(2).unwrap().into(),
         from: (0, 0),
         to: (3, 4),
         flags: Default::default(),
@@ -682,7 +682,7 @@ fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement(
                         target: GraphTarget { unit: None, request: None },
                         modifier: None,
                         tiles: [(1, 2), (3, 4)],
-                        player: 1,
+                        player: crate::ids::PlayerId::new(1).unwrap().into(),
                         unlimited: false,
                     };
                     probe.writes.store(0, Ordering::Relaxed);
@@ -1325,7 +1325,7 @@ fn final_machine_release_exposes_no_spare_and_reclaims_only_the_original_pool() 
                         target: GraphTarget { unit: Some(unit), request: None },
                         modifier: None,
                         tiles: [(1, 2), (3, 4)],
-                        player: 1,
+                        player: crate::ids::PlayerId::new(1).unwrap().into(),
                         unlimited: false,
                     };
                     host.start_graph(graph, start, 8, sim_world);
@@ -1719,7 +1719,7 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     let bound =
         owner.update(|sim_world| services.begin_unit_path(PathWalker::Handle(None), origin, sim_world)).unwrap();
     assert_eq!(bound.endpoints, Endpoints { map: handle, tiles });
-    assert!(matches!(bound.search, UnitSearch::Graph { player: 0, count: 1 }));
+    assert!(matches!(bound.search, UnitSearch::Graph { player: crate::ids::PlayerId::GAIA, count: 1 }));
     let tile = owner
         .update(|sim_world| {
             services.begin_unit_path(

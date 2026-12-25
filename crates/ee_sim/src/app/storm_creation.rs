@@ -325,7 +325,7 @@ impl StormRoute {
         pm::call(
             owner,
             pm::PathCall::RequestPath {
-                player: 0,
+                player: PlayerId::GAIA.into(),
                 from: (start[0], start[1]),
                 to: (goal[0], goal[1]),
                 flags: EePathAsgFlags { player: 0, flags: [true; 17] },

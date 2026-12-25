@@ -1448,7 +1448,7 @@ fn pack_uses_the_senders_player_id_and_unpack_checks_room() {
             Some(UnitHandle::fixture(0x11)),
             UnitCommand::Pack {
                 class: Some(UnitClassHandle::fixture(0x33)),
-                player_id: SpawnOwner::Player(PlayerId::new(7).unwrap())
+                player_id: RecordedPlayer::from(PlayerId::new(7).unwrap())
             }
         )]
     );
@@ -1460,7 +1460,7 @@ fn pack_uses_the_senders_player_id_and_unpack_checks_room() {
             Some(UnitHandle::fixture(0x11)),
             UnitCommand::Unpack {
                 class: Some(UnitClassHandle::fixture(0x33)),
-                player_id: SpawnOwner::Player(PlayerId::new(7).unwrap()),
+                player_id: RecordedPlayer::from(PlayerId::new(7).unwrap()),
                 owner: Some(PlayerHandle::fixture(0x50))
             }
         )

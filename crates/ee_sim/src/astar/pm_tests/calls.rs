@@ -52,7 +52,7 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
                             target: GraphTarget { unit: Some(unit), request: None },
                             modifier: None,
                             tiles: [(1, 2), (4, 5)],
-                            player: 1,
+                            player: crate::ids::PlayerId::new(1).unwrap().into(),
                             unlimited: false,
                         },
                         16,

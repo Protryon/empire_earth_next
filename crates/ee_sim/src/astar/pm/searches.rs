@@ -327,7 +327,7 @@ impl PathManager {
                     target: GraphTarget { unit, request: None },
                     modifier,
                     tiles: [input.from, to],
-                    player,
+                    player: player.into(),
                     unlimited,
                 };
                 let started =

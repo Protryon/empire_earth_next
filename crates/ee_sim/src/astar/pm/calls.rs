@@ -148,7 +148,7 @@ pub enum PathCall {
     },
     /// `RequestPath`: `flags` an `EECPASGFlags`
     RequestPath {
-        player: i64,
+        player: crate::ids::RecordedPlayer,
         from: (i32, i32),
         to: (i32, i32),
         flags: crate::astar::request::EePathAsgFlags,
@@ -364,7 +364,6 @@ impl PathManager {
                 return None;
             }
             C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
-                let player = player as i32;
                 let (request, count) =
                     request::new_graph(world, self.next_request_id, player, from.into(), to.into(), &flags.flags);
                 self.next_request_id = self.next_request_id.wrapping_add(1);
