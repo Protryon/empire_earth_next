@@ -758,6 +758,16 @@ impl ScriptHost for ReadHost<'_> {
     }
 }
 
+/// Inputs to one random map attempt. The slot count includes Gaia.
+/// The start epoch and size are the numbers understood by the script.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptSettings {
+    pub seed: u32,
+    pub slots: usize,
+    pub start_epoch: i32,
+    pub script_size: i32,
+}
+
 /// Script loading can change grid settings, but the installed terrain
 /// keeps its shape. Retain only its row bounds while reading the script.
 #[derive(Default)]
@@ -790,16 +800,9 @@ impl GridLayout {
 }
 
 impl RandomMap {
-    /// `InitializeValues`: the seeds, the map dimensions and size class, the players, the start epoch, and the unit,
-    /// terrain and cliff names (spaces removed) the scripts refer to.
-    pub fn initialize_values(
-        &mut self,
-        grid: &GridLayout,
-        seed: u32,
-        slots: usize,
-        start_epoch: i32,
-        script_size: i32,
-    ) {
+    /// Reset both random streams and the variables read before generation.
+    pub fn initialize_values(&mut self, grid: &GridLayout, settings: ScriptSettings) {
+        let ScriptSettings { seed, slots, start_epoch, script_size } = settings;
         self.sc.seed = seed;
         self.random.0.seed = seed;
         self.random_integers.0.seed = seed;
