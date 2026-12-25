@@ -289,7 +289,7 @@ mod tests {
     /// The edge scroll is made with the form, gets its edges when the form is activated, and is updated each frame.
     #[test]
     fn the_edge_scroll_follows_the_form() {
-        // ui14a_direct::mf_scroll_new and ui15a_direct::mf_scroll_set_edges, without their hosts
+        // hud_controls::mf_scroll_new and screen_actions::mf_scroll_set_edges, without their hosts
         use crate::commands::game_actions::ActionKind;
         use ee_base::math::types::GeRectangle;
         let form = crate::ui_runtime::world_form::register_hud(

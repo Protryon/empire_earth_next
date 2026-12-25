@@ -640,7 +640,7 @@ pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::Wor
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: &FormCallHead, _: &mut ee_sim::World) {
     if rec.owner.or(rec.scope.owner).is_some() {
-        crate::ui_host::ui14a_direct::pl_unlock_cursor()
+        crate::ui_host::hud_controls::pl_unlock_cursor()
     }
 }
 #[cfg(not(test))]

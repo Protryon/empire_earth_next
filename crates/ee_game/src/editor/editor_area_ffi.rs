@@ -24,7 +24,7 @@ fn set_bounds(owner: &crate::sim_world::WorldCell, bounds: [f32; 4]) {
     owner.mouse.set_bounds(bounds);
     let [left, top, right, bottom] = scroll_edges(bounds);
     crate::editor::editor_form_ffi::with_current_edge_scroll(|scroll| {
-        crate::ui_host::ui15a_direct::ga_set_edges(scroll, left, top, right, bottom);
+        crate::ui_host::screen_actions::ga_set_edges(scroll, left, top, right, bottom);
     });
 }
 

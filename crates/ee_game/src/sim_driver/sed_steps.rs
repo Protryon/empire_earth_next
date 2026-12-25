@@ -1745,7 +1745,7 @@ fn with_command(
             }
             #[cfg(not(test))]
             match x::unit_list_control(w1) {
-                Some(0x3f4) => return crate::ui_host::ui15a_direct::remove_cargo(x::editor(), sim_world),
+                Some(0x3f4) => return crate::ui_host::screen_actions::remove_cargo(x::editor(), sim_world),
                 Some(0x3f1) => {
                     return crate::editor::editor_unit_ffi::send_unit_event(
                         x::tab(EditorPage::Units),

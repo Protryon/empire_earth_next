@@ -143,7 +143,7 @@ pub(crate) mod live {
     use super::*;
     use crate::editor::{editor_form_ffi as form, editor_players::TechFilter, editor_seplx};
     use crate::tech_tree::objects::{player_tree, published_player};
-    use crate::ui_host::{tech_direct as tech, ui14a_direct as tree};
+    use crate::ui_host::{hud_controls as tree, tech_direct as tech};
 
     struct Row {
         sort_epoch: i32,
@@ -250,7 +250,7 @@ pub(crate) mod live {
             reached |= tree::sh_tree_epoch_reached(tree, id, sim_world);
         }
         if reached {
-            crate::ui_host::ui15a_direct::sh_tree_mark_player(tree, sim_world);
+            crate::ui_host::screen_actions::sh_tree_mark_player(tree, sim_world);
         }
         let next = source.neighbor(range, |id| tree::sh_tree_obsoleted(tree, id, sim_world) != disable);
         let other = side.other() as usize;
