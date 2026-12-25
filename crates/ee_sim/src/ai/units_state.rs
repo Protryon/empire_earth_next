@@ -21,6 +21,7 @@ use crate::cp::Selection;
 use crate::ids::{ClassId, MapHandle, PathRequestId, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
+use crate::units::uu_tiles::Tile;
 
 /// The danger layers' and the route's cell (tiles).
 pub const DANGER_CELL: i32 = 4;
@@ -93,6 +94,28 @@ pub struct Remembered {
 // and its search timer can be zero, just like an active attacker.
 pub(super) fn active_threat(hp: i64, attack: f32, search_timer: i32) -> bool {
     hp > 0 && attack != 0.0 && search_timer <= 60_000
+}
+
+/// What the receiving player knows about a single hit. Off-map hits
+/// still count towards the pending attack report.
+#[derive(Clone, Copy)]
+pub(super) struct Hit {
+    pub unit: i32,
+    pub attacker_player: i32,
+    pub amount: i32,
+    /// Own loss for the danger layer, zero for a hit from an animal or ally.
+    pub lost: i32,
+    /// The attacker's unit ID, if visible.
+    pub attacker: Option<i32>,
+    pub citizen: bool,
+    pub tile: Option<Tile>,
+}
+
+/// Hit points exchanged in one danger cell during one game minute.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Trade {
+    pub lost: i32,
+    pub dealt: i32,
 }
 
 /// `ai.mark`: the script's own danger.
@@ -664,7 +687,7 @@ pub struct UnitsState {
     pub hurt: Vec<(i32, i32)>,
     pub marks: Vec<DangerMark>,
     /// the lost layer (§4.4): (minute, cell) -> (lost, dealt), 20 minutes
-    pub trades: BTreeMap<(i32, i32), (i32, i32)>,
+    pub(super) trades: BTreeMap<(i32, i32), Trade>,
     pub lost: Vec<i32>,
     /// own strength less the remembered enemies', spread over INFLUENCE_SPREAD cells
     pub influence: Vec<i32>,
@@ -807,9 +830,10 @@ impl UnitsState {
         self.events.push(Report { unit, what, time });
     }
 
-    /// `EECPUnitsTrade` with the unit's tile (`on_map`: `EECPUnitsOnMap`).
-    pub fn trade(&mut self, on_map: bool, x: i32, y: i32, lost: i32, dealt: i32, now: i32) {
-        if self.danger_w <= 0 || !on_map || (lost <= 0 && dealt <= 0) {
+    /// `EECPUnitsTrade` credits only a victim on the map.
+    pub(super) fn trade(&mut self, tile: Option<Tile>, Trade { lost, dealt }: Trade, now: i32) {
+        let Some([x, y]) = tile else { return };
+        if self.danger_w <= 0 || (lost <= 0 && dealt <= 0) {
             return;
         }
         let cx = x / DANGER_CELL;
@@ -821,41 +845,28 @@ impl UnitsState {
         if !self.trades.contains_key(&key) && self.trades.len() >= MAX_TRADES {
             self.trades.pop_first(); // the oldest minute goes first
         }
-        let e = self.trades.entry(key).or_insert((0, 0));
-        e.0 = e.0.wrapping_add(lost);
-        e.1 = e.1.wrapping_add(dealt);
+        let total = self.trades.entry(key).or_default();
+        total.lost = total.lost.wrapping_add(lost);
+        total.dealt = total.dealt.wrapping_add(dealt);
     }
 
-    /// `EECPUnitsOnDamage`'s bookkeeping once its reads are made: `lost` the trade's own loss (0 for an animal's or
-    /// an ally's hit), `attacker` the seen attacker's id, `citizen` whether the unit is a citizen or a
-    /// fishing boat, `(x, y)` its tile when `on_map`.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn on_damage(
-        &mut self,
-        id: i32,
-        attacker_player: i32,
-        amount: i32,
-        lost: i32,
-        attacker: Option<i32>,
-        citizen: bool,
-        on_map: bool,
-        x: i32,
-        y: i32,
-        now: i32,
-    ) {
+    /// `EECPUnitsOnDamage` coalesces reports per unit but counts each loss
+    /// in the cell and minute of the hit.
+    pub(super) fn on_damage(&mut self, hit: Hit, now: i32) {
+        let Hit { unit: id, attacker_player, amount, lost, attacker, citizen, tile } = hit;
+        self.trade(tile, Trade { lost, dealt: 0 }, now);
         let pending = self.attacked_at.get(&id).and_then(|&at| self.events.get_mut(at)).filter(|e| e.unit == id);
         if let Some(Report { what: Happened::Attacked { attacker: seen, player, damage }, time, .. }) = pending {
             *damage = damage.wrapping_add(amount);
             *seen = attacker.or(*seen);
             *player = attacker_player;
             *time = now;
-            self.trade(on_map, x, y, lost, 0, now);
             return;
         }
         self.attacked_at.insert(id, self.events.len());
         self.event_add(id, Happened::Attacked { attacker, player: attacker_player, damage: amount }, now);
-        self.trade(on_map, x, y, lost, 0, now);
-        if citizen && attacker_player > 0 && on_map && self.hurt.len() < 256 {
+        let Some([x, y]) = tile else { return };
+        if citizen && attacker_player > 0 && self.hurt.len() < 256 {
             self.hurt.push((x + y * 65536, now));
         }
     }
@@ -1018,8 +1029,8 @@ impl UnitsState {
             }
             self.trades.pop_first();
         }
-        for (&(_, c), &(lost, dealt)) in &self.trades {
-            let net = lost - dealt;
+        for (&(_, c), &Trade { lost, dealt }) in &self.trades {
+            let net = lost.wrapping_sub(dealt);
             if net <= 0 || c < 0 || c >= self.danger_w * self.danger_h {
                 continue;
             }
@@ -1268,7 +1279,7 @@ impl UnitsState {
                 .iter()
                 .map(|m| EeAiUnitsMark { x: m.x, y: m.y, r: m.r, value: m.value, until: m.until })
                 .collect(),
-            trades: self.trades.iter().map(|(&(m, c), &(l, d))| [m, c, l, d]).collect(),
+            trades: self.trades.iter().map(|(&(m, c), t)| [m, c, t.lost, t.dealt]).collect(),
             reflex_militia: self.reflex_militia,
             reflex_held: self.reflex_held,
         }
@@ -1328,7 +1339,7 @@ impl UnitsState {
         self.hurt = v.hurt.iter().map(|h| (h[0], h[1])).collect();
         self.marks =
             v.marks.iter().map(|m| DangerMark { x: m.x, y: m.y, r: m.r, value: m.value, until: m.until }).collect();
-        self.trades = v.trades.iter().map(|t| ((t[0], t[1]), (t[2], t[3]))).collect();
+        self.trades = v.trades.iter().map(|&[m, c, lost, dealt]| ((m, c), Trade { lost, dealt })).collect();
         self.lost.clear();
         self.influence.clear();
         self.threat.clear();
@@ -1892,12 +1903,22 @@ mod tests {
         assert_eq!(s.dropped, 3);
     }
 
+    const FIRST_HIT: Hit = Hit {
+        unit: 5,
+        attacker_player: 2,
+        amount: 10,
+        lost: 10,
+        attacker: Some(77),
+        citizen: true,
+        tile: Some([9, 9]),
+    };
+
     #[test]
     fn a_second_hit_adds_to_the_pending_attacked_event() {
         let mut s = UnitsState::default();
         s.danger_begin(40, 40);
-        s.on_damage(5, 2, 10, 10, Some(77), true, true, 9, 9, 1000);
-        s.on_damage(5, 3, 4, 4, None, true, true, 9, 9, 1500);
+        s.on_damage(FIRST_HIT, 1000);
+        s.on_damage(Hit { attacker_player: 3, amount: 4, lost: 4, attacker: None, ..FIRST_HIT }, 1500);
         assert_eq!(s.events.len(), 1);
         let e = UnitsEvent::from(s.events[0]);
         assert_eq!(
@@ -1905,7 +1926,51 @@ mod tests {
             (UnitEventKind::Attacked, 5, 77, 3, 14, 1500)
         );
         assert_eq!(s.hurt, vec![(9 + 9 * 65536, 1000)]);
-        assert_eq!(s.trades.get(&(0, 2 * 10 + 2)), Some(&(14, 0)));
+        assert_eq!(s.trades.get(&(0, 2 * 10 + 2)), Some(&Trade { lost: 14, dealt: 0 }));
+    }
+
+    #[test]
+    fn an_off_map_hit_still_starts_a_report_but_only_mapped_damage_affects_the_grid() {
+        let mut s = UnitsState::default();
+        s.danger_begin(40, 40);
+        s.on_damage(Hit { tile: None, ..FIRST_HIT }, 59_999);
+        s.trade(None, Trade { lost: 0, dealt: 4 }, 59_999);
+        assert!(s.trades.is_empty());
+        s.on_damage(Hit { tile: Some([5, 3]), attacker: Some(13), ..FIRST_HIT }, 60_000);
+        s.trade(Some([4, 0]), Trade { lost: 0, dealt: 7 }, 60_009);
+        assert_eq!(s.events.len(), 1);
+        assert_eq!(s.events[0].what, Happened::Attacked { attacker: Some(13), player: 2, damage: 20 });
+        assert!(s.hurt.is_empty());
+        assert_eq!(s.trades, BTreeMap::from([((1, 1), Trade { lost: 10, dealt: 7 })]));
+    }
+
+    #[test]
+    fn a_full_event_queue_drops_reports_but_still_counts_damage() {
+        let mut s = UnitsState::default();
+        s.danger_begin(40, 40);
+        for _ in 0..MAX_EVENTS {
+            s.event_add(1, Happened::Created(ClassId::new(3)), 0);
+        }
+        s.on_damage(FIRST_HIT, 0);
+        s.on_damage(FIRST_HIT, 1);
+        assert_eq!(s.dropped, 2);
+        assert_eq!(s.events.len(), MAX_EVENTS);
+        assert_eq!(s.trades[&(0, 22)], Trade { lost: 20, dealt: 0 });
+        assert_eq!(s.hurt.len(), 2);
+    }
+
+    #[test]
+    fn signed_trade_words_survive_a_save_and_wrap_on_the_lost_layer() {
+        let mut s = UnitsState::default();
+        s.trades.insert((0, 1), Trade { lost: i32::MIN, dealt: 1 });
+        let bytes = s.save();
+        let mut t = UnitsState::default();
+        assert!(t.load(&bytes));
+        assert_eq!(t.trades, s.trades);
+        assert_eq!(t.save(), bytes);
+        t.danger_begin(12, 4);
+        t.danger_spots_and_lost(0);
+        assert_eq!(t.lost, [15_000, 30_000, 15_000]);
     }
 
     #[test]
@@ -1913,7 +1978,7 @@ mod tests {
         let mut s = UnitsState::default();
         s.danger_begin(40, 40);
         for k in 0..(MAX_TRADES as i32 + 1) {
-            s.trade(true, 0, 0, 1, 0, k * 60000);
+            s.trade(Some([0, 0]), Trade { lost: 1, dealt: 0 }, k * 60000);
         }
         assert_eq!(s.trades.len(), MAX_TRADES);
         assert!(!s.trades.contains_key(&(0, 0)));
@@ -2004,7 +2069,7 @@ mod tests {
         );
         s.hurt.push((7, 800));
         s.marks.push(DangerMark { x: 1, y: 2, r: 3, value: 4, until: 5000 });
-        s.trades.insert((1, 2), (30, 4));
+        s.trades.insert((1, 2), Trade { lost: 30, dealt: 4 });
         s.reflex_militia = false;
         let bytes = s.save();
         let mut t = UnitsState::default();

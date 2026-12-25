@@ -5,9 +5,11 @@ mod report;
 
 #[cfg(test)]
 use super::units_save::{UnitEventKind, UnitsEvent};
+use super::units_state::{Hit, Trade};
 use super::CpHandle;
 use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::units::uu_tiles::Tile;
 use crate::world::{ClassView, PlayerView, UnitView};
 use crate::World;
 pub(super) use report::{Happened, Report};
@@ -212,8 +214,11 @@ pub(crate) fn receive_flare(
     }
 }
 
-fn on_map(world: &World, u: &UnitView<'_>) -> bool {
-    u.tile_xy().is_some() && u.tile_in(world).is_some()
+/// Both the coordinates and a live map tile are needed to credit a trade.
+fn mapped_tile(world: &World, u: &UnitView<'_>) -> Option<Tile> {
+    let tile = u.rts_fields().tile_xy?;
+    u.tile_in(world)?;
+    Some(tile)
 }
 
 fn attacker_id(
@@ -263,10 +268,9 @@ impl Notice {
                         EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
                     )
                 });
-                let (x, y) = u.tile_or_far();
-                let mapped = on_map(world, &u);
+                let tile = mapped_tile(world, &u);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                    s.on_damage(id, attacker_player, amount, lost, attacker, citizen, mapped, x as i32, y as i32, now);
+                    s.on_damage(Hit { unit: id, attacker_player, amount, lost, attacker, citizen, tile }, now);
                 }
             }
             Self::Dealt(amount) => {
@@ -274,10 +278,9 @@ impl Notice {
                 if p.key() == me.key() || Some(p.key()) == gaia || me.enemy(p.player_id().index()) == 0 {
                     return;
                 }
-                let (x, y) = u.tile_or_far();
-                let mapped = on_map(world, &u);
+                let tile = mapped_tile(world, &u);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                    s.trade(mapped, x as i32, y as i32, 0, amount, now);
+                    s.trade(tile, Trade { lost: 0, dealt: amount }, now);
                 }
             }
             Self::Taken => {
@@ -550,7 +553,7 @@ mod tests {
         );
         assert_eq!(state.events[1].what, Happened::Attacked { attacker: None, player: 2, damage: 3 });
         assert_eq!(state.events[2].what, Happened::Died { killer: Some(43), unit_type: Some(ClassId::new(55)) });
-        assert_eq!(state.trades.get(&(0, 0)), Some(&(3, 5)));
+        assert_eq!(state.trades.get(&(0, 0)), Some(&Trade { lost: 3, dealt: 5 }));
         assert_eq!(state.hurt, [(0, 20)]);
         assert!(!state.held.contains(&42));
     }
