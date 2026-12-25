@@ -4,7 +4,7 @@ use super::*;
 fn point_placement_and_explicit_tiles_preserve_their_distinct_conversions() {
     assert_eq!(Site::Point(1.9, 0.5).coordinates(), ([1.9, 0.5, 0.0], [1, 0]));
     assert_eq!(Site::Point(-0.6, 3.0).coordinates(), ([-0.6, 3.0, 0.0], [-1, 3]));
-    assert_eq!(Site::Tile(-1, 3).coordinates(), ([u32::MAX as f32, 3.5, 0.0], [-1, 3]));
+    assert_eq!(Site::Tile([-1, 3]).coordinates(), ([u32::MAX as f32, 3.5, 0.0], [-1, 3]));
 }
 
 struct TestGame {

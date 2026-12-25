@@ -238,10 +238,10 @@ impl TileGrid for Fake {
 }
 
 impl GameHost for Fake {
-    fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
+    fn interior_tile(&mut self, [x, y]: Tile, sim_world: &crate::World) -> Option<EeRmapGameTile> {
         self.tile(x as u32, y as u32, sim_world).filter(|_| !self.edges.contains(&(x, y)))
     }
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32, _sim_world: &mut crate::World) {
+    fn paint_terrain(&mut self, [x, y]: Tile, texture: i32, _sim_world: &mut crate::World) {
         self.painted.push((x, y, texture));
         if let Some((tx, ty)) = self.flood_after_paint.take() {
             let i = self.at(tx, ty);
@@ -255,7 +255,7 @@ impl GameHost for Fake {
     fn terrain_unit_class(&mut self, _texture: i32, index: u32) -> ClassId {
         ClassId::new(index as u16 + 1)
     }
-    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)> {
+    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<(Cell, i32)> {
         scan.next_texture(game, self, |x, y| self.mesh[self.m(x, y)], sim_world)
     }
     fn unit_class(&mut self, class: ClassId) -> Option<EeRmapGameClass> {
@@ -283,8 +283,7 @@ impl GameHost for Fake {
         &mut self,
         owner: PlayerId,
         class: ClassId,
-        x: i32,
-        y: i32,
+        [x, y]: Tile,
         heading: f32,
         _sim_world: &mut crate::World,
     ) {
@@ -846,11 +845,15 @@ fn a_ring_unit_with_no_free_tile_is_dropped() {
 
 #[test]
 fn grid_sizes_are_the_power_of_two_above_twice_the_map() {
-    assert_eq!(grid_size(20, 10, 0), 0x40);
-    assert_eq!(grid_size(32, 31, 0), 0x80);
-    assert_eq!(grid_size(100, 200, 0), 0x200);
-    assert_eq!(grid_size(511, 0, 0), 0x400);
-    assert_eq!(grid_size(512, 0, 77), 77, "past the largest size the C++ assigns nothing");
+    let size = |height, width, current| {
+        let dims = crate::app::map::EeAppMapDims { l195610: height, l195614: width, ..Default::default() };
+        grid_size(&dims, current)
+    };
+    assert_eq!(size(20, 10, 0), 0x40);
+    assert_eq!(size(32, 31, 0), 0x80);
+    assert_eq!(size(100, 200, 0), 0x200);
+    assert_eq!(size(511, 0, 0), 0x400);
+    assert_eq!(size(512, 0, 77), 77, "past the largest size the C++ assigns nothing");
 }
 
 #[test]
@@ -866,4 +869,9 @@ fn rings_scale_with_the_map_past_the_flat_area() {
         r.moon_ring,
         Ring { center: Point::new(50.0, 50.0), min_radius: (50.0 - radius) * 0.5 + radius, max_radius: 50.0 }
     );
+}
+
+#[test]
+fn paint_coordinates_keep_the_signed_tile_words() {
+    assert_eq!(Cell::new(0x8000_0001, u32::MAX).tile(), [i32::MIN + 1, -1]);
 }
