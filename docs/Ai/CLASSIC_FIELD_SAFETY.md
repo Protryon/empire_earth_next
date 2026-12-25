@@ -12,7 +12,7 @@ delivered any food there.
 
 The [observer](../../tools/classic_ai/pilots/recovery/netlook.patch)
 checks the eight possible positions at offsets of two tiles, matching
-[the farm slots](../../crates/ee_sim/src/units/uu_tiles.rs). It reports
+[the farm slots](../../crates/ee_sim/src/units/searches/uu_tiles.rs). It reports
 recent danger first, then enemy influence. On a small site some
 of these positions will never become farms. Counting all eight is
 a conservative way to test whether any position can be used now.

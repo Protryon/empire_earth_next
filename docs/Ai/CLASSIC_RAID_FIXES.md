@@ -265,14 +265,14 @@ Moving a friendly ship away had freed the first battleship in the
 earlier replay. Reducing clearance across the fleet let both ships out
 but also stranded a ship in the 252-ship stress test.
 
-The [waypoint fix](../../crates/ee_sim/src/units/waypoints.rs) checks a
+The [waypoint fix](../../crates/ee_sim/src/units/goals/waypoints.rs) checks a
 failed search that returns only the starting tile. The fleet member
 must be stopped, marked arrived and within three tiles of a collidable
 friendly ship in its movement domain. Sea and space ships can use the
 existing bounded escape search for an assigned berth four to 48 tiles
 away. The ship keeps its assigned destination. A pending route, useful
 partial path, automatic waypoint or moving ship stays on its old path.
-The [regression test](../../crates/ee_sim/src/units/waypoints_tests.rs)
+The [regression test](../../crates/ee_sim/src/units/goals/waypoints_tests.rs)
 covers both movement domains.
 
 The [paired release runs](results/classic_raid_departures.csv) kept all 30 AI

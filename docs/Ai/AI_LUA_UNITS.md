@@ -1091,7 +1091,7 @@ from data, so that a script can make its decisions with the same numbers:
   classic_lua does; the trace's start line ends in `fills_garrison=1`, `ai.tuning()` has `fills_garrison`).
   `ai.garrison_fill(id, n)` returns a boolean. For a positive `n` on a live, finished building of its own,
   [the binding](../../crates/ee_sim/src/ai/units_more.rs) passes `count + n` to
-  [AddGarrison](../../crates/ee_sim/src/units/cu_cargo.rs). The latter adds this amount to the existing count if
+  [AddGarrison](../../crates/ee_sim/src/units/unit/cu_cargo/mod.rs). The latter adds this amount to the existing count if
   it fits. An empty building gains `n`. A building with five occupants and ten free spaces gains ten for
   `n = 5`, leaving no room for a real arrival to trigger an upgrade. The call returns false if the addition
   would exceed capacity or the AI lacks this manifest permission.

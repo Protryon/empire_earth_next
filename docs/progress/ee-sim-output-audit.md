@@ -10,7 +10,7 @@ The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **28 product
 
 * An update releases the world borrow before dispatch. A barrier flushes the pending prefix in [S/world/game_hooks.rs:476](../../crates/ee_sim/src/world/game_hooks.rs#L476). An output handler can reenter and deliver a nested batch before the next item in the original one. G/physics.rs:1061,1086 scopes deferral through G/sim_world.rs:588.
 * G/sim_world.rs:623–633 binds the farm transport for a proposal batch. Every production batch ends with `release_retired`, even if it contained no media request. The last reader of an old graphics table may have just released a row.
-* Standalone stores retain ordinary outputs for collection. Connected sessions deliver presentation requests to their sink. Both run [upgrade transactions](../../crates/ee_sim/src/units/upgrade_media.rs) inside simulation. Prior deferred notifications flush before resolving the player and slot. The driver releases the arena before waiting or delivering a member, then resolves the next slot after delivery. Game test dispatch also skips `Llm`, `Effect`, `FinishFire`, `DestroyEffect` and `PlayerAlert`. Compare real production paths.
+* Standalone stores retain ordinary outputs for collection. Connected sessions deliver presentation requests to their sink. Both run [upgrade transactions](../../crates/ee_sim/src/units/players/upgrade_media.rs) inside simulation. Prior deferred notifications flush before resolving the player and slot. The driver releases the arena before waiting or delivering a member, then resolves the next slot after delivery. Game test dispatch also skips `Llm`, `Effect`, `FinishFire`, `DestroyEffect` and `PlayerAlert`. Compare real production paths.
 
 ## Media and audio
 
@@ -22,7 +22,7 @@ There are **ten direct turret count reads** under S/units, S/combat and S/world 
 
 | Consumers | Consequence |
 | --- | --- |
-| [S/units/pm_host.rs:295](../../crates/ee_sim/src/units/pm_host.rs#L295) → [S/units/pm.rs:1346–1364](../../crates/ee_sim/src/units/pm.rs#L1346) | For non-air braking, a positive count chooses `spin_down_from`. Zero chooses `turn_toward` or a bearing-based turn. Air always spins down. |
+| [S/units/pm_host.rs:295](../../crates/ee_sim/src/units/movement/pm_host.rs#L295) → [S/units/pm.rs:1346–1364](../../crates/ee_sim/src/units/movement/pm/mod.rs#L1346) | For non-air braking, a positive count chooses `spin_down_from`. Zero chooses `turn_toward` or a bearing-based turn. Air always spins down. |
 | S/units/uc_body.rs:846,1912, S/combat/cg_query.rs:397, S/combat/world.rs:844 | Turret transforms and aiming depend on parts. The zero case skips `aim.turn` and changes the turret flag in the shot plan. |
 | S/units/cu_life.rs:302, S/units/host_fwd.rs:684 | Unit model and part handling uses the same installed layout. |
 | S/units/unit_file.rs:261, S/world/load_queue.rs:119, S/units/dop_repair/game.rs:33 | Save, restore and repair consult model part counts. Check compatibility across different media availability. |
@@ -41,7 +41,7 @@ There are **ten direct turret count reads** under S/units, S/combat and S/world 
 Round 178 removed the production `UpgradeMedia` output and the game-side driver. The [connected cast regression](../../crates/ee_sim/tests/standalone_cast.rs) checks upgrade counts directly when the caster changes owners. The sink handles sounds and graphics while the simulation acquires and releases class and button references.
 
 Round 190 removes the device failure callback from `SoundMedia`. The
-[upgrade scan](../../crates/ee_sim/src/units/upgrade_media.rs) advances one
+[upgrade scan](../../crates/ee_sim/src/units/players/upgrade_media.rs) advances one
 slot at a time. A stale catalog handle is a content error in both connected
 and standalone sessions. A missing sample file or device is local to the
 game. The media loader counts a failed acquisition until release. Keeping
@@ -55,7 +55,7 @@ physical references and loader waits outside the rule path.
 
 ### Area icons and saved counters
 
-The [unit rebuild](../../crates/ee_sim/src/units/cu_world.rs) resets
+The [unit rebuild](../../crates/ee_sim/src/units/unit/cu_world/mod.rs) resets
 `mNumAreaEffects` and increments it once per installed template. Initial
 placement skips that increment. Running saves restore the archived counter
 after rebuilding. The counter can remain positive without a corresponding
@@ -100,7 +100,7 @@ when other visual effects allocate handles between shots.
 
 `Effect` (663), `FinishFire` (682) and `DestroyEffect` (693) reach R/gfx/sim_effects.rs. Creation receives a session read view, but rendering still resolves the current manager. A missing effect makes fire completion a no-op. Three dependencies need checks.
 
-1. **Unit lifetime.** [R/gfx/effect_obj.rs:428](../../crates/ee_render/src/gfx/effect_obj.rs#L428) retains a unit. Since `e4f7e222f4`, manager retirement at 462–510 releases targets and attachments even when queued draws retain media. Replacement at 947–965 transfers holders. Legacy marching-line endpoints at 208–211 lack generation IDs. [S/units/cu_fwd_view.rs:29–103](../../crates/ee_sim/src/units/cu_fwd_view.rs#L29) changes arena counts and dispatches the last dereference to complex or simple unit teardown. Without a visual holder, that teardown can run earlier. Use generation-checked visual snapshots or make any required hold and release follow simulation events. Check destruction order, saved references and arena reuse.
+1. **Unit lifetime.** [R/gfx/effect_obj.rs:428](../../crates/ee_render/src/gfx/effect_obj.rs#L428) retains a unit. Since `e4f7e222f4`, manager retirement at 462–510 releases targets and attachments even when queued draws retain media. Replacement at 947–965 transfers holders. Legacy marching-line endpoints at 208–211 lack generation IDs. [S/units/cu_fwd_view.rs:29–103](../../crates/ee_sim/src/units/unit/cu_fwd_view.rs#L29) changes arena counts and dispatches the last dereference to complex or simple unit teardown. Without a visual holder, that teardown can run earlier. Use generation-checked visual snapshots or make any required hold and release follow simulation events. Check destruction order, saved references and arena reuse.
 2. **Handle sequence.** S/world/effects.rs:149–170 reserves handles for retained effects before delivery and also supports unreserved emissions. R/gfx/manager_obj.rs:352 activates the manager with the session counter. S/world/effect_store.rs:159–198 draws new handles from it. Skipping allocations for local effects can shift later reserved IDs. Separate local visual IDs from saved identities and test old saves, two sessions and late destruction. A different handle alone does not prove combat drift.
 3. **Projectile timing.** Since `bdd0e04c8c`, [ShotFlight and ProjectileHit](../../crates/ee_sim/src/world/effect_store/tracer.rs) calculate flight and apply recoil to the retained unit generation. Since `fbfde6db02`, the simulation store advances shot and beam deadlines after queued cancellations, before drawing. The live manager still owns the store and decides when to create and step effects. Launch geometry uses the weapon tag and model endpoint. Linked effects are created before recoil draws. Keep that order while separating impact settlement from presentation delivery. Test a stale target, a beam on a tick boundary and two draws on an eligible hit.
 

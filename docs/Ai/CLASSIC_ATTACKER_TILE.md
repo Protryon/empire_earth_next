@@ -33,14 +33,14 @@ A [death event](../../crates/ee_sim/src/ai/units_events.rs)
 can give Classic the enemy's ID only when the AI can see
 the attacker's tile. The raw death trace reports the previous
 attacker separately. The original game still had the last
-tile at 70,67. A [loaded ghost](../../crates/ee_sim/src/units/world_save.rs)
+tile at 70,67. A [loaded ghost](../../crates/ee_sim/src/units/saving/world_save/mod.rs)
 had the saved coordinates but an empty tile reference.
 The loader restored the reference only for exhausted resources.
 
 `013c27381a` restores that reference for a dead attacker as
 well. The ghost stays invalid and outside the tile's unit
 list. Missing tiles and off-map coordinates stay unlinked.
-The [regression test](../../crates/ee_sim/src/units/world_save_tests.rs)
+The [regression test](../../crates/ee_sim/src/units/saving/world_save/world_save_tests.rs)
 failed on the earlier loader and passed with the change.
 The bytes already in a 0.300 save are sufficient.
 

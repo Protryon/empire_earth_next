@@ -16,7 +16,7 @@ C++'s of af3cab7d63.
 | C++ | Here | Same |
 |---|---|---|
 | `EEUGCastCalamity:232` CanCastAt | `units/calamity.rs` `ValidTarget` | no until 0942dabe78: a power aimed at a unit was never cast |
-| `EEUGLoadTransport:119` FindRendezvousTiles | `units/load.rs` `transport_rendezvous`, `rust_goal.rs` | yes: without units the transport's own tile |
+| `EEUGLoadTransport:119` FindRendezvousTiles | `units/goals/load/mod.rs` `transport_rendezvous`, `rust_goal.rs` | yes: without units the transport's own tile |
 | `EEFOFindNewTargetNearOldTarget:1268` GetSurroundingTiles | `uu_host.rs` | yes: the plain ring or the class's own, by the callers' same flag |
 | `EECPPersonnel:1260` DetachUnitFromAI | gone with the old computer player | both forms are apart in `player_kind.rs` `detach_in` |
 | `EEWorld:490, 492` EEPlayer::Save, Load | `ee_game` `gamecpp/world.rs` `world_replace_player` | yes: the base's parts only |
@@ -34,9 +34,9 @@ C++'s of af3cab7d63.
 | CreateUnit of `EEUCBuilding:188`, `EEUCNavalCitizen:72`, `EEUCSpaceBuilding:56, 67`, `EEUCSubmergedNaval:80, 105` | `uck_dispatch.rs`, `ucg_sea.rs`, `ucb_release.rs` | yes: all end in the base creation, not the building's |
 | `EEUCBuildingPriest:218, 269, 278`, `EEUCSpaceTransport:241, 249, 268` | `uck_dispatch.rs`, `cls_condition.rs`, `cls_transport.rs` | yes: a body for each kind |
 | `EEComputerPlayer:216` GetPopulationLimit | `cp/player_game.rs` `population_base` | yes: the own limit without the cap |
-| `EEActiveGroup:179`, `EESelectedGroup:115` EEGroup::Add | `units/group_obj.rs` | yes |
-| `EEUnit:171` RTSUnit::Invalidate | `units/player_roster.rs` | yes: no second removal |
-| `EEUGLoadContainer:320, 415` the goal's Load, Save | `units/load.rs`, after the base goal's part | yes |
+| `EEActiveGroup:179`, `EESelectedGroup:115` EEGroup::Add | `units/groups/group_obj/mod.rs` | yes |
+| `EEUnit:171` RTSUnit::Invalidate | `units/players/player_roster.rs` | yes: no second removal |
+| `EEUGLoadContainer:320, 415` the goal's Load, Save | `units/goals/load/mod.rs`, after the base goal's part | yes |
 | `EEAIAStarBoundedStorage.h:20, 25` | `astar/storage.rs` | yes |
 | `EEE3DEnergyWall:290` Load | `ee_render` `effect_wall.rs` `wall_file` | yes |
 | `NEMessage:453` ExportSize | `netmsg/codec.rs` | yes: the list's size, without the tick's 12 or 14 bytes |
@@ -73,7 +73,7 @@ computer player's overrides, both open:**
 
 | C++ | Here | What a player would notice |
 |---|---|---|
-| `EEPlayer:768, 770`, `EEUnitClass:1251` GetExtraPopulation; `EEComputerPlayer:999` answers 50, not 1, for the two citizens while it fills a garrison or a fortress is due | `units/uc_produce.rs` `production_route`, `units/player.rs` `extra`: 1 for everyone | a computer player at its limit trains no citizens above it to fill a settlement or capitol |
+| `EEPlayer:768, 770`, `EEUnitClass:1251` GetExtraPopulation; `EEComputerPlayer:999` answers 50, not 1, for the two citizens while it fills a garrison or a fortress is due | `units/classes/uc_produce.rs` `production_route`, `units/players/player/mod.rs` `extra`: 1 for everyone | a computer player at its limit trains no citizens above it to fill a settlement or capitol |
 | `EESMEffect:1018` NoticeTargetPlayer; `EEComputerPlayer:430` takes the attack groups against that player out of the fight | `scenario/player_effects.rs` `notice_target`: nothing | Classic's group on its way walks on to the former enemy's town, stands there for about a minute and walks home. It kills nobody |
 
 The second was played in EE-SIM, each game once with peace and once without, up to that moment the same game: peace by

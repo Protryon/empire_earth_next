@@ -48,9 +48,9 @@ For players and units:
 
 - `UnitId` and `PlayerId` are other names for the same records, not the handle in another form. `UnitId::from_raw(handle)` is wrong. Convert with `units().id_of_handle(handle)`, and back with `handle_of(id)`.
 - `UnitView::retained_in` takes a handle and an ID, and falls back to the handle after a repair. Decide what that fallback means before removing the handle.
-- Some unit-like `u64`s hold a `GhostId` or a `DoppelgangerId` in packed form (`units/obj_fields.rs`, `app/ghosts.rs`, `units/dm_body.rs`). A field that can hold any of the three needs an enum, not a `UnitHandle`.
+- Some unit-like `u64`s hold a `GhostId` or a `DoppelgangerId` in packed form (`units/unit/obj_fields.rs`, `app/ghosts.rs`, `units/images/dm_body.rs`). A field that can hold any of the three needs an enum, not a `UnitHandle`.
 - A player exists before it has a slot. `player_by_handle` also searches the unplaced players, and `player_handle` can return the handle of a staged one. `PlayerId` names a slot, so it cannot name an unplaced player. `PlayerHandle` can.
-- `HumanPlayerHandle` and the other wrappers in `units/player_objects.rs` hold an integer that may be 0. The loaded image of a unit keeps a saved player number in one until its links are repaired.
+- `HumanPlayerHandle` and the other wrappers in `units/players/player_objects.rs` hold an integer that may be 0. The loaded image of a unit keeps a saved player number in one until its links are repaired.
 
 Counts from `grep -rnE "class: u64" crates/ee_sim/src --include=*.rs | wc -l`, and the same for the other names:
 
@@ -69,7 +69,7 @@ The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4
 - `UnitHandle` where a unit is certain, `Option<UnitHandle>` where none is allowed. A handle can be stale: no number is issued twice, so a late handle finds nothing. `UnitId`, the arena's key, stays a different type.
 - The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle` or an `Option<UnitHandle>`.
 - `Units::key_of(id)` and `UnitView::key()` give a unit's handle. `handle_of` and `UnitView::handle()` still give the `u64`.
-- To read a link from one unit to another, use `LinkedUnit` (`units/cu_records.rs`): `LinkedUnit::Container.get(world, unit)` answers `Option<UnitHandle>`. `Query` answers numbers and has no links any more.
+- To read a link from one unit to another, use `LinkedUnit` (`units/unit/cu_records/mod.rs`): `LinkedUnit::Container.get(world, unit)` answers `Option<UnitHandle>`. `Query` answers numbers and has no links any more.
 - An active group is `Option<GroupId>`, not the number of its handle.
 - At a border to code that still uses `u64`, convert in the call: `UnitHandle::from_u64(x)` on the way in, `.raw_u64()` or `UnitHandle::opt_u64(x)` on the way out. Do not give the other side a second version of its function.
 - `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
@@ -98,7 +98,7 @@ An `EEAIArea*` could be a pathing area (continent, path sector, path sub sector,
 - In `cp/` the computer player's context (`EeCpPlaceCtx`) and the capture scopes hold a `PlayerHandle`, so no function checks it again.
 - `PlayerQuery::read` takes an `Option<PlayerHandle>`, because many callers read the player from an object that may have none. An edit (`PlayerEdit`), a live player (`EeUnitsPlayerRefs`) and the save code hold a `PlayerHandle`.
 - `register_unplaced_player` and `name_player` return the `PlayerHandle`: a registered player always has one.
-- `Relations` in `units/player_diplomacy.rs` takes an `Option` where 0 meant "the player of this edit", in `view`, `ally` and `sight`.
+- `Relations` in `units/players/player_diplomacy.rs` takes an `Option` where 0 meant "the player of this edit", in `view`, `ally` and `sight`.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
 Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies, 95 with the rest of the player, patrol, gathering and image files, 38 with the lists below and the lanes `rust-paths1` and `rust-handles2`.
@@ -127,7 +127,7 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 
 Outside `ee_sim`'s tests no lookup of a unit takes a number any more. About fifty places had the handle, made a number of it, and the lookup made a handle again; the `u64` forms of the lookups hid that.
 
-The number forms themselves are deleted: `UnitHandleKey for u64` (`ids.rs`), `UnitAddress for u64` (`units/unit_queries.rs`), `From<u64>` for `UnitKey` and for `UnitRef` (`world/unit.rs`). A test names a unit by its `UnitHandle`, as the game does.
+The number forms themselves are deleted: `UnitHandleKey for u64` (`ids.rs`), `UnitAddress for u64` (`units/unit/unit_queries.rs`), `From<u64>` for `UnitKey` and for `UnitRef` (`world/unit.rs`). A test names a unit by its `UnitHandle`, as the game does.
 
 `UnitHandle::from_u64` and `from_raw` stood 1,798 times before that slice:
 
@@ -180,7 +180,7 @@ places. Only tests changed, no behaviour.
 - `HeldUnits` names the four lists that hold a reference to each unit. Only they go through `apply`, which reports the references; the other lists are plain vectors.
 - The area roster (`player_areas.rs`) takes an `OwnedArea`, a town or a herd by its handle. Its kind and number used to be two arguments that could disagree.
 - `mFirstUnit`, `mLastUnit`, `mViewedUnit` and `mSelectedViewedUnit` are `Option<UnitHandle>`, and so is the head of a unit bucket.
-- An order (`unit_order`) and a cast name their player, route and calamity class by `Option<PlayerHandle>`, `Option<PatrolGroupId>` and `Option<CalamityClassHandle>`. The wrappers of `units/host.rs` that held a number for each (`UnitRef`, `PlayerRef`, `PatrolRef`, `CalamityRef`) are gone.
+- An order (`unit_order`) and a cast name their player, route and calamity class by `Option<PlayerHandle>`, `Option<PatrolGroupId>` and `Option<CalamityClassHandle>`. The wrappers of `units/goals/host/mod.rs` that held a number for each (`UnitRef`, `PlayerRef`, `PatrolRef`, `CalamityRef`) are gone.
 
 ### Technologies: `TechNodeId`
 
@@ -540,10 +540,10 @@ Most of the 66 are `Player::handle`'s and a class's own typed accessors. The 38 
 
 The kinds of link:
 
-- `ImageLink` (`units/obj_fields.rs`) is `None`, a saved number, or a live handle. A loaded image uses it until its links are repaired.
+- `ImageLink` (`units/unit/obj_fields.rs`) is `None`, a saved number, or a live handle. A loaded image uses it until its links are repaired.
 - `HotKeyLink` (`world/group.rs`) is `None`, a group, or a slot of a saved game.
 - `GraphicEffectId` is a row of the effect table, counted from one.
-- A slot's player is `SlotPlayer` (`units/cu_records.rs`), a typed read beside the integer queries.
+- A slot's player is `SlotPlayer` (`units/unit/cu_records/mod.rs`), a typed read beside the integer queries.
 
 | Declared change | Before | Now |
 |---|---|---|
@@ -668,7 +668,7 @@ grep -nE '(target|building|caster|transport|passenger|garrison|dropoff)(_id)?: (
   crates/ee_sim/src/netmsg | wc -l
 ```
 
-What is left there: the units' ids inside the bodies' host (`units/host.rs`), and the commands to single units.
+What is left there: the units' ids inside the bodies' host (`units/goals/host/mod.rs`), and the commands to single units.
 
 | Declared change | Before | Now | Test |
 |---|---|---|---|
@@ -718,7 +718,7 @@ grep -rnE '\b(\w+_)?(technology|tech|improvement|calamity)(_id|_type)?: *&?(Opti
 
 ### Improvements in the player's economy
 
-One more level of an improvement is an `ImprovementOrder`: a `ClassId` and an `EEImprovementKind`. The message, the computer player's scripts, the cheat, the queue, the payment, the timer and the upgrade's own arithmetic (`units/improve.rs`) hold it or its two parts, and so do the HUD's calls into `EconomyView`. "Nothing queued" was 0x10 for the portrait and is `None`.
+One more level of an improvement is an `ImprovementOrder`: a `ClassId` and an `EEImprovementKind`. The message, the computer player's scripts, the cheat, the queue, the payment, the timer and the upgrade's own arithmetic (`units/players/improve.rs`) hold it or its two parts, and so do the HUD's calls into `EconomyView`. "Nothing queued" was 0x10 for the portrait and is `None`.
 
 - `EEImprovementKind::all()` gives the kinds in the order of their number. The levels stay 16 words in a record and in a save, and place 13 belongs to none.
 - The scripts still see all 16 places: `ai.improve_cost(class, 13)` has a price, and `ai.improve(unit, 13)` says "cannot afford". `data/ai/classic_lua/army.lua` asks for the prices of 0 to 15, shuffles the places that have one and orders from that list, so its game depends on the answer. `ImprovementPlace` in `ai/units_cases.rs` holds place 13; nothing below the two bindings knows it.
@@ -840,7 +840,7 @@ A team is a list of `PlayerId` (`app/teams.rs`), and so is a player in everythin
 | `app/teams.rs`, `app/teams_ffi.rs`, `gamecpp/teams.rs` | 9 | 0 |
 | `tech/civ_{apply,session,replay}.rs` | 28 | 0 |
 | `units/town_{save,split}.rs` (what is left counts towns) | 20 | 8 |
-| `units/patrol_group.rs` | 8 | 2 |
+| `units/groups/patrol_group.rs` | 8 | 2 |
 
 ```
 git grep -hE '\b(player|player_index|player_id|other|index|slot|sender|target)s?: (Option<|Vec<|&\[)?(i32|u32|usize|i64)\b' <commit> -- <files> | wc -l
@@ -924,7 +924,7 @@ through player 16, and the distinction between commands and selections.
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
 - **Null and absent can differ.** A queue can hold an entry that is null. `goal(i)` returns `Option<Option<GoalId>>`: `None` is past the end, `Some(None)` is a null entry. Flattening it changes which orders a unit skips.
-- **A class can be absent in two ways.** Several functions take "use the unit's own class", "no class" or a class. `DispatchClass` in `units/unit_queries.rs` names the three. Elsewhere it is `Option<Option<UnitClassHandle>>`, for example a research slot that makes a unit of a missing class.
+- **A class can be absent in two ways.** Several functions take "use the unit's own class", "no class" or a class. `DispatchClass` in `units/unit/unit_queries.rs` names the three. Elsewhere it is `Option<Option<UnitClassHandle>>`, for example a research slot that makes a unit of a missing class.
 - **Calamity classes are not unit classes.** A cast's class is the key of a calamity class (`tech/calamity_class.rs`), `CalamityClassHandle`. A `CastOrder` holds the class's number instead.
 - **A player can be staged.** `world.player(id)` finds only installed players. While a game is being set up its players are staged, and only `world.player_key(id)` (or the older `player_handle`) names them. A conversion to `player(id).map(|p| p.handle())` hid their tiles until a test caught it.
 - **A handle of the wrong kind.** `uu_body.rs` looked a class up by a unit's handle, which found nothing. It now passes `None`, with the same result.

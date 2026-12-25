@@ -77,7 +77,7 @@ profile) and the saveload rows are those of the old Lua. See the gates.
 - Linux, cross from Windows: `rust_build.cargo_env` sets `CC_`, `AR_` and `CFLAGS_x86_64_unknown_linux_gnu` to
   LLVM's clang, llvm-ar and the Debian sysroot (as xbuild compiles the C++). Lua's archive builds. The library as a
   whole does not build for Linux on this branch, for reasons that are not this lane's: `alsa-sys` wants pkg-config
-  for the target, and ee_sim has six `c_long` type errors on LP64 (`scenario/cinematic.rs`, `units/ucb_gate.rs`).
+  for the target, and ee_sim has six `c_long` type errors on LP64 (`scenario/cinematic.rs`, `units/classes/ucb_gate.rs`).
 - macOS: builds on a Mac only (cc needs the SDK's headers), as the C++. Not run here.
 
 ### Gates (the final tree; origin/rust 17682d86c had not moved)

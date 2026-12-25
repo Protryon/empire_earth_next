@@ -108,7 +108,7 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 - `astar/cm_file.rs` `load` (the continent regions) and `astar/pm.rs` `CFile::bytes` (a path search's storage)
   allocated the declared u32 size first. They now read in 64 KiB pieces. `CFile` has no target of its own; it shares
   the tested function.
-- `units/player_save.rs`, the off-map records: the list was sized from the file's count before the first record, so a
+- `units/players/player_save.rs`, the off-map records: the list was sized from the file's count before the first record, so a
   count of 2^32 - 1 asked for 103 GB and ended the process. The records are made as they are read now.
 
 ## Suspicions
@@ -122,7 +122,7 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
   - Limit the places of one address. Simple, but the number is chosen, players behind one router share an address, and
     on a LAN a sender's address can be forged.
   - Ask for a secret from the lobby in the join. The only one that keeps strangers out; it changes the protocol.
-- `ee_sim/src/units/player_save.rs`, the herds: the list of handles is sized from the file's count
+- `ee_sim/src/units/players/player_save.rs`, the herds: the list of handles is sized from the file's count
   (`install_sites` in `player_archive.rs`, 8 bytes each) before the first herd is read. Read, not reproduced: that
   file is not in the unit-test build.
 - YAML nested as deep as the reader allows (64 levels) needs over 2 MiB of stack in the dev profile, some 35 KiB a
