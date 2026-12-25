@@ -504,7 +504,7 @@ fn dump_visible(s: &mut Section, m: &mut Mesh, p: &VisiblePlan) -> Option<String
     s.ou(p.tile_width);
     s.ou(p.tile_height);
     s.ou(p.num_visible_tiles);
-    s.ou(p.visible_poly_count);
+    s.ou((p.terrain_polygons.len() + p.water_polygons.len()) as u32);
     pack_bits(s, &p.terrain_visible);
     pack_bits(s, &p.water_visible);
     s.ou(p.materials.len() as u32);
