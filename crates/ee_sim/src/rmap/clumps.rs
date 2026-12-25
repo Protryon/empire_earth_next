@@ -157,20 +157,21 @@ impl Clumps {
 
     /// `IsValidLocation` (slot 2): the land and island tests draw random numbers.
     fn is_valid_location(&self, map: &mut Map, x: i32, y: i32) -> bool {
+        let cell = Cell::new(x as u32, y as u32);
         match &self.kind {
-            Kind::Flat { owner } => self.is_free(map, x, y) && is_land_of(&map.tiles, x as u32, y as u32, *owner),
+            Kind::Flat { owner } => self.is_free(map, x, y) && is_land_of(&map.tiles, cell.x, cell.y, *owner),
             Kind::Land { land, river_width, .. } => {
                 let (land, river_width) = (*land, *river_width);
                 if !self.land_is_valid(map, land, x, y) {
                     return false;
                 }
                 match river_width {
-                    Some(width) => !self.is_near_other(map, land, x as u32, y as u32, width),
+                    Some(width) => !self.is_near_other(map, land, cell, width),
                     None => true,
                 }
             }
             Kind::Tree { centers_to_avoid, minimum_distance_squared, .. } => {
-                if !is_cell_set(&map.valid_tiles, x as u32, y as u32) {
+                if !is_cell_set(&map.valid_tiles, cell.x, cell.y) {
                     return false;
                 }
                 let point = Point::new(x as f32, y as f32);
@@ -180,7 +181,7 @@ impl Clumps {
                     far = point.distance_to_squared(centers_to_avoid[i]) >= *minimum_distance_squared;
                     i += 1;
                 }
-                far && can_place_resource(map, MapObject::Tree, x as u32, y as u32)
+                far && can_place_resource(map, MapObject::Tree, cell.x, cell.y)
             }
         }
     }
@@ -212,40 +213,19 @@ impl Clumps {
     }
 
     /// `EEIslandClumps::IsNearOther`.
-    fn is_near_other(&self, map: &mut Map, land: LandId, x: u32, y: u32, river_width: u32) -> bool {
-        let point = Point::new(x as f32, y as f32);
-        let mut minimum = 1u32;
-        if river_width > 1 {
-            minimum = river_width.wrapping_mul(3) / 4;
-        }
-        let mut found = false;
+    fn is_near_other(&self, map: &mut Map, land: LandId, cell: Cell, river_width: u32) -> bool {
+        let point = Point::new(cell.x as f32, cell.y as f32);
+        let minimum = if river_width > 1 { river_width.wrapping_mul(3) / 4 } else { 1 };
+        // Always draw once, even when there is no other land to check.
         let distance = map.random_integers.generate_int(minimum as i32, river_width as i32) as f32;
-        if map.s.team_growth == 0 {
-            for i in 0..map.lands.len() {
-                if i != land.index() {
-                    let mut j = 0;
-                    while j < map.clump_circles[i].len() && !found {
-                        let circle = map.clump_circles[i][j];
-                        let range = distance + circle.radius;
-                        found = point.distance_to_squared(circle.center) <= range * range;
-                        j += 1;
-                    }
-                }
-            }
-        } else {
-            for i in 0..map.lands.len() {
-                if map.lands[i].team != map.land(land).team {
-                    let mut j = 0;
-                    while j < map.clump_circles[i].len() && !found {
-                        let circle = map.clump_circles[i][j];
-                        let range = distance + circle.radius;
-                        found = point.distance_to_squared(circle.center) <= range * range;
-                        j += 1;
-                    }
-                }
-            }
-        }
-        found
+        map.lands.iter().enumerate().any(|(i, other)| {
+            let separate = if map.s.team_growth == 0 { i != land.index() } else { other.team != map.land(land).team };
+            separate
+                && map.clump_circles[i].iter().any(|circle| {
+                    let range = distance + circle.radius;
+                    point.distance_to_squared(circle.center) <= range * range
+                })
+        })
     }
 
     fn is_frontier_location(&self, map: &mut Map, x: i32, y: i32) -> bool {
@@ -614,6 +594,35 @@ mod tests {
         }];
         map.clump_circles = vec![Vec::new()];
         map
+    }
+
+    #[test]
+    fn river_spacing_draws_once_and_respects_team_growth() {
+        use crate::rmap::kinds::LandTeam;
+        let mut map = test_map();
+        let land = LandId::new(0);
+        let clumps = Clumps::new_land(&mut map, vec![2], 1, 0.5, 10, land);
+        let cell = Cell::new(5, 9);
+        let mut stream = URandomState(URandom::new(map.random_integers.0.seed));
+        let mut check = |map: &mut Map, expected: bool| {
+            stream.generate_int(3, 4);
+            assert_eq!(clumps.is_near_other(map, land, cell, 4), expected);
+            assert_eq!(map.random_integers.0.seed, stream.0.seed);
+        };
+        map.s.team_growth = 0;
+        map.lands[0].team = LandTeam::Of(0);
+        let circle = Circle { center: Point::new(5.0, 9.0), radius: 0.5 };
+        map.clump_circles[0].push(circle);
+        check(&mut map, false);
+        map.lands.push(Land { team: LandTeam::Of(0), ..Default::default() });
+        map.clump_circles.push(vec![circle]);
+        check(&mut map, true);
+        map.s.team_growth = 1;
+        check(&mut map, false);
+        map.lands[1].team = LandTeam::Of(1);
+        check(&mut map, true);
+        map.clump_circles[1][0].center = Point::new(9.0, 5.0);
+        check(&mut map, false);
     }
 
     #[test]
