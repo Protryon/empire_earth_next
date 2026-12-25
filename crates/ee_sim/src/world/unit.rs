@@ -236,6 +236,8 @@ pub enum UnitLife {
 /// Temporary saved unit IDs read during `EEComplexUnit::Load` before `RepairPointers` resolves them to `Option<UnitId>`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PendingComplexUnitRefs {
+    /// The running game saved an empty command. Pointer repair must leave it empty.
+    pub(crate) no_command: bool,
     pub previous_part: u32,
     pub next_part: u32,
     pub home_base: u32,

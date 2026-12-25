@@ -898,11 +898,33 @@ impl RepairedCasts {
     /// calamity phase. Moving registrations preserves every repaired helper link.
     #[cfg(not(test))]
     pub fn install(&mut self, owner: &dyn GameWorld, db: &Calamities, sim_world: &mut crate::World) {
+        let restored = self.0.iter().flatten().count();
         db.replace_orders(owner, Some(self), sim_world);
+        for cloak in ActiveCasts::restored_cloaks(sim_world, restored) {
+            cloak.install(owner, sim_world);
+        }
     }
 }
 
 impl ActiveCasts {
+    /// Only the last `restored` records came from the file. A nested cast launched
+    /// during teardown already owns its area. Preserve file order for effect slots.
+    fn restored_cloaks(world: &crate::World, restored: usize) -> Vec<super::calamity_cloak::Cloak> {
+        let casts = &world.active_casts.active;
+        casts[casts.len() - restored..]
+            .iter()
+            .filter(|cast| cast.kind == Calamity::kCalamityCloaking)
+            .filter_map(|cast| super::calamity_cloak::Cloak::saved(world, cast.head.links.caster_unit))
+            .collect()
+    }
+
+    pub(crate) fn stage_cloaks(world: &mut crate::World) -> Result<(), &'static str> {
+        for cloak in Self::restored_cloaks(world, world.active_casts.active_count()) {
+            cloak.stage(world)?;
+        }
+        Ok(())
+    }
+
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &CalamityHead> {
         self.active.iter().map(|entry| &*entry.head)
     }

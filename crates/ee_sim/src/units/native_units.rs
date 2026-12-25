@@ -259,7 +259,8 @@ fn allocate(
     // overwrites cloak flags, its timer and u32c. Bind the command without
     // repeating that transition against the already restored fields.
     let mut command = None;
-    if let Some(cx) = complex {
+    // Native saves always have running state, including explicit gaps between commands.
+    if let Some(cx) = complex.filter(|cx| cx.action != EEUnitActionID::kActionInvalid as u32) {
         let find = |action| script::class_action(world, class, action);
         match unit_load::saved_action(cx.action, |id| find(id).is_some()) {
             Some(action) => {
@@ -268,7 +269,7 @@ fn allocate(
                     return Err("missing native idle action");
                 }
             }
-            None if matches!(cx.action, 0 | u32::MAX) => {}
+            None if cx.action == u32::MAX => {}
             None => return Err("unknown saved unit action"),
         }
     }

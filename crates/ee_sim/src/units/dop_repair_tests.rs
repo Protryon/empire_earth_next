@@ -355,6 +355,19 @@ fn roster_repair_prepares_one_complex_unit_then_follows_its_live_link() {
 }
 
 #[test]
+fn pointer_repair_leaves_an_explicitly_empty_command_alone() {
+    use crate::units::dop_records::RecordUpdate;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    unit.unit.unit_class = Some(crate::ids::ClassId::new(1));
+    unit.pending_load_refs_mut().no_command = true;
+    let (_, handle) = world.units_mut().insert(unit, true);
+    let repair = BeginRepair(crate::save_versions::CURRENT).apply(&mut world, handle).unwrap();
+    assert!(matches!(repair.phase, RepairPhase::Goals));
+}
+
+#[test]
 fn idle_repair_checks_class_again_before_restoring_saved_links() {
     use crate::units::dop_records::RecordUpdate;
     let mut world = crate::World::new();

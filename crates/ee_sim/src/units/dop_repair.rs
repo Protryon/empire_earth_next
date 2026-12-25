@@ -41,7 +41,8 @@ impl RecordUpdate for BeginRepair {
         if !record.rts.object_kind.is_complex() {
             return None;
         }
-        let phase = if record.complex.command.is_none() && record.unit.unit_class.is_some() {
+        let saved_empty = record.pending_load_refs().is_some_and(|refs| refs.no_command);
+        let phase = if !saved_empty && record.complex.command.is_none() && record.unit.unit_class.is_some() {
             RepairPhase::StartIdle
         } else {
             RestoreLinks.apply(world, unit)
