@@ -5,7 +5,8 @@
 
 use crate::ids::ClassId;
 use crate::ids::PlayerId;
-use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapVersion};
+use crate::save_versions::SaveVersion;
+use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore};
 
 use super::world_views::ScenarioContext;
 
@@ -27,7 +28,7 @@ impl sm_capture::CaptureFiles for Files {
         world: &mut crate::World,
         target: sm_capture::CaptureSave,
         file: &mut ee_base::fs::spec::MemoryFile,
-        version: EeScenarioCapVersion,
+        version: SaveVersion,
     ) -> i64 {
         use ee_base::fs::ResultCode as _;
         use sm_capture::CaptureSave;
@@ -123,7 +124,7 @@ pub(crate) fn capture_effect(
     effect: crate::ids::ScenarioElementId,
     cinematic: bool,
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     sm_capture::effect(&mut Game::new(scene), effect, cinematic, seed, version, sim_world);
@@ -138,7 +139,7 @@ pub(crate) fn capture_player_attribute(
     mode: i32,
     amount: i32,
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     sm_capture::player_attribute(&mut Game::new(scene), player, attribute, mode, amount, seed, version, sim_world);
@@ -176,7 +177,7 @@ pub(crate) fn capture_unit_change(
     target: sm_capture::ChangeTarget<'_>,
     args: &[i32; 7],
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     sm_capture::unit_change(&mut Game::new(scene), target, args, seed, version, sim_world);

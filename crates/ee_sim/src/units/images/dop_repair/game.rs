@@ -1,6 +1,7 @@
 //! Bind the pointer repair to the live unit and its owning player.
 
 use super::*;
+use crate::save_versions::SaveFeature;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::RecordUpdate;
@@ -162,7 +163,7 @@ impl PendingRepair {
         if matches!(phase, RepairPhase::StartIdle) {
             cu_body::start_action(&mut Game::for_owner(owner), Some(unit), EEUnitActionID::kActionIdle, sim_world);
         }
-        if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
+        if version.has(SaveFeature::Ghosts) {
             use crate::units::world_save::{request_ghost, GhostRequest};
             if let Some(id) = links::missing_owner(sim_world, unit) {
                 if let GhostRequest::Create(init) = request_ghost(sim_world, id) {

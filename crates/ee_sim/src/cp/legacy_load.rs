@@ -14,13 +14,10 @@
 //! the load (the original dereferenced a null sub group).
 
 use super::file::{SaveFile, FAILED, OK};
+use crate::save_versions::SaveVersion;
 
 /// The epochs of the retail data those files were written with.
 const LEGACY_EPOCHS: u32 = 15;
-
-fn at(major: u32, minor: u32, version: u32) -> bool {
-    major > 0 || minor >= version
-}
 
 /// The field types the managers declared.
 #[derive(Clone, Copy)]
@@ -100,7 +97,7 @@ fn skip_task(f: &mut SaveFile) -> i32 {
 }
 
 /// `EECPPersonnelRequest::Load` (from 0.222: with the deadline).
-fn skip_request(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
+fn skip_request(f: &mut SaveFile, version: SaveVersion) -> i32 {
     // the units: unit id, class, unit id, B0C
     let r = skip_list(f, |f| skips(f, OK, &[Ulong, Ulong, Ulong, Bool]));
     // fill, id, continent, town, tile, start
@@ -109,21 +106,21 @@ fn skip_request(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
         r = skip_tile(f);
     }
     r = skips(f, r, &[Ulong]);
-    if r == OK && at(major, minor, 0xde) {
+    if r == OK && version >= SaveVersion::minor(0xde) {
         r = skip(f, Ulong); // the deadline
     }
     r
 }
 
 /// `EECPPersonnel::Load`.
-fn skip_personnel(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
+fn skip_personnel(f: &mut SaveFile, version: SaveVersion) -> i32 {
     let mut r = skip_list(f, |f| skips(f, OK, &[Ulong, Ulong]));
     if r == OK {
         // the request's id, then the request
         r = skip_list(f, |f| {
             let r = skip(f, Long);
             if r == OK {
-                skip_request(f, major, minor)
+                skip_request(f, version)
             } else {
                 r
             }
@@ -137,7 +134,7 @@ fn skip_personnel(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
 }
 
 /// `EECPDefenseCommander::Load` (from 0.208).
-fn skip_defense(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
+fn skip_defense(f: &mut SaveFile, version: SaveVersion) -> i32 {
     let mut r = skips(f, OK, &[Ulong, Bool]); // next update time, enabled
     if r == OK {
         r = skip_list(f, |f| {
@@ -159,13 +156,13 @@ fn skip_defense(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
     if r == OK {
         r = skip_ids(f); // sub group ids
     }
-    if r == OK && at(major, minor, 0xd0) {
+    if r == OK && version >= SaveVersion::minor(0xd0) {
         r = skip(f, Ulong); // naval
     }
-    if r == OK && at(major, minor, 0xed) {
+    if r == OK && version >= SaveVersion::minor(0xed) {
         r = skip(f, Ulong); // space
     }
-    if r == OK && at(major, minor, 0xf0) {
+    if r == OK && version >= SaveVersion::minor(0xf0) {
         r = skip(f, Ulong); // special
     }
     r
@@ -292,11 +289,11 @@ fn skip_attack_group(f: &mut SaveFile) -> i32 {
 
 /// The epochs' lists of the build, research and unit managers: one per epoch of the retail data (15; before 0.234,
 /// not the 15th).
-fn skip_per_epoch(f: &mut SaveFile, major: u32, minor: u32, mut list: impl FnMut(&mut SaveFile) -> i32) -> i32 {
+fn skip_per_epoch(f: &mut SaveFile, version: SaveVersion, mut list: impl FnMut(&mut SaveFile) -> i32) -> i32 {
     let mut r = OK;
     let mut i = 0;
     while i < LEGACY_EPOCHS && r == OK {
-        if !(!at(major, minor, 0xea) && i == 14) {
+        if i != 14 || version >= SaveVersion::minor(0xea) {
             r = list(f);
         }
         i += 1;
@@ -306,18 +303,18 @@ fn skip_per_epoch(f: &mut SaveFile, major: u32, minor: u32, mut list: impl FnMut
 
 /// `EECPSkipLegacyCombatManager`: the personnel, the attack commander, the defence commander and the combat
 /// manager's own fields (from 0.228; an older block fails).
-pub fn skip_combat_manager(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
-    if !at(major, minor, 0xe4) {
+pub fn skip_combat_manager(f: &mut SaveFile, version: SaveVersion) -> i32 {
+    if version < SaveVersion::minor(0xe4) {
         return FAILED;
     }
-    let mut r = skip_personnel(f, major, minor);
+    let mut r = skip_personnel(f, version);
     if r == OK {
         // the attack commander (EECPAttackCommander::Load): its groups, L28
         r = skip_list(f, skip_attack_group);
     }
     r = skips(f, r, &[Long]);
     if r == OK {
-        r = skip_defense(f, major, minor);
+        r = skip_defense(f, version);
     }
     // next group and sub group ids, was attacked, improvements enabled
     let mut r = skips(f, r, &[Ulong, Ulong, Bool, Bool]);
@@ -348,7 +345,7 @@ pub fn skip_combat_manager(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
 /// `EECPSkipLegacyCivilizationManager`: the resource, build, research, unit and wall managers and the civilization
 /// manager's own fields; `town_center` gets the build manager's town centre tile (x, y read in place: a failed
 /// read leaves what the file left).
-pub fn skip_civilization_manager(f: &mut SaveFile, major: u32, minor: u32, town_center: &mut [i32; 2]) -> i32 {
+pub fn skip_civilization_manager(f: &mut SaveFile, version: SaveVersion, town_center: &mut [i32; 2]) -> i32 {
     // the resource manager: the drop site classes, needs, wanted gatherers, B180, flags and timers
     let mut r = OK;
     for _ in 0..7 {
@@ -364,7 +361,7 @@ pub fn skip_civilization_manager(f: &mut SaveFile, major: u32, minor: u32, town_
     let mut r = skip_n(f, r, 4, Ulong);
     // the build manager: the queues (class, tile), the town centre tile, the next update time (from 0.220)
     if r == OK {
-        r = skip_per_epoch(f, major, minor, |f| {
+        r = skip_per_epoch(f, version, |f| {
             skip_list(f, |f| {
                 let r = skip(f, Ulong);
                 if r == OK {
@@ -385,7 +382,7 @@ pub fn skip_civilization_manager(f: &mut SaveFile, major: u32, minor: u32, town_
             r = ry;
         }
     }
-    if r == OK && at(major, minor, 0xdc) {
+    if r == OK && version >= SaveVersion::minor(0xdc) {
         r = skip(f, Ulong);
     }
     // the research manager: candidates, the epochs' ids, next time, epoch, enabled
@@ -393,12 +390,12 @@ pub fn skip_civilization_manager(f: &mut SaveFile, major: u32, minor: u32, town_
         r = skip_list(f, |f| skip(f, Long));
     }
     if r == OK {
-        r = skip_per_epoch(f, major, minor, |f| skip_list(f, |f| skip(f, Long)));
+        r = skip_per_epoch(f, version, |f| skip_list(f, |f| skip(f, Long)));
     }
     let mut r = skips(f, r, &[Ulong, Long, Bool]);
     // the unit manager: the epochs' requests (class, count, continent, town), the waiting counts, waiting, enabled
     if r == OK {
-        r = skip_per_epoch(f, major, minor, |f| skip_list(f, |f| skips(f, OK, &[Ulong, Ulong, Ushort, Long])));
+        r = skip_per_epoch(f, version, |f| skip_list(f, |f| skips(f, OK, &[Ulong, Ulong, Ushort, Long])));
     }
     if r == OK {
         r = skip_list(f, |f| skips(f, OK, &[Ulong, Ulong]));
@@ -427,9 +424,9 @@ pub fn skip_civilization_manager(f: &mut SaveFile, major: u32, minor: u32, town_
 }
 
 /// `EECPSkipLegacyExplorationManager`: the explorers, (before 0.033) a word, B2C, enabled, the requests.
-pub fn skip_exploration_manager(f: &mut SaveFile, major: u32, minor: u32) -> i32 {
+pub fn skip_exploration_manager(f: &mut SaveFile, version: SaveVersion) -> i32 {
     let mut r = skip_ids(f); // the explorers
-    if r == OK && !at(major, minor, 0x21) {
+    if r == OK && version < SaveVersion::minor(0x21) {
         r = skip(f, Ulong);
     }
     let mut r = skips(f, r, &[Bool, Bool]); // B2C, enabled

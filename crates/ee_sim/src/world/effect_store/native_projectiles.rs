@@ -2,6 +2,7 @@
 //! Consume other visual records by their saved layouts so they keep their
 //! handle slots without requiring a renderer.
 use super::{Attachment, Binding, EffectHandle, GraphicKind, Projectiles};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     app::storm::archive::SavedFootprint,
@@ -120,12 +121,12 @@ fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) 
             skip(input, 28)?; // rectangle and center
             input.flag()?;
             input.flag()?;
-            if crate::save_versions::EESaveHasFarmSway(version.0, version.1) {
+            if SaveVersion::from(version).has(SaveFeature::FarmSway) {
                 let phase = f32::from_bits(input.number()?);
                 let frame = input.number()? as i32;
                 crate::geom::farm::Sway::from_saved(phase, frame).ok_or("invalid native farm sway")?;
             }
-            if crate::save_versions::EESaveHasFarmHeights(version.0, version.1) && farm_surface(input)? {
+            if SaveVersion::from(version).has(SaveFeature::FarmHeights) && farm_surface(input)? {
                 farm_surface(input)?; // Only the ground exists during construction.
             }
         }

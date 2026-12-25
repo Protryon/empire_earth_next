@@ -1,6 +1,7 @@
 //! Complex unit staging for saved unit goals. Read through
 //! the live section without publishing a unit, starting its action, or
 //! looking up another unit before all of the saved IDs have been decoded.
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::{
@@ -62,12 +63,12 @@ impl NativeQueue {
                 b1d: file.flag()?,
                 start_time: file.number()?,
                 creation_time: file.number()?,
-                path_attempts: if crate::save_versions::EESaveHasGoalPathAttempts(version.0, version.1) {
+                path_attempts: if SaveVersion::from(version).has(SaveFeature::GoalPathAttempts) {
                     file.number()? as i32
                 } else {
                     0
                 },
-                inactive: crate::save_versions::EESaveHasInactiveGoals(version.0, version.1) && file.flag()?,
+                inactive: SaveVersion::from(version).has(SaveFeature::InactiveGoals) && file.flag()?,
             };
             let kind = EEUnitGoalKind::from_id(kind.into()).ok_or("unsupported active native goal")?;
             let order = match kind {

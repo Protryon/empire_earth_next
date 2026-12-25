@@ -9,6 +9,8 @@ use super::player::PlayerMutation;
 use crate::arena::Arena;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
 #[cfg(not(test))]
+use crate::save_versions::{SaveFeature, SaveVersion};
+#[cfg(not(test))]
 use ee_data::known;
 
 /// The patrol group's fields that the bodies read and write (`id`, `mIsLoop`, `mIsTownPatrol`).
@@ -33,7 +35,7 @@ pub trait PatrolGroupHost {
     fn unlink(&mut self, unit: UnitHandle, sim_world: &mut crate::World);
     /// the unit's `Kill(1, 0, 0)` (when `kill`), then its player's `KillUnit(unit, false)`
     fn kill_unit(&mut self, unit: UnitHandle, kill: bool, sim_world: &mut crate::World);
-    /// `EESaveHasLiveState(major, minor)`
+    /// Whether this version stores the live patrol state.
     fn live_state(&mut self, major: u32, minor: u32) -> bool;
     /// the file's typed calls (`unsigned long`, `bool`)
     fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()>;
@@ -696,7 +698,7 @@ impl PatrolGroupHost for Ffi<'_> {
         );
     }
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
-        crate::save_versions::EESaveHasLiveState(major, minor)
+        SaveVersion::new(major, minor).has(SaveFeature::LiveState)
     }
     fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()> {
         ee_base::fs::FsWrite::write_u32(self.file(), value)

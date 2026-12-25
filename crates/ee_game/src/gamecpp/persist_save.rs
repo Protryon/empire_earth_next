@@ -16,7 +16,7 @@ use ee_sim::app::options::GameOptions;
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::game_ids::EEPersistentTag;
 use ee_sim::ids::NetSlot;
-use ee_sim::save_versions::{LoadSource, CURRENT};
+use ee_sim::save_versions::{LoadSource, SaveVersion, CURRENT};
 use ee_sim::world::restore::Restorable;
 
 use super::persistent::{SaveChunk, SavedObject};
@@ -954,9 +954,9 @@ pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> fs::Res
         let mut chunk = Chunk::new();
         if tag == EEPersistentTag::kPersistentScenario as i32 {
             chunk.load_from_file(memory.file())?;
-            let (major, minor) = (chunk.0.major, chunk.0.minor);
+            let version = SaveVersion::new(chunk.0.major, chunk.0.minor);
             let payload = chunk.0.payload_mut().ok_or(Error::AlreadyExists)?;
-            return ee_sim::scenario::save::scan_effect_sounds(payload, major, minor)
+            return ee_sim::scenario::save::scan_effect_sounds(payload, version)
                 .or_else(|status| Error::check(status).map(|()| Vec::new()));
         }
         let _ = chunk.0.skip(memory.file());

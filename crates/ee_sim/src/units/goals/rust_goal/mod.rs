@@ -1,6 +1,7 @@
 //! Goal behavior shared by movement, gathering, building and combat.
 //! Goals run in their owning arena. Presentation requests are published as world outputs.
 
+use crate::save_versions::{SaveFeature, SaveVersion};
 mod actions;
 mod build_unit;
 mod cargo;
@@ -385,7 +386,7 @@ pub struct GoalBase {
 /// failed read), the start and creation times and the path attempts. Return the first read error. Every read gets the field's value in and
 /// takes what the file left in it.
 pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut GoalBase) -> i32 {
-    let has_attempts = crate::save_versions::EESaveHasGoalPathAttempts(major, minor);
+    let has_attempts = SaveVersion::new(major, minor).has(SaveFeature::GoalPathAttempts);
     if !has_attempts {
         f.path_attempts = 0;
     }
@@ -416,7 +417,7 @@ pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mu
         if result == 0 && has_attempts {
             result = h.read_i32(&mut f.path_attempts);
         }
-        if result == 0 && crate::save_versions::EESaveHasInactiveGoals(major, minor) {
+        if result == 0 && SaveVersion::new(major, minor).has(SaveFeature::InactiveGoals) {
             result = h.read_bool(&mut f.inactive);
         }
     }
@@ -441,10 +442,10 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &Go
     if result == 0 {
         result = h.write_u32(f.creation_time);
     }
-    if result == 0 && crate::save_versions::EESaveHasGoalPathAttempts(major, minor) {
+    if result == 0 && SaveVersion::new(major, minor).has(SaveFeature::GoalPathAttempts) {
         result = h.write_i32(f.path_attempts);
     }
-    if result == 0 && crate::save_versions::EESaveHasInactiveGoals(major, minor) {
+    if result == 0 && SaveVersion::new(major, minor).has(SaveFeature::InactiveGoals) {
         result = h.write_bool(f.inactive);
     }
     result

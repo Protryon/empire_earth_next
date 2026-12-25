@@ -224,7 +224,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     pub(super) fn archive<'save, F: super::sm_capture::CaptureFiles>(
         &'save mut self,
         files: &'save mut F,
-        version: super::sm_capture::EeScenarioCapVersion,
+        version: crate::save_versions::SaveVersion,
         record: &'save mut crate::app::capture_record::Record,
     ) -> super::sm_capture::Archive<'save, F> {
         super::sm_capture::Archive::new(self.world, files, version, record)

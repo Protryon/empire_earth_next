@@ -5,6 +5,7 @@
 use super::{CalamityCheckpoint, Error, SavedCalamity, SavedContagion, SavedUnitId};
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::CalamityId;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::tech::calamity_class::kind_number;
 use crate::tech::calamity_record::{self as record, CalamityFile, CalamityIo};
 use crate::tech::contagion_save::{self, ContagionFile, ContagionNumber};
@@ -318,7 +319,7 @@ impl CalamityCheckpoint {
             checkpoint.next_helper_id = checkpoint.next_helper_id.max(fields.helper_id);
             checkpoint.helpers.push(SavedContagion { order, fields, units });
         }
-        if crate::save_versions::EESaveHasContagionCounter(version.0, version.1) {
+        if SaveVersion::from(version).has(SaveFeature::ContagionCounter) {
             checkpoint.next_helper_id = checkpoint.next_helper_id.max(stream.word(0)? as i32);
         }
         if !matches!(stream, Stream::Read([])) {

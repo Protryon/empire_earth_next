@@ -2,6 +2,7 @@
 //! The saved tail follows the base record and transform; pre-0xe6 saves omit the foundation byte.
 
 use crate::ids::{DoppelgangerId, GraphicObjectHandle, PlayerHandle, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::units::dop_records::{Appearance, ImageEdit, Observation, RecordUpdate};
 use crate::units::obj_fields::{EeUnitsComplexDopFields, ImageLink};
 use crate::units::rec;
@@ -103,7 +104,7 @@ fn read_tail(
     minor: u32,
 ) -> ee_base::fs::Result<()> {
     read_fixed_tail(file, r, major, minor)?;
-    if crate::save_versions::EESaveHasRememberedParts(major, minor) {
+    if SaveVersion::new(major, minor).has(SaveFeature::RememberedParts) {
         for angles in part_lists(r) {
             for _ in 0..file.read_u32()? {
                 angles.push(file.read_f32()?);

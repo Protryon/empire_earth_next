@@ -2,6 +2,7 @@
 //! binding saved unit IDs, rebasing timers or running any script. The
 //! destination must still resolve the named engine against its manifest.
 use super::{NativeCatalog, NativeHeader, NativePlayerState, NativeRoster, NativeSeats, NativeTechnologies};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::{
     ai::{manifest, next_save, next_value, units_state::UnitsState},
     cp::{
@@ -166,20 +167,12 @@ impl NativeComputer {
             return Err("unsupported computer version");
         }
         let mut file = NativeFields(bytes);
-        let (major, minor) = version;
-        let mut pending = Pending { minor, town: [0; 2], centers: Vec::new() };
+        let version = SaveVersion::from(version);
+        let mut pending = Pending { minor: version.minor, town: [0; 2], centers: Vec::new() };
         let mut fields = EeCpFields { lists: Some(Default::default()), ..Default::default() };
         let mut running = EeCpLoaded::default();
-        if save::load(
-            &mut pending,
-            &mut SaveFile::new(&mut file),
-            &mut fields,
-            major,
-            minor,
-            OK,
-            &mut running,
-            sim_world,
-        ) != OK
+        if save::load(&mut pending, &mut SaveFile::new(&mut file), &mut fields, version, OK, &mut running, sim_world)
+            != OK
         {
             return Err("invalid computer player state");
         }
@@ -210,7 +203,7 @@ impl NativeComputer {
             }
             Some(state)
         };
-        let own_difficulty = if crate::save_versions::EESaveHasComputerDifficulty(major, minor) {
+        let own_difficulty = if version.has(SaveFeature::ComputerDifficulty) {
             let [value] = file.take().ok_or("truncated computer difficulty")?;
             (value != u8::MAX).then_some(value)
         } else {
@@ -258,7 +251,18 @@ mod tests {
         };
         fields.lists_mut().history.push((ClassId::new(42), 7));
         let mut pending = Pending { minor: 283, town: [32, -5], centers: vec![] };
-        assert_eq!(save::save(&mut pending, &mut test_file::file(&mut bytes), &fields, 0, 283, 150, OK, sim_world), OK);
+        assert_eq!(
+            save::save(
+                &mut pending,
+                &mut test_file::file(&mut bytes),
+                &fields,
+                SaveVersion::minor(283),
+                150,
+                OK,
+                sim_world
+            ),
+            OK
+        );
         let mut data = bytes.data;
         data.extend([1, 4, 0, 0, 0]);
         data.extend(b"boom");

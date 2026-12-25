@@ -17,6 +17,7 @@
 
 use crate::combat::goal_objects::{GoalCapture, GoalHost};
 use crate::ids::{GoalId, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
 use crate::units::step::UnitStep;
 use crate::world::goal::GoalKind;
@@ -297,7 +298,7 @@ pub(super) fn save_patient<H: GoalHost>(
             r = file.write_u32(x.elapsed);
         }
     }
-    if r == 0 && crate::save_versions::EESaveHasHealGoals(major, minor) {
+    if r == 0 && SaveVersion::new(major, minor).has(SaveFeature::HealGoals) {
         r = super::goal_objects::save_point(&mut file, x.location);
     }
     r
@@ -314,7 +315,7 @@ pub(super) fn load_patient<H: GoalHost>(
 ) -> i32 {
     let r = {
         let mut file = h.file();
-        let has_location = crate::save_versions::EESaveHasHealGoals(major, minor);
+        let has_location = SaveVersion::new(major, minor).has(SaveFeature::HealGoals);
         let mut has = false;
         let mut r = file.read_bool(&mut has);
         if r != 0 || !(has || has_location) {

@@ -16,6 +16,7 @@ use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use ee_data::known;
@@ -697,7 +698,7 @@ pub(crate) fn stranded(
     projectile: bool,
     can_move: impl FnOnce() -> bool,
 ) -> bool {
-    !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
+    !SaveVersion::from(version).has(SaveFeature::TileTypes)
         && on_map
         && complex
         && terrain == Some(TerrainType::CLIFF)

@@ -1,6 +1,7 @@
 //! A herd in a saved game.
 
 use super::*;
+use crate::save_versions::{SaveFeature, SaveVersion};
 
 /// A complete herd record with handles converted to their wire IDs.
 /// The archive writer may run after the roster has changed.
@@ -67,7 +68,7 @@ impl SavedHerd {
         for word in [f.hunt_time, f.chase_time, f.lc8] {
             check(file.write_ulong(word))?;
         }
-        if crate::save_versions::EESaveHasLiveState(major, minor) {
+        if SaveVersion::new(major, minor).has(SaveFeature::LiveState) {
             check(file.write_ulong(self.tiles.len() as u32))?;
             for &tile in &self.tiles {
                 check(write_point(file, tile))?;

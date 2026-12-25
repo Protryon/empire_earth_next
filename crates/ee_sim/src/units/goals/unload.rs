@@ -8,10 +8,10 @@
 //! Determinism (RUST_PLAN 2.1): `UMSquare` is one `f32` product; the range test is `U2DPoint::DistanceToSquaredF`
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
-use super::dop_repair::Version;
 #[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
@@ -60,11 +60,11 @@ trait UnloadState {
     fn get(&mut self, goal: GoalId, sim_world: &crate::World) -> Unload;
     fn put(&mut self, goal: GoalId, state: Unload, sim_world: &mut crate::World);
     fn take(&mut self, goal: GoalId, sim_world: &mut crate::World) -> Option<Unload>;
-    fn repair(&mut self, goal: GoalId, version: Version, sim_world: &mut crate::World) -> i32;
+    fn repair(&mut self, goal: GoalId, version: SaveVersion, sim_world: &mut crate::World) -> i32;
 }
 
 impl UnloadState for crate::World {
-    fn repair(&mut self, goal: GoalId, version: Version, _sim_world: &mut crate::World) -> i32 {
+    fn repair(&mut self, goal: GoalId, version: SaveVersion, _sim_world: &mut crate::World) -> i32 {
         restore(self, goal, None, version)
     }
     fn get(&mut self, goal: GoalId, _sim_world: &crate::World) -> Unload {
@@ -93,7 +93,7 @@ struct UnloadOrder<'a> {
 }
 
 impl UnloadState for UnloadOrder<'_> {
-    fn repair(&mut self, goal: GoalId, version: Version, sim_world: &mut crate::World) -> i32 {
+    fn repair(&mut self, goal: GoalId, version: SaveVersion, sim_world: &mut crate::World) -> i32 {
         super::goal_obj::GoalLinks::SavedUnload { snapshot: self.snapshot.take(), version }
             .run(self.owner, goal, sim_world)
     }
@@ -570,7 +570,7 @@ fn load(
 
 /// `RepairPointers`: the transport from its id (the unit's complex unit, referenced) and its range; saves up to
 /// 0.218 take the unload tile for all three tiles; 0.
-pub(super) fn restore(world: &mut crate::World, goal: GoalId, snapshot: Option<Unload>, version: Version) -> i32 {
+pub(super) fn restore(world: &mut crate::World, goal: GoalId, snapshot: Option<Unload>, version: SaveVersion) -> i32 {
     let order = snapshot.unwrap_or_else(|| match world.goals().kind_state(goal) {
         Some(GoalKind::Unload(order)) => *order,
         _ => EMPTY,
@@ -580,11 +580,11 @@ pub(super) fn restore(world: &mut crate::World, goal: GoalId, snapshot: Option<U
     0
 }
 
-fn repaired(mut u: Unload, carrier: Option<Carrier>, Version { major, minor }: Version) -> Unload {
+fn repaired(mut u: Unload, carrier: Option<Carrier>, version: SaveVersion) -> Unload {
     if let Some(carrier) = carrier {
         u.transport = Held::Object(carrier.unit);
         u.range = carrier.range_squared();
-        if major == 0 && minor <= VERSION_TILES {
+        if version <= SaveVersion::minor(VERSION_TILES) {
             u.first = u.destination;
             u.unload = u.destination;
         }
@@ -639,7 +639,7 @@ fn body_with(
         (GoalAction::Start, Some(unit)) => start(state, goal, unit, host, sim_world),
         (GoalAction::Save, _) => return i64::from(save(state, goal, host, sim_world)),
         (GoalAction::Load, _) => return i64::from(load(state, goal, major, minor, host, sim_world)),
-        (GoalAction::Repair, _) => return i64::from(state.repair(goal, Version { major, minor }, sim_world)),
+        (GoalAction::Repair, _) => return i64::from(state.repair(goal, SaveVersion { major, minor }, sim_world)),
         (GoalAction::Evaluate, Some(unit)) => {
             return i64::from(evaluate(state, goal, unit, args.event(), host, sim_world))
         }
@@ -810,7 +810,7 @@ mod tests {
         }
     }
 
-    fn repair(state: &mut crate::World, goal: GoalId, version: Version, host: &mut World) -> i32 {
+    fn repair(state: &mut crate::World, goal: GoalId, version: SaveVersion, host: &mut World) -> i32 {
         let order = match state.goals().kind_state(goal) {
             Some(GoalKind::Unload(u)) => *u,
             _ => EMPTY,
@@ -1130,7 +1130,7 @@ mod tests {
         assert_eq!(load(&mut sim, other, 0, 0x10c, &mut w, sim_world), 0);
         w.log.clear();
         w.range = 2.5;
-        assert_eq!(repair(&mut sim, other, Version { major: 0, minor: 0x10c }, &mut w), 0);
+        assert_eq!(repair(&mut sim, other, SaveVersion { major: 0, minor: 0x10c }, &mut w), 0);
         assert_eq!(w.log, ["find 1000077 false", "ref 100007700"]);
         let u = sim.get(other, sim_world);
         assert_eq!((u.destination, u.first, u.unload, u.range), ((11, 20), (8, 20), (9, 20), 6.25));
@@ -1140,7 +1140,7 @@ mod tests {
         w.reads = vec![0x77, 3, 4, 99];
         assert_eq!(load(&mut sim, old, 0, 0xda, &mut w, sim_world), 0);
         assert_eq!(w.reads, [99]);
-        repair(&mut sim, old, Version { major: 0, minor: 0xda }, &mut w);
+        repair(&mut sim, old, SaveVersion { major: 0, minor: 0xda }, &mut w);
         let u = sim.get(old, sim_world);
         assert_eq!((u.destination, u.first, u.unload), ((3, 4), (3, 4), (3, 4)));
         // a transport gone: none, 0; a short file: the failing status
@@ -1148,7 +1148,7 @@ mod tests {
         create_empty(&mut sim, gone, sim_world);
         w.reads = vec![0xffff_ffff, 1, 2, 3, 4, 5, 6];
         load(&mut sim, gone, 0, 0x10c, &mut w, sim_world);
-        assert_eq!(repair(&mut sim, gone, Version { major: 0, minor: 0x10c }, &mut w), 0);
+        assert_eq!(repair(&mut sim, gone, SaveVersion { major: 0, minor: 0x10c }, &mut w), 0);
         assert_eq!(fields(&mut sim, gone, sim_world).0, None);
         w.reads = vec![0x77, 1];
         assert_eq!(load(&mut sim, gone, 0, 0x10c, &mut w, sim_world), 5);

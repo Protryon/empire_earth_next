@@ -18,8 +18,7 @@ struct World {
     file: VecDeque<i64>,
     reads: usize,
     fail_read: Option<usize>,
-    /// the save's version has every part up to this predicate
-    has_upto: Option<SaveFeature>,
+    version: SaveVersion,
     chain: Vec<UnitHandle>,
     steps: [Vec<UnitHandle>; 3],
     forests: Vec<Forest>,
@@ -76,12 +75,12 @@ fn pending_replants_keep_order_and_do_not_consume_legacy_world_data() {
     let mut io = World::default();
     let ids = [0x0300_0ab6, 0x8000_0002, 0x0300_0ab6];
     assert_eq!(write_replants(&mut io, &ids), Ok(()));
-    assert_eq!(read_replants(&mut io, (0, 289)), Ok(Vec::new()));
+    assert_eq!(read_replants(&mut io, SaveVersion::minor(289)), Ok(Vec::new()));
     assert_eq!(io.reads, 0);
-    assert_eq!(read_replants(&mut io, (0, 290)), Ok(ids.to_vec()));
+    assert_eq!(read_replants(&mut io, SaveVersion::minor(290)), Ok(ids.to_vec()));
     assert!(io.file.is_empty());
     assert_eq!(write_replants(&mut io, &[]), Ok(()));
-    assert_eq!(read_replants(&mut io, (0, 290)), Ok(Vec::new()));
+    assert_eq!(read_replants(&mut io, SaveVersion::minor(290)), Ok(Vec::new()));
 }
 
 #[test]
@@ -90,9 +89,9 @@ fn a_truncated_or_selection_based_replant_list_never_restores_partial_orders() {
     assert_eq!(write_replants(&mut io, &[u32::MAX]), Err(fs::Error::Failed));
     assert!(io.file.is_empty());
     io.file.extend([2, 17, -1]);
-    assert!(read_replants(&mut io, (0, 290)).is_err());
+    assert!(read_replants(&mut io, SaveVersion::minor(290)).is_err());
     io.file.extend([2, 17]);
-    assert_eq!(read_replants(&mut io, (0, 290)), Err(fs::Error::AlreadyExists));
+    assert_eq!(read_replants(&mut io, SaveVersion::minor(290)), Err(fs::Error::AlreadyExists));
 }
 
 #[test]
@@ -136,8 +135,8 @@ impl WorldHost for World {
     fn after_load(&mut self, pending: Pending, _sim_world: &mut crate::World) {
         self.after.push(pending);
     }
-    fn has(&self, feature: SaveFeature) -> bool {
-        Some(feature) <= self.has_upto
+    fn version(&self) -> SaveVersion {
+        self.version
     }
     fn load_part(&mut self, part: WorldPart, _areas: bool, _sim_world: &mut crate::World) -> fs::Result<()> {
         self.parts.push((true, part));
@@ -216,7 +215,7 @@ const PART_ORDER: [WorldPart; 11] = [
 ];
 fn sample() -> World {
     World {
-        has_upto: Some(SaveFeature::TileTypes),
+        version: SaveFeature::TileTypes.introduced(),
         chain: vec![unit(5), unit(2), unit(9)],
         steps: [vec![unit(2), unit(5)], vec![unit(9)], vec![]],
         forests: vec![(0x900, 1200, vec![(1, 2), (1, 3)]), (0x901, 0, vec![(4, 4)]), (0x902, 3400, vec![(8, -1)])],
@@ -264,7 +263,7 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     let sim_world = &mut crate::World::new();
     let mut w = sample();
     save_live(&mut w, sim_world);
-    let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::TileTypes), ..Default::default() };
+    let mut l = World { file: w.file.clone(), version: SaveFeature::TileTypes.introduced(), ..Default::default() };
     assert_eq!(load_live(&mut l, sim_world), Ok(()));
     assert!(l.file.is_empty());
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..11]);
@@ -292,9 +291,9 @@ fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_r
     let sim_world = &mut crate::World::new();
     for feature in [SaveFeature::TileTypes, SaveFeature::GhostScale] {
         let mut saved = sample();
-        saved.has_upto = Some(feature);
+        saved.version = feature.introduced();
         save_live(&mut saved, sim_world);
-        let mut loaded = World { file: saved.file, has_upto: Some(feature), ..Default::default() };
+        let mut loaded = World { file: saved.file, version: feature.introduced(), ..Default::default() };
         assert_eq!(load_live(&mut loaded, sim_world), Ok(()));
         assert!(loaded.file.is_empty());
         let ghost = loaded.ghost_find(40).unwrap();
@@ -321,12 +320,12 @@ fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
     assert!(old.ghost_cleanup_at.is_none());
     // The last field of the first complex ghost is its scale from 0.285.
     let mut saved = sample();
-    saved.has_upto = Some(SaveFeature::GhostScale);
+    saved.version = SaveFeature::GhostScale.introduced();
     saved.ghosts.truncate(1);
     save_ghosts(&mut saved, sim_world);
     saved.file.pop_back();
     old.file = saved.file;
-    old.has_upto = saved.has_upto;
+    old.version = saved.version;
     assert_eq!(load_ghosts(&mut old, true, true, sim_world), Err(fs::Error::AlreadyExists));
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(old.ghost_cleanup_at.is_none());
@@ -338,18 +337,35 @@ fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
 }
 
 #[test]
+fn graph_searches_existed_before_the_groups_that_precede_them_in_the_file() {
+    use WorldPart::{ActiveGroups, GraphSearches};
+    for (minor, tail) in [(277, &[][..]), (278, &[GraphSearches]), (279, &[ActiveGroups, GraphSearches])] {
+        let mut world = crate::World::new();
+        let mut saved = sample();
+        saved.version = SaveVersion::minor(minor);
+        save_live(&mut saved, &mut world);
+        let mut loaded = World { file: saved.file, version: saved.version, ..Default::default() };
+        assert_eq!(load_live(&mut loaded, &mut world), Ok(()));
+        let expected: Vec<_> = PART_ORDER[..7].iter().chain(tail).copied().collect();
+        for parts in [saved.parts, loaded.parts] {
+            assert_eq!(parts.iter().map(|p| p.1).collect::<Vec<_>>(), expected, "0.{minor}");
+        }
+    }
+}
+
+#[test]
 fn the_tech_flags_follow_the_graph_searches_from_0_282_only() {
     let sim_world = &mut crate::World::new();
-    // a 0.281 save (the predicates up to the graph searches): no tech flags part either way
+    // The last version before tech flags has both active groups and graph searches.
     let mut w = sample();
-    w.has_upto = Some(SaveFeature::GraphSearches);
+    w.version = SaveVersion::minor(281);
     save_live(&mut w, sim_world);
     assert_eq!(w.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..9]);
-    let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::GraphSearches), ..Default::default() };
+    let mut l = World { file: w.file.clone(), version: w.version, ..Default::default() };
     assert_eq!(load_live(&mut l, sim_world), Ok(()));
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..9]);
     // 0.282: the tech flags last, after the graph searches
-    let mut n = World { file: w.file.clone(), has_upto: Some(SaveFeature::TechAllowed), ..Default::default() };
+    let mut n = World { file: w.file.clone(), version: SaveFeature::TechAllowed.introduced(), ..Default::default() };
     assert_eq!(load_live(&mut n, sim_world), Ok(()));
     assert_eq!(n.parts.len(), 10);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TechAllowed)));
@@ -360,18 +376,18 @@ fn the_tile_types_follow_the_tech_flags_from_0_283_only() {
     let sim_world = &mut crate::World::new();
     // a 0.282 save (the predicates up to the tech flags): no tile types part either way
     let mut w = sample();
-    w.has_upto = Some(SaveFeature::TechAllowed);
+    w.version = SaveFeature::TechAllowed.introduced();
     save_live(&mut w, sim_world);
     assert_eq!(w.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..10]);
-    let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::TechAllowed), ..Default::default() };
+    let mut l = World { file: w.file.clone(), version: SaveFeature::TechAllowed.introduced(), ..Default::default() };
     assert_eq!(load_live(&mut l, sim_world), Ok(()));
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..10]);
     // 0.283: the tile types last, after the tech flags
     let mut s = sample();
-    s.has_upto = Some(SaveFeature::TileTypes);
+    s.version = SaveFeature::TileTypes.introduced();
     save_live(&mut s, sim_world);
     assert_eq!(s.parts.last(), Some(&(false, WorldPart::TileTypes)));
-    let mut n = World { file: s.file.clone(), has_upto: Some(SaveFeature::TileTypes), ..Default::default() };
+    let mut n = World { file: s.file.clone(), version: SaveFeature::TileTypes.introduced(), ..Default::default() };
     assert_eq!(load_live(&mut n, sim_world), Ok(()));
     assert_eq!(n.parts.len(), 11);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TileTypes)));
@@ -405,7 +421,7 @@ fn a_failed_read_stops_the_parts_after_it() {
     // the first forest's last tile read (the 17th) fails: no forests' restore, no later part
     let mut l = World {
         file: w.file.clone(),
-        has_upto: Some(SaveFeature::TileTypes),
+        version: SaveFeature::TileTypes.introduced(),
         fail_read: Some(17),
         ..Default::default()
     };
@@ -414,10 +430,10 @@ fn a_failed_read_stops_the_parts_after_it() {
     assert!(l.parts.is_empty());
     // a save without the running state: the order and the forests only
     let mut v = sample();
-    v.has_upto = None;
+    v.version = SaveVersion::default();
     save_live(&mut v, sim_world);
     assert_eq!(v.file.len(), 21);
-    let mut l = World { file: v.file.clone(), has_upto: None, ..Default::default() };
+    let mut l = World { file: v.file.clone(), ..Default::default() };
     assert_eq!(load_live(&mut l, sim_world), Ok(()));
     assert_eq!(l.after.len(), 2);
 }
@@ -1085,7 +1101,7 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
     set(&mut w, played);
     for (feature, kept) in [(SaveFeature::GhostScale, false), (SaveFeature::PlayerRules, true)] {
         let mut file = sample();
-        file.has_upto = Some(feature);
+        file.version = feature.introduced();
         save_live(&mut file, &mut w);
         assert_eq!(load_live(&mut file, &mut w), Ok(()));
         assert!(file.file.is_empty());
@@ -1162,7 +1178,7 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
     assert_eq!(hit(stats.attack), 15);
     for (feature, kept) in [(SaveFeature::SharedFormations, false), (SaveFeature::ImprovedStats, true)] {
         let mut file = sample();
-        file.has_upto = Some(feature);
+        file.version = feature.introduced();
         save_live(&mut file, &mut played);
         let (mut loaded, key) = build(false);
         assert_ne!(original, key);
@@ -1217,7 +1233,7 @@ fn technology_speed_without_bought_levels_survives_research_replay() {
     let (mut played, key) = build(0.65000004);
     let original = played.upgrade(key).unwrap().fields;
     let mut file = sample();
-    file.has_upto = Some(SaveFeature::ImprovedStats);
+    file.version = SaveFeature::ImprovedStats.introduced();
     save_live(&mut file, &mut played);
     let (mut loaded, key) = build(0.65);
     assert_eq!(load_live(&mut file, &mut loaded), Ok(()));
@@ -1290,7 +1306,7 @@ fn groups_that_shared_a_formation_share_it_after_a_load() {
         fields.orientation[0][1] = -0.5;
         let fields = *fields;
         let mut file = sample();
-        file.has_upto = Some(feature);
+        file.version = feature.introduced();
         save_live(&mut file, &mut played);
         let (mut loaded, ids) = build();
         assert_eq!(load_live(&mut file, &mut loaded), Ok(()));

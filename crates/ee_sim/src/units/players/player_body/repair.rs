@@ -1,6 +1,7 @@
 //! A player's links after a load, step by step.
 
 use super::*;
+use crate::save_versions::{SaveFeature, SaveVersion};
 
 /// Pre-0xd7 saves have no off-map list. Adding a record only retains its
 /// unit, so the list and holder counts can be restored in the same edit.
@@ -218,7 +219,7 @@ impl RosterRepair {
     }
 
     pub fn new(world: &crate::World, version: (u32, u32), players: &[PlayerHandle]) -> Self {
-        let defer = crate::save_versions::EESaveHasTowns(version.0, version.1)
+        let defer = SaveVersion::from(version).has(SaveFeature::Towns)
             && !players.iter().any(|&player| Self::needs_replacement(world, player));
         Self { version, deferred: defer.then(Vec::new) }
     }
@@ -276,7 +277,7 @@ impl PlayerRepair {
     pub(in crate::units) fn advance_links<R: RepairRecords>(&mut self, records: &mut R) -> RepairCallback<R::Patrol> {
         let p = self.player;
         let (major, minor) = self.version;
-        let live = crate::save_versions::EESaveHasLiveState(major, minor);
+        let live = SaveVersion::new(major, minor).has(SaveFeature::LiveState);
         loop {
             match &mut self.phase {
                 LinkPhase::Units(previous) => {

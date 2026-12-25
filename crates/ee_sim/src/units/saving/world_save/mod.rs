@@ -16,6 +16,7 @@
 //! with the references `UpdateActiveUnits` keeps; a tile or region restored only when it holds the same units; a
 //! player's units in the saved order with any unit the save did not list after the last of its id's bucket.
 
+use crate::save_versions::{SaveFeature, SaveVersion};
 mod ghosts;
 mod steps;
 
@@ -111,34 +112,6 @@ pub use native_roster::{NativeRoster, NativeSeats};
 mod native_ghosts;
 pub(super) use native_ghosts::native_target;
 
-/// Feature flags in the order checked by the save and restore passes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SaveFeature {
-    RunningState,
-    RegionOrder,
-    ExperimentTimers,
-    Towns,
-    TownAreas,
-    Ghosts,
-    GhostResources,
-    GoalGhosts,
-    ContinentRegions,
-    ResourceState,
-    PlayerUnitOrder,
-    PathSearches,
-    ActiveGroups,
-    GraphSearches,
-    TechAllowed,
-    TileTypes,
-    GhostScale,
-    PlayerRules,
-    SharedFormations,
-    ImprovedStats,
-    TextureLayers,
-    Mods,
-    SharedMessages,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorldPart {
     PathRunning,
@@ -157,7 +130,10 @@ pub enum WorldPart {
 /// A save stream and the world records it can read. Handles in
 /// ordered lists can include null entries. No list borrows a live arena.
 pub trait WorldHost: SaveIo {
-    fn has(&self, feature: SaveFeature) -> bool;
+    fn version(&self) -> SaveVersion;
+    fn has(&self, feature: SaveFeature) -> bool {
+        self.version().has(feature)
+    }
     fn load_part(&mut self, part: WorldPart, town_areas: bool, sim_world: &mut crate::World) -> fs::Result<()>;
     fn save_part(&mut self, part: WorldPart, sim_world: &mut crate::World);
     fn after_load(&mut self, pending: Pending, sim_world: &mut crate::World);
@@ -501,8 +477,8 @@ fn read_ids<F: SaveIo + ?Sized>(file: &mut F) -> fs::Result<Vec<u32>> {
 
 /// Granary IDs in the order in which the local server admitted them.
 /// A selection-based order cannot be reconstructed from an ID.
-pub fn read_replants(file: &mut impl SaveIo, version: (u32, u32)) -> fs::Result<Vec<u32>> {
-    if !crate::save_versions::EESaveHasPendingReplants(version.0, version.1) {
+pub fn read_replants(file: &mut impl SaveIo, version: SaveVersion) -> fs::Result<Vec<u32>> {
+    if !version.has(SaveFeature::PendingReplants) {
         return Ok(Vec::new());
     }
     let ids = read_ids(file)?;
@@ -719,7 +695,7 @@ impl NativeStart {
         if !speed.is_finite() || speed <= 0. || !time_of_day.is_finite() {
             return Err("invalid world clock");
         }
-        let pending_replants = read_replants(&mut file, version).map_err(|_| "invalid pending farm orders")?;
+        let pending_replants = read_replants(&mut file, version.into()).map_err(|_| "invalid pending farm orders")?;
         let units = OrderSection::Units.read(&mut file).map_err(|_| "invalid world unit order")?;
         let forests = read_forests(&mut file).map_err(|_| "invalid forest timers")?;
         let schedule = SavedSchedule { next_player: word(&mut file)?, next_time: word(&mut file)? };
@@ -750,7 +726,7 @@ fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::Wor
     Ok(())
 }
 
-/// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part that the save has, up to the
+/// `EEPWorldHelper::Load`'s running state (from 0.254, `LiveState`): each part that the save has, up to the
 /// first that cannot be read, whose status is the load's.
 pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> fs::Result<()> {
     OrderSection::Units.load(h, sim_world)?;

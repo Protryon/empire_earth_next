@@ -5,6 +5,7 @@
 #![cfg(not(test))]
 
 use crate::ids::UnitHandle;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::units::cu_body::game::Game;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
@@ -42,8 +43,8 @@ fn input(archive: &SaveFile<'_>) -> EeUnitsUnitSaveIn {
     EeUnitsUnitSaveIn {
         major,
         minor,
-        live_state: u8::from(crate::save_versions::EESaveHasLiveState(major, minor)),
-        running_state: u8::from(crate::save_versions::EESaveHasRunningState(major, minor)),
+        live_state: u8::from(SaveVersion::new(major, minor).has(SaveFeature::LiveState)),
+        running_state: u8::from(SaveVersion::new(major, minor).has(SaveFeature::RunningState)),
     }
 }
 

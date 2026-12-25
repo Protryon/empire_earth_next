@@ -6,6 +6,7 @@
 //! count each start a new result whatever came before).
 
 use crate::ids::TechnologyId;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_base::fs::ResultCode as _;
 
@@ -328,14 +329,14 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
         w.float(get!(cx, sight)),
         w.ulong(get!(cx, u32c) as i64),
     );
-    if r == 0 && crate::save_versions::EESaveHasPushImmunity(inp.major, inp.minor) {
+    if r == 0 && SaveVersion::new(inp.major, inp.minor).has(SaveFeature::PushImmunity) {
         r = w.ulong(get!(cx, push_immune_until) as i64);
     }
-    if r == 0 && crate::save_versions::EESaveHasBlockingUnit(inp.major, inp.minor) {
+    if r == 0 && SaveVersion::new(inp.major, inp.minor).has(SaveFeature::BlockingUnit) {
         let blocker = w.host.id(SavedId::BlockingUnit);
         r = w.ulong(blocker);
     }
-    if r == 0 && crate::save_versions::EESaveHasUnitRoll(inp.major, inp.minor) {
+    if r == 0 && SaveVersion::new(inp.major, inp.minor).has(SaveFeature::UnitRoll) {
         r = chain!(w.float(get!(cx, roll)), w.bool(flag!(cx, is_packed)), w.bool(flag!(cx, has_shift_queued_build)),);
     }
     if r == 0 && inp.live_state != 0 {

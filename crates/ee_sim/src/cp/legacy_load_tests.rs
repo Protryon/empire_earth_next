@@ -153,13 +153,13 @@ fn the_three_blocks_are_read_to_their_end_at_every_legacy_version() {
         let civ_end = b.data.len();
         exploration_manager(&mut b);
         b.u32(0xdead_beef); // the computer player's own block follows
-        assert_eq!(skip_combat_manager(&mut file(&mut b), 0, minor), OK, "minor {minor}");
+        assert_eq!(skip_combat_manager(&mut file(&mut b), SaveVersion::minor(minor)), OK, "minor {minor}");
         assert_eq!(b.at, combat_end, "minor {minor}");
         let mut tile = [-10000, -10000];
-        assert_eq!(skip_civilization_manager(&mut file(&mut b), 0, minor, &mut tile), OK);
+        assert_eq!(skip_civilization_manager(&mut file(&mut b), SaveVersion::minor(minor), &mut tile), OK);
         assert_eq!(b.at, civ_end);
         assert_eq!(tile, [31, -7]);
-        assert_eq!(skip_exploration_manager(&mut file(&mut b), 0, minor), OK);
+        assert_eq!(skip_exploration_manager(&mut file(&mut b), SaveVersion::minor(minor)), OK);
         assert_eq!(b.data.len() - b.at, 4);
     }
 }
@@ -167,11 +167,11 @@ fn the_three_blocks_are_read_to_their_end_at_every_legacy_version() {
 #[test]
 fn a_combat_block_before_0_228_or_an_unknown_sub_group_kind_fails() {
     let mut b = Bytes::default();
-    assert_eq!(skip_combat_manager(&mut file(&mut b), 0, 0xe3), FAILED);
+    assert_eq!(skip_combat_manager(&mut file(&mut b), SaveVersion::minor(0xe3)), FAILED);
     assert_eq!(b.at, 0, "nothing read");
     let mut b = Bytes::default();
     combat_manager(&mut b, 0xf0, &[&[12]], false);
-    assert_eq!(skip_combat_manager(&mut file(&mut b), 0, 0xf0), FAILED);
+    assert_eq!(skip_combat_manager(&mut file(&mut b), SaveVersion::minor(0xf0)), FAILED);
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn a_short_file_stops_at_the_first_failed_read() {
     combat_manager(&mut whole, 0xf0, &[&[0, 3]], true);
     for cut in [0, 1, 9, 100, whole.data.len() - 1] {
         let mut b = Bytes { data: whole.data[..cut].to_vec(), at: 0 };
-        assert_eq!(skip_combat_manager(&mut file(&mut b), 0, 0xf0), 0xa, "cut at {cut}");
+        assert_eq!(skip_combat_manager(&mut file(&mut b), SaveVersion::minor(0xf0)), 0xa, "cut at {cut}");
     }
     let mut whole = Bytes::default();
     civilization_manager(&mut whole, 0xf0, (1, 2));
@@ -190,7 +190,7 @@ fn a_short_file_stops_at_the_first_failed_read() {
     assert_eq!(&whole.data[tile_at..tile_at + 8], &[1, 0, 0, 0, 2, 0, 0, 0]);
     let mut b = Bytes { data: whole.data[..tile_at + 6].to_vec(), at: 0 };
     let mut tile = [-10000, -10000];
-    assert_eq!(skip_civilization_manager(&mut file(&mut b), 0, 0xf0, &mut tile), 0xa);
+    assert_eq!(skip_civilization_manager(&mut file(&mut b), SaveVersion::minor(0xf0), &mut tile), 0xa);
     assert_eq!(tile, [1, -10000]);
 }
 
@@ -198,7 +198,7 @@ fn a_short_file_stops_at_the_first_failed_read() {
 fn the_exploration_block_of_a_file_before_0_033_has_one_more_word() {
     let mut b = Bytes::default();
     b.u32(1).u32(5).u32(9).b(true).b(false).u32(0);
-    assert_eq!(skip_exploration_manager(&mut file(&mut b), 0, 0x20), OK);
+    assert_eq!(skip_exploration_manager(&mut file(&mut b), SaveVersion::minor(0x20)), OK);
     assert_eq!(b.at, b.data.len());
 }
 

@@ -1,6 +1,7 @@
 //! Raw match options and chunk directory of current native saves. Engine
 //! choices and resource levels are saved values, prior to any remapping
 //! against the receiving game's content catalog.
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::{
     app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields},
     ids::PlayerId,
@@ -77,7 +78,7 @@ impl NativeHeader {
         options.campaign_checksum = file.number()?;
         options.is_scenario_game = file.flag()?;
         file.text()?; // map name
-        if save_versions::EESaveHasLockDifficulty(version.0, version.1) {
+        if SaveVersion::from(version).has(SaveFeature::LockDifficulty) {
             options.lock_difficulty = file.flag()?;
         }
         let maximum = file.number()? as usize;

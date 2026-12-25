@@ -7,6 +7,7 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::absurd_extreme_comparisons)]
 
+use ee_sim::save_versions::{SaveFeature, SaveVersion};
 use std::ffi::CStr;
 
 use crate::cp_engine::EECPEngineKind;
@@ -238,14 +239,14 @@ fn load_player(
         }
     }
     // The optional per-unit Lua payload first appeared in 0.280.
-    let script = if ee_sim::save_versions::EESaveHasUnitsLuaState(major, minor) {
+    let script = if SaveVersion::new(major, minor).has(SaveFeature::UnitsLuaState) {
         let bytes = read_block(file, PP_STATE_LIMIT, false, b' ')?;
         (!bytes.is_empty()).then_some((cp, bytes))
     } else {
         None
     };
-    // port: from 0.286 the computer's own difficulty (0xff: none, the game's; EESaveHasComputerDifficulty)
-    if ee_sim::save_versions::EESaveHasComputerDifficulty(major, minor) {
+    // port: from 0.286 the computer's own difficulty (0xff: none, the game's; ComputerDifficulty)
+    if SaveVersion::new(major, minor).has(SaveFeature::ComputerDifficulty) {
         let difficulty = file.read_u8()?;
         let own = (difficulty != PP_NO_DIFFICULTY).then_some(difficulty);
         ({
@@ -311,7 +312,7 @@ pub(super) fn save_players(
         ee_sim::ai::next_game::next_save(owner, cp, &mut bytes, sim_world);
         write_block(file, &bytes)?;
         // The per-unit state also retains the last scan from 0.292.
-        let bytes = if ee_sim::save_versions::EESaveHasDangerLayers(major, minor) {
+        let bytes = if SaveVersion::new(major, minor).has(SaveFeature::DangerLayers) {
             ee_sim::ai::units_bind::checkpoint::save_player(owner, sim_world, cp).ok_or(Error::Failed)?
         } else {
             let mut bytes = Vec::new();
@@ -412,7 +413,7 @@ pub(crate) fn load_save_header(
     memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
     load_header_fields(&mut header.fields, memory.file())?;
     let (major, minor) = header.version();
-    if !ee_sim::save_versions::EESaveTextIsUtf8(major, minor) {
+    if !SaveVersion::new(major, minor).has(SaveFeature::Utf8Text) {
         memory.with_state(|s| s.set_text_decoding(TextDecoding::Windows1252));
     }
     // The save version governs all chunks, including preview scans. Their
@@ -466,7 +467,7 @@ fn load_body(header: &mut Header, file: &mut GameFile, sim_world: &ee_sim::World
 
 fn load_rows(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs::Result<()> {
     f.rows = Default::default();
-    if !ee_sim::save_versions::EESaveHasRows(f.major_version, f.minor_version) {
+    if !SaveVersion::new(f.major_version, f.minor_version).has(SaveFeature::Rows) {
         return Ok(());
     }
     let mut text = Vec::new();
@@ -600,7 +601,7 @@ pub fn pch_load(
         file,
         major,
         minor,
-        ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
+        SaveVersion::new(major, minor).has(SaveFeature::ContagionCounter),
         sim_world,
     ))?;
     // Each contagion has its own number. It spreads by the class of its calamity, which ends it by that number.
@@ -665,7 +666,7 @@ pub fn pch_save(major: u32, minor: u32, file: &mut GameFile, sim_world: &ee_sim:
     Error::check(contagions.save(
         &mut crate::gamecpp::calamity_io::GameContagion,
         file,
-        ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
+        SaveVersion::new(major, minor).has(SaveFeature::ContagionCounter),
         &list,
     ))
 }
