@@ -1,7 +1,5 @@
-//! The 2D vortex (kind 0x31, `EEE2DVortex`) whole in Rust (R4.4, twentieth round), its class deleted:
-//! the graphic object's own model spun at a point, its orbitals (copied from the graphic only by a load, as the
-//! original's: a Rust list the record owns, `effect_orbit.rs`'s) posed at the angles the draw keeps (all 0, as the
-//! original's never set).
+//! The 2D vortex (kind 0x31): the graphic object's own model spun at a point, its orbiting parts (`effect_orbit.rs`;
+//! only a loaded effect has them, as in the original) at the angles the draw keeps, all 0.
 
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost};
@@ -27,13 +25,13 @@ pub fn vortex<H: VortexHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0xe777f at the point: age 0, frame 0, no orbitals
+        // at the point: age 0, frame 0, no orbitals
         EffectOp::Start(EffectStart::At(at)) => {
             r.base.position = at;
             h.move_to_position(r.base);
             Ok(())
         }
-        // 0xe790f: the media at age 0 and spin 0.1; the radius
+        // the media at age 0 and spin 0.1; the radius
         EffectOp::SetUp => {
             let media = h.load_media();
             {
@@ -45,7 +43,7 @@ pub fn vortex<H: VortexHost>(
             }
             Ok(media?)
         }
-        // 0xe787e: the frame, age, spin and position for the draw, the units' queue
+        // the frame, age, spin and position for the draw, the units' queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -58,7 +56,7 @@ pub fn vortex<H: VortexHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over
+        // ages and spins; follows a unit with a complex unit; the orbitals turn; ends once over
         EffectOp::Step => {
             let &EeGfxGraphicFacts { param1: spin, .. } = g;
             let age = {
@@ -88,7 +86,7 @@ pub fn vortex<H: VortexHost>(
     }
 }
 
-/// `Load` (0xe7b50: the media, the graphic's orbitals copied, the age and spin) or `Save` (0xe7c1c) after
+/// `Load` (the media, the graphic's orbitals copied, the age and spin) or `Save` after
 /// `EEEffect2D`'s.
 pub fn vortex_file<H: VortexHost, F: FileIo>(
     load: bool,

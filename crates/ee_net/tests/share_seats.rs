@@ -4,7 +4,7 @@
 use ee_lobby_api::{Identity, JoinGame, SlotKind, Staging};
 use ee_lobby_client::client::LobbyClient;
 use ee_lobby_pocket::{PocketConfig, PocketLobby};
-use ee_net::lobby::seats::{seat_room, FileSeats, SavedPlayer, SeatError};
+use ee_net::lobby::seats::{seat_room, FileSeats, SavedPlayer, SavedSeat, SeatError};
 use ee_net::lobby::LobbyProblem;
 use ee_net::runtime::NetRuntime;
 
@@ -37,7 +37,7 @@ async fn room_bob_joined(runtime: &NetRuntime) -> (PocketLobby, LobbyClient, Sta
     (lobby, host, stale)
 }
 
-fn player(kind: u32, name: &str, team: u32, color: u32) -> SavedPlayer {
+fn player(kind: SavedSeat, name: &str, team: u32, color: u32) -> SavedPlayer {
     SavedPlayer { kind, name: name.into(), team, color }
 }
 
@@ -48,8 +48,12 @@ fn a_saved_games_seats_are_planned_again_when_a_player_joined_meanwhile() {
         let (mut lobby, host, stale) = room_bob_joined(&runtime).await;
         let game = lobby.game_id().clone();
         assert!(stale.slots.iter().all(|slot| slot.user.as_ref().is_none_or(|user| user.name == "Max")));
-        let mut players = vec![player(1, "Max", 1, 3), player(1, "Ann", 2, 4), player(1, "Bob", 2, 5)];
-        players.resize(8, player(4, "", 0, 0));
+        let mut players = vec![
+            player(SavedSeat::Human, "Max", 1, 3),
+            player(SavedSeat::Human, "Ann", 2, 4),
+            player(SavedSeat::Human, "Bob", 2, 5),
+        ];
+        players.resize(8, player(SavedSeat::Closed, "", 0, 0));
         // from the stale room, slot 1 (Bob's now) would be Ann's reserved seat: refused, then planned from the room
         let seated = seat_room(&host, &game, &FileSeats::Saved(players), stale).await.expect("seated");
         let slots: Vec<_> = seated

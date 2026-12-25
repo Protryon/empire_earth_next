@@ -72,7 +72,7 @@ impl WholeFile {
 }
 
 /// Whether opening `name` in a directory finds what a search for it does: no pattern, stream or volume in it, and only
-/// ASCII (the search reads other bytes in the system's code page).
+/// ASCII (Windows opens a file by another case of any letter, the search finds one by another case of ASCII's only).
 fn opens_as_found(name: &[u8]) -> bool {
     !name.is_empty() && name.iter().all(|c| c.is_ascii() && !b"*?<>\":".contains(c))
 }

@@ -5,7 +5,7 @@ use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::gfx::effect_storm::{with_storm, EeGfxStormDrop, StormHost};
+use crate::gfx::effect_storm::{with_storm, EeGfxStormDrop, StormHost, Thunder};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use std::sync::Arc;
@@ -55,8 +55,8 @@ impl RainHost for Host {
 }
 
 impl WeatherHost for Host {
-    fn rain_sounds(&mut self, _r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, rumble: i32) {
-        self.calls.push(format!("sounds {start} {rumble}"));
+    fn rain_sounds(&mut self, _r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, thunder: Option<Thunder>) {
+        self.calls.push(format!("sounds {start} {thunder:?}"));
     }
 }
 
@@ -80,7 +80,6 @@ fn facts() -> EeGfxGraphicFacts {
         int_param3: 13,
         tick_time: 100.0,
         world_speed: 1.0,
-        has_object: true,
         alpha_ref: 0.25,
         ..Default::default()
     }
@@ -128,7 +127,7 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     let s = own!(r, Storm).clone();
     assert_eq!((s.fall_speed, s.spawn_height, s.density, s.duration), (2.0, 8.0, 1.0, 1000));
     assert_eq!(s.sounds, [11, 12, 13]);
-    assert!(s.model.is_null() && x.calls.is_empty(), "the simulation builds no model");
+    assert!(s.model.is_none() && x.calls.is_empty(), "the simulation builds no model");
     assert_eq!(r.base.bounding_radius, 1.5);
     assert_eq!(h.calls, vec!["move"]);
     assert_eq!(call(EffectOp::Queue, &mut r, &facts(), &mut h, &mut x), Ok(()));
@@ -204,7 +203,14 @@ fn the_queue_copies_the_drops_for_the_draw() {
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 3);
     assert_eq!(
         &x.calls[..6],
-        ["alpharef 0.25", "zbuffer 2", "blend 4 5", "shading 0", "lighting Cloud", "lighting SceneFog"]
+        [
+            "alpharef 0.25",
+            "zbuffer 2",
+            "blend SrcAlpha InvSrcAlpha",
+            "shading 0",
+            "lighting Cloud",
+            "lighting SceneFog"
+        ]
     );
     assert_eq!(x.calls[6], "transform 0 1 2");
 }

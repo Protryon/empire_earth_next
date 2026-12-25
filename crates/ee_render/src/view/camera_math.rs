@@ -489,35 +489,41 @@ pub struct EeGfxCameraStep {
     pub locked: bool,
 }
 
-/// What `Update` does after stepping: nothing more, the path's next key, or the view.
-pub const CAMERA_STEP_DONE: i32 = 0;
-pub const CAMERA_STEP_NEXT_KEY: i32 = 1;
-pub const CAMERA_STEP_VIEW: i32 = 2;
+/// What comes after a [`step`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraAction {
+    /// Nothing: the camera rests.
+    Stay,
+    /// The path's next key.
+    NextKey,
+    /// The view at the new place.
+    Show,
+}
 
 /// `Update`'s step of the move: a finished move waits out a playing path's key (then its next key), a changed one
 /// jumps to its end, a running one advances by `elapsed * rate` up to 1; the last two then apply the view.
-pub fn step(state: &mut EeGfxCameraStep, elapsed: f32) -> i32 {
+pub fn step(state: &mut EeGfxCameraStep, elapsed: f32) -> CameraAction {
     if state.fraction == 1.0 {
         if !state.changed {
             if !state.locked {
-                return CAMERA_STEP_DONE;
+                return CameraAction::Stay;
             }
             if state.waited >= state.wait {
-                return CAMERA_STEP_NEXT_KEY;
+                return CameraAction::NextKey;
             }
             state.waited += elapsed;
-            return CAMERA_STEP_DONE;
+            return CameraAction::Stay;
         }
     } else if !state.changed {
         state.fraction += elapsed * state.rate;
         if state.fraction > 1.0 {
             state.fraction = 1.0;
         }
-        return CAMERA_STEP_VIEW;
+        return CameraAction::Show;
     }
     state.fraction = 1.0;
     state.changed = false;
-    CAMERA_STEP_VIEW
+    CameraAction::Show
 }
 
 /// The orthographic view and its rectangle's half size (`Update`'s orthographic branch).

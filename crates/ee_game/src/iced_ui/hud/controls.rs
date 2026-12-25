@@ -5,6 +5,7 @@ use crate::hud::main_group::Behavior;
 use crate::hud::resource::Resource;
 use crate::hud::status_box::{BoxBar, BoxControl};
 use crate::input::hot_keys::IdleUnit;
+use ee_sim::formations::FormationKind;
 
 use super::super::hud_mods::button_name;
 
@@ -62,7 +63,7 @@ pub enum Control {
     /// The large button that blinks while a briefing waits.
     BriefingAlert,
     /// A button of the menu of formations.
-    Formation(u32),
+    Formation(FormationKind),
     /// The button that leaves a mouse mode.
     CancelMode,
     /// A lagging player's icon, 0 for player 1.
@@ -147,7 +148,7 @@ impl Control {
             Self::Behavior(Behavior::Guard) => 233,
             Self::CivBuilderAlert => 234,
             Self::BriefingAlert => 235,
-            Self::Formation(formation) => 236 + formation,
+            Self::Formation(formation) => 236 + formation as u32,
             Self::CancelMode => 244,
             // Player 1's icon is the last.
             Self::LagIcon(player) => 252 - player,
@@ -208,7 +209,7 @@ impl Control {
             233 => Self::Behavior(Behavior::Guard),
             234 => Self::CivBuilderAlert,
             235 => Self::BriefingAlert,
-            236..=243 => Self::Formation(number - 236),
+            236..=243 => Self::Formation(FormationKind::ALL[(number - 236) as usize]),
             244 => Self::CancelMode,
             245..=252 => Self::LagIcon(252 - number),
             253 => Self::PreviousMessages,

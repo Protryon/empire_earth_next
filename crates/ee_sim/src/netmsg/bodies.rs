@@ -2337,7 +2337,7 @@ mod tests {
     }
 
     #[test]
-    fn a_formation_order_without_a_player_changes_no_group() {
+    fn a_formation_order_without_a_player_or_a_known_kind_changes_no_group() {
         let mut world = crate::World::new();
         let group = world.groups_mut().alloc(crate::world::Group::default());
         install_selection(&mut world, Some(group));
@@ -2352,6 +2352,12 @@ mod tests {
         assert!(formation.is_some());
         assert!(order.apply_local(&mut world, None));
         assert_eq!(world.groups().get(group).unwrap().formation, formation);
+        // A number that names no formation keeps the group's.
+        for number in [i32::MIN, -1, 8, i32::MAX] {
+            let mut bytes = record(kind, &[(1, &number.to_le_bytes()), (2, &[0])]);
+            assert!(Record::new(kind, &mut bytes).apply_local(&mut world, Some(player)));
+            assert_eq!(world.groups().get(group).unwrap().formation, formation);
+        }
     }
 
     #[test]

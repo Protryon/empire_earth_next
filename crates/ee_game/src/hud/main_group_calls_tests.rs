@@ -12,7 +12,7 @@ fn panel_key() -> PanelKey {
 #[derive(Default)]
 struct Panel(Vec<(u32, i64, i64, i64)>);
 impl CommandPanel for Panel {
-    fn node_kind(&self, node: TechNodeId, _sim_world: &ee_sim::World) -> i64 {
+    fn node_kind(&self, node: TechNodeId, _sim_world: &ee_sim::World) -> Option<EETechKind> {
         panic!("unexpected research node {node:?}");
     }
 }

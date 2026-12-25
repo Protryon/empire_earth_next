@@ -56,7 +56,6 @@ fn facts() -> EeGfxGraphicFacts {
     EeGfxGraphicFacts {
         size: 2.0,
         param1: 3.0,
-        has_object: true,
         alpha_ref: 0.5,
         int_param1: 4,
         int_param2: 10,
@@ -150,7 +149,7 @@ fn queued_on_it_draws_additively() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "blend 1 1",
+            "blend One One",
             "shading 0",
             "lighting White",
             "own texture",

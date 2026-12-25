@@ -17,6 +17,7 @@ use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_sim::ids::TechNodeId;
+use ee_sim::tech_tree_ids::EETechKind;
 
 /// The unit's complex unit's behavior, asked in the order of the faces.
 pub(crate) fn behavior(c: &mut impl Cpp, unit: PanelUnit, world: &ee_sim::World) -> Option<Behavior> {
@@ -74,7 +75,7 @@ pub(crate) fn hot_key_event(c: &mut impl Cpp, button: Control, pressed: bool, si
 }
 
 pub(crate) trait CommandPanel: GroupHost {
-    fn node_kind(&self, node: TechNodeId, sim_world: &ee_sim::World) -> i64;
+    fn node_kind(&self, node: TechNodeId, sim_world: &ee_sim::World) -> Option<EETechKind>;
 }
 
 /// `EEUIFMGMainGroup::ShowCommands`: the command and research buttons of the player's selected unit (civ power
@@ -145,11 +146,11 @@ pub(crate) fn show_commands(
         research.push(node.map_or_else(EeScreensPanelResearch::default, |node| {
             let position = c.mg_node_position(node, sim_world);
             let command = c.mg_node_command(node, sim_world);
-            let kind = host.node_kind(node, sim_world);
+            let repeatable = host.node_kind(node, sim_world) == Some(EETechKind::kTechKindRepeatable);
             let eligible = (0..10000).contains(&position)
                 && c.mg_node_available(node, sim_world)
                 && (c.mg_node_allowed(node, sim_world) || c.mg_research_queued(complex, node, sim_world));
-            EeScreensPanelResearch { position: position as _, command: command as _, kind: kind as _, eligible }
+            EeScreensPanelResearch { position: position as _, command: command as _, repeatable, eligible }
         }));
     }
     let capacity = 8 + 2 + 9 + research.len() + 1;

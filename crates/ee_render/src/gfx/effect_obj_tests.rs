@@ -273,8 +273,8 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let g = TestEffect::new(&table, Default::default(), object);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     assert_eq!(
-        (fx(e, |o| o.head.references), fx(e, |o| o.record.base.kind), fx(e, |o| o.record.base.tile_x)),
-        (1, GraphicKind(0), -1)
+        (fx(e, |o| o.head.references), fx(e, |o| o.record.base.kind), fx(e, |o| o.record.base.region)),
+        (1, GraphicKind(0), None)
     );
     e.attach(token, unit(0x77), g.id(), GraphicKind::HURRICANE, true, sim_world);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
@@ -348,7 +348,7 @@ fn an_effect_joins_and_leaves_the_region_under_it() {
     t.m[0][3] = 15.0;
     t.m[1][3] = 27.0;
     e.set_transformation(t);
-    assert_eq!((fx(e, |o| o.record.base.tile_x), fx(e, |o| o.record.base.tile_y)), (1, 2));
+    assert_eq!(fx(e, |o| o.record.base.region), Some((1, 2)));
     assert_eq!(region(graphics, 1, 2), vec![e.id()]);
     t.m[0][3] = 39.9;
     e.set_transformation(t);
@@ -357,7 +357,7 @@ fn an_effect_joins_and_leaves_the_region_under_it() {
     // off the grid: the region changes, no list holds it
     t.m[0][3] = 55.0;
     e.set_transformation(t);
-    assert_eq!((fx(e, |o| o.record.base.tile_x), region(graphics, 3, 2).len()), (5, 0));
+    assert_eq!((fx(e, |o| o.record.base.region), region(graphics, 3, 2).len()), (Some((5, 2)), 0));
     // SAFETY: the last reference
     e.release(sim_world);
 }
@@ -381,7 +381,7 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
     e.begin(GraphicKind::MARCHING_LINE);
     fx(e, |o| own_mut!(o.record, March).to = Ge3DPoint { x: 35.0, y: 5.0, z: 0.0 });
     e.move_to_point(Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 });
-    assert_eq!((fx(e, |o| o.record.base.tile_x), fx(e, |o| o.record.base.tile_y)), (0, 0));
+    assert_eq!(fx(e, |o| o.record.base.region), Some((0, 0)));
     assert_eq!(fx(e, |o| o.regions.clone()), vec![(2, 0), (1, 0)]);
     assert_eq!(
         (region(graphics, 0, 0), region(graphics, 1, 0), region(graphics, 2, 0), region(graphics, 3, 0).len()),
@@ -1250,8 +1250,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
         fx(e, |fx| {
             fx.record.set_kind(GraphicKind::TRACER_BEAM);
             fx.record.base.position.x = 12.0;
-            fx.record.base.tile_x = 1;
-            fx.record.base.tile_y = 1;
+            fx.record.base.region = Some((1, 1));
             fx.head.sound = sound(0x55);
             fx.head.unit = EffectUnitSlot::held(unit(0x10), Some(UnitId::from_parts(0x10, 3)));
             fx.head.target = EffectUnitSlot::held(unit(0x20), Some(UnitId::from_parts(0x20, 3)));

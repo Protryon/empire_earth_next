@@ -22,21 +22,21 @@ fn room() -> Staging {
     .unwrap()
 }
 
-fn saved(kind: u32, name: &str, team: u32, color: u32) -> SavedPlayer {
+fn saved(kind: SavedSeat, name: &str, team: u32, color: u32) -> SavedPlayer {
     SavedPlayer { kind, name: name.to_owned(), team, color }
 }
 
 #[test]
 fn seated_players_keep_their_slots_and_the_rest_fill_the_free_ones_in_order() {
     let players = [
-        saved(1, "Ann", 1, 4),
-        saved(0, "", 2, 0),
-        saved(1, "bea", 2, 6),
-        saved(1, "Host", 1, 2),
-        saved(3, "", 0, 0),
-        saved(4, "", 0, 0),
-        saved(4, "", 0, 0),
-        saved(4, "", 0, 0),
+        saved(SavedSeat::Human, "Ann", 1, 4),
+        saved(SavedSeat::Computer, "", 2, 0),
+        saved(SavedSeat::Human, "bea", 2, 6),
+        saved(SavedSeat::Human, "Host", 1, 2),
+        saved(SavedSeat::Open, "", 0, 0),
+        saved(SavedSeat::Closed, "", 0, 0),
+        saved(SavedSeat::Closed, "", 0, 0),
+        saved(SavedSeat::Closed, "", 0, 0),
     ];
     let patches = seat_patches(&players, &room()).unwrap();
     let reserved = |name: &str, team, color| SlotPatch {
@@ -66,13 +66,18 @@ fn seated_players_keep_their_slots_and_the_rest_fill_the_free_ones_in_order() {
 
 #[test]
 fn a_seated_player_missing_from_the_saved_game_refuses_it() {
-    let players = [saved(1, "Host", 1, 2), saved(1, "Ann", 2, 3)];
+    let players = [saved(SavedSeat::Human, "Host", 1, 2), saved(SavedSeat::Human, "Ann", 2, 3)];
     assert_eq!(seat_patches(&players, &room()), Err(SeatError::NotInGame("Bea".to_owned())));
 }
 
 #[test]
 fn empty_saved_names_close_and_observers_are_reserved_without_a_colour() {
-    let players = [saved(1, "Host", 0, 0), saved(2, "Watcher", 3, 5), saved(1, "", 0, 0), saved(1, "Bea", 0, 1)];
+    let players = [
+        saved(SavedSeat::Human, "Host", 0, 0),
+        saved(SavedSeat::Observer, "Watcher", 3, 5),
+        saved(SavedSeat::Human, "", 0, 0),
+        saved(SavedSeat::Human, "Bea", 0, 1),
+    ];
     let patches = seat_patches(&players, &room()).unwrap();
     assert_eq!(patches[1].1.kind, Some(SlotKind::Reserved));
     assert_eq!((patches[1].1.team, patches[1].1.color), (Some(3), None));

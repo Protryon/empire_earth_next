@@ -428,7 +428,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x417 => UiSignal::Answer(Answer::Handler(|_| {}, Vec::new())),
         0x418 => {
             let kind = recorded.iter().find(|op| op[0] == CHAT_KIND).map_or(0, |op| op[4]);
-            UiSignal::Chat(ChatLogEntry { kind: kind as u32, ..Default::default() })
+            UiSignal::Chat(ChatLogEntry { kind: ChatKind::from_number(kind as u32), ..Default::default() })
         }
         0x419 => UiSignal::CloseForm(form),
         0x41e => UiSignal::ChangeRasterizer,

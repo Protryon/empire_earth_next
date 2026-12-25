@@ -184,16 +184,10 @@ fn blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
     match factor {
         BlendFactor::Zero => F::Zero,
         BlendFactor::One => F::One,
-        BlendFactor::SrcColor => F::Src,
-        BlendFactor::InvSrcColor => F::OneMinusSrc,
         BlendFactor::SrcAlpha => F::SrcAlpha,
         BlendFactor::InvSrcAlpha => F::OneMinusSrcAlpha,
-        BlendFactor::DestAlpha => F::DstAlpha,
         BlendFactor::InvDestAlpha => F::OneMinusDstAlpha,
         BlendFactor::DestColor => F::Dst,
-        BlendFactor::InvDestColor => F::OneMinusDst,
-        BlendFactor::SrcAlphaSat => F::SrcAlphaSaturated,
-        BlendFactor::BothSrcAlpha | BlendFactor::BothInvSrcAlpha => F::One,
     }
 }
 

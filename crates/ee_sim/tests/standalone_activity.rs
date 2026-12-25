@@ -255,7 +255,10 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
 #[test]
 fn saved_and_network_selections_resume_shared_formation_orders() {
     use ee_sim::{
-        formations::units::{formation_fields_in, formation_fields_mut_in},
+        formations::{
+            units::{formation_fields_in, formation_fields_mut_in},
+            FormationKind,
+        },
         message_ids::GameMessageKind,
         netmsg::{
             batch::FastSelection,
@@ -277,9 +280,9 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
             AcceptedSelection::decode(1, kind, &mut fields, &id.to_le_bytes(), false).unwrap().apply(store, sim_world)
         });
     }
-    fn formation(store: &WorldStore, kind: i32) {
+    fn formation(store: &WorldStore, kind: FormationKind) {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
-        Record::new(FORM, &mut fields).set_i32(1, kind);
+        Record::new(FORM, &mut fields).set_i32(1, kind as i32);
         let order = AcceptedCommand::decode(1, FORM, &mut fields).unwrap();
         store.update(|w| order.apply_in(w));
     }
@@ -304,7 +307,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
     select(&source, SELECT, B);
     select(&source, RECALL, 0);
     source.update(|sim_world| FastSelection::copy_local(&source, sender, sim_world));
-    formation(&source, 6);
+    formation(&source, FormationKind::InwardCircle);
     source.update(|w| {
         let active = w.player(slot()).unwrap().objects.active_group;
         let handle = w.groups().get(active).unwrap().formation;
@@ -339,17 +342,17 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
             let active = w.groups().get(p.active_group).unwrap();
             assert_eq!(active.formation, saved.formation);
             let f = formation_fields_in(w, active.formation);
-            assert_eq!((f.kind, f.center, f.min_radius), (6, [5., 7., 11.], 2.5));
+            assert_eq!((f.kind, f.center, f.min_radius), (FormationKind::InwardCircle, [5., 7., 11.], 2.5));
         });
         assert_eq!(save(store), bytes);
         check(store, [vec![A, B], vec![], vec![]], [6, 3]);
-        formation(store, 3);
+        formation(store, FormationKind::StaggeredLine);
         select(store, SELECT, B);
         select(store, RECALL, 0);
         store.inspect(|w| {
             let p = &w.player(slot()).unwrap().objects;
             let active = w.groups().get(p.active_group).unwrap();
-            assert_eq!(formation_fields_in(w, active.formation).kind, 3);
+            assert_eq!(formation_fields_in(w, active.formation).kind, FormationKind::StaggeredLine);
             assert_eq!(active.units, [w.units().get_by_saved(SavedUnitId::new(A)).unwrap().key().unwrap()]);
         });
     }

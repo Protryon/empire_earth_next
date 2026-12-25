@@ -102,18 +102,18 @@ fn clip_and_clamp_keep_points_on_the_map() {
 #[test]
 fn step_waits_jumps_and_advances() {
     let mut s = EeGfxCameraStep { fraction: 1.0, rate: 1.0, wait: 1.0, waited: 0.5, changed: false, locked: true };
-    assert_eq!(step(&mut s, 0.25), CAMERA_STEP_DONE);
+    assert_eq!(step(&mut s, 0.25), CameraAction::Stay);
     assert_eq!(s.waited, 0.75);
     s.waited = 1.0;
-    assert_eq!(step(&mut s, 0.25), CAMERA_STEP_NEXT_KEY);
+    assert_eq!(step(&mut s, 0.25), CameraAction::NextKey);
     s.locked = false;
-    assert_eq!(step(&mut s, 0.25), CAMERA_STEP_DONE);
+    assert_eq!(step(&mut s, 0.25), CameraAction::Stay);
     s.changed = true;
-    assert_eq!(step(&mut s, 0.25), CAMERA_STEP_VIEW);
+    assert_eq!(step(&mut s, 0.25), CameraAction::Show);
     assert!(!s.changed);
     s.fraction = 0.5;
     s.rate = 4.0;
-    assert_eq!(step(&mut s, 0.25), CAMERA_STEP_VIEW);
+    assert_eq!(step(&mut s, 0.25), CameraAction::Show);
     assert_eq!(s.fraction, 1.0);
 }
 

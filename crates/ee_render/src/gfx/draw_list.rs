@@ -24,10 +24,7 @@ use crate::gfx::effect_op::EeGfxGraphicFacts;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{MeshTriangle, MeshVertex};
-use crate::gfx::raster::{
-    EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont, EE_GFX_SPRITE_BLENDED,
-    EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
-};
+use crate::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont};
 #[cfg(test)]
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
@@ -161,23 +158,13 @@ impl std::fmt::Display for BuildOp {
     }
 }
 
-/// Which effect batch a sprite goes to (`AddGlowSprite`: the camera batch, `AddGroundSprite`, `AddBlendedSprite`).
+/// What an effect's quad is: a glow that faces the camera, added to what is behind it, one that lies on the ground, or
+/// one that faces the camera and is blended over what is behind it. Its number stands in the log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpriteKind {
     Glow,
     Ground,
     Blended,
-}
-
-impl SpriteKind {
-    /// Its number in the log (`EE_GFX_SPRITE_*`).
-    pub fn raster_kind(self) -> u32 {
-        match self {
-            SpriteKind::Glow => EE_GFX_SPRITE_GLOW,
-            SpriteKind::Ground => EE_GFX_SPRITE_GROUND,
-            SpriteKind::Blended => EE_GFX_SPRITE_BLENDED,
-        }
-    }
 }
 
 /// A camera-facing or ground sprite of the effect batches (`sprite`).
@@ -548,7 +535,7 @@ impl DrawList<'_> {
     }
     pub fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
         self.state().blending = (source, destination);
-        self.note(|| format!("blend {} {}", source as u32, destination as u32));
+        self.note(|| format!("blend {source:?} {destination:?}"));
     }
     pub fn set_shading_source(&mut self, source: ShadingSource) {
         self.state().shading = source;
@@ -571,7 +558,7 @@ impl DrawList<'_> {
 
     /// The states of `look`, and the alpha reference of the graphic object of `g`.
     pub fn look(&mut self, look: Look, g: &EeGfxGraphicFacts) {
-        self.set_alpha_ref(g.alpha_reference());
+        self.set_alpha_ref(g.alpha_ref);
         self.set_zbuffer(look.depth);
         self.set_blending(look.blending.0, look.blending.1);
         self.set_shading_source(look.shading);
@@ -1016,7 +1003,7 @@ impl DrawItem {
                 let (p, k) = (s.position, s.color);
                 format!(
                     "sprite {} {} {} {} color {} {} {} rotation {} size {} {} {} {}",
-                    s.kind.raster_kind(),
+                    s.kind as u32,
                     p.x,
                     p.y,
                     p.z,

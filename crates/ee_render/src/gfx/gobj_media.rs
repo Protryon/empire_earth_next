@@ -1,8 +1,6 @@
-//! `EEGraphicObject`'s media (EEGraphicObject.cpp 0xd85ed LoadMedia, 0xd907e UnloadMedia, 0xd8b09 LoadTexture,
-//! 0xd76a1 CollectParts; the graphics + LLE cluster's third round): the first use loads the shared model, the shadow
-//! model and texture, each part's texture and model (the animated parts that share frames with the frames their
-//! model shares), the sounds and the part scan; the last use releases them in the
-//! original's order.
+//! A graphic object's media: the first use loads the shared model, the shadow model and texture, each part's texture
+//! and model (the animated parts that share frames with the frames their model shares), the sounds and the part scan;
+//! the last use releases them in the original's order.
 //!
 //! The row's definition never changes. What a load leaves is in [`LoadedGraphic`], behind the row's own lock.
 
@@ -232,7 +230,7 @@ impl PartSink for GraphicParts {
     }
 }
 
-/// `CollectParts(model, parent)` (0xd76a1): the model under the parent's transformation, then its sub-models under
+/// `CollectParts(model, parent)`: the model under the parent's transformation, then its sub-models under
 /// that one, depth first (`info`: a model's record).
 pub fn collect_parts(
     models: &impl PartModels<ModelHandle>,

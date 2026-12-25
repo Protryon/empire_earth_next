@@ -78,8 +78,7 @@ pub struct EeGfxGraphicFacts {
     pub flag1: bool,
     /// ms
     pub duration: u32,
-    /// the graphic effect has its graphic object, and that object's alpha reference
-    pub has_object: bool,
+    /// the alpha that a texel must have to be drawn: the graphic object's, 0 without one
     pub alpha_ref: f32,
     /// `GetTickSeconds`, `GetTickTime`
     pub tick_seconds: f32,
@@ -124,15 +123,4 @@ pub struct EeGfxGraphicFacts {
     pub ends_with_unit: bool,
     pub emit_spread: f32,
     pub emit_flat: bool,
-}
-
-impl EeGfxGraphicFacts {
-    /// The alpha that a texel must have to be drawn: the graphic object's, 0 without one.
-    pub fn alpha_reference(&self) -> f32 {
-        if self.has_object {
-            self.alpha_ref
-        } else {
-            0.0
-        }
-    }
 }

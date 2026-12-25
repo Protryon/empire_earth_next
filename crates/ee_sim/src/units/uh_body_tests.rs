@@ -510,7 +510,7 @@ fn research_uses_the_registered_nodes_own_class() {
     world.unit_classes_mut().insert(crate::ids::ClassId::new(7), class);
     let props = ResearchProperties::from_node(&world, node);
     assert!(props.hero && props.makes_unit);
-    assert_eq!(props.kind, 4);
+    assert_eq!(props.kind, Some(crate::tech_tree_ids::EETechKind::kTechKindWonder));
     world.tech_mut().data_mut(data).unwrap().fields.unit_class = Some(crate::ids::ClassId::default());
     assert!(!ResearchProperties::from_node(&world, node).hero);
 }

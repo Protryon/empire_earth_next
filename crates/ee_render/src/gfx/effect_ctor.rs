@@ -1,12 +1,8 @@
-//! The effects' constructors by the manager's entry points (the original leaves' of the graphic effect's kind; in
-//! Rust since the graphics + LLE cluster's second round, from `EEEffectHost.cpp`): each attaches the effect to its
-//! unit and graphic effect (`effect_obj.rs`), puts the entry's points, units and the unit's reads into its record and
-//! calls its class's constructor (`effect_live.rs`). The units, their classes, stats, owners and
-//! physical models are read through `ee_sim::world`'s views and `effect_reads.rs`' layout; the simulation resolves
-//! weapon and attack points from the session model records and records CBEW.
+//! How an effect is made: each attaches to its unit and its graphic effect (`effect_obj.rs`), takes the points, the
+//! units and what is read of the unit into its record, and starts as its kind does (`effect_live.rs`). The units, their
+//! classes, stats, owners and physical models are read through `ee_sim::world`'s views and `effect_reads.rs`.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
-#![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use ee_data::known;
@@ -208,8 +204,7 @@ fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: 
     }
     if kind == GraphicKind::DECAL {
         let f = token.graphic(obj::graphic_effect_of(e)).fields();
-        let n =
-            EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1 as i32, flag1: f.flag1 };
+        let n = EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1, flag1: f.flag1 };
         let ground =
             crate::gfx::effect_particle::EeGfxParticleGround::Terrain(crate::gfx::effect_reads::terrain(sim_world));
         edit(e, |r| {

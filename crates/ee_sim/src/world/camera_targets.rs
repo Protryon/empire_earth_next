@@ -3,8 +3,23 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::geom::viewport::GeViewport;
+use crate::ids::SavedUnitId;
 
+/// The number of an empty slot: no unit has it.
 const NONE: u32 = u32::MAX;
+
+/// The two units that the camera can hold on to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraSlot {
+    /// The unit it stays over.
+    Focus,
+    /// The unit it looks at.
+    Facing,
+}
+
+impl CameraSlot {
+    pub const ALL: [Self; 2] = [Self::Focus, Self::Facing];
+}
 
 /// The camera as sounds are placed by it: a copy the game refreshes when an update of the World begins.
 #[derive(Clone, Copy, Debug, Default)]
@@ -99,18 +114,18 @@ impl CameraTargets {
         self.max_zoom.store(zoom.to_bits(), Ordering::Relaxed);
     }
 
-    pub fn unit(&self, slot: u32) -> u32 {
-        self.ids[usize::from(slot != 0)].load(Ordering::Relaxed)
+    pub fn unit(&self, slot: CameraSlot) -> Option<SavedUnitId> {
+        SavedUnitId::from_record(self.ids[slot as usize].load(Ordering::Relaxed) as i32)
     }
-    pub fn set_unit(&self, slot: u32, id: u32) {
-        self.ids[usize::from(slot != 0)].store(id, Ordering::Relaxed);
+    pub fn set_unit(&self, slot: CameraSlot, id: Option<SavedUnitId>) {
+        self.ids[slot as usize].store(id.map_or(NONE, SavedUnitId::raw), Ordering::Relaxed);
     }
 
     /// The physics thread drops the reference immediately. The camera owner
     /// clears its facing point before next reading the camera record.
-    pub fn release(&self, slot: u32, drop_reference: impl FnOnce(u32)) {
+    pub fn release(&self, slot: CameraSlot, drop_reference: impl FnOnce(SavedUnitId)) {
         let id = self.unit(slot);
-        if id != NONE {
+        if let Some(id) = id {
             drop_reference(id);
         }
         self.finish_release(slot, id);
@@ -118,11 +133,11 @@ impl CameraTargets {
 
     /// A last holder can run a destructor after the world is released.
     /// Leave the slot visible until that destructor has returned.
-    pub(crate) fn finish_release(&self, slot: u32, id: u32) {
-        if id != NONE {
-            self.set_unit(slot, NONE);
+    pub(crate) fn finish_release(&self, slot: CameraSlot, id: Option<SavedUnitId>) {
+        if id.is_some() {
+            self.set_unit(slot, None);
         }
-        if slot != 0 {
+        if slot == CameraSlot::Facing {
             self.reset_target.store(true, Ordering::Release);
         }
     }
@@ -162,15 +177,17 @@ mod tests {
         let targets = &a.shared.camera;
         targets.set_following(true);
         targets.set_free(true);
-        targets.set_unit(0, 12);
-        targets.set_unit(1, 12);
-        targets.release(0, |id| assert_eq!((id, targets.unit(0)), (12, 12)));
+        let (focus, facing) = (CameraSlot::Focus, CameraSlot::Facing);
+        let twelve = SavedUnitId::new(12);
+        targets.set_unit(focus, Some(twelve));
+        targets.set_unit(facing, Some(twelve));
+        targets.release(focus, |id| assert_eq!((id, targets.unit(focus)), (twelve, Some(twelve))));
         assert!(!targets.take_target_reset());
-        assert_eq!(targets.unit(1), 12);
-        targets.release(1, |id| assert_eq!((id, targets.unit(1)), (12, 12)));
+        assert_eq!(targets.unit(facing), Some(twelve));
+        targets.release(facing, |id| assert_eq!((id, targets.unit(facing)), (twelve, Some(twelve))));
         assert!(targets.take_target_reset());
         assert!(!targets.take_target_reset());
-        assert_eq!((targets.unit(0), targets.unit(1)), (NONE, NONE));
+        assert_eq!((targets.unit(focus), targets.unit(facing)), (None, None));
         assert!(!b.shared.camera.free() && !b.shared.camera.following());
     }
 }

@@ -1232,7 +1232,7 @@ impl WorldCell {
                         b"",
                         &text,
                         crate::menu::chat_log_ffi::ChatDuration::Fixed(duration_ms),
-                        1,
+                        crate::menu::chat_log::ChatKind::Scenario,
                     );
                 }
                 Output::ScenarioSoundFile(path) => {

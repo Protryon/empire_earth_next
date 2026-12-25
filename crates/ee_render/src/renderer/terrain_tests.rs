@@ -8,7 +8,8 @@ use super::terrain::*;
 use super::terrain_pass::TerrainPass;
 use super::test_gpu;
 use super::textures::{Image, TextureLibrary, TextureLoad, Textures};
-use crate::renderer::terrain_visible::{GeVisiblePolygon, GeVisibleVertex, VisiblePlan};
+use crate::renderer::terrain_visible::{CliffPoint, PlanPolygon, TerrainVertex, VisiblePlan};
+use crate::renderer::terrain_volume::TileRow;
 use ee_base::math::types::Ge3DPoint;
 
 /// A grid of points: heights `z(x, y)`, normals up, colour `color`, every point there but those in `missing`.
@@ -205,23 +206,20 @@ fn polygons_are_drawn_by_material_in_the_map_s_order_without_the_invisible_ones(
 
 #[test]
 fn the_plan_s_corners_are_map_points_skirts_and_cliffs() {
-    let vertex = |kind, a, b| GeVisibleVertex { kind, a, b };
     let plan = VisiblePlan {
-        rows: vec![5, 10, 12],
+        rows: vec![TileRow { y: 5, first: 10, last: 12 }],
         bottom_left_x: 10,
         bottom_left_y: 5,
         tile_width: 2,
         tile_height: 0,
-        terrain_polygons: vec![GeVisiblePolygon {
-            vertices: [vertex(0, 1, 0), vertex(2, 0, 0), vertex(3, 0, 0)],
+        terrain_polygons: vec![PlanPolygon {
+            vertices: [TerrainVertex::Point([1, 0]), TerrainVertex::Skirt(0), TerrainVertex::Cliff(0)],
             alpha: [1.0, -1.0, 0.5],
-            uv: [[0.5; 2]; 3],
-            uv_set: 0,
+            uv: None,
             material: 4,
         }],
         edge_points: vec![Ge3DPoint { x: 1.0, y: 2.0, z: -3.0 }],
-        cliff_points: vec![Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 }],
-        cliff_links: vec![2, 1],
+        cliffs: vec![CliffPoint { at: Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 }, follows: [2, 1] }],
         ..VisiblePlan::default()
     };
     let p = plan_polygons(&plan)[0];
@@ -231,7 +229,7 @@ fn the_plan_s_corners_are_map_points_skirts_and_cliffs() {
     );
     assert_eq!(p.color, [CornerColor::Lit, CornerColor::Black, CornerColor::White]);
     assert_eq!(p.visibility, [Some((11, 5)), None, Some((12, 6))], "a cliff follows its terrain point");
-    assert_eq!(p.uv, [[0.0; 2]; 3], "a skirt's leftover coordinates: untextured, read as 0");
+    assert_eq!(p.uv, [[0.0; 2]; 3], "a skirt has no texture");
     assert_eq!((p.alpha, p.material), ([1.0, -1.0, 0.5], 4));
     assert_eq!(plan_window(&plan, (100, 100)), Some(PointRect { x: 10, y: 5, w: 4, h: 2 }));
     assert_eq!(plan_window(&plan, (12, 100)), Some(PointRect { x: 10, y: 5, w: 2, h: 2 }), "cut to the grid");

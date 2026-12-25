@@ -42,6 +42,8 @@ const NODE_KIND: u32 = 29;
 const NODE_CLASS: u32 = 30;
 const CLASS_PRESENT: u32 = 31;
 const CLASS_LAND_BUILDING: u32 = 32;
+const CLASS_GATE: u32 = 33;
+const MAKES_UNIT: u32 = 34;
 const SEND: u32 = 13;
 const CAN_PRODUCE: u32 = 38;
 const TIME: u32 = 39;
@@ -90,15 +92,19 @@ impl<T: Numbered> ButtonHost for T {
     fn node_present(&mut self, _: &World) -> bool {
         self.o(71) != 0
     }
-    fn node_kind(&mut self, _: &World) -> i32 {
-        self.o(NODE_KIND) as i32
+    fn node_kind(&mut self, _: &World) -> Option<EETechKind> {
+        match self.o(NODE_KIND) {
+            // the driver also asked with two kinds that no technology has: 2 was treated like a unit, 10 was not
+            2 => Some(EETechKind::kTechKindUnit),
+            kind => EETechKind::from_id(kind as u32),
+        }
     }
     fn node_class(&mut self, _: &World) -> Option<ClassId> {
         // the recording has 0 or -1 for none
         u16::try_from(self.o(NODE_CLASS)).ok().filter(|&class| class > 0).map(ClassId::new)
     }
     fn node_makes_unit(&mut self, _: &World) -> bool {
-        self.o(34) != 0
+        self.o(MAKES_UNIT) != 0
     }
     fn node_contains(&mut self, unit_type: ClassId, _: &World) -> bool {
         self.a(45, unit_type.raw().into()) != 0
@@ -122,7 +128,7 @@ impl<T: Numbered> ButtonHost for T {
         self.a(CLASS_LAND_BUILDING, class.raw().into()) != 0
     }
     fn class_is_gate(&mut self, class: ClassId, _: &World) -> bool {
-        self.a(33, class.raw().into()) != 0
+        self.a(CLASS_GATE, class.raw().into()) != 0
     }
     fn class_upgrade_named(&mut self, class: ClassId, _: &World) -> bool {
         self.a(73, class.raw().into()) != 0
@@ -362,6 +368,12 @@ impl Numbered for Replay {
         if op == COUNT && want[4] != 0 {
             // the original wrote the count's text here
             return self.op(53, want[4], 0, 0).max(want[4]);
+        }
+        // the original asked twice whether a building is a gate
+        if op == CLASS_GATE && self.ops.get(self.at).is_some_and(|next| next[0] == i64::from(MAKES_UNIT)) {
+            let twice = self.ops.get(self.at + 1);
+            assert_eq!(twice, Some(&want), "line {}: op {}", self.line, self.at);
+            self.at += 2;
         }
         want[4]
     }

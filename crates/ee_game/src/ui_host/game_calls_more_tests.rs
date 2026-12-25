@@ -87,8 +87,8 @@ fn the_main_game() {
         .split_once("\nmain_form_close_menu(Formations)\nselected_group_take_formation(")
         .expect("post before closing the menu and handing off the formation");
     assert_eq!(sent.strip_prefix("send_change_formation("), Some(pending));
-    let of_type_3 = ee_sim::formations::units::Formation::new(3).expect("a formation of the menu");
-    assert_eq!(pending, format!("{of_type_3:?})"));
+    let staggered = ee_sim::formations::units::Formation::new(ee_sim::formations::FormationKind::StaggeredLine);
+    assert_eq!(pending, format!("{staggered:?})"));
     assert!(pending.contains("references: 1"));
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_MG_SHIFT, 1, 0, 0, 0, sim_world);

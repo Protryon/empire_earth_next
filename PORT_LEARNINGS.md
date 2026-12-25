@@ -49282,3 +49282,14 @@ A single run says little about a race. Thirty rounds of the same few steps in on
 - **Read the game's log first.** `--checksum-trace` is written through a buffer: its last line was 40 s of game time
   behind the place where the game really stood. Three stacks from different places of the main loop mean a paused game,
   not an endless loop.
+
+## Windows did not list or open files with letters outside ASCII (2026-12-24)
+
+- **Symptom:** none seen by a player yet; found by reading. On Windows a saved game, scenario or campaign named "Räuber"
+  or by a Korean word was not in its list, or was listed and could not be opened.
+- **Cause:** the directory search was `FindFirstFileA`, which gives names in the machine's code page. Everything else
+  takes a path for UTF-8 (`native_path`), as Linux and macOS do. A test on Linux could not see it.
+- **Fix:** one search on every system (`game_file::Search`, on `std::fs::read_dir`). The test
+  `a_name_outside_ascii_is_listed_opened_saved_and_deleted` runs on Windows too.
+- **Where else:** a Win32 call that ends in `A` and takes or gives a name. None that is left opens or lists a file.
+  `MessageBoxA` (`plat_core/message.rs`) can still show such a name with wrong letters.

@@ -8,6 +8,7 @@
 use crate::astar::kinds::MachineType;
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
+use crate::formations::FormationKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
@@ -72,7 +73,7 @@ pub fn formation_of_in(w: &World, g: GroupId) -> Option<FormationHandle> {
     w.groups().get(g)?.formation
 }
 
-pub(super) fn marker_formation(world: &World, group: GroupId) -> i32 {
+pub(super) fn marker_formation(world: &World, group: GroupId) -> FormationKind {
     let gr = world.groups().get(group).expect("live group handle");
     formations::formation_fields_in(world, gr.formation).kind
 }
@@ -80,17 +81,17 @@ pub(super) fn marker_formation(world: &World, group: GroupId) -> i32 {
 struct SelectedFormation;
 
 impl super::player::PlayerQuery for SelectedFormation {
-    type Output = i32;
+    type Output = Option<FormationKind>;
 
-    fn read(self, world: &World, player: Option<crate::ids::PlayerHandle>) -> i32 {
+    fn read(self, world: &World, player: Option<crate::ids::PlayerHandle>) -> Option<FormationKind> {
         let group = world.player_by_handle(player).expect("current player").objects.selected_group;
         let selected = world.groups().get(group).expect("live group handle");
-        formations::formation_fields_in(world, selected.formation).kind
+        selected.formation.map(|formation| formations::formation_fields_in(world, formation).kind)
     }
 }
 
 /// The local menu displays the player's selection, not the network selection.
-pub fn selected_formation_type(world: &World) -> i32 {
+pub fn selected_formation(world: &World) -> Option<FormationKind> {
     use super::player::PlayerQuery;
     SelectedFormation.query_in(world, super::player_units::Roster::Current)
 }
@@ -232,9 +233,11 @@ impl GroupUnit {
     }
 }
 
-/// A formation's saved state (its orientation, centre, heading and `b5c`).
+/// A formation in the save of an active group.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct FormationState {
+pub struct SavedFormation {
+    /// `None` for a number of the save that names no formation.
+    pub kind: Option<FormationKind>,
     pub orientation: [f32; 16],
     pub center: [f32; 3],
     pub heading: f32,
@@ -829,7 +832,8 @@ pub trait GroupHost: super::group_host::GroupWorld {
     }
 }
 
-const KEEP_FORMATION: u32 = 8;
+/// The number that a save has for a group without a formation.
+pub(super) const NO_FORMATION: u32 = 8;
 const OK: i32 = 0;
 /// `EESGUnitSorter`'s wounded share
 const WOUNDED: f32 = 0.1;
@@ -1864,15 +1868,11 @@ pub enum FormationOrder {
     /// after posting and closing the menu, since both may reenter UI code.
     Menu(formations::Formation),
     /// Network orders address the sender's active group, including its saved link.
-    Network { kind: i32, b5c: bool },
+    Network { kind: FormationKind, b5c: bool },
 }
 
 impl FormationOrder {
     pub(crate) fn apply_in(self, world: &mut World, player: PlayerHandle) {
-        // A type without a formation leaves the group in the one it has.
-        if matches!(self, Self::Network { kind, .. } if formations::Formation::new(kind).is_none()) {
-            return;
-        }
         GroupSetup::Order { player, order: self }.apply_in(world);
     }
 }
@@ -1926,7 +1926,7 @@ impl PlayerMutation for GroupSetup<'_> {
                 formations::replace_group_in(world, group, FormationSource::Shared(formation));
             }
             Self::Restore { group, saved: s } => {
-                let source = FormationSource::Saved { kind: s.formation_kind as i32, fields: s.formation };
+                let source = FormationSource::Saved(s.formation);
                 formations::replace_group_in(world, group, source);
                 let gr = world.groups_mut().get_mut(group).unwrap();
                 gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k, v.into())).collect();
@@ -2503,10 +2503,10 @@ fn closest_corner(c: &Cluster, p: (i64, i64)) -> (i64, i64) {
 /// `Load(major, minor, file)` (virtual): the formation kind (8 keeps it) and the unit ids (`RepairPointers` makes
 /// them units); a selection then its saved group's index. The first read error.
 pub(super) fn load<F: SaveIo + ?Sized>(world: &mut World, g: GroupId, file: &mut F) -> i32 {
-    let mut kind: u32 = KEEP_FORMATION;
+    let mut kind: u32 = NO_FORMATION;
     file.read_ulong(&mut kind);
-    if kind != KEEP_FORMATION {
-        GroupSetup::Assign { group: g, source: FormationSource::New(kind as i32) }.apply_in(world);
+    if let Some(kind) = FormationKind::from_id(kind) {
+        GroupSetup::Assign { group: g, source: FormationSource::New(kind) }.apply_in(world);
     }
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
@@ -2529,15 +2529,16 @@ pub(super) fn load<F: SaveIo + ?Sized>(world: &mut World, g: GroupId, file: &mut
     result
 }
 
-fn saved_formation_kind(world: &World, formation: Option<FormationHandle>) -> u32 {
-    formation.map_or(KEEP_FORMATION, |formation| formations::formation_fields_in(world, formation).kind as u32)
+fn formation_number(kind: Option<FormationKind>) -> u32 {
+    kind.map_or(NO_FORMATION, |kind| kind as u32)
 }
 
 /// `Save(major, minor, file)` (virtual): the formation kind (8 for none), the unit count and ids; a selection then
 /// its saved group's index (the last hot-key slot holding it, -1 for none). The first write error.
 pub(super) fn save<F: SaveIo + ?Sized>(world: &World, records: &impl GroupRecords, g: GroupId, file: &mut F) -> i32 {
     let group = group_in(world, g);
-    let mut result = file.write_ulong(saved_formation_kind(world, group.formation));
+    let kind = group.formation.map(|formation| formations::formation_fields_in(world, formation).kind);
+    let mut result = file.write_ulong(formation_number(kind));
     if result == OK {
         result = file.write_ulong(group.units.len() as u32);
     }
@@ -3654,8 +3655,7 @@ pub struct SavedRequest {
 pub struct SavedGroup {
     /// the id, whether the unit's `active_group` is this group
     pub units: Vec<(i32, bool)>,
-    pub formation_kind: u32,
-    pub formation: FormationState,
+    pub formation: Option<SavedFormation>,
     pub type_counts: Vec<(ClassId, i32)>,
     pub kind_flags: UnitKinds,
     pub action: EEUnitActionID,
@@ -3671,8 +3671,7 @@ impl Default for SavedGroup {
     fn default() -> Self {
         SavedGroup {
             units: Vec::new(),
-            formation_kind: KEEP_FORMATION,
-            formation: FormationState { b5c: true, ..Default::default() },
+            formation: None,
             type_counts: Vec::new(),
             kind_flags: UnitKinds::NONE,
             action: EEUnitActionID::kActionInvalid,
@@ -3714,8 +3713,7 @@ fn read_point<F: SaveIo + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32 {
 /// A single group is frozen before any file or path callbacks.
 struct ActiveSave {
     units: Vec<(i32, bool)>,
-    formation_kind: u32,
-    formation: Option<FormationState>,
+    formation: Option<SavedFormation>,
     counts: Vec<(ClassId, i64)>,
     kind_flags: UnitKinds,
     fields: EeUnitsActiveGroupFields,
@@ -3740,7 +3738,7 @@ impl ActiveSave {
             let f = formations::formation_fields_in(world, formation);
             let mut orientation = [0.0; 16];
             orientation.copy_from_slice(f.orientation.as_flattened());
-            FormationState { orientation, center: f.center, heading: f.heading, b5c: f.b5c }
+            SavedFormation { kind: Some(f.kind), orientation, center: f.center, heading: f.heading, b5c: f.b5c }
         });
         let requests = gr
             .requests
@@ -3752,7 +3750,6 @@ impl ActiveSave {
             .collect();
         ActiveSave {
             units,
-            formation_kind: saved_formation_kind(world, gr.formation),
             formation,
             counts: type_counts(world, g),
             kind_flags: gr.kind_flags,
@@ -3770,7 +3767,7 @@ impl ActiveSave {
             file.write_long(id);
             file.write_bool(member);
         }
-        file.write_ulong(self.formation_kind);
+        file.write_ulong(formation_number(self.formation.and_then(|f| f.kind)));
         if let Some(s) = self.formation {
             for &v in &s.orientation {
                 file.write_float(v);
@@ -3839,23 +3836,26 @@ pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedG
         g.units.push((id, member));
         i += 1;
     }
+    let mut kind = NO_FORMATION;
     if result == OK {
-        result = file.read_ulong(&mut g.formation_kind);
+        result = file.read_ulong(&mut kind);
     }
-    if result == OK && g.formation_kind != KEEP_FORMATION {
+    if result == OK && kind != NO_FORMATION {
+        let kind = FormationKind::from_id(kind);
+        let formation = g.formation.insert(SavedFormation { kind, b5c: true, ..Default::default() });
         let mut f = 0;
         while f < 16 && result == OK {
-            result = file.read_float(&mut g.formation.orientation[f]);
+            result = file.read_float(&mut formation.orientation[f]);
             f += 1;
         }
         if result == OK {
-            result = read_point(file, &mut g.formation.center);
+            result = read_point(file, &mut formation.center);
         }
         if result == OK {
-            result = file.read_float(&mut g.formation.heading);
+            result = file.read_float(&mut formation.heading);
         }
         if result == OK {
-            result = file.read_bool(&mut g.formation.b5c);
+            result = file.read_bool(&mut formation.b5c);
         }
     }
     if result == OK {
@@ -4417,7 +4417,7 @@ impl PlayerMutation for NewGroup<'_> {
                     group.fields.moves_together = false;
                     group.fields.is_special_attack = false;
                 }
-                group.formation = formations::formation_new_in(world, 0);
+                group.formation = Some(formations::formation_new_in(world, FormationKind::ShortLine));
                 group
             }
             Self::Detached(units) => {
@@ -4477,36 +4477,23 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     let slots = ResetGroups(player).apply_in(&mut world);
     let saved = slots.hot_keys[3];
     world.groups_mut().get_mut(slots.active.unwrap()).unwrap().saved_group = HotKeyLink::Group(saved.unwrap());
-    let pending = formations::Formation::new(3).unwrap();
+    let pending = formations::Formation::new(FormationKind::StaggeredLine);
     // The send may run the network order before the menu hands over its reference.
-    GroupSetup::Order { player, order: FormationOrder::Network { kind: 5, b5c: false } }.apply_in(&mut world);
-    assert_eq!(SelectedFormation.read(&world, Some(player)), 0);
+    GroupSetup::Order { player, order: FormationOrder::Network { kind: FormationKind::ShallowWedge, b5c: false } }
+        .apply_in(&mut world);
+    assert_eq!(SelectedFormation.read(&world, Some(player)), Some(FormationKind::ShortLine));
     let active = formation_of_in(&world, slots.active.unwrap());
     assert_eq!(formation_of_in(&world, saved.unwrap()), active);
     let fields = formations::formation_fields_in(&world, active);
-    assert_eq!(fields.kind, 5);
+    assert_eq!(fields.kind, FormationKind::ShallowWedge);
     assert!(!fields.b5c);
     GroupSetup::Order { player, order: FormationOrder::Menu(pending) }.apply_in(&mut world);
-    assert_eq!(SelectedFormation.read(&world, Some(player)), 3);
+    assert_eq!(SelectedFormation.read(&world, Some(player)), Some(FormationKind::StaggeredLine));
     let pending = formation_of_in(&world, slots.selected.unwrap());
     assert_ne!(active, pending);
     assert!(formations::formation_fields_in(&world, pending).b5c);
     assert_eq!(formation_of_in(&world, slots.active.unwrap()), active);
     assert_eq!(formation_of_in(&world, saved.unwrap()), active);
-}
-
-#[test]
-fn an_order_without_a_formation_keeps_the_group_s() {
-    let mut world = World::new();
-    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    let active = ResetGroups(player).apply_in(&mut world).active.unwrap();
-    FormationOrder::Network { kind: 5, b5c: true }.apply_in(&mut world, player);
-    let formation = formation_of_in(&world, active);
-    assert_eq!(formations::formation_fields_in(&world, formation).kind, 5);
-    for kind in [i32::MIN, -1, 8, i32::MAX] {
-        FormationOrder::Network { kind, b5c: false }.apply_in(&mut world, player);
-        assert_eq!(formation_of_in(&world, active), formation, "type {kind}");
-    }
 }
 
 #[test]
@@ -4575,7 +4562,7 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     use crate::units::kinds::ObjectKind;
     use crate::world::{unit::Unit, unit_class::UnitClass};
     let mut w = World::new();
-    let f = formations::formation_new_in(&mut w, 0);
+    let f = formations::formation_new_in(&mut w, FormationKind::ShortLine);
     let id = crate::ids::ClassId::new(1);
     let mut class = UnitClass::new();
     class.fields.max_velocity = 0.75;
@@ -4594,7 +4581,7 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     simple.unit.unit_class = Some(id);
     simple.unit.complex_unit = Some(link);
     let (_, s) = w.units_mut().insert(simple, false);
-    let g = w.groups_mut().alloc(Group { formation: f, units: [c, s, c].to_vec(), ..Default::default() });
+    let g = w.groups_mut().alloc(Group { formation: Some(f), units: [c, s, c].to_vec(), ..Default::default() });
     let layout = Arrange { group: g, center: [8., 9., 0.], facing: super::ag::FormationFacing::Current }
         .apply_in(&mut w)
         .unwrap();

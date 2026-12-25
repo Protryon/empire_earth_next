@@ -99,7 +99,7 @@ fn a_replay_logs_what_direct_calls_logged() {
 fn an_operation_without_reads_replays_its_items() {
     let mut x = LogRaster::default();
     let result = x.drawn(false, |l| {
-        l.model_scale(EeGfxModel::NULL, 0.5);
+        l.model_scale(EeGfxModel::None, 0.5);
         7
     });
     assert_eq!(result, 7);
@@ -182,7 +182,7 @@ fn a_list_s_pose_ends_with_it() {
     let mut next = x.list(true);
     next.model_draw(loaded, 1.0);
     next.model_draw(made, 1.0);
-    next.model_draw(EeGfxModel::NULL, 1.0);
+    next.model_draw(EeGfxModel::None, 1.0);
     assert_eq!(poses(&next), [(loaded, 1.0, 1.0), (made, 2.0, 1.0)]);
 }
 

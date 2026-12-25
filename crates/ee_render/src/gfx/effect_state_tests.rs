@@ -20,7 +20,7 @@ use crate::gfx::effect_parts::{load_plume, plume_new, plume_step, save_plume, Ee
 use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_smoke::{
     load_smoke, save_smoke, smoke_set_up, smoke_step, EeGfxEffectSmoke, EeGfxSmokeSetUp, EeGfxSmokeTick, SmokeHost,
-    EE_GFX_EFFECT_ACTION_DEAD,
+    SmokeUnit,
 };
 use ee_base::fs::FsWrite;
 use ee_base::math::um;
@@ -50,8 +50,7 @@ impl EffectParts for Parts {
 fn sample() -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
     r.base.handle = 77;
-    r.base.tile_x = 3;
-    r.base.tile_y = -1;
+    r.base.region = Some((3, -1));
     r.base.keeps_unit = true;
     r.base.transformation.m[0][3] = 12.5;
     r.base.transformation.m[2][1] = -0.25;
@@ -65,8 +64,8 @@ fn sample() -> EeGfxEffectRecord {
 fn new_records_hold_init_s_values() {
     let r = EeGfxEffectRecord::new(GraphicKind::MUZZLE_FLASH);
     assert_eq!(
-        (r.base.kind, r.base.handle, r.base.local_to, r.base.tile_x, r.base.tile_y),
-        (GraphicKind::MUZZLE_FLASH, 0, None, -1, -1)
+        (r.base.kind, r.base.handle, r.base.local_to, r.base.region),
+        (GraphicKind::MUZZLE_FLASH, 0, None, None)
     );
     assert!(!r.base.keeps_unit && r.base.saved);
     assert_eq!(r.base.transformation, identity());
@@ -75,8 +74,8 @@ fn new_records_hold_init_s_values() {
     s.base.saved = false;
     s.base.init();
     assert_eq!(
-        (s.base.handle, s.base.local_to, s.base.tile_x, s.base.keeps_unit, s.base.saved),
-        (0, None, -1, false, true)
+        (s.base.handle, s.base.local_to, s.base.region, s.base.keeps_unit, s.base.saved),
+        (0, None, None, false, true)
     );
     assert_eq!(s.base.kind, GraphicKind::SMOKE_GENERATOR);
 }
@@ -107,7 +106,7 @@ fn the_base_and_3d_save_in_the_original_s_order_and_types() {
     assert_eq!(load_3d(&mut back.base, &mut g), Ok(()));
     assert_eq!(load_smoke(of!(back, Smoke), &mut g), Ok(()));
     assert_eq!(out, EeGfxEffectLoaded { graphic_effect: Some(41), unit: Some(u32::MAX) });
-    assert_eq!((back.base.tile_x, back.base.tile_y, back.base.handle, back.base.keeps_unit), (3, -1, 77, true));
+    assert_eq!((back.base.region, back.base.handle, back.base.keeps_unit), (Some((3, -1)), 77, true));
     assert_eq!(
         (back.base.transformation, back.base.bounding_radius, own!(back, Smoke).time),
         (r.base.transformation, 1.75, 10.0)
@@ -127,7 +126,7 @@ fn a_failed_read_stops_where_the_original_does() {
     let mut out = EeGfxEffectLoaded::default();
     assert_eq!(load_base(&mut back.base, &mut g, &mut out), Err(Error::EndOfFile));
     assert_eq!(out, EeGfxEffectLoaded { graphic_effect: Some(5), unit: Some(5) });
-    assert_eq!((back.base.tile_x, back.base.handle), (3, 0));
+    assert_eq!((back.base.region, back.base.handle), (Some((3, -1)), 0));
     let mut g = TypedFile { items: f.items.clone(), fail_at: Some(0), ..Default::default() };
     let mut out = EeGfxEffectLoaded::default();
     assert_eq!(load_base(&mut EffectBase::new(GraphicKind(1)), &mut g, &mut out), Err(Error::EndOfFile));
@@ -381,7 +380,7 @@ fn decals_lie_level_or_hide_and_save() {
     let size = 1.0 + check.generate() * (3.0 - 1.0);
     let rot = check.generate() * 6.2831855;
     let a = *own!(r, Decal);
-    assert_eq!((a.size, a.rotation, a.hidden, a.age, a.kind, a.on_slope), (size, rot, 0.0, 0.0, 2, 0));
+    assert_eq!((a.size, a.rotation, a.hidden, a.age, a.kind, a.on_slope), (size, rot, 0.0, 0.0, 2, false));
     assert_eq!(a.corners[2], Ge3DPoint { x: 10.0 + size * 0.5, y: 10.0 + size * 0.5, z: 0.5 });
     assert_eq!(a.transformation.m[0][3], 10.0);
     // off the map: hidden, expired, no turn drawn
@@ -716,12 +715,8 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     assert_eq!((h.placed.len(), own!(r, Smoke).since_emit), (2, 0.0));
     // on a unit: the unit's position, its death ends it
     let mut u = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
-    let tu = EeGfxSmokeTick {
-        has_unit: true,
-        unit_position: Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 },
-        unit_command: EE_GFX_EFFECT_ACTION_DEAD,
-        ..t
-    };
+    let on = SmokeUnit { position: Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 }, dead: true, ..Default::default() };
+    let tu = EeGfxSmokeTick { unit: Some(on), ..t };
     assert_eq!(smoke_step(&rng, of!(u, Smoke), &tu, &mut h), Err(Stop::Ended));
     // the destruction smoke draws and counts down but places nothing
     let mut d = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
@@ -734,17 +729,14 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     assert_eq!((h.placed.len(), own!(d, Smoke).since_emit), (before, 150.0));
     // the damage smoke: below param 2's share, a puff per tag point at its interval
     let mut s = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);
+    let su = SmokeUnit { hit_points: 25, max_hit_points: 100, tag_points: Some(2), ..Default::default() };
     let ts = EeGfxSmokeTick {
         tick_time: 100.0,
-        has_unit: true,
-        hit_points: 25,
-        max_hit_points: 100,
+        unit: Some(su),
         shortest_interval: 100,
         longest_interval: 500,
         spread: 1.0,
         health_limit: 0.5,
-        has_tag_points: true,
-        tag_point_count: 2,
         ..Default::default()
     };
     // interval: lrintf(400 * 0.5 + 100) = 300
@@ -764,15 +756,28 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     assert_eq!(h.placed, want);
     assert_eq!(own!(s, Smoke).since_emit, 0.0);
     // healed past param 2's share, or dead: it ends
-    assert_eq!(smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { hit_points: 60, ..ts }, &mut h), Err(Stop::Ended));
     assert_eq!(
-        smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { unit_command: EE_GFX_EFFECT_ACTION_DEAD, ..ts }, &mut h),
+        smoke_step(
+            &rng,
+            of!(s, Smoke),
+            &EeGfxSmokeTick { unit: Some(SmokeUnit { hit_points: 60, ..su }), ..ts },
+            &mut h
+        ),
+        Err(Stop::Ended)
+    );
+    assert_eq!(
+        smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { unit: Some(SmokeUnit { dead: true, ..su }), ..ts }, &mut h),
         Err(Stop::Ended)
     );
     // time2 below time1: the unsigned difference. The interval rounds to 2^31 + 256, past the `long` range,
     // where the UCRT's lrintf answers 0 (ee_ge um.rs): it puffs at the unit at once
     let mut w = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);
-    let tw = EeGfxSmokeTick { shortest_interval: 500, longest_interval: 100, has_tag_points: false, ..ts };
+    let tw = EeGfxSmokeTick {
+        shortest_interval: 500,
+        longest_interval: 100,
+        unit: Some(SmokeUnit { tag_points: None, ..su }),
+        ..ts
+    };
     let before = h.placed.len();
     assert_eq!(smoke_step(&rng, of!(w, Smoke), &tw, &mut h), Ok(()));
     assert_eq!(h.placed.len(), before + 1);
@@ -874,7 +879,7 @@ fn a_failed_read_keeps_the_old_value() {
     // wave 7 (877a8bae1) read into a zeroed local and always stored it: a failed read wrote 0 over the value
     let mut f = ee_base::fs::MemoryBuffer::new(1000, true, 1);
     let (mut r, mut out) = (sample(), EeGfxEffectLoaded::default());
-    (r.base.tile_x, r.base.bounding_radius) = (-7, 2.5);
+    (r.base.region, r.base.bounding_radius) = (Some((-7, -1)), 2.5);
     let kept = r.clone();
     assert!(load_base(&mut r.base, &mut f, &mut out).is_err());
     assert_eq!(out, EeGfxEffectLoaded::default());
@@ -884,21 +889,21 @@ fn a_failed_read_keeps_the_old_value() {
     assert_eq!((f.write_u32(5), f.write_i32(3)), (Ok(()), Ok(())));
     f.set_position(0, 0).unwrap();
     assert!(load_base(&mut r.base, &mut f, &mut out).is_err());
-    assert_eq!((out, r.base.tile_x), (EeGfxEffectLoaded { graphic_effect: Some(5), unit: None }, 3));
+    assert_eq!(out, EeGfxEffectLoaded { graphic_effect: Some(5), unit: None });
     assert_eq!(
-        (r.base.tile_y, r.base.handle, r.base.keeps_unit),
-        (kept.base.tile_y, kept.base.handle, kept.base.keeps_unit)
+        (r.base.region, r.base.handle, r.base.keeps_unit),
+        (kept.base.region, kept.base.handle, kept.base.keeps_unit)
     );
 }
 
 #[test]
 fn records_are_made_changed_and_reset() {
     let mut r = EffectBase::new(GraphicKind::SMOKE_GENERATOR);
-    r.tile_x = 4;
+    r.region = Some((4, 0));
     r.handle = 9;
     assert_eq!(EffectBase::region_of(40.5, 3.0, 8), (5, 0));
     assert_eq!(EffectBase::region_of(47.9, 7.9, 8), (5, 0));
     r.transformation.m[0][0] = 3.0;
     r.init();
-    assert_eq!((r.handle, r.tile_x, r.transformation.m[0][0]), (0, -1, 3.0));
+    assert_eq!((r.handle, r.region, r.transformation.m[0][0]), (0, None, 3.0));
 }
