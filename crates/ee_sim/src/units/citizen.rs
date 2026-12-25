@@ -9,6 +9,8 @@ use crate::ids::{ClassId, GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uu_tiles::TileFootprint;
+#[cfg(test)]
+use crate::units::uu_tiles::TileSquare;
 use ee_data::known;
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
@@ -80,7 +82,7 @@ pub trait WoodSite: CitizenRecords {
     fn square_ring_tiles(&mut self, center: CzTile, radius: i32) -> Vec<CzTile>;
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
     fn unit_continent(&mut self, u: UnitHandle) -> u16;
-    fn block_takes(&mut self, u: UnitHandle, unit_type: ClassId, x: i32, y: i32, size: i32) -> bool;
+    fn block_takes(&mut self, u: UnitHandle, unit_type: ClassId, square: TileSquare) -> bool;
 }
 
 /// `FindWoodSite`: rings 2..9 around the citizen for a tile on its continent where a unit of the type fits.
@@ -94,7 +96,7 @@ pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type:
                 continue;
             }
             let continent = h.tile_continent(t[0], t[1]);
-            if h.unit_continent(u) != continent || !h.block_takes(u, unit_type, t[0], t[1], size) {
+            if h.unit_continent(u) != continent || !h.block_takes(u, unit_type, TileSquare::new(t, size)) {
                 continue;
             }
             return Some([t[0] as f32, t[1] as f32]);

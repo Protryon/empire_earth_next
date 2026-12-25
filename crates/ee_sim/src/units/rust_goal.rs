@@ -215,8 +215,8 @@ impl GoalPhase {
                                     Facing::Point(target) => {
                                         cu_more::face_point_target(game, Some(unit), target, sim_world)
                                     }
-                                    Facing::Square { x, y, size } => {
-                                        cu_more::face_toward_square(game, Some(unit), x, y, size, sim_world)
+                                    Facing::Square(square) => {
+                                        cu_more::face_toward_square(game, Some(unit), square, sim_world)
                                     }
                                 }
                             }

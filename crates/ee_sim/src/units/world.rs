@@ -12,6 +12,7 @@ use crate::unit_ids::EEUnitCategory;
 use crate::units::build::BuildHost;
 use crate::units::gather::GatherHost;
 use crate::units::rust_goal::EeUnitsBuildUnit;
+use crate::units::uu_tiles::TileSquare;
 use ee_data::known;
 
 /// the build/repair search radius (0x447404)
@@ -501,7 +502,7 @@ pub trait GatheringHost: WorldHost + GatherHost {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Facing {
     Point(Option<UnitHandle>),
-    Square { x: i32, y: i32, size: i32 },
+    Square(TileSquare),
 }
 
 /// Resolve the live resource after animation and tool release. The mining
@@ -563,11 +564,8 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
         let target = self.face?;
         let size = Query::Class(ClassField::TileSize).get(world, target) as i32;
         if size > 1 {
-            Some(Facing::Square {
-                x: Query::TileX.get(world, target) as i32,
-                y: Query::TileY.get(world, target) as i32,
-                size,
-            })
+            let tile = [Query::TileX.get(world, target) as i32, Query::TileY.get(world, target) as i32];
+            Some(Facing::Square(TileSquare::new(tile, size)))
         } else {
             Some(Facing::Point(Some(target)))
         }
@@ -887,7 +885,7 @@ mod gathering_tests {
         let mut c = crate::world::unit_class::UnitClass::new();
         c.fields.tile_size = 3;
         world.unit_classes_mut().insert(class, c);
-        assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Square { x: -3, y: 13, size: 3 }));
+        assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Square(TileSquare::new([-3, 13], 3))));
         assert_eq!(adopt(&mut world, None), None);
     }
 

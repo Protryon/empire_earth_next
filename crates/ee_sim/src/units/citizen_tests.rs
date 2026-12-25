@@ -161,8 +161,9 @@ impl WoodSite for Mock {
     fn unit_continent(&mut self, _u: UnitHandle) -> u16 {
         1
     }
-    fn block_takes(&mut self, _u: UnitHandle, _t: ClassId, x: i32, _y: i32, _s: i32) -> bool {
-        x > 12
+    fn block_takes(&mut self, _u: UnitHandle, _t: ClassId, square: TileSquare) -> bool {
+        assert_eq!(square.side, 1);
+        square.origin[0] > 12
     }
 }
 
