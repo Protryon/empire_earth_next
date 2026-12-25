@@ -317,7 +317,11 @@ assert(m.militia.fight[5] == 5000 and not m.militia.fight[4])
 assert(respond(m, 2900) == "")
 records[12].y = 12
 records[5].target = 11
+local write, response = print
+print = function(line) if line:find("siege.respond ", 1, true) then response = line end end
 assert(respond(m, 3000) == "6>11", "stay on the visible target without repeating orders")
+print = write
+assert(response and response:find("sent=1 cavalry=2 selected=2 continuing=1 eligible=3", 1, true), response)
 blocked[18] = true
 assert(respond(m, 6000) == "5,6>12", "switch away from an unreachable gun")
 raiders = {10}

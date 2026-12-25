@@ -647,9 +647,9 @@ function M.counter_siege(view, memory)
         if a.travel ~= b.travel then return a.travel < b.travel end
         return a.unit.id < b.unit.id
     end)
-    local sent = math.min(#available, SIEGE_FORCE)
+    local selected = math.min(#available, SIEGE_FORCE)
     local orders, riders = {}, 0
-    for i = 1, sent do
+    for i = 1, selected do
         local u = available[i].unit
         if available[i].mounted then riders = riders + 1 end
         if u.action ~= "attack" or u.target ~= target.id then
@@ -670,14 +670,17 @@ function M.counter_siege(view, memory)
             memory.siege_last = nil
             print(string.format("classic_lua siege.blocked target=%d", target.id))
         end
-        print(string.format("classic_lua siege.respond target=%d type=%s sent=%d cavalry=%d", target.id, target.type,
-            sent, riders))
+        -- Count only the accepted new order as sent. The whole selection
+        -- (including its cavalry count) can include troops already on target.
+        print(string.format("classic_lua siege.respond target=%d type=%s sent=%d cavalry=%d"
+            .. " selected=%d continuing=%d eligible=%d", target.id, target.type,
+            n, riders, selected, selected - #orders, #available))
     end
     -- Army.step respects the militia's temporary assignments.
     local mi = memory.militia or {}
     memory.militia = mi
     mi.fight = mi.fight or {}
-    for i = 1, sent do
+    for i = 1, selected do
         local id = available[i].unit.id
         mi.fight[id] = math.max(mi.fight[id] or 0, view.time + 5000)
     end

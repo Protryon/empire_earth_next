@@ -65,11 +65,25 @@ can still involve workers.
 
 ## Counterattack work list
 
-The game recorded 27 `siege.respond` decisions on seven guns. In 25
-of them the selected detachment was one unit. A repeated order can
-involve the same unit. No `siege.form` appeared in this game. Credit
-the direct response for going after the guns. The log does not show
-a staged cavalry flank.
+The game recorded 27 `siege.respond` decisions on seven guns. All 27
+correspond to accepted single-unit attack orders, involving 17 distinct
+units. In 25 decisions the selection was also one unit. Twice a second
+unit was already attacking that gun. The log shows a direct response
+and no staged cavalry flank (`siege.form`). A single new order can join
+an ongoing fight. It tells us little about how many soldiers reach
+the gun at the same time.
+
+Classic now reports the accepted count as `sent`, the full selection as
+`selected`, the number already on target as `continuing` and the available
+pool as `eligible`. The `cavalry` count still covers the entire selection.
+Older logs used `sent` for the selection. Match each decision to the
+preceding accepted attack at the same time for that player and target.
+
+Four full games chosen for frequent responses (1954 seat 2, 1951 seat 2,
+1961 seat 1 and 1952 seat 2) gave 286 selections across 164 responses.
+The engine accepted 208 new orders, with 120 single-unit commands.
+These totals include melee siege. Replaying the same four openings with
+the extra fields reproduced every tick and every other byte of the logs.
 
 1. Test counterattacks that wait for reinforcements, including under
    fire. Replay immediate orders against a short wait for a minimum
@@ -94,6 +108,9 @@ numeric aggregates for both players. It never writes the chat.
 p=tools/classic_ai/pilots/recovery
 python3 -IB "$p"/playtest_economy.py playtest "$HOME/game-5.log" "$out/game5.csv" \
     --ai 2 --edges 0 20 30 45 55 60 65 70 75 85 90 95 105 120 135
+python3 -IB tools/classic_ai/counter_orders.py "$HOME/game-5.log" --seat 2
+# For a logging-only replay, each directory must also contain ticks.
+python3 -IB tools/classic_ai/counter_orders.py "$new/game.log" --compare "$old/game.log" --seat 2
 ```
 
 ## What is the cost of staying at work?
