@@ -149,3 +149,31 @@ After merging Classic's pursuit checks at `0cc0aa3ece`, both game profiles built
 10,652 tests passed with 10 ignored. The same six games matched on all 18,516 ticks and
 30,508 AI trace lines. Both late games, the editor replay, the 28 scenarios and the eight
 live exercises passed again.
+
+## Batches 42 through 49
+
+- [Workspace lints](rust-base1.md#workspace-lints-batch-42) now cover all targets of 16 crates.
+  The pass removed 1,454 redundant casts. The [screen module index](screens-modules.md) follows
+  the moves to `hud_controls`, `screen_actions` and `server_file`.
+- Each [menu](rust-game1.md#per-screen-menu-state-batch-43) owns its save and first-press flags
+  and its briefing. A single [lobby state](rust-game1.md#lobby-window-batch-48) now distinguishes
+  a hidden lobby from a closed one. The game has three fewer thread locals and one fewer atomic.
+- [Tile steps](rust-paths1.md#tile-searches-batch-44) keep the optional parent separate from the
+  endpoints. The [order log](typed-handles.md#recording-orders-batch-46) uses distinct types for
+  a player, a unit class and a saved unit. The [editor](typed-interfaces.md#editor-map-updates-batch-47)
+  keeps the two different rectangle conventions for painting and cliffs. A [scenario text import](typed-operations.md#scenario-text-batch-49)
+  releases its world borrow while it waits for a translation.
+
+On Linux the staged build passed 10,666 tests with 10 ignored. Clippy passed on Linux and on the
+Windows and macOS targets. The replay matched all 9,358 lines and all 28 scenario checks passed.
+The six games matched batch 41 for 18,516 ticks and 31,675 AI trace lines. The two late games
+matched for another 2,744 ticks. All 32 restores, crossings and the run without weather passed.
+
+The two Rust builds agreed on every one of the 636 ordinary and 644 late capture digests. They both
+differed from the older C++ captures. All eight live exercises and all 27 core render views passed.
+A direct comparison with batch 41 passed all 102 UI checks. The same 51 checks on both builds
+differed from the older reference images on Linux. The images and thresholds stayed in place.
+
+With the latest Classic diagnostics, both profiles linked. The integration build passed 10,669
+tests with 10 ignored. The six games matched for 18,516 ticks and 30,508 AI trace lines. Both
+late games, all 28 scenarios, the editor replay and all eight live exercises passed.
