@@ -75,3 +75,36 @@ The checks used the same Classic scripts for both binaries.
   body, above the frozen region's 5% limit. The images and tolerances are unchanged.
 - The older C++ capture comparisons also failed on both builds. Comparing the two Rust builds directly gave
   identical digests for the oracle (636), late games (646), unit (636) and transport profiles (662).
+
+## Batch 36
+
+[Shared scenario messages](shared-messages.md) give every player the same wait, including players
+outside the audience. The host supplies the recording lengths. This adds the multiplayer order
+`VoiceLengths` (0xb1). Use the same build on all seats. A game with shared timing saves as 0.304.
+Ordinary games and the editor still write 0.303.
+
+Two repairs keep a running game intact on load. An empty command slot stays empty, and a surviving
+cloak cast keeps exactly one generated area, even after the unit's timer has cleared. Seed 3 saved at
+2,401 seconds now matches all 342 remaining command ticks through 2,700.25 seconds, both from the
+previous build's file and from the new one. See [the load investigation](../../PORT_LEARNINGS.md#a-saved-cloak-can-outlive-its-unit-timer-25-december-2026).
+
+The Windows error dialog uses the wide-character API for UTF-8 file names. The simulation owner
+report follows the split implementations and moved helpers again.
+
+Checks against the game after the LAN and player name fixes, on Linux, with the same AI scripts on
+both sides, included the following.
+
+- The Rust gate passed 10,633 tests with 10 ignored. Including the new loopback port test,
+  the integration build passed 10,634 with 10 ignored. Clippy passed on Linux and for the Windows and
+  macOS targets. The editor matched 9,358 lines and all 28 scenario cases passed.
+- Six full games matched for 18,516 command ticks and every AI decision. Two late games matched
+  for another 2,744 ticks. The six-setting save matrix,
+  18 ordinary restores, crossings and a game without weather passed.
+- All eight live exercises and all 27 core render views passed. The LAN dialogue driver checked all
+  three audiences, a recording available only to the host, both skip keys over an OK notice and a saved
+  queue. The two players matched at 754 ticks before returning to the lobby and 2,201 after the reload.
+  An Internet game on a local lobby server passed all 18 stages. The shared file was
+  262,313 bytes on both machines. The game resumed and both clients logged out.
+- Direct comparisons with the preceding Rust build matched all 2,608 capture digests. The counts were
+  636 for ordinary games, 644 for late games, 18 for effects, 682 for calamities and 628 for scenarios.
+  Both builds failed the older C++ comparisons. The reference files and thresholds are unchanged.
