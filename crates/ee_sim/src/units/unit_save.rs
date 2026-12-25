@@ -435,7 +435,7 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
         w.long(i64::from(TechnologyId::to_record(get!(cx, current_research)))),
         w.ulong(get!(cx, animation) as i64),
         w.ulong(get!(cx, current_physics_action) as i64),
-        w.ulong(get!(cx, current_physics_order) as i64),
+        w.ulong(i64::from(get!(cx, current_physics_order).raw())),
         w.ulong(get!(cx, facing) as i64),
         w.float(get!(cx, launch_yaw)),
     );

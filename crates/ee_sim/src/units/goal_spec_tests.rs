@@ -167,7 +167,7 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
     for (n, spec) in specs.iter().enumerate() {
         let trace = crate::units::dry::goal_trace(*spec);
         let plan = plan_of(spec).unwrap();
-        assert_eq!((trace.tag, trace.kind, plan.kind), (n as u32 + 1, kinds[n] as u8, kinds[n]));
+        assert_eq!((trace.constructor as u32, trace.kind, plan.kind), (n as u32 + 1, kinds[n] as u8, kinds[n]));
     }
 }
 

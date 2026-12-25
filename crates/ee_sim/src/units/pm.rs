@@ -44,6 +44,7 @@ use crate::ids::{ClassId, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
+use crate::world::unit_fields::TurnOrder;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -363,7 +364,7 @@ pub struct SteadyTurnInputs {
     pub accel: f32,
     pub max: f32,
     pub rate: f32,
-    pub order: u32,
+    pub order: TurnOrder,
     pub command: EEUnitActionID,
     pub location: GeTransformation,
 }
@@ -759,7 +760,7 @@ pub trait PmHost {
     fn steady_turn_inputs(&mut self, obj: UnitHandle, sim_world: &crate::World) -> SteadyTurnInputs {
         let stats = self.stats(obj, sim_world);
         let mut rate = 0.;
-        let mut order = 0;
+        let mut order = TurnOrder::Left;
         self.with_cx(
             obj,
             &mut |cx| {
@@ -1412,7 +1413,7 @@ pub(crate) fn turn_toward(
 ) -> (f32, f32, f32) {
     match k {
         Kind::Airplane | Kind::Spaceship => {
-            if rd!(sim_world, c, u, current_physics_order) == 5 {
+            if rd!(sim_world, c, u, current_physics_order) == TurnOrder::Ahead {
                 turn_toward_base(c, u, from, to, facing, sim_world)
             } else {
                 steady_turn(c, u, sim_world)
@@ -1582,7 +1583,7 @@ pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &crate::Worl
     let step = c.t.tick_seconds;
     let SteadyTurnInputs { accel, max, rate, order, command, location } = c.h.steady_turn_inputs(u.obj, sim_world);
     let current = heading(&location);
-    let t = physics::steady_turn(rate, current, step, accel, max, order as i32, command);
+    let t = physics::steady_turn(rate, current, step, accel, max, order, command);
     if c.h.noting() {
         let words = [
             bits(step),
@@ -1590,7 +1591,7 @@ pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &crate::Worl
             bits(max),
             bits(rate),
             bits(current),
-            order,
+            order.raw(),
             command as u32,
             bits(t.rate),
             bits(t.heading),

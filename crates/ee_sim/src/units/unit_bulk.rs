@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::TurnOrder;
 
 /// `ResetEEComplexUnit`'s heading of no initial contact (0x446db4).
 pub const EE_UNITS_NO_HEADING: f32 = -10000.0;
@@ -79,7 +80,7 @@ pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
         is_paid_for: input.paid_for,
         current_research: None,
         current_physics_action: 6,
-        current_physics_order: 5,
+        current_physics_order: TurnOrder::Ahead,
         ai_state: RESET_AI_STATE,
         growth: 1.0,
         ..EeUnitsComplexUnitFields::default()
@@ -251,7 +252,7 @@ pub fn dump(
     }
     let lines: [(&str, String); 22] = [
         ("CurrentPhysicsAction: ", format!("{:2}", cx.current_physics_action)),
-        ("CurrentPhysicsOrder:  ", format!("{:2}", cx.current_physics_order)),
+        ("CurrentPhysicsOrder:  ", format!("{:2}", cx.current_physics_order.raw())),
         ("Queued for delete:  ", format!("{:2}", b(&rts.is_queued_for_delete))),
         ("Ammunition:         ", format!("{:6}", cx.ammunition)),
         ("Animation:          ", format!("{:6}", cx.animation)),
