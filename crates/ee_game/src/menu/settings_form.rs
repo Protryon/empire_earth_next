@@ -47,8 +47,6 @@ crate::menu::menu_event::screen_events! {
     }
 }
 
-const GS_QUALITY_RADIOS: [Id; 6] =
-    [Id::QualityLowest, Id::QualityLow, Id::QualityMiddle, Id::QualityHigh, Id::QualityHighest, Id::QualityCustom];
 /// The test sound's four samples (`EEUIEGSETestSoundVolume`).
 const GS_TEST_SOUNDS: [u32; 4] = [0x34, 0x47, 0xa0, 0x17a];
 
@@ -322,19 +320,17 @@ fn read_graphics<H: SettingsHost>(host: &mut H) -> EeScreensGraphics {
     g
 }
 
-fn graphics_quality_of<H: SettingsHost>(host: &mut H) -> u32 {
-    graphics_quality(&read_graphics(host))
+fn graphics_quality_of<H: SettingsHost>(host: &mut H) -> Quality {
+    Quality::of(&read_graphics(host))
 }
 
-/// Checks a detail radio of a group (high, medium, low) by its level: 0 low, 1 medium, 2 high.
-fn check_detail<H: SettingsHost>(host: &mut H, radios: &[SettingsId; 3], level: i32) {
-    if (0..=2).contains(&level) {
-        host.check_radio(radios[(2 - level) as usize]);
-    }
+/// Checks a level's radio button of a group (high, medium, low).
+fn check_detail<H: SettingsHost>(host: &mut H, radios: &[SettingsId; 3], level: DetailLevel) {
+    host.check_radio(radios[level.radio_index()]);
 }
 
-fn set_graphics_quality<H: SettingsHost>(host: &mut H, quality: u32) {
-    let Some(preset) = quality_preset(quality) else { return };
+fn set_graphics_quality<H: SettingsHost>(host: &mut H, quality: Quality) {
+    let Some(preset) = quality.preset() else { return };
     for (i, &c) in CHECK_CONTROLS.iter().enumerate() {
         host.set_checkbox(c, preset.checks[i]);
     }
@@ -342,18 +338,18 @@ fn set_graphics_quality<H: SettingsHost>(host: &mut H, quality: u32) {
     check_detail(host, &EFFECT_RADIOS, preset.effect);
 }
 
-/// The quality combo box shows the preset the detail controls match (5: Custom); only a different selection is
+/// The quality combo box shows the preset the detail controls match, or Custom; only a different selection is
 /// set (the controls' events are queued: the two would set each other forever).
 fn port_show_quality<H: SettingsHost>(host: &mut H, state: &RefCell<SettingsForm>) {
     if state.borrow().quality_guard {
         return;
     }
     let quality = graphics_quality_of(host);
-    if host.combo_selection(Id::Quality) == Some(quality) {
+    if host.combo_selection(Id::Quality) == Some(quality.line()) {
         return;
     }
     state.borrow_mut().quality_guard = true;
-    host.combo_select(Id::Quality, quality);
+    host.combo_select(Id::Quality, quality.line());
     state.borrow_mut().quality_guard = false;
 }
 
@@ -394,7 +390,7 @@ fn port_show_video<H: SettingsHost>(host: &mut H, state: &RefCell<SettingsForm>,
     ] {
         host.show(control, false);
     }
-    for control in GS_QUALITY_RADIOS.into_iter().chain([Id::QualityStored]) {
+    for control in Quality::ALL.map(Quality::radio).into_iter().chain([Id::QualityStored]) {
         host.show(control, false);
     }
     port_show_quality(host, state);
@@ -644,10 +640,10 @@ fn show_graphics<H: SettingsHost>(host: &mut H, s: &EeScreensSettingsRecord) {
     check_detail(host, &MODEL_RADIOS, plan.model);
     check_detail(host, &EFFECT_RADIOS, plan.effect);
     host.set_checkbox(CHECK_CONTROLS[3], plan.checks[3]);
-    let radio = quality_radio(graphics_quality_of(host));
+    let quality = graphics_quality_of(host);
     host.show(Id::QualityCustom, false);
-    host.check_radio(GS_QUALITY_RADIOS[radio as usize]);
-    if radio == EE_SCREENS_QUALITY_CUSTOM {
+    host.check_radio(quality.radio());
+    if quality == Quality::Custom {
         host.show(Id::QualityCustom, true);
     }
 }
@@ -925,15 +921,15 @@ pub fn dispatch<H: SettingsActions>(
         SettingsEvent::QualityRadio => {
             // the clicked quality radio's preset
             let Some(id) = host.entity_id() else { return };
-            let Some(quality) = GS_QUALITY_RADIOS[..5].iter().position(|&radio| radio == id) else { return };
-            set_graphics_quality(host, quality as u32);
+            let Some(quality) = Quality::ALL.into_iter().find(|quality| quality.radio() == id) else { return };
+            set_graphics_quality(host, quality);
         }
         SettingsEvent::DetailChanged => {
             // checks the quality radio the detail controls match, or shows and checks Custom
-            let radio = quality_radio(graphics_quality_of(host));
+            let quality = graphics_quality_of(host);
             host.show(Id::QualityCustom, false);
-            let button = GS_QUALITY_RADIOS[radio as usize];
-            if radio == EE_SCREENS_QUALITY_CUSTOM {
+            let button = quality.radio();
+            if quality == Quality::Custom {
                 host.show(Id::QualityCustom, true);
             }
             if !host.radio(button) {
@@ -946,8 +942,9 @@ pub fn dispatch<H: SettingsActions>(
             if state.borrow().quality_guard {
                 return;
             }
-            let Some(quality) = host.combo_selection(Id::Quality).filter(|&quality| quality < 5) else { return };
-            if graphics_quality_of(host) == quality {
+            let picked = host.combo_selection(Id::Quality).and_then(|line| Quality::at(line as usize));
+            let Some(quality) = picked else { return };
+            if quality == Quality::Custom || graphics_quality_of(host) == quality {
                 return;
             }
             state.borrow_mut().quality_guard = true;

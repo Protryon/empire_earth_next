@@ -146,16 +146,14 @@ impl Form {
         }
         g
     }
-    fn quality(&self) -> u32 {
-        graphics_quality(&self.graphics())
+    fn quality(&self) -> Quality {
+        Quality::of(&self.graphics())
     }
-    fn check_detail(&mut self, radios: [Id; 3], level: i32) {
-        if (0..=2).contains(&level) {
-            self.check(radios[(2 - level) as usize].number());
-        }
+    fn check_detail(&mut self, radios: [Id; 3], level: DetailLevel) {
+        self.check(radios[level.radio_index()].number());
     }
-    fn set_quality(&mut self, q: u32) {
-        if let Some(p) = quality_preset(q) {
+    fn set_quality(&mut self, quality: Option<Quality>) {
+        if let Some(p) = quality.and_then(Quality::preset) {
             for k in 0..9 {
                 self.set(CHECK_CONTROLS[k].number(), p.checks[k]);
             }
@@ -167,23 +165,23 @@ impl Form {
         if !self.present(123) || self.guard {
             return;
         }
-        let q = self.quality();
+        let q = self.quality().line();
         if self.sel[&123] != NONE && self.sel[&123] == q as i64 {
             return;
         }
         self.select(123, q as i64);
     }
     fn radio_of_quality(&mut self, show_after_check: bool) {
-        let radio = quality_radio(self.quality());
+        let quality = self.quality();
         self.mode(72, 0);
-        let button = 67 + radio;
+        let button = quality.radio().number();
         if show_after_check {
             self.check(button);
-            if radio == EE_SCREENS_QUALITY_CUSTOM {
+            if quality == Quality::Custom {
                 self.mode(72, 1);
             }
         } else {
-            if radio == EE_SCREENS_QUALITY_CUSTOM {
+            if quality == Quality::Custom {
                 self.mode(72, 1);
             }
             if !self.on[&button] {
@@ -256,13 +254,13 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
     }
     f.out.push(lines[0].to_string());
     f.out.push(f.state());
-    f.out.push(format!("  quality {}", f.quality()));
+    f.out.push(format!("  quality {}", f.quality().line()));
     let opline = lines[3];
     match op {
         0 => {}
         1 => {
             f.out.push(opline.to_string());
-            f.set_quality(opline[12..].parse().unwrap());
+            f.set_quality(opline[12..].parse().ok().and_then(Quality::at));
         }
         2 => {
             f.out.push(opline.to_string());
@@ -297,16 +295,16 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
             f.out.push(opline.to_string());
             let k: u32 = opline[7..].parse().unwrap();
             if k != 0 && (67..=71).contains(&k) {
-                f.set_quality(k - 67);
+                f.set_quality(Quality::at(k as usize - 67));
             }
         }
         5 => {
             f.out.push(opline.to_string());
             let s = f.sel[&123];
-            if !(f.guard || !f.present(123) || s == NONE || s >= 5 || f.quality() as i64 == s) {
+            if !(f.guard || !f.present(123) || s == NONE || s >= 5 || i64::from(f.quality().line()) == s) {
                 let g = f.guard;
                 f.guard = true;
-                f.set_quality(s as u32);
+                f.set_quality(Quality::at(s as usize));
                 f.guard = g;
             }
         }
@@ -367,7 +365,7 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
         }
     }
     f.out.push(f.state());
-    f.out.push(format!("  quality {}", f.quality()));
+    f.out.push(format!("  quality {}", f.quality().line()));
     Some(f.out)
 }
 
