@@ -743,7 +743,7 @@ pub(super) fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             let mut key: i64 = 0;
             if f.has_near {
-                let d = d2(r.x, r.y, f.x, f.y);
+                let d = wrapping_distance_squared([r.x, r.y], [f.x, f.y]);
                 if d > f.r.wrapping_mul(f.r) {
                     continue;
                 }
