@@ -182,7 +182,7 @@ position decision before anyone withdrew.
 
 We separated the orders in those eight positions. This is **selection
 on a change in behavior**. The totals below describe those fights.
-Use the 32 unfiltered pairs above for the result on new maps.
+Use the unfiltered pairs for the result on new maps.
 
 | Change | Towers destroyed | Guns lost | Our citizen deaths | Their citizen deaths | Change in exchange | Change in delivery lead |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -198,6 +198,54 @@ accounting for a tower's range helps the gun choose a safer tile
 when one exists. It can also leave the gun with a plain attack
 order. The last two rows show why a shot, a demolished tower and an
 army able to move on all need their own counts.
+
+## Repeat each new map with extra draws
+
+The [128 pairs on 1873–1888](results/classic_cover_confirm.csv) include
+the 32 normal starts above. Add one, five or ten draws at Copper in
+both arms, always from Prehistoric. This tests sensitivity to the
+stream on the same 16 maps. It does not add 96 independent maps.
+An order changed in 42 pairs.
+
+| Through the common sample | Previous | New | Difference |
+| --- | ---: | ---: | ---: |
+| Named gun damage against assigned towers | 231,487 | 249,496 | +18,009 |
+| Completed guard towers destroyed | 274 | 258 | −16 |
+| Last blow by a named gun | 101 | 101 | 0 |
+| Passage orders | 36 | 35 | −1 |
+| Guns lost | 83 | 85 | +2 |
+| Land citizens killed on our side | 9,704 | 9,799 | +95 |
+| Land citizens killed on their side | 9,690 | 9,369 | −321 |
+| Our workers | 14,474 | 14,405 | −69 |
+| Their workers | 14,524 | 14,635 | +111 |
+| Our army | 8,277 | 8,017 | −260 |
+| Military exchange | +17,840 | +43,640 | +25,800 |
+| Delivery lead | −124,455 | −166,138 | −41,683 |
+
+All [pair medians](results/classic_cover_confirm_effects.csv) were
+zero. Military exchange improved on 12 maps and declined on three.
+The mean change was +202 per pair and the median map change was
++114. Delivery lead improved on nine maps and declined on six.
+Its mean fell by 326 per pair although the median map improved
+by 27. Map 1887 accounted for 31,752 of the delivery loss, 69 of
+the extra citizen deaths and 234 of the missing enemy citizen
+kills. Leaving any single map out still gives more damage to
+assigned towers, fewer completed tower kills, better military
+exchange and a worse delivery lead.
+
+The [four continuations](results/classic_cover_confirm_finishes.csv)
+matched 42,176 checks and 284,239 events. Each turned into a win.
+Both policies finished with the same 24 wins, 24 losses and 80
+unresolved games. The development gain in tower kills did not
+repeat. The case for pulling the soldier back rests on the
+observed protection in the first minute and the fixed assaults.
+Keep measuring the ability to finish a siege and resume raiding.
+These games predate the correction to available counter units.
+
+To reproduce this larger set, take the coordinates from
+`classic_cover_confirm.csv` in place of `classic_cover_fresh.csv`
+in the fresh comparison below. Include the four continuations
+listed in the table linked above.
 
 ## Reproduction
 
