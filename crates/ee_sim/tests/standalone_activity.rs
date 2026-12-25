@@ -944,6 +944,76 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
 }
 
 #[test]
+fn group_gather_can_be_the_last_holder_of_a_retired_tree() {
+    use ee_sim::{
+        units::{
+            ffi::UnitLookup,
+            goal_calls,
+            group_host::GameGroups,
+            group_obj::{self, GroupHost, GroupList},
+        },
+        world::{group::GroupKind, Map},
+    };
+    const TREE: ClassId = known::unit::TREE_09_SPRUCE;
+    let tree = SavedUnitId::from_parts(slot(), 7);
+    let content = |w: &mut World| {
+        let mut class = UnitClass::new();
+        class.fields.unit_type = TREE;
+        class.fields.category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource;
+        w.unit_classes_mut().insert(TREE, class);
+    };
+    let source = registered();
+    source.update(|w| update_active_units(&source, w));
+    let (owner, actor, resource) = source.update(|w| {
+        content(w);
+        let mut u = Box::new(Unit::new(false));
+        u.rts.player = Some(slot());
+        u.rts.unit_id = tree.raw();
+        u.rts.object_kind = ObjectKind::Unit;
+        u.rts.tile_xy = Some([2, 1]);
+        u.unit.unit_class = Some(TREE);
+        u.unit.resource_type = ee_sim::game_ids::ResourceType::WOOD;
+        let (_, resource) = w.units_mut().insert(u, false);
+        (w.player_key(slot()), w.units().get_by_saved(SavedUnitId::new(A)).unwrap().key().unwrap(), resource)
+    });
+    let mut host = GameGroups::for_owner(&source);
+    let group = source.update(|w| group_obj::new(&mut host, GroupKind::Active, owner, 0, w));
+    source.update(|w| group_obj::add_member(&mut host, group, actor, false, w));
+    let goal = source.update(|w| goal_calls::gather_in(&source, true, Some(resource), None, w));
+    source.update(|w| group_obj::set_goal(&mut host, group, Some(goal), false, w));
+    source.update(|w| host.player_groups_push(owner.unwrap(), GroupList::Pending, group, w));
+
+    // Native load can keep the tree in the ID lookup after deletion.
+    // Mark it in the file to exercise that state without a live index.
+    let mut bytes = b"EEUX".to_vec();
+    bytes.extend(save(&source));
+    bytes.extend(1u32.to_le_bytes());
+    bytes.extend(tree.raw().to_le_bytes());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = empty();
+    content(&mut dest);
+    let mut map = Box::new(Map::new(1.0));
+    map.rts.size = 4;
+    map.reserve_tiles(1);
+    map.reset_grid(16);
+    let (i, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(2, 1, Some(i));
+    dest.install_map(map);
+    archive.install(&mut dest).unwrap();
+    let target = WorldStore::new(dest);
+    target.update(|w| archive.restore(w)).unwrap();
+    assert_eq!(save(&target), bytes);
+    let group = target.inspect(|w| {
+        let h = UnitLookup::Live.resolve_in(w, tree.raw()).unwrap();
+        assert_eq!(w.units().get_by_handle(Some(h)).unwrap().reference_count, 1);
+        assert!(w.units().id_by_saved(tree).is_none());
+        w.player(slot()).unwrap().group_lists.as_ref().unwrap().pending[0]
+    });
+    target.update(|w| group_obj::clear_goal(&mut GameGroups::for_owner(&target), group, w));
+    target.inspect(|w| assert!(UnitLookup::Live.resolve_in(w, tree.raw()).is_none()));
+}
+
+#[test]
 fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
     use ee_sim::{
         units::{

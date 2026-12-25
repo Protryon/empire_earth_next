@@ -67,14 +67,18 @@ impl GroupOrder {
         Ok(Self { fields: group.fields, goal, destinations: group.destinations.clone() })
     }
     pub fn targets(&self) -> impl Iterator<Item = SavedUnitId> {
+        self.gather_targets().chain(self.attack().map(|a| a.target))
+    }
+
+    pub fn gather_targets(&self) -> impl Iterator<Item = SavedUnitId> {
         match self.goal {
-            Some((_, Plan::Attack(a))) => [Some(a.target), None],
-            Some((_, Plan::Gather(g))) => g.links,
+            Some((_, Plan::Gather(order))) => order.links,
             _ => [None; 2],
         }
         .into_iter()
         .flatten()
     }
+
     pub fn attack(&self) -> Option<Attack> {
         match self.goal {
             Some((_, Plan::Attack(a))) => Some(a),
