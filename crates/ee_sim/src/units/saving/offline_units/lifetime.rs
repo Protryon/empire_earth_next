@@ -1,5 +1,5 @@
 //! A detached tile lookup does not make a retained unit a spatial member.
-//! Only a live holder can keep one of these lookup-only units in the archive.
+//! A live unit, an activity list or a saved terrain image must hold its ID.
 use super::{worker, Row, SavedUnitId, UnitArchive, World};
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use std::collections::BTreeMap;
@@ -101,7 +101,10 @@ impl UnitArchive {
         Ok(())
     }
 
-    pub(super) fn validate_ghosts(&self) -> Result<(), &'static str> {
+    pub(in super::super) fn validate_ghosts(
+        &self,
+        image_sources: impl IntoIterator<Item = SavedUnitId>,
+    ) -> Result<(), &'static str> {
         let mut ghosts = std::collections::BTreeSet::new();
         for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
             let b = &row.binding;
@@ -148,8 +151,8 @@ impl UnitArchive {
         if ghosts.is_empty() {
             return Ok(());
         }
-        // An ID lookup is not a holder. Every ghost needs at least one
-        // incoming link that the unit archive itself can reconstruct.
+        // An ID lookup alone cannot retain a unit. Every detached row
+        // needs a link that the paired archives can reconstruct.
         // Native gather repair can retain a depleted source until the
         // next order. It owns the same reference as a live resource.
         for (owner, target) in self.queued.gather_targets() {
@@ -171,6 +174,13 @@ impl UnitArchive {
         for (owner, attack) in self.queued.attacks().chain(self.selections.attacks()) {
             if !self.rows[&owner].is_ghost() {
                 ghosts.remove(&attack.target);
+            }
+        }
+        // In fog, a viewer's last observation can outlive even the final
+        // gather order on a depleted tree. The image restores its own hold.
+        if !ghosts.is_empty() {
+            for id in image_sources {
+                ghosts.remove(&id);
             }
         }
         if !ghosts.is_empty() {

@@ -137,13 +137,13 @@ impl<'a> MatchArchive<'a> {
             let effects = checkpoint::TurnEffects::capture(world)?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             let images = if sections.terrain { TerrainArchive::image_holders(world)? } else { Vec::new() };
-            let external = controllers.iter().flat_map(|ai| ai.holders()).chain(images);
             let units = UnitArchive::capture_for_match(
                 world,
                 sections.units,
                 world.projectile_holders(),
                 effects.holders(),
-                external,
+                controllers.iter().flat_map(|ai| ai.holders()),
+                &images,
             )?;
             // No mutable access between roster and grid capture. A separate
             // call to save_with_units would have to walk every unit again.
@@ -228,21 +228,21 @@ impl<'a> MatchArchive<'a> {
             return Err("invalid match section");
         }
         let roster = Roster::decode(roster)?;
-        let units = if units.is_empty() {
-            None
-        } else {
-            let archive = UnitArchive::decode(units)?;
-            archive.check_roster(roster.seats.iter().map(|seat| seat.id))?;
-            Some(archive)
+        let (terrain, units) = match (map, units.is_empty()) {
+            (Some(bytes), false) => {
+                let (grid, units) = TerrainArchive::decode_pair(bytes, units)?;
+                (Some(grid), Some(units))
+            }
+            (Some(bytes), true) => (Some(TerrainArchive::decode(bytes)?), None),
+            (None, false) => (None, Some(UnitArchive::decode(units)?)),
+            (None, true) => (None, None),
         };
+        if let Some(archive) = &units {
+            archive.check_roster(roster.seats.iter().map(|seat| seat.id))?;
+        }
         if has_progress && units.as_ref().is_none_or(|u| !u.covers_all_units()) {
             return Err("missing full unit roster for player progress");
         }
-        let terrain = match (map, &units) {
-            (Some(bytes), Some(units)) => Some(TerrainArchive::decode_with_units(bytes, units)?),
-            (Some(bytes), None) => Some(TerrainArchive::decode(bytes)?),
-            (None, _) => None,
-        };
         if let Some(grid) = &terrain {
             grid.check_viewers(&roster)?;
         }
@@ -367,7 +367,7 @@ impl<'a> MatchArchive<'a> {
         }
         if let Some(units) = &self.units {
             // AI centers bind later, when the controllers are installed.
-            if &units.recapture_with_holders(world, TerrainArchive::image_holders(world)?)? != units {
+            if &units.recapture_with_images(world, &TerrainArchive::image_holders(world)?)? != units {
                 return Err("restore the unit archive before the server turn");
             }
         }

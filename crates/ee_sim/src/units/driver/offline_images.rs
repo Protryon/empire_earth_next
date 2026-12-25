@@ -212,6 +212,10 @@ impl Images {
         Ok(())
     }
 
+    pub(super) fn sources(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
+        self.records.iter().map(|image| image.unit)
+    }
+
     pub(super) fn viewers(&self) -> impl Iterator<Item = crate::ids::PlayerId> + '_ {
         self.records.iter().map(|image| image.viewer)
     }

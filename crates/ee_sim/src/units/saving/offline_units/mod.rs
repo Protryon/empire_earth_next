@@ -242,7 +242,7 @@ impl UnitArchive {
     /// Every arena entry must be supported. Use capture_player for a complete
     /// supported seat in a match with other kinds of units.
     pub fn capture(world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new(), TurnLinks::Standalone)
+        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new(), &[], TurnLinks::Standalone)
     }
 
     /// A placed seat must cover the entire placement chain. Independent
@@ -256,6 +256,7 @@ impl UnitArchive {
             &UnitsById::read(world),
             false,
             &BTreeMap::new(),
+            &[],
             TurnLinks::Standalone,
         )
     }
@@ -313,7 +314,8 @@ impl UnitArchive {
         scope: MatchUnits,
         projectiles: impl IntoIterator<Item = UnitId>,
         effects: impl IntoIterator<Item = SavedUnitId>,
-        external: impl IntoIterator<Item = SavedUnitId>,
+        controllers: impl IntoIterator<Item = SavedUnitId>,
+        images: &[SavedUnitId],
     ) -> Result<Option<Self>, &'static str> {
         let (player, roster_only) = match scope {
             MatchUnits::All => (None, false),
@@ -322,7 +324,7 @@ impl UnitArchive {
             MatchUnits::External => return Ok(None),
         };
         let ids = UnitsById::read(world);
-        let mut turn_holds = Self::external_holders(&ids, external)?;
+        let mut turn_holds = Self::external_holders(&ids, controllers.into_iter().chain(images.iter().copied()))?;
         for key in projectiles {
             let count = turn_holds.entry(key).or_insert(0u32);
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
@@ -335,7 +337,7 @@ impl UnitArchive {
             }
         }
         let links = if player.is_none() { TurnLinks::Capture } else { TurnLinks::Standalone };
-        Self::capture_scope(world, player, &ids, roster_only, &turn_holds, links).map(Some)
+        Self::capture_scope(world, player, &ids, roster_only, &turn_holds, images, links).map(Some)
     }
 
     fn capture_scope(
@@ -344,6 +346,7 @@ impl UnitArchive {
         ids: &UnitsById,
         roster_only: bool,
         turn_holds: &BTreeMap<UnitId, u32>,
+        images: &[SavedUnitId],
         links: TurnLinks<'_>,
     ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
@@ -645,6 +648,7 @@ impl UnitArchive {
             archive.check_counts(world)?;
         }
         archive.validate()?;
+        archive.validate_ghosts(images.iter().copied())?;
         if let Some(order) = &archive.placement {
             order.check_footprints(world, &archive.rows)?;
         }
@@ -668,7 +672,6 @@ impl UnitArchive {
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
-        self.validate_ghosts()?;
         for id in &self.walkers {
             let row = self.rows.get(id).ok_or("missing pending walker")?;
             if self.player.is_some()
@@ -799,13 +802,18 @@ impl UnitArchive {
     /// Placed archives require preinstalled terrain with empty unit lists or
     /// exactly the saved placement. Terrain content belongs to the caller.
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
+        self.restore_with_images(world, &[])
+    }
+
+    pub(super) fn restore_with_images(&self, world: &mut World, images: &[SavedUnitId]) -> Result<(), &'static str> {
+        self.validate_ghosts(images.iter().copied())?;
         let ids = UnitsById::read(world);
         let links = if self.past_attacks.seats().next().is_some() {
             TurnLinks::BeforeRestore(self)
         } else {
             TurnLinks::Standalone
         };
-        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), links)?;
+        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), images, links)?;
         if self.player.is_none() {
             self.herds.preflight(world, self, Some(&current.herds))?;
         }
@@ -1215,7 +1223,17 @@ impl UnitArchive {
         Ok(file.contents().to_vec())
     }
 
+    /// Decode a self-contained unit archive. For units retained only by
+    /// terrain images, use [`super::TerrainArchive::decode_pair`].
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
+        let archive = Self::decode_for_terrain(bytes)?;
+        archive.validate_ghosts([])?;
+        Ok(archive)
+    }
+
+    /// The paired decoder checks incoming references once it has read
+    /// the image records, which themselves need these rows to resolve IDs.
+    pub(super) fn decode_for_terrain(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
         let has_history = first == attack_history::TAG;
