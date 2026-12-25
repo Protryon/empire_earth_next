@@ -639,3 +639,22 @@ driver can check the state without opening the UI thread's shell.
 
 The window lifecycle test runs on its own atomic value. The 100 Linux lobby, window and drawing
 tests passed, including the LAN and Internet screen checks.
+
+## Settings and campaigns (batches 60, 61 and 63)
+
+The settings form and its controls live in the same screen model. The form borrows the model
+for each individual operation. It releases the mailbox before applying engine changes, opening
+a dialog or dispatching a control event.
+
+The campaign menu keeps each description beside its first scenario. A failed reload still
+updates the description while retaining the earlier starting scenario. A second catalog starts
+empty. Preloading and reading the menu take separate, short borrows of the UI mailbox.
+
+The campaign editor keeps the document and the editor model together across visits to the
+scenario editor. During an event, the editor takes the model out of the mailbox. The file host
+can still reach the document. A guard returns the changed model when the event ends, including
+when a host call unwinds. The test exercises access through the file host and recovery after
+a nested editor event.
+
+The three passes took the thread-local count in `ee_game` from 18 to 15. The respective
+Linux checks passed 109, 95 and 125 tests. The test sets overlap.
