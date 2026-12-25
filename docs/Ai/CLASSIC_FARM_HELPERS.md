@@ -51,7 +51,7 @@ unchanged and tried the builder rules separately on other maps.
 
 ## Could the town pay for the plot?
 
-The [simulator](../../crates/ee_sim/src/units/build.rs) can
+The [simulator](../../crates/ee_sim/src/units/goals/build.rs) can
 accept a repair order before the first construction payment
 is possible. On 732 P2 a single field at (48,84), ID 33555413,
 got 56 such orders. On 49 occasions the field had only one

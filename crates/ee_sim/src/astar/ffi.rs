@@ -19,17 +19,16 @@ pub struct EeAStarNodeView {
 
 pub(crate) fn view(s: &Storage, node: i32) -> EeAStarNodeView {
     let n = s.node(node);
-    let (has_parent, parent_x, parent_y) =
-        if n.parent != NIL { (true, s.node(n.parent).x, s.node(n.parent).y) } else { (false, 0, 0) };
+    let parent = s.node_tile(n.parent).unwrap_or_default();
     EeAStarNodeView {
-        x: n.x,
-        y: n.y,
+        x: n.tile.x,
+        y: n.tile.y,
         cost: n.cost,
         path_cost: n.path_cost,
         estimate: n.estimate,
-        has_parent,
-        parent_x,
-        parent_y,
+        has_parent: n.parent != NIL,
+        parent_x: parent.x,
+        parent_y: parent.y,
     }
 }
 

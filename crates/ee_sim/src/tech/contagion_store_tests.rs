@@ -28,8 +28,8 @@ fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
 
 #[test]
 fn the_near_area_floors_each_side() {
-    assert_eq!(near_area(10.5, 20.25, 2.0), (8, 18, 12, 22));
-    assert_eq!(near_area(0.5, 0.5, 1.0), (-1, -1, 1, 1));
+    assert_eq!(TileRect::around([10.5, 20.25], 2.0), TileRect::from([8, 18, 12, 22]));
+    assert_eq!(TileRect::around([0.5, 0.5], 1.0), TileRect::from([-1, -1, 1, 1]));
 }
 
 fn functor(tag: usize) -> Option<CalamityClassHandle> {

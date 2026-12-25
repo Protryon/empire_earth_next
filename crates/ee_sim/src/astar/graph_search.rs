@@ -1842,8 +1842,8 @@ pub(super) mod tests {
         assert!(world.map().unwrap().standalone_influence.is_none());
         search.bind_planner(&mut world, Some(planner));
         let table = world.map_mut().unwrap().standalone_influence.as_deref_mut().unwrap();
-        table.add(2, 20, 30, 1);
-        table.add(2, 30, 18, 1);
+        table.add(PlayerId::new(2).unwrap(), 20, [30, 1]);
+        table.add(PlayerId::new(2).unwrap(), 30, [18, 1]);
         let cost = |world: &crate::World| planner.graph_cost(world, row[0], row[1]);
         assert_eq!(cost(&world), 10);
         world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.enemies[2] = 1;

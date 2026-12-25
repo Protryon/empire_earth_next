@@ -269,7 +269,7 @@ fn the_building_count() {
     // the tile's middle: the rectangle one larger to the right and the bottom
     let mut h = Host::default().answer(OwnerScale, true, 0, 1.0);
     recount(&mut h, &mut e, &t, Ge2DPoint { x: 20.5, y: 30.5 }, |area| {
-        assert_eq!(area.rect, (17, 27, 23, 33));
+        assert_eq!(area.rect, TileRect::from([17, 27, 23, 33]));
         assert!(area.includes((16, 26), 2));
         assert!(area.includes((23, 33), 1));
         assert!(!area.includes((16, 26), 1));
@@ -287,7 +287,7 @@ fn the_building_count() {
     t.shape = 2;
     let mut h = Host::default().answer(OwnerScale, true, 0, 1.5);
     recount(&mut h, &mut e, &t, Ge2DPoint { x: 20.0, y: 30.9 }, |area| {
-        assert_eq!(area.rect, (16, 26, 23, 33));
+        assert_eq!(area.rect, TileRect::from([16, 26, 23, 33]));
         assert_eq!(area.circle, Some((20, 30, 20.25)));
         assert!(area.includes((16, 28), 1));
         assert!(!area.includes((16, 27), 3));

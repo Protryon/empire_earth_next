@@ -6,6 +6,7 @@
 //! The next candidate's links and fields always come from the current World.
 
 use crate::combat::ceil;
+use crate::combat::regions::TileRect;
 use crate::ids::UnitHandle;
 
 // ---- EEIsLineToUnitBlocked
@@ -13,16 +14,14 @@ use crate::ids::UnitHandle;
 /// `EEIsLineToUnitBlocked`'s inputs (`inUnit` shooting at `inTarget`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLineIn {
-    pub from_x: i32,
-    pub from_y: i32,
-    pub to_x: i32,
-    pub to_y: i32,
+    pub from: [i32; 2],
+    pub to: [i32; 2],
     /// the shooter's class `skips_line_of_fire_check`
-    pub skips_check: i32,
+    pub skips_check: bool,
     /// the target's hit points are positive
-    pub target_alive: i32,
+    pub target_alive: bool,
     /// the shooter's class `is_melee`: the walls' bare test, no shot height
-    pub bare: i32,
+    pub bare: bool,
 }
 
 /// The target's top, as the host reads it (`EeCombatLineHost::target_top`).
@@ -44,9 +43,8 @@ pub struct EeCombatTargetTop {
 /// The result: blocked, and the last tile reached.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLineOut {
-    pub blocked: i32,
-    pub x: i32,
-    pub y: i32,
+    pub blocked: bool,
+    pub last: [i32; 2],
 }
 
 /// The world `line_blocked` asks.
@@ -54,7 +52,7 @@ pub trait LineHost {
     /// The shot's start height: the shooter's z, or (not bare) its weapon tag point's z.
     fn start_height(&mut self, bare: bool, sim_world: &crate::World) -> f32;
     /// `EEGetTileLine(from, to, inEnds 0, inThin 1)`.
-    fn tile_line(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> Vec<(i32, i32)>;
+    fn tile_line(&mut self, from: [i32; 2], to: [i32; 2]) -> Vec<(i32, i32)>;
     fn target_top(&mut self, sim_world: &crate::World) -> EeCombatTargetTop;
     /// `EEIsTileTopAbove(x, y, height, &blocker, bare)` (the host keeps the blocker for the caller).
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> bool;
@@ -63,14 +61,13 @@ pub trait LineHost {
 /// `EEIsLineToUnitBlocked`: the walls on the tile line from the shooter to the target, at the shot's height rising
 /// from the weapon to the target's top (a diagonal step is blocked by two pieces at its corners).
 pub fn line_blocked(i: &EeCombatLineIn, host: &mut dyn LineHost, sim_world: &crate::World) -> EeCombatLineOut {
-    let bare = i.bare != 0;
+    let EeCombatLineIn { from: [from_x, from_y], to: [to_x, to_y], bare, .. } = *i;
     let mut blocked = false;
     let (mut x, mut y) = (0i32, 0i32);
-    let distance =
-        i.from_x.wrapping_sub(i.to_x).wrapping_abs().wrapping_add(i.from_y.wrapping_sub(i.to_y).wrapping_abs());
-    if i.skips_check == 0 && distance > 1 && i.target_alive != 0 {
+    let distance = from_x.wrapping_sub(to_x).wrapping_abs().wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs());
+    if !i.skips_check && distance > 1 && i.target_alive {
         let height = host.start_height(bare, sim_world);
-        let tiles = host.tile_line(i.from_x, i.from_y, i.to_x, i.to_y);
+        let tiles = host.tile_line(i.from, i.to);
         let mut step = 0.0f32;
         if !bare {
             let t = host.target_top(sim_world);
@@ -84,8 +81,8 @@ pub fn line_blocked(i: &EeCombatLineIn, host: &mut dyn LineHost, sim_world: &cra
                 step = if !tiles.is_empty() { (top - height) / (tiles.len() + 1) as f32 } else { 0.0 };
             }
         }
-        x = i.from_x;
-        y = i.from_y;
+        x = from_x;
+        y = from_y;
         let mut z = height;
         for (n, &(tile_x, tile_y)) in tiles.iter().enumerate() {
             if blocked {
@@ -107,16 +104,16 @@ pub fn line_blocked(i: &EeCombatLineIn, host: &mut dyn LineHost, sim_world: &cra
             y = tile_y;
         }
         if !blocked
-            && i.to_x.wrapping_sub(x).wrapping_abs() == 1
-            && i.to_y.wrapping_sub(y).wrapping_abs() == 1
-            && host.tile_top_above(i.to_x, y, z, bare)
-            && host.tile_top_above(x, i.to_y, z, bare)
+            && to_x.wrapping_sub(x).wrapping_abs() == 1
+            && to_y.wrapping_sub(y).wrapping_abs() == 1
+            && host.tile_top_above(to_x, y, z, bare)
+            && host.tile_top_above(x, to_y, z, bare)
         {
             blocked = true;
-            x = i.to_x;
+            x = to_x;
         }
     }
-    EeCombatLineOut { blocked: blocked as i32, x, y }
+    EeCombatLineOut { blocked, last: [x, y] }
 }
 
 // ---- EEUnitClass::ApplyAreaDamage
@@ -203,16 +200,6 @@ impl AreaScan {
 
 // ---- EEFindNewTarget
 
-/// `EEFindNewTarget`'s inputs.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeCombatFindTargetIn {
-    /// the area's tiles, inclusive (the tile less and plus the radius)
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
 /// Pure eligibility checks before any attack query or targeting callback.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TargetCheck {
@@ -226,12 +213,6 @@ impl TargetCheck {
     }
 }
 
-impl EeCombatFindTargetIn {
-    pub(crate) fn contains(&self, (x, y): (i32, i32)) -> bool {
-        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
-    }
-}
-
 /// Only the sorting key and footprint flag need to outlive screening.
 pub struct RegionCandidate {
     pub id: u32,
@@ -242,7 +223,7 @@ pub trait TargetHost {
     fn screen(
         &mut self,
         unit: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate>;
     /// Recheck eligibility after the region walk, including the ignored list
@@ -254,13 +235,13 @@ pub trait TargetHost {
 /// tile is in the area and that pass the screen; sorted by id and made unique when one of a class bigger than a tile
 /// was among them.
 pub fn units_in_area(
-    i: &EeCombatFindTargetIn,
+    i: &TileRect,
     regions: &super::regions::EeCombatUnitRegions,
     host: &mut impl TargetHost,
     sim_world: &mut crate::World,
 ) -> Vec<Option<UnitHandle>> {
     let mut out = Vec::new();
-    let (left, top, right, bottom) = regions.rect(i.left, i.top, i.right, i.bottom);
+    let (left, top, right, bottom) = regions.rect(*i);
     let mut multiple = false;
     for x in left..=right {
         for y in top..=bottom {

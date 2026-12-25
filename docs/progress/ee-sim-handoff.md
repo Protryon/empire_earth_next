@@ -320,7 +320,7 @@ before an ordinary purchase, CVMG may appear later than before.
 
 The goal arena no longer stores a game function pointer. Three production
 call sites for `GoalService` at `65e6a5b0c4` handled five operations.
-All three are gone. The [goal implementation](../../crates/ee_sim/src/units/goal_obj.rs)
+All three are gone. The [goal implementation](../../crates/ee_sim/src/units/goals/goal_obj/mod.rs)
 creates, clones, runs and retires orders with the caller's World. Only unit
 tests with incomplete fixtures can disable execution. The standalone tests
 exercise production behavior, including independent worlds using equal IDs,
@@ -444,7 +444,7 @@ The oracle save at 1,900 seconds lost the scale of dead animal 723. Citizen
 the original scale of 1.228499293 in the debugger fixed all remaining 914
 ticks. Save 0.285 appends one f32 to each complex ghost. Simple ghosts
 and earlier versions keep their old layouts. The old format cannot
-reconstruct a missing scale. See the [round-trip and truncation tests](../../crates/ee_sim/src/units/world_save_tests.rs).
+reconstruct a missing scale. See the [round-trip and truncation tests](../../crates/ee_sim/src/units/saving/world_save/world_save_tests.rs).
 
 ## Round 75 store access and contagion decisions
 
@@ -494,7 +494,7 @@ retained handles before presentation. An installed renderer consumes the
 session sequence too, so replay still needs matching presentation creation
 order. A staged manager keeps its private counter until activation.
 
-The game and standalone drivers share [clock and weather calculations](../../crates/ee_sim/src/units/physics_tick.rs).
+The game and standalone drivers share [clock and weather calculations](../../crates/ee_sim/src/units/movement/physics_tick.rs).
 The physics worker supplies start and end times. Clock, seed and wind
 tests compare interleaved sessions with different diagnostic timestamps.
 Physics tracing uses weak references to published time and unit data.
@@ -506,7 +506,7 @@ still needs a full standalone driver that matches a connected game.
 
 ## Round 77 shared tick phases and output delivery
 
-[PhysicsTick](../../crates/ee_sim/src/units/physics_tick.rs) begins an owed
+[PhysicsTick](../../crates/ee_sim/src/units/movement/physics_tick.rs) begins an owed
 tick, processes active lists, evaluates civilization and resource timers,
 advances paths, tracks area and shift intervals and commits pending lists.
 The game supplies network role, player choices, clock samples and local

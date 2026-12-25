@@ -9,6 +9,9 @@
 //! region as a slice (`ee_combat_regions_units`), valid until the table next changes, as the original's vector was.
 
 use crate::ids::UnitHandle;
+use crate::units::uu_tiles::TileSquare;
+
+pub use crate::units::uu_tiles::TileRect;
 
 /// The unit regions of a map.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,8 +65,8 @@ impl EeCombatUnitRegions {
 
     /// Copy only the columns and rows inspected by this walk. Keep empty
     /// cells (distinct from off-map), duplicate members and insertion order.
-    pub(crate) fn search_window(&self, [left, top, right, bottom]: [i32; 4]) -> Self {
-        let (left, top, right, bottom) = self.rect(left, top, right, bottom);
+    pub(crate) fn search_window(&self, tiles: TileRect) -> Self {
+        let (left, top, right, bottom) = self.rect(tiles);
         let clip = |lo: i32, hi: i32, start: u32, length: u32| {
             let first = start.max(lo.max(0) as u32);
             let end = (start + length).min(u32::try_from(i64::from(hi) + 1).unwrap_or(0));
@@ -95,9 +98,11 @@ impl EeCombatUnitRegions {
 
     /// `footprint` of the tiles (x, y) to (x + size - 1, y + size - 1): `unit` added to (`add`) or removed from every
     /// region under them (`EEAddBuildingRegion`, `EERemoveBuildingRegion`).
-    pub fn footprint(&mut self, x: i32, y: i32, size: i32, unit: Option<UnitHandle>, add: bool) {
+    pub fn footprint(&mut self, square: TileSquare, unit: Option<UnitHandle>, add: bool) {
+        let TileSquare { origin: [x, y], side: size } = square;
         let last = size.wrapping_sub(1);
-        let (left, top, right, bottom) = self.rect(x, y, x.wrapping_add(last), y.wrapping_add(last));
+        let (left, top, right, bottom) =
+            self.rect(TileRect { left: x, top: y, right: x.wrapping_add(last), bottom: y.wrapping_add(last) });
         for rx in left..=right {
             for ry in top..=bottom {
                 if add {
@@ -119,14 +124,14 @@ impl EeCombatUnitRegions {
     }
 
     /// `GetRegions(tiles)`: the rectangle's edges in regions (C's truncating division).
-    pub fn rect(&self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
+    pub fn rect(&self, TileRect { left, top, right, bottom }: TileRect) -> (i32, i32, i32, i32) {
         (left / self.size, top / self.size, right / self.size, bottom / self.size)
     }
 
     /// `GetValues(tiles)`: the units of the regions under the rectangle (its low edges at least 0), the regions
     /// column by column, then walked from the last region and each from its last unit.
-    pub fn values(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<Option<UnitHandle>> {
-        let (min_x, min_y, max_x, max_y) = self.rect(left, top, right, bottom);
+    pub fn values(&self, tiles: TileRect) -> Vec<Option<UnitHandle>> {
+        let (min_x, min_y, max_x, max_y) = self.rect(tiles);
         let (min_x, min_y) = (min_x.max(0), min_y.max(0));
         let mut found: Vec<&Vec<Option<UnitHandle>>> = Vec::new();
         for x in min_x..=max_x {
@@ -141,8 +146,8 @@ impl EeCombatUnitRegions {
 
     /// `EEGetUnitsInRectangle`'s walk (ee/EEUnitCollector.h): the units of the regions under the rectangle (no edge
     /// clamped: a region off the grid is skipped), column by column, each region from its last unit.
-    pub fn walk(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<Option<UnitHandle>> {
-        let (min_x, min_y, max_x, max_y) = self.rect(left, top, right, bottom);
+    pub fn walk(&self, tiles: TileRect) -> Vec<Option<UnitHandle>> {
+        let (min_x, min_y, max_x, max_y) = self.rect(tiles);
         let mut out = Vec::new();
         for x in min_x..=max_x {
             for y in min_y..=max_y {
@@ -155,8 +160,8 @@ impl EeCombatUnitRegions {
     }
 
     /// The units of [`Self::values`] in no particular order, a unit in two regions twice.
-    pub fn under(&self, [left, top, right, bottom]: [i32; 4]) -> impl Iterator<Item = Option<UnitHandle>> + '_ {
-        let (min_x, min_y, max_x, max_y) = self.rect(left, top, right, bottom);
+    pub fn under(&self, tiles: TileRect) -> impl Iterator<Item = Option<UnitHandle>> + '_ {
+        let (min_x, min_y, max_x, max_y) = self.rect(tiles);
         (min_x.max(0)..=max_x)
             .flat_map(move |x| (min_y.max(0)..=max_y).filter_map(move |y| self.region(x as u32, y as u32)))
             .flatten()
@@ -165,8 +170,8 @@ impl EeCombatUnitRegions {
 
     /// `CollectValues(tiles, values, std::less)`: [`Self::values`] sorted by handle (the original's pointer order)
     /// without duplicates.
-    pub fn collect(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<Option<UnitHandle>> {
-        let mut v = self.values(left, top, right, bottom);
+    pub fn collect(&self, tiles: TileRect) -> Vec<Option<UnitHandle>> {
+        let mut v = self.values(tiles);
         v.sort();
         v.dedup();
         v

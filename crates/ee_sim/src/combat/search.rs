@@ -5,6 +5,7 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
+use crate::combat::regions::TileRect;
 use crate::ids::{ClassId, UnitHandle};
 use crate::world::unit::RtsUnitLink;
 use ee_base::math::types::Ge2DPoint;
@@ -30,7 +31,7 @@ pub enum CandidateOutcome {
 }
 
 /// A unit region's coordinates.
-type Region = (i32, i32);
+pub type Region = (i32, i32);
 
 /// A search's inputs: the searching unit's stats and tile, the search's tile, area and scale, and the targeting
 /// table (`EEAIUnitTargetingTable::sTable`, three rows of ten).
@@ -80,8 +81,12 @@ pub struct EeCombatSearchTarget {
 }
 
 impl EeCombatSearchIn {
-    pub(crate) fn contains_tile(&self, (x, y): (i32, i32)) -> bool {
-        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
+    fn area(&self) -> TileRect {
+        TileRect { left: self.left, top: self.top, right: self.right, bottom: self.bottom }
+    }
+
+    pub(crate) fn contains_tile(&self, tile: (i32, i32)) -> bool {
+        self.area().contains(tile.into())
     }
 }
 
@@ -89,11 +94,11 @@ impl EeCombatSearchIn {
 /// unit list.
 pub trait SearchHost {
     /// `mUnitRegions->GetRegions(area)`: the regions' rectangle (left, top, right, bottom).
-    fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32);
+    fn regions(&mut self, tiles: TileRect) -> (i32, i32, i32, i32);
     /// The size of region (x, y), -1 for none.
-    fn region_len(&mut self, x: i32, y: i32) -> i32;
+    fn region_len(&mut self, region: Region) -> i32;
     /// The `index`th unit of region (x, y).
-    fn region_unit(&mut self, x: i32, y: i32, index: i32) -> Option<UnitHandle>;
+    fn region_unit(&mut self, region: Region, index: i32) -> Option<UnitHandle>;
     /// The unit's tile.
     fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> (i32, i32);
     /// The initial near-region pass checks the tile, then eligibility, then position.
@@ -351,7 +356,7 @@ impl Search {
 
     /// The regions of the area: the nine around the unit's region (`inner`) and the others, column by column.
     fn regions(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> (Vec<Region>, Vec<Region>) {
-        let (left, top, right, bottom) = host.regions(i.left, i.top, i.right, i.bottom);
+        let (left, top, right, bottom) = host.regions(i.area());
         let center = (i.unit_x.wrapping_div(i.region_size), i.unit_y.wrapping_div(i.region_size));
         let (mut inner, mut outer) = (Vec::new(), Vec::new());
         let mut x = left;
@@ -359,7 +364,7 @@ impl Search {
             let mut y = top;
             while y <= bottom {
                 let near = center.0.wrapping_sub(x).wrapping_abs() <= 1 && center.1.wrapping_sub(y).wrapping_abs() <= 1;
-                if host.region_len(x, y) >= 0 {
+                if host.region_len((x, y)) >= 0 {
                     if near { &mut inner } else { &mut outer }.push((x, y));
                 }
                 y = y.wrapping_add(1);
@@ -375,13 +380,13 @@ impl Search {
         &mut self,
         i: &EeCombatSearchIn,
         host: &mut dyn SearchHost,
-        list: &[(i32, i32)],
+        list: &[Region],
         sim_world: &mut crate::World,
     ) -> bool {
-        for &(x, y) in list.iter().rev() {
-            let mut j = host.region_len(x, y).wrapping_sub(1);
+        for &region in list.iter().rev() {
+            let mut j = host.region_len(region).wrapping_sub(1);
             while j >= 0 {
-                let unit = host.region_unit(x, y, j);
+                let unit = host.region_unit(region, j);
                 if let Some(t) = host.region_target(unit, Some(i), sim_world) {
                     self.score(i, host, unit, t, sim_world);
                 }
@@ -419,7 +424,7 @@ pub fn search_target(
         return s.out();
     }
     // the near regions' candidates into a multimap by distance (equal keys keep their insertion order)
-    let (left, top, right, bottom) = host.regions(i.left, i.top, i.right, i.bottom);
+    let (left, top, right, bottom) = host.regions(i.area());
     let center = (i.unit_x.wrapping_div(i.region_size), i.unit_y.wrapping_div(i.region_size));
     let position = Ge2DPoint { x: i.position_x, y: i.position_y };
     let mut near: Vec<(f32, Option<UnitHandle>)> = Vec::new();
@@ -428,11 +433,11 @@ pub fn search_target(
     while x <= right {
         let mut y = top;
         while y <= bottom {
-            let len = host.region_len(x, y);
+            let len = host.region_len((x, y));
             if center.0.wrapping_sub(x).wrapping_abs() <= 1 && center.1.wrapping_sub(y).wrapping_abs() <= 1 {
                 let mut j = len.wrapping_sub(1);
                 while len >= 0 && j >= 0 {
-                    let unit = host.region_unit(x, y, j);
+                    let unit = host.region_unit((x, y), j);
                     j -= 1;
                     let Some((px, py)) = host.region_position(unit, i, sim_world) else { continue };
                     let key = position.distance_to_squared(Ge2DPoint { x: px, y: py });

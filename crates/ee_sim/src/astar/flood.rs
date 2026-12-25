@@ -319,8 +319,8 @@ impl EeAStarFlood {
                 cap.i32(host.m.revs);
                 cap.i32(host.m.steps);
                 cap.i32(host.m.num_runs);
-                cap.i32(host.m.tile_x);
-                cap.i32(host.m.tile_y);
+                cap.i32(host.m.tile.x);
+                cap.i32(host.m.tile.y);
                 cap.bool(false);
                 cap.bool(false);
                 cap.i32(start.0);
@@ -345,13 +345,13 @@ impl EeAStarFlood {
         let mut nodes = self.st.list(List::FastClosed);
         nodes.extend(self.st.list(List::FastOpen));
         for node in nodes {
-            let (x, y) = (self.st.node(node).x, self.st.node(node).y);
-            let i = self.index(x, y);
+            let tile = self.st.node(node).tile;
+            let i = self.index(tile.x, tile.y);
             self.ids[i] = id;
             if matches!(self.kind, EeAStarFloodKind::Continent | EeAStarFloodKind::Hill) {
                 self.extra[i] = extra;
             }
-            self.tiles.push(TilePoint { x, y });
+            self.tiles.push(tile);
         }
         self.tiles.len()
     }

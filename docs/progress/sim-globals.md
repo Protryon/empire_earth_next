@@ -117,7 +117,7 @@ the three crates it fell from 1,647 to 1,213, a reduction of 434 (26.4%).
 | ee_render | 10 → 10 | 0 → 0 | 2 → 2 | 12 → 12 |
 | All | 349 → 348 | 294 → 205 | 1,004 → 660 | 1,647 → 1,213 |
 
-The biggest change was in `units/cu_view.rs`, down from 310 to 75 sites.
+The biggest change was in `units/unit/cu_view.rs`, down from 310 to 75 sites.
 The dispatcher decodes plain record operations before borrowing the World.
 The operation then reads or edits the supplied records. Unit-class edits
 can share an exclusive borrow across related fields. The fallback
@@ -154,7 +154,7 @@ access frequency. They do not establish a speedup.
 
 A second pass sampled every 997th read and write independently, grouped
 by the caller location recorded by the game. The two reads in
-`units/rec.rs` together accounted for about 41% of all sampled accesses
+`units/unit/rec.rs` together accounted for about 41% of all sampled accesses
 on each seed. Start with callers of `unit_view` and `with_unit` that can
 reuse a World via `unit_view_in` and `unit_in`. The next largest read
 was `world::unit_class::class_handle_at` at roughly 7%. These percentages
@@ -211,7 +211,7 @@ zero mutable production globals.
 Repeat the checkpoint 24 experiment on both revisions. For each read
 and write counter, separately sample one call in 997. In the probe
 build only, mark unit-view, unit-record, ID and class lookup helpers
-in `units/rec.rs` and `world/unit_class.rs` with `#[track_caller]`
+in `units/unit/rec.rs` and `world/unit_class.rs` with `#[track_caller]`
 to identify their callers. The per-game counters start at process
 startup and end at the final simulation sample. Both builds use the
 same sampling. Counts can vary slightly across runs. These figures

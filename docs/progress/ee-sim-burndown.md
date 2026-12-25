@@ -16,7 +16,7 @@ The direct counter recognizes four methods on `dyn GameWorld` in
 decide to skip an edit, and `draw_phase` can pause and resume around a
 random draw. Each call site counts once even if a loop executes it often.
 
-For example, in [the order host](../../crates/ee_sim/src/units/host.rs),
+For example, in [the order host](../../crates/ee_sim/src/units/goals/host/mod.rs),
 `self.owner.inspect(|world| world.command_unit(id, viewer))` opens the
 session. Inside that closure, `world.command_unit(id, viewer)` already
 has the borrow. A helper that receives `&World` can use that same borrow.
@@ -193,7 +193,7 @@ was removed before the ten parallel trials.
 | `units/ucp_people.rs` | 0 | 1 |
 
 Start the next compiler pass with `research_technology` in
-[research.rs](../../crates/ee_sim/src/units/research.rs). Check whether
+[research.rs](../../crates/ee_sim/src/units/orders/research.rs). Check whether
 the building, technology node and selected IDs can share the initial
 read. Preserve the dead-building early exit and the first-on-tie rule.
 An interruption can run an action, so recheck the affected unit after it.

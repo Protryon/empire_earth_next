@@ -220,11 +220,11 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
             crate::cp::ffi::influence_enemies(table, &view, PlayerId::new(player).unwrap(), rect, true, true)
         })
     };
-    table.add(1, 20, 19, 19);
-    table.add(2, 30, 36, 18);
+    table.add(PlayerId::new(1).unwrap(), 20, [19, 19]);
+    table.add(PlayerId::new(2).unwrap(), 30, [36, 18]);
     assert_eq!(cost(&table, 9, 1), 14);
-    table.add(2, 10, 9, 18);
-    table.add(2, 15, 27, 27);
+    table.add(PlayerId::new(2).unwrap(), 10, [9, 18]);
+    table.add(PlayerId::new(2).unwrap(), 15, [27, 27]);
     assert_eq!(cost(&table, 9, 1), 364);
     assert_eq!(cost(&table, 0, 1), 14);
     assert_eq!(cost(&table, 9, 2), 14);

@@ -2091,7 +2091,7 @@ Time1 and Time2 are the pace of a unit's trail, and the row of the fanaticism ef
 
 ## 4. Plain-text formats (already text)
 
-Today's readers: `.tai` `crates/ee_sim/src/units/script.rs`; `.rmv` `crates/ee_sim/src/rmap/` (the generator is no
+Today's readers: `.tai` `crates/ee_sim/src/units/classes/script.rs`; `.rmv` `crates/ee_sim/src/rmap/` (the generator is no
 plug-in any more); `New Music.txt` `read_new_music` in `crates/ee_game/src/preload_media.rs`. The WON files are not used:
 the WON lobby is gone.
 

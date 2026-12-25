@@ -8,6 +8,7 @@
 //! out of the arena, lists that do not end, or tables of the wrong size give `None`.
 
 use super::search_save::{lists_end, write_flags, write_ints, NodeLinks, SearchFields};
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::storage::{AStarRect, Node, Storage, StorageKind, BUCKETS, NIL};
 use crate::units::save_prim::NativeFields;
 
@@ -38,8 +39,8 @@ impl Storage {
             w.extend(n.cost.to_le_bytes());
             w.extend(n.path_cost.to_le_bytes());
             w.extend(n.estimate.to_le_bytes());
-            w.extend(n.x.to_le_bytes());
-            w.extend(n.y.to_le_bytes());
+            w.extend(n.tile.x.to_le_bytes());
+            w.extend(n.tile.y.to_le_bytes());
         }
         w.extend(self.free.to_le_bytes());
         write_rect(&mut w, self.bounds);
@@ -82,8 +83,7 @@ impl Storage {
                 cost: r.u32()?,
                 path_cost: r.i32()?,
                 estimate: r.i32()?,
-                x: r.i32()?,
-                y: r.i32()?,
+                tile: TilePoint { x: r.i32()?, y: r.i32()? },
             });
         }
         let mut s = Storage::new(kind);
@@ -158,7 +158,7 @@ impl Storage {
                         std::iter::successors((head != NIL).then_some(head), |&i| {
                             Some(self.node(i).next).filter(|&next| next != NIL)
                         })
-                        .all(|i| self.bucket(self.node(i).x, self.node(i).y) == bucket)
+                        .all(|i| self.bucket(self.node(i).tile) == bucket)
                     })
             })
     }
@@ -173,7 +173,7 @@ impl Storage {
             && self.bucket_count == BUCKETS
             && self.closed_table.is_some()
             && self.open_table.is_some()
-            && self.nodes.iter().all(|n| on_map(n.x) && on_map(n.y))
+            && self.nodes.iter().all(|n| on_map(n.tile.x) && on_map(n.tile.y))
             && (!self.has_bounds || [b.bottom, b.left, b.right, b.top].into_iter().all(on_map))
     }
 }
@@ -187,9 +187,25 @@ mod tests {
         let mut s = Storage::new(kind);
         s.init(12, 9, grid);
         s.nodes = vec![
-            Node { parent: NIL, next: 1, prev: NIL, cost: 7, path_cost: 3, estimate: 4, x: 2, y: 5 },
-            Node { parent: 0, next: NIL, prev: 0, cost: 9, path_cost: 5, estimate: 4, x: 3, y: 5 },
-            Node { parent: 1, next: NIL, prev: NIL, cost: 9, path_cost: 6, estimate: 3, x: 4, y: 5 },
+            Node {
+                parent: NIL,
+                next: 1,
+                prev: NIL,
+                cost: 7,
+                path_cost: 3,
+                estimate: 4,
+                tile: TilePoint { x: 2, y: 5 },
+            },
+            Node { parent: 0, next: NIL, prev: 0, cost: 9, path_cost: 5, estimate: 4, tile: TilePoint { x: 3, y: 5 } },
+            Node {
+                parent: 1,
+                next: NIL,
+                prev: NIL,
+                cost: 9,
+                path_cost: 6,
+                estimate: 3,
+                tile: TilePoint { x: 4, y: 5 },
+            },
         ];
         s.sorted_open = 0;
         s.sorted_tail = 1;
@@ -212,6 +228,22 @@ mod tests {
             && a.open_table == b.open_table
             && a.bounds == b.bounds
             && a.dirty == b.dirty
+    }
+
+    #[test]
+    fn tile_node_coordinates_keep_their_signed_words_after_the_costs() {
+        let tile = TilePoint { x: -3, y: 0x1234_5678 };
+        for kind in [StorageKind::Hashed, StorageKind::Bounded, StorageKind::Terrain] {
+            let mut storage = Storage::new(kind);
+            storage.new_node(tile);
+            let bytes = storage.to_bytes();
+            // Version, kind and count are followed by one eight-word node.
+            let end = 3 * 4 + NODE_BYTES;
+            assert_eq!(&bytes[end - 8..end], &[0xfd, 0xff, 0xff, 0xff, 0x78, 0x56, 0x34, 0x12]);
+            let loaded = Storage::from_bytes(kind, &bytes).unwrap();
+            assert_eq!(loaded.node_tile(0), Some(tile));
+            assert_eq!(loaded.to_bytes(), bytes);
+        }
     }
 
     #[test]
@@ -246,14 +278,14 @@ mod tests {
     fn a_storage_goes_on_only_on_its_own_map() {
         let mut good = Storage::new(StorageKind::Hashed);
         good.init(9, 9, GridKind::Hashed);
-        let node = good.new_node(8, 0);
+        let node = good.new_node(TilePoint { x: 8, y: 0 });
         good.add_open(node);
-        good.extend_bounds(8, 0);
+        good.extend_bounds(TilePoint { x: 8, y: 0 });
         assert!(good.fits_map(9));
         assert!(!good.fits_map(8) && !good.fits_map(10));
         let edits: [fn(&mut Storage); 6] = [
-            |s| s.nodes[0].x = 9,
-            |s| s.nodes[0].y = -1,
+            |s| s.nodes[0].tile.x = 9,
+            |s| s.nodes[0].tile.y = -1,
             |s| s.bounds.right = 9,
             |s| s.flags = None,
             |s| s.open_table = None,
@@ -265,7 +297,7 @@ mod tests {
             assert!(!bad.fits_map(9), "edit {n}");
         }
         // A node in another tile's bucket.
-        good.nodes[0].x = 7;
+        good.nodes[0].tile.x = 7;
         assert!(Storage::from_bytes(StorageKind::Hashed, &good.to_bytes()).is_none());
     }
 

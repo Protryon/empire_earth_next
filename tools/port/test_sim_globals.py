@@ -20,6 +20,25 @@ def rows(text, **extra):
 
 
 class CensusTests(unittest.TestCase):
+    def test_action_tables_in_class_folder(self):
+        sites = rows('', **{'units/classes/script_names.rs': '''
+            static ACTION_NAMES: [(&[u8], EEUnitActionID); 167] = init();
+            static TRIGGER_NAMES: [(&[u8], EEUnitTriggerID); 250] = init();
+            static OTHER: EEUnitTriggerID = init();
+        '''})
+        self.assertEqual({s['name']: s['category'] for s in sites}, {
+            'ACTION_NAMES': 'immutable', 'TRIGGER_NAMES': 'immutable', 'OTHER': 'ambiguous',
+        })
+
+    def test_model_table_in_movement_folder(self):
+        sites = rows('', **{'units/movement/pm/steps.rs': '''
+            static MODELS: [Kind; 12] = init();
+            static OTHER: [Kind; 12] = init();
+        '''})
+        self.assertEqual({s['name']: s['category'] for s in sites}, {
+            'MODELS': 'immutable', 'OTHER': 'ambiguous',
+        })
+
     def test_trait_services_and_declaration_specific_physics_models(self):
         sites = rows('', **{'units/player.rs': """
             static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = init();
@@ -272,7 +291,7 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(set(note.split(', ')), required)
 
     def test_output_records_do_not_carry_immediate_reply_slots(self):
-        for source in ('world/outputs.rs', 'units/audio.rs'):
+        for source in ('world/outputs.rs', 'units/unit/audio.rs'):
             raw = (sim['ROOT'] / SRC / source).read_text(encoding='utf-8')
             code = sim['clean'](raw)
             tests = list(sim['test_ranges'](code, raw))

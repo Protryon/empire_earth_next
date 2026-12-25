@@ -17,7 +17,7 @@ A soldier already moving to cover can trigger that check.
 
 One consequence is particularly costly. In the [unit binding](../../crates/ee_sim/src/ai/units_bind.rs)
 the default move has `queue=false`. For a normal ground soldier
-the [formation planner](../../crates/ee_sim/src/units/ag.rs)
+the [formation planner](../../crates/ee_sim/src/units/groups/ag/mod.rs)
 clears existing goals and sets the new location goal, including
 when `forced=false`. In the same step that Classic picks an enemy
 to attack it can replace the gun's order with a move toward that

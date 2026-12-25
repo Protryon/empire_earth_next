@@ -700,7 +700,7 @@ December 24, on `rust-units-small`.
 
 | Was | Now |
 | --- | --- |
-| The bits of `mHiddenFlags`, as constants in three crates over an `AtomicU8` that each reader loaded itself | `HiddenFlags` in a `HiddenCell` (`units/hidden.rs`) |
+| The bits of `mHiddenFlags`, as constants in three crates over an `AtomicU8` that each reader loaded itself | `HiddenFlags` in a `HiddenCell` (`units/unit/hidden.rs`) |
 | Six yes-or-no fields of the commands' copy of a unit (`EeUnitRecord`) as `u8`, one with its own constants for 0 and 1 | `bool` |
 | The kinds of a unit's class and of a group (`mKindFlags`, `kind_flags`), as `i32`, `i64` and `u32`, with an enum of 18 bits, a copy of it as constants and a second copy in the pointer's code | `UnitKinds` (`unit_ids.rs`) |
 | The line of a class for the computer players (`mAIKind`, `mCounterKind1..3`), as `u32`, `i32`, `i64` and `u64`, with six copies of the hero's 0x1b | `AiKind` (`unit_ids.rs`), a number of the table with names for the lines the code asks for: a mod may add lines, so it is no enum |
@@ -723,7 +723,7 @@ December 24, on `rust-sim-goals`.
 
 - The numbers stay in the saves, the checksums, the captures and their dumps. There -1 (no goal) and 0 (the goal is gone) also stay apart, and so does the count of idle citizens in the game log.
 - `a_stored_number_of_no_kind_fails_the_load_before_any_goal_is_made` walks all 256 numbers of the byte in a save. The failure is the same as before, but it now comes where the byte is read, so no code below it sees a number.
-- `units/header_consts.rs` compares copied constants with their enum by name. It no longer looks for `GOAL_*`: there are none.
+- `units/captures/header_consts.rs` compares copied constants with their enum by name. It no longer looks for `GOAL_*`: there are none.
 
 ## Twenty-seventh round: the kinds of the path finder's map
 
@@ -747,7 +747,7 @@ December 24, on `rust-sim-object-kind`.
 
 | Was | Now |
 | --- | --- |
-| `mObjectKind`, a byte in a struct of its own (`EeUnitsObjectKind`), compared with `EE_OBJECT_UNIT` and `EE_OBJECT_COMPLEX_UNIT` in about 250 files, or by bare numbers | `ObjectKind` (`units/kinds.rs`), which answers `is_unit` and `is_complex` |
+| `mObjectKind`, a byte in a struct of its own (`EeUnitsObjectKind`), compared with `EE_OBJECT_UNIT` and `EE_OBJECT_COMPLEX_UNIT` in about 250 files, or by bare numbers | `ObjectKind` (`units/classes/kinds.rs`), which answers `is_unit` and `is_complex` |
 | A table of 256 bit masks, `EE_UNIT_OBJECT_KINDS`, to ask whether an object is a complex unit | the same two answers |
 
 - `the_object_kinds_keep_their_numbers_and_their_bases` pins the numbers: the dumps and the state checks write them.
@@ -779,9 +779,9 @@ December 25, on `rust-sim-ops`.
 
 | Was | Now |
 | --- | --- |
-| An operation of a unit's update in the state digest: a bare number where it is noted, and a list of the same numbers in `update.rs`'s tests | `UpdateNote`, `StoreNote` (`units/notes.rs`); `Notes::action` takes an `ActionNote` |
-| The 95 events that the dry host logs, and the numbers of a goal's constructor (`units/dry.rs`) | `DryEvent`, `DryConstructor` |
-| The 22 group commands of the sweep (`units/group_sweep.rs`) | `SweepBody` |
+| An operation of a unit's update in the state digest: a bare number where it is noted, and a list of the same numbers in `update.rs`'s tests | `UpdateNote`, `StoreNote` (`units/captures/notes/mod.rs`); `Notes::action` takes an `ActionNote` |
+| The 95 events that the dry host logs, and the numbers of a goal's constructor (`units/captures/dry.rs`) | `DryEvent`, `DryConstructor` |
+| The 22 group commands of the sweep (`units/captures/group_sweep.rs`) | `SweepBody` |
 | `current_physics_order`, a `u32` with 0, 1 or 5 | `TurnOrder` (`world/unit_fields.rs`): left, right, ahead |
 
 - The digests, the USGC record and a save keep their numbers.

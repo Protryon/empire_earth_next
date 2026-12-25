@@ -19,7 +19,7 @@ The scheduler already retains an `Arc`. [Physics](../../crates/ee_game/src/physi
 
 ## 2. Carry GroupId through the simulation
 
-[Group storage](../../crates/ee_sim/src/units/group_obj.rs) already uses generational IDs. Its `G` alias still represents a packed key as a pointer. [GroupRef::legacy](../../crates/ee_sim/src/units/host.rs) converts it back to that form.
+[Group storage](../../crates/ee_sim/src/units/groups/group_obj/mod.rs) already uses generational IDs. Its `G` alias still represents a packed key as a pointer. [GroupRef::legacy](../../crates/ee_sim/src/units/goals/host/mod.rs) converts it back to that form.
 
 - Start with tests for deletion and slot reuse, a missing group, and save/restore of active and saved groups. Check membership order, goal ownership, and selection markers.
 - Remove the pointer alias and conversion, then propagate `GroupId` and `Option<GroupId>` through storage, orders, formation and host callers. Decode persisted or protocol values at their boundary. Keep any required external ABI conversion isolated and documented.

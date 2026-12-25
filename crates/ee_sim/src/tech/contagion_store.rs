@@ -15,6 +15,7 @@ use crate::tech::contagion_save::{
     helper_checksum, helper_load, helper_save, manager_load, manager_save, ContagionFile, ContagionNumber,
     EeContagionHelperFields, ManagerLoad, ManagerSave,
 };
+use crate::units::uu_tiles::TileRect;
 use ee_base::fs::GameFile;
 
 /// What a contagion event tells, as the capture numbers it (`EEContagionCaptureOp`).
@@ -166,11 +167,6 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
     }
 }
 
-fn near_area(x: f32, y: f32, radius: f32) -> (i32, i32, i32, i32) {
-    use ee_base::math::um::floor;
-    (floor(x - radius), floor(y - radius), floor(x + radius), floor(y + radius))
-}
-
 impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
     pub fn new(owner: &'a dyn GameWorld, io: W) -> Self {
         Self {
@@ -210,7 +206,7 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
             return;
         }
         let at = complex.physical_model.location;
-        let rect = near_area(at.x(), at.y(), radius);
+        let rect = TileRect::around([at.x(), at.y()], radius);
         #[cfg(not(test))]
         {
             use crate::units::uu_ffi::{collect_matching, RegionFilter};

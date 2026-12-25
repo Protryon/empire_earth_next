@@ -13,6 +13,23 @@ class OwnerCalls(unittest.TestCase):
     def instrument(self, path):
         return scan["instrument"](path.parent, (("lib.rs", *scan["DIRECT"][1:]),))
 
+    def test_unit_sources_across_folder_moves(self):
+        locate = scan["unit_source"]
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            root = Path(folder)
+            paths = ("units/step.rs", "units/players/player/mod.rs", "units/players/player/queries.rs",
+                     "units/goals/goal_spec.rs", "world/game_hooks.rs")
+            for path in paths:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).touch()
+            old = ("units/step.rs", "units/player.rs", "units/player/queries.rs", "units/goal_spec.rs",
+                   "world/game_hooks.rs")
+            self.assertEqual(tuple(locate(root, path) for path in old), paths)
+            self.assertEqual(locate(root, "units/absent.rs"), "units/absent.rs")
+            (root / "units/goals/player.rs").touch()
+            with self.assertRaisesRegex(ValueError, "ambiguous unit probe"):
+                locate(root, "units/player.rs")
+
     def test_step_modes_are_distinct(self):
         methods = scan["step_methods"]
         owner = "pub(crate) fn for_owner<R>("

@@ -51,10 +51,10 @@ and 674, [42 blockers on 29 sites](results/classic_pressure_obstacles.csv)
 included trees on 24 sites, farms on three and guard towers on two.
 All were away from the anchor.
 
-The normal [placement query](../../crates/ee_sim/src/units/uu_ffi.rs)
+The normal [placement query](../../crates/ee_sim/src/units/searches/uu_ffi/mod.rs)
 checks the map boundary for the whole building but runs the ordinary
-[site checks](../../crates/ee_sim/src/units/uu_place.rs) on the anchor.
-The worker checks [occupancy](../../crates/ee_sim/src/units/world.rs)
+[site checks](../../crates/ee_sim/src/units/searches/uu_place.rs) on the anchor.
+The worker checks [occupancy](../../crates/ee_sim/src/units/goals/world.rs)
 on all its tiles.
 
 ## Check the footprint

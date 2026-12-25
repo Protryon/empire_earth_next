@@ -117,7 +117,7 @@ Seven other workers on 333 had an enemy recorded against them but
 were removed at coordinates (−10000,−10000) after a garrison order.
 For example, worker 16777365 took its last hit at 4,307,093 ms,
 deposited eight wood at 5,410,670 ms and left the map in the same
-tick. The [garrison code](../../crates/ee_sim/src/units/cu_cargo.rs)
+tick. The [garrison code](../../crates/ee_sim/src/units/unit/cu_cargo/mod.rs)
 removes a worker from the map before recording its loss. An old
 attacker can survive in that record. We count all off-map removals
 separately. They still cost a replacement. A missing town distance

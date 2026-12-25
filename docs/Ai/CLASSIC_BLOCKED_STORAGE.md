@@ -13,8 +13,8 @@ At 109:01.721 there were 61. The team reported no stalled builders
 at any of 49 inspections. The settlement had one of 3,000 HP at
 every inspection and received zero deliveries.
 
-The [gather goal](../../crates/ee_sim/src/units/gather.rs) can send a
-non-farm gatherer to help with [nearby unfinished storage](../../crates/ee_sim/src/units/world.rs)
+The [gather goal](../../crates/ee_sim/src/units/goals/gather/mod.rs) can send a
+non-farm gatherer to help with [nearby unfinished storage](../../crates/ee_sim/src/units/goals/world.rs)
 while returning a load. The AI issued only 15 repair orders to
 this site. Counting those orders misses workers joining on their
 own. The original [build manager](../../data/ai/classic_lua/build.lua)

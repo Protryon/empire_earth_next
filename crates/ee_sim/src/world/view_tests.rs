@@ -283,10 +283,10 @@ fn published_influence_is_replaced_without_reusing_other_sessions() {
     world.create_influence_table();
     let table = world.live_influence.as_mut().unwrap();
     assert_eq!((table.players(), table.region_size()), (2, 9));
-    table.add(1, 17, 1, 3);
-    assert_eq!(table.value(1, 0, 0), 17);
+    table.add(crate::ids::PlayerId::new(1).unwrap(), 17, [1, 3]);
+    assert_eq!(table.value(1, [0, 0]), 17);
     world.create_influence_table();
-    assert_eq!(world.live_influence.as_ref().unwrap().value(1, 0, 0), 0);
+    assert_eq!(world.live_influence.as_ref().unwrap().value(1, [0, 0]), 0);
     world.clear_influence_table();
     assert!(world.live_influence.is_none());
 }
