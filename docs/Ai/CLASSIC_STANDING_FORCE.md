@@ -46,3 +46,5 @@ show that leaving out any one map preserves both the worker gain
 and the military cost. The median map gained 10.25 workers per seat
 and lost 1,800 in military exchange. Protecting the additional
 troops and measuring whether they arrive together are open questions.
+The [first battle replays](CLASSIC_FIELD_COLUMNS.md) compare these
+departures with the same forces given extra infantry or guns.

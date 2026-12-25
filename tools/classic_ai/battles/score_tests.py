@@ -13,8 +13,8 @@ import scenarios as s
 import score
 
 
-def example():
-    case = s.Battle("duel", 1, (s.PIKE,), (s.HORSE,), response="classic")
+def example(extra=()):
+    case = s.Battle("duel", 1, (s.PIKE,), (s.HORSE,) + extra, response="classic")
     token = case.settings()["token"]
     rows = ["EE-AI 50 p0 sim hash pt=15 units=2/ab rng=cd"]
     for p in (1, 2):
@@ -22,19 +22,25 @@ def example():
                      f"EE-AI 50 p{p} cp start cheats=none cheating=0 cost100=100 engine=match0 "
                      f"difficulty=1 personality=balanced",
                      f"EE-AI 50 p{p} next next.print battle.site x=40 y=50 dx=1 dy=0 token={token}"))
-    live = {}
+    roster = {1: [], 2: []}
     for p, u, x, y in case.slots():
         cls = s.objects()[u]
         hp, reach = int(cls["mHitPoints"]), round(100*float(cls["mRange"]))
-        rows.append(f"EE-AI 2000 p{p} next next.print battle.unit id={p}0 type={u} x={40+x} y={50+y} "
+        uid = p*10 + len(roster[p])
+        rows.append(f"EE-AI 2000 p{p} next next.print battle.unit id={uid} type={u} x={40+x} y={50+y} "
                     f"hp={hp} max={hp} range={reach} attack={cls['mAttack']}")
-        live[p] = f"p{p} next next.print battle.live total=1 units={p}0:{hp}:{40+x}:{50+y}"
+        roster[p].append(f"{uid}:{hp}:{40+x}:{50+y}")
+
+    def live(p):
+        return f"p{p} next next.print battle.live total={len(roster[p])} units={','.join(roster[p])}"
+
     for p in (1, 2):
-        rows.extend((f"EE-AI 3300 p{p} next next.print battle.go policy=classic", f"EE-AI 3300 {live[p]}"))
+        rows.extend((f"EE-AI 3300 p{p} next next.print battle.go policy=classic", f"EE-AI 3300 {live(p)}"))
+    roster[2].pop(0)
     rows.extend(("debugstring EE-AI 3400 p1 next next.cmd attack n=1 a=20 result=ok | f=500",
                  "EE-AI 4000 p1 combat hit source=10 victim=20 owner=2 hp=70",
                  f"EE-AI 4100 p2 cp unit.death id=20 unit={s.HORSE} last=10",
-                 f"EE-AI 8500 {live[1]}", "EE-AI 8500 p2 next next.print battle.live total=0 units=",
+                 f"EE-AI 8500 {live(1)}", f"EE-AI 8500 {live(2)}",
                  "EE-AI 10100 p0 sim hash pt=40 units=1/ab rng=cd"))
     return case, rows
 
@@ -84,6 +90,30 @@ class Encounter(unittest.TestCase):
         self.assertEqual((r["outcome"], r["dealt"], r["military_net"]), ("clear", 70, 120))
         self.assertEqual((r["stopped"], r["riders_hit"], r["checks"]), (1, 0, 2))
         self.assertEqual(r, score.trace(iter(lines), case, "match0", 11000))
+
+    def test_friendly_damage_needs_a_matching_death_and_does_not_credit_the_enemy(self):
+        case, rows = example(("gun_spear04_stone_thrower",))
+        text = "\n".join(rows)
+        shot = "p2 combat own_hit source=21 victim=20 owner=2 hp=4 lethal="
+        text = text.replace("EE-AI 4100 p2 cp", f"EE-AI 3700 {shot}0\nEE-AI 4100 {shot}1\nEE-AI 4100 p2 cp")
+
+        def read(src):
+            return score.trace(src.splitlines(), case, "match0", 11000)
+
+        for last in (0, 10):
+            r = read(text.replace("last=10", f"last={last}"))
+            self.assertEqual((r["first_hit"], r["dealt"], r["received"]), (4000, 70, 0))
+            self.assertEqual((r["defense_damage"], r["defense_lethal"], r["own_damage"]), (8, 1, 0))
+            self.assertEqual((r["guards_lost"], r["military_net"]), (1, 120))
+        self_hit = text.replace("source=21 victim=20", "source=21 victim=21", 1)
+        self.assertEqual(read(self_hit)["defense_damage"], 8)
+        for old, new in (("last=10", "last=95"), ("4100 p2 cp", "4101 p2 cp"),
+                         ("owner=2 hp=4", "owner=1 hp=4"), ("source=21", "source=22"),
+                         ("lethal=1", "lethal=-1"), ("lethal=0", "lethal=1"),
+                         ("source=21 victim=20", "source=20 victim=21"), ("own_hit", "hit"),
+                         ("source=21 victim=20", "source=21 victim=21")):
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                read(text.replace(old, new))
 
     def test_bad_records_fail(self):
         case, rows = example()

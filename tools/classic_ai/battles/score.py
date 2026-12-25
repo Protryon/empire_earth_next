@@ -84,6 +84,7 @@ def trace(lines, battle, engine, end):
     scripts, starts, sites, orders, roster, deaths, pulses = {}, {}, {}, {}, {}, {}, {}
     chunks, live_before, releases = {}, {}, {}
     hits, checks, events = [], [], []
+    splash, lethal = [], {}
     costs = Counter()
     riders, moves = {}, {}
     first_order, contact, unrelated = None, None, []
@@ -101,7 +102,8 @@ def trace(lines, battle, engine, end):
                         "arena must start with just two capitals")
             checks.append((t, words))
             continue
-        if seat not in (1, 2) and (group, code) != ("combat", "hit"):
+        damage = group == "combat" and code in ("hit", "own_hit")
+        if seat not in (1, 2) and not damage:
             continue
         data = fields(line)
         if code == "next.script":
@@ -185,7 +187,7 @@ def trace(lines, battle, engine, end):
                 costs["formations"] += 1
                 costs["sent"] += n
             events.append(line)
-        elif code == "hit" and group == "combat":
+        elif damage:
             a, b, hp = int(data["source"]), int(data["victim"]), int(data["hp"])
             if a not in roster or b not in roster:
                 if a in roster or b in roster:
@@ -193,10 +195,19 @@ def trace(lines, battle, engine, end):
                 continue
             require(len(orders) == 2 and roster[a][0] == seat and roster[b][0] == int(data["owner"]),
                     "damage before release or inconsistent hit owner")
-            require(hp > 0 and b not in deaths, "invalid hit")
-            hits.append((t, a, b, hp))
-            if seat != roster[b][0] and contact is None:
-                contact = t
+            require(hp > 0 and b not in deaths and b not in lethal, "invalid hit")
+            require((code == "own_hit") == (seat == roster[b][0]), "wrong damage category")
+            if code == "own_hit":
+                # A projectile can also splash its own launcher at short range.
+                require(data.get("lethal") in ("0", "1") and
+                        float(objects()[roster[a][1]]["mFriendlyDamageFactor"]) > 0, "invalid friendly damage")
+                splash.append((t, a, b, hp))
+                if data["lethal"] == "1":
+                    lethal[b] = (t, a)
+            else:
+                hits.append((t, a, b, hp))
+                if contact is None:
+                    contact = t
             events.append(line)
         elif code in ("unit.death", "building.lost"):
             i = int(data["id"])
@@ -215,7 +226,18 @@ def trace(lines, battle, engine, end):
     sample = [(key[0], heartbeat(count, items, key[1], roster, live_before[key], battle.epoch))
               for key, (count, items) in chunks.items()]
     require(checks and 0 <= checks[0][0] < 1000 and 0 <= end-checks[-1][0] < 11000, "incomplete hash trace")
+    # The death record retains the last hostile attacker or zero. A
+    # confirmed finishing blow on this tick supersedes that stale credit.
+    for victim, (stamp, source) in lethal.items():
+        require(victim in deaths and deaths[victim][0] == stamp, "unmatched lethal friendly damage")
+        last = deaths[victim][1]
+        require(last == 0 or (last in roster and roster[last][0] != roster[victim][0]),
+                "outside killer on friendly loss")
+        deaths[victim] = (stamp, source)
     row = summarize(battle, roster, hits, deaths, unrelated, end)
+    for side, prefix in ((battle.seat, "own"), (3-battle.seat, "defense")):
+        row[prefix+"_damage"] = sum(hp for _, a, _, hp in splash if roster[a][0] == side)
+        row[prefix+"_lethal"] = sum(roster[i][0] == side for i in lethal)
     row.update(crossings(battle, sites[1], roster, sample, row["engagement_ms"]))
     row["site"] = ",".join(map(str, sites[1]))
     row.update(rider_metrics(battle, roster, hits, deaths, riders))

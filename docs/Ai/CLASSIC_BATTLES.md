@@ -11,6 +11,8 @@ The [town comparisons](CLASSIC_TOWN_BATTERIES.md) follow the escort
 and the objective behind the defenses through Industrial. The
 [cavalry trials](CLASSIC_CAVALRY_FLANK.md) vary the troops behind
 the attacking front to test false alarms as well as real threats.
+The [departure trials](CLASSIC_FIELD_COLUMNS.md) use the rosters
+from full games and check splash damage to friendly troops.
 
 ## Open one passage
 
