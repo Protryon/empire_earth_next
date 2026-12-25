@@ -56,6 +56,20 @@ fn a_texture_set_holds_its_textures_by_slot() {
 }
 
 #[test]
+fn media_rows_fill_mirrored_columns_and_clear_missing_slots() {
+    let mut set = TerrainTextureSet::new([3, 2], 1);
+    set.attach_rows(&[tex(1), tex(2), tex(3), tex(4), None, tex(6)]);
+    assert_eq!(set.columns(), [tex(3), tex(6), tex(2), None, tex(1), tex(4)]);
+    set.attach_rows(&[tex(7), tex(8)]);
+    assert_eq!(set.columns(), [None, None, tex(8), None, tex(7), None]);
+    set.clear();
+    assert_eq!(set.columns(), [None; 6]);
+    let mut empty = TerrainTextureSet::new([1, 0], 1);
+    empty.attach_rows(&[tex(9)]);
+    assert_eq!(empty.texture([0, 0]), None);
+}
+
+#[test]
 fn a_new_state_has_the_default_water_and_its_registered_sets() {
     let mut r = TerrainRender::new();
     assert_eq!(r.water_animation_period, 80);

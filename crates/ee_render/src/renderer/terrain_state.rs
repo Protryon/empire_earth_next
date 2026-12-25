@@ -59,7 +59,25 @@ impl TerrainTextureSet {
         (column < self.width && row < self.height).then(|| column as usize * self.height as usize + row as usize)
     }
 
-    pub fn set(&mut self, column: u32, row: u32, texture: Option<AnimatedTextureId>) {
+    /// Files arrive by row. The visible mesh reads mirrored columns.
+    /// Replace the whole set in one borrow, clearing any missing entries.
+    pub fn attach_rows(&mut self, rows: &[Option<AnimatedTextureId>]) {
+        if self.textures.is_empty() {
+            return;
+        }
+        for (x, column) in self.textures.chunks_exact_mut(self.height as usize).rev().enumerate() {
+            for (y, slot) in column.iter_mut().enumerate() {
+                *slot = rows.get(y * self.width as usize + x).copied().flatten();
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.textures.fill(None);
+    }
+
+    #[cfg(test)]
+    fn set(&mut self, column: u32, row: u32, texture: Option<AnimatedTextureId>) {
         if let Some(index) = self.index([column, row]) {
             self.textures[index] = texture;
         }
