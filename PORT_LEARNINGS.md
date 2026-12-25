@@ -49374,6 +49374,11 @@ cloak timer misses a cast whose timer an action has cleared. Starting the cast f
 spread and timer changes. Test the first tick after loading as well as the rest of the game. The original 0.303 save
 then matched uninterrupted play for the remaining 342 ticks.
 
+A standalone restore can also supply an area that a normal save omits. Rebuilding every cloak then kept an
+extra reference to the caster after expiration. Count the existing areas for each caster, reserve one per live
+cast and fill only the gaps in the restored records. The test with two simultaneous casts starts with zero,
+one or both areas already present and checks both expirations and the final reference count.
+
 ## A cinematic can agree on the wrong duration (25 December 2026)
 
 The old multiplayer trigger asked the local screen whether a line had ended. A host-only line produced different

@@ -910,12 +910,28 @@ impl ActiveCasts {
     /// Only the last `restored` records came from the file. A nested cast launched
     /// during teardown already owns its area. Preserve file order for effect slots.
     fn restored_cloaks(world: &crate::World, restored: usize) -> Vec<super::calamity_cloak::Cloak> {
+        use super::calamity_cloak::{generated, Cloak};
         let casts = &world.active_casts.active;
-        casts[casts.len() - restored..]
-            .iter()
-            .filter(|cast| cast.kind == Calamity::kCalamityCloaking)
-            .filter_map(|cast| super::calamity_cloak::Cloak::saved(world, cast.head.links.caster_unit))
-            .collect()
+        let first = casts.len() - restored;
+        let mut available = std::collections::BTreeMap::new();
+        let mut missing = Vec::new();
+        for (index, cast) in casts.iter().enumerate() {
+            if cast.kind != Calamity::kCalamityCloaking {
+                continue;
+            }
+            let Some(caster) = cast.head.links.caster_unit else { continue };
+            // Each cast releases one area. Account for the live prefix first,
+            // then reuse each area supplied by the archive at most once.
+            let count = available.entry(caster).or_insert_with(|| {
+                world.units().get_by_handle(caster).map_or(0, |unit| generated(world, unit).count())
+            });
+            if *count > 0 {
+                *count -= 1;
+            } else if index >= first {
+                missing.extend(Cloak::saved(world, Some(caster)));
+            }
+        }
+        missing
     }
 
     pub(crate) fn stage_cloaks(world: &mut crate::World) -> Result<(), &'static str> {
