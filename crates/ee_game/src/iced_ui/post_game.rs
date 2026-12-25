@@ -1326,17 +1326,19 @@ impl PostGameScreen {
                     .style(move |_| container::Style { background: Some(tint.into()), ..Default::default() });
                 layers.push(theme::place(bg, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
             }
-            let display_name =
-                if player.team > 0 { format!("{} (T{})", player.name, player.team) } else { player.name.clone() };
-            let name_el = placed(tk.label(
-                &display_name,
-                nr,
-                self.font(Control::PlayerName(i)),
-                0.0,
-                Align::Left,
-                false,
-                Color::WHITE,
-            ));
+            let font = self.font(Control::PlayerName(i));
+            // Keep the team visible even when a long name needs an ellipsis.
+            let mut name_rect = nr;
+            let mut team = String::new();
+            if player.team > 0 {
+                team = format!(" (T{})", player.team);
+                if let Some(face) = tk.font(font, nr, 0.0) {
+                    name_rect.width -= face.measure(&team) as f32;
+                }
+            }
+            let mut display_name = tk.ellipsized_name(&player.name, name_rect, font);
+            display_name.push_str(&team);
+            let name_el = placed(tk.label(&display_name, nr, font, 0.0, Align::Left, false, Color::WHITE));
             layers.push(theme::place(name_el, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
         }
 
