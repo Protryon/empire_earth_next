@@ -108,14 +108,10 @@ pub(crate) fn capture_object_end(
 /// SMCP. The caller owns the optional list throughout capture.
 pub(crate) fn capture_players(
     scene: ScenarioContext<'_>,
-    kind: i32,
-    single: bool,
-    result: Option<PlayerId>,
-    players: Option<&[PlayerId]>,
-    seed: u32,
+    record: super::condition::PlayerCapture<'_>,
     sim_world: &crate::World,
 ) {
-    sm_capture::players(&mut Game::new(scene), scene.capture_scope, kind, single, result, players, seed, sim_world);
+    sm_capture::players(&mut Game::new(scene), scene.capture_scope, record, sim_world);
 }
 
 /// SMEX and SMEW record the original scheduled effect after execution.

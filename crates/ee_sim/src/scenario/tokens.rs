@@ -14,7 +14,7 @@
 use crate::scenario::host::ScenarioRead;
 use ee_base::plat_core::utf8;
 
-use crate::scenario::condition::{choose_player_recorded, player_value};
+use crate::scenario::condition::{player_value, PlayerReference};
 use crate::scenario::host::Host;
 
 /// The tags in the original's order.
@@ -109,7 +109,7 @@ pub trait TokenHost: Host {
 fn replacement<H: TokenHost>(host: &mut H, marker: usize, index: i32, sim_world: &mut crate::World) -> Vec<u8> {
     let value = if marker == 1 {
         host.player_token(index, sim_world).and_then(|(kind, attribute)| {
-            let (_, players) = choose_player_recorded(host, kind as i32, true, true, sim_world);
+            let players = PlayerReference(kind).targets(host, sim_world);
             players.first().map(|&player| i64::from(player_value(host, player, attribute, sim_world) as i32))
         })
     } else {

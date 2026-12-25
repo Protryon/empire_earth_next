@@ -65,32 +65,63 @@ fn shuffle_with<T>(values: &mut [T], mut draw: impl FnMut(i32, i32) -> i32) {
     }
 }
 
-/// `EEScenarioManager::ChoosePlayer` with its capture record (`listed`: whether the caller takes the players).
-pub fn choose_player_recorded<H: Host>(
-    host: &mut H,
-    kind: i32,
-    single: bool,
-    listed: bool,
-    sim_world: &mut crate::World,
-) -> (Option<PlayerId>, Vec<PlayerId>) {
-    let seed = host.read(ScenarioRead::CaptureSeed, sim_world);
-    let (result, players) = choose_player(host, kind, single, sim_world);
-    if seed >= 0 {
-        host.players(kind, single, result, if listed { Some(&players) } else { None }, seed as u32, sim_world);
-    }
-    (result, players)
+/// The player field of a scenario record. Keep its original bits for
+/// capture, even when it names a seat outside the installed roster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerReference(pub u32);
+
+/// The caller decides which results it needs. A condition can examine
+/// the whole shuffled list. An effect takes the selected targets, and
+/// changing ownership only needs the chosen seat.
+#[derive(Clone, Copy)]
+enum Selection {
+    Candidates,
+    Targets,
+    Owner,
 }
 
-/// `EEScenarioManager::ChoosePlayer`: a scenario player choice (0 nature, 1/3 a random/every human, 2/4 a
-/// random/every computer, 5/6 a random player with/without nature, 7+ player n-6) as the players and the chosen one
-/// (none for no player or a group).
-pub fn choose_player<H: Host>(
-    host: &mut H,
-    kind: i32,
-    single: bool,
-    sim_world: &mut crate::World,
-) -> (Option<PlayerId>, Vec<PlayerId>) {
-    host.select_players(kind.into(), single, sim_world)
+/// What a single selection reported, borrowed until its SMCP record is written.
+#[derive(Clone, Copy)]
+pub struct PlayerCapture<'a> {
+    pub reference: PlayerReference,
+    pub single: bool,
+    pub chosen: Option<PlayerId>,
+    pub players: Option<&'a [PlayerId]>,
+    pub seed: u32,
+}
+
+impl PlayerReference {
+    pub fn selector(self) -> PlayerSelector {
+        (self.0 as i32).into()
+    }
+
+    pub fn candidates<H: Host>(self, host: &mut H, world: &mut crate::World) -> (Option<PlayerId>, Vec<PlayerId>) {
+        self.select(host, Selection::Candidates, world)
+    }
+
+    pub fn targets<H: Host>(self, host: &mut H, world: &mut crate::World) -> Vec<PlayerId> {
+        self.select(host, Selection::Targets, world).1
+    }
+
+    pub fn owner<H: Host>(self, host: &mut H, world: &mut crate::World) -> Option<PlayerId> {
+        self.select(host, Selection::Owner, world).0
+    }
+
+    fn select<H: Host>(
+        self,
+        host: &mut H,
+        selection: Selection,
+        world: &mut crate::World,
+    ) -> (Option<PlayerId>, Vec<PlayerId>) {
+        let seed = host.read(ScenarioRead::CaptureSeed, world);
+        let single = !matches!(selection, Selection::Candidates);
+        let (chosen, players) = host.select_players(self.selector(), single, world);
+        if seed >= 0 {
+            let players = (!matches!(selection, Selection::Owner)).then_some(players.as_slice());
+            host.players(PlayerCapture { reference: self, single, chosen, players, seed: seed as u32 }, world);
+        }
+        (chosen, players)
+    }
 }
 
 /// Decode the wire choice once. Reading candidates and drawing from
@@ -126,10 +157,10 @@ impl PlayerChoice {
     #[cfg(not(test))]
     pub(super) fn supports_population(
         world: &crate::World,
-        kind: u32,
+        reference: PlayerReference,
         rules: crate::units::player_econ::PopulationRules,
     ) -> bool {
-        Self::installed_players(world, (kind as i32).into())
+        Self::installed_players(world, reference.selector())
             .all(|p| crate::cp::player_game::can_recount(world, p, rules))
     }
 
@@ -385,7 +416,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
     c: &EeScenarioCondition,
     sim_world: &mut crate::World,
 ) -> bool {
-    let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true, sim_world);
+    let (chosen, players) = PlayerReference(c.player).candidates(host, sim_world);
     let any = chosen.is_none();
     if c.kind == Some(ConditionKind::PlayerTechnology) {
         return !players.is_empty() && host.matches_technology(&players, c.technology, any, sim_world);
@@ -398,8 +429,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
         }
         if c.kind == Some(ConditionKind::PlayerDiplomacy) {
             if host.read(ScenarioRead::PlayerExists(p), sim_world) != 0 {
-                let (other_chosen, others) =
-                    choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
+                let (other_chosen, others) = PlayerReference(c.other_player).candidates(host, sim_world);
                 let any_other = other_chosen.is_none();
                 for (j, &q) in others.iter().enumerate() {
                     if any_other {
@@ -421,8 +451,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
         } else if c.kind == Some(ConditionKind::PlayerAttribute) {
             let value = player_value(host, p, c.attribute, sim_world);
             if c.uses_player_attribute {
-                let (other_chosen, others) =
-                    choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
+                let (other_chosen, others) = PlayerReference(c.other_player).candidates(host, sim_world);
                 let any_other = other_chosen.is_none();
                 player_result = false;
                 for (j, &q) in others.iter().enumerate() {
@@ -549,28 +578,70 @@ mod tests {
     }
 
     #[test]
+    fn a_player_reference_preserves_the_requested_list_and_the_original_word() {
+        type Draw = (PlayerReference, bool, Option<PlayerId>, Option<Vec<PlayerId>>);
+        #[derive(Default)]
+        struct Capture(Vec<Draw>);
+        impl Host for Capture {
+            fn read(&mut self, op: ScenarioRead, _: &mut crate::World) -> i64 {
+                match op {
+                    ScenarioRead::CaptureSeed => 11,
+                    ScenarioRead::NumPlayers => 3,
+                    ScenarioRead::PlayerComputer(_) => 1,
+                    ScenarioRead::Random(0, 1) => 0,
+                    other => panic!("unexpected read {other:?}"),
+                }
+            }
+            fn players(&mut self, record: PlayerCapture<'_>, _: &crate::World) {
+                assert_eq!(record.seed, 11);
+                self.0.push((record.reference, record.single, record.chosen, record.players.map(<[_]>::to_vec)));
+            }
+        }
+        let mut host = Capture::default();
+        let world = &mut crate::World::new();
+        let random = PlayerReference(2);
+        let missing = PlayerReference(u32::MAX);
+        assert_eq!(random.candidates(&mut host, world), (Some(p(2)), vec![p(2), p(1)]));
+        assert_eq!(random.targets(&mut host, world), vec![p(2)]);
+        assert_eq!(random.owner(&mut host, world), Some(p(2)));
+        assert_eq!(missing.candidates(&mut host, world), (None, Vec::new()));
+        assert_eq!(
+            host.0,
+            [
+                (random, false, Some(p(2)), Some(vec![p(2), p(1)])),
+                (random, true, Some(p(2)), Some(vec![p(2)])),
+                (random, true, Some(p(2)), None),
+                (missing, false, None, Some(vec![])),
+            ]
+        );
+    }
+
+    #[test]
     fn choose_player_covers_every_kind() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        assert_eq!(choose_player(&mut w, 0, false, sim_world), (PlayerId::new(0), vec![p(0)]));
-        assert_eq!(choose_player(&mut w, 3, false, sim_world), (None, vec![p(1)]));
-        assert_eq!(choose_player(&mut w, 4, true, sim_world), (None, vec![p(2), p(3)]));
+        assert_eq!(w.select_players(PlayerSelector::from(0), false, sim_world), (PlayerId::new(0), vec![p(0)]));
+        assert_eq!(w.select_players(PlayerSelector::from(3), false, sim_world), (None, vec![p(1)]));
+        assert_eq!(w.select_players(PlayerSelector::from(4), true, sim_world), (None, vec![p(2), p(3)]));
         w.draws = vec![0];
-        assert_eq!(choose_player(&mut w, 2, false, sim_world), (PlayerId::new(3), vec![p(3), p(2)]));
+        assert_eq!(w.select_players(PlayerSelector::from(2), false, sim_world), (PlayerId::new(3), vec![p(3), p(2)]));
         w.draws = vec![1];
-        assert_eq!(choose_player(&mut w, 2, true, sim_world), (PlayerId::new(2), vec![p(2)]));
+        assert_eq!(w.select_players(PlayerSelector::from(2), true, sim_world), (PlayerId::new(2), vec![p(2)]));
         // one human: no draw
         let before = w.log.len();
-        assert_eq!(choose_player(&mut w, 1, true, sim_world), (PlayerId::new(1), vec![p(1)]));
+        assert_eq!(w.select_players(PlayerSelector::from(1), true, sim_world), (PlayerId::new(1), vec![p(1)]));
         assert!(!w.log[before..].iter().any(|r| matches!(r, ScenarioRead::Random(_, _))));
         w.draws = vec![2];
-        assert_eq!(choose_player(&mut w, 5, false, sim_world), (PlayerId::new(2), vec![p(0), p(1), p(2), p(3)]));
+        assert_eq!(
+            w.select_players(PlayerSelector::from(5), false, sim_world),
+            (PlayerId::new(2), vec![p(0), p(1), p(2), p(3)])
+        );
         w.draws = vec![3];
-        assert_eq!(choose_player(&mut w, 6, true, sim_world), (PlayerId::new(3), vec![p(3)]));
-        assert_eq!(choose_player(&mut w, 8, false, sim_world), (PlayerId::new(2), vec![p(2)]));
-        assert_eq!(choose_player(&mut w, 10, false, sim_world), (None, vec![]));
+        assert_eq!(w.select_players(PlayerSelector::from(6), true, sim_world), (PlayerId::new(3), vec![p(3)]));
+        assert_eq!(w.select_players(PlayerSelector::from(8), false, sim_world), (PlayerId::new(2), vec![p(2)]));
+        assert_eq!(w.select_players(PlayerSelector::from(10), false, sim_world), (None, vec![]));
         // a choice below 0 names no player
-        assert_eq!(choose_player(&mut w, -1, false, sim_world), (None, vec![]));
+        assert_eq!(w.select_players(PlayerSelector::from(-1), false, sim_world), (None, vec![]));
         assert!(w.draws.is_empty());
     }
 

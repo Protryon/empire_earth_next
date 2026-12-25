@@ -8,6 +8,7 @@
 //! class's change). Reads only: nothing here changes the game (the out-of-synch sum's last value is restored as the
 //! C++ did).
 
+use super::condition::PlayerCapture;
 use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::ClassId;
@@ -451,24 +452,20 @@ pub(super) fn object_end<W: CaptureWorld>(
 }
 
 /// SMCP distinguishes no player list from an explicitly empty list.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn players<W: CaptureWorld>(
     w: &mut W,
     scope: CaptureScope,
-    kind: i32,
-    single: bool,
-    result: Option<PlayerId>,
-    players: Option<&[PlayerId]>,
-    seed: u32,
+    record: PlayerCapture<'_>,
     sim_world: &crate::World,
 ) {
+    let PlayerCapture { reference, single, chosen, players, seed } = record;
     if scope == CaptureScope::Object {
         return;
     }
     let mut r = R::new(w, b"SMCP");
-    r.i32(kind);
+    r.u32(reference.0);
     r.u32(b(single));
-    r.i32(result.map_or(-1, |player| player.raw().into()));
+    r.i32(chosen.map_or(-1, |player| player.raw().into()));
     if let Some(players) = players {
         r.u32(players.len() as u32);
         for &player in players {

@@ -1,6 +1,7 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
+use super::condition::PlayerCapture;
 use crate::game_ids::ResourceType;
 use crate::ids::PlayerId;
 use crate::ids::{ClassId, UnitHandle};
@@ -146,18 +147,8 @@ pub trait Host {
         });
         choices.resolve(single, |low, high| self.read(ScenarioRead::Random(low, high), sim_world) as i32)
     }
-    /// TEST ONLY: a player choice's capture record (SMCP: the choice, the single flag, the result, the players or
-    /// `None` for a caller without a list, the seed before).
-    fn players(
-        &mut self,
-        _kind: i32,
-        _single: bool,
-        _result: Option<PlayerId>,
-        _players: Option<&[PlayerId]>,
-        _seed: u32,
-        _sim_world: &crate::World,
-    ) {
-    }
+    /// Capture the choice before the caller can perform another draw.
+    fn players(&mut self, _record: PlayerCapture<'_>, _sim_world: &crate::World) {}
     /// A read of two arguments.
     fn set_player_attribute(&mut self, _player: PlayerId, _change: SetAttribute, _sim_world: &mut crate::World) {}
     fn create_unit(&mut self, _player: PlayerId, _unit_type: ClassId, _sim_world: &mut crate::World) {}
@@ -327,16 +318,8 @@ impl Host for EeScenarioHost<'_> {
         super::host_native::read(self.scene, op, sim_world)
     }
     #[cfg(not(test))]
-    fn players(
-        &mut self,
-        kind: i32,
-        single: bool,
-        result: Option<PlayerId>,
-        players: Option<&[PlayerId]>,
-        seed: u32,
-        sim_world: &crate::World,
-    ) {
-        crate::scenario::sm_capture_game::capture_players(self.scene, kind, single, result, players, seed, sim_world)
+    fn players(&mut self, record: PlayerCapture<'_>, sim_world: &crate::World) {
+        crate::scenario::sm_capture_game::capture_players(self.scene, record, sim_world)
     }
     fn create_unit(&mut self, player: PlayerId, unit_type: ClassId, sim_world: &mut crate::World) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, sim_world);
