@@ -346,12 +346,12 @@ pub(crate) fn fixture_hud_click(screen: ScreenId, slot: u32) -> bool {
 }
 
 /// Read the action binding and its last rendered position in the same mailbox transaction.
-pub(crate) fn fixture_command_center(button: u32) -> Option<(f32, f32)> {
+pub(crate) fn fixture_command_center(command: crate::hud::command_panel::Command) -> Option<(f32, f32)> {
     mailbox(|m| {
         if m.stack.last() != Some(&ScreenId::Hud) || m.top_form != Some(ScreenId::Hud) {
             return None;
         }
-        m.hud.fixture_command_center(button, &m.probed)
+        m.hud.fixture_command_center(command, &m.probed)
     })
 }
 

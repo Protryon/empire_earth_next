@@ -404,12 +404,12 @@ fn debug_to_stderr(text: &std::ffi::CStr) {
     crate::sim_driver::stdio::write(crate::sim_driver::stdio::Output::Stderr, &debug_line(text.to_bytes()));
 }
 
-/// gEEMessageExecutedTestHook (EEPhysics::DrainInput, the world's write lock held): an input message before (phase
-/// 0) and after (1) it executes, and whether the local player sent it (was EETestFixture.cpp's MessageHook).
+/// The physics thread holds the world while the order fixture observes
+/// each input before and after execution.
 fn message_hook(
     fixture_owner: &crate::sim_world::WorldCell,
     message: &NetMessage,
-    phase: i32,
+    phase: crate::sim_world::MessagePhase,
     sim_world: &mut ee_sim::World,
 ) {
     let current = crate::gamecpp::map::local(sim_world);
