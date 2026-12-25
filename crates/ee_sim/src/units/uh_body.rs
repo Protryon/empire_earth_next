@@ -5,9 +5,6 @@
 //! units. The simulation resolves unit IDs through the registry. Each invocation owns its working tile,
 //! placement and farm search state.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -289,7 +286,7 @@ impl Target<'_> {
                     continue;
                 }
                 let target = other.rts.tile_or_far().into();
-                let (_, fx, fy) = super::eu_body::nearest_footprint_tile(source, target, size as i32);
+                let (_, fx, fy) = super::eu_body::nearest_footprint_tile(source, target, size);
                 if let Some(footprint) = tile_at(fx as i32, fy as i32) {
                     px = fx as f32 + 0.5;
                     py = fy as f32 + 0.5;

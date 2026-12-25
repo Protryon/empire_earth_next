@@ -2,9 +2,6 @@
 //! garrison healing, regeneration and region membership. Combat captures are emitted in
 //! execution order, after releasing the borrow that provided each input.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, GraphicObjectHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;

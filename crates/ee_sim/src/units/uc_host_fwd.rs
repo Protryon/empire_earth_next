@@ -1,7 +1,5 @@
 //! Unit class statements use simulation-owned records and the live camera snapshot.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 // a constant not in scope would be a binding pattern: refuse it
 #![deny(unreachable_patterns, non_snake_case)]
 

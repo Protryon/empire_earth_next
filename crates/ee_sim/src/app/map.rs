@@ -1,7 +1,5 @@
 //! Terrain edits, rolling map checksums and nearby sight changes. Checksums use
 //! the published map or the active standalone map and advance only its cursor.
-#![allow(clippy::unnecessary_cast)]
-// c_long and c_ulong are 32 bits on Windows, 64 on LP64
 // the negated float tests are the C++'s (a NaN takes the same branch)
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
@@ -84,7 +82,6 @@ pub(crate) trait SightMap {
     fn show(&mut self, at: [i32; 2], on: bool, sim_world: &mut crate::World);
 }
 
-#[allow(clippy::unnecessary_cast)]
 fn u(v: i32) -> u32 {
     v as u32
 }
@@ -276,7 +273,7 @@ pub fn tile_count(d: &EeAppMapDims) -> u32 {
     let height = d.l195610 - 1;
     let a = ftol((height + 1).wrapping_mul(height) as f32 * 0.5);
     let b = ftol((width + 1).wrapping_mul(width) as f32 * 0.5);
-    u(d.size.wrapping_mul(d.size).wrapping_sub(2_i32.wrapping_mul(1) as i32 * a.wrapping_add(b)))
+    u(d.size.wrapping_mul(d.size).wrapping_sub(2_i32.wrapping_mul(1) * a.wrapping_add(b)))
 }
 
 /// `PaintTerrainRect(left, right, top, bottom, terrain, cliff)`: the rectangle's tiles painted, then its vertices
@@ -400,10 +397,10 @@ pub fn update_cliffs(h: &mut impl MapHost, d: &EeAppMapDims, left: i32, right: i
     let cliff_height = d.f1955f4 * 1.5 - 0.0001;
     let mut random = URandom { seed: 0 };
     let (first, last) = h.cliff(d.cliff_terrain);
-    let mut table = [[0 as i32; 32]; 32];
+    let mut table = [[0_i32; 32]; 32];
     for row in table.iter_mut() {
         for entry in row.iter_mut() {
-            *entry = random.generate_int(0, (last - first) as i32) as i32 + first;
+            *entry = random.generate_int(0, last - first) + first;
         }
     }
     for x in u(left)..u(right) {

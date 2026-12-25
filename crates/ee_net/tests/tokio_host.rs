@@ -4,8 +4,6 @@
 //! - UDP datagram send_to / recv_from with async readability event re-arming
 //! - Full `ee_net_tcp::plugin::Tcp<TokioHost>` publish and game datagrams over the loopback
 
-#![forbid(unsafe_code)]
-
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::{Duration, Instant};

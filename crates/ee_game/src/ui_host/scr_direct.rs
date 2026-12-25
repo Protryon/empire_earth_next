@@ -1,8 +1,5 @@
 //! Screen actions and reads of the HUD, editor and game manager.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::ui_runtime::ui_objects;

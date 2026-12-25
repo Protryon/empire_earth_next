@@ -8,7 +8,7 @@
 /// `0x7fffffff`: the minimum of an empty range.
 const EMPTY_MIN: i32 = 0x7fff_ffff;
 /// `INT32_MIN` (0x80000000 in the 32-bit original): the maximum of an empty range.
-const EMPTY_MAX: i32 = i32::MIN as i32;
+const EMPTY_MAX: i32 = i32::MIN;
 
 /// A data point, laid out as the C++ `U2DPoint<long>`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

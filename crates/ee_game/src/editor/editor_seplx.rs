@@ -1,8 +1,5 @@
 //! The Players tab's civilization catalog and the technologies its lists are filled from.
 
-// (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::editor::editor_players::civs::Catalog;
 use crate::editor::editor_players::*;
 use crate::hud::hud_direct::resource_string;

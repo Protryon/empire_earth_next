@@ -4,8 +4,6 @@
 //!
 //! The relay keeps no durable state, so no database is needed (the server's pool is never connected).
 
-#![forbid(unsafe_code)]
-
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::{Duration, Instant};

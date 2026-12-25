@@ -5,9 +5,6 @@
 //! `BuildingGetSurroundingTiles`, `EEGetWallPiecePart`. Building-specific operations act on typed snapshots. Queue
 //! entries are read again after callbacks, which can change the queues.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::FamilyId;
 use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -424,7 +421,7 @@ impl Exit {
         Self {
             id: u.complex.exiting_unit_id as u32,
             traffic: class.map_or(0, |c| c.fields.air_traffic_type),
-            facing: u.complex.facing as u32,
+            facing: u.complex.facing,
             category: class.map(|c| c.fields.category),
             unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
         }

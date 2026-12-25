@@ -7,7 +7,6 @@
 //!
 //! `EECanHeal` (CBCH: no game heals) runs over each pair both ways, a unit and itself, and a unit and the previous
 //! player's newest unit. Reads of positions and upgrade links end before recording the next formula.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use ee_sim::app::capture;
 use ee_sim::combat::captured::CaptureBytes;
@@ -88,7 +87,7 @@ fn pair(
     let regeneration_timer: i32 = complex.regeneration_timer;
     let work_timer: i32 = complex.work_timer;
     let regeneration: i32 = sf.regeneration;
-    let timers = [regeneration_timer as i32, 0, i.tick_ms, 1000];
+    let timers = [regeneration_timer, 0, i.tick_ms, 1000];
     let hits = [hit_points, 0, max, max / 3 + 1];
     for timer_val in timers {
         let t_in = EeCombatTimerIn { timer: timer_val, tick_ms: i.tick_ms, interval: i.regeneration_interval };

@@ -206,7 +206,7 @@ pub(super) fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.create_table(0, len as c_int);
     for k in 0..len {
         let e = s.with(|st| st.sorted[k]);
-        l.push_integer(e.key as i64);
+        l.push_integer(e.key);
         l.raw_seti(-2, e.id as i64);
     }
     1

@@ -61,7 +61,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         r.i32(actor.unit_number);
         r.u32((if slot.context.loading { 1 } else { 0 }) | (if enabled { 2 } else { 0 }));
         let result = self.run_uncaptured(slot, id, actor, sim_world);
-        r.i32(result as i32);
+        r.i32(result);
         self.h.commit(&r);
         result
     }
@@ -338,9 +338,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let mut call = self.h.record(tag(b"EVAT"));
         if capture {
             call.u32(0);
-            call.i32(k as i32);
+            call.i32(k);
             call.i32(e.attribute);
-            call.i32(index as i32);
+            call.i32(index);
         }
         let values = EeTechEffectValues { value: e.value, offset: e.offset, factor: e.factor };
         let classes = match targets {
@@ -409,7 +409,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         }
         if capture {
             call.u32(classes.len() as u32);
-            call.i32(result as i32);
+            call.i32(result);
             self.capture_player(&mut call, p, sim_world);
             self.h.commit(&call);
         }
@@ -539,9 +539,7 @@ pub(super) fn apply_class(
             if let Some(u) = records.fields(upgrade) {
                 match op {
                     Attack => u.attack = effects::apply_f32(cf.attack as f32, u.attack, v),
-                    ReloadTime => {
-                        u.reload_time = effects::apply_i32(cf.reload_time as i32, u.reload_time as i32, v) as i32
-                    }
+                    ReloadTime => u.reload_time = effects::apply_i32(cf.reload_time, u.reload_time, v),
                     Range => {
                         let range = effects::apply_f32(cf.range, u.range, v);
                         records.set_range(upgrade, range);
@@ -553,7 +551,7 @@ pub(super) fn apply_class(
                     }
                     FlightTime => {
                         let old = u.flight_time as u32;
-                        let new = effects::apply_i32(cf.flight_time as i32, u.flight_time as i32, v);
+                        let new = effects::apply_i32(cf.flight_time, u.flight_time, v);
                         u.flight_time = new;
                         if old != 0 {
                             return follow(UnitWork::Rescale { flight: true, old, new });
@@ -561,19 +559,14 @@ pub(super) fn apply_class(
                     }
                     Leadership => u.leadership = effects::apply_f32(cf.leadership as f32, u.leadership, v),
                     Armor => u.armor[i] = effects::apply_f32(cf.armor[i] as f32, u.armor[i], v),
-                    GatherTime => {
-                        u.gather_times[i] = effects::gather_time(u.gather_times[i] as i32, cf.gather_times[i] as i32, v)
-                    }
+                    GatherTime => u.gather_times[i] = effects::gather_time(u.gather_times[i], cf.gather_times[i], v),
                     ConvertsPriests => u.converts_priests = true,
                     ConvertsBuildings => u.converts_buildings = true,
                     PowerRegeneration => {
-                        u.power_regeneration =
-                            effects::apply_i32(cf.power_regeneration as i32, u.power_regeneration as i32, v)
+                        u.power_regeneration = effects::apply_i32(cf.power_regeneration, u.power_regeneration, v)
                     }
-                    Regeneration => {
-                        u.regeneration = effects::apply_i32(cf.regeneration as i32, u.regeneration as i32, v)
-                    }
-                    Power => u.power = effects::apply_i32(cf.power as i32, u.power as i32, v),
+                    Regeneration => u.regeneration = effects::apply_i32(cf.regeneration, u.regeneration, v),
+                    Power => u.power = effects::apply_i32(cf.power, u.power, v),
                     _ => unreachable!("handled before borrowing upgrade"),
                 }
             }

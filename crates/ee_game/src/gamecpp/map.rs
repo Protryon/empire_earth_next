@@ -6,8 +6,6 @@
 //! Simulation code (RUST_PLAN 2.1): the pitch and roll are the C++'s float operations in its order (the inline
 //! `GETransformation::Apply`, `UMArcCos`).
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
@@ -225,11 +223,11 @@ fn make_regions(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world: &m
     let size = rts(m, sim_world).size;
     free_unit_regions(m, sim_world);
     free_effect_regions(owner, m, sim_world);
-    let effect_reg = owner.graphics().media().effects.create_regions(ceil_unsigned(size as f32 / 10.0) as u32, 10);
+    let effect_reg = owner.graphics().media().effects.create_regions(ceil_unsigned(size as f32 / 10.0), 10);
     edit_map(
         m,
         |map| {
-            map.init_unit_regions(ceil_unsigned(size as f32 / 3.0) as u32, 3);
+            map.init_unit_regions(ceil_unsigned(size as f32 / 3.0), 3);
             map.set_effect_regions(Some(effect_reg));
         },
         sim_world,
@@ -279,7 +277,7 @@ pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: MapHandle, sim_world:
 
 /// EEMap::SetPlayerCount: every tile's visibility words resized, the visibility kept.
 pub fn map_set_player_count(m: MapHandle, players: u32, sim_world: &mut ee_sim::World) {
-    edit_map(m, |map| map.set_player_count(players as u32), sim_world);
+    edit_map(m, |map| map.set_player_count(players), sim_world);
 }
 
 /// EEMap::GetTileCount (ee_app map.rs).
@@ -404,17 +402,15 @@ fn map_set_tile_terrain(
 pub fn map_load_tile(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    major: u32,
-    minor: u32,
+    version: (u32, u32),
     file: &mut GameFile,
-    x: i32,
-    y: i32,
+    [x, y]: [i32; 2],
     sim_world: &mut ee_sim::World,
 ) -> TileHandle {
     let next = fields(m, sim_world).next_tile;
     let tile = map_tile_at(m, next as i64, sim_world).expect("a tile for each place of the grid");
     edit_map(m, |map| map.fields.next_tile = next.wrapping_add(1), sim_world);
-    if major == 0 && minor <= 0x2e {
+    if matches!(version, (0, 0..=0x2e)) {
         // the terrain (0 when the read fails), then the model, read past
         let terrain = ee_base::fs::FsFile::read_u32(file).unwrap_or(0) as i32;
         let _ = ee_base::fs::FsFile::read_u32(file);
@@ -426,7 +422,7 @@ pub fn map_load_tile(
             map_set_tile_terrain(owner, m, x, y, fields(m, sim_world).u195650 as i32, true, sim_world);
         }
     }
-    super::tile::tile_load(tile, (major, minor), file, rts(m, sim_world).u19561c, sim_world);
+    super::tile::tile_load(tile, version, file, rts(m, sim_world).u19561c, sim_world);
     tile
 }
 
@@ -446,7 +442,7 @@ pub fn map_dump(
             let Some(tile) = super::map::map_tile(m, x as i64, y as i64, sim_world) else { continue };
             let title = format!("Tile X({}), Y({})\n", x, y);
             file.write_stream(title.as_bytes());
-            let players = rts(m, sim_world).u19561c as u32;
+            let players = rts(m, sim_world).u19561c;
             file.write_stream(super::tile::tile_dump(owner, tile, players, sim_world).as_bytes());
             file.write_stream(b"\n");
         }

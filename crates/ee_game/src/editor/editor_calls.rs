@@ -1,8 +1,6 @@
 //! Editor tab and action adapters for the statement hosts. Unit tests use
 //! inert adapters while checking the surrounding sequence of statements.
 
-#![allow(clippy::too_many_arguments)]
-
 pub(crate) use real::*;
 
 use crate::editor::editor_groups::TabKey;

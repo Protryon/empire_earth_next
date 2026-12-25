@@ -4,7 +4,6 @@
 //! set-up, the save request, the platform switches, --flare and --volcano, the rules' overrides, the AI manifest's
 //! ids, a unit class's value, and the simulation capture's sweeps (the five minutes' and the end's: the combat
 //! formulas', the unit-list target search's, the missiles', EEMap's sight).
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
 use ee_data::known;
@@ -509,7 +508,7 @@ fn combat_capture_sweep(
     let clock = sim_world.saved_physics();
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         recording: &shared.recording,
-        tick_ms: clock.tick_time_ms as i32,
+        tick_ms: clock.tick_time_ms,
         tick_seconds: clock.tick_seconds,
         regeneration_interval: crate::gamecpp::database::data().rules.combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).long_value,

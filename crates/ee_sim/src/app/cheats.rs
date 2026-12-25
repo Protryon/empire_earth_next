@@ -5,7 +5,6 @@
 //!
 //! Texts are the game's UTF-8 bytes (D6); lowering and the character steps are ee_plat_core's `PlatMbs*`, as the
 //! C++ called them.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::game_ids::ResourceType;
 use ee_base::plat_core::utf8;
@@ -259,7 +258,7 @@ impl EeAppCheats {
                 } else if tokens.len() == 3 {
                     id = (atoi(tokens[1]).wrapping_shl(24)).wrapping_add(atoi(tokens[2])) as u32;
                 }
-                if id as u32 != u32::MAX {
+                if id != u32::MAX {
                     h.find(id, sim_world);
                 }
             }

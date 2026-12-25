@@ -2,9 +2,6 @@
 //! Form keys are looked up on each operation. A callback can destroy the HUD,
 //! change selection or replace an action before the outer call resumes.
 
-// (the casts of `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::FamilyId;
@@ -97,10 +94,10 @@ pub(crate) fn cur_t_scale(ctx: &CursorRead, sim_world: &ee_sim::World) -> f32 {
     )
 }
 pub(crate) fn cur_t_tile_x(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[0], sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[0], sim_world)
 }
 pub(crate) fn cur_t_tile_y(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[1], sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[1], sim_world)
 }
 pub(crate) fn cur_sel_air_base(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
     uc_is::is_air_base(r::class_of(selected(ctx, index, sim_world), sim_world), sim_world)
@@ -704,7 +701,7 @@ pub(crate) fn sh_post_select_tab(tab: u8, page: i32) {
 /// `ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, a, b)`.
 fn resize_game(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     let s = r::settings_snapshot();
-    uic::ui_resize_game_screen(s.game_window_width as u32, s.game_window_height as u32, a, b, sim_world)
+    uic::ui_resize_game_screen(s.game_window_width, s.game_window_height, a, b, sim_world)
 }
 pub(crate) fn uim_resize_game(sim_world: &mut ee_sim::World) {
     resize_game(true, true, sim_world)
@@ -719,11 +716,11 @@ pub(crate) fn uim_resize_menu(sim_world: &mut ee_sim::World) {
 pub(crate) fn ug_resize_menu(a: bool, b: bool, sim_world: &mut ee_sim::World) {
     let s = r::settings_snapshot();
     let width = crate::gamecpp::posix_main::menu_width_for(s.game_window_width, s.game_window_height);
-    uic::ui_resize_game_screen(width as u32, menu_height(), a, b, sim_world)
+    uic::ui_resize_game_screen(width, menu_height(), a, b, sim_world)
 }
 /// `(uint32_t)EEMenuHeight()`.
 pub(crate) fn menu_height() -> u32 {
-    crate::gamecpp::posix_main::menu_height() as u32
+    crate::gamecpp::posix_main::menu_height()
 }
 // ---- the main game form's members on a call record of the form alone (`EEUIFMGFormCall(form)`)
 
@@ -801,7 +798,7 @@ pub(crate) fn improvement_maxed(unit: UnitHandle, attribute: EEImprovementKind, 
 }
 pub(crate) fn improvement_level(unit: UnitHandle, attribute: EEImprovementKind, sim_world: &ee_sim::World) -> i32 {
     let (player, order) = improvement_order(unit, attribute, sim_world);
-    player_economy(player, |e| e.level(order), sim_world) as i32
+    player_economy(player, |e| e.level(order), sim_world)
 }
 
 // ---- the command buttons' production and calamity reads
@@ -966,7 +963,7 @@ pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::Wo
         Some(world.tech().epoch_title_id(epoch))
     })(sim_world)
     .expect("a live tech tree");
-    rec.text.with_wide(|text| load_string(id as i32 as i64, text))
+    rec.text.with_wide(|text| load_string(id as i64, text))
 }
 pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button::Research, sim_world: &ee_sim::World) {
     let node = current_node(rec, r.technology, sim_world).expect("live technology node");

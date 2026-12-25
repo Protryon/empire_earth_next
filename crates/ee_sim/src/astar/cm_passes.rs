@@ -12,8 +12,6 @@
 //! RUST_PLAN 2.1: the C++'s loops (from the last tile, x outer), its maps by id (`BTreeMap`), its set of path areas
 //! (`BTreeSet` of the ids, in the order the areas were made), its f32 sums.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 mod chains;
 mod chokes;
 mod jobs;
@@ -296,7 +294,7 @@ fn create_area(base: &mut objects::EeAStarAreaObj, area_type: AreaType, tiles: &
     area_ops::update_hull_captured(&p.recording, area, &base.tiles, p.region);
     area.update_bounds(p.region);
     let b = area.hull_bounds;
-    AStarRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
+    AStarRect { bottom: b.bottom, left: b.left, right: b.right, top: b.top }
 }
 
 /// `EEAITileUnits`: the units of a map tile, in its list's order.
@@ -410,7 +408,7 @@ fn pass_in(owner: &crate::World, map: Option<MapHandle>) -> Option<Pass> {
         size: m.size() as i32,
         region,
         keep_continent_ids,
-        edges: EeMapEdges { sum_low: r.l195608 as i32, half: r.l195610 as i32, sum_high: r.l19560c as i32 },
+        edges: EeMapEdges { sum_low: r.l195608, half: r.l195610, sum_high: r.l19560c },
         step: r.f1955f4,
     })
 }

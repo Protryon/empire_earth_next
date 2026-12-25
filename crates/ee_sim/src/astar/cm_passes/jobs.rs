@@ -442,7 +442,7 @@ impl Cm {
             let end_y = (b.bottom + 2).min(size);
             let x = if b.left - 1 < 1 { 0 } else { b.left - 1 };
             let y = if b.top - 1 < 1 { 0 } else { b.top - 1 };
-            self.walk(w, None, x as i32, end_x as i32, y as i32, end_y as i32);
+            self.walk(w, None, x, end_x, y, end_y);
         }
     }
 }

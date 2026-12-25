@@ -1,6 +1,5 @@
 //! Unit utility record queries, edits and typed world operations.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
@@ -264,7 +263,7 @@ impl Records for View<'_> {
         self.class(unit).is_some_and(|c| c.fields.is_deletable)
     }
     fn resource_amount(&mut self, unit: Option<UnitHandle>) -> i32 {
-        unit_in(self.0, unit).map_or(0, |u| u.unit.resource_amount as i32)
+        unit_in(self.0, unit).map_or(0, |u| u.unit.resource_amount)
     }
     fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
         unit_in(self.0, unit).and_then(|u| u.unit.complex_unit.and_then(|id| self.0.units().key_of(id)))
@@ -273,16 +272,16 @@ impl Records for View<'_> {
         player_key_in(self.0, unit_in(self.0, unit).and_then(|u| u.rts.player))
     }
     fn transport_capacity(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.class(unit).map_or(0, |c| c.fields.transport_capacity as i32)
+        self.class(unit).map_or(0, |c| c.fields.transport_capacity)
     }
     fn cargo_room(&mut self, unit: Option<UnitHandle>) -> i32 {
-        unit_in(self.0, unit).map_or(0, |u| u.complex.cargo_room as i32)
+        unit_in(self.0, unit).map_or(0, |u| u.complex.cargo_room)
     }
     fn is_wall_not_tower(&mut self, unit: Option<UnitHandle>) -> bool {
         self.class(unit).is_some_and(|c| c.fields.is_wall && !c.fields.is_tower)
     }
     fn max_hit_points(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.stats(unit).map_or(0, |s| s.fields.max_hit_points as i32)
+        self.stats(unit).map_or(0, |s| s.fields.max_hit_points)
     }
     fn paid(&mut self, unit: Option<UnitHandle>) -> bool {
         unit_in(self.0, unit).is_some_and(|u| u.complex.is_paid_for)
@@ -300,7 +299,7 @@ impl Records for View<'_> {
         world_unit_in(self.0, id.raw())
     }
     fn type_weight(&mut self, kind: ClassId) -> i32 {
-        self.0.class(kind).map_or(0, |c| c.fields.weight as i32)
+        self.0.class(kind).map_or(0, |c| c.fields.weight)
     }
     fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: ClassId) -> bool {
         let first = self.0.class(kind);
@@ -323,7 +322,7 @@ impl Records for View<'_> {
         unit_in(self.0, unit).map(|u| unit_position_in(self.0, u)).unwrap_or_default()
     }
     fn hit_points(&mut self, unit: Option<UnitHandle>) -> i32 {
-        unit_in(self.0, unit).map_or(0, |u| u.unit.hit_points as i32)
+        unit_in(self.0, unit).map_or(0, |u| u.unit.hit_points)
     }
     fn has_complex(&mut self, unit: Option<UnitHandle>) -> bool {
         unit_in(self.0, unit).is_some_and(|u| u.unit.complex_unit.is_some())

@@ -7,9 +7,8 @@
 //! cloaked unit and the mini map, the chained setters (`SetCloakableChain`, `SetCloakedChain`, `SetOpacityChain`),
 //! the physics' clock, the rules and the USTM notes (TEST ONLY: only while the capture runs).
 
-// `c_long` casts are needed on LP64. The C++'s negated float comparisons and its clamp's if-chain are kept as
-// written (they differ from the flipped comparison and `clamp` for a NaN).
-#![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
+// Preserve the original results for unordered comparisons, including NaN.
+#![allow(clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
 use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::tech::area_records::ModifierPass;
@@ -266,7 +265,7 @@ pub(super) fn fade_opacity(status: StatusFields, visible_capitol: bool, clock: C
 fn set_timer(cx: &mut EeUnitsComplexUnitFields, event: CamouflageEvent) {
     match event {
         CamouflageEvent::Camouflaged(on) => {
-            let timer = cx.camouflage_timer as u32;
+            let timer = cx.camouflage_timer;
             cx.camouflage_timer = if on { timer | 0x8000_0000 } else { timer & 0x7fff_ffff } as _;
         }
         CamouflageEvent::Timer(t) => cx.camouflage_timer = t as _,
@@ -670,7 +669,7 @@ mod tests {
             CamouflageEvent::SecondTimer(11),
         ]);
         let cx = &world.units().get(head).unwrap().complex;
-        assert_eq!(cx.camouflage_timer as u32, 0x8000_0008);
+        assert_eq!(cx.camouflage_timer, 0x8000_0008);
         assert_eq!(cx.u32c, 11);
         let attached = &world.units().get(part).unwrap().complex;
         assert!(attached.is_cloakable && attached.is_cloaked);
@@ -695,7 +694,7 @@ mod tests {
             CamouflageEvent::Cloakable(true),
         ];
         run_timer(&mut m);
-        assert_eq!(m.cx.camouflage_timer as u32, 0x8000_0003);
+        assert_eq!(m.cx.camouflage_timer, 0x8000_0003);
         assert_eq!(m.log[..3], ["mini map false", "cloakable true", "detection"]);
         assert!(m.log[3].starts_with("opacity "));
         assert_eq!(m.notes[0].0, STEP_CAMOUFLAGE);

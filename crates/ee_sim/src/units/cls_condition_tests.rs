@@ -290,10 +290,10 @@ impl TriggerRecords for Mock {
         Combatant {
             class: Some(u.class_obj),
             family: u.class.family,
-            ammo: u.class.ammo_type as i32,
+            ammo: u.class.ammo_type,
             building: u.land_building,
             armed: u.stats_attack != 0.,
-            alive: u.unit.hit_points as i32 > 0,
+            alive: u.unit.hit_points > 0,
         }
     }
     fn goal_target(&mut self, unit: Option<UnitHandle>, goal: GoalId) -> Option<UnitHandle> {

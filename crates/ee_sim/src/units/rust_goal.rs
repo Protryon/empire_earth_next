@@ -1,9 +1,6 @@
 //! Goal behavior shared by movement, gathering, building and combat.
 //! Goals run in their owning arena. Presentation requests are published as world outputs.
 
-// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 mod actions;
 mod build_unit;
 mod cargo;

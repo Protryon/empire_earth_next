@@ -3,9 +3,6 @@
 //! `EESETSETSetObjectOwner`, `EESETSETSetObjectName`, `EESETSETLogObject`, `EESETSETSetObjectClassAttribute`) over
 //! the effect screen's controls (`editor_effects.rs`).
 
-// the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::editor::editor_effects::*;
 use ee_sim::scenario::kinds::ObjectAction;
 
@@ -39,7 +36,7 @@ impl ObjectTypes {
                     self.action.set(Some(action));
                 }
                 if let Some(s) = c.target(1).selected {
-                    c.fields.object = s as u32;
+                    c.fields.object = s;
                 }
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 self.sub(c, cur(), DetailEvent::Store, sim_world);
@@ -58,7 +55,7 @@ impl ObjectTypes {
                 c.select_choice(0, action);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 let o = c.fields.object;
-                c.select_target(1, o as u32);
+                c.select_target(1, o);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
             DetailEvent::Show => {
@@ -156,9 +153,9 @@ fn task<H: DetailHost + ?Sized>(
         DetailEvent::Store => {
             if let Some(s) = c.target(scen).selected {
                 if area {
-                    c.fields.task_area = s as u32;
+                    c.fields.task_area = s;
                 } else {
-                    c.fields.task_object = s as u32;
+                    c.fields.task_object = s;
                 }
             }
             // the original indexes its list with an unset selection when there is none: nothing stored then
@@ -179,7 +176,7 @@ fn task<H: DetailHost + ?Sized>(
         DetailEvent::Load => {
             let target = if area { c.fields.task_area } else { c.fields.task_object };
             let value = c.fields.task_action as i32;
-            c.select_target(scen, target as u32);
+            c.select_target(scen, target);
             let found = actions.position(value);
             match found {
                 Some(p) => c.select_choice(combo + 4, p as u32),
@@ -231,7 +228,7 @@ fn stance<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
     match slot {
         DetailEvent::Store => {
             if let Some(s) = c.choice(5).selected {
-                c.fields.stance = s as u32;
+                c.fields.stance = s;
             }
         }
         DetailEvent::Hide => {
@@ -241,7 +238,7 @@ fn stance<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
         }
         DetailEvent::Load => {
             let s = c.fields.stance;
-            c.select_choice(5, s as u32);
+            c.select_choice(5, s);
         }
         DetailEvent::Show => {
             to_label(c, 3, sim_world);
@@ -264,10 +261,10 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: DetailEve
             c.fields.uses_percent = percent;
             // the original stores an unset selection when there is none: kept then
             if let Some(s) = c.choice(5).selected {
-                c.fields.attribute_mode = s as u32;
+                c.fields.attribute_mode = s;
             }
             if let Some(s) = c.choice(4).selected {
-                c.fields.attribute = if class { s.wrapping_add(0x14) as u32 } else { s as u32 };
+                c.fields.attribute = if class { s.wrapping_add(0x14) } else { s };
             }
             let amount = c.amount().value();
             c.fields.attribute_amount = amount as u32;
@@ -283,16 +280,16 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: DetailEve
             let (a, mode, amount, percent) =
                 (c.fields.attribute, c.fields.attribute_mode, c.fields.attribute_amount, c.fields.uses_percent);
             if class {
-                c.select_choice(4, a.wrapping_sub(0x14) as u32);
+                c.select_choice(4, a.wrapping_sub(0x14));
                 if c.choice(4).selected.is_none() {
                     c.select_choice(4, 0);
                 }
-                c.select_choice(5, if mode < 2 { mode as u32 } else { 0 });
+                c.select_choice(5, if mode < 2 { mode } else { 0 });
                 c.set_amount(amount as i32);
                 c.set_checked(0, percent);
             } else {
-                c.select_choice(4, a as u32);
-                c.select_choice(5, mode as u32);
+                c.select_choice(4, a);
+                c.select_choice(5, mode);
                 c.set_amount(amount as i32);
                 c.set_checked(0, percent);
             }
@@ -328,7 +325,7 @@ fn owner<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &m
     match slot {
         DetailEvent::Store => {
             let p = c.player(0);
-            c.fields.new_owner = p as u32;
+            c.fields.new_owner = p;
         }
         DetailEvent::Hide => {
             c.hide(Caption, 3);
@@ -338,7 +335,7 @@ fn owner<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &m
         }
         DetailEvent::Load => {
             let p = c.fields.new_owner;
-            c.set_player(0, p as u32);
+            c.set_player(0, p);
         }
         DetailEvent::Show => {
             to_label(c, 3, sim_world);

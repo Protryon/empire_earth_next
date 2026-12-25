@@ -1,8 +1,6 @@
 //! Terrain levelling and runway construction.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::cls_host::ClsGame;

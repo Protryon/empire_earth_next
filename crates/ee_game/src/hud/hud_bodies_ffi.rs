@@ -1,5 +1,4 @@
 //! The game's entry points to the HUD classes' bodies (`hud_bodies.rs`).
-#![allow(clippy::missing_safety_doc)]
 
 use crate::hud::hud_bodies as b;
 use crate::ui_host::game_cpp::Ffi;

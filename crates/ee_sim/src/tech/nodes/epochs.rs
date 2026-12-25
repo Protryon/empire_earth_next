@@ -6,8 +6,8 @@ use super::*;
 
 pub(super) fn counter(f: &EeTechNodeFields) -> EeTechEpochCounter {
     EeTechEpochCounter {
-        required: f.required_sol as i32,
-        current: f.current_sol as i32,
+        required: f.required_sol,
+        current: f.current_sol,
         counting: f.is_counting_sol,
         available: f.is_available,
         pad: [0; 2],

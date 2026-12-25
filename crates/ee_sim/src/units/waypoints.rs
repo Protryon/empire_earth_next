@@ -1,9 +1,6 @@
 //! A complex unit owns its waypoint deque and distance totals. Path changes update
 //! the main goal queue before handing control to the movement action.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::astar::pm::{PathCall, WaypointProbe};
 use crate::astar::pm_host::PathDelivery;
 use crate::ids::{GoalId, UnitHandle};
@@ -1132,7 +1129,7 @@ fn can_advance(world: &crate::World, unit: Option<UnitHandle>) -> bool {
         return false;
     }
     let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.domains.has(Domains::SEA));
-    let rank = u.complex_fields().formation_rank as i32;
+    let rank = u.complex_fields().formation_rank;
     let limit = auto_waypoint_limit(sea, region_size, rank);
     n <= limit && distance_squared(sector_center(world, from), sector_center(world, to)) < 2
 }

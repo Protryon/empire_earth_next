@@ -5,7 +5,7 @@
 //! (EEPCalamityHelper.cpp: the active calamities and the contagions) and the checksum's (EEPChecksum.cpp).
 
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
-#![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
+#![allow(clippy::absurd_extreme_comparisons)]
 
 use std::ffi::CStr;
 
@@ -527,10 +527,10 @@ pub(super) fn pmh_load(
         let comms = super::net::global();
         if comms.is_server() {
             if let Some(server) = &comms.server {
-                server.set_current_physics_tick(v[7] as u32).ok();
+                server.set_current_physics_tick(v[7]).ok();
             }
         } else if comms.is_client() {
-            super::session_objs::with_current_client(|t| t.current_physics_tick = v[2] as u32);
+            super::session_objs::with_current_client(|t| t.current_physics_tick = v[2]);
         }
     }
     Ok(())
@@ -556,12 +556,12 @@ pub(super) fn pmh_save(
     if let Some(server) = &comms.server {
         // (a freed server: 0; one before its first tick: the original's -1)
         v[5] = server.last_ct_message_id().map_or(0, |id| id.unwrap_or(u32::MAX));
-        v[6] = comms.current_ct() as u32;
+        v[6] = comms.current_ct();
         v[7] = server.current_physics_tick().unwrap_or(0);
         // (a freed server: no message numbered yet)
         v[0] = server.message_manager_current_number().unwrap_or(0);
     } else {
-        v[1] = comms.current_ct() as u32;
+        v[1] = comms.current_ct();
         // (no client: the tick a game starts at)
         if comms.is_client() {
             v[2] = super::session_objs::with_current_client(|t| t.current_physics_tick);

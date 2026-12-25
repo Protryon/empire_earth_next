@@ -2,9 +2,6 @@
 //! release their arena borrow before running destructors and rescan after
 //! each refresh. The queue codec stores goal kinds, body records and timers.
 
-// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 mod passes;
 
 use crate::ids::TechnologyId;
@@ -586,13 +583,13 @@ pub fn load(
     }
     if result == 0 {
         let mut timer = q.timer;
-        let mut start = timer.start as u32;
+        let mut start = timer.start;
         result = host.read_u32(&mut start);
-        timer.start = start as u32;
+        timer.start = start;
         if result == 0 {
-            let mut time = timer.time as u32;
+            let mut time = timer.time;
             result = host.read_u32(&mut time);
-            timer.time = time as u32;
+            timer.time = time;
             if result == 0 {
                 result = host.read_bool(&mut timer.started);
             }

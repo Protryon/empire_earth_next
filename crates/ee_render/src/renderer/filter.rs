@@ -58,7 +58,6 @@ impl Rect {
 
 /// The bilinear copy. `pitch` in pixels (words). `read`/`write` access the surfaces' pixels at a word index.
 /// Faithful to the C++, every float evaluated in the same order (`(x - left + 1) * xstep` etc.).
-#[allow(clippy::too_many_arguments)]
 pub fn copy_with_filter<P: PixelOps>(
     ops: &P,
     source: Rect,

@@ -1,8 +1,6 @@
 //! HUD adapters for form actions, localized strings, and cursor state.
 //! The viewport comes from the renderer, including before the first view is registered.
 
-// (the casts of `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::ui_runtime::world_form::FormKey;

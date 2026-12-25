@@ -79,21 +79,21 @@ impl SavedHerd {
 
 /// `U2DPoint<long>::Load`.
 pub(super) fn read_point(file: &mut SaveFile, p: &mut EeHerdPoint) -> i32 {
-    let (mut r, x) = file.read_long(p.x as i32);
-    p.x = x as i32;
+    let (mut r, x) = file.read_long(p.x);
+    p.x = x;
     if r == 0 {
-        let (r2, y) = file.read_long(p.y as i32);
+        let (r2, y) = file.read_long(p.y);
         r = r2;
-        p.y = y as i32;
+        p.y = y;
     }
     r
 }
 
 /// `U2DPoint<long>::Save`.
 fn write_point(file: &mut SaveFile, p: EeHerdPoint) -> i32 {
-    let mut r = file.write_long(p.x as i32);
+    let mut r = file.write_long(p.x);
     if r == 0 {
-        r = file.write_long(p.y as i32);
+        r = file.write_long(p.y);
     }
     r
 }

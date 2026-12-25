@@ -4,9 +4,6 @@
 //! CalamityFile streams the links. Scalar fields keep their original widths, and the first file error terminates either
 //! direction of transfer.
 
-// the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
-#![allow(clippy::unnecessary_cast)]
-
 mod admission;
 #[path = "calamity_checkpoint.rs"]
 mod checkpoint;

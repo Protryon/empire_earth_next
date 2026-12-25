@@ -45,7 +45,7 @@ pub(in crate::units) fn save<F: SaveIo + ?Sized>(
     file.write_ulong(formation_number(kind))?;
     file.write_ulong(group.units.len() as u32)?;
     for &unit in &group.units {
-        file.write_ulong(records.snapshot(unit).id as u32)?;
+        file.write_ulong(records.snapshot(unit).id)?;
     }
     if group.kind == GroupKind::Selected {
         let index = records.player_group_slots(group.player).saved_index(group.saved_group);

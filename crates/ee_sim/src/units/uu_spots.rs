@@ -2,8 +2,8 @@
 //! attacker stands next to its target: the open spot on the ring around a moving target, the resource and next free
 //! tiles of a still one, the wall's near side. Their world is [`UuHost`]'s; the tile tests are `uu`'s.
 
-// the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
-#![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+// Keep negated float comparisons for unordered values.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::UnitHandle;
 use crate::unit_ids::{Domains, EEUnitCategory};

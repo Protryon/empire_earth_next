@@ -1,9 +1,6 @@
 //! Unit creation, placement, launch and death. Allocation precedes the class
 //! callback. The pending list takes ownership before the caller releases its reference.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 mod farms;
 mod shots;
 

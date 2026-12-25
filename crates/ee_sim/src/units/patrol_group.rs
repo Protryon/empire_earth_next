@@ -412,12 +412,11 @@ impl EeUnitsPatrolGroup {
         self.refs = self.refs.wrapping_add(1);
     }
 
-    #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
     pub(super) fn snapshot(&self, world: &crate::World) -> PatrolSave {
         let units = world.units();
         PatrolSave {
             fields: self.fields,
-            ids: self.points.iter().map(|&p| units.get_by_handle(p).map_or(0, |u| u.rts.unit_id as u32)).collect(),
+            ids: self.points.iter().map(|&p| units.get_by_handle(p).map_or(0, |u| u.rts.unit_id)).collect(),
             next_id: world.patrol_groups().next_id,
         }
     }

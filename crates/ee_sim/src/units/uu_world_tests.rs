@@ -1,7 +1,6 @@
 //! The round-2 unit utilities' tests (uu_world.rs) over a small world of their own: the units' frames and the
 //! writes the bodies make, recorded in order.
 
-#![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -80,7 +79,7 @@ impl World {
         let id = self.units.len() as u64 + 1;
         self.units.push(Unit {
             rts: Box::new(EeUnitsRtsUnitFields {
-                tile_xy: Some([x as i32, y as i32]),
+                tile_xy: Some([x, y]),
                 unit_id: (id * 10) as _,
                 is_valid: true,
                 ..Default::default()
@@ -273,7 +272,7 @@ impl UuHost for World {
             class_obj: class_of(obj.unwrap()),
             complex: obj,
             player: Option::<PlayerHandle>::numbered(u.player as usize),
-            tile: Some(tile_handle(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)),
+            tile: Some(tile_handle(u.rts.tile_or_far()[0], u.rts.tile_or_far()[1])),
             player_id: u.player as i32,
             on_map: u8::from(self.off_map != obj),
             location: u.location,
@@ -433,8 +432,7 @@ impl WorldSearch for World {
             units.extend(
                 (0..self.units.len())
                     .filter(|&i| {
-                        self.units[i].rts.tile_or_far()[0] as i32 / 4 == rx
-                            && self.units[i].rts.tile_or_far()[1] as i32 / 4 == ry
+                        self.units[i].rts.tile_or_far()[0] / 4 == rx && self.units[i].rts.tile_or_far()[1] / 4 == ry
                     })
                     .map(|i| UnitHandle::fixture((i + 1) * 0x100)),
             );

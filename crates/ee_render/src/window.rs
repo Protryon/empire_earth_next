@@ -162,7 +162,6 @@ pub trait WindowCalls {
 
 /// `DX7Screen::CreateAWindow`: the platform window at the origin (or centred, or full screen: [`window_params`])
 /// and its `GEWindow`; none (kErrorNativeError) when the platform refuses.
-#[allow(clippy::too_many_arguments)]
 pub fn create_window<C: WindowCalls>(
     c: &mut C,
     sim: bool,

@@ -2,9 +2,6 @@
 //! answered by the world views (game core lane, round 17: the single-statement reads of `ee_rmap_cpp`,
 //! EERandomMap.cpp, gone). Each is the C++'s expression: `GetTile`'s unsigned compare, a NULL member 0.
 
-// c_long/c_ulong are 32 bits on Windows
-#![allow(clippy::unnecessary_cast)]
-
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{ClassId, PlayerHandle, UnitHandle};

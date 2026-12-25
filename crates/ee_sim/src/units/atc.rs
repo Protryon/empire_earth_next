@@ -13,8 +13,6 @@
 //! low outside it die, its landing ones go to the nearest airport with room or die. The candidates' sort is stable
 //! (the original's `std::sort` sorted its few candidates by insertion, which keeps equal distances in order).
 
-#![allow(clippy::unnecessary_cast)]
-
 use super::player::PlayerMutation;
 use crate::ids::FamilyId;
 use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};

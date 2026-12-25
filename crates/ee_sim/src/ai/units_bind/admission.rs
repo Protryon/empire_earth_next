@@ -74,7 +74,7 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
             // Keep the existing diagnostic order for bucket-only actors.
             if (!matches!(test, Test::Gate | Test::CanAttack)
                 && g.t.header().is_none()
-                && world.unit_store.object_of(c.id() as u32) != Some(c.key()))
+                && world.unit_store.object_of(c.id()) != Some(c.key()))
                 || c.complex_fields().is_disabled
                 || (!inside && (contained(world, &c) || c.tile_xy().is_none()))
                 || !passes_test(world, &c, class, test)

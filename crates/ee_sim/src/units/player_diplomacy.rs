@@ -9,8 +9,6 @@
 //! Players are host arguments by address, 0 for this player. The stances are the records' (`enemies`), read
 //! fresh at each test (a stance toward itself aliases as the original's reference did).
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::WonderPower;
 use crate::units::player::PlayerMutation;

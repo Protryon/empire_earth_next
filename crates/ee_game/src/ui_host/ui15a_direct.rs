@@ -1,9 +1,6 @@
 //! Host operations for HUD input, editor tools and UI notifications.
 //! Only the UI queue encodes scalar notifications as message words.
 
-// (the casts of `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::civilization::CivSource;
 use crate::editor::editor_groups::EditorPage;
 use crate::input::hotkeyobj::HotKey;
@@ -216,11 +213,11 @@ pub(crate) fn preview_wall_rust(
     player: Option<PlayerId>,
     sim_world: &mut ee_sim::World,
 ) {
-    let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
+    let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x, y]).collect();
     ee_sim::units::uu_tiles::drop_repeated_tiles(&mut t);
     ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
-    let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
-    let mut corners = vec![0 as i32; long_tiles.len()];
+    let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x, y]).collect();
+    let mut corners = vec![0_i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = player.and_then(|player| world.players[player.index()]);
     sys::pick_wall_pieces(owner, world.map, &long_tiles, &mut corners, sim_world);
@@ -475,7 +472,7 @@ pub(crate) fn sh_tree_mark_player(tree: ee_sim::ids::TechTreeId, sim_world: &ee_
 pub(crate) fn remove_cargo(shell: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let cargo = crate::editor::editor_form_ffi::cargo(shell);
     if let Some(id) = cargo.selected_id().filter(|_| cargo.shown) {
-        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(id as u32), sim_world);
+        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(id), sim_world);
     }
 }
 
@@ -1330,7 +1327,7 @@ pub(crate) fn sbt_conversion_cost(unit: UnitHandle, sim_world: &ee_sim::World) -
         crate::gamecpp::records::with_unit(cx, |rec| rec.unit.stats, sim_world),
         |rec| rec.fields.power,
         sim_world,
-    ) as i32;
+    );
     ee_sim::combat::conversion_cost(&ee_sim::combat::EeCombatConversionCostIn { cost: base, power }) as i32 as i64
 }
 

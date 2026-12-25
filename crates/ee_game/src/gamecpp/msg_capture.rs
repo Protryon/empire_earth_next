@@ -124,7 +124,7 @@ pub fn capture_executed_message(recording: &Recording, m: &NetMessage) {
     let MessageKind::Game(kind) = crate::lle::nemsg::message_type(m) else { return };
     let mut r = Record::default();
     r.u32(u32::from(kind.byte()));
-    r.u32(crate::lle::nemsg::export_size(m) as u32);
+    r.u32(crate::lle::nemsg::export_size(m));
     let copy = exported_bytes(&mut r, m);
     members(&mut r, m, &[]);
     r.commit_to(recording, MC_NMEX);
@@ -134,7 +134,7 @@ pub fn capture_executed_message(recording: &Recording, m: &NetMessage) {
 /// An engine message's export: its type, ExportSize, the export's bytes.
 fn exported(r: &mut Record, m: &NetMessage) {
     r.u32(u32::from(crate::lle::nemsg::message_type(m).byte()));
-    r.u32(crate::lle::nemsg::export_size(m) as u32);
+    r.u32(crate::lle::nemsg::export_size(m));
     exported_bytes(r, m);
 }
 

@@ -6,7 +6,6 @@
 //! 32 elements: the sorts are `ee_sim::units::msvc_sort`, which keeps its order. `editor_sort_golden.txt` holds the
 //! real lists in every language (their names' ranks under the real comparators) with the order clang-cl's
 //! `std::sort` (the MSVC STL) gave them: tools/port/editor_sort_proof.py writes it, the test below reads it.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use ee_base::string_ids;
 use ee_base::ustring::until_nul;

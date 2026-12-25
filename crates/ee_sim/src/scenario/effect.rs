@@ -2,7 +2,7 @@
 //! their IDs and players by index. The active run owns temporary objects,
 //! including groups, goals, calamity targets and placement results.
 
-#![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
+#![allow(clippy::collapsible_match)]
 
 use crate::game_ids::TerrainType;
 use crate::ids::CalamityId;
@@ -351,7 +351,7 @@ fn player_effect<H: EffectHost>(
                         }
                         let id = h.read(ScenarioRead::PlayerId(p), sim_world);
                         let Some(id) = PlayerId::from_index(id as usize) else { continue };
-                        h.set_stance([id, o], e.diplomacy as u32, sim_world);
+                        h.set_stance([id, o], e.diplomacy, sim_world);
                         if e.diplomacy != 1 {
                             h.notice_target(p, o);
                         }

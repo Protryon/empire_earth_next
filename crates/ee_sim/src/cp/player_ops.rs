@@ -4,8 +4,6 @@
 //! kind of a payment (`Pay`'s TEST ONLY spending trace), the stranded unit test (`RestoreManagers`), the civilization
 //! note's hash (`ChooseCivilization`'s CPEV word) and the CPEV method ids. The game glue is [`super::player_game`].
 
-// `c_long` is 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast)]
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
@@ -246,7 +244,7 @@ pub(super) fn damage_steps(category: Option<EEUnitCategory>, attacker: i32) -> D
 
 /// Grant the lobby bonus exactly once before the first activity check.
 pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
-    let bonus = if extra { player.computer().expect("computer player").fields.extra_resources as i32 } else { 0 };
+    let bonus = if extra { player.computer().expect("computer player").fields.extra_resources } else { 0 };
     let caps = &mut player.saved.resource_caps;
     for resource in [ResourceType::GOLD, ResourceType::IRON] {
         caps[resource.index()] = caps[resource.index()].wrapping_add(bonus);
@@ -720,7 +718,7 @@ pub(super) fn commit_civilization(player: &mut crate::world::Player, file: Optio
 
 /// `ChooseCivilization`'s CPEV note: the civilization file's name hashed `h * 31 + c` in an `unsigned long`.
 pub(crate) fn civ_hash(name: &[u8]) -> u32 {
-    name.iter().fold(0 as u32, |h, &c| h.wrapping_mul(31).wrapping_add(c as u32))
+    name.iter().fold(0_u32, |h, &c| h.wrapping_mul(31).wrapping_add(c as u32))
 }
 
 /// `EECPUnitTileDistanceLess`: the squared tile distance from `from` (`long` arithmetic).

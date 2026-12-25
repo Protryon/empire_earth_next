@@ -2,7 +2,6 @@
 //! map's tiles and mesh, every player's units, as lines. The editor's selection, paint area and the save's chunks stay
 //! the C++'s (the editor form's and the save's objects). The C library's formats the lines used are kept: `%a` as the
 //! Microsoft library prints it (13 hex digits, a zero as `0x0.0000000000000p+0`), the FNV-1a hashes of the C++.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
 use ee_sim::world::{UnitView, WorldRead, WorldView};

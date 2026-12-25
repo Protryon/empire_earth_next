@@ -4,9 +4,6 @@
 //! `ReleaseCargo`, `ReplaceCargo`, `UnloadCargoAt`, `UnloadCargoAtTile`, `UnloadCargoNow`, `OrderRepair`,
 //! `AddBuildTarget`, `AddContact`. The placement search uses [`CuCargoHost::find_placement`].
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 mod landing;
 mod loading;
 mod production;

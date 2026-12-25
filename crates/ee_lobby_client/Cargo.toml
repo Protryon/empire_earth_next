@@ -9,8 +9,8 @@ publish.workspace = true
 [lib]
 crate-type = ["rlib"]
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true
 
 [dependencies]
 ee_lobby_api = { path = "../ee_lobby_api" }

@@ -3,8 +3,6 @@
 //! calls on the window, the game's viewport and the unit lists. Under `#[cfg(test)]`, stubbed out since unit tests run without a live
 //! renderer.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 #[cfg(not(test))]
 pub(crate) use imp::*;
 #[cfg(test)]

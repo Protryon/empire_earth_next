@@ -16,8 +16,6 @@
 //! with the references `UpdateActiveUnits` keeps; a tile or region restored only when it holds the same units; a
 //! player's units in the saved order with any unit the save did not list after the last of its id's bucket.
 
-#![allow(clippy::unnecessary_cast)]
-
 mod ghosts;
 mod steps;
 

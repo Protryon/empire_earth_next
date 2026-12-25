@@ -15,8 +15,7 @@
 
 // The C++'s negated float comparisons (`!(a < b)`) are kept as written: they differ from the flipped comparison for
 // a NaN.
-// `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there.
-#![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::astar::kinds::MachineType;
 use crate::combat::goal_attack::Sidestep;

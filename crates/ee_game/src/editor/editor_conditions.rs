@@ -2,9 +2,6 @@
 //! view. Loading and storing translate between the draft and the scenario entry. Release model
 //! locks before host calls, which may re-enter the editor.
 
-// the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use ee_sim::scenario::fields::EeScenarioConditionFields;
 use ee_sim::scenario::kinds::ConditionKind;
 
@@ -158,15 +155,15 @@ impl ConditionTypes {
                 c.fields.player = self.model.edit().trigger_draft.condition_players.player(0);
                 // the original indexes its list with an unset selection when there is none: kept then
                 if let Some(s) = self.model.edit().trigger_draft.choices[0].selected {
-                    if let Some(t) = self.techs.get(s as usize) {
-                        c.fields.technology = t as i32;
+                    if let Some(t) = self.techs.get(s) {
+                        c.fields.technology = t;
                     }
                 }
             }
             DetailEvent::Load => {
                 let (p, t) = (c.fields.player, c.fields.technology);
                 self.model.edit().trigger_draft.condition_players.set_player(0, p);
-                let line = self.techs.position(t as i32).unwrap_or(0);
+                let line = self.techs.position(t).unwrap_or(0);
                 self.model.edit().trigger_draft.choices[0].select(line);
             }
             DetailEvent::Show => {

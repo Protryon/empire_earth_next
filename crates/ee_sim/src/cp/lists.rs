@@ -7,9 +7,6 @@
 //! as the C++ did the `EECPResourceCenter*`. The forwarders keep the C++ ones' PLCE scopes (TEST ONLY), through the
 //! host's capture operations (`PlaceHost::scope_*`).
 
-// `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-
 use super::file::{SaveFile, OK};
 use super::place_capture::PlacementCall;
 use super::place_host::{PlaceHost, Tile};

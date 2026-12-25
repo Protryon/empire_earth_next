@@ -15,9 +15,6 @@
 //! array's size (resource caps 7, tributes 10, trade and refunds 5) reads its extra words into a scratch word
 //! where the original wrote past the array (every save writes 7, 2 x 5 and 5).
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the i64 slot are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{ClassId, HerdHandle, PlayerHandle};
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
 #[cfg(not(test))]
@@ -424,7 +421,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             if result == OK {
                 i = 0;
                 while i < count && result == OK {
-                    result = h.load_air(i as u32);
+                    result = h.load_air(i);
                     i += 1;
                 }
             }
@@ -745,9 +742,9 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             }
             if result == OK {
                 let size = h.queue_len();
-                result = h.write_ulong(size as u32);
+                result = h.write_ulong(size);
                 if result == OK {
-                    for k in 0..size as u32 {
+                    for k in 0..size {
                         let (id, value) = h.queue_entry(k);
                         result = h.write_ulong(id);
                         if result != OK {

@@ -208,9 +208,9 @@ impl PlayerQuery for NodeInfo {
         Some(Node {
             makes_unit: d.makes_unit,
             unit_class: d.unit_class,
-            cost_resource: ResourceType::new(d.cost_resource as i32),
+            cost_resource: ResourceType::new(d.cost_resource),
             required_statistic: Statistic::from_number(d.required_statistic),
-            required_value: d.required_statistic_value as i32,
+            required_value: d.required_statistic_value,
             kind: d.kind(),
             has_producer: !data.unit_classes().is_empty(),
         })

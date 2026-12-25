@@ -3,8 +3,7 @@
 //!
 //! Unit ids are read into the helper's pending list and saved from a snapshot
 //! taken before writing. The game provides the file via [ContagionFile].
-// the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
-#![allow(non_snake_case, clippy::unnecessary_cast)]
+#![allow(non_snake_case)]
 
 /// A contagion helper's numbers (`EEContagionHelper` derives from it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -123,7 +122,7 @@ pub fn helper_save<H: ContagionFile>(h: &mut H, ids: &[u32], f: &EeContagionHelp
 /// calamity's checksum, its id and its spread timer's bits.
 pub fn helper_checksum(f: &EeContagionHelperFields, unit_ids: i32, calamity: i32) -> i32 {
     let theChecksum = unit_ids.wrapping_add(calamity);
-    f.helper_id.wrapping_add(f.time_since_last_spread.to_bits() as i32 as i32).wrapping_add(theChecksum)
+    f.helper_id.wrapping_add(f.time_since_last_spread.to_bits() as i32).wrapping_add(theChecksum)
 }
 
 /// `EEContagionManager::Load`: the helpers deleted, then each helper's calamity index and the helper (read while

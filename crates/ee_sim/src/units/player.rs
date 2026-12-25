@@ -26,8 +26,6 @@
 //! draw; the map in key order (`std::map`'s). No Rust reference to the record or the queue lives across a host call
 //! that can reach them (the requeue and the tick take theirs again after each call).
 
-#![allow(clippy::unnecessary_cast)]
-
 mod queries;
 
 use crate::game_ids::{EEImprovementKind, ResourceType};

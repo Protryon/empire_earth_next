@@ -18,10 +18,6 @@
 //! The record is read and written through its raw pointer field by field, never by a reference held across a host
 //! call.
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the 32-bit file words are
-// needed there
-#![allow(clippy::unnecessary_cast)]
-
 use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
@@ -165,20 +161,20 @@ pub trait Prim: Copy {
 }
 impl Prim for i32 {
     fn load(f: &mut SaveFile, old: Self) -> (i32, Self) {
-        let (r, v) = f.read_long(old as i32);
-        (r, v as i32)
+        let (r, v) = f.read_long(old);
+        (r, v)
     }
     fn save(f: &mut SaveFile, v: Self) -> i32 {
-        f.write_long(v as i32)
+        f.write_long(v)
     }
 }
 impl Prim for u32 {
     fn load(f: &mut SaveFile, old: Self) -> (i32, Self) {
-        let (r, v) = f.read_ulong(old as u32);
-        (r, v as u32)
+        let (r, v) = f.read_ulong(old);
+        (r, v)
     }
     fn save(f: &mut SaveFile, v: Self) -> i32 {
-        f.write_ulong(v as u32)
+        f.write_ulong(v)
     }
 }
 impl Prim for ClassId {
@@ -428,8 +424,8 @@ pub fn load(
             for entry in history.iter_mut() {
                 (r, entry.0) = Prim::load(f, entry.0);
                 if r == OK {
-                    let (rs, second) = f.read_long(entry.1 as i32);
-                    entry.1 = second as i32;
+                    let (rs, second) = f.read_long(entry.1);
+                    entry.1 = second;
                     r = rs;
                 }
             }
@@ -452,7 +448,7 @@ pub fn load(
         let mut v = EeCpLoaded { favorites_ok: true, ..Default::default() };
         let mut word = 0i32;
         (r, word) = f.read_long(word);
-        v.population_cap = word as i32;
+        v.population_cap = word;
         if r == OK {
             (r, v.enable_time_set) = f.read_bool(false);
         }
@@ -461,11 +457,11 @@ pub fn load(
         }
         if r == OK {
             (r, word) = f.read_long(0);
-            v.next_population_time = word as i32;
+            v.next_population_time = word;
         }
         if r == OK {
             (r, word) = f.read_long(0);
-            v.last_damaged_time = word as i32;
+            v.last_damaged_time = word;
         }
         if r == OK {
             v.running = true;
@@ -499,7 +495,7 @@ pub fn save(
     }
     seg_b!(save_fields, f, r, p);
     if r == OK {
-        r = f.write_ulong((p.next_attack_time as u32).wrapping_sub(game_time));
+        r = f.write_ulong(p.next_attack_time.wrapping_sub(game_time));
     }
     seg_c!(save_fields, f, r, p);
     if r == OK {
@@ -514,7 +510,7 @@ pub fn save(
     }
     seg_d!(save_fields, f, r, p);
     if r == OK {
-        r = f.write_ulong((p.next_expansion_time as u32).wrapping_sub(game_time));
+        r = f.write_ulong(p.next_expansion_time.wrapping_sub(game_time));
     }
     seg_e!(save_fields, f, r, p);
     if r == OK {

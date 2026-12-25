@@ -1,6 +1,5 @@
 //! Unit research and upgrade queries over the current player’s technology tree.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
 #[cfg(test)]

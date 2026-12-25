@@ -13,9 +13,6 @@
 //! The owning simulation applies unit flags, damage and orders, and issues
 //! presentation requests after releasing the affected unit's records.
 
-// the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows
-#![allow(clippy::unnecessary_cast)]
-
 use crate::tech::calamity_class::{EeCalamityClassFields, FunctorKind};
 use crate::tech::contagion::{area_damage, leprosy_damage, tick_damage, EeContagionParams};
 use crate::world::graphic_effects::GraphicEffectId;
@@ -102,7 +99,7 @@ impl EeContagionFunctorFields {
         let spreads = matches!(self.kind, FunctorKind::Fire | FunctorKind::Plague);
         EeContagionParams {
             spread_time: match self.kind {
-                FunctorKind::Fire => self.spread_time as u32,
+                FunctorKind::Fire => self.spread_time,
                 FunctorKind::Plague => 1000,
                 _ => 0,
             },
@@ -132,7 +129,7 @@ impl EeContagionFunctorFields {
         if self.updates == 0 {
             return EeContagionFunctorHit::default();
         }
-        let (damage, updates) = (self.damage as i32, self.updates as u32);
+        let (damage, updates) = (self.damage, self.updates);
         let damage = match self.kind {
             FunctorKind::Fire | FunctorKind::Plague => {
                 return EeContagionFunctorHit { hits: true, damage: tick_damage(damage, updates) }

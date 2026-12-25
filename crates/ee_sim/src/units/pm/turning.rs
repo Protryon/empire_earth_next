@@ -97,16 +97,16 @@ pub(crate) fn accelerate(
     if k == Kind::SeaAnimal {
         return crate::units::pm_ground::sea_animal_accelerate(c, k, u, distance, turn, sim_world);
     }
-    let (speed, max_speed, accel, mode) = if matches!(k, Kind::Airplane | Kind::AirAnimal) {
-        let sample = c.h.motion(u.obj, sim_world);
-        (sample.speed, sample.linear.max, sample.linear.accel, speed_mode(c, k, u, distance, turn, sim_world))
+    let (input, mode) = if matches!(k, Kind::Airplane | Kind::AirAnimal) {
+        let input = c.h.motion(u.obj, sim_world).acceleration_input();
+        (input, speed_mode(c, k, u, distance, turn, sim_world))
     } else {
         let helicopter = k == Kind::Helicopter;
         let input = c.h.speed_input(u.obj, helicopter, sim_world);
         let mode = speed_mode_for(c, u, helicopter, distance, turn, input, sim_world);
-        (input.speed, input.max_speed, input.accel, mode)
+        (input, mode)
     };
-    accelerate_with(c, u, speed, max_speed, accel, distance, mode, sim_world)
+    accelerate_with(c, u, input, distance, mode, sim_world)
 }
 
 pub(crate) fn speed_mode(
@@ -397,29 +397,22 @@ pub(crate) fn pitch_toward_slope(
 pub(crate) fn accelerate_with(
     c: &mut Ctx,
     u: EeUnitsPmUnit,
-    speed: f32,
-    max_speed: f32,
-    accel: f32,
+    mut input: EeUnitsSpeedIn,
     distance: f32,
     mode: MotionMode,
     sim_world: &crate::World,
 ) -> f32 {
-    let i = EeUnitsSpeedIn {
-        tick_seconds: c.t.tick_seconds,
-        speed,
-        max_speed,
-        accel,
-        waypoints: c.h.waypoint_leg(u.obj, sim_world).map_or(0, |l| l.count),
-        ..Default::default()
-    };
-    let result = physics::accelerate(&i, distance, mode);
+    // Choosing the mode can call the host. Sample the waypoint count again at the point of acceleration.
+    input.tick_seconds = c.t.tick_seconds;
+    input.waypoints = c.h.waypoint_leg(u.obj, sim_world).map_or(0, |l| l.count);
+    let result = physics::accelerate(&input, distance, mode);
     if c.h.noting() {
         let words = [
-            bits(i.tick_seconds),
-            bits(speed),
-            bits(max_speed),
-            bits(accel),
-            i.waypoints as u32,
+            bits(input.tick_seconds),
+            bits(input.speed),
+            bits(input.max_speed),
+            bits(input.accel),
+            input.waypoints as u32,
             bits(distance),
             mode as u32,
             bits(result),

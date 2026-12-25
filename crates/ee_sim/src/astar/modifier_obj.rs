@@ -7,8 +7,6 @@
 //! The snow planner's hill is the
 //! continent manager's `GetHillAt` (its CNTQ record).
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::kinds::MachineType;
@@ -178,7 +176,6 @@ pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
 
 impl TileQuery<'_> {
     /// The tile modifier's `GetCost` (slot +0x04).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
         match self.modifier.kind {
             Kind::PlainSea => step_cost(self, true, fx, fy, x, y, px, py),
@@ -396,13 +393,13 @@ impl GraphPlanner {
                 let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
                     && matches!(kind, Some(TileKind::Land | TileKind::Wall | TileKind::Gate))
-                    && view_hill_at(world, loc.x as i32, loc.y as i32).is_some();
-                let cost = if snow {
+                    && view_hill_at(world, loc.x, loc.y).is_some();
+
+                if snow {
                     crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
                 } else {
                     crate::app::storm::rain_cost(other, straight, kind)
-                };
-                cost as i32
+                }
             }
         }
     }

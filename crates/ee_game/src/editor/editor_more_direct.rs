@@ -1,5 +1,4 @@
 //! The scenario editor's live build tools, quick actions and unit status.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::commands::game_actions::ActionKind;
 use crate::gamecpp::game_actions_cpp_host::GameAction;

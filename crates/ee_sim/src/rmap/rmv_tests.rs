@@ -82,7 +82,7 @@ fn scanf_numbers() {
 fn defaults_and_rescaling() {
     let mut host = TestHost::default();
     let (s, spacing, lists) = run(&mut host, "");
-    assert_eq!(spacing, [[0, u32::MAX as u32]; 7]);
+    assert_eq!(spacing, [[0, u32::MAX]; 7]);
     assert_eq!(s.elevation_unit, 1.0 / 30.0);
     assert_eq!(s.flat_elevation, (0.0 + 10.0) * (1.0f32 / 30.0));
     assert_eq!(s.shallows_elevation, (-1.0f32 + 10.0) * (1.0f32 / 30.0) - 0.00001);

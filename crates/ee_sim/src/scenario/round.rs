@@ -3,8 +3,6 @@
 //! the chat text cleared), then any pending cinematic exit. The manager state is read again after
 //! every callback (an effect may start or end a cinematic, show a dialog, schedule or re-arm a timed effect).
 
-#![allow(clippy::unnecessary_cast)]
-
 use super::sm_capture::{EeScenarioCapTriggerBefore, TriggerCapture};
 use super::trigger_members::{Evaluation, TriggerCall, TriggerCheck};
 use super::{lists::ScenarioElementKind, manager::EeScenarioManagerFields, store::ScenarioManager};

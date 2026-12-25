@@ -4,8 +4,8 @@
 //!
 //! The state is the World's [`StagedGame`](ee_sim::world::state::StagedGame).
 
-// the C++'s own casts and loops, kept as written
-#![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
+// Preserve the order of the original loops and comparisons.
+#![allow(clippy::needless_range_loop, clippy::bool_comparison)]
 
 use ee_base::fs::spec::TempSpec;
 use ee_base::math::types::Ge3DPoint;
@@ -519,20 +519,19 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
         }
         let interface = super::records::user_interface();
         sim_world.staged_game.fields.random_seed = interface.seed() as i64 as i32;
-        let mut place = [0.0f32; 3];
         let seed = sim_world.staged_game.fields.random_seed;
         let catalog = interface.generators.clone();
-        super::rmap_host::create_random_map(
+        let [x, y, z] = super::rmap_host::create_random_map(
             owner,
             options.fields.epoch_start,
             &rmap_players,
             local_player,
             catalog.script(options.map_type.bytes()),
             (seed as u32, map),
-            &mut place,
             sim_world,
-        );
-        sim_world.staged_game.fields.map_center = Ge3DPoint { x: place[0], y: place[1], z: place[2] };
+        )
+        .unwrap_or_default();
+        sim_world.staged_game.fields.map_center = Ge3DPoint { x, y, z };
     }
     if options.fields.load_type == 3 {
         sim_world.staged_game.fields.num_players_made = 3;

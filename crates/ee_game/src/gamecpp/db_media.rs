@@ -8,8 +8,6 @@
 //! textures, files and media are ee_base's and ee_render's functions on their parts. The use counts' lock is one Rust
 //! section (was that unit's `sDatabaseLock`).
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use std::cell::Cell;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -350,7 +348,7 @@ pub fn terrain_load(
     library: &std::sync::Arc<ee_render::renderer::textures::TextureLibrary>,
 ) -> fs::Result<()> {
     database::edit_terrains(|tables| tables.default_terrain = -1);
-    let base = Cell::new(0 as i32);
+    let base = Cell::new(0_i32);
     // the terrain being read: owned by the load until its record is in, then published
     let terrain = Cell::new(None::<Box<EeGameTerrain>>);
     read_records(
@@ -507,7 +505,7 @@ pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedText
             pixel_depth: pixel_depth(),
             has_alpha: terrain_record(terrain).has_alpha,
             mip_maps: true,
-            drop_levels: super::records::with_settings(|s| s.terrain_mip_levels_to_drop) as i32,
+            drop_levels: super::records::with_settings(|s| s.terrain_mip_levels_to_drop),
             frame_format: 0,
             use_pack: true,
         },

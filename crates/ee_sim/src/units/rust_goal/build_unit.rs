@@ -142,7 +142,7 @@ pub(in crate::units) fn work_outer_in<'a>(
 
 pub(in crate::units) fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
     let Some(outer) = work_outer_in(world, target) else { return WorkSite::default() };
-    let max_hit_points = outer.stats().map_or(0, |stats| stats.upgrade().fields.max_hit_points as i32);
+    let max_hit_points = outer.stats().map_or(0, |stats| stats.upgrade().fields.max_hit_points);
     let can_work = (outer.hit_points() as i32) < max_hit_points && !world.in_cinematic();
     WorkSite { outer: Some(outer.key()), max_hit_points, can_work }
 }
@@ -197,11 +197,11 @@ pub(in crate::units) fn build_unit_in(
     f.hit_points = u.hit_points() as i32;
     if let Some(s) = u.stats() {
         let sf = &s.upgrade().fields;
-        f.max_hit_points = sf.max_hit_points as i32;
-        f.repair_rate = sf.repair_rate as i32;
-        f.work_rate = sf.work_rate as i32;
+        f.max_hit_points = sf.max_hit_points;
+        f.repair_rate = sf.repair_rate;
+        f.work_rate = sf.work_rate;
         f.build_time_scale = sf.build_time_scale;
-        f.carry_amount = sf.carry_amount as i32;
+        f.carry_amount = sf.carry_amount;
     }
     f.tile_node = u.has_tile_node();
     f.tile = u.tile_in(world).is_some();
@@ -224,7 +224,7 @@ pub(in crate::units) fn build_unit_in(
         f.foundation = c.is_foundation;
         f.animation = c.animation as i32;
         f.next = u.next_part_id().and_then(|id| world.units().key_of(id));
-        f.builders = c.num_builders as i32;
+        f.builders = c.num_builders;
         f.command = u.command_type();
         // `GetLineOfSight()`: the stats' line of sight and the unit's own
         f.line_of_sight = unit_line_of_sight(u);

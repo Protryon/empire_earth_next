@@ -1,5 +1,4 @@
 //! Connect the Units tab to placement actions, the world picker and the editor model.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::commands::game_actions::ActionKind;
 use crate::editor::editor_groups::{EditorPage, TabKey};
@@ -486,7 +485,7 @@ impl UnitHost for Host<'_> {
             let record = world.class(class);
             let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,
-                UnitSort::Epoch => class.fields.epoch as i32,
+                UnitSort::Epoch => class.fields.epoch,
                 UnitSort::Family => class.fields.family.raw(),
             });
             let name = record.map_or(0, |class| i64::from(class.fields.name_string_id));

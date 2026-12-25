@@ -3,9 +3,6 @@
 //! A manager and all its children reborrow one scenario store and one file.
 //! Capture delivery belongs to the caller after the stream has finished.
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 pub use super::lists::ScenarioElementKind;
 use super::save;
 use super::store::ScenarioStore;
@@ -614,7 +611,7 @@ impl Stream for Bytes {
     fn read_ulong(&mut self, value: &mut u32) -> i32 {
         match self.u32() {
             Some(v) => {
-                *value = v as u32;
+                *value = v;
                 0
             }
             None => 9,
@@ -623,7 +620,7 @@ impl Stream for Bytes {
     fn read_long(&mut self, value: &mut i32) -> i32 {
         match self.u32() {
             Some(v) => {
-                *value = v as i32 as i32;
+                *value = v as i32;
                 0
             }
             None => 9,
@@ -648,11 +645,11 @@ impl Stream for Bytes {
         }
     }
     fn write_ulong(&mut self, value: u32) -> i32 {
-        self.data.extend_from_slice(&(value as u32).to_le_bytes());
+        self.data.extend_from_slice(&value.to_le_bytes());
         0
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        self.data.extend_from_slice(&(value as i32).to_le_bytes());
+        self.data.extend_from_slice(&value.to_le_bytes());
         0
     }
     fn write_float(&mut self, value: f32) -> i32 {
@@ -1122,7 +1119,7 @@ mod tests {
     fn a_seq_stops_at_the_first_error_and_keeps_it() {
         let mut b = Bytes::over(vec![1, 0, 0, 0, 2, 0]);
         let mut s = Seq::new(&mut b);
-        let (mut x, mut y, mut z) = (7 as u32, 8 as u32, 9 as u32);
+        let (mut x, mut y, mut z) = (7_u32, 8_u32, 9_u32);
         s.ulong(&mut x);
         s.ulong(&mut y);
         s.ulong(&mut z);

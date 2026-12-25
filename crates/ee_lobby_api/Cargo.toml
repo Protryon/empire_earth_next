@@ -10,9 +10,8 @@ publish.workspace = true
 [lib]
 crate-type = ["rlib"]
 
-# (in place of the crate attribute: the census counts the word, and this crate has none to count)
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }

@@ -1,7 +1,7 @@
 //! Building facing and gate terrain checks borrow the map and continent records
 //! for the whole decision. Gate opening also needs nearby unit queries.
 
-#![allow(clippy::unnecessary_cast, clippy::excessive_precision)] // the C++'s float constants as written
+#![allow(clippy::excessive_precision)] // the C++'s float constants as written
 
 use super::rec::MapSource;
 use crate::game_ids::TerrainType;
@@ -136,7 +136,7 @@ fn continent_center(world: &World, x: i32, y: i32) -> Option<Tile> {
     let id = manager.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
     let continent = manager.continent_of_id(id)?;
     let c = crate::astar::objects::inspect_area_in(world, continent, |ar, _| ar.hull_center).unwrap_or_default();
-    Some([c.x as i32, c.y as i32])
+    Some([c.x, c.y])
 }
 
 fn quarter(x: i32, y: i32, size: i32, center: Option<Tile>) -> i32 {

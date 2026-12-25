@@ -1,9 +1,6 @@
 //! Town geometry, unit classification, and patrol membership use the caller's
 //! World. A route update that creates or destroys units leaves this borrow first.
 
-// `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-
 use crate::ids::FamilyId;
 
 /// What `IsTownUnit`'s first test reads of a unit and its class.
@@ -77,7 +74,7 @@ pub(super) fn unit_in(w: &crate::World, handle: UnitHandle) -> Option<super::tow
     let (_, (area_x, area_y)) = area_tile(w, u);
     let class = class?;
     Some(super::town::EeTownUnit {
-        influence: class.unit_class().fields.influence as i32,
+        influence: class.unit_class().fields.influence,
         wonder: kind == Some(EETechKind::kTechKindWonder),
         wall: class.wall(),
         unit_type: class.unit_type(),

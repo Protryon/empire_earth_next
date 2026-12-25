@@ -1,9 +1,6 @@
 //! Resolve scenario object queries for units, selection, areas, terrain,
 //! chat and player unit lists. Tile queries keep their geometry order.
 
-// c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;
 use crate::scenario::placement::TileQuery;

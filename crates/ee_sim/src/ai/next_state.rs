@@ -5,7 +5,6 @@
 //!
 //! This module holds what is pure over the record (the tested logic); `next_game` reads the world into it.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![allow(clippy::needless_range_loop)] // the C++'s loops over parallel arrays
 
 use crate::ai::lua_host::LuaHost;
@@ -598,19 +597,13 @@ impl NextState {
     pub fn to_save(&self, memory: &[u8]) -> NextSave {
         let spots = |v: &[Spot]| {
             v.iter()
-                .map(|s| EeAiNextSpot {
-                    player: s.player as i32,
-                    x: s.x as i32,
-                    y: s.y as i32,
-                    time: s.time as i32,
-                    unit: s.unit as i32,
-                })
+                .map(|s| EeAiNextSpot { player: s.player, x: s.x, y: s.y, time: s.time, unit: s.unit })
                 .collect::<Vec<_>>()
         };
         let mut s = NextSave {
-            epoch: self.epoch as i32,
-            epoch_start: self.epoch_start as u32,
-            income_steps: self.income_steps as i32,
+            epoch: self.epoch,
+            epoch_start: self.epoch_start,
+            income_steps: self.income_steps,
             events: self.events.clone(),
             script: self.script.clone(),
             started: self.started,
@@ -620,7 +613,7 @@ impl NextState {
             spots: spots(&self.spots),
             towers: spots(&self.towers),
             threats: spots(&self.threats),
-            threats_time: self.threats_time as i32,
+            threats_time: self.threats_time,
             home: self.home.clone(),
             buildings: self
                 .seen
@@ -635,22 +628,22 @@ impl NextState {
             ..NextSave::default()
         };
         for i in 0..RESOURCES {
-            s.income_total[i] = self.income_total[i] as i32;
+            s.income_total[i] = self.income_total[i];
         }
         for k in 0..RING {
             for i in 0..RESOURCES {
-                s.income_ring[k][i] = self.income_ring[k][i] as i32;
+                s.income_ring[k][i] = self.income_ring[k][i];
             }
         }
         for p in 0..PLAYERS {
-            s.seen_army[p] = self.seen_army[p] as i32;
-            s.seen_strength[p] = self.seen_strength[p] as i32;
-            s.last_seen[p] = self.last_seen[p] as u32;
-            s.seen_town_x[p] = self.seen_town_x[p] as i32;
-            s.seen_town_y[p] = self.seen_town_y[p] as i32;
-            s.seen_citizens[p] = self.seen_citizens[p] as i32;
-            s.army_x[p] = self.army_x[p] as i32;
-            s.army_y[p] = self.army_y[p] as i32;
+            s.seen_army[p] = self.seen_army[p];
+            s.seen_strength[p] = self.seen_strength[p];
+            s.last_seen[p] = self.last_seen[p];
+            s.seen_town_x[p] = self.seen_town_x[p];
+            s.seen_town_y[p] = self.seen_town_y[p];
+            s.seen_citizens[p] = self.seen_citizens[p];
+            s.army_x[p] = self.army_x[p];
+            s.army_y[p] = self.army_y[p];
         }
         s
     }
@@ -659,36 +652,28 @@ impl NextState {
     /// `restore_bytes` for the first step). Leaves the Lua state pointer to the caller (it frees it first).
     pub fn from_save(&mut self, v: NextSave) {
         let spots = |v: &[EeAiNextSpot]| {
-            v.iter()
-                .map(|s| Spot {
-                    player: s.player as i32,
-                    x: s.x as i32,
-                    y: s.y as i32,
-                    time: s.time as i32,
-                    unit: s.unit as i32,
-                })
-                .collect::<Vec<_>>()
+            v.iter().map(|s| Spot { player: s.player, x: s.x, y: s.y, time: s.time, unit: s.unit }).collect::<Vec<_>>()
         };
-        self.epoch = v.epoch as i32;
-        self.epoch_start = v.epoch_start as u32;
+        self.epoch = v.epoch;
+        self.epoch_start = v.epoch_start;
         for i in 0..RESOURCES {
-            self.income_total[i] = v.income_total[i] as i32;
+            self.income_total[i] = v.income_total[i];
         }
         for k in 0..RING {
             for i in 0..RESOURCES {
-                self.income_ring[k][i] = v.income_ring[k][i] as i32;
+                self.income_ring[k][i] = v.income_ring[k][i];
             }
         }
-        self.income_steps = v.income_steps as i32;
+        self.income_steps = v.income_steps;
         for p in 0..PLAYERS {
-            self.seen_army[p] = v.seen_army[p] as i32;
-            self.seen_strength[p] = v.seen_strength[p] as i32;
-            self.last_seen[p] = v.last_seen[p] as u32;
-            self.seen_town_x[p] = v.seen_town_x[p] as i32;
-            self.seen_town_y[p] = v.seen_town_y[p] as i32;
-            self.seen_citizens[p] = v.seen_citizens[p] as i32;
-            self.army_x[p] = v.army_x[p] as i32;
-            self.army_y[p] = v.army_y[p] as i32;
+            self.seen_army[p] = v.seen_army[p];
+            self.seen_strength[p] = v.seen_strength[p];
+            self.last_seen[p] = v.last_seen[p];
+            self.seen_town_x[p] = v.seen_town_x[p];
+            self.seen_town_y[p] = v.seen_town_y[p];
+            self.seen_citizens[p] = v.seen_citizens[p];
+            self.army_x[p] = v.army_x[p];
+            self.army_y[p] = v.army_y[p];
         }
         self.events = v.events;
         self.capabilities = None;
@@ -699,7 +684,7 @@ impl NextState {
         self.spots = spots(&v.spots);
         self.towers = spots(&v.towers);
         self.threats = spots(&v.threats);
-        self.threats_time = v.threats_time as i32;
+        self.threats_time = v.threats_time;
         self.home = v.home;
         self.seen = v.buildings.iter().map(|s| Seen::at(SeenKind::Building, s.unit, s.player, [s.x, s.y])).collect();
         [self.forests_x, self.forests_y] = v.forests_town;
@@ -990,7 +975,7 @@ mod tests {
         s.note_tower(3, 5, 5, 100, 77);
         s.note_tower(3, 5, 5, 150, 77);
         assert_eq!(s.towers, vec![Spot { player: 3, x: 5, y: 5, time: 150, unit: 77 }]);
-        let mut army = [(0i64, 0i64, 0 as i32); PLAYERS];
+        let mut army = [(0i64, 0i64, 0_i32); PLAYERS];
         army[3] = (30, 41, 2);
         s.scan_end(70000, &army, &mut |_, _| true);
         assert_eq!((s.army_x[3], s.army_y[3]), (15, 20));

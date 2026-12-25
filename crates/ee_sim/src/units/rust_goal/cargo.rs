@@ -164,9 +164,9 @@ pub(in crate::units) fn load_class_in(world: &crate::World, u: &crate::world::Un
     let Some(c) = u.class_in(world) else { return LoadClass::default() };
     let f = &c.unit_class().fields;
     LoadClass {
-        garrison_capacity: f.garrison_capacity as i32,
-        transport_capacity: f.transport_capacity as i32,
-        weight: f.weight as i32,
+        garrison_capacity: f.garrison_capacity,
+        transport_capacity: f.transport_capacity,
+        weight: f.weight,
         garrison_technology: f.garrison_technology,
         unit_type: c.unit_type(),
         can_garrison: f.can_garrison,

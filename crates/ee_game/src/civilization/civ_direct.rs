@@ -1,8 +1,5 @@
 //! Civilization builder actions backed by the world form, player and technology records.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
-#![allow(clippy::unnecessary_cast)]
-
 use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
 use ee_sim::ids::PlayerId;

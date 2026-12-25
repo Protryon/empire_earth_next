@@ -4,7 +4,6 @@
 //! the same stream and calls the entry points.
 
 // the C++'s `unsigned long` and `long` arithmetic, kept as written (its casts included)
-#![allow(clippy::unnecessary_cast)]
 
 use super::golden::{Section, SENTINEL};
 use super::mesh::GeTmTile;
@@ -131,8 +130,8 @@ fn terrain_queries_match_the_cpp() {
     for (width, height) in [(3, 2), (8, 5), (20, 20), (41, 13)] {
         let m = build(&mut r, width, height, normals);
         let v = m.view();
-        planes.iu(width as u32);
-        planes.iu(height as u32);
+        planes.iu(width);
+        planes.iu(height);
         for p in m.planes {
             planes.op(p.point);
             planes.ov(p.normal);
@@ -143,7 +142,7 @@ fn terrain_queries_match_the_cpp() {
         for _ in 0..4000 {
             let y = r.next() % rows;
             let row = &m.tile_rows[y as usize];
-            let x = row.start as u32 + r.next() % row.count as u32;
+            let x = row.start + r.next() % row.count;
             let k = r.next() & 7;
             let fx = if k == 0 { 0.0 } else { r.unit() };
             let fy = if k == 1 {

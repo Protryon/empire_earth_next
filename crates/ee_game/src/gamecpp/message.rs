@@ -8,7 +8,6 @@
 
 // the C++'s own casts, kept as written
 #![allow(
-    clippy::unnecessary_cast,
     clippy::bool_comparison,
     clippy::nonminimal_bool,
     clippy::collapsible_else_if,
