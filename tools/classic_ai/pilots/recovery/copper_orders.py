@@ -4,6 +4,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from pilots.recovery import training_receipt
 import supply
 
 # mID in data/db/dbtechtree.csv for the standard ruleset.
@@ -62,9 +63,7 @@ def count(lines, seat, begin, end, bronze=None):
             continue
         if result == "ok":
             # Siege relief and citizen recovery may buy multiple recruits.
-            if not n or n != batch:
-                raise ValueError("unexpected batch size")
-            row[ORDERS[tech]] += n
+            row[ORDERS[tech]] += training_receipt.accepted(n, batch)
             if tech == 2024:
                 spear = ms
         elif tech == 3011 and reason == "cannot_afford":

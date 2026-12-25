@@ -7,6 +7,7 @@ from statistics import fmean
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import training_receipt
 import copper_panel as panel
 import copper_fishing as fish
 import copper_orders as orders
@@ -51,7 +52,8 @@ def history(lines, seat, begin, end):
                 continue
             n, tech, batch = map(int, match.groups()[:3])
             producer = int(panel.audit.LOG.kv(body)["first"])
-            if n != batch or n < 1 or producer <= 0:
+            training_receipt.accepted(n, batch)
+            if producer <= 0:
                 raise ValueError("missing producer or inconsistent quantity")
             if tech in BUYS:
                 actions.append((ms, BUYS[tech], n, producer))

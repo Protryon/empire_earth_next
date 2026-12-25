@@ -67,6 +67,18 @@ The [departure count check](CLASSIC_MUSTER.md) found four dead
 soldiers still listed on attack orders. Rechecking current owners
 and IDs corrected the counts. All 16 games repeated exactly.
 
+The [reserve check](CLASSIC_RAID_MUSTER.md) found two more raids
+counting a missing soldier. Classic now checks the living troops
+outside buildings before leaving a guard at home. Of 42 raids with
+at least 30 members, only two took a ranged engine. The reserve
+never offered more than one.
+
+### Rebuilding and protecting the town
+
+From Bronze through Industrial, Classic [replaces missing field troops](CLASSIC_STANDING_FORCE.md)
+even while saving for the next age. [Home cavalry](CLASSIC_CAVALRY_FLANK.md)
+can stage to the side of an approaching column and turn on visible guns.
+
 ### Getting siege to the battle
 
 Of 66 requested guns, only one left with the first attack. The

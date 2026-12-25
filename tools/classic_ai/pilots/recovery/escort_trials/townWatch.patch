@@ -1,0 +1,58 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1611,7 +1611,10 @@
+         end
+     end
+     local strength = held + #ranged + #other + #fighters
+-    if strength < 12 or (guns + #ranged + #other == 0 and not needs_breach(target)) then return end
++    local known = needs_breach(target)
++    print(string.format("classic_lua fort.intent age=%d target=%d size=%d held=%d guns=%d ranged=%d melee=%d plain=%d marked=%d",
++        view.era, target, strength, held, guns, #ranged, #other, #fighters, known and 1 or 0))
++    if strength < 12 or (guns + #ranged + #other == 0 and not known) then return end
+     local weapon, epoch
+     for _, name in ipairs(ai.keys(TAC.SIEGE)) do
+         local t = U.class_tech(view, name)
+@@ -4428,6 +4431,27 @@
+
+ -- Roster chunks keep the combat log within the print limit. The
+ -- corresponding swap records follow soldiers through class upgrades.
++function M.trace_siege(view, candidates, n, role, x, y)
++    if view.era < ERA.bronze then return end
++    local names = ai.get(candidates, {"type"}).type
++    local used, guns, foot, pikes, ready, spare = 0, 0, 0, 0, 0, 0
++    for i=1,#candidates do
++        local c = names[i]
++        if c and TAC.SIEGE[c] then
++            ready = ready + 1
++            if i <= n then guns = guns + 1 end
++        elseif c and favorite_land_ok(c) then
++            spare = spare + 1
++            if i <= n then
++                used = used + 1
++                if ESCORT_FAMILY[cls(c).family] then foot = foot + 1 end
++                if cls(c).family == 40 then pikes = pikes + 1 end
++            end
++        end
++    end
++    print(string.format("classic_lua fort.detail kind=%s age=%d n=%d total=%d guns=%d free=%d combat=%d options=%d foot=%d pikes=%d at=%d,%d",
++        role, view.era, n, #candidates, guns, ready, used, spare, foot, pikes, x or -1, y or -1))
++end
+ local function log_members(g, epoch, label)
+     for k = 1, #g.units, 20 do
+         print(string.format("classic_lua %s.sent id=%d n=%d phase=%d members=%s",
+@@ -4527,6 +4551,7 @@
+     for k = 1, n do
+         ids[k] = pool.units[k]
+     end
++    M.trace_siege(view, pool.units, n, "raid", e.town_x, e.town_y)
+     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
+                      home_y = view.town_y})
+     G.add(a, g, ids)
+@@ -4897,6 +4922,7 @@
+     for k = 1, n do
+         take[k] = ids[k]
+     end
++    M.trace_siege(view, ids, n, "push", e.town_x, e.town_y)
+     g = G.create(a, {task = "push", role = "push", target = e.player, x = bx, y = by,
+                      home_x = view.town_x, home_y = view.town_y})
+     G.add(a, g, take)
