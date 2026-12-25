@@ -1,0 +1,97 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1563,6 +1563,83 @@
+     end
+ end
+
++-- Allocate an actual battery within the existing land order. Count a
++-- held soldier but never release one or borrow a second group's member.
++local function mix_battery(view, memory, target, sel)
++    local have, tubes = 0, 0
++    local line, support, infantry = {}, {}, {}
++    for _, u in ipairs(sel.held) do
++        if TAC.SIEGE[u.type] then tubes, have = tubes+1, have+1
++        elseif domain_of(cls(u.type)) == "land" and favorite_land_ok(u.type) then have = have+1 end
++    end
++    for i, name in ipairs(sel.slots) do
++        local c = cls(name)
++        if domain_of(c) == "land" then
++            if TAC.SIEGE[name] then line[#line+1] = i
++            elseif c.ai_kind == KIND_SIEGE then support[#support+1] = i
++            elseif favorite_land_ok(name) then infantry[#infantry+1] = i end
++        end
++    end
++    local force = have+#line+#support+#infantry
++    if force < 12 then return end
++    if tubes+#line+#support == 0 then
++        local fort = false
++        for _, m in ipairs(ai.memory{player=target, buildings=true}) do
++            if m.type:find("^b_guard_tower_") or m.type:find("^b_wall_") or m.type:find("^b_gate_") then
++                fort = true
++                break
++            end
++        end
++        if not fort then return end
++    end
++    local gun, epoch
++    for _, name in ipairs(ai.keys(TAC.SIEGE)) do
++        local t = U.class_tech(view, name)
++        if t and t.producible and not t.obsolete and (not epoch or t.epoch > epoch) then
++            gun, epoch = name, t.epoch
++        end
++    end
++    if not gun then return end
++    local wanted = math.min(6, (force+3)//6)
++    local need = math.max(0, wanted-tubes)
++    local foot
++    if #line+#support > need then
++        local kinds = candidate_classes(view, 0, "land")
++        local best
++        for _, ak in ipairs(ai.keys(kinds)) do
++            for _, name in ipairs(kinds[ak]) do
++                local t = U.class_tech(view, name)
++                if favorite_land_ok(name) and t.producible then
++                    local c = cls(name)
++                    -- mAIKind 6 also contains mounted spears. Prefer
++                    -- human_spear, spear_thrower, human_sword, human_archer.
++                    local rank = ({[40]=11, [10]=10, [13]=9, [29]=8})[c.family]
++                        or (ak == 6 and 5 or 0) + ((c.range or 0) <= 100 and 2 or 0)
++                    if not best or rank > best then foot, best = name, rank end
++                end
++            end
++        end
++        if not foot then return end
++    end
++    local before, changes = #line, 0
++    for _, index in ipairs(support) do line[#line+1] = index end
++    for i = #infantry, 1, -1 do
++        if #line >= need then break end
++        line[#line+1] = infantry[i]
++    end
++    for j, index in ipairs(line) do
++        local name = j <= need and gun or foot
++        if sel.slots[index] ~= name then
++            sel.slots[index] = name
++            changes = changes+1
++        end
++    end
++    if changes > 0 then
++        print(string.format("classic_lua fort.mix crew=%d had=%d held=%d rams=%d want=%d changes=%d gun=%s foot=%s",
++            force, before, tubes, #support, need, changes, gun, foot or "-"))
++    end
++end
++
+ local function create_group(view, memory, kind, mission, target, why, naval, domain, preset)
+     local mem = army(memory)
+     -- EECPACPrehistoricPeace (CreateGroup / CreateGroupFromStrategy): with the personality's Prehistoric or Stone
+@@ -1579,6 +1656,10 @@
+         print(string.format("classic_lua army.%s kind=%d target=%d none", why, kind, target or 0))
+         return nil
+     end
++    if view.era >= ERA.bronze and mission == 2 and target and target > 0 and not naval
++            and not domain and not preset and U.hire_for_jobs(memory) then
++        mix_battery(view, memory, target, sel)
++    end
+     give_improvements(view, memory, sel)
+     local rx, ry = rally_point(view)
+     if rx == nil or rx < 0 then

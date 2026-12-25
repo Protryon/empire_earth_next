@@ -1,0 +1,84 @@
+"""Only soldiers identified on the march should contribute to the group's exchange."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copper_army_march as march
+
+
+def note(ms, body):
+    return f"EE-AI {ms} p1 next next.print classic_lua {body} | f=100 w=200 s=0 g=50 i=100"
+
+
+class Launch(unittest.TestCase):
+    request = note(10, "army.attack id=15 kind=0 mission=2 target=2 size=77 held=0 slots=77")
+    mix = note(10, "fort.mix crew=73 changes=15 gun=catapult")
+    release = note(50, "army.release id=15 filled=2 cancelled=75")
+    roster = note(60, "army.roster id=15 lost=0 at=49,76 units=34,35")
+    observe = note(60, "army.march id=15 n=2 at=1 ids=34:archer,35:sword")
+
+    def test_match_same_group_in_both_games_including_cancellations_and_late_releases(self):
+        full = [self.mix,self.request,self.release,self.roster]
+        ms, group, plan = march.first(full,1)
+        self.assertEqual((ms,group,plan["changes"]), (10,"15","15"))
+        self.assertEqual(march.issued(full,1,ms,group), (77,60,75,["34","35"]))
+        self.assertEqual(march.issued([self.request],1,ms,group), (77,None,None,[]))
+        self.assertIsNone(march.first([self.request],1))
+        self.assertIsNone(march.first(full,2))
+        for lines in ([self.mix], [self.mix,self.request.replace("10 p1","11 p1")],
+                      [self.mix,self.mix,self.request], [self.mix,self.request.replace("target=2","target=1")]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                march.first(lines,1)
+        for lines in ([self.roster], full+[self.roster], full+[self.release]):
+            with self.assertRaises(ValueError):
+                march.issued(lines,1,ms,group)
+
+    def test_observed_ids_match_all_chunks_and_other_events_are_unchanged(self):
+        def examine(*extra):
+            return march.observe([self.request,self.roster], [self.request,*extra,self.roster], 1,
+                                 "15", 10, 60, ["34","35"])
+        self.assertEqual(examine(self.observe), (2,{"34":"archer","35":"sword"}))
+        self.assertEqual(examine(self.observe.replace(",35:sword",""), note(60,"army.march id=15 n=2 at=2 ids=35:sword")),
+                         examine(self.observe))
+        for old,new in (("at=1","at=2"),("n=2","n=1"),("35:sword","34:sword"),("35:sword","35:-"),
+                        ("34:archer","36:archer"),("60 p1","61 p1"),("army.march","army.attack")):
+            with self.subTest(old=old,new=new), self.assertRaises(ValueError):
+                examine(self.observe.replace(old,new))
+        with self.assertRaises(ValueError):
+            examine()
+
+    def test_dead_since_previous_group_update_requires_exact_evidence(self):
+        death = "EE-AI 60 p1 cp unit.death unit=sword id=35 last=73"
+        mark = self.observe.replace("35:sword","35:-")
+        old = [self.request,death,self.roster]
+        fresh = [self.request,death,mark,self.roster]
+        self.assertEqual(march.observe(old, fresh, 1, "15", 10, 60, ["34","35"]), (3,{"34":"archer"}))
+        for invalid in ([self.request,mark,death,self.roster], [self.request,death,self.observe,self.roster]):
+            with self.assertRaises(ValueError):
+                march.observe(old, invalid, 1, "15", 10, 60, ["34","35"])
+
+    def test_price_only_credited_kills_and_losses_and_keep_citizens_separate(self):
+        team = {"1":"gun_siege04_catapult", "2":"inf04_phalanx"}
+        lines = [
+            "EE-AI 19 p1 combat hit source=1 victim=44 owner=2 hp=80",
+            "EE-AI 20 p1 combat hit source=3 victim=44 owner=2 hp=30",
+            "EE-AI 21 p1 combat hit source=1 victim=44 owner=2 hp=55",
+            "EE-AI 21 p2 cp building.lost unit=b_guard_tower_bronze id=44 last=1 built=1",
+            "EE-AI 22 p2 cp unit.death unit=horse id=45 last=2",
+            "EE-AI 22 p2 cp unit.death unit=horse id=46 last=3",
+            "EE-AI 25 p2 combat hit source=47 victim=2 owner=1 hp=31",
+            "EE-AI 25 p1 cp unit.death unit=inf04_phalanx id=2 killer=2:b_guard_tower_bronze:s last=47",
+            "EE-AI 27 p1 combat hit source=1 victim=48 owner=2 hp=20 x=4 y=8",
+            "EE-AI 27 p2 next next.death unit=citizen id=48 x=4 y=8",
+            "EE-AI 28 p2 next next.death unit=citizen id=49 x=4 y=8",
+            "EE-AI 30 p1 cp unit.death unit=gun_siege04_catapult id=1 killer=2:horse:s last=50",
+        ]
+        report = march.fight(lines,1,team,20,30,{"horse":120,"inf04_phalanx":60,"citizen":50})
+        self.assertEqual(report,dict(dealt=75,taken=31,gun_damage=75,buildings=1,towers=1,guns_lost=0,
+                                     by_tower=1,citizens=1,first_hit_ms=1,shooters=1,dead=1,
+                                     lost=60,killed=120,exchange=60))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,18 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2685,6 +2685,15 @@
+                     -- A small force can die defending home before its first
+                     -- 30-second attack sample. Keep each line under 400 bytes.
+                     if not g.sea and g.task == "attack" then
++                        for first = 1, #g.units, 8 do
++                            local pieces = {}
++                            for j = first, math.min(first + 7, #g.units) do
++                                local u = ai.unit(g.units[j])
++                                pieces[#pieces+1] = tostring(g.units[j]) .. ":" .. (u and u.type or "-")
++                            end
++                            print(string.format("classic_lua army.march id=%d n=%d at=%d ids=%s",
++                                g.id, #g.units, first, table.concat(pieces, ",")))
++                        end
+                         for first = 1, #g.units, 24 do
+                             print(string.format("classic_lua army.roster id=%d lost=%d at=%d,%d units=%s",
+                                 g.id, g.lost or 0, g.x, g.y,

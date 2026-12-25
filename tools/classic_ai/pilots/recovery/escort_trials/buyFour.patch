@@ -1,0 +1,56 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -824,6 +824,45 @@
+
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+ -- requests of each epoch to the current one while there is room
++-- Give a pending battery first call on an idle factory. Use ordinary
++-- orders and stock. Do not consume resources needed to replace workers.
++local function prepay(view, memory, um, room)
++    if view.era<ERA.bronze or view.era>ERA.middle or memory.t.deathmatch or view.army_count<12
++        or room<3 or M.workers(view,memory)<RECOVERY or view.time<(um.prepay_at or 0) then return end
++    local paid = um.prepay_epoch==view.epoch and (um.prepaid or 0) or 0
++    if paid>=4 then return end
++    local guns = require("lib.tactics").SIEGE
++    local pending
++    for _,name in ipairs(ai.keys(guns)) do
++        if (um.waiting[name] or 0)>0 then pending = true; break end
++    end
++    if not pending then return end
++    local have = 0
++    for _,name in ipairs(ai.keys(guns)) do
++        have = have + #ai.units{type=name}
++        if have>=4 or M.in_production(view,name) then return end
++    end
++    for e=1,view.epoch+1 do
++        local list=um.req[e]
++        for i,q in ipairs(list) do
++            if guns[q.class] and q.n>0 then
++                local t=M.class_tech(view,q.class)
++                local live=t and ai.techs{id=t.id}[1]
++                if live and live.producible and not live.obsolete and live.affordable
++                    and (M.cost(q.class).food or 0)==0 and start_production(view,memory,q,1,true)==1 then
++                    q.n=q.n-1
++                    if q.n==0 then table.remove(list,i) end
++                    um.prepay_at,um.prepay_epoch,um.prepaid=view.time+40000,view.epoch,paid+1
++                    um.gun_next=view.time+180000
++                    print(string.format("classic_lua fort.prepaid name=%s age=%d paid=%d have=%d army=%d",
++                        q.class,view.epoch,paid+1,have,view.army_count))
++                    return true
++                end
++            end
++        end
++    end
++end
++
+ function M.update(view, memory)
+     local um = M.state(memory)
+     local inprod = in_production_count()
+@@ -860,6 +899,7 @@
+         return
+     end
+     local workers = M.workers(view, memory)
++    if prepay(view,memory,um,room) then room=room-1 end
+     for e = 1, view.epoch + 1 do
+         if room < 1 then
+             return

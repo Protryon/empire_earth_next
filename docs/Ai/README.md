@@ -31,6 +31,7 @@ to its own [result tables](results/).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
+* [Follow a requested battery from the factory to the first five minutes of fighting](CLASSIC_ARMY_MARCH.md).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).
 * [Price the first Catapult range upgrade and follow the gun that paid](CLASSIC_CATAPULT_RANGE.md).
 * [Time a breach and trace every melee helper's losses](CLASSIC_WALL_HELP.md).

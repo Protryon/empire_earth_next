@@ -1,0 +1,62 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -980,6 +980,12 @@
+ -- StartBuilding: a site and a builder; -> whether the request is done
+
+ local DROP_WITHOUT_BUILDER = {}
++local function why_factory(class, cause, x, y)
++    if class==C.siege_factory then
++        print(string.format("classic_lua fort.yard cause=%s x=%d y=%d",cause,x or -1,y or -1))
++    end
++end
++
+ local function start_building(view, memory, req, epoch_queue)
+     local class = req.class
+     if (class:find("^b_wall") ~= nil) then
+@@ -987,6 +993,7 @@
+     end
+     local avail = M.available_citizens()
+     if #avail == 0 then
++        why_factory(class, "no_worker")
+         return false
+     end
+     local x, y, fid = req.x, req.y, nil
+@@ -1002,6 +1009,7 @@
+         if not x then x, y, fid = M.find_site(view, memory, class) end
+     end
+     if x == nil then
++        why_factory(class,R.site_budget_spent() and "budget" or "no_space")
+         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
+         -- the gatherers (AssignBuilders) before the queue reached it, and the request waited for one forever: the
+         -- building counts queue the next granary (whose foundations are the next farms) only while no farm is queued,
+@@ -1028,6 +1036,7 @@
+         return false
+     end
+     if fid == nil and stalled_site(view, memory, class, x, y) then
++        why_factory(class,"blocked",x,y)
+         return false
+     end
+     local w = M.find_builder(memory, x, y, class)
+@@ -1037,12 +1046,14 @@
+             ai.repair({w.id}, fid)
+         else
+             local code, reason, n, id = ai.build({w.id}, class, x, y)
++            why_factory(class,code=="ok" and "built" or ("rejected_"..(reason or code)),x,y)
+             if code ~= "ok" then
+                 return false
+             end
+         end
+         return true
+     end
++    why_factory(class,"far",x,y)
+     -- no builder: these classes are dropped (the original's list)
+     local rm = memory
+     return class == C.temple or class == C.university or class == C.hospital or class == C.house or class == C.farm
+@@ -1239,6 +1250,7 @@
+                 R.remove_costs(memory, U().ledger_cost(req.class), 1)
+             elseif t == nil or not t.producible
+                 or not U().can_afford(view, memory, U().cost(req.class), 1, req.class) then
++                why_factory(req.class,(t and t.producible) and "budgeted" or "tech")
+                 -- (CanProduceUnitType: producible and affordable, the classic's CanAfford)
+                 list[#list + 1] = req
+                 break

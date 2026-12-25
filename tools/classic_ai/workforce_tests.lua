@@ -11,7 +11,8 @@ local U = dofile(src .. "units.lua")
 package.loaded["classic_lua.units"] = U
 local E = dofile(src .. "econ.lua")
 local C = T.C
-local view = {epoch=3, era=ERA.bronze, boats=5, time=5000, stock={wood=1000}, population_cap=540, town_x=50, town_y=50}
+local view = {epoch=3, era=ERA.bronze, army_count=0, boats=5, time=5000, stock={wood=1000},
+              population_cap=540, town_x=50, town_y=50}
 local memory = {t={epoch_count=ERA.space + 1, behavior={citizen_percentage_k=450, mining_limit=6},
                    personality={demand_split=true, wood_slots=15, surplus=1000, max_citizen_share_k=700}}}
 local rm = R.state(memory)

@@ -15,6 +15,12 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_factory_placement_keeps_recruitment_fixed(self):
+        self.assertEqual(cf.policies("pikeLine", "compact", ("build.lua",), 0, False, False),
+                         (("army.lua",), ("army.lua", "build.lua")))
+        with self.assertRaises(ValueError):
+            cf.check_reference(("army.lua",), {"army.lua":"base"}, {"army.lua":"other"})
+
     def test_single_tower_death_writes_a_numeric_worker_count(self):
         lost = "EE-AI 50 p1 cp unit.death unit=infantry id=3 killer=2:b_guard_tower_middle:t"
         result = cf.combat([lost], 1, 80)
@@ -126,6 +132,28 @@ class Combat(unittest.TestCase):
             values["tick_ms"] = 59
             with self.assertRaisesRegex(ValueError, "before the first"):
                 cf.opening_rows([game, game], logs)
+
+    def test_replace_only_militia_against_an_existing_copper_control(self):
+        files = ("militia.lua",)
+        self.assertEqual(cf.policies("saveTown", "flank", files, 5, False, False, False, "militia.lua"),
+                         (files, files))
+        for base, trial, changed, start, siege, army in (
+                ("home", "flank", files, False, False, False),
+                ("saveTown", "saveTown", files, False, False, False),
+                ("saveTown", "flank", files+("army.lua",), False, False, False),
+                ("saveTown", "flank", files, True, False, False),
+                ("saveTown", "flank", files, False, True, False),
+                ("saveTown", "flank", files, False, False, True)):
+            with self.assertRaisesRegex(ValueError, "militia module"):
+                cf.policies(base, trial, changed, 0, start, siege, army, "militia.lua")
+
+    def test_only_replace_production_after_copper(self):
+        both = ("army.lua", "build.lua", "units.lua")
+        self.assertEqual(cf.policies("buyPair", "more", ("units.lua",), 0, False, False,
+                                     replace_after="units.lua"), (both, both))
+        for module in ("build.lua", "militia.lua", "army.lua"):
+            with self.assertRaises(ValueError):
+                cf.policies("buyPair", "more", (module,), 0, False, False, replace_after=module)
 
     def test_combined_treatment_and_replacement_have_different_controls(self):
         original, changed = cf.policies("livegun", "both", ("lib/groups.lua", "siege.lua"), 0, True, False)

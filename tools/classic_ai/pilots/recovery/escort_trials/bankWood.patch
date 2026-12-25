@@ -1,0 +1,32 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -413,6 +413,29 @@
+         and not M.army_threat(view, memory) then
+         return false
+     end
++    -- Give the first workshop a chance to catch up with an existing order.
++    -- Only ordinary military orders compete for this wood. No higher tax
++    -- on food, metal, repairs, worker orders or other construction.
++    if not few and view.era>=ERA.bronze and view.era<=ERA.middle and not memory.t.deathmatch
++            and not citizen and class and (cost.wood or 0)>0 and M.is_military_class(class)
++            and view.army_count>=10 and memory.bm and R.memo("workshop_wait",function()
++                if not require("classic_lua.build").is_queued(memory,C.siege_factory)
++                        or #ai.units{type=C.siege_factory,limit=1}>0 then return false end
++                for _, name in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
++                    if M.is_requested(memory,name) then return true end
++                end
++                return false
++            end) then
++        local um=M.state(memory)
++        if not um.shop_start then um.shop_start=view.time end
++        if view.time-um.shop_start<180000 and view.stock.wood-cost.wood*n < (M.cost(C.siege_factory).wood or 0) then
++            if not um.shop_wait then
++                print(string.format("classic_lua fort.lumber class=%s n=%d army=%d",class,n,view.army_count))
++                um.shop_wait=true
++            end
++            return false
++        end
++    end
+     if not citizen and few then
+         local cc = M.cost(C.citizen)
+         for _, r in ipairs(RES) do

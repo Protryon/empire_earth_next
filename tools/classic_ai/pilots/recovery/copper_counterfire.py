@@ -21,6 +21,9 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "catSight": ("units.lua", "siege.lua"), "wideStep": ("units.lua", "siege.lua"),
              "fieldPost": ("siege.lua",), "fieldShelter": ("siege.lua", "lib/groups.lua"),
              "holdLine": ("siege.lua", "lib/groups.lua"),
+             "pikeLine": ("army.lua",), "saveTown": ("militia.lua",),
+             "buyPair": ("army.lua", "build.lua", "units.lua"),
+             "battery": ("army.lua", "build.lua", "units.lua"),
              "standoff": ("units.lua", "siege.lua", "lib/groups.lua"),
              "stockCount": ("units.lua", "siege.lua", "lib/groups.lua", "army.lua"),
              "bothorders": ("units.lua", "siege.lua", "lib/groups.lua")}
@@ -219,8 +222,14 @@ def check_reference(original, anchor, pilot):
             raise ValueError(f"reference module changed: {name}")
 
 
-def policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army=False):
+def policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army=False, replace_after=None):
     original = BASELINES[baseline]
+    if replace_after:
+        if (trial == baseline or replace_siege or replace_army or from_start or
+                replace_after not in ("units.lua", "militia.lua") or
+                replace_after not in original or tuple(modules) != (replace_after,)):
+            raise ValueError("only replace a single existing units or militia module after Copper")
+        return original, original
     if replace_army:
         if (trial == baseline or replace_siege or not from_start or offset or
                 "army.lua" not in original or tuple(modules) != ("army.lua",)):
@@ -244,8 +253,8 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
 
 
 def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_contact, from_start=False,
-            replace_siege=False, replace_army=False):
-    original, changed = policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army)
+            replace_siege=False, replace_army=False, replace_after=None):
+    original, changed = policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army, replace_after)
     runs = [audit.load(root, seed, arm, files, offset, seen, keep_openings=True, from_start=from_start)
             for arm, files in ((baseline, original), (trial, changed))]
     if any(g.seat != seat or g.seconds != 9000 for g in runs):
@@ -264,12 +273,15 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
                     logs[0] != [old_group_line(line, seat) for line in logs[1]]):
                 raise ValueError("army control failed to repeat")
         else:
-            audit.check_replay(runs[1], runs[0].path)
+            # An unaffordable order may not have started even without
+            # the hold. Keep all commands and simulation checks exact.
+            held = trial == "bankWood" and baseline == "pikeLine" and tuple(modules) == ("units.lua",)
+            audit.check_replay(runs[1], runs[0].path, observation="fort.lumber" if held else None)
     anchor, pilot = [audit.verified_modules(g.path/"scripts", seat) for g in runs]
     if "lib/groups.lua" in modules:
         anchor = audit.private_reference(runs[0].path/"scripts"/audit.bank.duel.ENGINES[seat-1], anchor)
-    if replace_siege or replace_army:
-        changed_file = "army.lua" if replace_army else "siege.lua"
+    if replace_siege or replace_army or replace_after:
+        changed_file = replace_after or ("army.lua" if replace_army else "siege.lua")
         if anchor[changed_file] == pilot[changed_file]:
             raise ValueError(f"the {changed_file} module did not change")
         original = tuple(name for name in original if name != changed_file)
@@ -341,10 +353,15 @@ def main():
     p.add_argument("--trial", required=True)
     p.add_argument("--baseline", choices=tuple(BASELINES), default="livegun")
     p.add_argument("--modules", nargs="+", required=True,
-                   choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "lib/groups.lua"))
+                   choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua", "lib/groups.lua"))
     p.add_argument("--require-contact", action="store_true")
     p.add_argument("--from-start", action="store_true", help="test groups or army planning from Prehistoric without extra draws")
     p.add_argument("--replace-army", action="store_true", help="compare two private army.lua planners from the start")
+    after = p.add_mutually_exclusive_group()
+    after.add_argument("--replace-militia", action="store_const", const="militia.lua", dest="replace_after",
+                       help="compare two private militia.lua defenses after Copper")
+    after.add_argument("--replace-units", action="store_const", const="units.lua", dest="replace_after",
+                       help="compare two private units.lua production rules after Copper")
     p.add_argument("--replace-siege", action="store_true", help="replace siege.lua, optionally adding lib/groups.lua")
     p.add_argument("--effects", type=Path, help="summarize a balanced set of both seats by map")
     p.add_argument("--longer", nargs=2, type=Path, help="seat banks at 300 minutes for one-sided time limits")
@@ -356,7 +373,7 @@ def main():
     with a.pairs.open(newline="") as source:
         rows = [r for n, s, i in cases(csv.DictReader(source))
                 for r in compare(a.root[s-1], n, s, i, a.trial, a.baseline, a.modules, seen[s],
-                                 a.require_contact, a.from_start, a.replace_siege, a.replace_army)]
+                                 a.require_contact, a.from_start, a.replace_siege, a.replace_army, a.replace_after)]
     panel.write(a.output, rows)
     if a.longer:
         later = list(finishes(rows, a.root, a.longer, all_caps=a.all_caps))

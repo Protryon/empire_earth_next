@@ -1,0 +1,22 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -786,6 +786,19 @@
+
+ -- FindProductionSite: the active centres nearest the town centre first
+ local function find_production_site(view, memory, class)
++    if class == C.siege_factory and view.era >= ERA.bronze and not memory.t.deathmatch
++            and #ai.units{type=class,limit=1}==0 then
++        local tx, ty = R.town(view)
++        if tx then
++            local x, y = R.find_site(class, tx, ty, {min=4,max=12,margin=true,safe=true})
++            if x and d2(x,y,tx,ty)<=144 then return x,y end
++            for ring=6,12 do
++                x, y = R.find_site(class, tx, ty, {min=ring,max=ring,safe=true})
++                if x and d2(x,y,tx,ty)<=144 and M.drop_footprint_fits(class,x,y) then return x,y end
++                if R.site_budget_spent() then return nil end
++            end
++        end
++    end
+     local rm = R.state(memory)
+     local list = {}
+     for _, c in ipairs(rm.centres) do

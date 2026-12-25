@@ -1,0 +1,29 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -1011,6 +1011,9 @@
+         end
+         -- Earlier requests can consume the whole step's site budget before
+         -- the last Granary search. Give it one fresh turn ahead of them.
++        if class == C.siege_factory and epoch_queue > 0 and R.site_budget_spent() then
++            memory.bm.factory_first = epoch_queue
++        end
+         if class == C.granary and epoch_queue > 0 and R.site_budget_spent() and not memory.bm.granary_retry then
+             memory.bm.granary_first = epoch_queue
+         end
+@@ -1213,6 +1216,16 @@
+                 priority, index, retry = list, i, req
+                 break
+             end
++        end
++    end
++    if not priority and bm.factory_first then
++        local list = bm.q[bm.factory_first]
++        bm.factory_first = nil
++        for i, req in ipairs(list) do
++            if req.class == C.siege_factory then
++                priority, index, retry = list, i, req
++                break
++            end
+         end
+     end
+     for e = priority and 0 or 1, view.epoch + 1 do

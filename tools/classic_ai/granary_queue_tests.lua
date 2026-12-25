@@ -14,8 +14,9 @@ local view, memory, earlier, order, sites, started, room, affordable
 ai = {keys=function() return {} end, units=function() return {} end}
 function ai.memory(q) assert(q.enemy and q.armed) return {} end
 
+function U.hire_for_jobs(m) return not m.t.deathmatch end
 function U.class_tech(_, kind)
-    local epoch = kind == C.granary and 2 or kind == C.space_dock and 14 or 0
+    local epoch = kind == C.granary and 2 or kind == C.space_dock and 14 or kind == C.siege_factory and 3 or 0
     return {producible=true, epoch=epoch}
 end
 function U.cost() return {wood=100} end
@@ -31,6 +32,9 @@ function ai.find_site(kind, x, y, opts)
         assert(opts.farms and opts.safe)
         if room == "full" and opts.margin then return 55, 28, 8 end
         if not opts.margin and room then return 61, 26, 4 end
+    elseif kind == C.siege_factory and room then
+        assert(opts.safe and opts.margin)
+        return 58, 24
     elseif kind == C.space_dock then
         return 30, 10
     end
@@ -124,4 +128,21 @@ view.epoch, view.era, memory.t.space, memory.t.deathmatch = 14, ERA.space, true,
 B.queue(view, memory, C.space_dock)
 assert(step() == 200 and started == C.space_dock)
 assert(step() == 100 and started == C.granary)
-print("Classic Granary queue checks passed")
+-- Both searches were interrupted. Food still goes first. On the next
+-- pass the first siege site can finally be tried on a fresh budget.
+start(16)
+B.queue(view, memory, C.siege_factory)
+assert(step() == 300 and not started and memory.bm.granary_first and memory.bm.factory_first)
+assert(step() == 200 and started == C.granary and memory.bm.factory_first)
+assert(step() == 100 and started == C.siege_factory and #sites == 1 and not memory.bm.factory_first)
+assert(#memory.bm.q[4] == 0 and #memory.bm.q[1] == 1)
+
+-- If the request went away, the priority turn vanishes with it.
+start(16)
+B.queue(view, memory, C.siege_factory)
+step()
+memory.bm.q[4] = {}
+step()
+step()
+assert(not started and not memory.bm.factory_first and order[1] == C.barracks)
+print("Classic Granary and siege factory queue checks passed")

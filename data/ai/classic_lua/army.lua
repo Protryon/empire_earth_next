@@ -1563,6 +1563,90 @@ local function give_improvements(view, memory, sel)
     end
 end
 
+-- Preserve the requested land strength in slots and keep every held
+-- fighter. For a fortified target, give part of that order to ranged
+-- siege. Too many requests for engines can leave them without an escort.
+local function needs_breach(player)
+    for _, m in ipairs(ai.memory{player = player, buildings = true}) do
+        if m.type:find("^b_guard_tower_") or m.type:find("^b_wall_") or m.type:find("^b_gate_") then
+            return true
+        end
+    end
+    return false
+end
+
+-- dbfamily human_spear, spear_thrower, human_sword and human_archer.
+-- The spear AI kind alone also includes mounted troops.
+local ESCORT_FAMILY = {[40] = 11, [10] = 10, [13] = 9, [29] = 8}
+local function escort_class(view)
+    local candidates, choice, best = candidate_classes(view, 0, "land")
+    for _, kind in ipairs(ai.keys(candidates)) do
+        for _, name in ipairs(candidates[kind]) do
+            if favorite_land_ok(name) and U.class_tech(view, name).producible then
+                local c = cls(name)
+                local rank = ESCORT_FAMILY[c.family] or (kind == 6 and 5 or 0) + ((c.range or 0) <= 100 and 2 or 0)
+                if not best or rank > best then choice, best = name, rank end
+            end
+        end
+    end
+    return choice
+end
+
+local function plan_battery(view, target, sel)
+    local held, guns = 0, 0
+    local ranged, other, fighters = {}, {}, {}
+    for _, u in ipairs(sel.held) do
+        if TAC.SIEGE[u.type] then
+            guns, held = guns + 1, held + 1
+        elseif domain_of(cls(u.type)) == "land" and favorite_land_ok(u.type) then
+            held = held + 1
+        end
+    end
+    for i, name in ipairs(sel.slots) do
+        local c = cls(name)
+        if domain_of(c) == "land" then
+            if TAC.SIEGE[name] then ranged[#ranged+1] = i
+            elseif c.ai_kind == KIND_SIEGE then other[#other+1] = i
+            elseif favorite_land_ok(name) then fighters[#fighters+1] = i end
+        end
+    end
+    local strength = held + #ranged + #other + #fighters
+    if strength < 12 or (guns + #ranged + #other == 0 and not needs_breach(target)) then return end
+    local weapon, epoch
+    for _, name in ipairs(ai.keys(TAC.SIEGE)) do
+        local t = U.class_tech(view, name)
+        if t and t.producible and not t.obsolete and (not epoch or t.epoch > epoch) then
+            weapon, epoch = name, t.epoch
+        end
+    end
+    if not weapon then return end
+    -- Roughly one in six. Use existing siege slots first, then
+    -- replace fighters from the back of the request.
+    local need = math.max(0, math.min(6, (strength+3)//6) - guns)
+    local before, changes = #ranged, 0
+    for _, i in ipairs(other) do ranged[#ranged+1] = i end
+    local escort
+    if #ranged > need then
+        escort = escort_class(view)
+        if not escort then return end
+    end
+    for i = #fighters, 1, -1 do
+        if #ranged >= need then break end
+        ranged[#ranged+1] = fighters[i]
+    end
+    for j, i in ipairs(ranged) do
+        local name = j <= need and weapon or escort
+        if sel.slots[i] ~= name then
+            sel.slots[i] = name
+            changes = changes + 1
+        end
+    end
+    if changes > 0 then
+        print(string.format("classic_lua fort.mix crew=%d had=%d held=%d rams=%d want=%d changes=%d gun=%s foot=%s",
+            strength, before, guns, #other, need, changes, weapon, escort or "-"))
+    end
+end
+
 local function create_group(view, memory, kind, mission, target, why, naval, domain, preset)
     local mem = army(memory)
     -- EECPACPrehistoricPeace (CreateGroup / CreateGroupFromStrategy): with the personality's Prehistoric or Stone
@@ -1578,6 +1662,10 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
     if sel == nil or (#sel.held == 0 and #sel.slots == 0) then
         print(string.format("classic_lua army.%s kind=%d target=%d none", why, kind, target or 0))
         return nil
+    end
+    if view.era >= ERA.bronze and mission == 2 and target and target > 0 and not naval
+        and not domain and not preset and U.hire_for_jobs(memory) then
+        plan_battery(view, target, sel)
     end
     give_improvements(view, memory, sel)
     local rx, ry = rally_point(view)
@@ -2719,6 +2807,17 @@ local function update_groups(view, memory)
                     -- A small force can die defending home before its first
                     -- 30-second attack sample. Keep each line under 400 bytes.
                     if not g.sea and g.task == "attack" then
+                        -- Match fighting and loss records to the actual
+                        -- units that marched, including replacements.
+                        local names = ai.get(g.units, {"type"}).type
+                        for first = 1, #g.units, 6 do
+                            local pieces = {}
+                            for i = first, math.min(first + 5, #g.units) do
+                                pieces[#pieces+1] = g.units[i] .. ":" .. (names[i] or "-")
+                            end
+                            print(string.format("classic_lua army.march id=%d n=%d at=%d ids=%s",
+                                g.id, #g.units, first, table.concat(pieces, ",")))
+                        end
                         for first = 1, #g.units, 24 do
                             print(string.format("classic_lua army.roster id=%d lost=%d at=%d,%d units=%s",
                                 g.id, g.lost or 0, g.x, g.y,

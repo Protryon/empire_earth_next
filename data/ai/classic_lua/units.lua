@@ -822,6 +822,48 @@ local function wall_gun(view, memory, um, room)
         goal and goal.iron or 0))
 end
 
+-- Let the first two requested engines compete with the age reserve.
+-- Pay from real stock at an idle factory, never from food. A rejected
+-- order must keep its place in the queue and leave the allowance intact.
+local function start_battery(view, memory, um, room, workers)
+    if view.era < ERA.bronze or view.era > ERA.middle or view.army_count < 12 or room < 3
+        or workers < RECOVERY or view.time < (um.prepay_at or 0) or not M.hire_for_jobs(memory) then return end
+    local paid = um.prepay_epoch == view.epoch and um.prepaid or 0
+    if paid >= 2 then return end
+
+    local guns = require("lib.tactics").SIEGE
+    local classes, pending = ai.keys(guns)
+    for _, name in ipairs(classes) do
+        if (um.waiting[name] or 0) > 0 then pending = true; break end
+    end
+    if not pending then return end
+    local have = 0
+    for _, name in ipairs(classes) do
+        have = have + #ai.units{type = name, limit = 2}
+        if have >= 2 or M.in_production(view, name) then return end
+    end
+
+    for e = 1, view.epoch + 1 do
+        local list = um.req[e]
+        for i, q in ipairs(list) do
+            if guns[q.class] and q.n > 0 then
+                local t = M.class_tech(view, q.class)
+                local live = t and ai.techs{id = t.id}[1]
+                if live and live.producible and not live.obsolete and live.affordable
+                    and (M.cost(q.class).food or 0) == 0 and start_production(view, memory, q, 1, true) == 1 then
+                    q.n = q.n - 1
+                    if q.n == 0 then table.remove(list, i) end
+                    um.prepay_at, um.prepay_epoch, um.prepaid = view.time + 40000, view.epoch, paid + 1
+                    um.gun_next = view.time + 180000
+                    print(string.format("classic_lua fort.prepaid name=%s age=%d paid=%d have=%d army=%d",
+                        q.class, view.epoch, paid + 1, have, view.army_count))
+                    return true
+                end
+            end
+        end
+    end
+end
+
 -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
 -- requests of each epoch to the current one while there is room
 function M.update(view, memory)
@@ -860,6 +902,7 @@ function M.update(view, memory)
         return
     end
     local workers = M.workers(view, memory)
+    if start_battery(view, memory, um, room, workers) then room = room - 1 end
     for e = 1, view.epoch + 1 do
         if room < 1 then
             return

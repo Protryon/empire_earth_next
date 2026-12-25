@@ -67,6 +67,17 @@ The [departure count check](CLASSIC_MUSTER.md) found four dead
 soldiers still listed on attack orders. Rechecking current owners
 and IDs corrected the counts. All 16 games repeated exactly.
 
+### Getting siege to the battle
+
+Of 66 requested guns, only one left with the first attack. The
+[factory and purchase checks](CLASSIC_ARMY_MARCH.md) found
+interrupted searches and unaffordable orders. Classic now fits a
+first Siege Factory near town and can fund two requested engines
+per age while saving. Against the updated opponent it took 41
+guard towers instead of 16 on eight new maps. The military exchange
+rose on average but fell at the median. The new departure records
+show 33 of 87 groups carrying ranged siege, none with more than two.
+
 ### Defending the town against artillery
 
 Classic can [buy two riders from the age reserve](CLASSIC_SIEGE_RELIEF.md)

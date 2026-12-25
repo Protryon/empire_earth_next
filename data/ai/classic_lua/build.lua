@@ -738,6 +738,20 @@ local function find_granary_site(view, memory, backup)
     return x, y   -- the third return slot is reserved for an existing foundation id
 end
 
+-- Leave room around the building if possible. In a crowded town
+-- check the entire footprint before accepting a tighter site.
+local function close_to_town(class, tx, ty, near, last)
+    local x, y = R.find_site(class, tx, ty, {min = near, max = 12, margin = true, safe = true})
+    if x and d2(x, y, tx, ty) <= 144 then return x, y end
+    for ring = near + 2, last do
+        x, y = R.find_site(class, tx, ty, {min = ring, max = ring, safe = true})
+        if x and d2(x, y, tx, ty) <= 144 and M.drop_footprint_fits(class, x, y) then
+            return x, y
+        end
+        if R.site_budget_spent() then return nil end
+    end
+end
+
 -- FindCenterSite: a settlement at a centre without a drop site; a temple, university or hospital at one with a drop
 -- site (those within 20 tiles of the town first). DEVIATION: the area effects' order is not ported
 local function find_center_site(view, memory, class)
@@ -760,20 +774,11 @@ local function find_center_site(view, memory, class)
         end
     end
     -- Idle guards look for a hospital within twelve tiles of town.
-    -- Leave room around it if possible. In a crowded town check
-    -- the entire footprint before accepting a tighter site.
     if class == C.hospital and #list > 0 and view.era >= ERA.copper and not memory.t.deathmatch then
         local tx, ty = R.town(view)
         if tx and #ai.units{type = class, near = {tx, ty, 12}, limit = 1} == 0 then
-            local x, y = R.find_site(class, tx, ty, {min = 3, max = 12, margin = true, safe = true})
-            if x and d2(x, y, tx, ty) <= 144 then return x, y end
-            for ring = 5, 11 do
-                x, y = R.find_site(class, tx, ty, {min = ring, max = ring, safe = true})
-                if x and d2(x, y, tx, ty) <= 144 and M.drop_footprint_fits(class, x, y) then
-                    return x, y
-                end
-                if R.site_budget_spent() then return nil end
-            end
+            local x, y = close_to_town(class, tx, ty, 3, 11)
+            if x or R.site_budget_spent() then return x, y end
         end
     end
     nearest_home_first(view, list)
@@ -784,8 +789,21 @@ local function find_center_site(view, memory, class)
     end)
 end
 
+local function first_factory(view, memory, class)
+    return class == C.siege_factory and view.era >= ERA.bronze and U().hire_for_jobs(memory)
+        and #ai.units{type = class, limit = 1} == 0
+end
+
 -- FindProductionSite: the active centres nearest the town centre first
 local function find_production_site(view, memory, class)
+    -- A distant site can leave the first battery behind at departure.
+    if first_factory(view, memory, class) then
+        local tx, ty = R.town(view)
+        if tx then
+            local x, y = close_to_town(class, tx, ty, 4, 12)
+            if x or R.site_budget_spent() then return x, y end
+        end
+    end
     local rm = R.state(memory)
     local list = {}
     for _, c in ipairs(rm.centres) do
@@ -1009,10 +1027,14 @@ local function start_building(view, memory, req, epoch_queue)
         if class == C.farm or class == C.robotic_farm then
             return true
         end
-        -- Earlier requests can consume the whole step's site budget before
-        -- the last Granary search. Give it one fresh turn ahead of them.
-        if class == C.granary and epoch_queue > 0 and R.site_budget_spent() and not memory.bm.granary_retry then
-            memory.bm.granary_first = epoch_queue
+        -- Earlier requests can consume the entire site budget. Give
+        -- these one fresh turn. The priority pass has epoch_queue == 0.
+        if epoch_queue > 0 and R.site_budget_spent() then
+            if class == C.granary and not memory.bm.granary_retry then
+                memory.bm.granary_first = epoch_queue
+            elseif first_factory(view, memory, class) then
+                memory.bm.factory_first = epoch_queue
+            end
         end
         if req.backup_of then
             -- Retry a search interrupted by the budget. A completed
@@ -1196,6 +1218,14 @@ local function first_dock(view, memory, bm)
     end
 end
 
+local function retry_site(bm, key, class)
+    local list = bm.q[bm[key]]
+    bm[key] = nil
+    for i, req in ipairs(list) do
+        if req.class == class then return list, i, req end
+    end
+end
+
 function M.update(view, memory)
     local bm = M.state(memory)
     if view.time <= bm.next_update then
@@ -1206,14 +1236,10 @@ function M.update(view, memory)
     local priority, index = first_dock(view, memory, bm)
     local retry
     if not priority and bm.granary_first then
-        local list = bm.q[bm.granary_first]
-        bm.granary_first = nil
-        for i, req in ipairs(list) do
-            if req.class == C.granary then
-                priority, index, retry = list, i, req
-                break
-            end
-        end
+        priority, index, retry = retry_site(bm, "granary_first", C.granary)
+    end
+    if not priority and bm.factory_first then
+        priority, index, retry = retry_site(bm, "factory_first", C.siege_factory)
     end
     for e = priority and 0 or 1, view.epoch + 1 do
         if started or tried >= 4 then

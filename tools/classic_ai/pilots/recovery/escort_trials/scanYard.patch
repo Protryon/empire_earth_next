@@ -1,0 +1,16 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -794,6 +794,13 @@
+         end
+     end
+     nearest_home_first(view, list)
++    if class == C.siege_factory then
++        -- Include town in the search so the last fallback also gets a turn.
++        list[#list+1] = {u={}}
++        return R.scan_sites(memory, "factory", list, function(c)
++            return centre_production_site(view, memory, c, class)
++        end)
++    end
+     for _, c in ipairs(list) do
+         local x, y = centre_production_site(view, memory, c, class)
+         if x ~= nil then

@@ -1,0 +1,54 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -748,6 +748,42 @@
+     end
+ end
+
++-- Buy one of this assault's requested guns when the only veto is
++-- the next age. The normal citizen and military queues have run.
++local function requested_gun(view, memory, um, room)
++    if room < 2 or view.era < ERA.bronze or memory.t.deathmatch or view.army_count < 10
++            or M.workers(view,memory) < RECOVERY or view.time < (um.assault_at or 0) then return end
++    local pending = memory.rs and memory.rs.pending
++    if not pending or um.draw_age == pending then return end
++    local guns = require("lib.tactics").SIEGE
++    for e=1,view.epoch+1 do
++        local queue = um.req[e]
++        for i,q in ipairs(queue) do
++            local name = q.class
++            if guns[name] and q.n > 0 and not M.in_production(view,name) then
++                local t = M.class_tech(view,name)
++                local live = t and ai.techs{id=t.id}[1]
++                if live and live.producible and not live.obsolete and live.affordable then
++                    for _, class in ipairs(ai.keys(guns)) do
++                        if #ai.units{type=class,limit=1} > 0 or M.in_production(view,class) then return end
++                    end
++                    local cost,stock = M.cost(name),ai.stock()
++                    local share,goal = M.reserve_share(view,memory)
++                    if not goal or share<=0 or not draws_on(stock,cost,1,goal,share) then return end
++                    if start_production(view,memory,q,1,true) == 1 then
++                        q.n=q.n-1
++                        if q.n==0 then table.remove(queue,i) end
++                        um.draw_age, um.gun_age = pending,pending
++                        um.assault_at = view.time + 180000
++                        print(string.format("classic_lua fort.pay name=%s age=%d army=%d",name,view.epoch,view.army_count))
++                        return true
++                    end
++                end
++            end
++        end
++    end
++end
++
+ -- A remembered wall or gate can justify one ranged weapon once the
+ -- army is large enough. Check idle factories after normal hiring and
+ -- requests. A distant advance can lend a limited share of its income.
+@@ -923,7 +959,7 @@
+         end
+     end
+     if room > 0 then relief(view, memory, um) end
+-    wall_gun(view, memory, um, room)
++    if not requested_gun(view,memory,um,room) then wall_gun(view, memory, um, room) end
+ end
+
+ return M

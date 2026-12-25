@@ -1,0 +1,49 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1738,6 +1738,38 @@
+     return first
+ end
+
++-- Observe the difference between a gun slot and a paid gun.
++local function watch_engine(view, memory, g, ending)
++    if view.era < ERA.bronze or g.role ~= "army" or g.mission ~= 2 or g.air or g.sea then return end
++    local elapsed = view.time-g.phase_t
++    if ending=="wait" and elapsed%30000>=1050 then return end
++    local by = {}
++    for _, slot in ipairs(g.slots) do
++        if TAC.SIEGE[slot.c] then by[slot.c] = (by[slot.c] or 0)+1 end
++    end
++    for _, name in ipairs(ai.keys(by)) do
++        local t = U.class_tech(view,name)
++        local live = t and ai.techs{id=t.id}[1]
++        local sites,idle = U.producers(view,name,true),0
++        for _, s in ipairs(sites) do if s.queue==0 then idle=idle+1 end end
++        local total = #ai.units{type=name}
++        local count = U.state(memory).waiting[name] or 0
++        local share,reserve = U.reserve_share(view,memory)
++        local stock,cost = ai.stock(),U.cost(name)
++        local missing = {}
++        for _, r in ipairs({"food","wood","stone","gold","iron"}) do
++            if (cost[r] or 0)>stock[r] then missing[#missing+1]=r end
++        end
++        print(string.format("classic_lua fort.factory group=%d state=%s elapsed=%d unit=%s"
++            .. " open=%d pending=%d sites=%d idle=%d total=%d busy=%d live=%d stock=%d allow=%d"
++            .. " reserve=%d short=%s room=%d",
++            g.id,ending,elapsed,name,by[name],count,#sites,idle,total,U.in_production(view,name) and 1 or 0,
++            live and (live.obsolete and -1 or live.producible and 1 or 0) or -2,live and live.affordable and 1 or 0,
++            U.can_afford(view,memory,cost,1,name) and 1 or 0,reserve and share or 0,
++            #missing>0 and table.concat(missing,",") or "-",view.population_cap-view.population))
++    end
++end
++
+ -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
+ -- deadline drops the open slots (Cancel)
+ local function fill_requests(view, memory)
+@@ -1755,6 +1787,7 @@
+             if release then
+                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
+             end
++            watch_engine(view, memory, g, expired and "time" or release and "early" or "wait")
+             if expired or release then
+                 -- Cancel: the open slots go, and one production order each with them
+                 for _, sl in ipairs(g.slots) do
