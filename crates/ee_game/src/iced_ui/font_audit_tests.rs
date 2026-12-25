@@ -6,6 +6,7 @@
 //! and `fill_text` call is intercepted and checked against [`ee_iced::check_builtin_font`].
 
 use ee_iced::{audit_rendered_fonts, FontAuditRenderer, Rgba};
+use ee_sim::ai::seat::ComputerEngine;
 use iced_core::{font::Weight, Element, Font, Pixels, Size, Theme};
 
 use super::super::{
@@ -118,8 +119,8 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
 }
 
 impl crate::lobby::lobby_form::SetupValues for RealAuditHost {
-    fn engine_choices(&self) -> &'static [u32] {
-        &[0, 1]
+    fn engine_choices(&self) -> &'static [ComputerEngine] {
+        &[ComputerEngine::Classic, ComputerEngine::Random]
     }
 
     fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
@@ -140,8 +141,8 @@ impl crate::lobby::lobby_form::SetupValues for RealAuditHost {
             DefaultColour(_) | StartingCitizens => 0,
         }
     }
-    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
-        format!("Option {}", choice + 1).into_bytes()
+    fn engine_name(&mut self, choice: ComputerEngine) -> Vec<u8> {
+        format!("Option {}", choice.number() + 1).into_bytes()
     }
     fn generator_display(&mut self, line: u32) -> Vec<u8> {
         format!("Continental {}", line + 1).into_bytes()

@@ -30,6 +30,7 @@ use ee_base::string_ids::{
     IDS_RESOURCE_NAME_GOLD, IDS_RESOURCE_NAME_IRON, IDS_RESOURCE_NAME_STONE, IDS_RESOURCE_NAME_WOOD,
     IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU, IDS_YOU_TRIBUTE,
 };
+use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::app::options_fields::SlotField;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
@@ -376,8 +377,10 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
         return;
     }
     let Ok(id) = usize::try_from(get_i32(m, 1)) else { return };
-    let Some((choice, ai)) =
-        u64::try_from(get_i32(m, 2)).ok().and_then(|c| Some((c, crate::cp_engine::entry_by_choice(c)?)))
+    let Some((choice, ai)) = u32::try_from(get_i32(m, 2))
+        .ok()
+        .map(ComputerEngine::from_number)
+        .and_then(|c| Some((c, crate::cp_engine::entry_by_choice(c)?)))
     else {
         return;
     };
@@ -413,8 +416,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
         if civilization.is_empty() { crate::gamecpp::player_name(player, sim_world) } else { civilization };
     let difficulty_name = wstr::text(difficulty_id as u32);
     let text = if switched {
-        let ai_name =
-            if choice == crate::cp_engine::CHOICE_CLASSIC { wstr::text(IDS_COMPUTER) } else { ai.name.clone() };
+        let ai_name = if choice == ComputerEngine::Classic { wstr::text(IDS_COMPUTER) } else { ai.name.clone() };
         format_texts(&wstr::text(IDS_COMPUTER_AI_CHANGED), &[&player_name, &ai_name, &difficulty_name])
     } else {
         format_texts(&wstr::text(IDS_COMPUTER_DIFFICULTY_CHANGED), &[&player_name, &difficulty_name])
@@ -538,8 +540,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             let slot = &mut sim_world.lobby_options.seat_mut(seat).fields;
             match field {
                 SlotField::Engine => {
-                    let listed = i64::from(value) < crate::cp_engine::engine_choice_count() as u32 as i64;
-                    slot.engine = if listed { value } else { crate::cp_engine::CHOICE_CLASSIC as u32 };
+                    slot.engine = ComputerEngine::among(value, crate::cp_engine::engine_choice_count());
                 }
                 SlotField::Ready => slot.is_ready = value > 0,
                 SlotField::Citizens => slot.starting_citizens = value,

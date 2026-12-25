@@ -1212,7 +1212,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 if group < 0 || group == 4 {
                     let row = snapshot.player_engines[player];
                     let y = 130 + 26 * (player - 1);
-                    let sel = selection_text(row.highlight);
+                    let sel = selection_text(row.highlight.map(|engine| engine.number()));
                     // The toolkit stored empty strings in these slots. The live UI resolves
                     // localized and manifest labels separately from the raw selection.
                     let mut line = format!("  c{i} UIComboBox id=0x{id:x} ix={i} g={} r=605,{y},779,{} m={} bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '' n={} sel={sel}",player_groups[0],y+19,u8::from(row.shown),row.count);

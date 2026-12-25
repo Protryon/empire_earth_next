@@ -364,14 +364,12 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             let seed = super::records::user_interface().seed() as i64;
             // (the C++'s `unsigned long` arguments and result)
             let seat = slot.fields;
-            let [engine, seed, slot, id] =
-                [local_engine.map_or(seat.engine as i64, i64::from), seed, place.raw().into(), player_id as i64]
-                    .map(|v| v as u32 as u64);
-            let choice =
-                crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id) as u32 as i64;
+            let engine = local_engine.unwrap_or(seat.engine);
+            let [seed, slot, id] = [seed, place.raw().into(), player_id as i64].map(|v| v as u32 as u64);
+            let choice = crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id);
             let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer).expect("new computer player");
-            crate::ai_host::engine_set(owner, cp, choice as u64, sim_world);
-            engines[place.index()] = Some(choice as u32);
+            crate::ai_host::engine_set(owner, cp, choice, sim_world);
+            engines[place.index()] = Some(choice);
             if let Some(difficulty) = seat.computer_difficulty {
                 // port: the seat's own difficulty in place of the game's (the record is made; the AI starts later)
                 ({

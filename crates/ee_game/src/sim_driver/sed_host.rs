@@ -201,7 +201,8 @@ mod live {
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_civs[row].select(index)))
     }
     pub(crate) fn pick_engine(row: usize, index: u32) {
-        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row].select(index)))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row]
+            .select(ee_sim::ai::seat::ComputerEngine::from_number(index))))
     }
     pub(crate) fn pick_epoch(field: crate::editor::editor_players::epochs::EpochField, index: u32) {
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| field

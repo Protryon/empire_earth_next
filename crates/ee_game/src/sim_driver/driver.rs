@@ -529,9 +529,9 @@ impl Driver {
     }
 
     /// Keep the local slot in the lobby and in map generation. Only its controller changes.
-    pub(crate) fn local_engine(&self) -> Option<i32> {
+    pub(crate) fn local_engine(&self) -> Option<ee_sim::ai::seat::ComputerEngine> {
         let name = self.opt().local_ai.clone();
-        (!name.is_empty()).then(|| self.game.engine_choice(&name))
+        (!name.is_empty()).then(|| self.game.engine_choice(&name).unwrap_or_default())
     }
 
     /// The driver starts before the game installs its World. Apply the hold to

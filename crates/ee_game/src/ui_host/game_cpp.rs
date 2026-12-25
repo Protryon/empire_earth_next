@@ -171,6 +171,8 @@ impl ShimArg for ControlGroup {}
 #[cfg(test)]
 impl ShimArg for UnitMenu {}
 #[cfg(test)]
+impl ShimArg for ee_sim::ai::seat::ComputerEngine {}
+#[cfg(test)]
 impl ShimArg for Directory {}
 #[cfg(test)]
 impl ShimArg for Slider {}
@@ -1632,7 +1634,7 @@ shims! {
     fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimOut) = str_direct::tt_cs_progress;
     fn tt_generator_display(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_display;
     fn tt_generator_name(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_name;
-    fn tt_engine_ai(choice: u64) -> Option<usize> = crate::cp_engine::by_choice;
+    fn tt_engine_ai(choice: ee_sim::ai::seat::ComputerEngine) -> Option<usize> = crate::cp_engine::by_choice;
     fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) = ui15a_direct::tt_engine_ai_name;
     // EEScreens.cpp's root calls (screens_calls.rs)
     @sim_world: &mut ee_sim::World; fn rc_resize_menu() = es_direct::rc_resize_menu;

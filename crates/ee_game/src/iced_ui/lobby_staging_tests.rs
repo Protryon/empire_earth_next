@@ -3,6 +3,7 @@
 //! the pixels.
 
 use super::*;
+use ee_sim::ai::seat::ComputerEngine;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -298,13 +299,13 @@ fn snapshot_read_pads_slots_and_keeps_the_hosts_observers() {
 /// The shipped AI menu offers Classic at three difficulties and Age of AI at Hard.
 fn computer_ais() -> Vec<ComputerAi> {
     vec![
-        ComputerAi { engine: 0, name: None, difficulties: vec![0, 1, 2] },
-        ComputerAi { engine: 3, name: Some("Age of AI".into()), difficulties: vec![2] },
+        ComputerAi { engine: ComputerEngine::Classic, name: None, difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: ComputerEngine::Listed(1), name: Some("Age of AI".into()), difficulties: vec![2] },
     ]
 }
 
 /// A computer of engine choice `engine` at difficulty `difficulty` (None: the game's).
-fn computer(engine: u8, difficulty: Option<u8>) -> SlotKind {
+fn computer(engine: ComputerEngine, difficulty: Option<u8>) -> SlotKind {
     SlotKind::Computer(ComputerChoice { engine, difficulty })
 }
 
@@ -319,10 +320,10 @@ fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
         kinds.push(kind.clone());
     }
     let menu = [
-        computer(0, Some(0)),
-        computer(0, Some(1)),
-        computer(0, Some(2)),
-        computer(3, Some(2)),
+        computer(ComputerEngine::Classic, Some(0)),
+        computer(ComputerEngine::Classic, Some(1)),
+        computer(ComputerEngine::Classic, Some(2)),
+        computer(ComputerEngine::Listed(1), Some(2)),
         SlotKind::Closed,
         SlotKind::Open,
     ];
@@ -338,10 +339,16 @@ fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
 fn a_computer_the_menu_does_not_offer_shows_the_game_s_difficulty_and_steps_to_its_first() {
     let snap = Snapshot { computer_ais: computer_ais(), ..sample_host_snapshot(false, true) };
     // the sample game's difficulty is Hard
-    assert_eq!(snap.slot_label(&computer(0, None)), "Computer (Hard)");
-    assert_eq!(snap.slot_label(&computer(3, Some(0))), "Age of AI (Easy)");
-    assert_eq!(snap.next_slot_kind(&computer(0, None)), computer(0, Some(0)));
-    assert_eq!(snap.next_slot_kind(&computer(3, Some(0))), computer(0, Some(0)));
+    assert_eq!(snap.slot_label(&computer(ComputerEngine::Classic, None)), "Computer (Hard)");
+    assert_eq!(snap.slot_label(&computer(ComputerEngine::Listed(1), Some(0))), "Age of AI (Easy)");
+    assert_eq!(
+        snap.next_slot_kind(&computer(ComputerEngine::Classic, None)),
+        computer(ComputerEngine::Classic, Some(0))
+    );
+    assert_eq!(
+        snap.next_slot_kind(&computer(ComputerEngine::Listed(1), Some(0))),
+        computer(ComputerEngine::Classic, Some(0))
+    );
 }
 
 #[test]
@@ -1318,8 +1325,8 @@ fn lobby_combos_open_a_dropdown_list_and_pick_directly() {
     theme::load_test_fonts();
     let mut snap = sample_host_snapshot(false, true);
     snap.computer_ais = vec![
-        ComputerAi { engine: 0, name: None, difficulties: vec![0, 1, 2] },
-        ComputerAi { engine: 2, name: Some("Age of AI".into()), difficulties: vec![2] },
+        ComputerAi { engine: ComputerEngine::Classic, name: None, difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: ComputerEngine::Listed(0), name: Some("Age of AI".into()), difficulties: vec![2] },
     ];
     snap.slots[3].kind = SlotKind::Open;
     let screen = LobbyStagingScreen::new(Assets::synthetic(), snap);
@@ -1357,7 +1364,10 @@ fn lobby_combos_open_a_dropdown_list_and_pick_directly() {
     ui.simulate(ee_iced::events::click_at(pick_ai));
     assert_eq!(
         ui.into_messages().collect::<Vec<_>>(),
-        [Message::SetSlotKind(3, SlotKind::Computer(ComputerChoice { engine: 2, difficulty: Some(2) }))]
+        [Message::SetSlotKind(
+            3,
+            SlotKind::Computer(ComputerChoice { engine: ComputerEngine::Listed(0), difficulty: Some(2) })
+        )]
     );
 
     // 3. Team combo (slot 0): open list and pick Team 4 directly (index 4: "-", "1", "2", "3", "4").

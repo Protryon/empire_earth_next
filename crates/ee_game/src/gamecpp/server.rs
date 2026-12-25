@@ -139,7 +139,7 @@ impl SessHost for session_objs::Frame {
         sim_world.world_record.game_screen_active
     }
     fn engine_choices(&self) -> u32 {
-        crate::cp_engine::engine_choice_count() as u32
+        crate::cp_engine::engine_choice_count()
     }
     fn shows_game(&self) -> bool {
         crate::iced_ui::world_form_is_current(crate::iced_ui::ScreenId::Hud)
@@ -568,7 +568,7 @@ mod tests {
         player.fields.ping = 0.25;
         player.fields.loaded_type = -1;
         player.fields.is_ready = true;
-        player.fields.engine = 3;
+        player.fields.engine = ee_sim::ai::seat::ComputerEngine::Listed(1);
         let other = player.clone();
         player.name.clear();
         player.fields.team = 0;
@@ -578,6 +578,6 @@ mod tests {
         assert_eq!(other.fields.ping, 0.25);
         assert_eq!(other.fields.loaded_type, -1);
         assert!(other.fields.is_ready);
-        assert_eq!(other.fields.engine, 3);
+        assert_eq!(other.fields.engine, ee_sim::ai::seat::ComputerEngine::Listed(1));
     }
 }

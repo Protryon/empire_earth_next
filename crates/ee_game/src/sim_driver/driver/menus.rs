@@ -73,9 +73,8 @@ impl Driver {
                 && [177, 179, 207].iter().all(|&c| filled(c))
         });
         let mut choice = |name: &str| {
-            let k = self.game.engine_choice(name);
-            if k >= 0 {
-                return Ok(k);
+            if let Some(engine) = self.game.engine_choice(name) {
+                return Ok(engine.number() as i32);
             }
             let ids = self.game.engine_ids();
             let mut known = String::from("classic, random");

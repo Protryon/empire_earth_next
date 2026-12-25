@@ -2,6 +2,7 @@
 //! fake game in the unit tests, and the game's own answers ([`CppGame`]: sim_host.rs and the other modules; the C++
 //! table EESim.cpp filled, its world lock, after-load dump, extensions, cancel and wonder count, is Rust's).
 
+use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::ids::PlayerId;
 
 /// The session's physics clock and worker state.
@@ -163,7 +164,7 @@ pub trait Game: Send + Sync {
     );
     fn rules_add(&self, text: &str) -> Result<(), String>;
     fn rules_problems(&self) -> Vec<String>;
-    fn engine_choice(&self, name: &str) -> i32;
+    fn engine_choice(&self, name: &str) -> Option<ComputerEngine>;
     fn engine_ids(&self) -> Vec<String>;
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
@@ -368,8 +369,8 @@ impl Game for CppGame {
     fn rules_problems(&self) -> Vec<String> {
         super::sim_host::rules_problems()
     }
-    fn engine_choice(&self, name: &str) -> i32 {
-        crate::cp_engine::choice_by_name(name.as_bytes()) as i32
+    fn engine_choice(&self, name: &str) -> Option<ComputerEngine> {
+        crate::cp_engine::choice_by_name(name.as_bytes())
     }
     fn engine_ids(&self) -> Vec<String> {
         super::sim_host::engine_ids()

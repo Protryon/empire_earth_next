@@ -1311,7 +1311,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn rule(&mut self, _rule: crate::lobby::lobby_form::LobbyRule) -> u32 {
             0
         }
-        fn engine_name(&mut self, _choice: u32) -> Vec<u8> {
+        fn engine_name(&mut self, _choice: ee_sim::ai::seat::ComputerEngine) -> Vec<u8> {
             Vec::new()
         }
         fn generator_display(&mut self, _line: u32) -> Vec<u8> {

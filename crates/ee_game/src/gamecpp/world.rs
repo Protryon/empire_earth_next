@@ -579,7 +579,7 @@ pub(crate) fn apply_engines(
         };
         let id = super::records::player_rts(pl, sim_world).player_id as u64;
         let Some(slot) = sim_world.game_options.player(id as usize) else { continue };
-        let choice = u64::from(slot.fields.engine);
+        let choice = slot.fields.engine;
         let picked = crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, choice, u64::from(seed), id - 1, id);
         crate::ai_host::engine_set_fresh(owner, cp, picked, sim_world);
     }

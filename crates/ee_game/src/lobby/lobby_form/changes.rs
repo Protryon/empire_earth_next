@@ -1,6 +1,7 @@
 //! What the player changes: the options, the rows, the ready boxes, the start and the way out.
 
 use super::*;
+use ee_sim::ai::seat::ComputerEngine;
 
 /// An option event's change: each message sent and its value stored.
 fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: LobbyOption, selection: u32, sim_world: &mut ee_sim::World) {
@@ -184,7 +185,7 @@ pub(super) fn boot_yes<H: LobbyHost + ?Sized>(h: &mut H, mut p: LobbyPlayer, sim
     p.name.clear();
     p.r.ping = 0.0;
     p.r.team = 0;
-    p.r.engine = 0; // port: kEECPChoiceClassic
+    p.r.engine = ComputerEngine::Classic;
     h.refuse(&p);
     h.put_player(&p, sim_world);
 }
@@ -276,7 +277,7 @@ pub(super) fn change_engine<H: LobbyHost + ?Sized>(h: &mut H, seat: LobbySeat, s
     let mut p = lobby_player(h, seat, sim_world);
     if p.r.kind == PlayerKind::Computer && p.r.engine != choice {
         p.r.engine = choice;
-        player_info(h, SlotField::Engine, p.r.slot, p.r.engine, sim_world);
+        player_info(h, SlotField::Engine, p.r.slot, p.r.engine.number(), sim_world);
         h.put_player(&p, sim_world);
     }
 }
