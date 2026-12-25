@@ -125,10 +125,10 @@ impl UnitParts<'_> {
         };
         use ClassAttribute as C;
         match attribute {
-            C::Armor(i) => float(
-                stats.map_or(scale, |s| s.armor[i]),
-                base.map_or(missing, |k| k.armor[i]) as f32,
-                class.map_or(missing, |k| k.armor[i]) as f32,
+            C::Armor(kind) => float(
+                stats.map_or(scale, |s| s.armor[kind.index()]),
+                base.map_or(missing, |k| k.armor[kind.index()]) as f32,
+                class.map_or(missing, |k| k.armor[kind.index()]) as f32,
             ),
             C::ReloadTime => number(
                 stats.map_or(missing, |s| s.reload_time),

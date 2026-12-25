@@ -4,7 +4,7 @@
 //! `mIsMediaLoaded`, `mB329` and `mS32A` are gone. The constructor's copies from the database row are
 //! ee_sim::units::unit_class_fields' `fill`.
 
-use crate::game_ids::ResourceType;
+use crate::game_ids::{ArmorKind, ResourceType};
 use crate::ids::TechnologyId;
 use crate::ids::{AreaEffectId, FamilyId};
 use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds, WonderPower};
@@ -206,6 +206,18 @@ pub struct EeUnitsUnitClassFields {
 pub const NO_ANIMAL: i32 = 1000;
 
 impl EeUnitsUnitClassFields {
+    /// Whether the class allows improvement of this armor.
+    pub fn upgrades_armor(&self, kind: ArmorKind) -> bool {
+        match kind {
+            ArmorKind::Shock => self.upgrades_shock_armor,
+            ArmorKind::Arrow => self.upgrades_arrow_armor,
+            ArmorKind::Pierce => self.upgrades_pierce_armor,
+            ArmorKind::Gun => self.upgrades_gun_armor,
+            ArmorKind::Laser => self.upgrades_laser_armor,
+            ArmorKind::Missile => self.upgrades_missile_armor,
+        }
+    }
+
     pub fn is_animal(&self) -> bool {
         self.animal_id != NO_ANIMAL
     }
