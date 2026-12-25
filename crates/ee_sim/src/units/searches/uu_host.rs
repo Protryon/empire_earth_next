@@ -211,7 +211,7 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
             map.terrain.is_valid_tile(ux, uy)
                 && map.terrain.is_space_tile(ux, uy)
                 && !rec::order_terrain(self.0)
-                    .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y }))
+                    .is_some_and(|r| r.tables().is_shore(crate::astar::continent_grid::TilePoint { x, y }))
         })
     }
     fn footprint_continent(&mut self, complex: Option<UnitHandle>, kind: PathRegion) -> u16 {
@@ -220,7 +220,7 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
         crate::astar::cm_unit::footprint_region_in(self.0, &tiles, kind)
     }
     fn clear_channel(&mut self, tiles: &[Tile], kind: PathRegion) -> bool {
-        let pts: Vec<_> = tiles.iter().map(|&[x, y]| crate::astar::hull::EeHullPoint { x, y }).collect();
+        let pts: Vec<_> = tiles.iter().map(|&[x, y]| crate::astar::continent_grid::TilePoint { x, y }).collect();
         rec::order_terrain(self.0).is_some_and(|r| {
             crate::astar::cm_queries::in_same_area(self.0, r, &pts, kind)
                 && !crate::astar::cm_queries::has_shore_tile(r, &pts)

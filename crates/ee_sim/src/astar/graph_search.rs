@@ -1591,12 +1591,11 @@ pub(super) mod tests {
         for i in 1..=n {
             let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
             let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
-            world.areas_mut().sector_mut(sector).unwrap().center =
-                crate::astar::hull::EeHullPoint { x: i as i32 * 10, y: 0 };
+            world.areas_mut().sector_mut(sector).unwrap().center = TilePoint { x: i as i32 * 10, y: 0 };
             let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
             rec.id = i as u16;
             rec.kind = Some(TileKind::Land);
-            rec.location = crate::astar::hull::EeHullPoint::new(i as i32 * 10, 0);
+            rec.location = TilePoint::new(i as i32 * 10, 0);
             rec.sector = Some(sector);
             row.push(Some(sub));
         }
@@ -1647,7 +1646,7 @@ pub(super) mod tests {
         assert_eq!(point(&mut world, &mut route), [10.5, 0.5, 0.]);
         order.forced_move = false;
         world.goals_mut().set_kind_state(original, GoalKind::Location(order));
-        world.areas_mut().sub_mut(sectors[1]).unwrap().rec.location = crate::astar::hull::EeHullPoint::new(31, 9);
+        world.areas_mut().sub_mut(sectors[1]).unwrap().rec.location = TilePoint::new(31, 9);
         assert_eq!(point(&mut world, &mut route), [31.5, 9.5, 0.]);
         assert!(matches!(route.next(&mut world), Some(RouteAction::PrepareMove)));
         assert!(route.next(&mut world).is_none());

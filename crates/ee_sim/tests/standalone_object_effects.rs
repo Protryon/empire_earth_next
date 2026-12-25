@@ -2853,7 +2853,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
 #[test]
 fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
     use ee_sim::{
-        astar::hull::EeHullPoint,
+        astar::continent_grid::TilePoint,
         units::{
             player_kind::refresh_town_groups_in,
             tick_driver::offline::{Roster, Seat, UnitArchive},
@@ -2872,7 +2872,7 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         let (_, handle) = world.towns_mut().alloc_town(player);
         let town = world.towns_mut().get_mut(handle).unwrap();
         town.town.town_id = id;
-        town.area.area.set_hull(&[EeHullPoint::new(3, 4), EeHullPoint::new(3, 2), EeHullPoint::new(5, 3)]);
+        town.area.area.set_hull(&[TilePoint::new(3, 4), TilePoint::new(3, 2), TilePoint::new(5, 3)]);
         world.player_mut(slot).unwrap().lists.as_mut().unwrap().towns.extend([None, Some(handle)]);
         (world, handle)
     };

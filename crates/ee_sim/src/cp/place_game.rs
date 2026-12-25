@@ -83,11 +83,10 @@ impl crate::units::player::PlayerMutation for RecountMorale {
     type Output = super::resource_center::Housing;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let anchor = self.anchor.map(|unit| {
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+            let tile = crate::astar::cm_queries::unit_facts_in(world, unit).tile;
             let cm = search_terrain(world).expect("live continent manager");
-            let continent = cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);
-            let (tx, ty) = crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_or_far());
-            (continent, [tx as i32, ty as i32])
+            let continent = cm.region_id_in(world, tile, PathRegion::LandMass);
+            (continent, [tile.x, tile.y])
         });
         let unit = crate::world::UnitView::from_world_handle(world, self.main);
         let main = unit.map(|u| pw::unit_info_in(world, u)).unwrap_or_default();

@@ -113,10 +113,13 @@ fn the_attackable_modifier_moves_only_the_goal_it_borrows() {
 
 #[test]
 fn the_squared_distance_is_two_float_terms() {
-    assert_eq!(distance_squared_f(0, 0, 3, 4), 25.0);
-    assert_eq!(distance_squared_f(-2, 5, 1, 1), 25.0);
+    assert_eq!(distance_squared_f(TilePoint::new(0, 0), TilePoint::new(3, 4)), 25.0);
+    assert_eq!(distance_squared_f(TilePoint::new(-2, 5), TilePoint::new(1, 1)), 25.0);
     // large terms each rounded to a float before the sum
-    assert_eq!(distance_squared_f(0, 0, 16_777_217, 0), 16_777_217i64.pow(2) as i32 as f32);
+    assert_eq!(
+        distance_squared_f(TilePoint::new(0, 0), TilePoint::new(16_777_217, 0)),
+        16_777_217i64.pow(2) as i32 as f32
+    );
 }
 
 #[test]
@@ -213,8 +216,7 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     arena.set_player(crate::ids::PlayerId::new(2).unwrap(), enemy);
     let view = WorldView::fixture(&world).in_arena(&arena);
     let mut table = crate::cp::influence::EeCpInfluence::new(90, 9, 3);
-    let step =
-        SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: None, straight: false, other: true };
+    let step = SectorStep { location: TilePoint::new(18, 18), kind: None, straight: false, other: true };
     let cost = |table: &crate::cp::influence::EeCpInfluence, size, player| {
         step.avoidance_cost(size, |rect| {
             crate::cp::ffi::influence_enemies(table, &view, PlayerId::new(player).unwrap(), rect, true, true)

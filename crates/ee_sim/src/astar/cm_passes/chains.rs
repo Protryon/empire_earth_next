@@ -100,7 +100,7 @@ impl ContinentChains {
                     generation,
                     id: c.rec.id as i32,
                     category: c.rec.category,
-                    center: TilePoint { x: center.x, y: center.y },
+                    center,
                     neighbors,
                     counts: c.rec.counts,
                 },

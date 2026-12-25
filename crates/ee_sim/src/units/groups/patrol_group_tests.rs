@@ -305,7 +305,7 @@ fn repairing_patrol_ids_uses_the_units_player_and_retains_only_the_match() {
 
 #[test]
 fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
-    use crate::astar::hull::EeHullPoint;
+    use crate::astar::continent_grid::TilePoint;
     use crate::units::player_rest::town_needing_refresh;
 
     let mut world = crate::World::new();
@@ -313,7 +313,7 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     let owner_handle = world.name_player(&mut pl);
     let town = world.towns_mut().alloc_town(owner_handle).1;
     let other = world.towns_mut().alloc_town(owner_handle).1;
-    world.towns_mut().get_mut(town).unwrap().area.area.hull.push(EeHullPoint::new(3, 4));
+    world.towns_mut().get_mut(town).unwrap().area.area.hull.push(TilePoint::new(3, 4));
     let mut u = Box::new(crate::world::Unit::new(true));
     u.rts.tile_xy = Some([3, 4]);
     let (_, point) = world.units_mut().insert(u, false);

@@ -525,7 +525,11 @@ fn town_slots(world: &crate::World, owner: PlayerHandle) -> Option<TownSlots<'_>
 
 /// Air-raid detection visits the last town first and stops at the first
 /// containing hull. Keep those geometry records in the owning session.
-pub fn town_contains_in(world: &crate::World, player: PlayerHandle, point: crate::astar::hull::EeHullPoint) -> bool {
+pub fn town_contains_in(
+    world: &crate::World,
+    player: PlayerHandle,
+    point: crate::astar::continent_grid::TilePoint,
+) -> bool {
     town_slots(world, player).is_some_and(|slots| {
         slots
             .live()
@@ -547,7 +551,7 @@ pub struct TownSnapshot {
     pub id: i32,
     pub units: i32,
     pub patrol: Option<u32>,
-    pub hull: Vec<crate::astar::hull::EeHullPoint>,
+    pub hull: Vec<crate::astar::continent_grid::TilePoint>,
 }
 
 #[derive(Default)]

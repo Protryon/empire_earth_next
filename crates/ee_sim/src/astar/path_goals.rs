@@ -5,9 +5,10 @@
 use super::modifier_obj::TileModifier;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::machine::TileStep;
-use crate::astar::modifiers::{contains, tile_in_direction, ModView, Skip};
+use crate::astar::modifiers::{ModView, Skip, CARDINAL_DIRECTIONS};
 use crate::astar::storage::AStarRect;
 use crate::ids::UnitId;
+use crate::units::uu_tiles::tile_in_direction;
 
 /// The path goals' further view queries (`ee/EEAIAStarView.h`).
 pub trait PathView: ModView {
@@ -68,10 +69,10 @@ fn accept_on_map<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, x: 
 pub fn accept_tile<V: PathView + ?Sized>(
     goal: &EeAStarPathGoal,
     view: &mut V,
-    TilePoint { x, y }: TilePoint,
+    tile @ TilePoint { x, y }: TilePoint,
     at_goal: bool,
 ) -> bool {
-    if view.has_tile(x, y) && (!goal.bounded || contains(&goal.bounds, x, y)) {
+    if view.has_tile(x, y) && (!goal.bounded || goal.bounds.contains(tile)) {
         return accept_on_map(goal, view, x, y, at_goal);
     }
     false
@@ -80,7 +81,6 @@ pub fn accept_tile<V: PathView + ?Sized>(
 /// 0x19595 / 0xee51 (`GetDefaultCost`): 10 straight or 14 diagonal, plus the crowd off the goal tile; doubled for a
 /// wide ranked walker when a probe a rank away is blocked (the probe's continent test uses the walker's continent).
 pub fn default_cost<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, step: TileStep) -> i32 {
-    const DIRECTIONS: [i32; 4] = [4, 3, 1, 6];
     let TilePoint { x, y } = step.to;
     let mut cost = step.base_cost();
     if step.to != goal.target {
@@ -93,8 +93,8 @@ pub fn default_cost<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, 
     if range == 0 || view.ignores_formation(goal.walker) {
         return cost;
     }
-    for direction in DIRECTIONS {
-        let (tx, ty) = tile_in_direction(x, y, direction, range);
+    for direction in CARDINAL_DIRECTIONS {
+        let [tx, ty] = tile_in_direction([x, y], direction, range);
         if view.rank_probe_blocked(goal.walker, goal.continent_id, tx, ty) {
             return cost.wrapping_mul(2);
         }

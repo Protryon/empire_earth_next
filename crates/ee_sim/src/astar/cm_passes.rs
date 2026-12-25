@@ -37,7 +37,6 @@ use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::{self, TilePoint};
 use crate::astar::flood::{self, ChainGraph, EeAStarFlood, EeAStarFloodKind, EeAStarFloodState};
 use crate::astar::graph::Obj;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::manager::{self, EeScenarioArea, PruneHost};
 use crate::astar::objects::{self, AreaPayload};
 use crate::astar::path_area_kind::{EeMapEdges, EePathAreaIDs};
@@ -293,8 +292,7 @@ fn create_area(base: &mut objects::EeAStarAreaObj, area_type: AreaType, tiles: &
     base.tiles.set.create(tiles);
     area_ops::update_hull_captured(&p.recording, area, &base.tiles, p.region);
     area.update_bounds(p.region);
-    let b = area.hull_bounds;
-    AStarRect { bottom: b.bottom, left: b.left, right: b.right, top: b.top }
+    area.hull_bounds
 }
 
 /// `EEAITileUnits`: the units of a map tile, in its list's order.
@@ -368,7 +366,7 @@ impl EeAStarCmRecord {
     }
 
     /// `AddSectorTiles(tiles)`: sorted and unique, then each (from the last) queued under its path sector's id.
-    pub fn add_sector_tiles_in(&mut self, areas: &objects::AreaTable, tiles: &[EeHullPoint]) {
+    pub fn add_sector_tiles_in(&mut self, areas: &objects::AreaTable, tiles: &[TilePoint]) {
         let mut list = tiles.to_vec();
         list.sort_by(crate::astar::cm::point_cmp);
         list.dedup();
@@ -383,7 +381,7 @@ impl EeAStarCmRecord {
 
 /// Queue the wall footprint using its own world's sector table before
 /// notifying the path manager outside the edit.
-pub(super) fn queue_wall_tiles(world: &mut crate::World, tiles: &[EeHullPoint]) {
+pub(super) fn queue_wall_tiles(world: &mut crate::World, tiles: &[TilePoint]) {
     Cm::edit_terrain(world, |world, cm| cm.rec_mut().add_sector_tiles_in(world.areas(), tiles))
         .expect("live continent manager");
 }

@@ -213,7 +213,7 @@ fn initial_chat_checks_staged_allies_and_ignores_stale_handles() {
 fn scenario_towns_require_a_live_player_list_entry_and_town() {
     let owner: &dyn crate::world::game_hooks::GameWorld =
         &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-    let vertex = crate::astar::hull::EeHullPoint::new(27, -4);
+    let vertex = crate::astar::continent_grid::TilePoint::new(27, -4);
     let (player, town) = owner.update(|world| {
         let mut p = Box::new(crate::world::Player::new());
         let owner_handle = world.name_player(&mut p);

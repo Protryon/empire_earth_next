@@ -11,7 +11,7 @@ use crate::astar::machine::TileStep;
 use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
-use crate::astar::search_note::{self, NoteKind};
+use crate::astar::search_note;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerId, SavedUnitId, UnitHandle, UnitId};
@@ -147,44 +147,9 @@ pub(crate) fn search_map_in(world: &crate::World) -> SearchMap {
     }
 }
 
-/// What a search asks of the world, by its number in the capture files.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
-enum Question {
-    HasTile = 1,
-    Terrain = 2,
-    Edge = 3,
-    HasUnits = 4,
-    AiValue = 5,
-    HeightLevel = 6,
-    ContinentId = 7,
-    ContinentAt = 8,
-    TileFlag = 9,
-    TileValue = 10,
-    PathAreaAt = 11,
-    PathArea = 12,
-    StoredPathAreaId = 13,
-    ChokeTile = 14,
-    ResourceKind = 15,
-    HasBlocker = 16,
-    FirstBlockerId = 17,
-    FirstBlocker = 18,
-    FirstObstacleId = 19,
-    OwnWallFirst = 20,
-    AreaGateOwner = 21,
-    SectorGateOwner = 22,
-    LiveDock = 23,
-    LiveSpaceDock = 24,
-    CanMoveOn = 25,
-    ArePassable = 26,
-    CrowdCost = 27,
-    IsWide = 28,
-    FormationRank = 29,
-    IgnoresFormation = 30,
-    RankProbe = 31,
-    CanEnter = 32,
-    ModifierCost = 33,
-}
+#[path = "world_view_capture.rs"]
+mod capture;
+use capture::Answer;
 
 /// the path goals' full hit point fraction (.rdata 0x439ff4)
 const FULL: f32 = 1.0;
@@ -321,36 +286,6 @@ pub(crate) fn land_blocker(u: &Mover, walker: UnitHandle, walker_group: Option<G
 }
 
 // ---- the reads
-
-fn note(v: &mut EeAStarWorldView, question: Question, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
-    if v.quiet {
-        return answer;
-    }
-    v.notes.answer(NoteKind::View, [question as i32, x, y, arg, arg2], answer)
-}
-
-fn note_unit(
-    view: &mut EeAStarWorldView,
-    question: Question,
-    tile: [i32; 2],
-    unit: Option<SavedUnitId>,
-    player: Option<PlayerId>,
-) -> Option<SavedUnitId> {
-    let [x, y] = tile;
-    SavedUnitId::from_record(note(
-        view,
-        question,
-        x,
-        y,
-        SavedUnitId::to_record(unit),
-        player.map_or(0, |p| p.raw().into()),
-        0,
-    ))
-}
-
-fn note_bool(v: &mut EeAStarWorldView, question: Question, x: i32, y: i32, answer: bool, arg: i32, arg2: i32) -> bool {
-    note(v, question, x, y, i32::from(answer), arg, arg2) != 0
-}
 
 /// A search sees the map currently published by the RTS world, even when
 /// another map has been staged for loading. Validate it against the owner.
@@ -592,11 +527,6 @@ pub fn astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
     crate::units::rec::MapSource::Order.select(world).and_then(|map| TileFacts::at(map, x, y)).map_or(0, |tile| tile.ai)
 }
 
-/// A tile kind as the captures hold it.
-fn kind_number(kind: Option<crate::astar::kinds::TileKind>) -> i32 {
-    kind.map_or(0, |kind| kind as i32)
-}
-
 fn path_area_info_in(world: &crate::World, h: Option<AreaHandle>) -> EeAStarPathAreaInfo {
     world
         .areas()
@@ -619,7 +549,8 @@ impl View for SearchView<'_> {
             return (x as usize) < self.terrain_rows.len() && (y as usize) < self.terrain_rows.len();
         }
         let answer = self.tile_facts(x, y).is_some();
-        note_bool(self, Question::HasTile, x, y, answer, 0, 0)
+        self.record(Answer::HasTile([x, y], answer));
+        answer
     }
 
     fn terrain(&mut self, x: i32, y: i32) -> TerrainType {
@@ -628,7 +559,8 @@ impl View for SearchView<'_> {
             return TerrainType::new(i32::from(self.terrain_rows[y as usize][x as usize]));
         }
         let a = self.tile_facts(x, y).map_or_else(TerrainType::default, |tile| tile.terrain);
-        TerrainType::new(note(self, Question::Terrain, x, y, a.raw(), 0, 0))
+        self.record(Answer::Terrain([x, y], a));
+        a
     }
 
     fn is_edge(&mut self, x: i32, y: i32) -> bool {
@@ -641,40 +573,40 @@ impl View for SearchView<'_> {
             let (a, b, c): (i32, i32, i32) = (r.l195608, r.l19560c, r.l195610);
             x.wrapping_add(y) == a || y.wrapping_sub(x) == c || x.wrapping_add(y) == b || x.wrapping_sub(y) == c
         });
-        note_bool(self, Question::Edge, x, y, a, 0, 0)
+        self.record(Answer::Edge([x, y], a));
+        a
     }
 
     fn height_level(&mut self, x: i32, y: i32) -> i32 {
         let a = self.tile_facts(x, y).map_or(0, |tile| height_level(tile.height, tile.step));
-        note(self, Question::HeightLevel, x, y, a, 0, 0)
+        self.record(Answer::HeightLevel([x, y], a));
+        a
     }
 
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-        let answer = i32::from(continent_id(self, x, y));
-        note(self, Question::ContinentId, x, y, answer, 0, 0) as u16
+        let answer = continent_id(self, x, y);
+        self.record(Answer::ContinentId([x, y], answer));
+        answer
     }
 
     fn choke_tile(&mut self, index: i32) -> Option<u32> {
         let s = self.choke.as_ref().and_then(|grids| grids.choke_tile(index));
-        match s {
-            Some(s) => note_bool(self, Question::ChokeTile, index, 0, true, s as i32, 0).then_some(s),
-            None => {
-                note_bool(self, Question::ChokeTile, index, 0, false, 0, 0);
-                None
-            }
-        }
+        self.record(Answer::ChokeTile(index, s));
+        s
     }
 }
 
 impl ModView for SearchView<'_> {
     fn ai_value(&mut self, x: i32, y: i32) -> i32 {
         let a = self.tile_facts(x, y).map_or(0, |tile| tile.ai);
-        note(self, Question::AiValue, x, y, a, 0, 0)
+        self.record(Answer::AiValue([x, y], a));
+        a
     }
 
     fn tile_flag(&mut self, x: i32, y: i32) -> i32 {
         let answer = astar_tile_flag(self.world, x, y);
-        note(self, Question::TileFlag, x, y, answer, 0, 0)
+        self.record(Answer::TileFlag([x, y], answer));
+        answer
     }
 
     fn can_move_on(&mut self, walker: Option<UnitId>, terrain: TerrainType) -> bool {
@@ -683,9 +615,11 @@ impl ModView for SearchView<'_> {
             return terrain == TerrainType::LAND;
         }
         let world = self.world;
-        let (a, id) =
-            self.walker(walker).map_or((false, 0), |w| (can_move_on_terrain(world, &w, terrain), w.id() as i32));
-        note_bool(self, Question::CanMoveOn, terrain.raw(), 0, a, id, 0)
+        let (a, id) = self
+            .walker(walker)
+            .map_or((false, None), |w| (can_move_on_terrain(world, &w, terrain), Some(SavedUnitId::new(w.id()))));
+        self.record(Answer::CanMoveOn(terrain, id, a));
+        a
     }
 
     fn are_passable(&mut self, walker: Option<UnitId>, x: i32, y: i32, skip: Skip) -> bool {
@@ -711,14 +645,18 @@ impl ModView for SearchView<'_> {
             // `ArePassableExcept` is a modifier's read: not noted
             return a;
         }
-        let id = self.unit(walker).map_or(0, |u| u.rts.unit_id as i32);
-        note_bool(self, Question::ArePassable, x, y, a, id, 0)
+        let id = self.unit(walker).map(|u| SavedUnitId::new(u.rts.unit_id));
+        self.record(Answer::ArePassable([x, y], id, a));
+        a
     }
 
     fn formation_rank(&mut self, walker: Option<UnitId>) -> i32 {
-        let (rank, id) =
-            self.unit(walker).map(|u| (u.complex.formation_rank, u.rts.unit_id as i32)).unwrap_or_default();
-        note(self, Question::FormationRank, 0, 0, rank, id, 0)
+        let (rank, id) = self
+            .unit(walker)
+            .map(|u| (u.complex.formation_rank, Some(SavedUnitId::new(u.rts.unit_id))))
+            .unwrap_or_default();
+        self.record(Answer::FormationRank(id, rank));
+        rank
     }
 
     fn step_blocker(&mut self, walker: Option<UnitId>, sea: bool, x: i32, y: i32) -> bool {
@@ -796,13 +734,14 @@ impl PathView for SearchView<'_> {
             return 0;
         }
         let world = self.world;
-        let (group, small, id) = self.walker(walker).map_or((None, false, 0), |w| {
-            (w.complex_fields().active_group, walker_sphere(world, &w) < FULL, w.id() as i32)
+        let (group, small, id) = self.walker(walker).map_or((None, false, None), |w| {
+            (w.complex_fields().active_group, walker_sphere(world, &w) < FULL, Some(SavedUnitId::new(w.id())))
         });
         let handle = self.walker_handle(walker);
         let cost = tile_movers(world, self, x, y)
             .fold(0i32, |total, m| total.wrapping_add(crowd_step(&m, handle, group, small)));
-        note(self, Question::CrowdCost, x, y, cost, id, 0)
+        self.record(Answer::CrowdCost([x, y], id, cost));
+        cost
     }
 
     fn is_wide(&mut self, walker: Option<UnitId>) -> bool {
@@ -811,13 +750,18 @@ impl PathView for SearchView<'_> {
             return false;
         }
         let world = self.world;
-        let (wide, id) = self.walker(walker).map_or((false, 0), |w| (walker_sphere(world, &w) >= FULL, w.id() as i32));
-        note_bool(self, Question::IsWide, 0, 0, wide, id, 0)
+        let (wide, id) = self
+            .walker(walker)
+            .map_or((false, None), |w| (walker_sphere(world, &w) >= FULL, Some(SavedUnitId::new(w.id()))));
+        self.record(Answer::IsWide(id, wide));
+        wide
     }
 
     fn ignores_formation(&mut self, walker: Option<UnitId>) -> bool {
-        let (a, id) = self.walker(walker).map_or((false, 0), |w| (terrain_mask_bit14(&w), w.id() as i32));
-        note_bool(self, Question::IgnoresFormation, 0, 0, a, id, 0)
+        let (a, id) =
+            self.walker(walker).map_or((false, None), |w| (terrain_mask_bit14(&w), Some(SavedUnitId::new(w.id()))));
+        self.record(Answer::IgnoresFormation(id, a));
+        a
     }
 
     fn rank_probe_blocked(&mut self, walker: Option<UnitId>, continent: u16, x: i32, y: i32) -> bool {
@@ -828,27 +772,29 @@ impl PathView for SearchView<'_> {
                 || !unit.as_ref().is_some_and(|w| can_move_on_terrain(world, w, tile.terrain_type()))
                 || continent != continent_id(self, x, y)
         });
-        let id = unit.map_or(0, |w| w.id() as i32);
-        note_bool(self, Question::RankProbe, x, y, blocked, id, i32::from(continent))
+        let id = unit.map(|w| SavedUnitId::new(w.id()));
+        self.record(Answer::RankProbe([x, y], id, continent, blocked));
+        blocked
     }
 
     fn can_enter(&mut self, modifier: modifier_obj::TileModifier, x: i32, y: i32, at_goal: bool) -> bool {
         let a = modifier.query(self.world).can_enter(x, y, &mut self.view.draws);
-        note_bool(self, Question::CanEnter, x, y, a, i32::from(at_goal), 0)
+        self.record(Answer::CanEnter { tile: [x, y], at_goal, allowed: a });
+        a
     }
 
     fn modifier_cost(&mut self, modifier: modifier_obj::TileModifier, step: TileStep) -> i32 {
         let cost = modifier.query(self.world).cost(step);
-        let parent = step.modifier_parent();
-        note(self, Question::ModifierCost, step.to.x, step.to.y, cost, step.from.x, step.from.y);
-        note(self, Question::ModifierCost, step.to.x, step.to.y, cost, parent.x, parent.y)
+        self.record(Answer::ModifierCost(step, cost));
+        cost
     }
 }
 
 impl AreaView for SearchView<'_> {
     fn has_units(&mut self, x: i32, y: i32) -> bool {
         let a = self.tile_facts(x, y).is_some_and(|tile| tile.occupied);
-        note_bool(self, Question::HasUnits, x, y, a, 0, 0)
+        self.record(Answer::HasUnits([x, y], a));
+        a
     }
 
     fn continent_at(&mut self, x: i32, y: i32) -> EeAStarContinentInfo {
@@ -860,7 +806,7 @@ impl AreaView for SearchView<'_> {
                 world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
             })
             .unwrap_or_default();
-        note(self, Question::ContinentAt, x, y, i32::from(info.id), info.category.map_or(0, |c| c as i32), 0);
+        self.record(Answer::ContinentAt([x, y], info));
         info
     }
 
@@ -874,15 +820,15 @@ impl AreaView for SearchView<'_> {
             }
             _ => astar_tile_flag(w, x, y),
         };
-        note(self, Question::TileValue, x, y, a, 0, 0)
+        self.record(Answer::TileValue([x, y], a));
+        a
     }
 
     fn path_area_at(&mut self, x: i32, y: i32) -> EeAStarPathAreaInfo {
         let world = self.world;
         let h = view_area_at(world, self.terrain, crate::astar::cm_queries::CmArea::PathArea, x, y);
         let info = path_area_info_in(world, h);
-        note(self, Question::PathAreaAt, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
-        note(self, Question::PathAreaAt, x, y, kind_number(info.kind), 0, 0);
+        self.record(Answer::PathAreaAt([x, y], info));
         info
     }
 
@@ -899,61 +845,44 @@ impl AreaView for SearchView<'_> {
                 .flatten();
             path_area_info_in(world, h)
         };
-        note(
-            self,
-            Question::PathArea,
-            i32::from(id),
-            0,
-            i32::from(info.id),
-            i32::from(info.continent_id),
-            kind_number(info.kind),
-        );
+        self.record(Answer::PathArea(id, info));
         EeAStarPathAreaInfo { found: true, ..info }
     }
 
     fn stored_path_area_id(&mut self, storage: Option<&crate::astar::flood::EeAStarFlood>, x: i32, y: i32) -> u16 {
         let a = storage.map_or(0, |s| s.id_at(x, y));
-        note(self, Question::StoredPathAreaId, x, y, a as i32, 0, 0) as u16
+        self.record(Answer::StoredPathAreaId([x, y], a));
+        a as u16
     }
 
     fn resource_kind(&mut self, x: i32, y: i32) -> Option<ForestKind> {
         let answer = tile_resource_kind_in(self.world, tile_in(self.world, self, x, y));
-        note(self, Question::ResourceKind, x, y, answer.map_or(0, |kind| kind as i32), 0, 0);
+        self.record(Answer::ResourceKind([x, y], answer));
         answer
     }
 
     fn has_blocker(&mut self, x: i32, y: i32) -> bool {
         let a = tile_units(self, x, y).iter().any(TileUnit::blocks_area);
-        note_bool(self, Question::HasBlocker, x, y, a, 0, 0)
+        self.record(Answer::HasBlocker([x, y], a));
+        a
     }
 
     fn first_blocker_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId> {
         let a = tile_units(self, x, y).iter().find(|u| u.blocks_area()).and_then(|u| u.id);
-        note_unit(self, Question::FirstBlockerId, [x, y], a, None)
+        self.record(Answer::FirstBlockerId([x, y], a));
+        a
     }
 
     fn first_blocker(&mut self, x: i32, y: i32) -> Option<EeAStarBlocker> {
         let blocker = tile_units(self, x, y).iter().find(|u| u.blocks_area()).map(TileUnit::blocker);
-        let (unit, player, gate, wall) = match blocker {
-            Some(b) => (b.unit_id, b.player_id, b.is_gate, b.is_wall),
-            None => (None, PlayerId::GAIA, false, false),
-        };
-        note(
-            self,
-            Question::FirstBlocker,
-            x,
-            y,
-            i32::from(blocker.is_some()),
-            SavedUnitId::to_record(unit),
-            player.raw().into(),
-        );
-        note(self, Question::FirstBlocker, x, y, i32::from(gate), i32::from(wall), 0);
+        self.record(Answer::FirstBlocker([x, y], blocker));
         blocker
     }
 
     fn first_obstacle_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId> {
         let a = tile_units(self, x, y).iter().find(|u| u.is_obstacle()).and_then(|u| u.id);
-        note_unit(self, Question::FirstObstacleId, [x, y], a, None)
+        self.record(Answer::FirstObstacleId([x, y], a));
+        a
     }
 
     fn own_wall_first(&mut self, x: i32, y: i32, player_id: PlayerId) -> bool {
@@ -964,13 +893,16 @@ impl AreaView for SearchView<'_> {
                 && u.player_id == player_id
                 && !u.foundation
             {
-                return note_bool(self, Question::OwnWallFirst, x, y, true, player_id.raw().into(), 0);
+                self.record(Answer::OwnWallFirst([x, y], player_id, true));
+                return true;
             }
             if u.blocks_area() {
-                return note_bool(self, Question::OwnWallFirst, x, y, false, player_id.raw().into(), 0);
+                self.record(Answer::OwnWallFirst([x, y], player_id, false));
+                return false;
             }
         }
-        note_bool(self, Question::OwnWallFirst, x, y, false, player_id.raw().into(), 0)
+        self.record(Answer::OwnWallFirst([x, y], player_id, false));
+        false
     }
 
     fn area_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId> {
@@ -979,13 +911,16 @@ impl AreaView for SearchView<'_> {
                 continue;
             }
             if u.category == Some(EEUnitCategory::kUnitCategoryGate) && u.player_id == player_id {
-                return note_unit(self, Question::AreaGateOwner, [x, y], u.id, Some(player_id));
+                self.record(Answer::AreaGateOwner([x, y], player_id, u.id));
+                return u.id;
             }
             if (u.blocks_tile || u.category == Some(EEUnitCategory::kUnitCategoryGate)) && !u.foundation {
-                return note_unit(self, Question::AreaGateOwner, [x, y], u.id, Some(player_id));
+                self.record(Answer::AreaGateOwner([x, y], player_id, u.id));
+                return u.id;
             }
         }
-        note_unit(self, Question::AreaGateOwner, [x, y], None, Some(player_id))
+        self.record(Answer::AreaGateOwner([x, y], player_id, None));
+        None
     }
 
     fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId> {
@@ -993,10 +928,12 @@ impl AreaView for SearchView<'_> {
             if (u.category == Some(EEUnitCategory::kUnitCategoryGate) && u.hit_points > 0 && u.player_id == player_id)
                 || u.blocks_area()
             {
-                return note_unit(self, Question::SectorGateOwner, [x, y], u.id, Some(player_id));
+                self.record(Answer::SectorGateOwner([x, y], player_id, u.id));
+                return u.id;
             }
         }
-        note_unit(self, Question::SectorGateOwner, [x, y], None, Some(player_id))
+        self.record(Answer::SectorGateOwner([x, y], player_id, None));
+        None
     }
 
     fn live_dock(&mut self, x: i32, y: i32) -> bool {
@@ -1005,7 +942,8 @@ impl AreaView for SearchView<'_> {
                 && u.hit_points > 0
                 && !u.foundation
         });
-        note_bool(self, Question::LiveDock, x, y, a, 0, 0)
+        self.record(Answer::LiveDock([x, y], a));
+        a
     }
 
     fn live_space_dock(&mut self, x: i32, y: i32) -> bool {
@@ -1016,7 +954,8 @@ impl AreaView for SearchView<'_> {
                 && u.hit_points > 0
                 && !u.foundation
         });
-        note_bool(self, Question::LiveSpaceDock, x, y, a, 0, 0)
+        self.record(Answer::LiveSpaceDock([x, y], a));
+        a
     }
 }
 

@@ -186,10 +186,8 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
         }
         if size > 0 {
             let index = id as i32 - 1;
-            let rect = sectors::sector_rect(index / terrain.sectors_x, index % terrain.sectors_x, size, side);
-            let bounds = &sector.bounds;
-            if (bounds.left, bounds.top, bounds.right, bounds.bottom) != (rect.left, rect.top, rect.right, rect.bottom)
-            {
+            let center = TilePoint::new(index / terrain.sectors_x, index % terrain.sectors_x);
+            if sector.bounds != sectors::sector_rect(center, size, side) {
                 return Err("invalid sector bounds");
             }
         }
@@ -359,7 +357,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
             counts[id] > 0
                 && sub.num_tiles == counts[id]
                 && tiles.set.size() == counts[id]
-                && tiles.set.contains(TilePoint { x: sub.location.x, y: sub.location.y })
+                && tiles.set.contains(sub.location)
                 && terrain.continent_of_id(sub.continent_id).is_some()
                 && areas
                     .path_area(path)

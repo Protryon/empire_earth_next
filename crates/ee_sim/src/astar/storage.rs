@@ -53,7 +53,16 @@ impl AStarRect {
     pub fn clear(&mut self) {
         *self = AStarRect::default();
     }
-    pub fn extend(&mut self, x: i32, y: i32) {
+    pub const fn at(TilePoint { x, y }: TilePoint) -> Self {
+        Self { bottom: y, left: x, right: x, top: y }
+    }
+
+    /// Both edges are included. An inverted range contains no tile.
+    pub const fn contains(&self, p: TilePoint) -> bool {
+        p.x >= self.left && p.x <= self.right && p.y >= self.top && p.y <= self.bottom
+    }
+
+    pub fn extend(&mut self, TilePoint { x, y }: TilePoint) {
         self.left = self.left.min(x);
         self.right = self.right.max(x);
         self.top = self.top.min(y);
@@ -929,16 +938,13 @@ impl Storage {
     }
 
     /// 0x1c617 `ExtendBounds`: started at the tile while all four edges are 0
-    pub fn extend_bounds(&mut self, TilePoint { x, y }: TilePoint) {
+    pub fn extend_bounds(&mut self, tile: TilePoint) {
         let b = &mut self.bounds;
         if b.top == 0 && b.left == 0 && b.right == 0 && b.bottom == 0 {
-            b.top = y;
-            b.left = x;
-            b.bottom = y;
-            b.right = x;
+            *b = AStarRect::at(tile);
             self.has_bounds = true;
         } else {
-            b.extend(x, y);
+            b.extend(tile);
         }
     }
 

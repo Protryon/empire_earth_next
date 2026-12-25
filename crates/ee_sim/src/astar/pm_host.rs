@@ -831,7 +831,7 @@ mod tests {
         let other = Some(crate::ids::AreaHandle::fixture(99));
         let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
         let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
-        world.areas_mut().sector_mut(sector).unwrap().center = crate::astar::hull::EeHullPoint { x: 14, y: 23 };
+        world.areas_mut().sector_mut(sector).unwrap().center = TilePoint { x: 14, y: 23 };
         let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
         rec.sector = Some(sector);
         rec.id = 19;

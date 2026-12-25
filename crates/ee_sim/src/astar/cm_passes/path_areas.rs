@@ -307,11 +307,11 @@ impl RegionScan {
 // ---- the path sectors and sub sectors
 
 /// `ComputeCenterPoint(true)` of a sub sector's tiles (`U2DComputeCenterPoint`).
-pub(super) fn center_point(tiles: &crate::astar::ffi::SparsePoints) -> EeHullPoint {
+pub(super) fn center_point(tiles: &crate::astar::ffi::SparsePoints) -> TilePoint {
     let mut points: Vec<TilePoint> = Vec::new();
     tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
     let n = points.len() as i32;
-    let mut center = EeHullPoint::default();
+    let mut center = TilePoint::default();
     if points.is_empty() {
         return center;
     }
@@ -320,19 +320,15 @@ pub(super) fn center_point(tiles: &crate::astar::ffi::SparsePoints) -> EeHullPoi
         fx += p.x as f32 / n as f32;
         fy += p.y as f32 / n as f32;
     }
-    center = EeHullPoint::new(fx as i32, fy as i32);
-    let hp = |p: &TilePoint| EeHullPoint::new(p.x, p.y);
-    let d2 = |a: EeHullPoint, b: EeHullPoint| {
-        let (dx, dy) = (a.x.wrapping_sub(b.x), a.y.wrapping_sub(b.y));
-        dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
-    };
-    if !points.iter().any(|p| hp(p) == center) {
-        let mut closest = hp(points.last().unwrap());
-        let mut best = d2(center, closest);
+    center = TilePoint::new(fx as i32, fy as i32);
+    use crate::astar::hull::distance_squared;
+    if !points.contains(&center) {
+        let mut closest = *points.last().unwrap();
+        let mut best = distance_squared(center, closest);
         for p in points[..points.len() - 1].iter().rev() {
-            let d = d2(center, hp(p));
+            let d = distance_squared(center, *p);
             if d <= best {
-                closest = hp(p);
+                closest = *p;
                 best = d;
             }
         }

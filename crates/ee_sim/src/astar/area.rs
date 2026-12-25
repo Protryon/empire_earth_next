@@ -9,31 +9,31 @@
 //! `long` divisions (truncating; a zero region size never reaches them: the influence table's is set before any
 //! area is made).
 
-use crate::astar::area_geom::EeHullRect;
 use crate::astar::continent_grid::TilePoint;
-use crate::astar::hull::{self, EeHullPoint};
+use crate::astar::hull;
 use crate::astar::kinds::AreaType;
 use crate::astar::sparse::{PointList, SparseArray};
+use crate::astar::storage::AStarRect;
 
 /// The hull's points.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarAreaHull {
-    points: Vec<EeHullPoint>,
+    points: Vec<TilePoint>,
 }
 
 /// `EEAIArea`'s members but the tile set.
 #[derive(Debug, Default)]
 pub struct EeAStarAreaRecord {
     /// the hull's points
-    pub hull: Vec<EeHullPoint>,
+    pub hull: Vec<TilePoint>,
     /// the hull's input's bounds (`U2DRectangle<long>`'s layout)
-    pub hull_bounds: EeHullRect,
+    pub hull_bounds: AStarRect,
     /// the hull's center (`U2DPoint<long>`'s layout)
-    pub hull_center: EeHullPoint,
+    pub hull_center: TilePoint,
     /// the hull's area (`float`)
     pub hull_area: f32,
     /// `mBounds`: the hull's bounds in influence-table regions
-    pub bounds: EeHullRect,
+    pub bounds: AStarRect,
     /// `mSerial`: `EEAIContinentManager::mLastSerial` when made, the key of its `mAreas`
     pub serial: u32,
     /// `mAreaType`: what the area is (`None` until its creator says)
@@ -42,20 +42,20 @@ pub struct EeAStarAreaRecord {
 
 impl EeAStarAreaRecord {
     /// The hull's points (none before a hull is set).
-    pub fn hull_points(&self) -> &[EeHullPoint] {
+    pub fn hull_points(&self) -> &[TilePoint] {
         &self.hull
     }
 
     /// `U2DConvexHull<long>::Clear`: no points, the bounds, center and area zero.
     pub fn clear_hull(&mut self) {
         self.hull.clear();
-        self.hull_bounds = EeHullRect::default();
-        self.hull_center = EeHullPoint::default();
+        self.hull_bounds = AStarRect::default();
+        self.hull_center = TilePoint::default();
         self.hull_area = 0.0;
     }
 
     /// The hull as it is (a saved game's): the points, the bounds, the center and the area.
-    pub fn set_hull_raw(&mut self, points: &[EeHullPoint], bounds: EeHullRect, center: EeHullPoint, area: f32) {
+    pub fn set_hull_raw(&mut self, points: &[TilePoint], bounds: AStarRect, center: TilePoint, area: f32) {
         self.hull.clear();
         self.hull.extend_from_slice(points);
         self.hull_bounds = bounds;
@@ -65,14 +65,13 @@ impl EeAStarAreaRecord {
 
     /// `mHull.SetPoints(points, false)`: cleared, then (with points) the hull of the points, their bounds, its
     /// center and area.
-    pub fn set_hull(&mut self, points: &[EeHullPoint]) {
+    pub fn set_hull(&mut self, points: &[TilePoint]) {
         self.clear_hull();
         if points.is_empty() {
             return;
         }
         let (outline, shape) = hull::set_points(points, false);
-        let bounds = EeHullRect { bottom: shape.bottom, left: shape.left, right: shape.right, top: shape.top };
-        self.set_hull_raw(&outline, bounds, shape.center, shape.area);
+        self.set_hull_raw(&outline, shape.bounds, shape.center, shape.area);
     }
 
     /// `UpdateHull`'s and `RemoveTile`'s hull: the hull of the tile set's extreme edge points
@@ -80,8 +79,7 @@ impl EeAStarAreaRecord {
     pub fn rebuild_hull(&mut self, tiles: &SparseArray) {
         let mut extremes = Vec::new();
         tiles.points(PointList::Extremes, &mut extremes);
-        let points: Vec<EeHullPoint> = extremes.iter().map(|p| EeHullPoint::new(p.x, p.y)).collect();
-        self.set_hull(&points);
+        self.set_hull(&extremes);
     }
 
     /// `UpdateBounds(table)`: the hull's bounds divided by the table's region size (`region_size` 0: no table,
@@ -122,8 +120,8 @@ impl EeAStarAreaRecord {
 mod tests {
     use super::*;
 
-    fn p(x: i32, y: i32) -> EeHullPoint {
-        EeHullPoint::new(x, y)
+    fn p(x: i32, y: i32) -> TilePoint {
+        TilePoint::new(x, y)
     }
 
     fn set_of(points: &[(i32, i32)]) -> SparseArray {
@@ -136,7 +134,7 @@ mod tests {
     #[test]
     fn a_new_record_is_empty() {
         let mut r = EeAStarAreaRecord::default();
-        assert!(r.hull.is_empty() && r.serial == 0 && r.area_type.is_none() && r.bounds == EeHullRect::default());
+        assert!(r.hull.is_empty() && r.serial == 0 && r.area_type.is_none() && r.bounds == AStarRect::default());
         assert!(r.hull_points().is_empty());
         r.free();
         r.free();
@@ -150,16 +148,13 @@ mod tests {
         r.set_hull(&input);
         let (outline, shape) = hull::set_points(&input, false);
         assert_eq!(r.hull_points(), &outline[..]);
-        assert_eq!(
-            r.hull_bounds,
-            EeHullRect { bottom: shape.bottom, left: shape.left, right: shape.right, top: shape.top }
-        );
+        assert_eq!(r.hull_bounds, shape.bounds);
         assert_eq!((r.hull_center, r.hull_area), (shape.center, shape.area));
-        assert_eq!(r.hull_bounds, EeHullRect { bottom: 4, left: 0, right: 4, top: 0 });
+        assert_eq!(r.hull_bounds, AStarRect { bottom: 4, left: 0, right: 4, top: 0 });
         // no points: the C++'s Clear (bounds, center and area zero), then nothing
         r.set_hull(&[]);
         assert!(r.hull_points().is_empty());
-        assert_eq!((r.hull_bounds, r.hull_center, r.hull_area), (EeHullRect::default(), p(0, 0), 0.0));
+        assert_eq!((r.hull_bounds, r.hull_center, r.hull_area), (AStarRect::default(), p(0, 0), 0.0));
         r.set_hull(&input);
         r.clear_hull();
         assert!(r.hull_points().is_empty() && r.hull_area == 0.0);
@@ -171,10 +166,10 @@ mod tests {
         let mut r = EeAStarAreaRecord::default();
         r.set_hull(&[p(-5, 3), p(9, 3), p(9, 17), p(-5, 17)]);
         r.update_bounds(0);
-        assert_eq!(r.bounds, EeHullRect::default());
+        assert_eq!(r.bounds, AStarRect::default());
         r.update_bounds(4);
         // C's `/`: toward zero (-5 / 4 is -1)
-        assert_eq!(r.bounds, EeHullRect { bottom: 4, left: -1, right: 2, top: 0 });
+        assert_eq!(r.bounds, AStarRect { bottom: 4, left: -1, right: 2, top: 0 });
         r.free();
     }
 
@@ -186,7 +181,7 @@ mod tests {
         r.update_hull(&set, 2);
         let mut extremes = Vec::new();
         set.points(PointList::Extremes, &mut extremes);
-        let expected: Vec<EeHullPoint> = extremes.iter().map(|q| p(q.x, q.y)).collect();
+        let expected: Vec<TilePoint> = extremes.iter().map(|q| p(q.x, q.y)).collect();
         let mut by_hand = EeAStarAreaRecord::default();
         by_hand.set_hull(&expected);
         by_hand.update_bounds(2);
@@ -212,14 +207,14 @@ mod tests {
         assert!(!set.contains(TilePoint { x: 4, y: 4 }));
         assert!(!r.hull_points().contains(&p(4, 4)));
         // the region bounds are not updated by RemoveTile
-        assert_eq!(r.bounds, EeHullRect { bottom: 4, left: 0, right: 4, top: 0 });
+        assert_eq!(r.bounds, AStarRect { bottom: 4, left: 0, right: 4, top: 0 });
         r.free();
     }
 
     #[test]
     fn a_saved_hull_comes_back_as_it_was() {
         let mut r = EeAStarAreaRecord::default();
-        let bounds = EeHullRect { bottom: 9, left: 1, right: 8, top: 2 };
+        let bounds = AStarRect { bottom: 9, left: 1, right: 8, top: 2 };
         // SAFETY: a live record and three points
         r.set_hull_raw(&[p(1, 2), p(8, 2), p(5, 9)], bounds, p(4, 4), 24.5);
         assert_eq!(r.hull_points(), &[p(1, 2), p(8, 2), p(5, 9)]);

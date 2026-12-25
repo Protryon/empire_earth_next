@@ -165,7 +165,7 @@ fn saved_slot_reads_the_matching_fields_and_hull() {
     let town = world.towns_mut().alloc_town(owner_handle).1;
     let record = world.towns_mut().get_mut(town).unwrap();
     record.town.town_id = 31;
-    record.area.area.hull.push(crate::astar::hull::EeHullPoint::new(5, -11));
+    record.area.area.hull.push(crate::astar::continent_grid::TilePoint::new(5, -11));
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap().towns.extend([None, Some(town)]);
     let handle = world.register_unplaced_player(owner);

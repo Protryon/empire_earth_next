@@ -130,7 +130,7 @@ pub(crate) fn town_tile(world: &crate::World, unit: UnitHandle) -> Option<(i32, 
 
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
 use crate::astar::kinds::ContinentCategory;
-use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::search_terrain};
+use crate::astar::{continent_grid::TilePoint, objects, world_view::search_terrain};
 use crate::ids::{PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
@@ -223,7 +223,7 @@ impl TownHost for TownPhase<'_> {
         self.area().is_some_and(|a| a.tiles.set.size() != 0)
     }
     fn hull_contains(&self, (x, y): Point) -> bool {
-        crate::astar::area_ops::hull_contains_in(self.world, self.town, EeHullPoint::new(x, y))
+        crate::astar::area_ops::hull_contains_in(self.world, self.town, TilePoint::new(x, y))
     }
     fn hull_points(&self) -> Vec<Point> {
         self.area().map(|a| a.area.hull_points().iter().map(|p| (p.x, p.y)).collect()).unwrap_or_default()
@@ -250,14 +250,14 @@ impl TownHost for TownPhase<'_> {
         crate::astar::cm_host::area_create_in(self.world, self.town, &points);
     }
     fn set_hull(&mut self, points: &[Point]) {
-        let points: Vec<_> = points.iter().map(|&(x, y)| EeHullPoint::new(x, y)).collect();
+        let points: Vec<_> = points.iter().map(|&(x, y)| TilePoint::new(x, y)).collect();
         objects::set_hull_in(self.world, self.town, &points);
     }
     fn clear_hull(&mut self) {
         objects::with_area_in(self.world, self.town, |rec, _| rec.clear_hull());
     }
     fn closest_hull(&self, (x, y): Point) -> Point {
-        let q = crate::astar::area_ops::closest_in(self.world, self.town, EeHullPoint::new(x, y)).unwrap_or_default();
+        let q = crate::astar::area_ops::closest_in(self.world, self.town, TilePoint::new(x, y)).unwrap_or_default();
         (q.x, q.y)
     }
     fn continent_at(&self, (x, y): Point) -> u16 {
@@ -316,8 +316,8 @@ mod tests {
             let owner_handle = world.name_player(&mut player);
             let town = world.towns_mut().alloc_town(owner_handle).1;
             let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
-            hull.push(EeHullPoint::new(4, 1));
-            hull.push(EeHullPoint::new(6, 3));
+            hull.push(TilePoint::new(4, 1));
+            hull.push(TilePoint::new(6, 3));
             town
         });
         player.lists.as_mut().unwrap().towns.extend(towns.map(Some));
@@ -373,8 +373,8 @@ mod tests {
                 |_| AreaEdit::Update(town),
                 |world, town, f, runtime| {
                     let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
-                    hull.push(EeHullPoint::new(2, 3));
-                    hull.push(EeHullPoint::new(7, 5));
+                    hull.push(TilePoint::new(2, 3));
+                    hull.push(TilePoint::new(7, 5));
                     let mut phase = TownPhase { world, transition: runtime.transition, town, patrol: None };
                     Town::new(&mut phase, f).refresh_patrol_group();
                     Continue(phase.patrol.unwrap())
@@ -430,8 +430,8 @@ mod tests {
         let player = w.player_key(owner);
         let town = w.towns_mut().alloc_town(player).1;
         let hull = &mut w.towns_mut().get_mut(town).unwrap().area.area.hull;
-        hull.push(crate::astar::hull::EeHullPoint::new(-1, 0));
-        hull.push(crate::astar::hull::EeHullPoint::new(0, 0));
+        hull.push(TilePoint::new(-1, 0));
+        hull.push(TilePoint::new(0, 0));
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
         class.fields.unit_type = ClassId::new(0xdf);

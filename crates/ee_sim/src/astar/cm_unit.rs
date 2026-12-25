@@ -246,12 +246,8 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
         (0..side).all(|y| {
             let id = (x * side + y + 1) as usize;
             let handle = grid.table_at(EeAStarCmTable::PathSectors, id);
-            let rect = super::sectors::sector_rect(x, y, grid.sector_size, size);
-            world.areas().sector(handle).is_some_and(|s| {
-                usize::from(s.id) == id
-                    && (s.bounds.left, s.bounds.top, s.bounds.right, s.bounds.bottom)
-                        == (rect.left, rect.top, rect.right, rect.bottom)
-            })
+            let bounds = super::sectors::sector_rect(TilePoint::new(x, y), grid.sector_size, size);
+            world.areas().sector(handle).is_some_and(|s| usize::from(s.id) == id && s.bounds == bounds)
         })
     });
     if !sectors_complete || (grid.sub_sector_ids.is_some() && grid.continent_ids.is_some()) {
@@ -328,7 +324,7 @@ mod game {
         let input = ReachInput::read(world, unit).expect("a live unit");
         let mut query = Query::in_world(world, Kind::CanGetTo);
         query.i(i64::from(input.id));
-        query.tile(i64::from(to.0), i64::from(to.1));
+        query.tile(to.into());
         let result = match input.decide(world, to) {
             ReachDecision::Done(value) => value,
             ReachDecision::AssignPlanet(complex) => assign_and_check(world, complex, to),
@@ -396,8 +392,7 @@ mod game {
                 }
                 let mut tiles = Vec::new();
                 let note = footprint_note(world, unit, &mut tiles);
-                let points: Vec<_> =
-                    tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
+                let points: Vec<_> = tiles.into_iter().map(|[x, y]| TilePoint::new(x, y)).collect();
                 drop(note);
                 crate::astar::cm_passes::queue_wall_tiles(world, &points);
                 Some((q, Some(now)))

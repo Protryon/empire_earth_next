@@ -130,7 +130,8 @@ fn installed_buildings_face_their_planet_center_in_space() {
     map.terrain.set_is_space(4, 3, true);
     w.install_map(map);
     let (_, planet) = w.areas_mut().alloc(Table::Continents);
-    w.areas_mut().continent_mut(planet).unwrap().base.area.hull_center = crate::astar::hull::EeHullPoint::new(4, 2);
+    w.areas_mut().continent_mut(planet).unwrap().base.area.hull_center =
+        crate::astar::continent_grid::TilePoint::new(4, 2);
     let mut cm = EeAStarCmRecord::new();
     cm.width = 8;
     cm.height = 8;

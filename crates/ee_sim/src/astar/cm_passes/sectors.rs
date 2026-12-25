@@ -31,8 +31,7 @@ impl Cm {
 }
 
 pub(in crate::astar) fn sector_rect_in(world: &crate::World, s: Option<AreaHandle>) -> AStarRect {
-    let b = world.areas().sector(s).map(|sec| sec.bounds).unwrap_or_default();
-    AStarRect { bottom: b.bottom, left: b.left, right: b.right, top: b.top }
+    world.areas().sector(s).map(|sec| sec.bounds).unwrap_or_default()
 }
 
 /// Initial construction covers the whole map. A repair starts with the
@@ -104,14 +103,10 @@ impl Cm {
                 let mut obj = Box::<objects::EeAStarSectorObj>::default();
                 let sid = id;
                 id = id.wrapping_add(1);
-                let rect = crate::astar::sectors::sector_rect(x, y, sector_size, p.size);
                 let sr = &mut obj.rec;
                 sr.id = sid;
-                sr.center = EeHullPoint::new(rect.center_x, rect.center_y);
-                sr.bounds.top = rect.top;
-                sr.bounds.left = rect.left;
-                sr.bounds.bottom = rect.bottom;
-                sr.bounds.right = rect.right;
+                sr.center = TilePoint::new(x, y);
+                sr.bounds = crate::astar::sectors::sector_rect(sr.center, sector_size, p.size);
                 let s = objects::publish_in(world, AreaPayload::Sector(obj));
                 self.set(EeAStarCmTable::PathSectors, sid as usize, Some(s));
             }
@@ -181,7 +176,7 @@ struct GridView<'a> {
 }
 
 impl crate::astar::sub_sector_links::Grid for GridView<'_> {
-    fn id_at(&mut self, x: i32, y: i32) -> u16 {
+    fn id_at(&mut self, tile @ TilePoint { x, y }: TilePoint) -> u16 {
         if let Some(fill) = self.fill {
             return fill.id_at(x, y) as u16;
         }
@@ -189,7 +184,7 @@ impl crate::astar::sub_sector_links::Grid for GridView<'_> {
         if (x as u32) >= r.width || (y as u32) >= r.height {
             return 0;
         }
-        r.sub_sector_id_at_in(self.world, TilePoint { x, y })
+        r.sub_sector_id_at_in(self.world, tile)
     }
     fn present(&mut self, id: u16) -> bool {
         self.r.table_at(EeAStarCmTable::PathSubSectors, id as usize).is_some()
@@ -201,14 +196,12 @@ impl Cm {
         &mut self,
         world: &mut crate::World,
         fill: Option<&EeAStarFlood>,
-        x0: i32,
-        x1: i32,
-        y0: i32,
-        y1: i32,
+        columns: std::ops::Range<i32>,
+        rows: std::ops::Range<i32>,
     ) {
         let mut links = Vec::new();
         let mut view = GridView { world, r: self.rec(), fill };
-        crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
+        crate::astar::sub_sector_links::link_walk(&mut view, columns, rows, &mut links);
         self.rec().apply_links(world.areas_mut(), &links);
     }
 }
@@ -226,6 +219,6 @@ impl Cm {
                 }
             }
         }
-        self.walk(world, Some(&fill.f), 0, sx, 0, sy);
+        self.walk(world, Some(&fill.f), 0..sx, 0..sy);
     }
 }

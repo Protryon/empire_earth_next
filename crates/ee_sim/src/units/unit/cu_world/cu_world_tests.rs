@@ -378,7 +378,7 @@ fn a_large_unit_looks_for_a_tile_of_its_kind() {
 #[test]
 fn the_nearest_town_is_the_containing_one_or_the_closest() {
     let sim_world = &mut crate::World::new();
-    use crate::astar::hull::EeHullPoint;
+    use crate::astar::continent_grid::TilePoint;
     use crate::units::host::GameHost;
 
     let mut world = Box::new(crate::World::new());
@@ -387,7 +387,7 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     let towns = [1, 9, 15].map(|x| {
         let owner = world.name_player(&mut player);
         let town = world.towns_mut().alloc_town(owner).1;
-        let p = EeHullPoint::new;
+        let p = TilePoint::new;
         let area = &mut world.towns_mut().get_mut(town).unwrap().area.area;
         area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
         town
@@ -1052,7 +1052,7 @@ fn held_and_build_drains_only_suspend_at_destructors() {
 #[test]
 fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     use super::super::cu_records::RecordQuery;
-    use crate::astar::{area_ops::GeometryCapture, hull::EeHullPoint};
+    use crate::astar::{area_ops::GeometryCapture, continent_grid::TilePoint};
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
@@ -1060,7 +1060,7 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     let mut town = |x| {
         let owner_handle = world.name_player(&mut player);
         let handle = world.towns_mut().alloc_town(owner_handle).1;
-        let p = EeHullPoint::new;
+        let p = TilePoint::new;
         world.towns_mut().get_mut(handle).unwrap().area.area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
         handle
     };

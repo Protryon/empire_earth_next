@@ -180,9 +180,8 @@ mod live {
             }
         }
         fn continent_of(&self, unit: impl UnitHandleKey) -> u16 {
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, unit.key());
-            crate::units::rec::order_terrain(self)
-                .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::TilePoint { x, y }))
+            let tile = crate::astar::cm_queries::unit_facts_in(self, unit.key()).tile;
+            crate::units::rec::order_terrain(self).map_or(0, |r| r.continent_id_at_in(self, tile))
         }
         fn continent_at(&self, x: i64, y: i64) -> u16 {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };

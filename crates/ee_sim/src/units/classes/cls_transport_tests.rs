@@ -178,7 +178,7 @@ impl TransportMap for Mock {
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
         self.links.contains(&(row, column))
     }
-    fn next_to_area(&mut self, x: i32, y: i32, id: u16) -> bool {
+    fn next_to_area(&mut self, [x, y]: Tile, id: u16) -> bool {
         ring_tiles(x, y).iter().chain(std::iter::once(&[x, y])).any(|t| self.continent_id(t[0], t[1]) == id)
     }
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {

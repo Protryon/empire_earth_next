@@ -219,10 +219,6 @@ fn area_fill(mode: Option<PathRegion>) -> EeAStarPathAreaFill {
     EeAStarPathAreaFill { mode, next_forest_id: 5, ..Default::default() }
 }
 
-fn rect(left: i32, top: i32, right: i32, bottom: i32) -> AStarRect {
-    AStarRect { bottom, left, right, top }
-}
-
 #[test]
 fn area_first_land_tile_picks_land_then_matches_it() {
     let mut v = World::new(MAP.to_vec());
@@ -232,13 +228,13 @@ fn area_first_land_tile_picks_land_then_matches_it() {
         (f.continent_id, f.continent_kind, f.kind, f.check_corners, f.tile_count),
         (1, Some(ContinentCategory::Land), Some(TileKind::Land), 1, 1)
     );
-    assert_eq!(f.tile_bounds, rect(3, 1, 3, 1));
+    assert_eq!(f.tile_bounds, AStarRect { left: 3, top: 1, right: 3, bottom: 1 });
     assert_eq!(v.q, ["has 3 1", "continent 3 1", "terrain 3 1", "resource 3 1", "edge 3 1"]);
     v.q.clear();
     assert!(path_area_accept(&mut f, &mut v, 3, 2));
     assert_eq!(v.q, ["has 3 2", "continent 3 2", "terrain 3 2", "resource 3 2", "blocker 3 2", "edge 3 2"]);
     assert_eq!(f.check_corners, -1);
-    assert_eq!(f.tile_bounds, rect(3, 1, 3, 2));
+    assert_eq!(f.tile_bounds, AStarRect { left: 3, top: 1, right: 3, bottom: 2 });
     assert!(!path_area_accept(&mut f, &mut v, 1, 1)); // a forest
     assert!(!path_area_accept(&mut f, &mut v, 2, 2)); // a unit
     assert!(!path_area_accept(&mut f, &mut v, 4, 1)); // water: another continent
@@ -335,7 +331,7 @@ fn sector_fill(classify: bool) -> EeAStarPathSectorFill {
         classify_tiles: classify,
         tile_count: 0,
         tile_bounds: AStarRect::default(),
-        sector_bounds: rect(1, 1, 4, 4),
+        sector_bounds: AStarRect { left: 1, top: 1, right: 4, bottom: 4 },
         path_area_id: 0,
         path_area_kind: None,
         continent_id: 0,
@@ -363,7 +359,7 @@ fn sector_follows_its_first_path_area_inside_the_bounds() {
     assert!(path_sector_accept(&mut f, &mut v, 3, 2));
     assert!(!path_sector_accept(&mut f, &mut v, 4, 2)); // another area
     assert!(!path_sector_accept(&mut f, &mut v, 3, 5)); // outside the bounds
-    assert_eq!((f.tile_count, f.tile_bounds), (2, rect(3, 1, 3, 2)));
+    assert_eq!((f.tile_count, f.tile_bounds), (2, AStarRect { left: 3, top: 1, right: 3, bottom: 2 }));
     // a cliff area: no corners
     let mut f = sector_fill(false);
     assert!(path_sector_accept(&mut f, &mut v, 1, 1));
@@ -405,7 +401,7 @@ fn sector_classify_sets_then_matches_and_marks_stale_tiles() {
     v.values[3][5] = -3;
     v.values[4][4] = -1;
     let mut f = sector_fill(true);
-    f.sector_bounds = rect(0, 0, 6, 6);
+    f.sector_bounds = AStarRect { left: 0, top: 0, right: 6, bottom: 6 };
     assert!(path_sector_accept(&mut f, &mut v, 5, 3));
     assert_eq!(f.kind, Some(TileKind::ShallowsShore));
     assert!(path_sector_accept(&mut f, &mut v, 4, 4));

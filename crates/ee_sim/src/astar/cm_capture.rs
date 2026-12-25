@@ -5,6 +5,7 @@
 //! query of each simulation world owns a record.
 
 use crate::app::capture::Recording;
+use crate::astar::continent_grid::TilePoint;
 use std::sync::{atomic::Ordering, Arc};
 
 use crate::app::capture_record::Record;
@@ -79,9 +80,12 @@ impl Query {
             record.i32(v as i32);
         }
     }
-    pub fn tile(&mut self, x: i64, y: i64) {
-        self.i(x);
-        self.i(y);
+    pub(super) fn unit(&mut self, id: Option<crate::ids::SavedUnitId>) {
+        self.i(id.map_or(-1, |id| i64::from(id.raw())));
+    }
+    pub fn tile(&mut self, tile: TilePoint) {
+        self.i(i64::from(tile.x));
+        self.i(i64::from(tile.y));
     }
     /// An area as its serial and type, -1 -1 for none.
     pub(super) fn area_in(&mut self, world: &crate::World, area: Option<AreaRef>) {
@@ -104,10 +108,13 @@ impl Query {
             self.i(s as i64);
         }
     }
-    pub fn points(&mut self, v: &[(i32, i32)]) {
-        self.i(v.len() as i64);
-        for &(x, y) in v {
-            self.tile(x as i64, y as i64);
+    pub fn points(&mut self, tiles: &[TilePoint]) {
+        if !self.on() {
+            return;
+        }
+        self.i(tiles.len() as i64);
+        for &tile in tiles {
+            self.tile(tile);
         }
     }
     pub(super) fn areas_in(&mut self, world: &crate::World, v: &[Option<AreaHandle>]) {
@@ -138,17 +145,17 @@ impl Drop for Query {
 }
 
 /// CNTN: a `GetTilesNextTo` call's inputs and outputs.
-pub fn next_to(manager: &EeAStarCmRecord, x: i32, y: i32, id: u16, result: bool, tiles: &[(i32, i32)]) {
+pub fn next_to(manager: &EeAStarCmRecord, center: TilePoint, id: u16, result: bool, tiles: &[TilePoint]) {
     let Some(owner) = manager.tables().recording.as_ref().filter(|owner| owner.active()) else { return };
     let mut r = Record::for_recording(CNTN, owner.clone());
-    r.i32(x);
-    r.i32(y);
+    r.i32(center.x);
+    r.i32(center.y);
     r.u32(id as u32);
     r.u32(result as u32);
     r.u32(tiles.len() as u32);
-    for &(tx, ty) in tiles {
-        r.i32(tx);
-        r.i32(ty);
+    for tile in tiles {
+        r.i32(tile.x);
+        r.i32(tile.y);
     }
     r.commit();
 }
@@ -165,7 +172,7 @@ mod tests {
             manager.tables_mut().recording = Some(owner.clone());
             {
                 let mut q = Query::new(&manager, Kind::Continent);
-                q.tile(1, 2);
+                q.tile(TilePoint::new(1, 2));
                 {
                     let mut inner = Query::new(&manager, Kind::PathAreaAt);
                     assert!(!inner.on());
@@ -193,7 +200,7 @@ mod tests {
             let mut q = Query::in_world(&first, Kind::RandomArea);
             q.i(7);
             let inner = recorded_on("other", second.shared.recording.clone(), |_| {
-                Query::in_world(&second, Kind::HillAt).tile(4, 2);
+                Query::in_world(&second, Kind::HillAt).tile(TilePoint::new(4, 2));
             });
             assert_eq!(inner, expected([Kind::HillAt as i32, 4, 2]));
             assert!(!Query::in_world(&first, Kind::HillAt).on());
@@ -210,7 +217,7 @@ mod tests {
             manager.tables_mut().recording = Some(owner.clone());
             for kind in [Kind::CanGetTo, Kind::ConnectedForUnit, Kind::UpdateWallUnit] {
                 let mut query = Query::new(&manager, kind);
-                query.tile(-1, 7);
+                query.tile(TilePoint::new(-1, 7));
             }
         });
         let expected: Vec<_> = [6_u32, 13, 24]

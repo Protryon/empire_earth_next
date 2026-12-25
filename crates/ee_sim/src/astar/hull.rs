@@ -7,57 +7,37 @@
 //! offset vectors as `GEVector`s normalised by the engine's `Normalize`, the projections `(long)` truncations of
 //! `float` sums, the center a `float` mean truncated once, the area a `float` sum.
 
+use crate::astar::storage::AStarRect;
 use ee_base::math::hull::{self, HullPoint};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::sqrt;
-
-/// `U2DPoint<long>`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeHullPoint {
-    pub x: i32,
-    pub y: i32,
-}
-
-impl EeHullPoint {
-    pub const fn new(x: i32, y: i32) -> EeHullPoint {
-        EeHullPoint { x, y }
-    }
-    fn pair(self) -> HullPoint<i32> {
-        (self.x, self.y)
-    }
-    fn of(p: HullPoint<i32>) -> EeHullPoint {
-        EeHullPoint { x: p.0, y: p.1 }
-    }
-}
+use ee_base::sparse::TilePoint;
 
 /// What `SetPoints` leaves besides the points: the input's bounds (`U2DRectangle<long>`'s members in their order),
 /// the center and the area.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeHullShape {
-    pub bottom: i32,
-    pub left: i32,
-    pub right: i32,
-    pub top: i32,
-    pub center: EeHullPoint,
+    pub bounds: AStarRect,
+    pub center: TilePoint,
     pub area: f32,
 }
 
 /// `DistanceToSquared`: the `long` squared distance.
-pub fn distance_squared(a: EeHullPoint, b: EeHullPoint) -> i32 {
+pub fn distance_squared(a: TilePoint, b: TilePoint) -> i32 {
     let dx = a.x.wrapping_sub(b.x);
     let dy = a.y.wrapping_sub(b.y);
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
 }
 
 /// `DistanceToSquaredF`: `(float)(dx * dx) + dy * dy`, each square a `long` converted on its own.
-pub fn distance_squared_f(a: EeHullPoint, b: EeHullPoint) -> f32 {
+pub fn distance_squared_f(a: TilePoint, b: TilePoint) -> f32 {
     let dx = a.x.wrapping_sub(b.x);
     let dy = a.y.wrapping_sub(b.y);
     dx.wrapping_mul(dx) as f32 + dy.wrapping_mul(dy) as f32
 }
 
 /// `DistanceToF`: the square root of `DistanceToSquaredF`.
-pub fn distance_f(a: EeHullPoint, b: EeHullPoint) -> f32 {
+pub fn distance_f(a: TilePoint, b: TilePoint) -> f32 {
     sqrt(distance_squared_f(a, b))
 }
 
@@ -71,7 +51,7 @@ fn unit(x: f32, y: f32) -> GeVector {
 /// `U2DPolygon<long>::ProjectPoint` (slot 4, the exe's): `point` moved to `scale` times its distance from `start`
 /// along `start -> end`; unchanged when two of the three are equal. (The C++ also normalised the offset to `point`
 /// and never read it.)
-pub fn project_point(point: EeHullPoint, scale: f32, start: EeHullPoint, end: EeHullPoint) -> EeHullPoint {
+pub fn project_point(point: TilePoint, scale: f32, start: TilePoint, end: TilePoint) -> TilePoint {
     let mut result = point;
     if start != end && point != start && point != end {
         let direction = unit(end.x as f32 - start.x as f32, end.y as f32 - start.y as f32);
@@ -84,7 +64,7 @@ pub fn project_point(point: EeHullPoint, scale: f32, start: EeHullPoint, end: Ee
 
 /// `GetClosestPointIndex` (slot 8): the vertex nearest `point` by `long` distance, the first from the end on ties;
 /// -1 for no points.
-pub fn closest_point_index(points: &[EeHullPoint], point: EeHullPoint) -> i32 {
+pub fn closest_point_index(points: &[TilePoint], point: TilePoint) -> i32 {
     let Some(last) = points.last() else { return -1 };
     let mut best = distance_squared(point, *last);
     let mut result = points.len() - 1;
@@ -99,16 +79,16 @@ pub fn closest_point_index(points: &[EeHullPoint], point: EeHullPoint) -> i32 {
 }
 
 /// `GetClosestPoint` (slot 7): the nearest vertex, (0, 0) for no points.
-pub fn closest_point(points: &[EeHullPoint], point: EeHullPoint) -> EeHullPoint {
+pub fn closest_point(points: &[TilePoint], point: TilePoint) -> TilePoint {
     match closest_point_index(points, point) {
-        -1 => EeHullPoint::default(),
+        -1 => TilePoint::default(),
         i => points[i as usize],
     }
 }
 
 /// `GetClosestOutlinePoint` (slot 5, the exe's: the dot products and the best distance are `float`s): the point of
 /// the outline nearest `point`, by the nearest vertex and the projections onto its two edges.
-pub fn closest_outline_point(points: &[EeHullPoint], point: EeHullPoint) -> EeHullPoint {
+pub fn closest_outline_point(points: &[TilePoint], point: TilePoint) -> TilePoint {
     let count = points.len() as i32;
     let index = closest_point_index(points, point);
     let previous = if index > 0 { index - 1 } else { count - 1 };
@@ -132,7 +112,7 @@ pub fn closest_outline_point(points: &[EeHullPoint], point: EeHullPoint) -> EeHu
     }
     // the offsets as `long` differences converted (the two-point case converts each coordinate first)
     let to_point = unit(point.x.wrapping_sub(vertex.x) as f32, point.y.wrapping_sub(vertex.y) as f32);
-    let mut result = EeHullPoint::default();
+    let mut result = TilePoint::default();
     let mut best = 0.0f32;
     let mut found = false;
     let before = points[previous as usize];
@@ -165,8 +145,8 @@ pub fn closest_outline_point(points: &[EeHullPoint], point: EeHullPoint) -> EeHu
 /// ways. (0, 0) twice for no points.
 ///
 /// The C++ read `other`'s point -1 when `other` had none (undefined); this returns (0, 0) twice there.
-pub fn closest_points(points: &[EeHullPoint], other: &[EeHullPoint]) -> (EeHullPoint, EeHullPoint) {
-    let zero = EeHullPoint::default();
+pub fn closest_points(points: &[TilePoint], other: &[TilePoint]) -> (TilePoint, TilePoint) {
+    let zero = TilePoint::default();
     if points.is_empty() || other.is_empty() {
         return (zero, zero);
     }
@@ -192,14 +172,14 @@ pub fn closest_points(points: &[EeHullPoint], other: &[EeHullPoint]) -> (EeHullP
 
 /// `U2DConvexHull<long>::Contains` (slot 11): `point` is on no outer side of any edge (each edge from point `i - 1`
 /// to point `i`, walked from the first); false for no points.
-pub fn contains(points: &[EeHullPoint], point: EeHullPoint) -> bool {
+pub fn contains(points: &[TilePoint], point: TilePoint) -> bool {
     let count = points.len();
     let mut result = count != 0;
     let mut i = 0;
     while result && i < count {
         let end = points[(i + count - 1) % count];
         let start = points[i];
-        result = hull::side(&point.pair(), &start.pair(), &end.pair()) <= 0;
+        result = hull::side(&point.into(), &start.into(), &end.into()) <= 0;
         i += 1;
     }
     result
@@ -210,29 +190,23 @@ pub fn contains(points: &[EeHullPoint], point: EeHullPoint) -> bool {
 /// from the end), the hull's center (`ComputeCenter`: `float` sums of `x / count` from the last point, truncated)
 /// and its area (`ComputeArea`: the `float` fan from the first point, from the last triangle; the point count below
 /// three points).
-pub fn set_points(points: &[EeHullPoint], is_sorted: bool) -> (Vec<EeHullPoint>, EeHullShape) {
+pub fn set_points(points: &[TilePoint], is_sorted: bool) -> (Vec<TilePoint>, EeHullShape) {
     let mut shape = EeHullShape::default();
-    if let Some(last) = points.last() {
-        shape.top = last.y;
-        shape.left = last.x;
-        shape.bottom = last.y;
-        shape.right = last.x;
-        for p in points[..points.len() - 1].iter().rev() {
-            shape.left = shape.left.min(p.x);
-            shape.right = shape.right.max(p.x);
-            shape.top = shape.top.min(p.y);
-            shape.bottom = shape.bottom.max(p.y);
+    if let Some((&last, rest)) = points.split_last() {
+        shape.bounds = AStarRect::at(last);
+        for &p in rest.iter().rev() {
+            shape.bounds.extend(p);
         }
     }
-    let pairs: Vec<HullPoint<i32>> = points.iter().map(|p| p.pair()).collect();
-    let outline: Vec<EeHullPoint> = hull::convex_hull(&pairs, is_sorted).into_iter().map(EeHullPoint::of).collect();
+    let pairs: Vec<HullPoint<i32>> = points.iter().copied().map(Into::into).collect();
+    let outline: Vec<TilePoint> = hull::convex_hull(&pairs, is_sorted).into_iter().map(TilePoint::from).collect();
     shape.center = center(&outline);
     shape.area = area(&outline);
     (outline, shape)
 }
 
 /// `U2DPolygon<long>::ComputeCenter` (slot 12, the exe's): the `float` mean, summed from the last point, truncated.
-pub fn center(points: &[EeHullPoint]) -> EeHullPoint {
+pub fn center(points: &[TilePoint]) -> TilePoint {
     let count = points.len() as f32;
     let mut x = 0.0f32;
     let mut y = 0.0f32;
@@ -240,12 +214,12 @@ pub fn center(points: &[EeHullPoint]) -> EeHullPoint {
         x += p.x as f32 / count;
         y += p.y as f32 / count;
     }
-    EeHullPoint::new(hull::trunc_long(x), hull::trunc_long(y))
+    TilePoint::new(hull::trunc_long(x), hull::trunc_long(y))
 }
 
 /// `U2DConvexHull<long>::ComputeArea` (slot 1, the exe's `float`): the fan of triangles from the first point, from
 /// the last; the point count below three points.
-pub fn area(points: &[EeHullPoint]) -> f32 {
+pub fn area(points: &[TilePoint]) -> f32 {
     if points.len() < 3 {
         return points.len() as f32;
     }
@@ -268,7 +242,7 @@ pub fn area(points: &[EeHullPoint]) -> f32 {
 
 /// `U2DConvexHull<long>::GetScanLines` (slot 14): the tile rows under the outline as (y, first x, last x), by y.
 /// Each edge starts at its point as `float`s and runs along the `long` difference to the next point.
-pub fn scan_lines(points: &[EeHullPoint]) -> Vec<(i32, i32, i32)> {
+pub fn scan_lines(points: &[TilePoint]) -> Vec<(i32, i32, i32)> {
     let count = points.len();
     let rows = hull::scan_lines_by(count, |i| {
         let start = points[i];
@@ -285,11 +259,11 @@ pub fn scan_lines(points: &[EeHullPoint]) -> Vec<(i32, i32, i32)> {
 mod tests {
     use super::*;
 
-    fn p(x: i32, y: i32) -> EeHullPoint {
-        EeHullPoint::new(x, y)
+    fn p(x: i32, y: i32) -> TilePoint {
+        TilePoint::new(x, y)
     }
 
-    fn square() -> Vec<EeHullPoint> {
+    fn square() -> Vec<TilePoint> {
         // a square with an inner point, a duplicate and a point on its bottom edge
         vec![p(0, 0), p(4, 0), p(4, 4), p(0, 4), p(2, 2), p(2, 2), p(1, 0)]
     }
@@ -299,7 +273,7 @@ mod tests {
         let (outline, shape) = set_points(&square(), false);
         // the lowest point is (4, 0) (lower y, then larger x); (1, 0) lies on the ray to (0, 0) and is nearer
         assert_eq!(outline, vec![p(4, 0), p(4, 4), p(0, 4), p(0, 0)]);
-        assert_eq!((shape.left, shape.top, shape.right, shape.bottom), (0, 0, 4, 4));
+        assert_eq!(shape.bounds, AStarRect { left: 0, top: 0, right: 4, bottom: 4 });
         assert_eq!(shape.center, p(2, 2));
         // the fan from (4, 0) is clockwise in the C++'s sign: negative
         assert_eq!(shape.area, -16.0);
@@ -309,7 +283,7 @@ mod tests {
     fn the_bounds_come_from_the_input_and_the_center_is_truncated() {
         let (outline, shape) = set_points(&[p(0, 0), p(1, 0), p(0, 1), p(-3, 7)], false);
         assert_eq!(outline.len(), 3);
-        assert_eq!((shape.left, shape.top, shape.right, shape.bottom), (-3, 0, 1, 7));
+        assert_eq!(shape.bounds, AStarRect { left: -3, top: 0, right: 1, bottom: 7 });
         // (1 - 3 + 0) / 3 and (0 + 7 + 0) / 3 as float sums, truncated toward zero
         assert_eq!(shape.center, p(0, 2));
         let (outline, shape) = set_points(&[p(5, 5), p(5, 5)], false);

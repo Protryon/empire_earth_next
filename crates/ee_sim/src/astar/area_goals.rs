@@ -5,9 +5,10 @@
 #![allow(clippy::collapsible_if, clippy::collapsible_match, clippy::needless_late_init)]
 
 use crate::astar::cm_query::PathRegion;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::flood::EeAStarFlood;
 use crate::astar::kinds::{ContinentCategory, ForestKind, TileKind};
-use crate::astar::modifiers::{contains, ModView};
+use crate::astar::modifiers::ModView;
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
 use crate::ids::{PlayerId, SavedUnitId};
@@ -79,10 +80,6 @@ pub trait AreaView: ModView {
     fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId>;
     fn live_dock(&mut self, x: i32, y: i32) -> bool;
     fn live_space_dock(&mut self, x: i32, y: i32) -> bool;
-}
-
-fn point(x: i32, y: i32) -> AStarRect {
-    AStarRect { bottom: y, left: x, right: x, top: y }
 }
 
 fn count_resource(resources: &mut [i32; 3], kind: ForestKind) {
@@ -299,7 +296,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
             }
         } else {
             fill.check_corners = 1;
-            fill.tile_bounds = point(x, y);
+            fill.tile_bounds = AStarRect::at(TilePoint::new(x, y));
             fill.continent_id = continent.id;
             fill.continent_kind = continent.category;
             match fill.continent_kind {
@@ -352,7 +349,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
         }
     } else {
         if fill.tile_count == 0 {
-            fill.tile_bounds = point(x, y);
+            fill.tile_bounds = AStarRect::at(TilePoint::new(x, y));
         }
         let mut kind = fill.continent_kind;
         result = path_area_classify(fill, view, x, y, &mut kind, true);
@@ -360,7 +357,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
     }
     if result {
         fill.tile_count = fill.tile_count.wrapping_add(1);
-        fill.tile_bounds.extend(x, y);
+        fill.tile_bounds.extend(TilePoint::new(x, y));
     }
     result
 }
@@ -486,7 +483,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
             }
             _ => return false,
         }
-        if !matched || !contains(&fill.sector_bounds, x, y) {
+        if !matched || !fill.sector_bounds.contains(TilePoint::new(x, y)) {
             return false;
         }
     } else {
@@ -559,14 +556,14 @@ pub fn path_sector_accept<V: AreaView + ?Sized>(
         return false;
     }
     if fill.tile_count == 0 {
-        fill.tile_bounds = point(x, y);
+        fill.tile_bounds = AStarRect::at(TilePoint::new(x, y));
     }
     if !fill.classify_tiles {
         if fill.path_area_id != 0 {
             if fill.path_area_id != view.stored_path_area_id(fill.path_area_storage.as_deref(), x, y) {
                 return false;
             }
-            if !contains(&fill.sector_bounds, x, y) {
+            if !fill.sector_bounds.contains(TilePoint::new(x, y)) {
                 return false;
             }
         } else {
@@ -591,6 +588,6 @@ pub fn path_sector_accept<V: AreaView + ?Sized>(
         return false;
     }
     fill.tile_count = fill.tile_count.wrapping_add(1);
-    fill.tile_bounds.extend(x, y);
+    fill.tile_bounds.extend(TilePoint::new(x, y));
     true
 }

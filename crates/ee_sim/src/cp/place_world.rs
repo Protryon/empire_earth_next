@@ -31,10 +31,7 @@ pub(super) fn citizen_connected(
             return cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass) == land_mass
         }
         CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
-        CitizenTarget::Unit(unit) => {
-            let (_, x, y) = cm_queries::unit_facts_in(world, Some(unit));
-            TilePoint { x, y }
-        }
+        CitizenTarget::Unit(unit) => cm_queries::unit_facts_in(world, Some(unit)).tile,
     };
     let to = cm.continent_at_in(world, end);
     let flags = crate::units::player_body::citizen_passability_in(world, player);
@@ -61,7 +58,7 @@ pub(super) fn site_shore_in(
     }
     let mut tiles = Vec::new();
     append_shore(&mut tiles, Terrain::from_world(world).shore_tiles(coast), id, |[x, y], neighbor| {
-        cm_queries::is_next_to_area(world, cm, x, y, neighbor)
+        cm_queries::is_next_to_area(world, cm, TilePoint::new(x, y), neighbor)
     });
     SiteShore::Adjacent(tiles)
 }
@@ -491,7 +488,7 @@ mod tests {
         sea.rec.id = 2;
         sea.rec.category = Some(ContinentCategory::Water);
         for y in 0..2 {
-            sea.rec.lists_mut().add_shore_tile(crate::astar::hull::EeHullPoint { x: 1, y });
+            sea.rec.lists_mut().add_shore_tile(TilePoint { x: 1, y });
         }
         w.areas_mut().insert_continent_for_test(AreaHandle::fixture(22), sea);
         assert_eq!(site_shore_in(&w, &cm, [-1, 0], ContinentCategory::Water), SiteShore::MissingTown);
