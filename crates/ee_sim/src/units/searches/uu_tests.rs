@@ -867,11 +867,12 @@ fn the_placement_turns_and_grounds_the_place_found() {
         point: [0.0; 3],
         unit: Some(me),
         class: None,
-        x: 5,
-        y: 5,
-        size: 1,
+        footprint: TileSquare::new([5, 5], 1),
         rings: 2,
-        flags: [true, false, false, false],
+        corners: true,
+        include_center: false,
+        face_point: false,
+        linked: false,
         target: None,
     };
     let search = PlacementSearch::read(&mut m, request, sim_world);

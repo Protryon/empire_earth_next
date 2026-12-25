@@ -7,6 +7,7 @@ use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::units::uu_tiles::TileSquare;
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 use ee_data::known;
 
@@ -19,11 +20,12 @@ pub struct FindPlacement {
     pub point: [f32; 3],
     pub unit: Option<UnitHandle>,
     pub class: Option<UnitClassHandle>,
-    pub x: u32,
-    pub y: u32,
-    pub size: i32,
+    pub footprint: TileSquare,
     pub rings: i32,
-    pub flags: [bool; 4],
+    pub corners: bool,
+    pub include_center: bool,
+    pub face_point: bool,
+    pub linked: bool,
     pub target: Option<UnitHandle>,
 }
 
@@ -33,11 +35,12 @@ impl FindPlacement {
             point,
             unit,
             class: None,
-            x: x as u32,
-            y: y as u32,
-            size: 1,
+            footprint: TileSquare::new([x, y], 1),
             rings: ee_base::math::um::lrintf(sphere * RINGS_PER_SPHERE),
-            flags: [true, true, true, false],
+            corners: true,
+            include_center: true,
+            face_point: true,
+            linked: false,
             target: None,
         }
     }
@@ -180,16 +183,16 @@ impl ProductionSite {
         face: bool,
         rings: i32,
     ) -> FindPlacement {
-        let [x, y] = self.tile.map(|v| v as u32);
         FindPlacement {
             point,
             unit: None,
             class: made,
-            x,
-            y,
-            size: self.size,
+            footprint: TileSquare::new(self.tile, self.size),
             rings,
-            flags: [!self.human, false, face, false],
+            corners: !self.human,
+            include_center: false,
+            face_point: face,
+            linked: false,
             target: producer,
         }
     }

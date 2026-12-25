@@ -726,11 +726,12 @@ impl RemainsSite {
             point: position(&self.transform),
             unit: None,
             class: Some(self.class),
-            x: self.tile[0] as u32,
-            y: self.tile[1] as u32,
-            size: self.size,
+            footprint: crate::units::uu_tiles::TileSquare::new(self.tile, self.size),
             rings: 1,
-            flags: [!self.human, false, false, false],
+            corners: !self.human,
+            include_center: false,
+            face_point: false,
+            linked: false,
             target: unit,
         };
         (request, self.transform)

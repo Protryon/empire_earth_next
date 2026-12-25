@@ -337,13 +337,13 @@ impl PlacementSearch {
             UuClassView(Default::default(), None)
         };
         let kind = if class.1.is_none() { 0 } else { reader.passable_flags(class.1, request.unit) };
-        let id = reader.build_continent([request.x as i32, request.y as i32]);
+        let id = reader.build_continent(request.footprint.origin);
         let continent = if id == 0 { None } else { reader.build_region(id) };
         Self { request, class, map, kind, continent }
     }
 }
 
-/// `EEFindPlacement` (0x243561): a free place for a unit (`obj`, or one of `class`) around (`x`, `y`), ring by ring
+/// `EEFindPlacement` (0x243561): a free place for a unit (`obj`, or one of `class`) around its footprint, ring by ring
 /// up to `rings` (from the centre with `include_center`), on a terrain its class moves on, off the edge, reachable from
 /// the start's continent (or linked for a sea unit or `linked`), with a clear line back to the target (or the centre)
 /// when the rings have no corners, and a free spot ([`find_place_on_tile`]). `m` faces it from `point` (`face_point`)
@@ -358,16 +358,16 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
     let crate::units::uc_produce::FindPlacement {
         point,
         unit: obj,
-        x,
-        y,
-        size,
+        footprint: square,
         rings,
-        flags: [corners, include_center, face_point, linked],
+        corners,
+        include_center,
+        face_point,
+        linked,
         target,
         ..
     } = request;
     let class_obj = cls.1;
-    let square = TileSquare::new([x as i32, y as i32], size);
     let mut ring = i32::from(!include_center);
     let mut searching = true;
     let mut location = [0.0f32; 3];
@@ -410,7 +410,7 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
                         .1,
                     );
                 }
-                Some([x as i32, y as i32])
+                Some(square.origin)
             }) else {
                 continue;
             };
@@ -418,7 +418,7 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
                 continue;
             }
             let search = if include_center {
-                SubTileSearch::Whole(TileSquare::new([tx, ty], size))
+                SubTileSearch::Whole(TileSquare::new([tx, ty], square.side))
             } else {
                 SubTileSearch::Approach { from: square, to: [tx, ty] }
             };

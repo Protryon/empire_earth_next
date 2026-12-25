@@ -298,7 +298,8 @@ fn remains_rise_to_a_minimum_height() {
     let (request, mut transform) = site.placement(Some(UnitHandle::fixture(2)));
     assert!(h.find_placement(&request, &mut transform.m, sim_world));
     spawn_placed_remains(&mut h, request, transform, sim_world);
-    assert_eq!(h.placements[0].flags, [false, false, false, false]);
+    let search = h.placements[0];
+    assert!(!search.corners && !search.include_center && !search.face_point && !search.linked);
     assert_eq!(h.placements[0].target, Some(UnitHandle::fixture(2)));
     assert_eq!(h.spawn_points.len(), 1);
     let (class, creator, m, _) = h.spawn_points[0];

@@ -145,11 +145,12 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
         point: position,
         unit: transport,
         class: None,
-        x,
-        y,
-        size,
+        footprint: crate::units::uu_tiles::TileSquare::new([x as i32, y as i32], size),
         rings: 1,
-        flags: [false, allow_water, false, true],
+        corners: false,
+        include_center: allow_water,
+        face_point: false,
+        linked: true,
         target: None,
     };
     let found = h.find_placement(&p, &mut t.m, sim_world);

@@ -225,11 +225,12 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
         point: [0.; 3],
         unit: None,
         class,
-        x: 7,
-        y: 6,
-        size: 2,
+        footprint: ee_sim::units::uu_tiles::TileSquare::new([7, 6], 2),
         rings: 1,
-        flags: [false; 4],
+        corners: false,
+        include_center: false,
+        face_point: false,
+        linked: false,
         target: None,
     };
     let mut matrix = [[0.; 4]; 4];

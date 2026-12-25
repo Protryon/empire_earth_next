@@ -95,8 +95,10 @@ fn a_moving_cargo_takes_a_free_placement_or_the_location() {
         sim_world
     ));
     assert_eq!(h.placements[0].point, [9., 8., 7.]);
-    assert_eq!((h.placements[0].x, h.placements[0].y), (4, 5));
-    assert_eq!(h.placements[0].flags, [false, true, false, true]);
+    let search = h.placements[0];
+    assert_eq!(search.footprint.origin, [4, 5]);
+    assert!(search.include_center && search.linked);
+    assert!(!search.corners && !search.face_point);
     // the mock's placement leaves z at -1
     assert_eq!(out[2], -1.0);
     let mut h = Mock::default();

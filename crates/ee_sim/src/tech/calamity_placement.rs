@@ -17,11 +17,12 @@ pub(super) fn search(
         point: [0.; 3],
         unit: unit.key(),
         class: None,
-        x,
-        y,
-        size,
+        footprint: crate::units::uu_tiles::TileSquare::new([x as i32, y as i32], size),
         rings: class.placement_range,
-        flags: [true, true, false, false],
+        corners: true,
+        include_center: true,
+        face_point: false,
+        linked: false,
         target: None,
     })
 }
@@ -84,9 +85,10 @@ mod tests {
             world.unit_classes_mut().insert(id, class);
         });
         let request = owner.inspect(read).unwrap();
-        assert_eq!((request.unit, request.size, request.rings), (Some(unit), 3, 8));
-        assert_eq!([request.x, request.y], tile);
-        assert_eq!(request.flags, [true, true, false, false]);
+        assert_eq!((request.unit, request.footprint.side, request.rings), (Some(unit), 3, 8));
+        assert_eq!(request.footprint.origin, tile.map(|v| v as i32));
+        assert!(request.corners && request.include_center);
+        assert!(!request.face_point && !request.linked);
         assert_eq!((request.class, request.target, request.point), (None, None, [0.; 3]));
     }
 

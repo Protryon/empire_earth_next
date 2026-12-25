@@ -102,11 +102,12 @@ impl Placement {
             point: [0.; 3],
             unit: self.unit,
             class: None,
-            x: self.x,
-            y: self.y,
-            size: self.size,
+            footprint: crate::units::uu_tiles::TileSquare::new([self.x as i32, self.y as i32], self.size),
             rings: self.rings,
-            flags: [self.corners, self.include_center, self.face_point, self.linked],
+            corners: self.corners,
+            include_center: self.include_center,
+            face_point: self.face_point,
+            linked: self.linked,
             target: None,
         };
         crate::units::uu_ffi::find_placement_of_in(owner, &request, matrix, sim_world)

@@ -516,10 +516,11 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     ));
     let find = h.finds[0];
     assert_eq!(
-        (find.x, find.size, find.rings, find.target, find.class),
+        (find.footprint.origin[0], find.footprint.side, find.rings, find.target, find.class),
         (12, 2, 5, Some(UnitHandle::fixture(1)), Some(UnitClassHandle::fixture(40)))
     );
-    assert_eq!(find.flags, [true, false, false, false], "a computer's search takes corners");
+    assert!(find.corners, "a computer's search takes corners");
+    assert!(!find.include_center && !find.face_point && !find.linked);
     // not placed: nothing
     let mut h = Mock { placed: false, ..base() };
     assert!(!produce_unit(
@@ -555,9 +556,10 @@ fn the_queued_goals_are_handed_on() {
     assert_eq!(h.reads, 3);
     assert_eq!(h.lines, [(u(9), [5, 6])]);
     let moved = h.finds.last().unwrap();
-    assert_eq!((moved.unit, moved.rings, moved.flags), (Some(UnitHandle::fixture(9)), 2, [true, true, true, false]));
+    assert_eq!((moved.unit, moved.rings), (Some(UnitHandle::fixture(9)), 2));
+    assert!(moved.corners && moved.include_center && moved.face_point && !moved.linked);
     assert_eq!(h.moved, [(tagged(80), [7., 0., 0.])]);
-    assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
+    assert_eq!((moved.footprint.origin, moved.point), ([3, 0], [4., 3., 0.]));
     assert_eq!(h.handed, [(u(9), tagged(80))]);
     assert_eq!(h.changed, [u(9)]);
     assert_eq!(h.starts, [(u(9), EEUnitActionID::kActionIdle)]);

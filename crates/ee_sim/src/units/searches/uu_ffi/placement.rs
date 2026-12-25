@@ -133,8 +133,9 @@ pub(in crate::units) fn place_at(
     let target_id = noted_unit(reader.0, p.target);
     let n = Note::begin(reader.0, 10);
     let class_id = if p.class.is_none() { -2 } else { search.class.unit_type().raw().into() };
-    n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
-    n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).i(target_id);
+    let [x, y] = p.footprint.origin;
+    n.p(p.point).i(unit_id).i(class_id).i(x.into()).i(y.into()).i(p.footprint.side.into()).i(p.rings.into());
+    n.b(p.corners).b(p.include_center).b(p.face_point).b(p.linked).i(target_id);
     let found = uu::find_placement(&mut reader.0, search, t, sim_world);
     n.b(found).m(&t.m);
     found
