@@ -738,6 +738,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     None => ws::SlotKind::Open,
                 },
             };
+            let open = ws::PlayerSlot::open(slot.index);
             slots.push(ws::PlayerSlot {
                 slot_index: slot.index,
                 kind,
@@ -747,7 +748,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 },
                 color_idx: slot.color.unwrap_or(slot.index),
                 ready: slot.ready,
-                ..ws::PlayerSlot::open(slot.index)
+                citizens: slot.starting_citizens.unwrap_or(open.citizens),
+                ..open
             });
         }
         let s = &staging.settings;
@@ -904,6 +906,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 };
                 self.slot(slot, SlotPatch { team: Some(team), ..Default::default() })
             }
+            // the original's per-slot starting citizens (the room keeps them, so every room update shows the choice)
+            A::SetSlotCitizens { slot, citizens } => {
+                self.slot(slot, SlotPatch { starting_citizens: Some(citizens.clamp(1, 20)), ..Default::default() })
+            }
             A::SetSlotColor { slot, color_idx } => {
                 self.slot(slot, SlotPatch { color: Some(color_idx), ..Default::default() })
             }
@@ -964,14 +970,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             A::LeaveGame => Some(LobbyAction::LeaveGame),
             // the page's, whose screens ask first ([`Self::ask_leave`])
             A::Logout => None,
-            // the original's citizens and observe options, join requests and chat commands are WON's; the page's tabs
+            // the original's observe option, join requests and chat commands are WON's; the page's tabs
             // are the shell's
-            A::SetSlotCitizens { .. }
-            | A::SetObserving { .. }
-            | A::ChatCommand { .. }
-            | A::SelectTab(_)
-            | A::Browse(_)
-            | A::AnswerJoin { .. } => None,
+            A::SetObserving { .. } | A::ChatCommand { .. } | A::SelectTab(_) | A::Browse(_) | A::AnswerJoin { .. } => {
+                None
+            }
         };
         if let Some(mut action) = action {
             if let LobbyAction::SetSettings(patch) = &mut action {

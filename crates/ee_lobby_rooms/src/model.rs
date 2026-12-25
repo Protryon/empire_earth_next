@@ -52,6 +52,8 @@ pub struct SlotState {
     pub has_files: bool,
     /// A saved game's seat taken by its player: the name it is kept for again when the player leaves.
     pub reserved: Option<String>,
+    /// port: the starting citizens the host set (none: the default).
+    pub starting_citizens: Option<u8>,
 }
 
 impl SlotState {
@@ -67,6 +69,7 @@ impl SlotState {
             ready: false,
             has_files: false,
             reserved: None,
+            starting_citizens: None,
         }
     }
 
@@ -279,6 +282,7 @@ impl Game {
             ready: computer || (slot.member().is_some() && slot.ready),
             has_files: computer || (slot.member().is_some() && slot.has_files),
             reserved_name: slot.reserved_name().map(str::to_owned),
+            starting_citizens: slot.starting_citizens,
         }
     }
 
