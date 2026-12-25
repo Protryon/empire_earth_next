@@ -253,10 +253,8 @@ impl TerrainRender {
                 }
             }
         }
-        let grid = terrain_water::water_texture_indices(height.wrapping_mul(width) as i32);
-        for (dst, src) in self.water_texture_indices.chunks_mut(WATER_GRID).zip(grid.iter()) {
-            dst.copy_from_slice(src);
-        }
+        self.water_texture_indices.clear();
+        self.water_texture_indices.extend(terrain_water::water_texture_indices(height.wrapping_mul(width) as i32));
         terrain.set_water_colors(ee_sim::terrain::ColorSetId(color_id), scale);
     }
 
@@ -317,7 +315,7 @@ impl TerrainRender {
         let plan = terrain_visible::update_visible_terrain(&input, viewport, orthographic);
         terrain.set_visible_tile_count(plan.num_visible_tiles);
         // the lists rebuilt (the water list from the animation frames)
-        self.water_materials = self.water_animation.clone();
+        self.water_materials.clone_from(&self.water_animation);
         // the terrain materials: the plan's textures in order (the map keeps a repeated texture's first index); the map
         // runs in the draw order: by id, or by rank when the order is pinned
         self.terrain_materials.clone_from(&plan.materials);

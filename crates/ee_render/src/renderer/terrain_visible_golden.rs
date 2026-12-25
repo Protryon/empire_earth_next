@@ -322,7 +322,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
         m.sets.push(Some(TerrainTextureSet::from_columns([gw, gh], cov, textures)));
         m.water_material_count = (gw * gh) as usize;
         let _scale = r.r(0.5, 3.0);
-        m.water_grid = water_texture_indices((gh * gw) as i32).into_iter().flatten().collect();
+        m.water_grid = water_texture_indices((gh * gw) as i32).collect();
     }
     let mode = r.next() % 3;
     let cell2 = (2 + r.next() % 5) as i32;

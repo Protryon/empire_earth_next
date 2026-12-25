@@ -107,8 +107,7 @@ fn the_water_state_reads_the_set_and_recolours_underwater_points() {
     assert_eq!(r.water_animation, [100, 101, 102, 110, 111, 112].map(tex));
     let index = terrain_mesh::water_color_index(0.5, -0.5, 3);
     assert_eq!(terrain.point(x, y).color_table_index as u32, colors[index as usize]);
-    let grid = terrain_water::water_texture_indices(6);
-    assert_eq!(r.water_texture_indices[5 * WATER_GRID + 7], grid[5][7]);
+    assert!(r.water_texture_indices.iter().copied().eq(terrain_water::water_texture_indices(6)));
 }
 
 fn viewport() -> GeViewport {
