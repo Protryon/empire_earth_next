@@ -50,9 +50,9 @@ struct SharedBuilt {
 /// One of the effects' shared plane models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectPlane {
-    /// On the ground, facing up (0x4e8df4).
+    /// On the ground, facing up.
     Ground,
-    /// Standing, facing -y (0x4e8df8, the 2D effects' quad).
+    /// Standing, facing -y (the 2D effects' quad).
     Standing,
 }
 

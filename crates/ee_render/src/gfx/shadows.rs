@@ -1,7 +1,5 @@
-//! The ground shadows' render object (`src/Empire Earth/Graphics Thread/EEROGroundShadows.cpp`, vtable 0x4413f0):
-//! the shared "StaticShadow" quad (`CreateShadowModel`, 0x511df8, made and released through a draw list) and the
-//! shadows' draws in the ground's pass (`RenderScene`, 0x51207f): the placed objects' (`DrawShadows`, 0x5121c8) and
-//! the units' (`DrawUnitShadows`, 0x5122bb), from the frame's render lists (`EERenderLists::mShadows2`, `mUnits2`).
+//! The ground shadows: the "StaticShadow" quad that they share (made and released through a draw list) and their draws
+//! in the ground's pass, the placed objects' and the units', from the frame's render lists.
 //!
 //! Drawn only (the renderer's thread).
 
@@ -18,9 +16,9 @@ use crate::gfx::ro_media;
 use crate::renderer::built_models::{BuiltModelId, ModelCounts};
 use ee_sim::geom::model_handle::ModelHandle;
 
-/// `kShadowHeight`: the shadows' lift over the ground (.rdata 0x4413e4).
+/// `kShadowHeight`: the shadows' lift over the ground (.rdata).
 const SHADOW_HEIGHT: f32 = 0.01;
-/// `kShadowFade`: a unit's shadow shrinks by this per unit of height (.rdata 0x4413e8).
+/// `kShadowFade`: a unit's shadow shrinks by this per unit of height (.rdata).
 const SHADOW_FADE: f32 = 0.1;
 
 /// One placed object's shadow (`EERenderLists::mShadows2`: its texture key and `EERenderShadow`).
@@ -67,7 +65,7 @@ pub struct EeGfxShadowGround<'a> {
     pub tile_water: &'a dyn Fn(u32, u32) -> Option<u8>,
 }
 
-/// `CreateShadowModel` (0x511df8): a unit square in the ground plane, white, opaque, two triangles.
+/// `CreateShadowModel`: a unit square in the ground plane, white, opaque, two triangles.
 pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
     let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "StaticShadow", 1);
     x.model_reference(model);
@@ -85,22 +83,22 @@ pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
     model
 }
 
-/// `ReleaseShadowModel` (0x512513).
+/// `ReleaseShadowModel`.
 pub fn release_shadow_model(x: &mut DrawList) {
     let model = x.media(|m| ro_media::model(m.shadow_model.take()));
-    if !model.is_null() {
+    if !model.is_none() {
         x.model_dereference(model);
     }
 }
 
-/// `RenderScene` (0x51207f)'s shadows: the placed objects', then the units'. The shared quad is made with the media.
+/// `RenderScene`'s shadows: the placed objects', then the units'. The shared quad is made with the media.
 pub fn draw(x: &mut DrawList, shadows: &[EeGfxShadow], units: &[EeGfxUnitShadow], ground: &EeGfxShadowGround<'_>) {
     let quad = x.media(|m| m.shadow_model);
     draw_shadows(x, quad, shadows);
     draw_unit_shadows(x, quad, units, |p| over_space(ground, p));
 }
 
-/// `DrawShadows` (0x5121c8): each shadow with a positive scale as the quad just above its location.
+/// `DrawShadows`: each shadow with a positive scale as the quad just above its location.
 fn draw_shadows(x: &mut DrawList, quad: Option<BuiltModelId>, shadows: &[EeGfxShadow]) {
     let mut t = GeTransformation::IDENTITY;
     for s in shadows {
@@ -113,7 +111,7 @@ fn draw_shadows(x: &mut DrawList, quad: Option<BuiltModelId>, shadows: &[EeGfxSh
     }
 }
 
-/// `DrawUnitShadows` (0x5122bb): each unit's shadow (its own model or the quad) on the ground under it, turned to its
+/// `DrawUnitShadows`: each unit's shadow (its own model or the quad) on the ground under it, turned to its
 /// heading and shrunk by its height (none from 10 up); not for submerged units or units over space (`over_space`).
 fn draw_unit_shadows(
     x: &mut DrawList,
@@ -157,7 +155,7 @@ fn draw_unit_shadows(
     }
 }
 
-/// `GetIsOverSpace` (0x51246b): on a space map, a space tile (water info 0x80) or off the mesh.
+/// `GetIsOverSpace`: on a space map, a space tile (water info 0x80) or off the mesh.
 fn over_space(s: &EeGfxShadowGround<'_>, p: &Ge3DPoint) -> bool {
     if !s.space_map {
         return false;

@@ -773,6 +773,23 @@ December 24, on `rust-sim-rmap-kinds`.
 - `rmap_ids.rs` is gone: but for two of its bits, nothing used it.
 - A test laid out an object of kind 9 to see it skipped. The type cannot hold one, so that line is gone.
 
+## The notes of a unit's update, the dry orders, and the way a plane turns
+
+December 25, on `rust-sim-ops`.
+
+| Was | Now |
+| --- | --- |
+| An operation of a unit's update in the state digest: a bare number where it is noted, and a list of the same numbers in `update.rs`'s tests | `UpdateNote`, `StoreNote` (`units/notes.rs`); `Notes::action` takes an `ActionNote` |
+| The 95 events that the dry host logs, and the numbers of a goal's constructor (`units/dry.rs`) | `DryEvent`, `DryConstructor` |
+| The 22 group commands of the sweep (`units/group_sweep.rs`) | `SweepBody` |
+| `current_physics_order`, a `u32` with 0, 1 or 5 | `TurnOrder` (`world/unit_fields.rs`): left, right, ahead |
+
+- The digests, the USGC record and a save keep their numbers.
+- A unit with another turn than these three does not load.
+- `ui_host/screen_numbers.rs` and `commands/game_actions_numbers.rs` stay: only tests use them, and they are the format
+  of the golden files.
+- `current_physics_action` is still a number.
+
 ## Thirtieth round: the types of the messages
 
 December 24, on `rust-sim-message-kinds`.

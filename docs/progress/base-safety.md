@@ -51,6 +51,23 @@ The census counts one more in tests: `config_tests.rs` compares our integer read
 
 `fp::set_rounding(mode)` was a safe function that could set a mode under which Rust's arithmetic is undefined. Every caller passed 0. The public function is now `fp::round_to_nearest()`. The unit test still sets the other modes through the private function.
 
+### December 24: from 25 blocks to 16
+
+| Was | Blocks | Now |
+| --- | ---: | --- |
+| `game_file.rs` `FindFirstFileA`, `FindNextFileA`, `FindClose` | 3 | Deleted. The search that Linux and macOS use reads the directory on Windows too, so all sort alike. It also mends a fault found by reading: the Windows calls gave a name in the code page of the machine, and everything else takes a path for UTF-8, so a save, scenario or campaign with a letter outside ASCII was not listed, or was listed and could not be opened. |
+| `net_info.rs` `getnameinfo` | 2 | Deleted. It ran when a name did not resolve and was a dotted address, which resolves unless spaces stand around it, and it then refused an address without a name. Now the address is read first. |
+| `fp.rs` `_controlfp(0, 0)`, `fegetround` | 2 | Deleted. `round_to_nearest` sets the mode without asking for it first. |
+| `error/mod.rs` breakpoint instruction | 1 | Deleted. `abort` follows it and stops in a debugger as well. On Linux and macOS the trap ended the process before the report of an abort (EE-SIM's stack) was written. |
+| `thread.rs` `SetThreadPriority` for another thread (Windows) | 1 | Deleted: a thread gives itself its priority (base-globals.md) |
+| `config_tests.rs` `strtoll`, a test | 1 | The numbers that it gave stand in the test |
+
+What is left, all of it calls that neither std nor a crate in the lock file offers: `MessageBoxA`, `OutputDebugStringA`,
+`GetUserDefaultLangID`, `SetStdHandle`; `timeBeginPeriod`, `timeEndPeriod`, `GetLocalTime`, `localtime_r`; the priority of the
+calling thread on Windows and macOS; `WSAIoctl`; `_controlfp`, `fesetround`; the Dock icon; and `CoInitialize`, `CoUninitialize`
+around each thread. That pair may be needless, since the libraries for sound and file dialogs start COM themselves. It takes
+a run on Windows without it to know.
+
 ### Kept in ee_game_platform
 
 | Place | Blocks | Verdict |

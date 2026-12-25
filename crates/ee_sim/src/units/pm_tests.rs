@@ -19,6 +19,7 @@ use crate::ids::{TileHandle, UnitHandle};
 use crate::units::physics::{self, EeUnitsSpeedIn};
 use crate::units::pm::*;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::TurnOrder;
 
 #[derive(Default)]
 struct MockUnit {
@@ -1070,14 +1071,14 @@ fn the_sea_animal_circles_until_order_five() {
     let mut w = World::new();
     let a = w.add(at(3.0, 3.0, -0.5, 0.0), 1.0);
     w.u(a).cx.angular_velocity.yaw = 0.5;
-    w.u(a).cx.current_physics_order = 0;
+    w.u(a).cx.current_physics_order = TurnOrder::Left;
     let view = w.view_of(a);
     let from = Ge3DPoint::default();
     let (left, rate, heading) = turn_toward(&mut w.ctx(), Kind::SeaAnimal, view, from, from, false, sim_world);
     assert_eq!(left, 0.0);
     assert_eq!(rate.to_bits(), (0.5f32 - 3.0 * 0.025).to_bits());
     assert_eq!(heading.to_bits(), (rate * 0.025 + 0.0).to_bits());
-    w.u(a).cx.current_physics_order = 1;
+    w.u(a).cx.current_physics_order = TurnOrder::Right;
     let (_, rate, _) = turn_toward(&mut w.ctx(), Kind::AirAnimal, view, from, from, false, sim_world);
     assert_eq!(rate.to_bits(), (3.0f32 * 0.025 + 0.5).to_bits());
     // the airplane turns steadily (noted as kind 7), the spaceship too
@@ -1904,7 +1905,7 @@ fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[UnitHa
     for &id in ships {
         w.u(id).goal_kind = Some(EEUnitGoalKind::kGoalLocation);
         if kind == Kind::Spaceship {
-            w.u(id).cx.current_physics_order = 5;
+            w.u(id).cx.current_physics_order = TurnOrder::Ahead;
         }
         let ship = w.view_of(id);
         step0(&mut w.ctx(), kind, ship, sim);

@@ -63,7 +63,6 @@ fn facts() -> EeGfxGraphicFacts {
         param6: 0.0,
         param7: 0.25,
         duration: 1000,
-        has_object: true,
         alpha_ref: 0.75,
         tick_time: 100.0,
         has_linked1: true,
@@ -163,7 +162,7 @@ fn the_draw_stretches_the_model() {
         [
             "alpharef 0.75",
             "zbuffer 2",
-            "blend 4 5",
+            "blend SrcAlpha InvSrcAlpha",
             "shading 0",
             "lighting White",
             "own texture",
@@ -173,11 +172,11 @@ fn the_draw_stretches_the_model() {
         ]
     );
     // additive under flag 2, with the fog factor at the beam; without a graphic object the alpha reference is 0
-    let g = EeGfxGraphicFacts { flag2: true, has_object: false, ..facts() };
+    let g = EeGfxGraphicFacts { flag2: true, alpha_ref: 0.0, ..facts() };
     let x = draw(&r, &g, &TestPictures::default());
     assert_eq!(
         &x.calls[..7],
-        ["alpharef 0", "zbuffer 2", "blend 1 1", "shading 0", "lighting White", "own texture", "fogfactor 3 4 0 1"]
+        ["alpharef 0", "zbuffer 2", "blend One One", "shading 0", "lighting White", "own texture", "fogfactor 3 4 0 1"]
     );
 }
 

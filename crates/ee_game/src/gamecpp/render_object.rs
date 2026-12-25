@@ -17,7 +17,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::frame::capture;
-use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
+use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost, HiddenUnits};
 use ee_render::frame::game_scene::{GameScene, SceneEnvironment};
 use ee_render::frame::render_lists::{FrameLists, Layer, ListLine, RenderGhost, RenderObject, RenderUnit, UnitSlot};
 use ee_render::frame::scene::{self, EeGfxSceneClocks};
@@ -127,7 +127,7 @@ struct FrameInfo<'a> {
 /// What a filling reads of the renderer's scene, copied once the frame's clocks and camera are set.
 #[derive(Clone, Copy, Default)]
 struct FillScene {
-    show_hidden: i32,
+    hidden_units: HiddenUnits,
     camera_yaw: f32,
     sea_level: f32,
     sway: u32,
@@ -140,7 +140,7 @@ impl FillScene {
     fn of(scene: &GameScene) -> FillScene {
         let env = &scene.environment.env;
         FillScene {
-            show_hidden: env.show_hidden_units,
+            hidden_units: env.hidden_units,
             camera_yaw: env.camera_yaw,
             sea_level: env.sea_level,
             sway: scene.clocks.sway.clock,
@@ -313,15 +313,10 @@ pub fn frame_clocks_and_camera(
     g.set_scene_viewport(&game);
     camera.frame.publish(game);
     let direction = camera_direction(sim_world);
-    let wind = sim_world.world_record.wind_direction;
-    let wind_direction = [wind.x, wind.y, wind.z];
     let environment = &mut g.renderer().game_scene_mut().environment;
     environment.env.camera_yaw = um::um_arctan2(-direction.x, direction.y);
-    environment.env.direction = wind_direction;
     environment.env.sea_level = 0.0;
-    environment.env.b8c = false;
     let changed = environment.env.time_of_day != time_of_day;
-    environment.env.time_of_day_changed = changed;
     if changed {
         let ambient = environment.ambient;
         // the blend of the 17 key frames, the lit direction and the prelit colour: ee_gfx scene.rs
@@ -344,15 +339,15 @@ pub fn frame_clocks_and_camera(
         env.unit_ambient_intensity = light.unit_ambient_intensity;
         env.prelit_color = prelit;
         env.dim_prelit_color = rgb(light.dim_prelit);
-        env.color54 = prelit;
+        env.cloud_color = prelit;
     }
     if (changed || step.fade_changed) && camera.following() {
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = g.renderer().gather_terrain_lights(rows);
         super::ro_views::te_terrain_lights(g, lights);
     }
-    let hidden = super::global_objects::with_settings(|p| p.l5bc);
-    g.renderer().game_scene_mut().environment.env.show_hidden_units = hidden;
+    let hidden = super::global_objects::with_settings(|p| p.hidden_units);
+    g.renderer().game_scene_mut().environment.env.hidden_units = hidden;
     camera.set_scene_current(true);
 }
 
@@ -441,7 +436,7 @@ pub fn queue_effects(
 /// The sky's lights for the wgpu sky pass: the light fade and the clouds' colour.
 #[cfg(not(test))]
 pub(crate) fn sky_lights(scene: &GameScene) -> (f32, EeGfxColor) {
-    (scene.environment.fade.light_fade, color(scene.environment.env.color54))
+    (scene.environment.fade.light_fade, color(scene.environment.env.cloud_color))
 }
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
@@ -662,10 +657,10 @@ fn unit_opacity(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_render::camera::GameCamera,
     candidate: &DrawnUnit,
-    show_hidden: i32,
+    hidden_units: HiddenUnits,
     sim_world: &ee_sim::World,
 ) -> ee_render::frame::fill::UnitOpacity {
-    let mut seen = super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden, sim_world);
+    let mut seen = super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, hidden_units, sim_world);
     if presentation::hears(ViewEvent::UnitOpacity) {
         let unit = sim_world.script_unit(candidate.unit);
         let opacity = presentation::ask_number(sim_world, ViewEvent::UnitOpacity, &[unit], seen.opacity);
@@ -701,7 +696,7 @@ fn fill_live(
     }
     let unit = candidate.unit;
     let complex = candidate.complex;
-    let seen = unit_opacity(owner, camera, candidate, info.scene.show_hidden, sim_world);
+    let seen = unit_opacity(owner, camera, candidate, info.scene.hidden_units, sim_world);
     let layer = Layer::drawn(seen.translucent);
     if let Some(counts) = &mut info.ambient {
         if candidate.tree || complex.is_none() {
@@ -1038,7 +1033,7 @@ fn fill_ghost_records(
         lists.ghosts.push(RenderGhost {
             unit,
             heights: std::array::from_fn(|x| std::array::from_fn(|y| g.heights[x * 12 + y])),
-            cells: g.footprint.map(|row| row.map(u8::from)),
+            usable: g.footprint,
             tile_x: g.tile_x,
             tile_y: g.tile_y,
             land_building: uc.is_land_building_class,
@@ -1238,7 +1233,7 @@ pub(crate) fn fill_render_lists(
     super::picker::reset(owner);
     let sight = super::map::Sight::capture(player, sim_world);
     let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
-    for [y, first, last] in rows {
+    for ee_render::renderer::terrain_volume::TileRow { y, first, last } in rows {
         for x in first..=last {
             let tile =
                 crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64, y as i64, sim_world);

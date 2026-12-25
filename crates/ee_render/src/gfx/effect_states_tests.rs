@@ -107,7 +107,6 @@ fn queued(kind: GraphicKind) -> QueuedEffect {
             param3: 2.0,
             param4: 1.0,
             duration: 1000,
-            has_object: true,
             has_effect: true,
             alpha: 1.0,
             alpha_ref: 0.25,
@@ -118,7 +117,7 @@ fn queued(kind: GraphicKind) -> QueuedEffect {
             ..Default::default()
         },
         parts: vec![Default::default(); 2],
-        marching_grounds: vec![EeGfx2DPoint { has: true, ..Default::default() }; 4],
+        marching_grounds: vec![Some(Ge3DPoint::default()); 4],
     }
 }
 

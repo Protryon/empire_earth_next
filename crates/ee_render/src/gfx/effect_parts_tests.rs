@@ -3,7 +3,6 @@
 use super::*;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_record::{own, EffectState};
-use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::LogRaster;
@@ -78,8 +77,8 @@ impl PartsHost for Host {
             p.draw_frame = p.frame;
         }
     }
-    fn part_follow(&mut self, i: u32) -> EeGfx2DPoint {
-        EeGfx2DPoint { has: self.follow, point: Ge3DPoint { x: 10.0 + i as f32, y: 0.0, z: 2.0 } }
+    fn part_follow(&mut self, i: u32) -> Option<Ge3DPoint> {
+        self.follow.then_some(Ge3DPoint { x: 10.0 + i as f32, y: 0.0, z: 2.0 })
     }
     fn max_hit_points(&mut self) -> i32 {
         self.max
@@ -99,7 +98,6 @@ fn facts() -> EeGfxGraphicFacts {
         duration: 1000,
         tick_seconds: 0.1,
         tick_time: 100.0,
-        has_object: true,
         alpha_ref: 0.25,
         has_unit: true,
         unit_hit_points: 2,

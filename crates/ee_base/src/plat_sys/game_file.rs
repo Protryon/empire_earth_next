@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 
 pub use crate::plat_core::path::native_path;
 use crate::plat_sys::text_mode::{filter_crlf, translate_mode};
-#[cfg(unix)]
 use crate::plat_sys::wildcard::{compare_no_case, wildcard_match};
 
 /// Win32's file attribute bits, as [`attributes`] reports them.
@@ -477,58 +476,29 @@ impl FindEntry {
 
 /// A directory search in progress, as Win32's `FindFirstFile` / `FindNextFile` walk one: the entries matching a
 /// pattern (`dir\*.txt`; `*` and `?` match any case), `.` and `..` included, in NTFS's order (ASCII case-insensitive,
-/// then by bytes). Windows: the system's own search; POSIX: the matching entries read when the search starts.
+/// then by bytes). They are read when the search starts.
 #[derive(Debug)]
 pub struct Search {
-    #[cfg(unix)]
     entries: std::vec::IntoIter<FindEntry>,
-    #[cfg(windows)]
-    handle: windows::FindHandle,
 }
 
 impl Search {
     /// Starts a search -> the search and its first entry; `ERROR_FILE_NOT_FOUND` when nothing matches,
     /// `ERROR_PATH_NOT_FOUND` when the directory is missing.
     pub fn first(pattern: &[u8]) -> io::Result<(Search, FindEntry)> {
-        #[cfg(unix)]
-        {
-            let mut entries = posix_find(pattern)?.into_iter();
-            let first = entries.next().ok_or_else(|| coded_error(io::ErrorKind::NotFound, win32::FILE_NOT_FOUND))?;
-            Ok((Search { entries }, first))
-        }
-        #[cfg(windows)]
-        {
-            let (handle, first) = windows::FindHandle::first(pattern)?;
-            Ok((Search { handle }, first))
-        }
+        let mut entries = find(pattern)?.into_iter();
+        let first = entries.next().ok_or_else(|| coded_error(io::ErrorKind::NotFound, win32::FILE_NOT_FOUND))?;
+        Ok((Search { entries }, first))
     }
 
     /// The next entry, `None` past the last.
-    pub fn next_entry(&mut self) -> io::Result<Option<FindEntry>> {
-        #[cfg(unix)]
-        {
-            Ok(self.entries.next())
-        }
-        #[cfg(windows)]
-        {
-            self.handle.next()
-        }
+    pub fn next_entry(&mut self) -> Option<FindEntry> {
+        self.entries.next()
     }
 }
 
-/// The entries a search of `pattern` finds (see [`Search`]). `NotFound` when nothing matches.
+/// The entries a search of `pattern` finds, sorted (see [`Search`]). `NotFound` when nothing matches.
 pub fn find(pattern: &[u8]) -> io::Result<Vec<FindEntry>> {
-    let (mut search, first) = Search::first(pattern)?;
-    let mut entries = vec![first];
-    while let Some(entry) = search.next_entry()? {
-        entries.push(entry);
-    }
-    Ok(entries)
-}
-
-/// The POSIX search: the matching entries of the directory, sorted.
-#[cfg(unix)]
-fn posix_find(pattern: &[u8]) -> io::Result<Vec<FindEntry>> {
     let not_found = || coded_error(io::ErrorKind::NotFound, win32::FILE_NOT_FOUND);
     if pattern.is_empty() {
         return Err(not_found());
@@ -543,92 +513,36 @@ fn posix_find(pattern: &[u8]) -> io::Result<Vec<FindEntry>> {
         return Err(not_found()); // FindFirstFile("dir\") fails
     }
     let directory = resolve(&directory)?;
-    let read_dir = std::fs::read_dir(&directory).map_err(|e| match errno_of(&e) {
-        Some(libc::ENOENT | libc::ENOTDIR) => coded_error(io::ErrorKind::NotFound, win32::PATH_NOT_FOUND),
+    let read_dir = std::fs::read_dir(&directory).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => {
+            coded_error(io::ErrorKind::NotFound, win32::PATH_NOT_FOUND)
+        }
         _ => e,
     })?;
     let wild = name.iter().any(|&c| c == b'*' || c == b'?');
     let mut entries = Vec::new();
-    let mut push = |entry_name: &[u8], full_path: &Path| {
+    let mut push = |entry_name: &[u8], metadata: &dyn Fn() -> io::Result<Metadata>| {
         let matched = if wild { wildcard_match(name, entry_name) } else { name.eq_ignore_ascii_case(entry_name) };
         if !matched || entry_name.len() >= MAX_PATH {
             return;
         }
         // a dangling link is left out
-        if let Ok(meta) = std::fs::metadata(full_path) {
+        if let Ok(meta) = metadata() {
             entries.push(FindEntry { name: entry_name.to_vec(), attributes: attributes_of(&meta, entry_name) });
         }
     };
-    push(b".", &directory);
-    push(b"..", &directory.join(".."));
+    push(b".", &|| std::fs::metadata(&directory));
+    push(b"..", &|| std::fs::metadata(directory.join("..")));
     for item in read_dir.flatten() {
-        push(item.file_name().as_encoded_bytes(), &item.path());
+        // Windows lists an entry with its attributes; elsewhere they are the link's target's
+        let metadata = || if cfg!(windows) { item.metadata() } else { std::fs::metadata(item.path()) };
+        push(item.file_name().as_encoded_bytes(), &metadata);
     }
     entries.sort_by(|a, b| compare_no_case(&a.name, &b.name).then_with(|| a.name.cmp(&b.name)));
     if entries.is_empty() {
         return Err(not_found());
     }
     Ok(entries)
-}
-
-/// Windows: the system's directory search (`FindFirstFileA`: the game's ANSI paths, the short names and NTFS's
-/// order as the original saw them), the handle owned and closed on drop.
-#[cfg(windows)]
-mod windows {
-    use super::FindEntry;
-    use std::io;
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::{FindClose, FindFirstFileA, FindNextFileA, WIN32_FIND_DATAA};
-
-    /// The handle's number, not a pointer to anything here: any thread may use a search handle, and [`Self::next`] takes
-    /// `&mut self`, so one uses it at a time.
-    #[derive(Debug)]
-    pub(super) struct FindHandle(isize);
-
-    fn entry(data: &WIN32_FIND_DATAA) -> FindEntry {
-        let name: Vec<u8> = data.cFileName.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
-        FindEntry { name, attributes: data.dwFileAttributes }
-    }
-
-    impl FindHandle {
-        pub(super) fn first(pattern: &[u8]) -> io::Result<(FindHandle, FindEntry)> {
-            let end = pattern.iter().position(|&c| c == 0).unwrap_or(pattern.len());
-            let pattern = std::ffi::CString::new(&pattern[..end]).expect("no NUL before the end");
-            // SAFETY: `pattern` is NUL-terminated; `data` is a local `WIN32_FIND_DATAA` (plain data, zero is valid)
-            unsafe {
-                let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
-                let handle = FindFirstFileA(pattern.as_ptr().cast(), &mut data);
-                if handle == INVALID_HANDLE_VALUE {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok((FindHandle(handle as isize), entry(&data)))
-            }
-        }
-
-        pub(super) fn next(&mut self) -> io::Result<Option<FindEntry>> {
-            // SAFETY: the handle is a live search handle; `data` is a local `WIN32_FIND_DATAA` (zero is valid); the
-            // error is read on the same thread right after
-            unsafe {
-                let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
-                if FindNextFileA(self.0 as HANDLE, &mut data) != 0 {
-                    return Ok(Some(entry(&data)));
-                }
-                if GetLastError() == ERROR_NO_MORE_FILES {
-                    return Ok(None);
-                }
-                Err(io::Error::last_os_error())
-            }
-        }
-    }
-
-    impl Drop for FindHandle {
-        fn drop(&mut self) {
-            // SAFETY: the handle is a live search handle that only this object owns, closed once
-            unsafe {
-                FindClose(self.0 as HANDLE);
-            }
-        }
-    }
 }
 
 // ------------------------------------------------------------------------------------------- streams
@@ -897,7 +811,7 @@ mod tests {
         assert_eq!(code(find(&join(&game, "none\\*.*"))), win32::PATH_NOT_FOUND);
         let (mut search, first) = Search::first(&join(&game, "c.dat")).unwrap();
         assert_eq!(first.name, b"c.dat");
-        assert_eq!(search.next_entry().unwrap(), None);
+        assert_eq!(search.next_entry(), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

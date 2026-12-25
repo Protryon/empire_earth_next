@@ -13,6 +13,7 @@ use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+use ee_sim::world::unit_fields::TurnOrder;
 use ee_sim::{
     ai::{
         llm::{ClientConfig, LlmRequest, LlmRequestId, ReplyCheckpoint, ReplyReplay},
@@ -1634,12 +1635,12 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let store = WorldStore::new(world);
     store.update(|world| world.restore_gameplay_seed(123));
-    for (x, side) in [(0, Some(0)), (11, Some(1)), (5, None)] {
+    for (x, side) in [(0, Some(TurnOrder::Left)), (11, Some(TurnOrder::Right)), (5, None)] {
         store.update(|world| {
             let plane = world.units_mut().get_mut(key).unwrap();
             plane.rts.tile_xy.get_or_insert_default()[0] = x;
             plane.physical_model.location.m[0][3] = x as f32 + 0.5;
-            plane.complex.current_physics_order = 99;
+            plane.complex.current_physics_order = TurnOrder::Ahead;
         });
         store.update(|sim_world| airplane_circle_side(&store, Some(handle), sim_world));
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.current_physics_order);
@@ -1647,7 +1648,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
             assert_eq!(order, chosen);
             assert_eq!(store.inspect(|world| world.gameplay_seed()), 123);
         } else {
-            assert!(order <= 1);
+            assert_ne!(order, TurnOrder::Ahead);
             assert_ne!(store.inspect(|world| world.gameplay_seed()), 123);
         }
     }

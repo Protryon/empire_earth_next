@@ -142,36 +142,34 @@ impl Case {
         let world = unit_bar_point(t, bar, scale);
         let screen = screen_point(&self.vp, self.ortho, world);
         let origin = bar_origin(screen, row, &self.sizes);
-        let b = unit_bar(origin, f, &self.sizes);
-        let r = b.rects;
-        match b.kind {
-            0 => {
-                self.rect("fg", &r[0]);
+        match unit_bar(origin, f, &self.sizes) {
+            Bar::Full(all) => {
+                self.rect("fg", &all.body);
                 self.colours("fg", [c, BORDER, c, c]);
                 self.draw("fg");
-                self.rect("bg", &r[1]);
+                self.rect("bg", &all.end);
                 self.colours("bg", [BORDER, c, c, c]);
                 self.draw("bg");
             }
-            1 => {
-                self.rect("fg", &r[0]);
+            Bar::Partial { filled, empty } => {
+                self.rect("fg", &filled.body);
                 self.colours("fg", [c, BORDER, c, c]);
-                self.rect("bg", &r[1]);
+                self.rect("bg", &filled.end);
                 self.colours("bg", [BORDER, c, c, c]);
                 self.draw("bg");
                 self.draw("fg");
-                self.rect("fg", &r[2]);
+                self.rect("fg", &empty.body);
                 self.colours("fg", [back, BORDER, back, back]);
-                self.rect("bg", &r[3]);
+                self.rect("bg", &empty.end);
                 self.colours("bg", [BORDER, back, back, back]);
                 self.draw("bg");
                 self.draw("fg");
             }
-            _ => {
-                self.rect("fg", &r[0]);
+            Bar::Empty(all) => {
+                self.rect("fg", &all.body);
                 self.colours("fg", [back, BORDER, back, back]);
                 self.draw("fg");
-                self.rect("bg", &r[1]);
+                self.rect("bg", &all.end);
                 self.colours("bg", [BORDER, back, back, back]);
                 self.draw("bg");
             }
@@ -279,20 +277,19 @@ fn rounits_match_the_cpp_golden() {
             c.colours("fg", [BAR; 4]);
             c.colours("bg", [BAR_BACK; 4]);
             let screen = screen_point(&c.vp, c.ortho, object_bar_point(location, bar, scale));
-            let b = object_bar(screen, health, &c.sizes);
-            match b.kind {
-                0 => {
-                    c.rect("fg", &b.rects[0]);
+            match object_bar(screen, health, &c.sizes) {
+                Bar::Full(all) => {
+                    c.rect("fg", &all);
                     c.draw("fg");
                 }
-                1 => {
-                    c.rect("fg", &b.rects[0]);
+                Bar::Partial { filled, empty } => {
+                    c.rect("fg", &filled);
                     c.draw("fg");
-                    c.rect("bg", &b.rects[1]);
+                    c.rect("bg", &empty);
                     c.draw("bg");
                 }
-                _ => {
-                    c.rect("bg", &b.rects[0]);
+                Bar::Empty(all) => {
+                    c.rect("bg", &all);
                     c.draw("bg");
                 }
             }

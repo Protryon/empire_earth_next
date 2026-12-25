@@ -15,29 +15,33 @@ use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
 use ee_data::known;
 
-/// The bodies (the record's first word).
-pub const SWEEP_ATTACK_GROUND: u32 = 1;
-pub const SWEEP_PATROL: u32 = 2;
-pub const SWEEP_GATHER: u32 = 3;
-pub const SWEEP_REPAIR: u32 = 4;
-pub const SWEEP_ADD_PATROL_POINT: u32 = 5;
-pub const SWEEP_ATTACK_UNIT: u32 = 6;
-pub const SWEEP_HEAL_UNIT: u32 = 7;
-pub const SWEEP_PATH_TO: u32 = 8;
-pub const SWEEP_DROPOFF_RESOURCE: u32 = 9;
-pub const SWEEP_BUILD_WALL: u32 = 10;
-pub const SWEEP_UNLOAD_TRANSPORT: u32 = 11;
-pub const SWEEP_BUILD_UNIT: u32 = 12;
-pub const SWEEP_SMART_FARMERS: u32 = 13;
-pub const SWEEP_CAST_CALAMITY: u32 = 14;
-pub const SWEEP_SET_AIRPORT_COMMAND: u32 = 15;
-pub const SWEEP_SET_RALLY_GOAL: u32 = 16;
-pub const SWEEP_CLEAR_AIRPORT_COMMANDS: u32 = 17;
-pub const SWEEP_STOP_ACTIVE_GROUP: u32 = 18;
-pub const SWEEP_LOAD_GARRISON: u32 = 19;
-pub const SWEEP_LOAD_TRANSPORT: u32 = 20;
-pub const SWEEP_RESEARCH_TECHNOLOGY: u32 = 21;
-pub const SWEEP_HACK_A_NEW_UNIT: u32 = 22;
+/// The group command a case runs, with its number in the record (the first word).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SweepBody {
+    #[default]
+    AttackGround = 1,
+    Patrol = 2,
+    Gather = 3,
+    Repair = 4,
+    AddPatrolPoint = 5,
+    AttackUnit = 6,
+    HealUnit = 7,
+    PathTo = 8,
+    DropoffResource = 9,
+    BuildWall = 10,
+    UnloadTransport = 11,
+    BuildUnit = 12,
+    SmartFarmers = 13,
+    CastCalamity = 14,
+    SetAirportCommand = 15,
+    SetRallyGoal = 16,
+    ClearAirportCommands = 17,
+    StopActiveGroup = 18,
+    LoadGarrison = 19,
+    LoadTransport = 20,
+    ResearchTechnology = 21,
+    HackANewUnit = 22,
+}
 
 /// The record's tag ("USGC").
 pub const SWEEP_TAG: u32 = 0x4347_5355;
@@ -54,7 +58,7 @@ const NO_CLASS: i32 = 0x7fff;
 /// One case: the body and its arguments (`SweepCase`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SweepCase {
-    pub body: u32,
+    pub body: SweepBody,
     /// which selection (the record's)
     pub selection: u32,
     /// Attack Ground's, Add Patrol Point's, Path To's, ... point
@@ -178,7 +182,7 @@ pub fn player_cases(
         }
         let mut c = SweepCase { selection: s as u32, ..SweepCase::default() };
         // Attack Ground at the first unit's tile (else, or off the map: the map's centre) and at the map's centre
-        c.body = SWEEP_ATTACK_GROUND;
+        c.body = SweepBody::AttackGround;
         let first_tile = units.first().and_then(|&id| tile_of(id));
         let on = first_tile.is_some_and(|(x, y)| x >= 0 && y >= 0 && on_map(x, y));
         let center = (w.map_size / 2) as f32 + 0.5;
@@ -193,13 +197,13 @@ pub fn player_cases(
         c.y = center;
         run(&c, units)?;
         // Add Patrol Point at the same two points
-        c.body = SWEEP_ADD_PATROL_POINT;
+        c.body = SweepBody::AddPatrolPoint;
         run(&c, units)?;
         c.x = fx;
         c.y = fy;
         run(&c, units)?;
         // Path To at the same two points, with no flag and with all four (facing 0.75)
-        c.body = SWEEP_PATH_TO;
+        c.body = SweepBody::PathTo;
         for f in 0..2 {
             c.flags = if f == 1 { 0xf } else { 0 };
             c.facing = if f == 1 { 0.75 } else { 0.0 };
@@ -212,7 +216,7 @@ pub fn player_cases(
         }
         c.flags = 0;
         c.facing = 0.0;
-        c.body = SWEEP_PATROL;
+        c.body = SweepBody::Patrol;
         c.x = 0.0;
         c.y = 0.0;
         for &t in &targets {
@@ -222,12 +226,12 @@ pub fn player_cases(
         // Gather, Repair and Attack Unit, each plain and queued
         for q in 0..2 {
             c.queued = q != 0;
-            c.body = SWEEP_GATHER;
+            c.body = SweepBody::Gather;
             for &t in &gather_targets {
                 c.target = t;
                 run(&c, units)?;
             }
-            c.body = SWEEP_REPAIR;
+            c.body = SweepBody::Repair;
             for &t in &targets[1..] {
                 if is_point(t) {
                     continue;
@@ -235,7 +239,7 @@ pub fn player_cases(
                 c.target = t;
                 run(&c, units)?;
             }
-            c.body = SWEEP_ATTACK_UNIT;
+            c.body = SweepBody::AttackUnit;
             let mut attack: Vec<i32> = targets[1..].to_vec();
             attack.extend(resource);
             for (k, &t) in attack.iter().enumerate() {
@@ -251,7 +255,7 @@ pub fn player_cases(
             c.convert = false;
         }
         // Heal Unit: its own first unit, the next player's, no unit
-        c.body = SWEEP_HEAL_UNIT;
+        c.body = SweepBody::HealUnit;
         c.queued = false;
         for &t in &targets[1..] {
             if is_point(t) {
@@ -261,13 +265,13 @@ pub fn player_cases(
             run(&c, units)?;
         }
         // Dropoff Resource
-        c.body = SWEEP_DROPOFF_RESOURCE;
+        c.body = SweepBody::DropoffResource;
         for &t in &targets[1..] {
             c.target = t;
             run(&c, units)?;
         }
         // Build Wall from the first point eight tiles east, and a one-tile wall at the centre
-        c.body = SWEEP_BUILD_WALL;
+        c.body = SweepBody::BuildWall;
         c.target = 0x2a;
         c.x = fx;
         c.y = fy;
@@ -282,7 +286,7 @@ pub fn player_cases(
         c.end_x = 0.0;
         c.end_y = 0.0;
         // Unload Transport at the first point and at the centre
-        c.body = SWEEP_UNLOAD_TRANSPORT;
+        c.body = SweepBody::UnloadTransport;
         c.target = 0;
         c.x = whole(fx);
         c.y = whole(fy);
@@ -291,7 +295,7 @@ pub fn player_cases(
         c.y = whole(center);
         run(&c, units)?;
         // Build Unit: a granary, a house and a capitol and a technology with no node, plain and queued
-        c.body = SWEEP_BUILD_UNIT;
+        c.body = SweepBody::BuildUnit;
         let build = [p.build_techs[0], p.build_techs[1], p.build_techs[2], Some(NO_TECHNOLOGY)];
         for (b, &tech) in build.iter().enumerate() {
             let Some(tech) = tech else { continue };
@@ -310,7 +314,7 @@ pub fn player_cases(
         }
         c.queued = false;
         // Smart Farmers at its own first unit, the next player's, its path point, no unit and its first granary
-        c.body = SWEEP_SMART_FARMERS;
+        c.body = SweepBody::SmartFarmers;
         c.x = 0.0;
         c.y = 0.0;
         let mut farm: Vec<i32> = targets[1..].to_vec();
@@ -329,7 +333,7 @@ pub fn player_cases(
             run(&c, units)?;
         }
         // Cast Calamity: casters its first unit and its first unit with power; targets none and targets[2]
-        c.body = SWEEP_CAST_CALAMITY;
+        c.body = SweepBody::CastCalamity;
         let mut casters: Vec<i32> = own.first().map(|&i| i as i32).into_iter().collect();
         casters.extend(p.own.iter().find(|u| u.power > 0).map(|u| u.id as i32));
         let cast_targets = [NONE, target2.unwrap_or(NONE)];
@@ -348,7 +352,7 @@ pub fn player_cases(
         c.caster = 0;
         c.technology = TechnologyId::default();
         // Set Airport Command: the commands of each queue kind and one with no queue, plain and queued
-        c.body = SWEEP_SET_AIRPORT_COMMAND;
+        c.body = SweepBody::SetAirportCommand;
         c.x = fx;
         c.y = fy;
         let mut order = vec![NONE];
@@ -368,7 +372,7 @@ pub fn player_cases(
         c.command = 0;
         c.queued = false;
         // Set Rally Goal: from its first unit, first airport, navy yard and land building
-        c.body = SWEEP_SET_RALLY_GOAL;
+        c.body = SweepBody::SetRallyGoal;
         let mut buildings: Vec<i32> = own.first().map(|&i| i as i32).into_iter().collect();
         let mut found = [NONE; 6]; // airport, navy yard, building, garrison, farm, damaged
         for u in &p.own {
@@ -412,9 +416,9 @@ pub fn player_cases(
         c.target = 0;
         c.x = 0.0;
         c.y = 0.0;
-        c.body = SWEEP_CLEAR_AIRPORT_COMMANDS;
+        c.body = SweepBody::ClearAirportCommands;
         run(&c, units)?;
-        c.body = SWEEP_STOP_ACTIVE_GROUP;
+        c.body = SweepBody::StopActiveGroup;
         run(&c, units)?;
         // Load Garrison: into its first garrison, its first unit, targets[2] and an id no unit has
         let mut carriers: Vec<i32> = Vec::new();
@@ -424,7 +428,7 @@ pub fn player_cases(
         carriers.extend(own.first().map(|&i| i as i32));
         carriers.extend(target2);
         carriers.push(SWEEP_NO_UNIT);
-        c.body = SWEEP_LOAD_GARRISON;
+        c.body = SweepBody::LoadGarrison;
         for &t in &carriers {
             c.target = t;
             run(&c, units)?;
@@ -434,7 +438,7 @@ pub fn player_cases(
             carriers.insert(0, t.id as i32);
         }
         let passengers = [NONE, own.last().map_or(NONE, |&i| i as i32), SWEEP_NO_UNIT];
-        c.body = SWEEP_LOAD_TRANSPORT;
+        c.body = SweepBody::LoadTransport;
         for &t in &carriers {
             for &k in &passengers {
                 c.target = t;
@@ -450,7 +454,7 @@ pub fn player_cases(
         }
         at.extend(target2);
         at.push(SWEEP_NO_UNIT);
-        c.body = SWEEP_RESEARCH_TECHNOLOGY;
+        c.body = SweepBody::ResearchTechnology;
         for &b in &at {
             for &k in &p.research {
                 for q in 0..2 {
@@ -480,7 +484,7 @@ pub fn player_cases(
         classes.push(NO_CLASS);
         let edge = w.map_size as f32 - 0.5;
         let points = [(fx, fy), (center, center), (0.5, 0.5), (edge, edge)];
-        c.body = SWEEP_HACK_A_NEW_UNIT;
+        c.body = SweepBody::HackANewUnit;
         c.target = p.id as i32;
         for &k in &classes {
             for &(x, y) in &points {
@@ -499,7 +503,7 @@ pub fn player_cases(
 pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mismatches: u32) -> Vec<u8> {
     let mut r = Vec::new();
     let mut put = |v: u32| r.extend_from_slice(&v.to_le_bytes());
-    put(c.body);
+    put(c.body as u32);
     put(player_index);
     put(c.selection);
     put(c.x.to_bits());
@@ -507,29 +511,38 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
     put(c.target as u32);
     let queued = if c.queued { 0x8000_0000 } else { 0 };
     match c.body {
-        SWEEP_GATHER | SWEEP_REPAIR => put(u32::from(c.queued)),
-        SWEEP_ATTACK_UNIT => put(u32::from(c.queued) | if c.convert { 2 } else { 0 }),
-        SWEEP_PATH_TO => {
+        SweepBody::Gather | SweepBody::Repair => put(u32::from(c.queued)),
+        SweepBody::AttackUnit => put(u32::from(c.queued) | if c.convert { 2 } else { 0 }),
+        SweepBody::PathTo => {
             put(c.flags);
             put(c.facing.to_bits());
         }
-        SWEEP_BUILD_WALL => {
+        SweepBody::BuildWall => {
             put(c.end_x.to_bits());
             put(c.end_y.to_bits());
         }
-        SWEEP_BUILD_UNIT | SWEEP_RESEARCH_TECHNOLOGY => put(c.technology.raw() as u32 | queued),
-        SWEEP_CAST_CALAMITY => {
+        SweepBody::BuildUnit | SweepBody::ResearchTechnology => put(c.technology.raw() as u32 | queued),
+        SweepBody::CastCalamity => {
             put(c.technology.raw() as u32);
             put(c.caster as u32);
         }
-        SWEEP_SET_AIRPORT_COMMAND => put(c.command as u32 | queued),
-        SWEEP_SET_RALLY_GOAL => {
+        SweepBody::SetAirportCommand => put(c.command as u32 | queued),
+        SweepBody::SetRallyGoal => {
             put(c.caster as u32);
             put(u32::from(c.queued));
         }
-        SWEEP_LOAD_TRANSPORT => put(c.caster as u32),
-        SWEEP_HACK_A_NEW_UNIT => put(c.class as u32),
-        _ => {}
+        SweepBody::LoadTransport => put(c.caster as u32),
+        SweepBody::HackANewUnit => put(c.class as u32),
+        SweepBody::AttackGround
+        | SweepBody::Patrol
+        | SweepBody::AddPatrolPoint
+        | SweepBody::HealUnit
+        | SweepBody::DropoffResource
+        | SweepBody::UnloadTransport
+        | SweepBody::SmartFarmers
+        | SweepBody::ClearAirportCommands
+        | SweepBody::StopActiveGroup
+        | SweepBody::LoadGarrison => {}
     }
     put(units.len() as u32);
     for &u in units {
@@ -554,11 +567,13 @@ fn run_body(
     let selection = host.selection();
     let (x, y) = (c.x, c.y);
     match c.body {
-        SWEEP_ATTACK_GROUND => group::attack_ground(host, player, selection, x, y, sim_world),
-        SWEEP_PATROL => group::patrol(host, player, selection, SavedUnitId::from_record(c.target), sim_world),
-        SWEEP_GATHER => group::gather(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world),
-        SWEEP_ADD_PATROL_POINT => group::add_patrol_point(host, player, selection, x, y, sim_world),
-        SWEEP_ATTACK_UNIT => group::attack_unit(
+        SweepBody::AttackGround => group::attack_ground(host, player, selection, x, y, sim_world),
+        SweepBody::Patrol => group::patrol(host, player, selection, SavedUnitId::from_record(c.target), sim_world),
+        SweepBody::Gather => {
+            group::gather(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world)
+        }
+        SweepBody::AddPatrolPoint => group::add_patrol_point(host, player, selection, x, y, sim_world),
+        SweepBody::AttackUnit => group::attack_unit(
             host,
             player,
             selection,
@@ -567,8 +582,8 @@ fn run_body(
             c.convert,
             sim_world,
         ),
-        SWEEP_HEAL_UNIT => group::heal_unit(host, player, selection, SavedUnitId::new(c.target as u32), sim_world),
-        SWEEP_PATH_TO => {
+        SweepBody::HealUnit => group::heal_unit(host, player, selection, SavedUnitId::new(c.target as u32), sim_world),
+        SweepBody::PathTo => {
             let options = group::PathToOptions {
                 facing: c.facing,
                 forced: c.flags & 1 != 0,
@@ -578,7 +593,7 @@ fn run_body(
             };
             let _ = group::path_to(host, player, selection, x, y, options, sim_world);
         }
-        SWEEP_BUILD_WALL => group::build_wall(
+        SweepBody::BuildWall => group::build_wall(
             host,
             player,
             selection,
@@ -587,14 +602,14 @@ fn run_body(
             (c.end_x, c.end_y),
             sim_world,
         ),
-        SWEEP_UNLOAD_TRANSPORT => group::unload_transport(host, player, selection, x as i64, y as i64, sim_world),
-        SWEEP_BUILD_UNIT => {
+        SweepBody::UnloadTransport => group::unload_transport(host, player, selection, x as i64, y as i64, sim_world),
+        SweepBody::BuildUnit => {
             commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued, sim_world)
         }
-        SWEEP_SMART_FARMERS => {
+        SweepBody::SmartFarmers => {
             commands::smart_farmers(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
         }
-        SWEEP_CAST_CALAMITY => commands::cast_calamity(
+        SweepBody::CastCalamity => commands::cast_calamity(
             host,
             player,
             selection,
@@ -605,11 +620,13 @@ fn run_body(
             c.technology,
             sim_world,
         ),
-        SWEEP_DROPOFF_RESOURCE => {
+        SweepBody::DropoffResource => {
             group::dropoff_resource(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
         }
-        SWEEP_REPAIR => group::repair(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world),
-        SWEEP_SET_AIRPORT_COMMAND => rally::set_airport_command(
+        SweepBody::Repair => {
+            group::repair(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world)
+        }
+        SweepBody::SetAirportCommand => rally::set_airport_command(
             host,
             player,
             selection,
@@ -621,7 +638,7 @@ fn run_body(
             sim_world,
         ),
         // the building owner's selection is the sweep's (the dry host's player_selection)
-        SWEEP_SET_RALLY_GOAL => rally::set_rally_goal(
+        SweepBody::SetRallyGoal => rally::set_rally_goal(
             host,
             player,
             SavedUnitId::new(c.caster as u32),
@@ -631,12 +648,12 @@ fn run_body(
             c.queued,
             sim_world,
         ),
-        SWEEP_CLEAR_AIRPORT_COMMANDS => rally::clear_airport_commands(host, selection, sim_world),
-        SWEEP_STOP_ACTIVE_GROUP => rally::stop_active_group(host, selection, sim_world),
-        SWEEP_LOAD_GARRISON => {
+        SweepBody::ClearAirportCommands => rally::clear_airport_commands(host, selection, sim_world),
+        SweepBody::StopActiveGroup => rally::stop_active_group(host, selection, sim_world),
+        SweepBody::LoadGarrison => {
             boarding::load_garrison(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
         }
-        SWEEP_LOAD_TRANSPORT => boarding::load_transport(
+        SweepBody::LoadTransport => boarding::load_transport(
             host,
             player,
             selection,
@@ -645,7 +662,7 @@ fn run_body(
             sim_world,
         ),
 
-        SWEEP_HACK_A_NEW_UNIT => {
+        SweepBody::HackANewUnit => {
             hack::hack_new_unit(
                 host,
                 player,
@@ -656,7 +673,8 @@ fn run_body(
                 sim_world,
             );
         }
-        _ => {}
+        // the sweep gives this one to DryHost::research, which needs no gameplay callback
+        SweepBody::ResearchTechnology => {}
     }
 }
 
@@ -867,7 +885,7 @@ impl GroupSweep {
         self.visit(|player, index, c, units| {
             let player = Some(player);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
-            if c.body == SWEEP_RESEARCH_TECHNOLOGY {
+            if c.body == SweepBody::ResearchTechnology {
                 host.research(player, SavedUnitId::new(c.target as u32), c.technology, c.queued, sim_world);
             } else {
                 run_body(c, player, &mut host, sim_world);
@@ -877,7 +895,7 @@ impl GroupSweep {
             if mismatches != 0 {
                 eprintln!(
                     "EE-GROUP-COMMAND: body {} player {} selection {} target {}: {} dry host mismatches",
-                    c.body, index, c.selection, c.target, mismatches
+                    c.body as u32, index, c.selection, c.target, mismatches
                 );
                 return Err(Divergence::GroupCommand);
             }

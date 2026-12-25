@@ -1,7 +1,5 @@
-//! The effects' plain reads of their unit through `ee_sim::world`'s views (the object plan's Lane R): what
-//! `EEEffectHost.cpp`'s `Ask` answered with a field or two of the unit, its class, stats or owner. The 3D and 2D FFI
-//! hosts (effect_live.rs) borrow `&World` via `with_world` and pass typed [`UnitView`] /
-//! [`PlayerView`] handles here; every reader in this module is safe.
+//! The effects' plain reads of their unit through `ee_sim::world`'s views: a field or two of the unit, its class, stats
+//! or owner.
 
 use ee_base::math::types::GeTransformation;
 use ee_data::unit_roles::Role;
@@ -100,7 +98,7 @@ pub fn farm_unit(world: &World, unit: Option<UnitView<'_>>) -> EeGfxFarmUnit {
     let c = complex(world, Some(unit));
     let size = unit.class_in(world).expect("a unit's class").unit_class().fields.tile_size;
     let variant = c.complex_fields().cloaked;
-    EeGfxFarmUnit { tile: unit.rts_fields().tile_xy, tile_size: size, built: c.is_built(), cloaked: variant as i32 }
+    EeGfxFarmUnit { tile: unit.rts_fields().tile_xy, tile_size: size, built: c.is_built(), variant: variant as i32 }
 }
 
 /// `mUnit->mUnitClass->mSelectionSize`

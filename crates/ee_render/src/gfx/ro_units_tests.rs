@@ -73,7 +73,7 @@ impl Frame {
             cinematic: false,
             collision_spheres: false,
             interpolate_frames: true,
-            model_detail: 0,
+            model_detail: ModelDetail::Low,
             free_camera: false,
             panel_active: false,
             grid_phase: 0.5,
@@ -91,7 +91,7 @@ impl Frame {
 fn the_media_are_loaded_and_released() {
     let mut x = LogRaster::default();
     x.drawn(false, |d| {
-        load_media(d, 2);
+        load_media(d, ModelDetail::High);
         0
     });
     let made = x.made_names();
@@ -117,7 +117,7 @@ fn the_media_are_loaded_and_released() {
 #[test]
 fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
     let mut x = LogRaster::default();
-    x.drawn(false, |d| load_media(d, 0));
+    x.drawn(false, |d| load_media(d, ModelDetail::Low));
     let mut air = unit();
     air.air = true;
     let mut big = unit();
@@ -137,7 +137,7 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
 #[test]
 fn the_area_effect_ring_is_the_one_of_the_unit_s_strength() {
     let mut x = LogRaster::default();
-    x.drawn(false, |d| load_media(d, 0));
+    x.drawn(false, |d| load_media(d, ModelDetail::Low));
     let with = |strength| RenderUnit { area_effect_strength: strength, ..unit() };
     let f = Frame::new([with(3), with(0), with(7), with(200)]);
     let rings = placed(&x, |d| draw_rings(d, &f.lists, 0.0));
@@ -182,7 +182,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     u.opacity = 0.5;
     let f = Frame::new([]);
     let mut s = f.scene();
-    s.model_detail = 1;
+    s.model_detail = ModelDetail::Medium;
     let draw = |u: &RenderUnit| {
         posed(|d| {
             let state = d.scene().clone();
@@ -321,10 +321,10 @@ fn labels_are_a_blank_led_command_name_or_the_debug_label() {
     let plain = b"Name";
     let debug = b"Debug";
     let mut a = unit();
-    a.command_type = 1;
+    a.command = ee_sim::unit_ids::EEUnitActionID::kActionTakeoff;
     a.name = named.to_vec();
     let mut b = unit();
-    b.command_type = 1;
+    b.command = ee_sim::unit_ids::EEUnitActionID::kActionTakeoff;
     b.name = plain.to_vec();
     let mut d = unit();
     d.player_color = [0.25, 0.0, 0.0];
@@ -344,7 +344,7 @@ fn a_placement_outlines_land_buildings_in_batches() {
     let mut g = RenderGhost {
         unit: RenderUnit { grid_size: 3, can_place: true, ..unit() },
         heights: [[0.0; 12]; 12],
-        cells: [[1; 12]; 12],
+        usable: [[true; 12]; 12],
         tile_x: 4,
         tile_y: 5,
         land_building: true,

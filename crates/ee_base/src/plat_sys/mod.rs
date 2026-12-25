@@ -10,5 +10,4 @@ pub mod game_file;
 pub mod udp;
 
 mod text_mode;
-#[cfg(any(unix, test))]
 mod wildcard;

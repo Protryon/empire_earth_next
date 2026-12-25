@@ -92,9 +92,9 @@ pub fn wait_any_real(events: &[&Event], timeout: Option<Duration>) -> WaitAny {
     }
 }
 
-/// `SetPriority(TimeCritical)`
-pub fn thread_priority(t: &Thread) {
-    t.set_priority(ts::ThreadPriority::TimeCritical);
+/// The calling thread runs at time-critical priority.
+pub fn time_critical() {
+    ts::set_priority(ts::ThreadPriority::TimeCritical);
 }
 
 /// `PlatSleep(ms)` (scaled sim clock).

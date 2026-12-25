@@ -23,7 +23,7 @@ use super::{Pass, RecordTarget, Renderer};
 use crate::gestate::CompareFunction;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, LabelFont};
-use crate::gfx::units::label_targets;
+use crate::gfx::units::{label_targets, LabelTargets};
 use crate::model_cache::RenderEntries;
 
 /// The texture of the building placement's dotted lines.
@@ -358,10 +358,9 @@ impl System {
 /// A label crossing the boundary is drawn once in each clip, in view then strip order.
 fn label_clips(rects: &[GeRectangle; 2], y: f32, height: f32, bottom: f32, free_camera: bool) -> &[GeRectangle] {
     match label_targets(y, height, bottom, free_camera) {
-        1 | 4 => &rects[..1],
-        2 => &rects[1..],
-        3 => rects,
-        _ => &[],
+        LabelTargets::View | LabelTargets::Editor => &rects[..1],
+        LabelTargets::Strip => &rects[1..],
+        LabelTargets::ViewAndStrip => rects,
     }
 }
 

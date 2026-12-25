@@ -1,8 +1,6 @@
-//! The terrain's render object's sky and clouds (`src/Empire Earth/Graphics Thread/EEROTerrain.cpp`): the time of day's
-//! blend of the four sky bands (`UpdateSkyColors`: 17 steps, the fog colour the lowest band), the sky dome's and the
-//! star models' points stretched over the map's square, the cloud layer's points and its scrolled texture coordinates
-//! (`UpdateCloudLayer`), and the scenario editor's grid mode step (`StepGridMode`). The models, every vertex-array call
-//! and the draws are the caller's.
+//! The sky and the clouds: the time of day's blend of the four sky bands (17 steps, the fog colour the lowest band),
+//! the sky dome's and the star models' points stretched over the map's square, the cloud layer's points and its
+//! scrolled texture coordinates, and the step of the scenario editor's grid mode.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 
@@ -11,9 +9,9 @@ use ee_base::math::um::{floor, floor_unsigned};
 
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 
-/// The band of each group of four sky vertices (0x441a04).
+/// The band of each group of four sky vertices.
 const SKY_BANDS: [usize; 5] = [0, 0, 1, 2, 3];
-/// The sky vertices (0x441a18): a corner of the map square and a height.
+/// The sky vertices: a corner of the map square and a height.
 const SKY_VERTICES: [(usize, f32); 20] = [
     (0, -4500.0),
     (1, -4500.0),
@@ -36,7 +34,7 @@ const SKY_VERTICES: [(usize, f32); 20] = [
     (2, 10000.0),
     (3, 10000.0),
 ];
-/// The star vertices (0x441ab8).
+/// The star vertices.
 const STAR_VERTICES: [(usize, f32); 24] = [
     (3, 5000.0),
     (2, 5000.0),
@@ -140,8 +138,8 @@ pub fn sky_frame(time_of_day: f32, colors: &[EeGfxColor; 68], size: i32, width: 
     frame
 }
 
-/// The cloud layer's height above the map's edge (0x441408), its overhang (0x44140c), its height (0x441410) and its
-/// texture's repeat (0x441414).
+/// The cloud layer's height above the map's edge, its overhang, its height and its
+/// texture's repeat.
 const CLOUD_HEIGHT: f32 = 1500.0;
 const CLOUD_OVERHANG: f32 = 3000.0;
 const CLOUD_Z: f32 = 200.0;

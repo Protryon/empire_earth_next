@@ -1,8 +1,7 @@
-//! The units' render object's fixed models (`EEROUnits::LoadMedia`, `src/Empire Earth/Graphics Thread/EEROUnits.cpp`):
-//! the area-effect ring's 26 vertices and 10 triangles (a hexagon's six spokes turned by -2 pi / 14 from the centre,
-//! the texture over the unit square) and the three selection rings (a strip of `segments` quads, the segment count and
-//! the colour pattern by the model detail). The caller keeps the models: it creates them, stores these values with the
-//! vertex and polygon arrays' setters, sets the materials and textures and computes the normals and bounds.
+//! The fixed models of the units' marks: the area-effect ring's 26 vertices and 10 triangles (a hexagon's six spokes
+//! turned by -2 pi / 14 from the centre, the texture over the unit square) and the three selection rings (a strip of
+//! `segments` quads, the segment count and the colour pattern by the model detail). `ro_units.rs` makes the models from
+//! these values.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 
@@ -10,14 +9,10 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::effects::EeGfxTexCoord;
 
-/// The ring's step (0x441be4, -2 pi / 14).
+/// The ring's step (-2 pi / 14).
 pub(crate) const RING_STEP: f32 = -0.44879895;
-/// The selection rings' widths by size (0x4be748).
+/// The selection rings' widths by size.
 pub(crate) const SELECTION_WIDTHS: [f32; 3] = [0.08, 0.05, 0.025];
-/// The most vertices (and triangles) a selection ring has: ten segments (model detail 2 and above).
-pub const EE_GFX_SELECTION_MAX_VERTICES: usize = 20;
-/// Three indices per triangle.
-pub const EE_GFX_SELECTION_MAX_INDICES: usize = 60;
 
 /// The area-effect ring: its points and texture coordinates by vertex and its triangles' vertex indices.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,15 +22,21 @@ pub struct EeGfxRingModel {
     pub indices: [u32; 30],
 }
 
-/// One selection ring: `count` vertices (twice the segments) and as many triangles; `colors` names each vertex's
-/// colour (0: the light one, 0x5294a0; 1: the middle one, 0x529490; 2: `gSelectionRingDark`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A shade of the selection rings' orange.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RingShade {
+    Light,
+    Middle,
+    Dark,
+}
+
+/// One selection ring: its points, their texture coordinates and shades (two of each a segment) and as many triangles.
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxSelectionModel {
-    pub count: u32,
-    pub points: [Ge3DPoint; EE_GFX_SELECTION_MAX_VERTICES],
-    pub coords: [EeGfxTexCoord; EE_GFX_SELECTION_MAX_VERTICES],
-    pub indices: [u32; EE_GFX_SELECTION_MAX_INDICES],
-    pub colors: [u32; EE_GFX_SELECTION_MAX_VERTICES],
+    pub points: Vec<Ge3DPoint>,
+    pub coords: Vec<EeGfxTexCoord>,
+    pub shades: Vec<RingShade>,
+    pub triangles: Vec<[u32; 3]>,
 }
 
 /// The ring's triangles (LoadMedia's 30 `SetVertexIndex` calls).
@@ -71,68 +72,67 @@ pub fn area_effect_ring() -> EeGfxRingModel {
     EeGfxRingModel { points, coords, indices: RING_INDICES }
 }
 
-/// The selection rings' segments by model detail (6 at full, 8 at half, else 10).
-pub fn selection_segments(detail: i32) -> u32 {
-    if detail == 0 {
-        6
-    } else if detail == 1 {
-        8
-    } else {
-        10
-    }
+/// How finely the units' models are drawn (a setting).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ModelDetail {
+    Low,
+    Medium,
+    #[default]
+    High,
 }
 
-/// The selection rings' colour pattern by model detail (one entry per vertex).
-fn selection_colors(detail: i32) -> &'static [u32] {
-    match detail {
-        0 => &[0, 0, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2],
-        1 => &[0, 0, 1, 1, 2, 2, 1, 1, 0, 0, 1, 1, 2, 2, 1, 1],
-        _ => &[0, 0, 1, 1, 2, 2, 2, 2, 1, 1, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1],
+impl ModelDetail {
+    /// The setting's number: 0 and 1, and any other for the highest.
+    pub fn from_setting(number: i32) -> Self {
+        match number {
+            0 => Self::Low,
+            1 => Self::Medium,
+            _ => Self::High,
+        }
+    }
+
+    /// The selection rings' shades, a segment each.
+    fn shades(self) -> &'static [RingShade] {
+        use RingShade::{Dark, Light, Middle};
+        match self {
+            Self::Low => &[Light, Dark, Dark, Light, Dark, Dark],
+            Self::Medium => &[Light, Middle, Dark, Middle, Light, Middle, Dark, Middle],
+            Self::High => &[Light, Middle, Dark, Dark, Middle, Light, Middle, Dark, Dark, Middle],
+        }
     }
 }
 
 /// `LoadMedia`'s selection ring of size `size` (0..2: its width) at model detail `detail`: the inner and outer
 /// points turned by 2 pi / segments (the turns accumulate in one transformation), the texture's v 0 inside and 1
 /// outside, two triangles per segment closing on the first pair.
-pub fn selection_model(detail: i32, size: usize) -> EeGfxSelectionModel {
-    let segments = selection_segments(detail);
-    let angle = 6.2831855f32 / segments as f32;
-    let count = segments * 2;
-    let mut m = EeGfxSelectionModel {
-        count,
-        points: [Ge3DPoint::default(); EE_GFX_SELECTION_MAX_VERTICES],
-        coords: [EeGfxTexCoord::default(); EE_GFX_SELECTION_MAX_VERTICES],
-        indices: [0; EE_GFX_SELECTION_MAX_INDICES],
-        colors: [0; EE_GFX_SELECTION_MAX_VERTICES],
-    };
+pub fn selection_model(detail: ModelDetail, size: usize) -> EeGfxSelectionModel {
+    let shades = detail.shades();
+    let angle = 6.2831855f32 / shades.len() as f32;
     let inner = Ge3DPoint { x: 0.0, y: 0.5, z: 0.0 };
     let outer = Ge3DPoint { x: 0.0, y: 0.5 - SELECTION_WIDTHS[size], z: 0.0 };
-    m.points[0] = inner;
-    m.points[1] = outer;
+    let mut points = vec![inner, outer];
     let mut t = GeTransformation::IDENTITY;
-    for i in 1..segments as usize {
+    for _ in 1..shades.len() {
         t.revolve(angle, 0.0, 0.0);
-        m.points[2 * i] = t.apply_point(inner);
-        m.points[2 * i + 1] = t.apply_point(outer);
+        points.extend([t.apply_point(inner), t.apply_point(outer)]);
     }
-    for (i, c) in m.coords.iter_mut().take(count as usize).enumerate() {
-        *c = EeGfxTexCoord { u: 0.5, v: (i & 1) as f32 };
+    let count = points.len() as u32;
+    let triangles = (0..count)
+        .step_by(2)
+        .flat_map(|v| {
+            if v + 2 < count {
+                [[v, v + 2, v + 1], [v + 1, v + 2, v + 3]]
+            } else {
+                [[v, 0, v + 1], [v + 1, 0, 1]]
+            }
+        })
+        .collect();
+    EeGfxSelectionModel {
+        coords: (0..count).map(|i| EeGfxTexCoord { u: 0.5, v: (i & 1) as f32 }).collect(),
+        shades: shades.iter().flat_map(|&shade| [shade; 2]).collect(),
+        points,
+        triangles,
     }
-    let mut polygon = 0usize;
-    let mut vertex = 0u32;
-    while (polygon as u32) < count - 2 {
-        m.indices[polygon * 3..polygon * 3 + 3].copy_from_slice(&[vertex, vertex + 2, vertex + 1]);
-        polygon += 1;
-        m.indices[polygon * 3..polygon * 3 + 3].copy_from_slice(&[vertex + 1, vertex + 2, vertex + 3]);
-        polygon += 1;
-        vertex += 2;
-    }
-    m.indices[polygon * 3..polygon * 3 + 3].copy_from_slice(&[vertex, 0, vertex + 1]);
-    polygon += 1;
-    m.indices[polygon * 3..polygon * 3 + 3].copy_from_slice(&[vertex + 1, 0, 1]);
-    let colors = selection_colors(detail);
-    m.colors[..colors.len()].copy_from_slice(colors);
-    m
 }
 
 #[cfg(test)]
@@ -153,14 +153,15 @@ mod tests {
 
     #[test]
     fn the_selection_rings_close_their_strip() {
-        for detail in [0, 1, 2, 5] {
+        for (detail, segments) in [(0, 6), (1, 8), (2, 10), (5, 10), (-1, 10)] {
+            let detail = ModelDetail::from_setting(detail);
             for size in 0..3 {
                 let m = selection_model(detail, size);
-                let n = m.count as usize;
-                assert_eq!(n, 2 * selection_segments(detail) as usize);
-                assert_eq!(selection_colors(detail).len(), n);
-                assert!(m.indices[..n * 3].iter().all(|&i| (i as usize) < n));
-                assert_eq!(&m.indices[n * 3 - 6..n * 3], &[n as u32 - 2, 0, n as u32 - 1, n as u32 - 1, 0, 1]);
+                let n = m.points.len();
+                assert_eq!(n, 2 * segments);
+                assert_eq!((m.coords.len(), m.shades.len(), m.triangles.len()), (n, n, n));
+                assert!(m.triangles.iter().flatten().all(|&i| (i as usize) < n));
+                assert_eq!(m.triangles[n - 2..], [[n as u32 - 2, 0, n as u32 - 1], [n as u32 - 1, 0, 1]]);
                 for i in 0..n / 2 {
                     let r = (m.points[2 * i].x.powi(2) + m.points[2 * i].y.powi(2)).sqrt();
                     assert!((r - 0.5).abs() < 1e-5, "{r}");

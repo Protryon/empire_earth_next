@@ -1,9 +1,7 @@
-//! The additive pass (kind 0x27) whole in Rust (`EEE3DAdditivePass`, deleted): its unit's own model drawn again
-//! over it among the units, additively (one-one blending, z test only), with the effect's texture on the model's first
-//! material and lit white by the fog factor at its place. It follows its unit's location and scale every step and
-//! ends (7) when the unit has no hit points. Its Save is the base's alone; its Load the base's, then the media's.
-//! `EEE3DRust` holds the graphic object and the unit's model (`unit_model_media`, unloaded by its destructor) and
-//! answers the world (`effect_live.rs`); the draw goes through the rasterizer table (`raster.rs`).
+//! The additive pass (kind 0x27): its unit's own model drawn again over it among the units, additively (one-one
+//! blending, z test only), with the effect's texture on the model's first material and lit white by the fog factor at
+//! its place. It follows its unit's location and scale every step and ends when the unit has no hit points. Its save is
+//! the base's alone.
 
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, PlaceHost};

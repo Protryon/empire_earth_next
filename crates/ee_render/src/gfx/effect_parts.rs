@@ -4,7 +4,7 @@
 use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, RandomHost, WindHost};
 use crate::gfx::effect_record::PlumeState;
-use crate::gfx::effect_sprite::{EeGfx2DPoint, EeGfxEffectSprite};
+use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_vent::EeGfxFrames;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -29,7 +29,8 @@ pub trait PartsHost: EffectHost + RandomHost + WindHost {
     fn set_part(&mut self, index: u32, part: &EeGfx2DPart);
     fn part_frames(&mut self, index: u32) -> EeGfxFrames;
     fn parts_snapshot(&mut self);
-    fn part_follow(&mut self, index: u32) -> EeGfx2DPoint;
+    /// None without a complex unit
+    fn part_follow(&mut self, index: u32) -> Option<Ge3DPoint>;
     fn max_hit_points(&mut self) -> i32;
     fn unit_point(&mut self) -> Ge3DPoint;
     fn part_sound(&mut self, location: Ge3DPoint, frame: u32, changed: bool, part0: bool);
@@ -49,7 +50,7 @@ pub fn is_parts(kind: GraphicKind) -> bool {
     )
 }
 
-/// The explosion's parts' lift (0x43fb24); the exhaust trail's growth (0x43fb18); the muzzle blast's rise per ms.
+/// The explosion's parts' lift; the exhaust trail's growth; the muzzle blast's rise per ms.
 const EXPLOSION_LIFT: f32 = 0.4;
 const EXHAUST_GROWTH: f32 = 6.0;
 const BLAST_RISE: f32 = 0.00035;
@@ -89,7 +90,7 @@ pub fn parts<H: PartsHost>(
 ) -> OpResult {
     let kind = r.base.kind;
     match (kind, op) {
-        // 0xdf6d0: a random spin direction
+        // a random spin direction
         (GraphicKind::EXHAUST_TRAIL, EffectOp::Start(EffectStart::OnUnit(_))) => {
             let clockwise = h.effect_random().random() < 0.5;
             let s = &mut *r.own;
@@ -98,14 +99,14 @@ pub fn parts<H: PartsHost>(
             s.flag = clockwise;
             Ok(())
         }
-        // 0xdfdd2 / 0xdf7f2: the parts, 0.4 up for the explosion
+        // the parts, 0.4 up for the explosion
         (GraphicKind::EXPLOSION | GraphicKind::EXHAUST_TRAIL, EffectOp::SetUp) => {
             let lift = if kind == GraphicKind::EXPLOSION { EXPLOSION_LIFT } else { 0.0 };
             let place = make_parts(r, lift, h);
             r.base.bounding_radius = place.height;
             Ok(())
         }
-        // 0xe0498: the parts raised by half the size, each on a random frame of its animation
+        // the parts raised by half the size, each on a random frame of its animation
         (GraphicKind::FIRE, EffectOp::SetUp) => {
             let offset = g.size * 0.5;
             let place = h.create_parts(0.0);
@@ -123,7 +124,7 @@ pub fn parts<H: PartsHost>(
             }
             Ok(())
         }
-        // 0xdfdf5 / 0xdf776: the parts' frames for the draw, the water's queue (the units' for the trail, its spin
+        // the parts' frames for the draw, the water's queue (the units' for the trail, its spin
         // copied)
         (GraphicKind::EXPLOSION | GraphicKind::EXHAUST_TRAIL, EffectOp::Queue) => {
             h.base_queue(r.base)?;
@@ -134,7 +135,7 @@ pub fn parts<H: PartsHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe042c: queued while the unit is alive and damaged to the threshold, more parts the more damaged; else 9
+        // queued while the unit is alive and damaged to the threshold, more parts the more damaged
         (GraphicKind::FIRE, EffectOp::Queue) => {
             let &EeGfxGraphicFacts { param2: health_limit, .. } = g;
             let count = h.part_count();
@@ -152,7 +153,7 @@ pub fn parts<H: PartsHost>(
                 Err(Stop::NothingShown)
             }
         }
-        // 0xe0123 / 0xdfa66: the unfinished parts animate (the exhaust trail spinning a turn a second); 7 once all are
+        // the unfinished parts animate (the exhaust trail spinning a turn a second); ends once all are
         // done
         (GraphicKind::EXPLOSION | GraphicKind::EXHAUST_TRAIL, EffectOp::Step) => {
             if kind == GraphicKind::EXHAUST_TRAIL {
@@ -191,7 +192,7 @@ pub fn parts<H: PartsHost>(
                 Ok(())
             }
         }
-        // 0xe076f: follows the unit and animates every part while it is alive and damaged enough; else 7
+        // follows the unit and animates every part while it is alive and damaged enough; else it ends
         (GraphicKind::FIRE, EffectOp::Step) => {
             let &EeGfxGraphicFacts { param2: health_limit, .. } = g;
             let location = h.unit_point();
@@ -213,7 +214,7 @@ pub fn parts<H: PartsHost>(
     }
 }
 
-/// The explosion's part `i` (0xe01b6): its frame by the tick, done past the last; the first part's sound.
+/// The explosion's part `i`: its frame by the tick, done past the last; the first part's sound.
 fn explosion_part<H: PartsHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     i: u32,
@@ -246,7 +247,7 @@ fn explosion_part<H: PartsHost>(
     }
 }
 
-/// The exhaust trail's part `i` (0xdfb2e): its frame by the tick, done past the last.
+/// The exhaust trail's part `i`: its frame by the tick, done past the last.
 fn exhaust_part<H: PartsHost>(i: u32, part: &mut EeGfx2DPart, g: &EeGfxGraphicFacts, h: &mut H) {
     let frames = h.part_frames(i);
     let mut frame = part.frame;
@@ -267,7 +268,7 @@ fn exhaust_part<H: PartsHost>(i: u32, part: &mut EeGfx2DPart, g: &EeGfxGraphicFa
     h.set_part(i, part);
 }
 
-/// The fire's part `i` (0xe0a22): to its tag point on the unit, half the size up; its frame looping over the
+/// The fire's part `i`: to its tag point on the unit, half the size up; its frame looping over the
 /// animation; the first part's sound.
 fn fire_part<H: PartsHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, i: u32, g: &EeGfxGraphicFacts, h: &mut H) {
     let location = r.base.position;
@@ -276,9 +277,8 @@ fn fire_part<H: PartsHost>(r: &mut EffectOf<'_, EeGfxEffectSprite>, i: u32, g: &
     let (time, old) = (part.time, part.frame);
     let frames = h.part_frames(i);
     let start = part.frame == frames.start && time == 0.0;
-    let placed = h.part_follow(i);
-    if placed.has {
-        part.position = placed.point;
+    if let Some(point) = h.part_follow(i) {
+        part.position = point;
         half += part.position.z;
         part.position.z = half;
     }
@@ -305,7 +305,8 @@ fn blast<H: PartsHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0xe6664 between two units / 0xe6a07 at a point, from the weapon point to the target: the direction, the place, the radius, a random rotation
+        // between two units or at a point, from the weapon point to the target: the direction, the place, the radius, a
+        // random rotation
         EffectOp::Start(EffectStart::Between { from: start, to: end }) => {
             let mut v = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
             v.normalize();
@@ -321,9 +322,8 @@ fn blast<H: PartsHost>(
             s.rotation = rotation;
             Ok(())
         }
-        // 0xe6b26
         EffectOp::SetUp => Ok(h.load_media()?),
-        // 0xe844d (the winter breath's): the age and position for the draw, the water's queue
+        // the age and position for the draw, the water's queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -334,8 +334,8 @@ fn blast<H: PartsHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe6d9b: ages and moves along the direction, slowing to a stop at parameter 2's age, drifting with the wind
-        // and rising; 7 once its duration is over
+        // ages and moves along the direction, slowing to a stop at parameter 2's age, drifting with the wind
+        // and rising; ends once its duration is over
         EffectOp::Step => {
             let &EeGfxGraphicFacts { param1: speed, param2: stop_age, .. } = g;
             let wind = h.wind();
@@ -374,7 +374,7 @@ pub(crate) fn plume<H: PartsHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // 0xe6f35 at a point / the velocity particle along a line: a random rotation and brightness
+        // at a point, or the velocity particle along a line: a random rotation and brightness
         EffectOp::Start(EffectStart::At(at)) => {
             plume_new(&h.effect_random(), r, at, g.param1, g.param2, Ge3DPoint::default());
             Ok(())
@@ -383,7 +383,7 @@ pub(crate) fn plume<H: PartsHost>(
             plume_new(&h.effect_random(), r, start, g.param1, g.param2, Ge3DPoint { x: d.x, y: d.y, z: d.z });
             Ok(())
         }
-        // 0xe7049: the media; at the puff, the radius
+        // the media; at the puff, the radius
         EffectOp::SetUp => {
             let media = h.load_media();
             {
@@ -392,7 +392,7 @@ pub(crate) fn plume<H: PartsHost>(
             }
             Ok(media?)
         }
-        // 0xe70b2: the age and the puff's point for the draw, the water's queue
+        // the age and the puff's point for the draw, the water's queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -402,7 +402,7 @@ pub(crate) fn plume<H: PartsHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xe7243: ages and drifts the puff (`plume_step`); the effect follows a velocity particle
+        // ages and drifts the puff (`plume_step`); the effect follows a velocity particle
         EffectOp::Step => {
             let tick = EeGfxPlumeTick {
                 tick_seconds: g.tick_seconds,
@@ -482,8 +482,7 @@ pub fn parts_file<H: PartsHost, F: FileIo>(
     Ok(())
 }
 
-/// Each (shown) part of the explosion or the fire, additive and lit by the fog, the fire facing the camera
-/// (0xdfe62, 0xe0526).
+/// Each (shown) part of the explosion or the fire, additive and lit by the fog, the fire facing the camera.
 fn draw_flames(
     r: Shown<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
@@ -512,7 +511,7 @@ fn draw_flames(
 }
 
 /// The exhaust trail: each part blended and turned by the angle, growing to seven times the size as the first part
-/// animates (0xdf856).
+/// animates.
 fn draw_exhaust(
     r: Shown<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
@@ -542,7 +541,7 @@ fn draw_exhaust(
 }
 
 /// The muzzle smoke: a growing, fading puff, then up to two smaller turned puffs back along the direction once their
-/// delays (time 1, twice time 1) have passed (0xe6b44).
+/// delays (time 1, twice time 1) have passed.
 fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let &EeGfxGraphicFacts { time1: puff_delay, param3: fading, alpha: puff_distance, .. } = g;
     let s = *r.own;
@@ -556,7 +555,7 @@ fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut Dr
     let delay2 = s.draw_age - puff_delay as f32 * 2.0;
     let alpha = 1.0 - (fading * age + (1.0 - fading));
     let offset = -puff_distance;
-    let reference = g.alpha_reference();
+    let reference = g.alpha_ref;
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {
         return;
@@ -574,7 +573,7 @@ fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut Dr
     x.sprite(SpriteKind::Blended, &p, white, s.rotation + 2.094_395_2, size3, alpha, 1.0, reference);
 }
 
-/// The smoke puff: growing from the start size and fading with age (0xe711b).
+/// The smoke puff: growing from the start size and fading with age.
 pub(crate) fn draw_plume(r: Shown<'_, PlumeState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let s = *r.own;
     let p = s.plume;
@@ -588,7 +587,7 @@ pub(crate) fn draw_plume(r: Shown<'_, PlumeState>, g: &EeGfxGraphicFacts, x: &mu
         size,
         (1.0 - s.draw_age) * g.alpha,
         p.brightness,
-        g.alpha_reference(),
+        g.alpha_ref,
     );
 }
 
@@ -652,7 +651,7 @@ pub fn plume_new(
     r.own.plume = EeGfxEffectPlume::new(rng, start, param1, param2, velocity);
 }
 
-/// `EEE2DSmokePlume::Step` (and `EEE2DVelocityParticle::Step`): 7 once its life is over; `moved`: the velocity
+/// `EEE2DSmokePlume::Step` (and `EEE2DVelocityParticle::Step`): ends once its life is over; `moved`: the velocity
 /// particle moved (the C++ then sets the effect's position to the puff's point: `SetPosition(start)`).
 pub fn plume_step(r: &mut EffectOf<'_, PlumeState>, t: &EeGfxPlumeTick, moved: &mut bool) -> OpResult {
     let motion = r.own.plume.step(r.base.kind, t);

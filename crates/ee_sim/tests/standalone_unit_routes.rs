@@ -206,7 +206,7 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         let cx = &mut unit.complex;
         cx.command = handle;
         cx.current_physics_action = 3;
-        cx.current_physics_order = 2;
+        cx.current_physics_order = ee_sim::world::unit_fields::TurnOrder::Ahead;
         cx.is_citizen = true;
         cx.velocity = 0.875;
         cx.angular_velocity.yaw = 0.125;

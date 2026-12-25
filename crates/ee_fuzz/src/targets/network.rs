@@ -168,12 +168,6 @@ impl Host for Wire {
     fn resolve_ipv4(&self, _: &[u8]) -> Vec<Ipv4Addr> {
         vec![Ipv4Addr::LOCALHOST]
     }
-    fn reverse_lookup(&self, _: Ipv4Addr) -> Option<Vec<u8>> {
-        None
-    }
-    fn parse_ipv4(&self, text: &[u8]) -> Option<Ipv4Addr> {
-        ee_net_tcp::host::parse_ipv4(text)
-    }
     fn adapters(&self, _: u32) -> Vec<Adapter> {
         Vec::new()
     }

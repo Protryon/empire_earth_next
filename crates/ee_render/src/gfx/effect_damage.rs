@@ -19,7 +19,7 @@ impl EeGfxEffectDamaged {
         (&mut self.finished, self.lists.get_or_insert_with(Box::default))
     }
 
-    /// `EEEDamagedEffect::Step`: 7 when it ends.
+    /// `EEEDamagedEffect::Step`: `Ended` at its end.
     pub fn step(&mut self, tick: &EeGfxDamagedTick, host: &mut impl DamagedHost) -> OpResult {
         let (finished, lists) = self.parts();
         damaged_step(finished, lists, tick, host)
