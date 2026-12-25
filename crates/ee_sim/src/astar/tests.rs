@@ -387,6 +387,47 @@ fn run(s: &mut Storage, w: &mut World, grid: GridKind) {
 const MAZE: [&[u8]; 6] = [b"......", b".####.", b".#....", b".#.##.", b"...#..", b"......"];
 
 #[test]
+fn off_map_probes_leave_the_goal_cache_and_search_bounds_alone() {
+    let mut s = hashed(3);
+    let mut w = World::new(vec![b"...", b"..#", b"..."], false, (0, 0), (1, 1));
+    for (x, y) in [(-1, 1), (1, -1), (3, 0), (0, 3), (i32::MIN, i32::MAX)] {
+        assert!(!machine::test_tile(&mut s, &mut w, TilePoint { x, y }));
+    }
+    assert!(!s.has_bounds);
+    assert!(w.accepts.is_empty());
+    for _ in 0..2 {
+        assert!(!machine::test_tile(&mut s, &mut w, TilePoint { x: 2, y: 1 }));
+        assert!(machine::test_tile(&mut s, &mut w, TilePoint { x: 1, y: 2 }));
+    }
+    assert_eq!(w.accepts, [(2, 1, false), (1, 2, false)]);
+    assert_eq!((s.bounds.left, s.bounds.right), (1, 2));
+}
+
+#[test]
+fn the_first_expansion_keeps_the_probe_order_and_the_missing_parent_rule() {
+    let first = [(1, 1), (1, 0), (0, 1), (2, 1), (1, 2)];
+    let corners = [(2, 0), (2, 2), (0, 2)];
+    for check_corners in [true, false] {
+        let mut s = Storage::new(StorageKind::Hashed);
+        let mut w = World::new(vec![b"..."; 3], false, (1, 1), (2, 2));
+        w.state.check_corners = check_corners;
+        w.max_revs = 1;
+        run(&mut s, &mut w, GridKind::Hashed);
+
+        // The start has no parent. The old search compared against (0, 0)
+        // and, with corner checks off, still asked the goal about that tile.
+        let mut probes = first.to_vec();
+        if !check_corners {
+            probes.push((0, 0));
+        }
+        probes.extend(corners);
+        assert_eq!(w.accepts, probes.into_iter().map(|(x, y)| (x, y, false)).collect::<Vec<_>>());
+        let nodes: Vec<_> = s.nodes.iter().map(|n| (n.tile.x, n.tile.y)).collect();
+        assert_eq!(nodes, [first.as_slice(), corners.as_slice()].concat());
+    }
+}
+
+#[test]
 fn machine_finds_the_cheapest_path_around_walls() {
     let mut s = Storage::new(StorageKind::Hashed);
     let mut w = World::new(MAZE.to_vec(), false, (0, 0), (2, 3));
@@ -422,7 +463,7 @@ fn machine_without_a_way_takes_the_nearest_node() {
     let p = path(&mut s);
     assert_eq!(p.first(), Some(&(1, 0)));
     assert_eq!(p.last(), Some(&(0, 0)));
-    assert_eq!((w.state.tile_x, w.state.tile_y), (1, 0));
+    assert_eq!(w.state.tile, TilePoint { x: 1, y: 0 });
 }
 
 #[test]
