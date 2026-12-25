@@ -486,7 +486,7 @@ const CHAIN_LAND_CLIFF_SPACE: u32 = 6;
 
 /// The chain goal's members (`EEAIAStarGraphContinentalChainGoal` over its base).
 struct ChainGoal {
-    start_tile: (i32, i32),
+    start_tile: TilePoint,
     start: Obj,
     /// `mKinds`: may the chain cross a continent of the category
     kinds: [bool; 5],
@@ -511,8 +511,8 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
     fn goal_id(&mut self) -> i32 {
         0
     }
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        self.notes.answer(NoteKind::GraphEstimate, [from_x, from_y, to_x, to_y, 0], 1)
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
+        self.notes.answer(NoteKind::GraphEstimate, [from.x, from.y, to.x, to.y, 0], 1)
     }
     fn is_goal_node(&mut self, node: Option<&GraphNodeView>) -> bool {
         self.notes.flag(NoteKind::GraphGoalNode, [node.map_or(-1, |n| n.index), 0, 0, 0, 0], node.is_none())
@@ -526,9 +526,8 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
     fn neighbor(&mut self, object: Obj, i: u32) -> Obj {
         self.graph.neighbor(object, i)
     }
-    fn graph_location(&mut self, object: Obj) -> (i32, i32) {
-        let p = self.graph.center(object);
-        (p.x, p.y)
+    fn graph_location(&mut self, object: Obj) -> TilePoint {
+        self.graph.center(object)
     }
     fn can_enter(&mut self, neighbor: Obj, from: Obj) -> bool {
         // AcceptNeighbor: the same continent, or one of an allowed category; each accepted step counted
@@ -559,11 +558,11 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
     fn max_revs(&mut self) -> i32 {
         -1
     }
-    fn start_tile(&mut self) -> (i32, i32) {
+    fn start_tile(&mut self) -> TilePoint {
         self.goal.start_tile
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        (0, 0)
+    fn goal_tile(&mut self) -> TilePoint {
+        TilePoint::default()
     }
     fn state(&mut self) -> GraphMachineState {
         *self.m
@@ -581,7 +580,7 @@ pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &mut
     let mut st = GraphStorage::new(GraphKind::Terrain);
     st.init(node_count);
     let mut m = GraphMachineState::default();
-    let mut goal = ChainGoal { start_tile: (0, 0), start: None, kinds: [false; 5], count: 0 };
+    let mut goal = ChainGoal { start_tile: TilePoint::default(), start: None, kinds: [false; 5], count: 0 };
     if matches!(kind, CHAIN_LAND_CLIFF | CHAIN_LAND_WATER_CLIFF | CHAIN_LAND_CLIFF_SPACE) {
         goal.kinds[3] = true;
     }
@@ -601,8 +600,7 @@ pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &mut
             continue;
         }
         let id = graph.id(continent);
-        let center = graph.center(continent);
-        goal.start_tile = (center.x, center.y);
+        goal.start_tile = graph.center(continent);
         goal.start = continent;
         chain_run(&mut st, &mut m, &mut goal, id, node_count, graph, notes);
         // NumberChain
@@ -631,8 +629,8 @@ fn chain_run<G: ChainGraph>(
         cap.i32(MachineType::CHAIN.raw());
         cap.bool(m.found);
         cap.bool(false);
-        cap.i32(goal.start_tile.0);
-        cap.i32(goal.start_tile.1);
+        cap.i32(goal.start_tile.x);
+        cap.i32(goal.start_tile.y);
         cap.i32(0);
         cap.i32(0);
         cap.i32(0);
@@ -660,8 +658,8 @@ fn chain_run<G: ChainGraph>(
         cap.i32(m.revs);
         cap.i32(m.steps);
         cap.i32(m.num_runs);
-        cap.i32(m.tile_x);
-        cap.i32(m.tile_y);
+        cap.i32(m.tile.x);
+        cap.i32(m.tile.y);
         cap.i32(m.sector);
         cap.bool(false);
         cap.bool(false);

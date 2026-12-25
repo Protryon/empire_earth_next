@@ -147,13 +147,14 @@ impl GraphHost for Hooks<'_> {
         // `mTo->GetID()`: an unsigned short
         i32::from(self.id(to) as u16)
     }
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        let e = from_x
-            .wrapping_sub(to_x)
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
+        let e = from
+            .x
+            .wrapping_sub(to.x)
             .wrapping_abs()
-            .wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs())
+            .wrapping_add(from.y.wrapping_sub(to.y).wrapping_abs())
             .wrapping_mul(10);
-        self.notes.answer(NoteKind::GraphEstimate, [from_x, from_y, to_x, to_y, 0], e)
+        self.notes.answer(NoteKind::GraphEstimate, [from.x, from.y, to.x, to.y, 0], e)
     }
     fn is_goal_node(&mut self, node: Option<&GraphNodeView>) -> bool {
         let g = self.g();
@@ -188,8 +189,9 @@ impl GraphHost for Hooks<'_> {
     fn neighbor(&mut self, object: Obj, i: u32) -> Obj {
         neighbors(self.world, object).get(i as usize).copied().flatten()
     }
-    fn graph_location(&mut self, object: Obj) -> (i32, i32) {
-        sector(self.world, object).center
+    fn graph_location(&mut self, object: Obj) -> TilePoint {
+        let (x, y) = sector(self.world, object).center;
+        TilePoint { x, y }
     }
     fn can_enter(&mut self, neighbor: Obj, from: Obj) -> bool {
         let g = self.g();
@@ -246,7 +248,9 @@ impl GraphHost for Hooks<'_> {
                 }
             }
             Some(n) => {
-                if n.x.wrapping_sub(g.goal.x).wrapping_abs() <= 1 && n.y.wrapping_sub(g.goal.y).wrapping_abs() <= 1 {
+                if n.tile.x.wrapping_sub(g.goal.x).wrapping_abs() <= 1
+                    && n.tile.y.wrapping_sub(g.goal.y).wrapping_abs() <= 1
+                {
                     g.flags[FAILED] = false;
                     g.flags[TOOK_NEAREST] = g.flags[ACCEPT_NEAREST];
                     found = n.index == g.start_sector;
@@ -273,13 +277,11 @@ impl GraphHost for Hooks<'_> {
     fn max_revs(&mut self) -> i32 {
         self.g().max_revs
     }
-    fn start_tile(&mut self) -> (i32, i32) {
-        let g = self.g();
-        (g.start.x, g.start.y)
+    fn start_tile(&mut self) -> TilePoint {
+        self.g().start
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        let g = self.g();
-        (g.goal.x, g.goal.y)
+    fn goal_tile(&mut self) -> TilePoint {
+        self.g().goal
     }
     fn state(&mut self) -> GraphMachineState {
         *self.m
@@ -472,8 +474,8 @@ impl GraphSearch {
             cap.i32(self.m.revs);
             cap.i32(self.m.steps);
             cap.i32(self.m.num_runs);
-            cap.i32(self.m.tile_x);
-            cap.i32(self.m.tile_y);
+            cap.i32(self.m.tile.x);
+            cap.i32(self.m.tile.y);
             cap.i32(self.m.sector);
             cap.bool(g.flags[FAILED]);
             cap.bool(g.flags[TOOK_NEAREST]);
@@ -486,9 +488,9 @@ impl GraphSearch {
     /// The found path's node indices (`GetPath`).
     pub fn path(&mut self) -> Vec<i32> {
         let mut out = Vec::new();
-        if let Some((_, _, index)) = self.st.first_path_node() {
+        if let Some((_, index)) = self.st.first_path_node() {
             out.push(index);
-            while let Some((_, _, index)) = self.st.next_path_node() {
+            while let Some((_, index)) = self.st.next_path_node() {
                 out.push(index);
             }
         }
@@ -643,8 +645,7 @@ impl GraphSearch {
         g.from = from;
         g.to = to;
         g.player_id = args.player;
-        self.m.tile_x = to_center.x;
-        self.m.tile_y = to_center.y;
+        self.m.tile = to_center;
         self.m.sector = to_id;
         [start.tile, end.tile]
     }
@@ -659,8 +660,8 @@ impl GraphSearch {
             return false;
         }
         out.machine = [
-            self.m.tile_x,
-            self.m.tile_y,
+            self.m.tile.x,
+            self.m.tile.y,
             self.machine_type.raw(),
             self.m.revs,
             self.m.num_runs,
@@ -710,8 +711,7 @@ impl GraphSearch {
             return false;
         };
         self.st = loaded;
-        self.m.tile_x = s.machine[0];
-        self.m.tile_y = s.machine[1];
+        self.m.tile = TilePoint { x: s.machine[0], y: s.machine[1] };
         self.m.revs = s.machine[3];
         self.m.num_runs = s.machine[4];
         self.m.steps = s.machine[5];
@@ -1865,7 +1865,7 @@ pub(super) mod tests {
             g.start_sector = 5;
             g.goal_sector = 1;
         }
-        s.m.tile_x = 50;
+        s.m.tile.x = 50;
         s.m.sector = 5;
         let mut cap = CaptureRun::begin(&mut s.notes);
         s.expand(&world, &mut cap);
