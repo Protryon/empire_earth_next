@@ -84,8 +84,6 @@ impl Control {
     pub const ICONS: u32 = 9;
     pub const CHAT_LINES: u32 = crate::hud::main_form::CHAT_LINES as u32;
     pub const SAVED_GROUPS: u32 = 10;
-    pub const FORMATIONS: u32 = 8;
-    pub const LAG_ICONS: u32 = 8;
 
     pub(crate) const PORTRAIT: Self = Self::Box(BoxControl::Portrait);
     pub(crate) const UNIT_NAME: Self = Self::Box(BoxControl::Name);

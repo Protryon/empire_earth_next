@@ -1720,7 +1720,7 @@ fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
     assert_ne!(make(7, [1.0, 0.0, 0.0]).id(), blue.id());
     assert_ne!(make(0, [1.0, 0.0, 0.0]).id(), blue.id());
     assert_eq!(assets.button_cache.lock().unwrap().network.len(), 2);
-    for player in 0..Control::LAG_ICONS {
+    for player in 0..8 {
         assert!(crate::iced_ui::hud_model::owns_control(Control::LagIcon(player)));
     }
 }

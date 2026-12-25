@@ -485,7 +485,7 @@ pub fn world_map_and_lock(sim_world: &ee_sim::World) -> (Option<ee_sim::ids::Map
     (None, false)
 }
 
-/// The saved game's (0) or the scenario's (1) file extension (`gSavedGameExtension`, `gScenarioExtension`: constants
+/// The saved game's (0) or the scenario's (1) file extension (`SAVED_GAME_EXTENSION`, `SCENARIO_EXTENSION`: constants
 /// Empire Earth.cpp constructs).
 pub fn extension(which: i32) -> &'static str {
     if which == 0 {

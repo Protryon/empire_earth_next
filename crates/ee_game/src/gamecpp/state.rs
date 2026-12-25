@@ -53,7 +53,7 @@ fn set_file_name(file: &mut DataFile, name: &[u8]) -> bool {
 
 /// The file of the campaign the options name.
 fn campaign_file(options: &GameOptions) -> Vec<u8> {
-    [b"Campaigns\\", options.campaign_name.bytes(), gobj::gCampaignExtension].concat()
+    [b"Campaigns\\", options.campaign_name.bytes(), gobj::CAMPAIGN_EXTENSION].concat()
 }
 
 /// The campaign loaded and its archive found, or the message when either fails.
@@ -558,7 +558,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
 
 /// The lobby's options name the map editor's default scenario.
 pub(crate) fn set_default_scenario(sim_world: &mut ee_sim::World) {
-    let name = [&b"ScenDefault"[..], gobj::gScenarioExtension].concat();
+    let name = [&b"ScenDefault"[..], gobj::SCENARIO_EXTENSION].concat();
     sim_world.lobby_options.select_default_scenario(true, &name);
 }
 

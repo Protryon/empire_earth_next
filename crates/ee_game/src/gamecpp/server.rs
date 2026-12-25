@@ -30,10 +30,10 @@ fn display(text: i64, cancel: bool, flag: bool) {
     sd::display_message(&wstr::text(text), cancel, flag);
 }
 
-/// A header's versions set to the game's (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`).
+/// A header's versions set to the game's (`SAVE_MAJOR_VERSION`, `SAVE_MINOR_VERSION`).
 pub(crate) fn set_header_versions(header: &mut super::persist_parts::Header) {
-    header.fields.major_version = super::global_objects::kSaveGameMajorVersion;
-    header.fields.minor_version = super::global_objects::kSaveGameMinorVersion;
+    header.fields.major_version = super::global_objects::SAVE_MAJOR_VERSION;
+    header.fields.minor_version = super::global_objects::SAVE_MINOR_VERSION;
 }
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open

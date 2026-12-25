@@ -178,7 +178,7 @@ fn write_scenario_line(file: &mut dyn ee_base::fs::FsWrite, name: &[u8]) -> fs::
 
 /// The name of the progress in a campaign, an archive in the player's folder.
 fn progress_file(campaign: &[u8], checksum: u32) -> Vec<u8> {
-    cat(&[campaign, (checksum as i32).to_string().as_bytes(), gobj::gCampaignExtension])
+    cat(&[campaign, (checksum as i32).to_string().as_bytes(), gobj::CAMPAIGN_EXTENSION])
 }
 
 /// The name of a saved civilization in the progress' archive and in the player's folder.
@@ -612,7 +612,7 @@ pub fn decrypt_password(password: &[u8]) -> Vec<u8> {
 
 /// `GetScenarioListFile`: "Campaigns\<prefix>ScenarioList.txt".
 fn scenario_list_file() -> Vec<u8> {
-    cat(&[b"Campaigns\\", gobj::gU52A280, SCENARIO_LIST_KEY])
+    cat(&[b"Campaigns\\", gobj::CAMPAIGN_FILE_PREFIX, SCENARIO_LIST_KEY])
 }
 
 /// A spec of "<startup volume><directory><file>".
@@ -661,7 +661,7 @@ fn list_effect_sound(sound: &[u8], files: &mut Vec<Vec<u8>>, error: &mut Vec<u8>
     }
     if not_archived(&file) {
         if prefixed {
-            file = prefixed_at(&file, sound, gobj::gU52A280);
+            file = prefixed_at(&file, sound, gobj::CAMPAIGN_FILE_PREFIX);
         }
         add_media(files, &file);
     }
@@ -741,7 +741,7 @@ fn list_scenario_media(
         if loaded.is_ok() {
             // Copy just the sound and map names, releasing the header before looking up files.
             let names = [&header.media.sound_file, &header.media.map_file].map(|name| name.bytes().to_vec());
-            let prefix = prefixed.then_some(gobj::gU52A280);
+            let prefix = prefixed.then_some(gobj::CAMPAIGN_FILE_PREFIX);
             match header_media(names, prefix, &mut |path| data_exists(path.as_bytes())) {
                 Ok(media) => {
                     for item in media {
@@ -788,8 +788,8 @@ pub(crate) fn list_scenario_files(
     prefixed: bool,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let extension = gobj::gScenarioExtension;
-    let prefix = gobj::gU52A280;
+    let extension = gobj::SCENARIO_EXTENSION;
+    let prefix = gobj::CAMPAIGN_FILE_PREFIX;
     let mut result = true;
     for scenario in campaign.scenarios() {
         let file = cat(&[b"Scenarios\\", scenario, extension]);
@@ -848,7 +848,7 @@ fn create_scenario_list(campaign: &Campaign, file: &[u8], error: &mut ErrorText)
     let mut result =
         spec.as_file_mut().create().and_then(|()| spec.as_file_mut().open(ee_base::lle_enums::FileAccess::Write));
     if result.is_ok() {
-        let extension = gobj::gScenarioExtension;
+        let extension = gobj::SCENARIO_EXTENSION;
         for scenario in campaign.scenarios() {
             result = write_scenario_line(spec, &cat(&[scenario, extension]));
             if result.is_err() {
@@ -909,7 +909,7 @@ pub(crate) fn campaign_save(campaign: &Campaign, error: &mut ErrorText, sim_worl
         set_error(error, string_ids::IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN);
         return false;
     }
-    let extension = gobj::gCampaignExtension;
+    let extension = gobj::CAMPAIGN_EXTENSION;
     let spec = new_spec(&info.directory, &cat(&[b"Campaigns\\", &info.name, extension]));
     let mut archive = ArchiveFile::new(Some(&spec.0));
     save_tags(&mut archive, info);
@@ -920,7 +920,7 @@ pub(crate) fn campaign_save(campaign: &Campaign, error: &mut ErrorText, sim_worl
 /// the data path; 0 when it is missing).
 #[cfg(not(test))]
 pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
-    let name = cat(&[campaign_name, gobj::gCampaignExtension]);
+    let name = cat(&[campaign_name, gobj::CAMPAIGN_EXTENSION]);
     let Some(mut directory) = find_data(&cat(&[b"Campaigns\\", &name])) else {
         return 0;
     };
@@ -932,11 +932,11 @@ pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
 /// The built-in campaigns: the three of the Art of Conquest, the demo's and the tutorial. Each with the string that
 /// holds its file's checksum.
 const BUILT_IN_CAMPAIGNS: [(&[u8], u16); 5] = [
-    (gobj::gCampaignAOCRoman, 0x32),
-    (gobj::gCampaignAOCPacific, 0x33),
-    (gobj::gCampaignAOCAsian, 0x34),
-    (gobj::gCampaignEEDemo, 0x37),
-    (gobj::gCampaignEELearning, 0x36),
+    (gobj::CAMPAIGN_ROMAN, 0x32),
+    (gobj::CAMPAIGN_PACIFIC, 0x33),
+    (gobj::CAMPAIGN_ASIAN, 0x34),
+    (gobj::CAMPAIGN_DEMO, 0x37),
+    (gobj::CAMPAIGN_LEARNING, 0x36),
 ];
 
 /// `EECampaignFormManager::GetBuiltInCampaign`: the expected checksum of a built-in campaign, whatever the case of its

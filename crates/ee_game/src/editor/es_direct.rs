@@ -835,14 +835,14 @@ fn pgs_campaign_is(global: &[u8]) -> bool {
     ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global).is_eq()
 }
 
-/// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.
+/// `->mCampaignName.EqualsIgnoreCase(CAMPAIGN_DEMO)`.
 pub fn pgs_campaign_is_demo() -> bool {
-    pgs_campaign_is(gobj::gCampaignEEDemo)
+    pgs_campaign_is(gobj::CAMPAIGN_DEMO)
 }
 
-/// `->mCampaignName.EqualsIgnoreCase(gCampaignEELearning)`.
+/// `->mCampaignName.EqualsIgnoreCase(CAMPAIGN_LEARNING)`.
 pub fn pgs_campaign_is_learning() -> bool {
-    pgs_campaign_is(gobj::gCampaignEELearning)
+    pgs_campaign_is(gobj::CAMPAIGN_LEARNING)
 }
 
 // ---- the session's server and client members and requests (LLE/UI round 12: were EEScreens.cpp's shims)

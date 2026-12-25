@@ -343,7 +343,7 @@ pub(crate) fn campaign_extension<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
 }
 /// The name the loading screen's registration line ends with.
 pub(crate) fn registered_name<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
-    text("registered_name", 0, |out| c.gt_u530bc8(out))
+    text("registered_name", 0, |out| c.gt_registered_name(out))
 }
 /// Why the last campaign did not load.
 pub(crate) fn campaign_error<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {

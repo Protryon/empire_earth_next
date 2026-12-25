@@ -84,13 +84,10 @@ const FONTS: [(u8, bool, i64, i64); 38] = [
     (3, false, 72, 1522),
 ];
 
-/// The global fonts the scenario editor's screens draw with, by their place in [`FONTS`]: `gU531930` (Arial 10:
-/// `gSeplScreenFont`'s small font, `EE_SCREENS_SEPL_FONT_530`) and `gU531938` (Arial 14: the large font,
-/// `EE_SCREENS_SEPL_FONT_538`).
-pub(crate) const FONT_U531930: usize = 2;
-pub(crate) const FONT_U531934: usize = 3;
-pub(crate) const FONT_U531938: usize = 4;
-/// `gFontArial18` (the editor's `EE_SCREENS_SEPL_FONT_ARIAL18`).
+/// The global fonts the scenario editor's screens draw with, by their place in [`FONTS`].
+pub(crate) const FONT_ARIAL10: usize = 2;
+pub(crate) const FONT_ARIAL12: usize = 3;
+pub(crate) const FONT_ARIAL14: usize = 4;
 pub(crate) const FONT_ARIAL18: usize = 6;
 
 /// The global font `k`'s family (0 Arial, 1 Times New Roman, 2 Courier New, 3 Tahoma), boldness and size ([`FONTS`]).
@@ -116,7 +113,7 @@ impl LayoutHeights {
             let (family, bold, size) = global_font(k);
             height(FONT_FAMILY_NAMES[family as usize] as u16, bold, -(size as i32))
         };
-        Self { editor: cell(FONT_U531938), dialog: cell(FONT_TAHOMA16) }
+        Self { editor: cell(FONT_ARIAL14), dialog: cell(FONT_TAHOMA16) }
     }
 }
 
@@ -375,7 +372,7 @@ pub fn update_data_paths(sim_world: &mut ee_sim::World) {
     if super::app_direct_ops::data_archive_present(sim_world) {
         let mut archive_file = TempSpec::clone_from(data.directory(0).expect("startup path has one directory"));
         let mut name = b"data".to_vec();
-        let ext = super::global_objects::gU530B88.to_vec();
+        let ext = super::global_objects::CAMPAIGN_EXTENSION.to_vec();
         name.extend_from_slice(&ext);
         archive_file.0.file.assign_bytes(&name);
         data.add_archive(&ArchiveFile::new(Some(&archive_file.0)), true);

@@ -42,7 +42,7 @@ use crate::editor::editor_map::{MapChoice, MapEdit, MapMode, MapRow};
 use crate::editor::editor_mods::{ControlChange, ModPanel};
 use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette};
 use crate::editor::scenario_editor::ScenarioEvent;
-use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
+use crate::gamecpp::startup::{FONT_ARIAL10, FONT_ARIAL12};
 
 use chrome::{combo_button_el, place_rect, press_el, scrolled};
 pub use chrome::{

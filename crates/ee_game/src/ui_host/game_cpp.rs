@@ -1499,8 +1499,8 @@ shims! {
     fn cem_password(out: EeScreensShimOut) = es_direct::cem_password;
     fn cem_scenario_count() -> u32 = ui15a_direct::cem_scenario_count;
     fn cem_scenario(index: u32, out: EeScreensShimOut) = ui15a_direct::cem_scenario;
-    fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
-    fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::cem_campaign_extension;
+    fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
+    fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
     // what the screens read of the game (game_view.rs)
     fn gv_has_conductor() -> bool = es_direct::gv_has_conductor;
     fn gv_conductor() -> Option<ConductorId> = ee_audio::sound::mixerobj::active_conductor;
@@ -1551,10 +1551,11 @@ shims! {
     fn gt_campaign_pacific(out: EeScreensShimOut) = str_direct::gt_campaign_pacific;
     fn gt_campaign_asian(out: EeScreensShimOut) = str_direct::gt_campaign_asian;
     fn gt_campaign_learning(out: EeScreensShimOut) = str_direct::gt_campaign_learning;
-    fn gt_saved_game_extension(out: EeScreensShimOut) = str_direct::gt_saved_game_extension;
-    fn gt_scenario_extension(out: EeScreensShimOut) = str_direct::gt_scenario_extension;
-    fn gt_campaign_extension(out: EeScreensShimOut) = str_direct::gt_campaign_extension;
-    fn gt_u530bc8(out: EeScreensShimOut) = str_direct::gt_u530bc8;
+    fn gt_saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
+    fn gt_scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
+    fn gt_campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
+    // (the original read a text that nothing set)
+    fn gt_registered_name(out: EeScreensShimOut) = str_direct::registered_name;
     fn gt_campaign_error(out: EeScreensShimOut) = ui15a_direct::gt_campaign_error;
     fn gt_load_saved_game_name(out: EeScreensShimOut) = str_direct::gt_load_saved_game_name;
     fn gt_load_scenario_name(out: EeScreensShimOut) = str_direct::gt_load_scenario_name;

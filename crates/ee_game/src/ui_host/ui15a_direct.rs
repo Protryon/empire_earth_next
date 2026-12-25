@@ -105,10 +105,11 @@ pub(crate) fn cem_save(why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> 
 pub(crate) fn cem_archived_sum(text: EeScreensShimText) -> ee_base::fs::Result<u32> {
     let mut campaign = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut campaign));
-    campaign.extend_from_slice(gobj::gCampaignExtension);
+    campaign.extend_from_slice(gobj::CAMPAIGN_EXTENSION);
     let campaign =
         str_direct::folder_path(crate::menu::campaign_model::Directory::Campaigns).find_owned(&campaign)?.into_spec();
-    let scenario = [&b"Scenarios\\"[..], gobj::gU52A280, until_nul(text.bytes()), gobj::gScenarioExtension].concat();
+    let scenario =
+        [&b"Scenarios\\"[..], gobj::CAMPAIGN_FILE_PREFIX, until_nul(text.bytes()), gobj::SCENARIO_EXTENSION].concat();
     crate::campaign::archived_byte_sum(&campaign.0, &scenario).ok_or(ee_base::fs::Error::NotFound)
 }
 
@@ -1428,7 +1429,7 @@ pub(crate) fn ug_path_reset(sim_world: &mut ee_sim::World, world_cell: &crate::s
 // The original fixed-capacity append had no space for an extension.
 const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 
-/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`; `why`: what the player is told
+/// `SaveGame(UString("ScenDefault") + SCENARIO_EXTENSION, TMGetTime(), UString("data\\Scenarios\\"))`; `why`: what the player is told
 /// of a failure.
 pub(crate) fn ug_save_scenario(why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
@@ -1452,7 +1453,7 @@ pub(crate) fn ug_save_error(why: EeScreensShimText) {
 
 /// Whether the file's name holds the scenario extension.
 pub(crate) fn ug_file_is_scenario(name: EeScreensShimText) -> bool {
-    let extension = gobj::gScenarioExtension;
+    let extension = gobj::SCENARIO_EXTENSION;
     name.bytes().windows(extension.len()).any(|part| part == extension)
 }
 
@@ -1461,7 +1462,7 @@ pub(crate) fn ug_sim_run() -> bool {
     ee_base::plat_core::sim::SIM_RUN.get()
 }
 
-/// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.
+/// `EELoadSavedGameFile(UString("ScenDefault") + SCENARIO_EXTENSION, true, true, UString("data\\Scenarios\\"), 0)`.
 pub(crate) fn ug_load_scendefault(
     world: &mut crate::sim_world::ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,

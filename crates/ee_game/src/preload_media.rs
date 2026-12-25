@@ -594,15 +594,9 @@ impl<T> VoicePool<T> {
 #[derive(Default)]
 pub(crate) struct Voices(VoicePool<Playing>);
 
-/// A sound without a sample: it has no file name, is not in the session, or its sample did not load (the media
-/// table's status [`NoSample::STATUS`]).
+/// A sound without a sample: it has no file name, is not in the session, or its sample did not load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoSample;
-
-impl NoSample {
-    /// `kErrorFailed`.
-    pub const STATUS: i32 = 9;
-}
 
 impl Voices {
     /// Drain before the native sound manager frees its node pool. Replacing
