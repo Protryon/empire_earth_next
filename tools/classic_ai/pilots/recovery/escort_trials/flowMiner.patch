@@ -1,0 +1,28 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -807,6 +807,7 @@
+         local x, y = u.x + step[1], u.y + step[2]
+         -- Prefer opening a gap to the attacker, then moving toward help.
+         local score = 4 * R.d2(x, y, foe.x, foe.y) - R.d2(x, y, guard.x, guard.y)
++        if task and task.x then score = score + (x - u.x)*(task.x-u.x) + (y-u.y)*(task.y-u.y) end
+         if (not best or score > best) and near(site, x, y, MINE_RADIUS) and (x ~= site.x or y ~= site.y) then
+             local tile = ai.tile(x, y)
+             if tile and (tile.continent or 0) > 0 and ai.reach(u.x, u.y, x, y)
+@@ -815,7 +816,7 @@
+             end
+         end
+     end
+-    if not dx or (task and u.action == "move" and u.tx == dx and u.ty == dy) then return end
++    if not dx or (u.action == "move" and u.tx == dx and u.ty == dy) then return end
+     local code, _, n = ai.move({u.id}, dx, dy, {forced = true})
+     if code ~= "ok" or n ~= 1 then return end
+     R.touch(u.id)
+@@ -852,7 +853,7 @@
+     end
+     if foe then
+         if time - task.start >= DELAY_MS then return end
+-        if gap <= 5 then sidestep(memory, u, site, foe, time, task) end
++        if gap <= 16 then sidestep(memory, u, site, foe, time, task) end
+         return true
+     end
+     if R.gatherers(site.id) < require("classic_lua.tune").b(memory, "mining_limit")

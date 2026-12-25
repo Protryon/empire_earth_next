@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -806,4 +806,8 @@
+         end
+     end
++    -- A single tower can punish a small raid. Against a field army
++    -- keep the engine's escape order instead of circling the deposit.
++    if guard and #ai.seen{enemy=true, armed=true, category="soldier",
++                         near={site.x, site.y, MILITIA_RANGE}} > 4 then return end
+     return guard
+ end

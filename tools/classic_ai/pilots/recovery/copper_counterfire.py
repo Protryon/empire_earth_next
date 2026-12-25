@@ -21,7 +21,9 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "catSight": ("units.lua", "siege.lua"), "wideStep": ("units.lua", "siege.lua"),
              "fieldPost": ("siege.lua",), "fieldShelter": ("siege.lua", "lib/groups.lua"),
              "holdLine": ("siege.lua", "lib/groups.lua"),
-             "pikeLine": ("army.lua",), "saveTown": ("militia.lua",),
+             "pikeLine": ("army.lua",), "saveTown": ("militia.lua",), "steadyLabor": ("militia.lua",),
+             "turnMiner": ("militia.lua",), "logRiders": ("militia.lua",),
+             "earlyChase": ("militia.lua",), "lightTower": ("militia.lua",),
              "buyPair": ("army.lua", "build.lua", "units.lua"),
              "battery": ("army.lua", "build.lua", "units.lua"),
              "receipt": ("army.lua", "build.lua", "units.lua"),
@@ -230,10 +232,12 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
     if replace_after:
         # The post-Copper planner trials use the typed departure log on both sides.
         orders = replace_after == "army.lua" and baseline in ("receipt", "crewGuns", "crewLate")
-        if (trial == baseline or replace_siege or replace_army or from_start or
+        opening = (baseline in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower")
+                   and replace_after == "militia.lua")
+        if (trial == baseline or replace_siege or replace_army or from_start != opening or (opening and offset) or
                 (not orders and replace_after not in ("units.lua", "militia.lua")) or
                 replace_after not in original or tuple(modules) != (replace_after,)):
-            raise ValueError("only replace a single existing orders, units or militia module after Copper")
+            raise ValueError("only replace a single existing orders, units or militia module on its reference clock")
         return original, original
     if replace_army:
         if (trial == baseline or replace_siege or not from_start or offset or
@@ -252,8 +256,9 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
     if trial == baseline or set(modules) & set(original) or len(set(modules)) != len(modules):
         raise ValueError("expected a separate treatment on top of the reference policy")
     general_orders = set(modules) - {"siege.lua"} == {"lib/groups.lua"}
-    if from_start and (offset or not (general_orders or tuple(modules) == ("army.lua",))):
-        raise ValueError("only test general group orders or army planning from the opening without extra draws")
+    defense = baseline == "home" and tuple(modules) == ("militia.lua",)
+    if from_start and (offset or not (general_orders or defense or tuple(modules) == ("army.lua",))):
+        raise ValueError("only test general group orders, militia or army planning from the opening without extra draws")
     return original, original + tuple(modules)
 
 
@@ -362,11 +367,11 @@ def main():
     p.add_argument("--modules", nargs="+", required=True,
                    choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua", "lib/groups.lua"))
     p.add_argument("--require-contact", action="store_true")
-    p.add_argument("--from-start", action="store_true", help="test groups or army planning from Prehistoric without extra draws")
+    p.add_argument("--from-start", action="store_true", help="test groups, militia or army planning from Prehistoric without extra draws")
     p.add_argument("--replace-army", action="store_true", help="compare two private army.lua planners from the start")
     after = p.add_mutually_exclusive_group()
     after.add_argument("--replace-militia", action="store_const", const="militia.lua", dest="replace_after",
-                       help="compare two private militia.lua defenses after Copper")
+                       help="compare two private militia.lua defenses on the reference policy's clock")
     after.add_argument("--replace-orders", action="store_const", const="army.lua", dest="replace_after",
                        help="change land orders after Copper with departure rosters on both sides")
     after.add_argument("--replace-units", action="store_const", const="units.lua", dest="replace_after",

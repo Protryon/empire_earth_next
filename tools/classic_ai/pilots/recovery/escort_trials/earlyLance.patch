@@ -1,0 +1,20 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -614,7 +614,7 @@
+ -- Rally only local melee cavalry against a visible battery. A fresh
+ -- gun in the same fight shares the deadline. Once the party commits,
+ -- keep it pressing instead of pulling its survivors back to assemble.
+-local RELIEF_SIZE, RELIEF_WAIT = 4, 15000
++local RELIEF_SIZE, RELIEF_WAIT = 4, 9000
+
+ local function assemble_riders(memory, now, x, y, gun, pool)
+     if not near(gun, x, y, 17) or near(gun, x, y, 5) then return end
+@@ -637,7 +637,7 @@
+     end
+     if #riders == 0 then return end
+     if not rally then
+-        if #riders < 2 then return end
++        if #riders < 1 then return end
+         rally = {start=now}
+         memory.siege_rally = rally
+     end

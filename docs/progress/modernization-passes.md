@@ -75,3 +75,105 @@ The checks used the same Classic scripts for both binaries.
   body, above the frozen region's 5% limit. The images and tolerances are unchanged.
 - The older C++ capture comparisons also failed on both builds. Comparing the two Rust builds directly gave
   identical digests for the oracle (636), late games (646), unit (636) and transport profiles (662).
+
+## Batch 36
+
+[Shared scenario messages](shared-messages.md) give every player the same wait, including players
+outside the audience. The host supplies the recording lengths. This adds the multiplayer order
+`VoiceLengths` (0xb1). Use the same build on all seats. A game with shared timing saves as 0.304.
+Ordinary games and the editor still write 0.303.
+
+Two repairs keep a running game intact on load. An empty command slot stays empty, and a surviving
+cloak cast keeps exactly one generated area, even after the unit's timer has cleared. Seed 3 saved at
+2,401 seconds now matches all 342 remaining command ticks through 2,700.25 seconds, both from the
+previous build's file and from the new one. See [the load investigation](../../PORT_LEARNINGS.md#a-saved-cloak-can-outlive-its-unit-timer-25-december-2026).
+
+The Windows error dialog uses the wide-character API for UTF-8 file names. The simulation owner
+report follows the split implementations and moved helpers again.
+
+Checks against the game after the LAN and player name fixes, on Linux, with the same AI scripts on
+both sides, included the following.
+
+- The Rust gate passed 10,633 tests with 10 ignored. Including the new loopback port test,
+  the integration build passed 10,634 with 10 ignored. Clippy passed on Linux and for the Windows and
+  macOS targets. The editor matched 9,358 lines and all 28 scenario cases passed.
+- Six full games matched for 18,516 command ticks and every AI decision. Two late games matched
+  for another 2,744 ticks. The six-setting save matrix,
+  18 ordinary restores, crossings and a game without weather passed.
+- All eight live exercises and all 27 core render views passed. The LAN dialogue driver checked all
+  three audiences, a recording available only to the host, both skip keys over an OK notice and a saved
+  queue. The two players matched at 754 ticks before returning to the lobby and 2,201 after the reload.
+  An Internet game on a local lobby server passed all 18 stages. The shared file was
+  262,313 bytes on both machines. The game resumed and both clients logged out.
+- Direct comparisons with the preceding Rust build matched all 2,608 capture digests. The counts were
+  636 for ordinary games, 644 for late games, 18 for effects, 682 for calamities and 628 for scenarios.
+  Both builds failed the older C++ comparisons. The reference files and thresholds are unchanged.
+
+## Batches 37 through 41
+
+The [worker and statistics pass](rust-base1.md#player-statistics-and-worker-messages-batch-37) gave the
+loader and physics separate message types. The simulation and the match report now use the same 31
+statistics. [Save errors](rust-base1.md#save-errors-batch-38) propagate through field reads and writes,
+including short reads. [Physics](rust-base1.md#physics-timing-and-save-errors-batch-40) distinguishes
+a timeout from a signalled event. Both [civilization loaders](rust-base1.md#civilization-file-and-builder-errors-batch-41)
+now share one implementation. A failed load leaves the current edit alone.
+
+[Batch 39](shared-messages.md#change-of-host) added a three-player check for a host leaving during a
+cinematic. On the batch 41 run the old host exited in 0.52 s. Only the new host could skip the next
+cinematic with F1. The survivors matched at 2,465 ticks. After a crash between turns, they waited about
+91 seconds and matched at 1,947 ticks. A [crash during a broadcast](rust-game1.md#losing-part-of-the-last-turn-25-december-2026)
+can still split a turn. The protocol and retry policy have not changed. The [weather runs](rust-dx1.md#rain-and-snow)
+also covered rain and snow separately, with a clear-sky control.
+
+| Linux check | 37 | 38 | 41 |
+| --- | ---: | ---: | ---: |
+| Rust tests passed, with 10 ignored | 10,640 | 10,644 | 10,649 |
+| Matched command ticks plus late-game ticks | 18,516 + 2,744 | 18,516 + 2,744 | 18,516 + 2,744 |
+| Matched AI trace lines | 31,675 | 31,675 | 31,675 |
+| Save continuations matched | 32 | 32 | 32 |
+| Live exercises passed | 8 | 8 | 8 |
+| Core render views passed | 27 | 27 | 27 |
+
+Each column compares the preceding and current Rust builds with the same scripts. The 32 restores
+include 18 ordinary saves, 12 across six settings and two at 2,401 seconds with calamities. Each build
+also passed all 28 scenarios, the 9,358-line editor replay, crossings and the game without weather.
+The older C++ comparisons failed on both sides. The direct comparisons matched all 636 ordinary and
+644 late capture digests at each step. Batch 41 and batch 35 matched on the 102 direct UI checks.
+The frozen images still differ on Linux. The images and limits are unchanged.
+
+With the loopback test fix and the newer Classic scripts, the integration build passed 10,650 tests
+with 10 ignored. It matched batch 36 on all six games and 30,508 AI trace lines, both late games
+and the editor replay. The 28 scenarios and eight live exercises passed.
+
+After merging Classic's pursuit checks at `0cc0aa3ece`, both game profiles built again and
+10,652 tests passed with 10 ignored. The same six games matched on all 18,516 ticks and
+30,508 AI trace lines. Both late games, the editor replay, the 28 scenarios and the eight
+live exercises passed again.
+
+## Batches 42 through 49
+
+- [Workspace lints](rust-base1.md#workspace-lints-batch-42) now cover all targets of 16 crates.
+  The pass removed 1,454 redundant casts. The [screen module index](screens-modules.md) follows
+  the moves to `hud_controls`, `screen_actions` and `server_file`.
+- Each [menu](rust-game1.md#per-screen-menu-state-batch-43) owns its save and first-press flags
+  and its briefing. A single [lobby state](rust-game1.md#lobby-window-batch-48) now distinguishes
+  a hidden lobby from a closed one. The game has three fewer thread locals and one fewer atomic.
+- [Tile steps](rust-paths1.md#tile-searches-batch-44) keep the optional parent separate from the
+  endpoints. The [order log](typed-handles.md#recording-orders-batch-46) uses distinct types for
+  a player, a unit class and a saved unit. The [editor](typed-interfaces.md#editor-map-updates-batch-47)
+  keeps the two different rectangle conventions for painting and cliffs. A [scenario text import](typed-operations.md#scenario-text-batch-49)
+  releases its world borrow while it waits for a translation.
+
+On Linux the staged build passed 10,666 tests with 10 ignored. Clippy passed on Linux and on the
+Windows and macOS targets. The replay matched all 9,358 lines and all 28 scenario checks passed.
+The six games matched batch 41 for 18,516 ticks and 31,675 AI trace lines. The two late games
+matched for another 2,744 ticks. All 32 restores, crossings and the run without weather passed.
+
+The two Rust builds agreed on every one of the 636 ordinary and 644 late capture digests. They both
+differed from the older C++ captures. All eight live exercises and all 27 core render views passed.
+A direct comparison with batch 41 passed all 102 UI checks. The same 51 checks on both builds
+differed from the older reference images on Linux. The images and thresholds stayed in place.
+
+With the latest Classic diagnostics, both profiles linked. The integration build passed 10,669
+tests with 10 ignored. The six games matched for 18,516 ticks and 30,508 AI trace lines. Both
+late games, all 28 scenarios, the editor replay and all eight live exercises passed.

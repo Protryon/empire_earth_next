@@ -1,0 +1,32 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -643,7 +643,7 @@
+         end
+     end
+     for _, id in ipairs(ai.units{category = "soldier", near = {x, y, 14}}) do recruit(id, false) end
+-    if #riders < 2 then return end
++    if #riders < 3 then return end
+     if not rally then rally = {start=now} end
+     rally.ids, rally.seen = {}, now
+     for _, item in ipairs(riders) do rally.ids[#rally.ids+1] = item.unit.id end
+@@ -746,7 +746,19 @@
+         -- fight elsewhere for 30 s or until the target takes damage.
+         local last = memory.siege_last
+         local count = last and last.id == target.id and last.hp == target.hp and last.count + 1 or 1
+-        memory.siege_last = {id = target.id, hp = target.hp, count = count}
++        local dist, start
++        if team then
++            start = last and last.distance and last.id == target.id and last.start or view.time
++            for _, item in ipairs(team) do
++                local u = item.unit
++                local d = R.d2(u.x, u.y, target.x, target.y)
++                if not dist or d < dist then dist = d end
++            end
++            if view.time - start <= 18000 and last and last.distance and dist < last.distance then
++                count = 1
++            end
++        end
++        memory.siege_last = {id=target.id, hp=target.hp, count=count, distance=dist, start=start}
+         if count >= 3 then
+             memory.siege_blocked = {id = target.id, hp = target.hp, retry = view.time + 30000}
+             memory.siege_last = nil

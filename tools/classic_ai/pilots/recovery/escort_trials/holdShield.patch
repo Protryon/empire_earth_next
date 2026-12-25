@@ -1,0 +1,39 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -776,18 +776,19 @@
+     {1,0}, {0,1}, {-1,0}, {0,-1}}
+
+ local function mine_guard(site, enemy)
+-    local guard, distance
+-    for _, id in ipairs(ai.units{category = "soldier", near = {site.x, site.y, 9}}) do
++    local guard, distance, support = nil, nil, 0
++    for _, id in ipairs(ai.units{category = "soldier", near = {site.x, site.y, 8}}) do
+         local u = ai.unit(id)
+         if u and not u.inside and (u.speed or 0) > 0 and (u.attack or 0) > 0 then
+             local d = R.d2(site.x, site.y, u.x, u.y)
+-            if d <= 81 and (not distance or d < distance) and ai.can_hurt(u.type, enemy.type)
+-                    and ai.reach(u.x, u.y, site.x, site.y) then
+-                guard, distance = u, d
++            if d <= 64 and ai.can_hurt(u.type, enemy.type) and ai.reach(u.x, u.y, site.x, site.y)
++                    and (d <= 16 or u.action == "attack" or u.action == "move" and u.tx and near(site, u.tx, u.ty, 4)) then
++                support = support + 1
++                if not distance or d < distance then guard, distance = u, d end
+             end
+         end
+     end
+-    return guard
++    return guard, support
+ end
+
+ local function assigned_mine(memory, u)
+@@ -800,8 +801,8 @@
+ end
+
+ local function sidestep(memory, u, site, foe, time, task)
+-    local guard = mine_guard(site, foe)
+-    if not guard then return end
++    local guard, support = mine_guard(site, foe)
++    if not guard or (not task and support < 2) then return end
+     local best, dx, dy
+     for _, step in ipairs(STEPS) do
+         local x, y = u.x + step[1], u.y + step[2]

@@ -44,49 +44,52 @@ local function start(count, kind)
     people[99] = {id=99, x=9, y=12, category="soldier", player=3, hp=500, attack=80}
 end
 
--- The first spending check on 494. The final iron worker leaving
--- lets production use gold. An affordable surplus does not do this.
+-- A warning cannot release the Bronze reserve by pulling every miner
+-- off iron. Losing the whole crew can still force a release.
 start(12)
 R.add_gatherer(rm, 20, "gold")
 people[20] = {id=20, x=31, y=30, category="citizen", player=2}
 M.flee(view, memory)
-assert(lines[1] == "move 1,2,3,4,5,6,7,8,9,10,11,12")
-assert(lines[2] == "classic_lua flee n=12 zones=1")
-assert(lines[3] == "classic_lua reserve.empty source=danger gold=1/1 iron=12/0 pending=1")
-assert(#rm.lists.idle == 12 and rm.lists.gold[1] == 20 and not next(rm.mine_orders))
+assert(#lines == 0 and #rm.lists.iron == 12 and #rm.lists.idle == 0)
+for i = 1, 12 do assert(rm.mine_orders[i] == 88) end
 local function can(cost, class, n)
     return U.can_afford(view, memory, cost, n or 1, class)
 end
+assert(not can({food=914}, "soldier") and not can({food=50, gold=125}, "priest", 2))
+R.add_idle_batch(rm, {1,2,3,4,5,6,7,8,9,10,11,12})
+assert(#rm.lists.idle == 12 and rm.lists.gold[1] == 20 and not next(rm.mine_orders))
 assert(can({food=913}, "soldier") and can({wood=1}, "ship"))
 assert(can({food=914}, T.C.citizen) and can({food=914}, T.C.female_citizen))
-assert(not can({gold=1307}, "priest") and #lines == 3)
+assert(not can({gold=1307}, "priest") and #lines == 0)
 assert(can({food=50, gold=125}, "priest", 2))
-assert(lines[4] == "classic_lua reserve.release kind=iron share=1000 pending=1 gold=1 iron=0"
+assert(lines[1] == "classic_lua reserve.release kind=iron share=1000 pending=1 gold=1 iron=0"
     .. " need=99 draw=gold class=priest n=2")
-assert(can({food=914}, "soldier") and #lines == 4)
+assert(can({food=914}, "soldier") and #lines == 1)
 R.begin_step(view)
-assert(can({food=914}) and #lines == 5)
-assert(lines[5]:find("need=99 draw=food class=tech n=1", 1, true))
+assert(can({food=914}) and #lines == 2)
+assert(lines[2]:find("need=99 draw=food class=tech n=1", 1, true))
 R.add_gatherer(rm, 21, "iron")
 assert(not can({food=914}, "soldier") and can({food=913}, "soldier"))
 
--- A partial recall leaves the crew intact. A tower warning also
+-- Danger leaves the crew intact. A blocked route under an enemy tower
 -- preserves the receipt and its reason as consecutive log entries.
 start(2, "gold")
 people[2].x = 25
 view.stock.iron = 1320
 M.flee(view, memory)
-assert(#lines == 2 and lines[1] == "move 1" and rm.mine_orders[2] == 88)
+assert(#lines == 0 and rm.mine_orders[1] == 88 and rm.mine_orders[2] == 88)
 assert(not can({gold=1}, "priest"))
+people[2].x = 10
 memory.worker_towers = {{x=9, y=11, radius=4, until_ms=8000}}
 M.flee(view, memory)
-assert(lines[3] == "move 1,2" and lines[4] == "classic_lua tower.recall gather=2 build=0 other=0")
-assert(lines[5] == "classic_lua reserve.empty source=tower gold=1/0 iron=0/0 pending=1")
-assert(can({gold=1}, "priest") and lines[6]:find("kind=gold", 1, true))
+assert(lines[1] == "move 1,2" and lines[2] == "classic_lua tower.recall gather=2 build=0 other=0")
+assert(lines[3] == "classic_lua reserve.empty source=tower gold=2/0 iron=0/0 pending=1")
+assert(can({gold=1}, "priest") and lines[4]:find("kind=gold", 1, true))
 
 start(2)
 M.on_events(memory, {{kind="attacked", unit=1, attacker=99}}, view.time)
-assert(table.concat(lines, "\n"):find("move 1,2\nclassic_lua reserve.empty source=militia", 1, true))
+assert(not table.concat(lines, "\n"):find("move ", 1, true))
+assert(#rm.lists.iron == 2 and #rm.lists.idle == 0 and rm.mine_orders[1] and rm.mine_orders[2])
 for _, reason in ipairs({"epoch", "share", "pending", "disabled"}) do
     start(2)
     view.stock.gold = 1320
@@ -97,6 +100,7 @@ for _, reason in ipairs({"epoch", "share", "pending", "disabled"}) do
     if reason == "share" then share = 500 end
     if reason == "pending" then memory.civ.advancing = false end
     if reason == "disabled" then memory.t.personality.claim_needed = false end
+    memory.worker_towers = {{x=9, y=11, radius=4, until_ms=8000}}
     M.flee(view, memory)
     local before = #lines
     if reason == "epoch" then assert(before == 2) end

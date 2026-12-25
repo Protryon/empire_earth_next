@@ -1,0 +1,16 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -777,11 +777,11 @@
+
+ local function mine_guard(site, enemy)
+     local guard, distance
+-    for _, id in ipairs(ai.units{category = "soldier", near = {site.x, site.y, 9}}) do
++    for _, id in ipairs(ai.units{category = "soldier", near = {site.x, site.y, 5}}) do
+         local u = ai.unit(id)
+         if u and not u.inside and (u.speed or 0) > 0 and (u.attack or 0) > 0 then
+             local d = R.d2(site.x, site.y, u.x, u.y)
+-            if d <= 81 and (not distance or d < distance) and ai.can_hurt(u.type, enemy.type)
++            if d <= 25 and (not distance or d < distance) and ai.can_hurt(u.type, enemy.type)
+                     and ai.reach(u.x, u.y, site.x, site.y) then
+                 guard, distance = u, d
+             end

@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -852,7 +852,7 @@
+     end
+     if foe then
+         if time - task.start >= DELAY_MS then return end
+-        if gap <= 5 then sidestep(memory, u, site, foe, time, task) end
++        -- Only on hit.
+         return true
+     end
+     if R.gatherers(site.id) < require("classic_lua.tune").b(memory, "mining_limit")

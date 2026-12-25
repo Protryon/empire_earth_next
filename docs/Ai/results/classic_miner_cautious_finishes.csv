@@ -1,0 +1,4 @@
+seed,seat,offset,policy,final_result,final_ms,verified_events,verified_ticks
+1959,1,0,holdShield,loss,12492806,69019,10544
+1959,2,0,holdShield,win,9910706,71211,10544
+1961,2,0,holdShield,win,9008681,67108,10544

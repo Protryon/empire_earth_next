@@ -49406,6 +49406,17 @@ by `boxselect` in `ui-state.txt`. All four citizens had still been selected befo
 now keeps them for both buildings and checks the selection before using either command. The hot key, the
 button, the ground clicks and the proof of each purchase are unchanged.
 
+## Keep the loopback server's port while testing (25 December 2026)
+
+A Windows CI run lost a connection test when another server took the UDP port between a probe and
+the real bind. The network tests now bind the server socket on port zero and read back its assigned
+port for the clients. The socket stays open for the whole test. The offset for port 33333 needs a
+separate spelling because the plug-in reserves -1 to request any port.
+
+The [loopback tests](crates/ee_net/src/net/server_handle.rs) include two simultaneous hosts and a
+busy game port. Four parallel test processes passed all four cases each on Linux. This only changes
+the test setup.
+
 ## A lost host can leave the survivors one turn apart (2026-12-25)
 
 Killing the host between broadcasts can give an entirely clean run after the 90 s wait. Stopping it

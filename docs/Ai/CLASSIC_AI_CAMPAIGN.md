@@ -17,8 +17,10 @@ the cost of abandoning a barracks to demolish a settlement.
 On [128 fresh pairs](CLASSIC_WEAPON_TARGETS.md#fresh-maps-and-both-sides),
 the targeting and movement changes together saved some workers and
 buildings but lost military value even after dropping any one map.
-The [Canine Scout tests](CLASSIC_DOG_DRAFT.md) separate army
-orders from the route the dog follows when it can explore.
+The [Canine Scout](CLASSIC_DOG_DRAFT.md#both-seats-and-fresh-starts)
+now leaves the army pool when assigned to explore. In 32 new
+openings the AI saw 36 more metal patches by minute 30 and had
+staffed three more by minute 45.
 
 In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 118
 Yellow units near the first wall. Yellow built a siege factory
@@ -74,6 +76,22 @@ at least 30 members, only two took a ranged engine. The reserve
 never offered more than one.
 
 ### Rebuilding and protecting the town
+
+In [game five](CLASSIC_GAME_5.md), Classic reached Bronze before the
+human despite an early metal deficit. Repeated withdrawals disrupted
+work during sustained attacks. Classic now keeps workers on their
+jobs. A miner taking a close hit can [dodge near a defender](CLASSIC_MINER_DEFENSE.md)
+while the rest of the crew keeps working.
+Against up to four visible raiders, [a completed tower](CLASSIC_TOWER_DODGE.md)
+can cover the dodge when it reaches both the deposit and the pursuer.
+The [raid log](CLASSIC_RAID_SUPPORT.md) now records the nearest
+soldier and when troops first reach the site.
+In Prehistoric and Stone a worker who joins a local fight now
+[stops pursuing](CLASSIC_WORKER_PURSUIT.md) if either side of the
+chase leaves the 15-tile radius around the original hit.
+[Gathering riders behind the post](CLASSIC_COUNTERATTACKS.md) got
+more of them into contact together in staged defenses. In a full
+game four riders left together and dealt no damage in a minute.
 
 From Bronze through Industrial, Classic [replaces missing field troops](CLASSIC_STANDING_FORCE.md)
 even while saving for the next age. [Home cavalry](CLASSIC_CAVALRY_FLANK.md)
@@ -602,8 +620,8 @@ sample will measure how often the rule applies.
 
 The [local scout route](CLASSIC_SCOUT_ROUTE.md) found no
 additional iron or gold sites close to town across ten selected
-starts. Fewer sites got workers. Retain ordinary exploration
-for the test of handing off the Canine Scout.
+starts. Fewer sites got workers. Classic retains ordinary exploration
+after handing off the Canine Scout.
 
 In the [Stone tests](CLASSIC_STONE_RESCUES.md), two emergency
 defenders turned one early loss into four games still contested

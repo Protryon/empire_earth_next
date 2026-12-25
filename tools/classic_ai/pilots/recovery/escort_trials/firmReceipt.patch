@@ -1,0 +1,13 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -664,8 +664,8 @@
+     local elapsed = now - rally.start
+     if strike or ready == RELIEF_SIZE or elapsed >= RELIEF_WAIT then
+         rally.sent = now
+-        print(string.format("classic_lua siege.wave target=%d pool=%d ready=%d elapsed=%d",
+-            gun.id, #riders, ready, elapsed))
++        print(string.format("classic_lua siege.wave target=%d pool=%d ready=%d elapsed=%d members=%s",
++            gun.id, #riders, ready, elapsed, table.concat(rally.ids, ",")))
+         return riders
+     end
+     if #moves > 0 then

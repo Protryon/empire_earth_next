@@ -1,0 +1,62 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -359,7 +359,7 @@
+
+ -- Catapults are soldiers in the engine. Check the data's siege and
+ -- artillery lines to distinguish them from the escort in front.
+-local SIEGE_RANGE, SIEGE_FORCE = 22, 2
++local SIEGE_RANGE, SIEGE_FORCE = 22, 4
+ local function siege_weapon(u)
+     if u.category == "siege" then return true end
+     if u.category ~= "soldier" then return false end
+@@ -606,6 +606,42 @@
+     end
+ end
+
++local function wait_for_party(memory, time, target, available, x, y)
++    local last = memory.siege_wave
++    if not last or time - last.seen > 7500 then
++        last = {start=time}
++        memory.siege_wave = last
++    end
++    last.seen = time
++    if last.released then return end
++    local dx, dy = x - target.x, y - target.y
++    local scale = math.max(1, math.abs(dx), math.abs(dy))
++    local ax, ay = x + math.floor(dx*3/scale + 0.5), y + math.floor(dy*3/scale + 0.5)
++    local tile = ai.tile(ax, ay)
++    if not tile or (tile.continent or 0) <= 0 or not ai.reach(x, y, ax, ay) then ax, ay = x, y end
++    local ids, move, formed = {}, {}, 0
++    for _, item in ipairs(available) do
++        local u = item.unit
++        if #ids < SIEGE_FORCE then
++            ids[#ids+1] = u.id
++            if near(u, ax, ay, 4) then formed = formed + 1 end
++            if u.action ~= "move" or u.tx ~= ax or u.ty ~= ay then move[#move+1] = u.id end
++        end
++    end
++    if formed >= SIEGE_FORCE or time - last.start >= 15000 then
++        last.released = time
++        print(string.format("classic_lua siege.wave target=%d pool=%d elapsed=%d", target.id, #available, time-last.start))
++        return
++    end
++    memory.militia = memory.militia or {}
++    local mi = memory.militia
++    mi.fight = mi.fight or {}
++    if #move > 0 then ai.move(move, ax, ay, {forced = true}) end
++    for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 4000) end
++    print(string.format("classic_lua siege.wait target=%d pool=%d elapsed=%d", target.id, #available, time-last.start))
++    return true
++end
++
+ -- Send a small detachment while the rest hold off the escort.
+ function M.counter_siege(view, memory)
+     local x, y = R.town(view)
+@@ -647,6 +683,7 @@
+         if a.travel ~= b.travel then return a.travel < b.travel end
+         return a.unit.id < b.unit.id
+     end)
++    if wait_for_party(memory, view.time, target, available, x, y) then return end
+     local sent = math.min(#available, SIEGE_FORCE)
+     local orders, riders = {}, 0
+     for i = 1, sent do

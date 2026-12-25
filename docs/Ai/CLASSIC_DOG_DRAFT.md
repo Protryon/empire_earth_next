@@ -37,10 +37,64 @@ final lead changes in the three affected games were −37,726,
 citizens, had 40 more workers, collected 5,628 less gold and
 42 less iron. The lead after unit losses averaged −2,533,
 with a zero median and −11,399 after dropping the best map.
-The next check uses 1273–1288 in both seats with Copper draws
-0, 1, 5 and 10. The opening changes before Copper. Treat those
-draws as variations on the rest of each game. They supply no
-additional independent tests of the handoff itself.
+
+## Both seats and fresh starts
+
+**Classic now removes the dog from the army pool when the explorer
+takes it.** The [change](../../data/ai/classic_lua/explore.lua)
+preserves the training decision, the purchase time and the existing
+Explore action. A separate [regression test](../../tools/classic_ai/home_tests.lua)
+checks that a second scout pass cannot take the same dog twice or
+clear another guard's target.
+
+The [16 new maps](results/classic_scout_handoff_games.csv) cover
+1273–1288 from both seats. Test each with 0, 1, 5 and 10 extra
+draws at Copper. The handoff happens earlier. These are 32 openings
+with four continuations apiece. The [two control seats](results/classic_scout_handoff_controls.csv)
+replayed each zero-draw map identically. On six maps covering eight
+seats the first different order came after assignment. The other
+96 comparisons replayed without order changes.
+
+Across 128 comparisons the number of attack orders naming the dog
+first fell from 8,439 to zero. Of those, 7,155 were orders for the dog
+alone. No dog hit an enemy. A multi-unit command does not identify
+every participant. The high order count reflects repeated commands
+to the same animals. The number of Explore orders fell from 1,116 to
+129 as dogs kept their original assignment.
+
+The passive surveys on the zero-draw starts reproduced the first
+45 minutes of the corresponding ordinary games. Count each patch
+once per game. Discoveries include other units' observations.
+
+| Across 32 starts | Ordinary orders | Scout alone |
+| --- | ---: | ---: |
+| Attack orders naming the dog first | 2,127 | 0 |
+| Samples with the dog exploring | 779 | 947 |
+| Dog deaths by minute 45 | 26 | 28 |
+| Deaths credited to towers | 12 | 14 |
+| Iron patches found by minute 30 | 148 | 163 |
+| Gold patches found by minute 30 | 148 | 169 |
+| Iron / gold found within 24 tiles by minute 45 | 86 / 87 | 85 / 85 |
+| Iron / gold staffed by minute 45 | 96 / 100 | 97 / 102 |
+
+This solved the conflicting orders. Earlier discoveries rarely
+translated into another staffed patch. In the [full games](results/classic_scout_handoff_spread.csv)
+both policies finished with 23 wins, 30 losses and 75 time limits,
+including three longer continuations. At matched times the mean
+net lead from deliveries after losses rose by 575 resources. The
+median map was unchanged, three improved, three regressed and the
+[mean without the strongest map](results/classic_scout_handoff_influence.csv)
+was −1,034. The AI lost 133 more land citizens in combat and the
+mean military exchange fell by 349. Keep these wider outcomes
+separate from the direct evidence of control and map discovery.
+
+Replaying 45 minutes with both players on `9ce034e29a` and then
+both on the new handoff removed 87 such orders on 1952 and 44 on
+1954. The first difference on both maps was an empty defense group
+disappearing at player two's scout assignment. Purchases and
+assignment times matched in all six seats. A later dog on 1952
+had a different ID after the game had already diverged. On 1951
+all ticks and log entries repeated exactly.
 
 ## Direct the dog to search near town
 
@@ -79,4 +133,25 @@ python3 -I "$p/copper_scouts.py" "$pilot_bank" {1713..1720} \
     --trial draft --trial homescan --eyes "${pilot_bank}Scout" --longer "${pilot_bank}_long"
 python3 -I "$p/copper_scouts.py" "$pilot_bank" {1713..1720} \
     --reference draft --trial surveytime --eyes "${pilot_bank}Scout" --longer "${pilot_bank}_long"
+```
+
+For the mirrored check use the same mining build, PGO simulator
+`17a0b17d414a` (SHA-256 prefix), and mining opponent. Run `home`
+and `draft` for 9,000 seconds at all four offsets. Run `sight` and
+`trail` at zero for 2,700 seconds. Extend the games listed by
+`--plan` to 18,000 seconds with identical settings. With the two
+ordinary banks in `$out/games1` and `$out/games2`, the survey runs
+in `$out/eyes1` and `$out/eyes2`, and the longer runs in
+`$out/long1` and `$out/long2`, combine the verified pairs.
+
+```bash
+for seat in 1 2; do
+    for n in {1273..1287..2}; do
+        python3 -IB "$p/copper_scouts.py" "$out/games$seat" "$n" "$((n+1))" \
+            --trial draft --offsets 0 1 5 10 --longer "$out/long$seat" --eyes "$out/eyes$seat" \
+            >"$out/dog${seat}_$n.csv"
+    done
+done
+python3 -IB "$p/copper_confirm.py" join draft "$out/combined" "$out"/dog{1,2}_*.csv \
+    --seeds {1273..1288} --controls "$out"/games{1,2}
 ```
