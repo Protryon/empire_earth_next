@@ -3,14 +3,14 @@
 use crate::astar::area_goals::*;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::goals::View;
-use crate::astar::kinds::{ContinentCategory, TileKind};
+use crate::astar::kinds::{ContinentCategory, ForestKind, TileKind};
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
 use crate::ids::{PlayerId, SavedUnitId, UnitId};
 
 /// `rows` (x across, y down): '.' land, '~' deep water, 's' shallow water, '#' cliff, '*' space, 'f' a forest
-/// (resource 1), 'g' gold (resource 3), 'U' a unit obstacle (unit 7, player 2), 'G' a gate (unit 8, player 2), 'W'
+/// (resource 1), 'g' desert trees (resource 3), 'U' a unit obstacle (unit 7, player 2), 'G' a gate (unit 8, player 2), 'W'
 /// a wall (unit 9, player 2), 'd' shallow water with a live dock. Continent 1 (land) everywhere but water (2, water),
 /// space (3, space) and the edge, which is the map edge continent 4.
 struct World {
@@ -155,12 +155,12 @@ impl AreaView for World {
         self.q.push(format!("stored {x} {y}"));
         self.stored[y as usize][x as usize]
     }
-    fn resource_kind(&mut self, x: i32, y: i32) -> i32 {
+    fn resource_kind(&mut self, x: i32, y: i32) -> Option<ForestKind> {
         self.q.push(format!("resource {x} {y}"));
         match self.at(x, y) {
-            b'f' => 1,
-            b'g' => 3,
-            _ => 0,
+            b'f' => Some(ForestKind::NewEngland),
+            b'g' => Some(ForestKind::Desert),
+            _ => None,
         }
     }
     fn has_blocker(&mut self, x: i32, y: i32) -> bool {
