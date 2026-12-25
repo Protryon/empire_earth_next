@@ -16,7 +16,7 @@ pub(super) fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }) {
         None => return refuse(l, Refusal::BadArgument),
         Some(false) => {
-            trace_cmd(&g, s, "move", Some(Refusal::CannotDo), 0, x, y);
+            trace_cmd(&g, s, CommandTrace::refused("move", Refusal::CannotDo, [x, y]));
             return refuse(l, Refusal::CannotDo);
         }
         Some(true) => {}
@@ -38,7 +38,7 @@ pub(super) fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         ],
     );
     run(&g, s, &m, true);
-    done(l, &g, s, "move", x, y)
+    done(l, &g, s, "move", [x, y])
 }
 
 /// `ai.attack(ids, target, {queue})`: the target seen now, or a building the player remembers
@@ -71,7 +71,7 @@ pub(super) fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     if let Some(reason) = refusal {
         if reason == Refusal::NotSeen {
-            trace_cmd(&g, s, "attack", Some(reason), 0, id, 0);
+            trace_cmd(&g, s, CommandTrace::refused("attack", reason, [id, 0]));
         }
         return refuse(l, reason);
     }
@@ -104,7 +104,7 @@ pub(super) fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
         }
     }
-    done(l, &g, s, "attack", id, 0)
+    done(l, &g, s, "attack", [id, 0])
 }
 
 /// `ai.attack_ground(ids, x, y)`
@@ -122,7 +122,7 @@ pub(super) fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &message(GameMessageKind::AttackGround, Execution::Selection, &[V::F(x as f32 + 0.5), V::F(y as f32 + 0.5)]),
         true,
     );
-    done(l, &g, s, "attack_ground", x, y)
+    done(l, &g, s, "attack_ground", [x, y])
 }
 
 /// `ai.gather(ids, resource, {queue})`: a resource on an explored tile with some left
@@ -146,7 +146,7 @@ pub(super) fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     if let Err(reason) = checked {
         if reason == Refusal::Unexplored {
-            trace_cmd(&g, s, "gather", Some(reason), 0, id, 0);
+            trace_cmd(&g, s, CommandTrace::refused("gather", reason, [id, 0]));
         }
         return refuse(l, reason);
     }
@@ -157,7 +157,7 @@ pub(super) fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &message(GameMessageKind::GatherResource, Execution::Selection, &[V::I(id as i64), V::I(queue as i64)]),
         true,
     );
-    done(l, &g, s, "gather", id, 0)
+    done(l, &g, s, "gather", [id, 0])
 }
 
 /// Claim the newest building or the first pending foundation before
@@ -249,11 +249,11 @@ pub(super) fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     let Some((unit_type, tech, approved)) = offer else { return refuse(l, Refusal::BadArgument) };
     if !approved {
-        trace_cmd(&g, s, "build", Some(Refusal::CannotAfford), 0, unit_type.raw().into(), x);
+        trace_cmd(&g, s, CommandTrace::refused("build", Refusal::CannotAfford, [unit_type.raw().into(), x]));
         return refuse(l, Refusal::CannotAfford);
     }
     if !s.command().query(|sim_world| host_ops::can_place(g.world_owner(), g.me_handle, unit_type, x, y, sim_world)) {
-        trace_cmd(&g, s, "build", Some(Refusal::CannotPlace), 0, unit_type.raw().into(), x);
+        trace_cmd(&g, s, CommandTrace::refused("build", Refusal::CannotPlace, [unit_type.raw().into(), x]));
         return refuse(l, Refusal::CannotPlace);
     }
     let before = s.read(|world, _| g.me.units_in(world).map(|u| u.id() as i32).fold(0, i32::max));
@@ -271,7 +271,7 @@ pub(super) fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let new = s.command().submit(ClaimFoundation { game: &g, state: s.ctx, unit_type, tile: [x, y], above: before });
     let n = ids_len(s);
     let refusal = (new == 0).then_some(Refusal::CannotPlace);
-    trace_cmd(&g, s, "build", refusal, n, unit_type.raw().into(), new);
+    trace_cmd(&g, s, CommandTrace { verb: "build", refusal, count: n, args: [unit_type.raw().into(), new] });
     units_lua::push_result(l, refusal, (if new != 0 { n } else { 0 }, new))
 }
 
@@ -300,7 +300,7 @@ fn repair_heal(l: LuaCtx<'_>, input: BindingWorld<'_>, heal: bool) -> i32 {
         message(GameMessageKind::RepairUnit, Execution::Selection, &[V::I(id as i64), V::I(queue as i64)])
     };
     run(&g, s, &m, true);
-    done(l, &g, s, verb, id, 0)
+    done(l, &g, s, verb, [id, 0])
 }
 
 /// `ai.repair(ids, target)`
@@ -346,7 +346,7 @@ fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
     let kind = if garrison { GameMessageKind::LoadGarrison } else { GameMessageKind::LoadTransport };
     run(&g, s, &message(kind, Execution::Selection, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
     s.update_held(1, true, |_, _, _| Some(into));
-    done(l, &g, s, verb, id, before)
+    done(l, &g, s, verb, [id, before])
 }
 
 /// `ai.garrison(ids, building)`
@@ -389,7 +389,7 @@ pub(super) fn lua_unload(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         ),
         true,
     );
-    done(l, &g, s, "unload", x, y)
+    done(l, &g, s, "unload", [x, y])
 }
 
 // Read each side of the message loop as one snapshot. Executing the
@@ -454,7 +454,7 @@ pub(super) fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 
     }
     let queued = queued_at(&g, s).1 - before;
     let refusal = (queued <= 0).then_some(Refusal::CannotAfford);
-    trace_cmd(&g, s, verb, refusal, queued, tech, n);
+    trace_cmd(&g, s, CommandTrace { verb, refusal, count: queued, args: [tech, n] });
     units_lua::push_result(l, refusal, (queued.max(0), 0))
 }
 
@@ -483,7 +483,7 @@ pub(super) fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let n = int_at(l, 2);
     run(&g, s, &message(GameMessageKind::SetUnitBehavior, Execution::Selection, &[V::I(n as i64)]), true);
-    done(l, &g, s, "stance", n, 0)
+    done(l, &g, s, "stance", [n, 0])
 }
 
 /// `ai.stop(ids)`, `ai.explore(ids)`, `ai.delete(ids)`
@@ -507,7 +507,7 @@ pub(super) fn plain(l: LuaCtx<'_>, input: BindingWorld<'_>, verb: &'static str) 
         message(msg, Execution::Selection, &[])
     };
     run(&g, s, &m, take_them);
-    done(l, &g, s, verb, 0, 0)
+    done(l, &g, s, verb, [0, 0])
 }
 
 /// `ai.stop(ids)`
@@ -609,7 +609,7 @@ pub(super) fn lua_rally(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &[V::P(x as f32 + 0.5, y as f32 + 0.5), V::I(target as i64), V::I(first), V::I(0)],
     );
     run(&g, s, &m, false);
-    trace_cmd(&g, s, "rally", None, n, x, y);
+    trace_cmd(&g, s, CommandTrace::accepted("rally", n, [x, y]));
     accept(l, n)
 }
 
@@ -642,7 +642,7 @@ pub(super) fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &[V::I(first), V::I(tech as i64), V::I(0), V::I(0)],
     );
     run(&g, s, &m, false);
-    done(l, &g, s, "cancel", tech, 0)
+    done(l, &g, s, "cancel", [tech, 0])
 }
 
 /// `ai.formation(ids, kind)`
@@ -656,7 +656,7 @@ pub(super) fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let k = int_at(l, 2);
     run(&g, s, &message(GameMessageKind::ChangeFormation, Execution::Selection, &[V::I(k as i64), V::I(1)]), true);
-    done(l, &g, s, "formation", k, 0)
+    done(l, &g, s, "formation", [k, 0])
 }
 
 /// The packed and deployed forms of a mobile land unit both use the
@@ -733,7 +733,7 @@ fn switch(l: LuaCtx<'_>, input: BindingWorld<'_>, lock: bool) -> i32 {
     };
     let msg = if lock { GameMessageKind::LockUnlock } else { GameMessageKind::PackUnpack };
     run(&g, s, &message(msg, Execution::Selection, &[V::I(on as i64)]), !lock);
-    done(l, &g, s, verb, l.to_boolean(2) as i32, 0)
+    done(l, &g, s, verb, [l.to_boolean(2) as i32, 0])
 }
 
 /// `ai.pack(ids, on)`
@@ -773,7 +773,7 @@ fn to_building(l: LuaCtx<'_>, input: BindingWorld<'_>, farm: bool) -> i32 {
         message(GameMessageKind::DropoffResource, Execution::Selection, &[V::I(id as i64)])
     };
     run(&g, s, &m, true);
-    done(l, &g, s, verb, id, 0)
+    done(l, &g, s, verb, [id, 0])
 }
 
 /// `ai.dropoff(ids, building)`
@@ -824,7 +824,7 @@ pub(super) fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             sim_world,
         )
     });
-    trace_cmd(&g, s, "replant", None, 1, id, 0);
+    trace_cmd(&g, s, CommandTrace::accepted("replant", 1, [id, 0]));
     accept(l, 1)
 }
 
@@ -851,7 +851,7 @@ pub(super) fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &[V::I(first), V::I(target as i64), V::I(x as i64), V::I(y as i64), V::I(tech as i64)],
     );
     run(&g, s, &m, true);
-    done(l, &g, s, "cast", tech, target)
+    done(l, &g, s, "cast", [tech, target])
 }
 
 /// `ai.patrol(ids, {{x, y}, ...})`: the mobile units patrol through 2..8 points
@@ -911,5 +911,5 @@ pub(super) fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         run(&g, s, &message(GameMessageKind::AddPatrolPoint, Execution::Selection, &[V::P(x as f32, y as f32)]), true);
     }
     let first = points[0].0 * 10000 + points[0].1;
-    done(l, &g, s, "patrol", n, first)
+    done(l, &g, s, "patrol", [n, first])
 }

@@ -30,6 +30,7 @@ use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
 use crate::ai::names_db::class_at;
+use crate::ai::trace_line::CommandTrace;
 use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
 use crate::ai::units_events::{is_building, Event, Notice, Notification};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, Refusal, MAX_IDS};
