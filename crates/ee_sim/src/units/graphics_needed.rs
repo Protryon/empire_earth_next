@@ -68,11 +68,11 @@ impl<'w> GraphicsNeeded<'w> {
 
     /// What the powers of the player's civilization show.
     fn civilization(&mut self, player: &Player) {
-        use crate::tech::civ::{find_power_rule, level_powers, LEVEL_MASK, POWER_FIRST};
+        use crate::tech::civ::{find_power_rule, level_powers};
         let rules = &self.world.data().rules;
         for upgrade in player.civilization.purchased_upgrades.as_slice() {
-            for power in level_powers(rules, upgrade & LEVEL_MASK) {
-                for effect in find_power_rule(rules, power - POWER_FIRST).into_iter().flat_map(|rule| &rule.effects) {
+            for power in level_powers(rules, upgrade.level()) {
+                for effect in find_power_rule(rules, power).into_iter().flat_map(|rule| &rule.effects) {
                     if effect.action == ee_data::generated::rules_gen::K_POWER_LOAD_EFFECT {
                         self.effect_id(effect.effect as u32);
                     }

@@ -995,7 +995,7 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
 
 #[test]
 fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_isolated() {
-    use crate::ids::{ClassId, PlayerId};
+    use crate::ids::{CivUpgrade, ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivLevel, UpgradePlan};
     use crate::tech::civilization::UpgradeBudget;
     use crate::tech::pricing::PreparedCost;
@@ -1164,9 +1164,9 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
             PreparedCost::in_world(w, staged_node, Some(ClassId::new(1))).resource(w, ResourceType::FOOD, 1.0),
             200
         );
-        assert_eq!(UpgradeBudget::snapshot_in(w, first_live).unwrap().quote(1, true), (true, 35));
-        assert_eq!(UpgradeBudget::snapshot_in(w, first_staged).unwrap().quote(1, true), (true, 35));
-        assert!(UpgradePlan::in_world(w, 1).targets.is_some());
+        assert_eq!(UpgradeBudget::snapshot_in(w, first_live).unwrap().quote(CivUpgrade::new(0, 1), true), (true, 35));
+        assert_eq!(UpgradeBudget::snapshot_in(w, first_staged).unwrap().quote(CivUpgrade::new(0, 1), true), (true, 35));
+        assert!(UpgradePlan::in_world(w, CivUpgrade::new(0, 1)).targets.is_some());
     });
 
     second_owner.inspect(|w| {
@@ -1185,8 +1185,11 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
             PreparedCost::in_world(w, staged_node, Some(ClassId::new(1))).resource(w, ResourceType::FOOD, 1.0),
             720
         );
-        assert_eq!(UpgradeBudget::snapshot_in(w, second_live).unwrap().quote(1, true), (true, 25));
-        assert_eq!(UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(1, true), (true, 25));
+        assert_eq!(UpgradeBudget::snapshot_in(w, second_live).unwrap().quote(CivUpgrade::new(0, 1), true), (true, 25));
+        assert_eq!(
+            UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(CivUpgrade::new(0, 1), true),
+            (true, 25)
+        );
     });
 
     // Transfer directly through each session borrow. A nested acquisition
@@ -1218,7 +1221,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
 
 #[test]
 fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_across_worlds() {
-    use crate::ids::{ClassId, PlayerId};
+    use crate::ids::{CivUpgrade, ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivEntry, EeTechCivLevel, UpgradePlan};
     use crate::tech::tech_ids::DatabaseEntry;
     use crate::units::tech_cases::{technology_available, Completion};
@@ -1374,7 +1377,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         let info = s.civ_tables().upgrade_info(0, 1).unwrap();
         assert_eq!((info.name_id, info.step, info.level.value), (51000, 15, 0.25));
         assert_eq!(s.civ_tables().premade_civilizations()[0].name_id, 51099);
-        assert!(UpgradePlan::in_world(w, 1).targets.is_some());
+        assert!(UpgradePlan::in_world(w, CivUpgrade::new(0, 1)).targets.is_some());
         let pv = PlayerView::from_world(w, PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(pv.tech_tree_in(w).unwrap().node(TechnologyId::new(1074)).map(|n| n.node_id()), Some(n1_1074));
     });
@@ -1387,7 +1390,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         let info = s.civ_tables().upgrade_info(0, 1).unwrap();
         assert_eq!((info.name_id, info.step, info.level.value), (61000, 45, 0.75));
         assert_eq!(s.civ_tables().premade_civilizations()[0].name_id, 61099);
-        assert!(UpgradePlan::in_world(w, 1).targets.is_some());
+        assert!(UpgradePlan::in_world(w, CivUpgrade::new(0, 1)).targets.is_some());
         let pv = PlayerView::from_world(w, PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(pv.tech_tree_in(w).unwrap().node(TechnologyId::new(1074)).map(|n| n.node_id()), Some(n2_1074));
     });

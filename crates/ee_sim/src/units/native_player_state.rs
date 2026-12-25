@@ -5,7 +5,7 @@ use super::{NativeCatalog, NativeResearch, NativeRoster, NativeTechnologies, Sta
 use crate::{
     cp::{file::SaveFile, herd::EeHerdFields},
     game_ids::EEImprovementKind,
-    ids::{ClassId, PlayerId, SavedUnitId},
+    ids::{CivUpgrade, ClassId, PlayerId, SavedUnitId},
     units::{
         atc::EeUnitsAtc,
         atc_save,
@@ -187,7 +187,7 @@ impl NativePlayerState {
         saved.chat_type = file.number()?;
         let mut civilization = EeGameCivFields::default();
         for _ in 0..file.number()? {
-            civilization.purchased_upgrades.push(file.number()?);
+            civilization.purchased_upgrades.push(CivUpgrade::from_record(file.number()?));
         }
         civilization.available_points = file.number()?;
         civilization.max_points = file.number()?;
@@ -280,7 +280,6 @@ mod tests {
     fn civilization_install_keeps_pending_order_and_rejects_missing_inputs_before_writing() {
         use crate::{
             game_ids::EEImprovementKind::*,
-            tech::civ::make_upgrade,
             world::{Player, UnitClassUpgrade},
         };
         use ee_data::generated::rules_gen::CivAttribute;
@@ -292,7 +291,7 @@ mod tests {
         let mut civ =
             EeGameCivFields { available_points: u32::MAX, name: WideText::from_bytes(b"Saved"), ..Default::default() };
         for level in [21, 2] {
-            civ.purchased_upgrades.push(make_upgrade(0, level));
+            civ.purchased_upgrades.push(CivUpgrade::new(0, level));
             std::sync::Arc::make_mut(&mut world.data)
                 .rules
                 .civ_builder
@@ -318,7 +317,7 @@ mod tests {
             invalid.map.insert(ClassId::new(class), (time, vec![kind]));
             assert!(install_civilization(&mut world, id, &changed, &invalid).is_err());
         }
-        changed.deferred_upgrades.push(make_upgrade(0, 21));
+        changed.deferred_upgrades.push(CivUpgrade::new(0, 21));
         assert!(install_civilization(&mut world, id, &changed, &queued).is_err());
         let player = world.player(id).unwrap();
         assert_eq!(player.civilization, civ);

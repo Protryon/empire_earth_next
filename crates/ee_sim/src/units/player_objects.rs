@@ -211,6 +211,7 @@ pub fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::CivUpgrade;
 
     #[test]
     fn clearing_statistics_resets_the_owned_store_with_no_legacy_pointer() {
@@ -287,16 +288,16 @@ mod tests {
         let mut player = crate::world::player::Player::default();
         player.civilization.max_points = 100;
         player.civilization.available_points = 40;
-        player.civilization.purchased_upgrades.push(10);
-        player.civilization.deferred_upgrades.push(11);
+        player.civilization.purchased_upgrades.push(CivUpgrade::new(0, 10));
+        player.civilization.deferred_upgrades.push(CivUpgrade::new(0, 11));
         assign_civ_file(&mut player, b"new.civ");
         assert_eq!(player.civilization.available_points, 40);
-        assert_eq!(player.civilization.purchased_upgrades.as_slice(), &[10]);
+        assert_eq!(player.civilization.purchased_upgrades.as_slice(), &[CivUpgrade::new(0, 10)]);
         assign_civ_file(&mut player, b"");
         assert_eq!(player.civilization.available_points, 100);
         assert_eq!(player.civilization.purchased_upgrades.count, 0);
         assert!(player.civilization.purchased_upgrades.as_slice().is_empty());
-        assert_eq!(player.civilization.deferred_upgrades.as_slice(), &[11]);
+        assert_eq!(player.civilization.deferred_upgrades.as_slice(), &[CivUpgrade::new(0, 11)]);
     }
 
     #[test]

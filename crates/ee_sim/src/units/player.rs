@@ -134,8 +134,8 @@ pub trait PlayerHost {
         panic!("missing cost scale {cost}")
     }
     #[cfg(test)]
-    fn civ_power(&mut self, power: i32) -> bool {
-        panic!("missing test civilization power {power}")
+    fn civ_power(&mut self, power: crate::ids::CivPower) -> bool {
+        panic!("missing test civilization power {power:?}")
     }
     #[cfg(test)]
     fn take(&mut self, resource: ResourceType, amount: i32) {

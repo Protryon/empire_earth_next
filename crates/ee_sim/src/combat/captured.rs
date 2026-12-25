@@ -23,6 +23,12 @@ impl CaptureBytes for i32 {
     }
 }
 
+impl CaptureBytes for crate::ids::ClassId {
+    fn write_capture_bytes(&self, out: &mut Vec<u8>) {
+        u32::from(self.raw()).write_capture_bytes(out);
+    }
+}
+
 impl CaptureBytes for u32 {
     fn write_capture_bytes(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.to_le_bytes());

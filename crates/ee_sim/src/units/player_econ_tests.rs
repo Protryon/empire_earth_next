@@ -32,7 +32,7 @@ impl PlayerHost for Host {
         self.calls.push("available");
         false
     }
-    fn civ_power(&mut self, _: i32) -> bool {
+    fn civ_power(&mut self, _: crate::ids::CivPower) -> bool {
         self.calls.push("power");
         false
     }

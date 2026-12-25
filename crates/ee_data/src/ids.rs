@@ -1,4 +1,5 @@
-//! The numbers of the rows that everything else names: a unit type, a technology, a calamity and a unit family.
+//! The numbers of the rows that everything else names: a unit type, a technology, a calamity, a unit family
+//! and a civilization power.
 //!
 //! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
 //! and the saves write them as they are. None converts by itself from or to a plain number.
@@ -17,6 +18,12 @@ impl ClassId {
     /// Reads a record's or a message's number. One that no table can have, -1 among them, names no unit type.
     pub fn from_record(number: i32) -> Option<Self> {
         u16::try_from(number).ok().map(Self)
+    }
+
+    /// Reads the number of a saved record that always names a unit type. One that no table can have becomes the last
+    /// number, which has no class either: like any other unit type that the data no longer has, it finds nothing.
+    pub fn from_saved(number: i32) -> Self {
+        Self::from_record(number).unwrap_or(Self(u16::MAX))
     }
 
     /// The number a record holds, the inverse of [`Self::from_record`]: -1 for no unit type.
@@ -127,6 +134,91 @@ impl CalamityId {
     }
 }
 
+/// A special power of a civilization. Its number is its row in dbcivpowers after the 38 other attributes that an upgrade
+/// can raise. A mod may add rows, and not every number has one.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct CivPower(i32);
+
+impl CivPower {
+    /// The number of the first row.
+    const FIRST: i32 = 0x26;
+
+    /// The power with this number.
+    pub const fn new(number: i32) -> Self {
+        Self(number)
+    }
+
+    /// Its number, as the record, the recordings and the texts' numbers have it.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// The power of this row, as the rules write it.
+    pub const fn of_row(row: i32) -> Self {
+        Self(row.wrapping_add(Self::FIRST))
+    }
+
+    /// Its row in dbcivpowers.
+    pub const fn row(self) -> i32 {
+        self.0.wrapping_sub(Self::FIRST)
+    }
+}
+
+/// An upgrade of the civilization builder: a category of bonuses and a level in it, which count from 0 and from 1. The
+/// data, the messages and the saves hold any number, so neither part need exist: whoever looks one up finds nothing.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct CivUpgrade {
+    category: u16,
+    level: u16,
+}
+
+impl CivUpgrade {
+    /// The category above these bits of the number, the level in them.
+    const LEVEL_BITS: u32 = 16;
+    /// The same in the original game's files, which have room for 1024 categories of 63 levels.
+    const FILE_LEVEL_BITS: u32 = 6;
+
+    /// The upgrade to this level of a category. Only the low 16 bits of each count, as in the number.
+    pub const fn new(category: u32, level: u32) -> Self {
+        Self { category: category as u16, level: level as u16 }
+    }
+
+    /// Its category's place among the categories.
+    pub const fn category(self) -> u32 {
+        self.category as u32
+    }
+
+    /// Its level: the number of the attribute that it raises.
+    pub const fn level(self) -> u32 {
+        self.level as u32
+    }
+
+    /// Reads the number that saves, messages and captures hold.
+    pub const fn from_record(number: u32) -> Self {
+        Self::new(number >> Self::LEVEL_BITS, number)
+    }
+
+    /// The number a record holds, the inverse of [`Self::from_record`].
+    pub const fn to_record(self) -> u32 {
+        (self.category() << Self::LEVEL_BITS) | self.level()
+    }
+
+    /// Reads the number of an original game's civilization file.
+    pub const fn from_file(number: u32) -> Self {
+        Self::new(number >> Self::FILE_LEVEL_BITS, number & 0x3f)
+    }
+
+    /// The number an original game's civilization file holds, which loses the high bits of a level past 63.
+    pub const fn to_file(self) -> u32 {
+        (self.category() << Self::FILE_LEVEL_BITS) | (self.level() & 0x3f)
+    }
+
+    /// Whether the original game's number says all of it.
+    pub const fn fits_file(self) -> bool {
+        self.category() < 0x400 && self.level() < 0x40
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +247,35 @@ mod tests {
             assert_eq!(CalamityId::from_record(number), None, "{number}");
         }
         assert_eq!(CalamityId::from_record(28).map(CalamityId::raw), Some(28));
+    }
+
+    #[test]
+    fn a_civilization_power_counts_its_rows_from_38() {
+        for (number, row) in [(38, 0), (60, 22), (0, -38), (i32::MIN, i32::MAX - 37)] {
+            assert_eq!((CivPower::new(number).row(), CivPower::of_row(row).raw()), (row, number));
+        }
+    }
+
+    #[test]
+    fn a_civilization_upgrade_keeps_its_numbers() {
+        for (number, category, level) in [(0, 0, 0), (1, 0, 1), (0x3_0007, 3, 7), (u32::MAX, 0xffff, 0xffff)] {
+            let upgrade = CivUpgrade::from_record(number);
+            assert_eq!((upgrade.category(), upgrade.level(), upgrade.to_record()), (category, level, number));
+            assert_eq!(upgrade, CivUpgrade::new(category, level));
+        }
+        // the powers' order is the numbers' order
+        assert!(CivUpgrade::new(1, 0xffff) < CivUpgrade::new(2, 1));
+
+        assert_eq!(CivUpgrade::from_file((3 << 6) | 7), CivUpgrade::new(3, 7));
+        for (category, level, file, fits) in [
+            (3, 7, (3 << 6) | 7, true),
+            (0x3ff, 0x3f, 0xffff, true),
+            (5, 0x40, 5 << 6, false),
+            (0x400, 0, 0x400 << 6, false),
+        ] {
+            let upgrade = CivUpgrade::new(category, level);
+            assert_eq!((upgrade.to_file(), upgrade.fits_file()), (file, fits), "{upgrade:?}");
+        }
     }
 
     #[test]

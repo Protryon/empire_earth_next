@@ -1,8 +1,8 @@
 //! Exercise civilization state through the full portable match archive.
 use ee_data::{generated::rules_gen::CivAttribute, tables::SimulationData};
 use ee_sim::{
-    ids::PlayerId,
-    tech::civ::{make_upgrade, CivDatabase, CivRecord, EeTechCivCategory},
+    ids::{CivUpgrade, PlayerId},
+    tech::civ::{CivDatabase, CivRecord, EeTechCivCategory},
     units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
     wide_text::WideText,
     world::game_hooks::WorldStore,
@@ -58,9 +58,9 @@ fn sparse_civilizations_restore_without_charging_or_replaying() {
         civ.unchanged = true;
         civ.no_points_added = true;
         for level in [21, 2, 21] {
-            civ.purchased_upgrades.push(make_upgrade(0, level));
+            civ.purchased_upgrades.push(CivUpgrade::new(0, level));
         }
-        civ.deferred_upgrades.push(make_upgrade(0, 21));
+        civ.deferred_upgrades.push(CivUpgrade::new(0, 21));
         civ.clone()
     });
     let bytes = save(&store).unwrap();
@@ -89,7 +89,7 @@ fn damaged_civilizations_fail_before_installation() {
     store.update(|world| {
         let civ = &mut world.player_mut(id).unwrap().civilization;
         civ.name = WideText::from_bytes(b"A");
-        civ.deferred_upgrades.push(make_upgrade(0, 21));
+        civ.deferred_upgrades.push(CivUpgrade::new(0, 21));
     });
     let bytes = save(&store).unwrap();
     let start = bytes.windows(5).position(|w| w == b"EECV\x01").unwrap();
@@ -108,7 +108,7 @@ fn damaged_civilizations_fail_before_installation() {
     let mut flags = bytes.clone();
     flags[start + 9] |= 0x80;
     assert!(MatchArchive::decode(&flags).is_err());
-    for (offset, value) in [(start + 5, u32::MAX), (end - 8, u32::MAX), (end - 4, make_upgrade(0, 2))] {
+    for (offset, value) in [(start + 5, u32::MAX), (end - 8, u32::MAX), (end - 4, CivUpgrade::new(0, 2).to_record())] {
         let mut invalid = bytes.clone();
         invalid[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
         assert!(MatchArchive::decode(&invalid).is_err());

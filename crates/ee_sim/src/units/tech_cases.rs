@@ -85,7 +85,7 @@ impl Research {
         let (technology, node) = owner.current(world)?;
         let fields = node.and_then(|n| world.tech().node_data(n)).map(|d| &d.fields);
         let product = fields.filter(|f| f.makes_unit).map(|f| class_slot(world, f.unit_class).flatten());
-        let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+        let id = known::civ_power::BUNDESWEHR;
         let bundeswehr = fields.is_some_and(|f| {
             !f.makes_unit
                 && f.kind() == Some(EETechKind::kTechKindRepeatable)

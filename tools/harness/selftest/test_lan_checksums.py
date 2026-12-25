@@ -47,5 +47,17 @@ class LanChecksums(unittest.TestCase):
             lan_game.compare_checksums(rows((1, 'a')), [])
 
 
+class TicksSince(unittest.TestCase):
+    def test_a_late_pause_does_not_hide_the_ticks_before_it(self):
+        rows = [(0.0, 100), (1.0, 140), (2.0, 180), (31.5, 1360), (32.3, 1361), (40.0, 1700)]
+        self.assertEqual(lan_game.ticks_since(rows, 0.3), 1600)
+        self.assertEqual(lan_game.ticks_since(rows, 32.0), 340)
+
+    def test_a_game_that_stands_runs_no_ticks(self):
+        self.assertEqual(lan_game.ticks_since([(0.0, 100)], 5.0), 0)
+        self.assertEqual(lan_game.ticks_since([(0.0, 100), (2.0, 180)], 5.0), 0)
+        self.assertEqual(lan_game.ticks_since([(2.0, 180), (3.0, 220)], 1.0), 40)
+
+
 if __name__ == '__main__':
     unittest.main()

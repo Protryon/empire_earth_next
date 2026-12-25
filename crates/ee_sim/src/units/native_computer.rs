@@ -238,6 +238,7 @@ impl NativeComputer {
 mod tests {
     use super::*;
     use crate::cp::file::test_file;
+    use crate::ids::ClassId;
 
     #[test]
     fn oversized_resource_count_is_rejected_before_iteration() {
@@ -258,7 +259,7 @@ mod tests {
             next_expansion_time: 500,
             ..Default::default()
         };
-        fields.lists_mut().history.push((42, 7));
+        fields.lists_mut().history.push((ClassId::new(42), 7));
         let mut pending = Pending { minor: 283, town: [32, -5], centers: vec![] };
         assert_eq!(save::save(&mut pending, &mut test_file::file(&mut bytes), &fields, 0, 283, 150, OK, sim_world), OK);
         let mut data = bytes.data;
@@ -285,15 +286,15 @@ mod tests {
             assert_eq!(loaded.own_difficulty, expected);
             assert_eq!(input, &[99]);
         }
-        assert_eq!(ai.fields.lists().history, [(42, 7)]);
+        assert_eq!(ai.fields.lists().history, [(ClassId::new(42), 7)]);
         assert_eq!(ai.town, [32, -5]);
         let mut initialized = EeCpFields { seed: 7, lists: Some(Default::default()), ..Default::default() };
-        initialized.lists_mut().history.push((3, 5));
+        initialized.lists_mut().history.push((ClassId::new(3), 5));
         initialized.lists_mut().kill.push(42);
         save::overlay_current(&mut initialized, &ai.fields);
         assert_eq!(initialized.seed, 7);
         assert_eq!(initialized.lists().kill, [42]);
-        assert_eq!(initialized.lists().history, [(42, 7)]);
+        assert_eq!(initialized.lists().history, [(ClassId::new(42), 7)]);
         assert_eq!((initialized.next_attack_time, initialized.next_expansion_time), (100, 350));
         assert_eq!(ai.engine.as_deref(), Some(b"boom".as_slice()));
         assert_eq!((ai.fields.next_attack_time, ai.fields.next_expansion_time), (100, 350));

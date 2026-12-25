@@ -2,6 +2,7 @@
 //! deadlines absolute and retain initialized rules which native load takes
 //! from the current database. The roster owns the seat and population data.
 use super::{EeCpFields, Prim, SaveFile, FAILED, OK};
+use crate::ids::ClassId;
 use crate::units::save_prim::{NativeFields, Primitive, SaveIo};
 
 // Reuse the native field order, with the remaining live scalars appended.
@@ -76,7 +77,7 @@ pub(crate) fn encode(live: &EeCpFields) -> Result<Vec<u8>, &'static str> {
         return Ok(Vec::new());
     }
     for &(unit, epoch) in history {
-        bytes.0.extend(unit.to_le_bytes());
+        bytes.0.extend(u32::from(unit.raw()).to_le_bytes());
         bytes.0.extend(epoch.to_le_bytes());
     }
     Ok(bytes.0)
@@ -92,7 +93,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Box<EeCpFields>, &'static str> {
         return Err("invalid AI controller fields");
     }
     while !input.0.is_empty() {
-        snapshot.lists_mut().history.push((input.number()?, input.number()? as i32));
+        let unit_type = ClassId::from_record(input.number()?.cast_signed()).ok_or("invalid AI controller fields")?;
+        snapshot.lists_mut().history.push((unit_type, input.number()? as i32));
     }
     // Also checks finite floats, the reserved positions and empty blocks.
     if encode(&snapshot)? != bytes {

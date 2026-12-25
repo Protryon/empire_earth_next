@@ -1,6 +1,6 @@
 //! Resume purchased upgrades after a class reset or save load.
 use super::{Charge, CivilizationEdit, PreparedUpgrade};
-use crate::tech::civ::LEVEL_MASK;
+use crate::ids::CivUpgrade;
 use crate::tech::civilization::EE_TECH_CIV_DEFERRED_INDEX;
 use std::ops::ControlFlow;
 
@@ -20,8 +20,8 @@ pub struct Replay {
     kind: ReplayKind,
     player: crate::ids::PlayerHandle,
     target: i32,
-    remaining: Option<std::vec::IntoIter<u32>>,
-    deferred: Vec<u32>,
+    remaining: Option<std::vec::IntoIter<CivUpgrade>>,
+    deferred: Vec<CivUpgrade>,
     saved_high_ground: Option<f32>,
     #[cfg(not(test))]
     pending: Option<PreparedUpgrade>,
@@ -94,7 +94,7 @@ impl Replay {
         let success = previous != Some(false) || matches!(self.kind, Refresh | Level21);
         if success {
             for item in self.remaining.as_mut().unwrap() {
-                let population = item & LEVEL_MASK == EE_TECH_CIV_DEFERRED_INDEX;
+                let population = item.level() == EE_TECH_CIV_DEFERRED_INDEX;
                 match self.kind {
                     Reapply if population => self.deferred.push(item),
                     Level21 if !population => {}
@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn level_21_targets_gaia_and_continues_past_unknown_levels() {
-        use crate::tech::civ::make_upgrade as up;
+        let up = CivUpgrade::new;
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
         p.rts.player_id = 3;
@@ -159,7 +159,7 @@ mod tests {
             let mut world = crate::World::new();
             let mut p = Box::new(crate::world::Player::new());
             p.saved.high_ground_bonus = 0.2;
-            p.civilization.purchased_upgrades.push(crate::tech::civ::make_upgrade(1, 1));
+            p.civilization.purchased_upgrades.push(CivUpgrade::new(1, 1));
             let player = world.register_unplaced_player(p);
             let mut replay = Replay::new(ReplayKind::Reapply, player);
             assert!(replay.prepare(CivilizationEdit::new(&mut world, player.into()), None).is_continue());
@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn reapply_defers_the_population_limit_and_stops_at_a_failure() {
-        use crate::tech::civ::make_upgrade as up;
+        let up = CivUpgrade::new;
         let list = [up(1, 1), up(2, 0x15), up(3, 2), up(4, 0x15), up(5, 3)];
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
