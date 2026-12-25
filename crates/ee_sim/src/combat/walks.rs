@@ -62,58 +62,69 @@ pub trait LineHost {
 /// from the weapon to the target's top (a diagonal step is blocked by two pieces at its corners).
 pub fn line_blocked(i: &EeCombatLineIn, host: &mut dyn LineHost, sim_world: &crate::World) -> EeCombatLineOut {
     let EeCombatLineIn { from: [from_x, from_y], to: [to_x, to_y], bare, .. } = *i;
-    let mut blocked = false;
-    let (mut x, mut y) = (0i32, 0i32);
     let distance = from_x.wrapping_sub(to_x).wrapping_abs().wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs());
-    if !i.skips_check && distance > 1 && i.target_alive {
-        let height = host.start_height(bare, sim_world);
-        let tiles = host.tile_line(i.from, i.to);
-        let mut step = 0.0f32;
-        if !bare {
-            let t = host.target_top(sim_world);
-            if t.present != 0 {
-                let mut top = t.box_top * t.scale;
-                if t.built == 0 {
-                    top *= t.hit_points as f32 / t.max_hit_points as f32;
-                }
-                top += t.z;
-                // `(theTop - theHeight) / (theTiles.size() + 1)`: the count converted to float
-                step = if !tiles.is_empty() { (top - height) / (tiles.len() + 1) as f32 } else { 0.0 };
+    if i.skips_check || distance <= 1 || !i.target_alive {
+        return EeCombatLineOut::default();
+    }
+    let height = host.start_height(bare, sim_world);
+    let tiles = host.tile_line(i.from, i.to);
+    let mut step = 0.0f32;
+    if !bare {
+        let t = host.target_top(sim_world);
+        if t.present != 0 {
+            let mut top = t.box_top * t.scale;
+            if t.built == 0 {
+                top *= t.hit_points as f32 / t.max_hit_points as f32;
             }
-        }
-        x = from_x;
-        y = from_y;
-        let mut z = height;
-        for (n, &(tile_x, tile_y)) in tiles.iter().enumerate() {
-            if blocked {
-                break;
-            }
-            if !bare {
-                z = (n + 1) as f32 * step + height;
-            }
-            if tile_x.wrapping_sub(x).wrapping_abs() == 1 && tile_y.wrapping_sub(y).wrapping_abs() == 1 {
-                let corner = z - step * 0.5;
-                if host.tile_top_above(tile_x, y, corner, bare) && host.tile_top_above(x, tile_y, corner, bare) {
-                    blocked = true;
-                    x = tile_x;
-                    continue;
-                }
-            }
-            blocked = host.tile_top_above(tile_x, tile_y, z, bare);
-            x = tile_x;
-            y = tile_y;
-        }
-        if !blocked
-            && to_x.wrapping_sub(x).wrapping_abs() == 1
-            && to_y.wrapping_sub(y).wrapping_abs() == 1
-            && host.tile_top_above(to_x, y, z, bare)
-            && host.tile_top_above(x, to_y, z, bare)
-        {
-            blocked = true;
-            x = to_x;
+            top += t.z;
+            // `(theTop - theHeight) / (theTiles.size() + 1)`: the count converted to float
+            step = if !tiles.is_empty() { (top - height) / (tiles.len() + 1) as f32 } else { 0.0 };
         }
     }
-    EeCombatLineOut { blocked, last: [x, y] }
+    scan_obstructions(i.from, i.to, tiles.into_iter().map(Into::into), height, (!bare).then_some(step), |[x, y], z| {
+        host.tile_top_above(x, y, z, bare)
+    })
+}
+
+/// Walk a thin line without its endpoints. Ground searches and melee attacks
+/// stay level. A ranged shot rises by the supplied step for each interior tile.
+/// At a blocked corner the reported tile takes the new x and the previous y.
+/// The order of the two probes also decides which wall the caller remembers.
+pub(crate) fn scan_obstructions(
+    from: [i32; 2],
+    to: [i32; 2],
+    tiles: impl IntoIterator<Item = [i32; 2]>,
+    height: f32,
+    rise: Option<f32>,
+    mut above: impl FnMut([i32; 2], f32) -> bool,
+) -> EeCombatLineOut {
+    let diagonal = |[x, y]: [i32; 2], [tx, ty]: [i32; 2]| {
+        tx.wrapping_sub(x).unsigned_abs() == 1 && ty.wrapping_sub(y).unsigned_abs() == 1
+    };
+    let mut last = from;
+    let mut z = height;
+    for (index, tile) in tiles.into_iter().enumerate() {
+        if let Some(step) = rise {
+            z = (index + 1) as f32 * step + height;
+        }
+        if diagonal(last, tile) {
+            let corner = rise.map_or(z, |step| z - step * 0.5);
+            let first = [tile[0], last[1]];
+            if above(first, corner) && above([last[0], tile[1]], corner) {
+                return EeCombatLineOut { blocked: true, last: first };
+            }
+        }
+        if above(tile, z) {
+            return EeCombatLineOut { blocked: true, last: tile };
+        }
+        last = tile;
+    }
+    // The final corner is tested at the last interior height, without another rise.
+    let first = [to[0], last[1]];
+    if diagonal(last, to) && above(first, z) && above([last[0], to[1]], z) {
+        return EeCombatLineOut { blocked: true, last: first };
+    }
+    EeCombatLineOut { blocked: false, last }
 }
 
 // ---- EEUnitClass::ApplyAreaDamage

@@ -721,56 +721,19 @@ pub(super) fn check_line(
     reader: &mut dyn PlacementReader,
     endpoints: LineEndpoints,
 ) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
-    let LineEndpoints { start: [x1, y1], end: [x2, y2], capture, from, to } = endpoints;
+    let LineEndpoints { start, end, capture, from, to } = endpoints;
     if from.is_none() || to.is_none() {
         return (false, None, 0, 0);
     }
-    let line = reader.obstruction_line(&capture, [x1, y1], [x2, y2]);
-    scan_line(reader, [x1, y1], [x2, y2], from, &line)
-}
-
-fn scan_line(
-    reader: &mut dyn PlacementReader,
-    [x1, y1]: Tile,
-    [x2, y2]: Tile,
-    from: Option<TileHandle>,
-    line: &[Tile],
-) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
-    let mut last_y = y1;
-    let mut blocked = false;
-    let mut blocker = None;
+    let line = reader.obstruction_line(&capture, start, end);
     let height = reader.height(from);
-    let mut above = |x, y| {
-        let tile = TileTop::read(reader, [x, y]);
+    let mut blocker = None;
+    let result = crate::combat::walks::scan_obstructions(start, end, line, height, None, |at, height| {
+        let tile = TileTop::read(reader, at);
         blocker = Some(tile.wall);
         tile.bare_above(height)
-    };
-    let mut cx = x1;
-    for &[x, y] in line {
-        let dx = x.wrapping_sub(cx);
-        let dy = y.wrapping_sub(last_y);
-        if dx.unsigned_abs() == 1 && dy.unsigned_abs() == 1 && above(x, last_y) && above(cx, y) {
-            blocked = true;
-        } else {
-            blocked = above(x, y);
-            last_y = y;
-        }
-        cx = x;
-        if blocked {
-            break;
-        }
-    }
-    let mut last_x = cx;
-    if !blocked
-        && x2.wrapping_sub(cx).unsigned_abs() == 1
-        && y2.wrapping_sub(last_y).unsigned_abs() == 1
-        && above(x2, last_y)
-        && above(cx, y2)
-    {
-        blocked = true;
-        last_x = x2;
-    }
-    (blocked, blocker, last_x, last_y)
+    });
+    (result.blocked, blocker, result.last[0], result.last[1])
 }
 
 // ---- the path length ----
