@@ -810,8 +810,8 @@ fn the_host_picks_a_scenario_or_saved_game_and_shares_it() {
     l.backend_mut().sent.clear();
 
     // a saved game without a player seated in the room is refused with the lobby's message, nothing shared
-    use crate::lobby::game_files::SavedPlayer;
-    let saved = FileSeats::Saved(vec![SavedPlayer { kind: 1, name: "Max".into(), team: 1, color: 0 }]);
+    use crate::lobby::game_files::{SavedPlayer, SavedSeat};
+    let saved = FileSeats::Saved(vec![SavedPlayer { kind: SavedSeat::Human, name: "Max".into(), team: 1, color: 0 }]);
     l.share_file(ApiMode::SavedGame, "Old.ees", b"save".to_vec(), Some(&saved));
     assert!(l.backend().sent.is_empty());
     assert!(matches!(l.dialog(), Some(Dialog::Message { title, text })
