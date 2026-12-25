@@ -155,8 +155,8 @@ impl QHost for Replay {
     fn event_wait(&self, e: &usize, timeout: Option<Duration>) -> Wait {
         recorded::wait(self.num(format!("8 e{e} {}", recorded::timeout(timeout))))
     }
-    fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
-        let answer = self.op(format!("9 {kind}"));
+    fn thread_new(&self, thread: CommThread, body: ThreadBody) -> Option<usize> {
+        let answer = self.op(format!("9 {}", thread as u32));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
         let host = self.clone();

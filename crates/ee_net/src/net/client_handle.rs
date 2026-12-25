@@ -89,8 +89,8 @@ impl<M: Message> QHost for ClientAdapter<M> {
     fn event_wait(&self, e: &native::Event, timeout: Option<Duration>) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
-        self.q.thread_new(kind, name, body)
+    fn thread_new(&self, thread: CommThread, body: ThreadBody) -> Option<native::Thread> {
+        self.q.thread_new(thread, body)
     }
     fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
