@@ -75,10 +75,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     ) -> i32 {
         let e = slot.step.effect.unwrap_or_default();
         let k = slot.step.key as i32;
-        let p = slot.context.player;
         match slot.action {
             EventAction::Return(result) => result,
-            EventAction::Attribute(targets) => self.attribute(k, &e, actor, p, targets, sim_world),
+            EventAction::Attribute(targets) => self.attribute(k, &e, actor, targets, sim_world),
             EventAction::Prerequisite(target) => {
                 self.h.prerequisite(target, id, sim_world);
                 0
@@ -328,7 +327,6 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         k: i32,
         e: &EeScenarioEvEffect,
         actor: &EventActor,
-        p: Option<PlayerHandle>,
         targets: AttributeTargets,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -343,7 +341,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             call.i32(index);
         }
         let values = EeTechEffectValues { value: e.value, offset: e.offset, factor: e.factor };
-        let classes = match targets {
+        let (target, classes) = match targets {
             AttributeTargets::Player(player, op) => {
                 self.h.edit_event(
                     |edit| edit.player_attribute(player, op, &values, capture.then_some(&mut call)),
@@ -354,19 +352,21 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 }
                 return 0;
             }
-            AttributeTargets::Classes(classes) => classes,
+            AttributeTargets::Classes { player, op, classes } => (Some((player, op)), classes),
+            AttributeTargets::MissingPlayer => (None, Vec::new()),
         };
+        let p = target.map(|(player, _)| player);
         if capture {
             self.capture_player(&mut call, p, sim_world);
         }
-        if let Some(p) = p {
+        if let Some((p, op)) = target {
             for &class in &classes {
                 let mut rec = self.h.record(tag(b"EVAT"));
                 let follow = self.h.edit_event(
                     |edit| {
                         apply_class(
                             edit.0,
-                            ClassTargetInput { class, player: p, effect: e, key: k },
+                            ClassTargetInput { class, player: p, effect: e, op, key: k },
                             &values,
                             &mut result,
                             capture.then_some(&mut rec),
@@ -468,6 +468,7 @@ pub(super) struct ClassTargetInput<'a> {
     pub(super) class: Option<UnitClassHandle>,
     pub(super) player: PlayerHandle,
     pub(super) effect: &'a EeScenarioEvEffect,
+    pub(super) op: ClassAttributeOp,
     pub(super) key: i32,
 }
 
@@ -488,7 +489,7 @@ pub(super) fn apply_class(
     result: &mut i32,
     mut capture: Option<&mut Record>,
 ) -> Option<(Option<StatsHandle>, ClassId, UnitWork)> {
-    let ClassTargetInput { class, player, effect: e, key } = input;
+    let ClassTargetInput { class, player, effect: e, op, key } = input;
     let (cf, upgrade) = records.class_data(player, class);
     if let Some(r) = capture.as_deref_mut() {
         r.u32(1);
@@ -496,11 +497,9 @@ pub(super) fn apply_class(
         r.i32(i32::from(cf.unit_type.raw()));
         capture_upgrade(records, r, upgrade);
     }
-    let op = effects::attribute(e.attribute);
-    let i = op.index as usize;
     let follow = |work| Some((upgrade, cf.unit_type, work));
-    use EeTechAttributeOp::*;
-    match op.op {
+    use ClassAttributeOp::*;
+    match op {
         LineOfSight => return follow(UnitWork::Sight(cf.line_of_sight)),
         MaxHitPoints => {
             let (old, new) = records.change_max_hp(upgrade, cf.hit_points, v);
@@ -533,7 +532,7 @@ pub(super) fn apply_class(
             }
         }
         Name => records.set_name(upgrade, e.value),
-        Unknown | PopulationBonus | TributeFee | PlayerFlag => *result = 9,
+        Unknown => *result = 9,
         Nothing => {}
         op => {
             if let Some(u) = records.fields(upgrade) {
@@ -558,8 +557,14 @@ pub(super) fn apply_class(
                         }
                     }
                     Leadership => u.leadership = effects::apply_f32(cf.leadership as f32, u.leadership, v),
-                    Armor => u.armor[i] = effects::apply_f32(cf.armor[i] as f32, u.armor[i], v),
-                    GatherTime => u.gather_times[i] = effects::gather_time(u.gather_times[i], cf.gather_times[i], v),
+                    Armor(kind) => {
+                        let i = kind.index();
+                        u.armor[i] = effects::apply_f32(cf.armor[i] as f32, u.armor[i], v);
+                    }
+                    GatherTime(slot) => {
+                        let i = slot.index();
+                        u.gather_times[i] = effects::gather_time(u.gather_times[i], cf.gather_times[i], v);
+                    }
                     ConvertsPriests => u.converts_priests = true,
                     ConvertsBuildings => u.converts_buildings = true,
                     PowerRegeneration => {

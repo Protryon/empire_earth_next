@@ -82,7 +82,7 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
     pub(super) fn player_attribute(
         self,
         player: PlayerHandle,
-        op: EeTechAttributeOp,
+        op: PlayerAttribute,
         values: &EeTechEffectValues,
         mut capture: Option<&mut Record>,
     ) {
@@ -94,12 +94,11 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
         }
         if let Some(pf) = fields.as_deref_mut() {
             match op {
-                EeTechAttributeOp::PopulationBonus => {
+                PlayerAttribute::PopulationBonus => {
                     pf.population_limit_bonus = effects::population_bonus(pf.population_limit_bonus, values);
                 }
-                EeTechAttributeOp::TributeFee => pf.tribute_fee = values.factor,
-                EeTechAttributeOp::PlayerFlag => pf.bb44 = true,
-                _ => unreachable!("player attribute"),
+                PlayerAttribute::TributeFee => pf.tribute_fee = values.factor,
+                PlayerAttribute::PlayerFlag => pf.bb44 = true,
             }
         }
         if let Some(call) = capture {

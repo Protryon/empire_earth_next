@@ -27,7 +27,8 @@ use std::sync::{
 use crate::app::capture_record::Record;
 use crate::ids::{ButtonHandle, GraphicObjectHandle};
 use crate::tech::effects::{
-    self, EeTechAttributeOp, EeTechEffectHandler, EeTechEffectValues, EeTechUnitView, EeTechUnitWalk,
+    self, ClassAttributeOp, EeTechEffectHandler, EeTechEffectValues, EeTechUnitView, EeTechUnitWalk, EffectAttribute,
+    PlayerAttribute,
 };
 use crate::tech::nodes::{ActiveTree, BoundTree, PlayerTechnology};
 use crate::tech::tree::ResearchResult;
@@ -221,8 +222,9 @@ pub struct EventContext {
 }
 
 enum AttributeTargets {
-    Player(PlayerHandle, EeTechAttributeOp),
-    Classes(Vec<Option<UnitClassHandle>>),
+    MissingPlayer,
+    Player(PlayerHandle, PlayerAttribute),
+    Classes { player: PlayerHandle, op: ClassAttributeOp, classes: Vec<Option<UnitClassHandle>> },
 }
 
 enum EventAction {
@@ -261,12 +263,12 @@ impl EventStep {
             Handler::UnknownKind => Action::Return(3),
             Handler::Nothing | Handler::Kind7 => Action::Return(0),
             Handler::Attribute => Action::Attribute(match player {
-                None => AttributeTargets::Classes(Vec::new()),
-                Some(player) => match effects::attribute(e.attribute).op {
-                    op @ (EeTechAttributeOp::PopulationBonus
-                    | EeTechAttributeOp::TributeFee
-                    | EeTechAttributeOp::PlayerFlag) => AttributeTargets::Player(player, op),
-                    _ => AttributeTargets::Classes(records.attribute_classes(player, &e)),
+                None => AttributeTargets::MissingPlayer,
+                Some(player) => match effects::attribute(e.attribute) {
+                    EffectAttribute::Player(op) => AttributeTargets::Player(player, op),
+                    EffectAttribute::Class(op) => {
+                        AttributeTargets::Classes { player, op, classes: records.attribute_classes(player, &e) }
+                    }
                 },
             }),
             Handler::Prerequisite => player.map_or(Action::Return(9), |player| {
