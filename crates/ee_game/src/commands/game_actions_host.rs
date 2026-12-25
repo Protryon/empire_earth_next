@@ -4,6 +4,7 @@
 //! scenario editor and the saved games ([`EditorHost`]). [`GaHost`] is all of them. The live host is
 //! `game_actions_ffi.rs`; the pure parts of its longer methods are here, where the tests reach them.
 
+use crate::commands::game_actions::CastFeedback;
 use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
@@ -188,7 +189,7 @@ pub trait CalamityHost: OrderHost {
     fn default_target(&mut self, class: Option<CalamityClassHandle>, world: &mut World) -> i32;
     fn show_order(&mut self, at: [f32; 2], unit: Option<UnitHandle>, world: &mut World);
     /// Whether (nonzero) the caster can cast it there.
-    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> i32;
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> CastFeedback;
     fn active_group_size(&mut self, world: &World) -> usize;
     fn active_group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle>;
 }

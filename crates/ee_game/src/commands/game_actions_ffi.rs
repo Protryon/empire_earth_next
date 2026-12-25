@@ -1,6 +1,7 @@
 //! The live host of the game actions (`game_actions.rs`), and the entry points of the game and the editor for them.
 //! Each call borrows the action record through dispatch.
 
+use crate::commands::game_actions::CastFeedback;
 use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
@@ -476,15 +477,15 @@ impl CalamityHost for CommandContext<'_> {
         };
         crate::gamecpp::utilities::order_at_cursor(owner, session, &Ge2DPoint { x, y }, unit, world);
     }
-    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> i32 {
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> CastFeedback {
         use ee_sim::tech::calamity_cast_world::Cast;
         let checked = || {
             self.owner?;
             world.units().get_by_handle(cast.caster)?;
             let check = Cast::prepare(world, class, [Some(cast.caster), cast.target])?;
-            Some(check.check(&cast.point, cast.tile, cast.on_unit).number())
+            Some(check.check(&cast.point, cast.tile, cast.on_unit))
         };
-        checked().unwrap_or(1)
+        CastFeedback::Checked(checked().unwrap_or(ee_sim::tech::calamity_cast::CastDecision::Refused))
     }
     fn active_group_size(&mut self, world: &World) -> usize {
         active_group(world).map_or(0, |group| group_obj::len(world, group))

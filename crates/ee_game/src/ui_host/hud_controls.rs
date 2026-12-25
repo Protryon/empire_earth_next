@@ -2,6 +2,7 @@
 //! Form keys are looked up on each operation. A callback can destroy the HUD,
 //! change selection or replace an action before the outer call resumes.
 
+use crate::commands::game_actions::CastFeedback;
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::FamilyId;
@@ -1076,8 +1077,10 @@ impl FormCallHead<'_> {
 pub(crate) fn build_at(rec: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     rec.run_action(|o| &mut o.build, |a| a.build(x, y, sim_world));
 }
-pub(crate) fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> i64 {
-    rec.run_action(|o| &mut o.calamity, |a| a.check([x, y], sim_world)).unwrap_or_default() as i64
+pub(crate) fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> CastFeedback {
+    // A missing action formerly returned the zero reply.
+    rec.run_action(|o| &mut o.calamity, |a| a.check([x, y], sim_world))
+        .unwrap_or(CastFeedback::Checked(ee_sim::tech::calamity_cast::CastDecision::Allowed))
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: &FormCallHead, sim_world: &mut ee_sim::World) {

@@ -254,7 +254,7 @@ impl EditorFormHost for Rec {
     }
 
     fn edge_scroll(&mut self, scroll: &mut GameAction, _: &mut ee_sim::World) {
-        self.number(842, scroll.x as usize, 0);
+        self.number(842, scroll.elapsed as usize, 0);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
         self.keys.iter().find(|k| k.0 == key).map_or(KeyState::default(), |k| k.1)
@@ -384,7 +384,7 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
     let form = EditorForm::alone();
     let mut host = Rec::default();
     form.model().ui_hidden = true;
-    form.edge_scroll.replace(Some(GameAction::new_with(ActionKind::Scroll, |scroll| scroll.x = 0x44)));
+    form.edge_scroll.replace(Some(GameAction::new_with(ActionKind::Scroll, |scroll| scroll.elapsed = 0x44)));
     form.copy_data(&mut host, sim_world);
     assert!(form.snapshot().was_ui_hidden);
     assert_eq!(host.log.len(), 3);

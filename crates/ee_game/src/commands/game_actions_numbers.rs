@@ -4,6 +4,7 @@
 //!
 //! The arguments the game never read are not asked for: the log's reader leaves them out (`game_actions_golden.rs`).
 
+use crate::commands::game_actions::CastFeedback;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::FamilyId;
@@ -474,7 +475,7 @@ impl<T: Numbered> CalamityHost for T {
     fn show_order(&mut self, at: [f32; 2], unit: Option<UnitHandle>, _: &mut World) {
         self.call(CALAMITY, 0, &[2, UnitHandle::opt_raw(unit) as i64], &at);
     }
-    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, _: &World) -> i32 {
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, _: &World) -> CastFeedback {
         let Pointed { world, moved, .. } = *self.pointed();
         assert_eq!(cast.point, world, "a cast is checked at the pointed place");
         let CastAt { caster, tile: [x, y], on_unit, target, .. } = *cast;
@@ -482,7 +483,7 @@ impl<T: Numbered> CalamityHost for T {
         let i = [3, caster.raw() as i64, x.into(), y.into(), on_unit.into(), target];
         let (valid, _, f) = self.call(CALAMITY, CalamityClassHandle::opt_raw(class), &i, &moved);
         self.pointed().moved = [f[0], f[1], f[2]];
-        valid as i32
+        CastFeedback::from_record(valid as i32)
     }
     fn active_group_size(&mut self, _: &World) -> usize {
         self.ask(GROUP, 0, &[11]) as usize
