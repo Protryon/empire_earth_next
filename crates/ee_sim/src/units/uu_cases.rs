@@ -9,6 +9,7 @@ use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec::{player_key_in, unit_in};
 use crate::units::step::UnitStep;
+use crate::units::uu_tiles::TileSquare;
 use crate::world::WorldView;
 use crate::World;
 
@@ -52,17 +53,11 @@ pub(super) trait Updates: super::eu_more::UnitRecords {
 }
 
 impl crate::World {
-    pub(super) fn change_footprint(
-        &mut self,
-        [x, y]: [i32; 2],
-        size: i32,
-        complex: Option<UnitHandle>,
-        add: bool,
-    ) -> bool {
+    pub(super) fn change_footprint(&mut self, square: TileSquare, complex: Option<UnitHandle>, add: bool) -> bool {
         {
             let world = self;
             if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
-                regions.footprint(x, y, size, complex, add);
+                regions.footprint(square, complex, add);
             }
             add && playing(WorldView::header_of(world), world.native_restore)
         }
@@ -813,8 +808,8 @@ mod tests {
         assert_eq!(w.upgrade_max_hp(None::<crate::ids::StatsHandle>, 0.5), None);
         assert_eq!(w.upgrade_max_hp(stats, 0.5), Some(1.2));
         assert_eq!(w.upgrade(stats).unwrap().fields.max_hit_points, 60);
-        assert!(!w.change_footprint([2, 3], 1, Some(b), false));
-        assert!(w.change_footprint([2, 3], 1, Some(b), true));
+        assert!(!w.change_footprint(TileSquare::new([2, 3], 1), Some(b), false));
+        assert!(w.change_footprint(TileSquare::new([2, 3], 1), Some(b), true));
         UnitStep::new(&mut w, b, false).ensure_paid();
         use crate::units::cu_records::{Change, Field as UnitField};
         Change::Field(UnitField::ClearGarrison).apply(&mut w, Some(b));

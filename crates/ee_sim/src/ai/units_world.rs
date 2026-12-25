@@ -107,7 +107,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         None => table.installed_enemy_sum(world, pid, regions),
     };
     let Some(units) = map.unit_regions_ref().filter(|_| count > 0) else { return false };
-    units.under([left, top, right, bottom]).any(|handle| {
+    units.under([left, top, right, bottom].into()).any(|handle| {
         UnitView::from_world_handle(world, handle).is_some_and(|v| {
             let theirs = v.player_in(world).is_none_or(|q| q.key() != g.me_handle.0);
             let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.attack);

@@ -204,7 +204,7 @@ impl SrHost for Mock {
         &mut self,
         _screen: TargetScreen,
         candidate: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
         _sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
         assert_eq!((area.left, area.top, area.right, area.bottom), (7, 17, 13, 23));
@@ -403,10 +403,13 @@ fn installed_target_search_snapshots_only_its_regions_and_the_tick_permutation()
     assert_eq!(grid.region(1, 0), None);
     assert_eq!(grid.region(3, 1), None);
     assert!(grid.region(1, 1).unwrap().is_empty());
-    assert_eq!(grid.walk(6, 4, 10, 8), [13, 14, 13, 20].map(UnitHandle::from_raw));
+    assert_eq!(grid.walk(TileRect::from([6, 4, 10, 8])), [13, 14, 13, 20].map(UnitHandle::from_raw));
     let next = SearchGrid::read(&world, area);
     assert_eq!(next.tick_random(), 2);
-    assert_eq!(next.regions().unwrap().walk(6, 4, 10, 8), [15, 13, 14, 13, 20].map(UnitHandle::from_raw));
+    assert_eq!(
+        next.regions().unwrap().walk(TileRect::from([6, 4, 10, 8])),
+        [15, 13, 14, 13, 20].map(UnitHandle::from_raw)
+    );
 
     let header = Box::new(FakeWorld::default());
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -421,12 +424,11 @@ fn detached_search_preserves_live_walk_order_for_asymmetric_and_clipped_rectangl
             map.add(x, y, UnitHandle::from_u64(u64::from(10 * x + y)));
         }
     }
-    for area @ [left, top, right, bottom] in
-        [[-6, 7, 19, 10], [9, -1, 12, 22], [-2, -2, 0, 0], [-9, 0, -5, 4], [15, 15, 19, 21], [12, 3, 7, 9]]
-    {
+    for area in [[-6, 7, 19, 10], [9, -1, 12, 22], [-2, -2, 0, 0], [-9, 0, -5, 4], [15, 15, 19, 21], [12, 3, 7, 9]] {
+        let area = TileRect::from(area);
         let copy = map.search_window(area);
-        assert_eq!(copy.walk(left, top, right, bottom), map.walk(left, top, right, bottom));
-        assert_eq!(copy.values(left, top, right, bottom), map.values(left, top, right, bottom));
+        assert_eq!(copy.walk(area), map.walk(area));
+        assert_eq!(copy.values(area), map.values(area));
     }
 }
 
@@ -529,7 +531,7 @@ fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
     unit.rts.tile_xy = Some([3, 2]);
     unit.unit.hit_points = 14;
     let (key, handle) = world.units_mut().insert(unit, false);
-    let mut area = EeCombatFindTargetIn { left: 1, top: 1, right: 2, bottom: 2 };
+    let mut area = TileRect { left: 1, top: 1, right: 2, bottom: 2 };
     // No old target is installed. An out-of-area candidate must not look it up.
     assert!(NEAR_OLD.prepare(&world, Some(handle), &area).is_none());
     area.right = 3;

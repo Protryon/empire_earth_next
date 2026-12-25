@@ -1338,7 +1338,7 @@ impl ViewInputs {
             let regions = g.map_in(world).and_then(|map| map.unit_regions_ref());
             let near = regions
                 .into_iter()
-                .flat_map(|r| r.under([town_x - reach, town_y - reach, town_x + reach, town_y + reach]));
+                .flat_map(|r| r.under([town_x - reach, town_y - reach, town_x + reach, town_y + reach].into()));
             let game = near.filter_map(|unit| UnitView::from_world_handle(world, unit)).filter(|a| {
                 // the unit's own fields first, then its class and tile
                 let (x, y) = xy(a);

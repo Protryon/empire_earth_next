@@ -6,11 +6,10 @@
 //! unit, while region entries are already complex units.
 
 use crate::app::capture_record::Record;
+use crate::combat::regions::TileRect;
 use crate::combat::search::*;
 use crate::combat::search_ffi::SearchCallbacks;
-use crate::combat::walks::{
-    choose_target, units_in_area, EeCombatFindTargetIn, RegionCandidate, TargetCheck, TargetHost,
-};
+use crate::combat::walks::{choose_target, units_in_area, RegionCandidate, TargetCheck, TargetHost};
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::tech_tree_ids::EETechKind;
@@ -208,7 +207,7 @@ pub trait SrHost {
         &mut self,
         screen: TargetScreen,
         candidate: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate>;
 }
@@ -596,7 +595,7 @@ impl TargetScreen {
         self,
         world: &crate::World,
         candidate: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
     ) -> Option<(RegionCandidate, ScreenCheck)> {
         let (u, class) = super::rec::unit_and_class_in(world, candidate).expect("a candidate unit");
         if !area.contains(u.rts.tile_or_far().into()) {
@@ -623,7 +622,7 @@ impl<H: SrHost + ?Sized> TargetHost for NewTarget<'_, H> {
     fn screen(
         &mut self,
         candidate: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
         self.h.screen_unit(self.screen, candidate, area, sim_world)
@@ -664,7 +663,7 @@ pub fn find_new_target<H: SrHost + ?Sized>(
     sim_world: &mut crate::World,
 ) -> bool {
     let [left, top, right, bottom] = target_bounds(tile, radius);
-    let area = EeCombatFindTargetIn { left, top, right, bottom };
+    let area = TileRect { left, top, right, bottom };
     let mut target = NewTarget { h, screen, unit };
     let units = regions.map(|grid| units_in_area(&area, grid, &mut target, sim_world)).unwrap_or_default();
     let choice = choose_target(&units, skip_kind, &mut target, sim_world);
@@ -711,7 +710,8 @@ impl SearchGrid {
             None if world.standalone_physics().is_some() => (world.map(), world.standalone_physics()),
             None => (None, None),
         };
-        let regions = map.and_then(|m| m.unit_regions_ref()).filter(|r| r.size() > 0).map(|r| r.search_window(area));
+        let regions =
+            map.and_then(|m| m.unit_regions_ref()).filter(|r| r.size() > 0).map(|r| r.search_window(area.into()));
         Self { regions, tick_random: physics.map_or(0, |p| p.tick_random) }
     }
     fn regions(&self) -> Option<&crate::combat::regions::EeCombatUnitRegions> {
@@ -1000,7 +1000,7 @@ pub mod game {
             &mut self,
             screen: TargetScreen,
             candidate: Option<UnitHandle>,
-            area: &EeCombatFindTargetIn,
+            area: &TileRect,
             sim_world: &mut crate::World,
         ) -> Option<RegionCandidate> {
             let (entry, check) = self.read(|data| screen.prepare(data.0, candidate, area), sim_world)?;

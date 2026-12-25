@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::combat::decide::*;
+use crate::combat::regions::TileRect;
 use crate::combat::walks::*;
 use crate::ids::UnitHandle;
 
@@ -333,7 +334,7 @@ impl TargetHost for Regions {
     fn screen(
         &mut self,
         unit: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
         _sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
         (area.contains(self.tiles[&unit]) && !self.screened.contains(&unit)).then_some(RegionCandidate {
@@ -370,7 +371,7 @@ fn regions() -> Regions {
 #[test]
 fn units_in_area_walks_regions_from_their_backs() {
     let sim_world = &mut crate::World::new();
-    let area = EeCombatFindTargetIn { left: 0, top: 0, right: 3, bottom: 3 };
+    let area = TileRect { left: 0, top: 0, right: 3, bottom: 3 };
     let mut r = regions();
     let mut grid = crate::combat::regions::EeCombatUnitRegions::new(2, 2);
     for (x, y, raw) in [(0, 0, 1), (0, 0, 2), (1, 0, 3), (0, 1, 4), (0, 1, 5)] {

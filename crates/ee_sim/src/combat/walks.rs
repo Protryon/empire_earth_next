@@ -6,6 +6,7 @@
 //! The next candidate's links and fields always come from the current World.
 
 use crate::combat::ceil;
+use crate::combat::regions::TileRect;
 use crate::ids::UnitHandle;
 
 // ---- EEIsLineToUnitBlocked
@@ -203,16 +204,6 @@ impl AreaScan {
 
 // ---- EEFindNewTarget
 
-/// `EEFindNewTarget`'s inputs.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeCombatFindTargetIn {
-    /// the area's tiles, inclusive (the tile less and plus the radius)
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
 /// Pure eligibility checks before any attack query or targeting callback.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TargetCheck {
@@ -226,12 +217,6 @@ impl TargetCheck {
     }
 }
 
-impl EeCombatFindTargetIn {
-    pub(crate) fn contains(&self, (x, y): (i32, i32)) -> bool {
-        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
-    }
-}
-
 /// Only the sorting key and footprint flag need to outlive screening.
 pub struct RegionCandidate {
     pub id: u32,
@@ -242,7 +227,7 @@ pub trait TargetHost {
     fn screen(
         &mut self,
         unit: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate>;
     /// Recheck eligibility after the region walk, including the ignored list
@@ -254,13 +239,13 @@ pub trait TargetHost {
 /// tile is in the area and that pass the screen; sorted by id and made unique when one of a class bigger than a tile
 /// was among them.
 pub fn units_in_area(
-    i: &EeCombatFindTargetIn,
+    i: &TileRect,
     regions: &super::regions::EeCombatUnitRegions,
     host: &mut impl TargetHost,
     sim_world: &mut crate::World,
 ) -> Vec<Option<UnitHandle>> {
     let mut out = Vec::new();
-    let (left, top, right, bottom) = regions.rect(i.left, i.top, i.right, i.bottom);
+    let (left, top, right, bottom) = regions.rect(*i);
     let mut multiple = false;
     for x in left..=right {
         for y in top..=bottom {

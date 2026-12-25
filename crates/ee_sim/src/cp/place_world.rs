@@ -382,7 +382,7 @@ impl<'w> Terrain<'w> {
         mut visit: impl FnMut(&'w crate::World, crate::world::UnitView<'w>, i32, i32),
     ) {
         let Some(regions) = self.map.and_then(|m| m.unit_regions_ref()) else { return };
-        let (l, t, r, b) = regions.rect(left, top, right, bottom);
+        let (l, t, r, b) = regions.rect([left, top, right, bottom].into());
         for rx in l..=r {
             for ry in t..=b {
                 let Some(region) = regions.region(rx as u32, ry as u32) else { continue };
@@ -626,7 +626,11 @@ mod tests {
             u.unit.hit_points = health;
             u.complex.is_built = built;
             let h = w.units_mut().insert(u, false).1;
-            map.unit_regions_mut().unwrap().footprint(x, 2, 2, Some(h), true);
+            map.unit_regions_mut().unwrap().footprint(
+                crate::units::uu_tiles::TileSquare::new([x, 2], 2),
+                Some(h),
+                true,
+            );
             h
         };
         let unfinished = house(2, 3, false, 1);

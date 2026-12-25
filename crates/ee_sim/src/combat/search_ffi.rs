@@ -1,6 +1,8 @@
 //! Adapt the search walk to its region table and the live unit search.
 //! Candidate reads stay on the caller's side of each gameplay callback.
 
+#[cfg(not(test))]
+use crate::combat::regions::TileRect;
 use crate::combat::search::*;
 use crate::ids::UnitHandle;
 use crate::world::unit::RtsUnitLink;
@@ -57,13 +59,13 @@ impl<C: SearchCallbacks + ?Sized> SearchWorld<'_, '_, C> {
 
 #[cfg(not(test))]
 impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
-    fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
-        self.table().rect(left, top, right, bottom)
+    fn regions(&mut self, tiles: TileRect) -> (i32, i32, i32, i32) {
+        self.table().rect(tiles)
     }
-    fn region_len(&mut self, x: i32, y: i32) -> i32 {
+    fn region_len(&mut self, (x, y): Region) -> i32 {
         self.table().region(x as u32, y as u32).map_or(-1, |r| r.len() as i32)
     }
-    fn region_unit(&mut self, x: i32, y: i32, index: i32) -> Option<UnitHandle> {
+    fn region_unit(&mut self, (x, y): Region, index: i32) -> Option<UnitHandle> {
         self.table().region(x as u32, y as u32).and_then(|r| r[index as usize])
     }
     fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> (i32, i32) {
