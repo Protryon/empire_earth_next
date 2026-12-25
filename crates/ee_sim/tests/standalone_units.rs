@@ -1157,7 +1157,7 @@ fn growth_links_rebind_stale_parent_lists_and_charge_each_slot() {
 fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holders() {
     use ee_sim::{
         unit_ids::EEUnitCategory,
-        units::atc::{Item, Slot},
+        units::atc::{Item, RequestKind, Slot},
     };
     const BASE: ClassId = ClassId::new(5);
     const PLANE: ClassId = ClassId::new(6);
@@ -1197,8 +1197,8 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
     }
     let slot = Slot {
         airport: base.into(),
-        landing: [Item::new(arrival, 1)].into(),
-        takeoff: [Item::new(departure, 7)].into(),
+        landing: [Item::new(arrival, RequestKind::LANDING)].into(),
+        takeoff: [Item::new(departure, RequestKind::from_saved(7))].into(),
     };
     let control = source.atcs_mut().get_mut(key).unwrap();
     control.slots.push(slot);
@@ -1229,7 +1229,7 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
         assert_eq!(unit.live(), Some(id));
         assert_eq!(dest.units().holders(id), Some(2));
     }
-    assert_eq!(slot.takeoff[0].kind, 7);
+    assert_eq!(slot.takeoff[0].kind.saved(), 7);
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let mut bad = bytes.clone();
     let n = bad.len();

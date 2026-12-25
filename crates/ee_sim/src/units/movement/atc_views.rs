@@ -194,12 +194,12 @@ mod tests {
         let mut slot = Slot::new(a);
         let unit = world.units_mut().get_mut(a).unwrap();
         unit.complex.cargo_room = 9;
-        slot.landing.push_back(Item::new(p, 1));
+        slot.landing.push_back(Item::new(p, RequestKind::LANDING));
         assert_eq!(Planes.weight(&world, p), 7);
         assert_eq!(Planes.slot_room(&world, &slot), 2);
         world.units_mut().get_mut(a).unwrap().complex.cargo.push(Some(p));
         assert_eq!(projected_room(&world, &slot), 9);
-        slot.takeoff.push_back(Item::new(p, 0));
+        slot.takeoff.push_back(Item::new(p, RequestKind::TAKEOFF));
         assert_eq!(projected_room(&world, &slot), 16);
         let unit = world.units_mut().get_mut(p).unwrap();
         unit.unit.hit_points = 1;

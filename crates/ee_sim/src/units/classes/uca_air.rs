@@ -3,6 +3,7 @@
 use crate::ids::{AtcId, ClassId, GoalId, PlayerId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind as K;
+use crate::units::atc::ControllerSlot;
 use crate::units::cls_air::runway_direction;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -137,10 +138,7 @@ impl Airfield {
         let traffic_type = class.map_or(0, |c| c.fields.air_traffic_type);
         let control = crate::world::UnitView::from_world_handle(world, u.key())
             .and_then(|view| view.player_in(world))
-            .and_then(|player| {
-                let index = usize::try_from(i64::from(traffic_type) - 1).ok()?;
-                player.player().objects.air_traffic.get(index).copied().flatten()
-            });
+            .and_then(|player| ControllerSlot::from_type(traffic_type)?.get(player.player()));
         let home = world.units().key_of_opt(u.complex.home_base);
         let facing = world.units().get_by_handle(home).map_or(0, |b| b.complex.facing);
         Self { transform: u.physical_model.location, control, home, facing, traffic_type }

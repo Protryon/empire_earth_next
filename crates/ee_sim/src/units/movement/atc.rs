@@ -34,13 +34,9 @@ pub(super) fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option
     crate::world::game_hooks::with_world(|w| w.atcs().get(id).map(f))
 }
 
-/// Traffic types are one-based. The player may still be in a staging
-/// slot during construction or teardown, so resolve its published handle.
-pub(super) fn controller(world: &crate::World, unit: &crate::world::Unit, kind: i64) -> Option<AtcId> {
-    let player = world.player_by_handle(world.player_key(unit.rts.player?))?;
-    let index = usize::try_from(kind.checked_sub(1)?).ok()?;
-    *player.objects.air_traffic.get(index)?
-}
+#[path = "atc_slot.rs"]
+mod slot;
+pub(crate) use slot::ControllerSlot;
 
 /// Resolve a single slot and the aircraft's container together. Setting a
 /// home can change both, so the next slot needs a new snapshot.
@@ -91,15 +87,34 @@ impl From<SavedUnitId> for Listed {
     }
 }
 
-/// One queued plane: the unit and the kind of request (1 a landing, any other a takeoff).
+/// Only one means landing. Other saved values go in the departure queue,
+/// but only zero can request a departure while cargo exceeds capacity.
+/// Preserve all bits for saves, checksums and the signed diagnostic dump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestKind(u32);
+
+impl RequestKind {
+    pub const TAKEOFF: Self = Self(0);
+    pub const LANDING: Self = Self(1);
+
+    pub const fn from_saved(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    pub const fn saved(self) -> u32 {
+        self.0
+    }
+}
+
+/// One queued plane and its request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item {
     pub unit: Listed,
-    pub kind: u32,
+    pub kind: RequestKind,
 }
 
 impl Item {
-    pub fn new(unit: impl Into<Listed>, kind: u32) -> Self {
+    pub fn new(unit: impl Into<Listed>, kind: RequestKind) -> Self {
         Self { unit: unit.into(), kind }
     }
 }
@@ -255,15 +270,14 @@ trait Phase {
 
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (None for no control).
 pub(crate) fn air_traffic(u: &crate::world::UnitView<'_>) -> Option<crate::ids::AtcId> {
-    let kind: i32 = u.class()?.unit_class().fields.air_traffic_type;
-    let atc = u.player()?.player().objects.air_traffic;
-    usize::try_from(kind as i64 - 1).ok().and_then(|i| atc.get(i).copied()).flatten()
+    let slot = ControllerSlot::from_type(u.class()?.unit_class().fields.air_traffic_type)?;
+    slot.get(u.player()?.player())
 }
 
 enum Controller {
     Known(AtcRef),
     Aircraft(UnitHandle),
-    Airport { unit: UnitHandle, traffic: Option<i64> },
+    Airport { unit: UnitHandle, traffic: Option<ControllerSlot> },
 }
 
 impl From<AtcRef> for Controller {
@@ -284,11 +298,11 @@ impl Controller {
             }
             Self::Airport { unit, traffic } => {
                 let record = world.units().get_by_handle(unit)?;
-                let kind = match traffic {
-                    Some(kind) => kind,
-                    None => i64::from(world.class(record.unit.unit_class?)?.fields.air_traffic_type),
+                let slot = match traffic {
+                    Some(slot) => slot,
+                    None => ControllerSlot::from_type(world.class(record.unit.unit_class?)?.fields.air_traffic_type)?,
                 };
-                AtcRef(controller(world, record, kind)?)
+                AtcRef(slot.for_unit(world, record)?)
             }
         };
         *self = Self::Known(control);
@@ -574,12 +588,12 @@ pub(super) const REFUSED: i32 = 3;
 struct Request {
     airport: UnitId,
     unit: UnitId,
-    kind: Option<i32>,
+    kind: Option<RequestKind>,
     previous: Option<Sweep>,
 }
 
 impl Request {
-    fn new(airport: UnitId, unit: UnitId, kind: Option<i32>) -> Self {
+    fn new(airport: UnitId, unit: UnitId, kind: Option<RequestKind>) -> Self {
         Self { airport, unit, kind, previous: None }
     }
 }
@@ -588,7 +602,7 @@ impl Phase for Request {
     type Output = i32;
     fn advance(&mut self, t: &mut Traffic<'_, impl PlaneRecords>) -> ControlFlow<Action, i32> {
         if self.previous.is_none() {
-            if self.kind.is_some_and(|kind| kind != 0) && t.atc().used_cargo > t.atc().max_cargo {
+            if self.kind.is_some_and(|kind| kind != RequestKind::TAKEOFF) && t.atc().used_cargo > t.atc().max_cargo {
                 return Continue(REFUSED);
             }
             let Some(slot) = t.find(self.airport) else { return Continue(REFUSED) };
@@ -598,8 +612,8 @@ impl Phase for Request {
         previous.advance(t)?;
         let Some(kind) = self.kind else { return Continue(0) };
         let s = previous.slot;
-        let item = Item::new(self.unit, kind as u32);
-        if kind == 1 {
+        let item = Item::new(self.unit, kind);
+        if kind == RequestKind::LANDING {
             let weight = t.planes.weight(t.world, self.unit);
             if t.planes.slot_room(t.world, &t.atc().slots[s]).wrapping_sub(weight) < 0 {
                 return Continue(7);
@@ -712,7 +726,7 @@ fn dump(world: &crate::World, p: AtcRef, planes: &impl PlaneRecords, lines: &mut
         for (name, queue) in [("Landing", &slot.landing), ("Takeoff", &slot.takeoff)] {
             for (i, item) in queue.iter().enumerate() {
                 let id = unit_id(item.unit);
-                lines.push(format!("EEAirTrafficControl::DumpOOSInformation - The {name} Request {i} has a unit ID of #{id:08x} with a request of {}\n",item.kind as i32));
+                lines.push(format!("EEAirTrafficControl::DumpOOSInformation - The {name} Request {i} has a unit ID of #{id:08x} with a request of {}\n",item.kind.saved() as i32));
             }
         }
     }
@@ -862,7 +876,7 @@ impl Phase for Landings {
                 let airport = slot.airport.live().expect("airport slot");
                 let found = t.atc().candidates_in(t.world, t.planes, airport);
                 if let Some(target) = first_with_room(&found, weight) {
-                    self.divert = Some(Request::new(target, unit, Some(1)));
+                    self.divert = Some(Request::new(target, unit, Some(RequestKind::LANDING)));
                     continue;
                 }
                 self.index += 1;
@@ -1036,7 +1050,7 @@ impl EeUnitsAtc {
         for slot in &self.slots {
             sum = sum.wrapping_add(id(slot.airport));
             for item in slot.landing.iter().chain(&slot.takeoff) {
-                sum = sum.wrapping_add(id(item.unit)).wrapping_add(item.kind);
+                sum = sum.wrapping_add(id(item.unit)).wrapping_add(item.kind.saved());
             }
         }
         sum
@@ -1235,7 +1249,8 @@ impl TrafficLoss {
         let id = world.units().id_of_handle(self.unit)?;
         let (unit, class) = super::rec::unit_and_class_in(world, self.unit)?;
         let class = class?;
-        let control = AtcRef(controller(world, unit, i64::from(class.fields.air_traffic_type))?);
+        let slot = ControllerSlot::from_type(class.fields.air_traffic_type)?;
+        let control = AtcRef(slot.for_unit(world, unit)?);
         if !class.fields.is_air_base() {
             Traffic { world, control, planes: &mut Planes }.remove_weight(id);
             return None;
@@ -1276,13 +1291,13 @@ impl Airport {
     /// Traffic type belongs to the part. The complex unit owns the air base.
     pub(crate) fn resolve(world: &crate::World, handle: UnitHandle) -> Option<Self> {
         let unit = world.units().get_by_handle(handle)?;
-        let kind = world.class(unit.unit.unit_class?)?.fields.air_traffic_type as usize;
+        let slot = ControllerSlot::from_type(world.class(unit.unit.unit_class?)?.fields.air_traffic_type)?;
         let id = unit.unit.complex_unit?;
         let complex = world.units().get(id)?;
         if !world.class(complex.unit.unit_class?)?.fields.is_air_base() {
             return None;
         }
-        let control = (*world.player(complex.rts.player?)?.objects.air_traffic.get(kind.checked_sub(1)?)?)?;
+        let control = slot.get(world.player(complex.rts.player?)?)?;
         Some(Self { control, unit: id })
     }
 
@@ -1309,7 +1324,7 @@ pub fn host_queue_request(
     p: AtcId,
     airport: UnitId,
     unit: UnitId,
-    kind: i32,
+    kind: RequestKind,
     sim_world: &mut crate::World,
 ) -> i32 {
     run(owner, AtcRef(p), Request::new(airport, unit, Some(kind)), sim_world)
@@ -1339,7 +1354,12 @@ pub(super) fn clear_airport_queue(
 }
 
 #[cfg(not(test))]
-pub(super) fn remove_airport(owner: &dyn GameWorld, unit: UnitHandle, traffic: i64, sim_world: &mut crate::World) {
+pub(super) fn remove_airport(
+    owner: &dyn GameWorld,
+    unit: UnitHandle,
+    traffic: ControllerSlot,
+    sim_world: &mut crate::World,
+) {
     let Some(airport) = sim_world.units().id_of_handle(unit) else { return };
     run(
         owner,
@@ -1359,9 +1379,7 @@ impl ClearOrder {
     fn select(&self, world: &crate::World) -> Option<OneController<Departures>> {
         let order = super::unit_queries::UnitQueries::order(self.id).resolve(world);
         let class = order.unit()?.unit.unit_class.and_then(|id| world.class(id));
-        // An unclassified airport historically uses the first control.
-        let index = class.map_or(1, |class| class.fields.air_traffic_type as usize).checked_sub(1)?;
-        let control = (*order.owner()?.objects.air_traffic.get(index)?)?;
+        let control = ControllerSlot::for_class_or_first(class)?.get(order.owner()?)?;
         let airport = world.units().id_of_handle(order.handle)?;
         Some(OneController {
             source: Controller::Known(AtcRef(control)),

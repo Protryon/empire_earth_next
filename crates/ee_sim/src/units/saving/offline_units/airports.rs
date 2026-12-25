@@ -3,22 +3,19 @@
 use super::{BTreeMap, BTreeSet, FsFile, FsWrite, MemoryBuffer, PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
 use crate::{
     ids::AtcId,
-    units::{
-        atc::{Item, Listed, Slot},
-        player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC,
-    },
+    units::atc::{ControllerSlot, Item, Listed, RequestKind, Slot},
 };
 use ee_base::fs::{self, Error::Failed};
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Airports(BTreeMap<(PlayerId, u8), Vec<Airport>>);
+pub(super) struct Airports(BTreeMap<(PlayerId, ControllerSlot), Vec<Airport>>);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Airport {
     id: SavedUnitId,
     capacity: i32,
     landing: Vec<SavedUnitId>,
-    takeoff: Vec<(SavedUnitId, u32)>,
+    takeoff: Vec<(SavedUnitId, RequestKind)>,
 }
 
 impl Airport {
@@ -57,7 +54,7 @@ impl Airports {
                     let class = airport.unit.unit_class.and_then(|id| world.class(id)).ok_or("classless airport")?;
                     let room = class.fields.transport_capacity;
                     capacity = capacity.checked_add(room).ok_or("airport capacity overflow")?;
-                    if slot.landing.iter().any(|x| x.kind != 1) {
+                    if slot.landing.iter().any(|x| x.kind != RequestKind::LANDING) {
                         return Err("invalid landing request");
                     }
                     slots.push(Airport {
@@ -74,7 +71,8 @@ impl Airports {
                 if control.max_cargo != capacity {
                     return Err("airport capacity mismatch");
                 }
-                saved.0.insert((seat, index as u8), slots);
+                let slot = ControllerSlot::from_index(index).expect("player controller index");
+                saved.0.insert((seat, slot), slots);
             }
         }
         Ok(saved)
@@ -90,13 +88,13 @@ impl Airports {
 
     pub(super) fn validate(&self, archive: &UnitArchive) -> Result<(), &'static str> {
         let mut seen = BTreeSet::new();
-        for (&(seat, index), slots) in &self.0 {
-            if archive.player.is_some() || index as usize >= EE_UNITS_PLAYER_AIR_TRAFFIC {
+        for (&(seat, controller), slots) in &self.0 {
+            if archive.player.is_some() {
                 return Err("invalid airport controller");
             }
             let mut capacity = 0i32;
             for slot in slots {
-                if slot.capacity < 0 || slot.takeoff.iter().any(|&(_, kind)| kind == 1) {
+                if slot.capacity < 0 || slot.takeoff.iter().any(|&(_, kind)| kind == RequestKind::LANDING) {
                     return Err("invalid airport slot");
                 }
                 capacity = capacity.checked_add(slot.capacity).ok_or("airport capacity overflow")?;
@@ -108,7 +106,7 @@ impl Airports {
                     }
                     if id != slot.id
                         && (row.binding.class.as_ref().is_none_or(|class| !super::flight::landable(class.category))
-                            || idle.flight.as_ref().is_none_or(|flight| !flight.uses_control(index)))
+                            || idle.flight.as_ref().is_none_or(|flight| flight.controller() != Some(controller)))
                     {
                         return Err("invalid queued aircraft");
                     }
@@ -128,11 +126,8 @@ impl Airports {
         archive: &UnitArchive,
         totals: &mut BTreeMap<AtcId, i32>,
     ) -> Result<(), &'static str> {
-        for (&(seat, index), slots) in &self.0 {
-            let key = world
-                .player(seat)
-                .and_then(|p| p.objects.air_traffic[index as usize])
-                .ok_or("missing airport controller")?;
+        for (&(seat, controller), slots) in &self.0 {
+            let key = world.player(seat).and_then(|p| controller.get(p)).ok_or("missing airport controller")?;
             totals.entry(key).or_default();
             for slot in slots {
                 let class = archive.rows[&slot.id]
@@ -143,7 +138,7 @@ impl Airports {
                     .ok_or("missing airport class")?;
                 let c = &class.fields;
                 if !c.is_air_base()
-                    || c.air_traffic_type != i32::from(index) + 1
+                    || ControllerSlot::from_type(c.air_traffic_type) != Some(controller)
                     || c.transport_capacity != slot.capacity
                 {
                     return Err("incompatible airport definition");
@@ -154,11 +149,11 @@ impl Airports {
     }
 
     pub(super) fn restore(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
-        for (&(seat, index), rows) in &self.0 {
-            if prior.is_some_and(|p| p.0.contains_key(&(seat, index))) {
+        for (&(seat, controller), rows) in &self.0 {
+            if prior.is_some_and(|p| p.0.contains_key(&(seat, controller))) {
                 continue;
             }
-            let key = world.player(seat).unwrap().objects.air_traffic[index as usize].unwrap();
+            let key = controller.get(world.player(seat).unwrap()).unwrap();
             let mut retain = |id| {
                 let unit = ids.resolve(id).expect("installed air traffic member");
                 world.units_mut().add_holder(unit).unwrap();
@@ -168,8 +163,8 @@ impl Airports {
                 .iter()
                 .map(|row| Slot {
                     airport: retain(row.id),
-                    landing: row.landing.iter().map(|&id| Item { unit: retain(id), kind: 1 }).collect(),
-                    takeoff: row.takeoff.iter().map(|&(id, kind)| Item { unit: retain(id), kind }).collect(),
+                    landing: row.landing.iter().map(|&id| Item::new(retain(id), RequestKind::LANDING)).collect(),
+                    takeoff: row.takeoff.iter().map(|&(id, kind)| Item::new(retain(id), kind)).collect(),
                 })
                 .collect();
             let control = world.atcs_mut().get_mut(key).unwrap();
@@ -180,9 +175,9 @@ impl Airports {
 
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> fs::Result<()> {
         f.write_u32(self.0.len() as u32)?;
-        for (&(seat, index), slots) in &self.0 {
+        for (&(seat, controller), slots) in &self.0 {
             f.write_u8(seat.raw())?;
-            f.write_u8(index)?;
+            f.write_u8(controller.index())?;
             f.write_u32(slots.len() as u32)?;
             for row in slots {
                 f.write_u32(row.id.raw())?;
@@ -194,7 +189,7 @@ impl Airports {
                 f.write_u32(row.takeoff.len() as u32)?;
                 for &(id, kind) in &row.takeoff {
                     f.write_u32(id.raw())?;
-                    f.write_u32(kind)?;
+                    f.write_u32(kind.saved())?;
                 }
             }
         }
@@ -208,7 +203,10 @@ impl Airports {
             return Err(Failed);
         }
         for _ in 0..count {
-            let key = (PlayerId::new(f.read_u8()?).ok_or(Failed)?, f.read_u8()?);
+            let key = (
+                PlayerId::new(f.read_u8()?).ok_or(Failed)?,
+                ControllerSlot::from_index(usize::from(f.read_u8()?)).ok_or(Failed)?,
+            );
             let n = f.read_u32()? as usize;
             if n == 0 || saved.0.last_key_value().is_some_and(|(&last, _)| last >= key) {
                 return Err(Failed);
@@ -225,7 +223,7 @@ impl Airports {
                 remaining = remaining.checked_sub(depart).ok_or(Failed)?;
                 let mut takeoff = Vec::new();
                 for _ in 0..depart {
-                    takeoff.push((SavedUnitId::new(f.read_u32()?), f.read_u32()?));
+                    takeoff.push((SavedUnitId::new(f.read_u32()?), RequestKind::from_saved(f.read_u32()?)));
                 }
                 slots.push(Airport { id, capacity, landing, takeoff });
             }

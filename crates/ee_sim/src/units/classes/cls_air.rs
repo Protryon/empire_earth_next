@@ -23,6 +23,7 @@ use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
+use crate::units::atc::ControllerSlot;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -509,8 +510,7 @@ pub(super) fn air_control_in(
     u: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
 ) -> Option<crate::ids::AtcId> {
-    let index = usize::try_from(i64::from(class?.fields.air_traffic_type) - 1).ok()?;
-    world.player(u.rts.player?)?.objects.air_traffic.get(index).copied().flatten()
+    ControllerSlot::from_type(class?.fields.air_traffic_type)?.get(world.player(u.rts.player?)?)
 }
 
 /// Read the current flight goal and its target from one generation of the

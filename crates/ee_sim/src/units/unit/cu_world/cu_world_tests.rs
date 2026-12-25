@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{AreaEffectId, GoalId, UnitHandle};
+use crate::tech_consts::EEAreaEffectKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use ee_data::known;
@@ -56,15 +57,21 @@ impl CuHost for Mock {
     fn affecting_graphic(
         &mut self,
         _unit: Option<UnitHandle>,
-        kind: i64,
+        kind: EEAreaEffectKind,
         _sim_world: &mut crate::World,
     ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         crate::units::cu_world::matching_graphic(
-            (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw),
+            (1..=4).filter_map(crate::ids::AreaEffectHandle::from_raw),
             kind,
             |effect| {
                 self.templates.push(effect.raw());
-                let (kind, graphic) = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
+                use EEAreaEffectKind::{kAreaEffectCalamityImmunity, kAreaEffectHealing};
+                let (kind, graphic) = [
+                    (None, 77),
+                    (Some(kAreaEffectHealing), 42),
+                    (Some(kAreaEffectCalamityImmunity), 0),
+                    (Some(kAreaEffectCalamityImmunity), 99),
+                ][effect.raw() - 1];
                 (kind, crate::world::graphic_effects::GraphicEffectId::from_handle(graphic))
             },
         )
@@ -773,15 +780,16 @@ fn the_reload_range_is_read_once() {
 
 #[test]
 fn absent_effect_is_distinct_from_an_invisible_matching_effect() {
+    use EEAreaEffectKind::*;
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert_eq!(get_effect(&mut h, Some(U), 2, sim_world), None);
+    assert_eq!(get_effect(&mut h, Some(U), kAreaEffectMorale, sim_world), None);
     assert_eq!(
-        get_effect(&mut h, Some(U), 1, sim_world),
+        get_effect(&mut h, Some(U), kAreaEffectHealing, sim_world),
         Some(crate::world::graphic_effects::GraphicEffectId::from_handle(42))
     );
-    assert_eq!(get_effect(&mut h, Some(U), 3, sim_world), Some(None));
-    assert_eq!(h.templates, [1, 2, 3, 1, 1, 2]);
+    assert_eq!(get_effect(&mut h, Some(U), kAreaEffectCalamityImmunity, sim_world), Some(None));
+    assert_eq!(h.templates, [1, 2, 3, 4, 1, 2, 1, 2, 3]);
 }
 
 #[test]

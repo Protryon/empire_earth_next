@@ -432,8 +432,11 @@ pub(super) fn installed_creation(
     // Landable aircraft debit their owner's matching air traffic controller
     // during initialization. Reject missing or stale controllers before RNG.
     if plane || fighter {
-        let Some(index) = usize::try_from(c.air_traffic_type).ok().and_then(|n| n.checked_sub(1)) else { return false };
-        let Some(&Some(control)) = player.objects.air_traffic.get(index) else { return false };
+        let Some(control) =
+            crate::units::atc::ControllerSlot::from_type(c.air_traffic_type).and_then(|slot| slot.get(player))
+        else {
+            return false;
+        };
         if world.atcs().get(control).is_none() {
             return false;
         }

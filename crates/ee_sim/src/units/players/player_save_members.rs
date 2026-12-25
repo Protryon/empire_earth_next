@@ -71,19 +71,17 @@ pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile<'_>
             }
         }
         Section::Air(index) => {
+            let Some(slot) = super::atc::ControllerSlot::from_index(index as usize) else { return 1 };
             if save {
                 use super::player::PlayerQuery;
-                super::atc_save::AirTraffic(index as usize).read(w, Some(p)).save(file).code()
+                super::atc_save::AirTraffic(slot).read(w, Some(p)).save(file).code()
             } else {
                 let mut loaded = crate::units::atc::EeUnitsAtc::default();
                 let rc = crate::units::atc_save::load(&mut loaded, file);
                 use super::player::PlayerMutation;
                 // Only primitive reads precede this commit. Publish the
                 // successfully loaded prefix even on a truncated file.
-                let id = w
-                    .player_by_handle(p)
-                    .and_then(|pl| pl.objects.air_traffic[index as usize])
-                    .expect("player air traffic");
+                let id = w.player_by_handle(p).and_then(|pl| slot.get(pl)).expect("player air traffic");
                 super::atc::RestoreControl(id, loaded).apply_in(w);
                 rc.code()
             }

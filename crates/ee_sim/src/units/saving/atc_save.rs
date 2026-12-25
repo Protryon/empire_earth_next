@@ -9,14 +9,13 @@
 //! `RepairPointers`.
 
 use crate::ids::SavedUnitId;
-use crate::units::atc::{EeUnitsAtc, Item, Listed, Slot};
+use crate::units::atc::{EeUnitsAtc, Item, Listed, RequestKind, Slot};
 use crate::units::save_prim::SaveIo;
 use ee_base::fs;
 
 /// `EEAirTrafficControl::Load`: the airports with their queued planes (unit ids), then the cargo totals; the first
 /// read error.
 pub fn load<H: SaveIo + ?Sized>(a: &mut EeUnitsAtc, h: &mut H) -> fs::Result<()> {
-    let mut item = Item::new(SavedUnitId::new(0), 0);
     let (mut slots, mut items, mut id) = (0, 0, 0);
     a.slots.clear();
     h.read_ulong(&mut slots)?;
@@ -29,9 +28,10 @@ pub fn load<H: SaveIo + ?Sized>(a: &mut EeUnitsAtc, h: &mut H) -> fs::Result<()>
         let slot = a.slots.push_mut(slot);
         for _ in 0..items {
             h.read_ulong(&mut id)?;
-            item.unit = SavedUnitId::new(id).into();
-            h.read_ulong(&mut item.kind)?;
-            if item.kind == 1 {
+            let mut kind = 0;
+            h.read_ulong(&mut kind)?;
+            let item = Item::new(SavedUnitId::new(id), RequestKind::from_saved(kind));
+            if item.kind == RequestKind::LANDING {
                 slot.landing.push_back(item);
             } else {
                 slot.takeoff.push_back(item);
@@ -55,13 +55,12 @@ pub(super) struct Snapshot {
     used_cargo: i32,
 }
 
-pub(super) struct AirTraffic(pub usize);
+pub(super) struct AirTraffic(pub super::atc::ControllerSlot);
 
 impl super::player::PlayerQuery for AirTraffic {
     type Output = Snapshot;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Snapshot {
-        let id =
-            world.player_by_handle(player).and_then(|p| p.objects.air_traffic[self.0]).expect("player air traffic");
+        let id = world.player_by_handle(player).and_then(|p| self.0.get(p)).expect("player air traffic");
         let control = world.atcs().get(id).expect("live air traffic");
         Snapshot::capture(control, |listed| {
             listed.live().and_then(|unit| world.units().get(unit)).map_or(0, |u| u.rts.unit_id)
@@ -80,7 +79,7 @@ impl Snapshot {
                     .landing
                     .iter()
                     .chain(slot.takeoff.iter())
-                    .map(|item| (ids(item.unit), item.kind))
+                    .map(|item| (ids(item.unit), item.kind.saved()))
                     .collect(),
             })
             .collect();
@@ -152,8 +151,9 @@ mod tests {
         }
     }
     fn slot(airport: u32, landing: &[(u32, u32)], takeoff: &[(u32, u32)]) -> Slot {
-        let items =
-            |queue: &[(u32, u32)]| queue.iter().map(|&(id, kind)| Item::new(SavedUnitId::new(id), kind)).collect();
+        let items = |queue: &[(u32, u32)]| {
+            queue.iter().map(|&(id, kind)| Item::new(SavedUnitId::new(id), RequestKind::from_saved(kind))).collect()
+        };
         Slot { landing: items(landing), takeoff: items(takeoff), airport: SavedUnitId::new(airport).into() }
     }
 
@@ -183,13 +183,13 @@ mod tests {
             world.units_mut().insert(u, false).0
         });
         let mut listed = Slot::new(airport);
-        listed.landing.push_back(Item::new(plane, 1));
-        listed.takeoff.push_back(Item::new(SavedUnitId::new(0), 2));
+        listed.landing.push_back(Item::new(plane, RequestKind::LANDING));
+        listed.takeoff.push_back(Item::new(SavedUnitId::new(0), RequestKind::from_saved(2)));
         let control = world.atcs_mut().insert(EeUnitsAtc { slots: vec![listed], max_cargo: 14, used_cargo: 2 });
         let mut p = Box::new(crate::world::Player::new());
         p.objects.air_traffic[0] = Some(control);
         let player = world.register_unplaced_player(p);
-        let snapshot = AirTraffic(0).read(&world, Some(player));
+        let snapshot = AirTraffic(crate::units::atc::ControllerSlot::from_index(0).unwrap()).read(&world, Some(player));
         drop(world);
         let mut f = File::default();
         assert_eq!(snapshot.save(&mut f), Ok(()));
