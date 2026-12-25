@@ -3,8 +3,8 @@
 //! them twice. Keep pending population upgrades separately, in replay order.
 use super::sections::{put_bytes, Reader};
 use crate::{
-    ids::PlayerId,
-    tech::{civ::LEVEL_MASK, civilization::EE_TECH_CIV_DEFERRED_INDEX},
+    ids::{CivUpgrade, PlayerId},
+    tech::civilization::EE_TECH_CIV_DEFERRED_INDEX,
     units::player_civ::EeGameCivFields,
     wide_text::WideText,
     World,
@@ -24,11 +24,11 @@ fn check_catalog(world: &World, civ: &EeGameCivFields) -> Result<(), &'static st
 
 fn check_lists(civ: &EeGameCivFields) -> Result<(), &'static str> {
     for list in [&civ.purchased_upgrades, &civ.deferred_upgrades] {
-        if list.count != list.as_slice().len() || list.as_slice().iter().any(|u| u & LEVEL_MASK == 0) {
+        if list.count != list.as_slice().len() || list.as_slice().iter().any(|u| u.level() == 0) {
             return Err("invalid civilization upgrades");
         }
     }
-    if civ.deferred_upgrades.as_slice().iter().any(|u| u & LEVEL_MASK != EE_TECH_CIV_DEFERRED_INDEX) {
+    if civ.deferred_upgrades.as_slice().iter().any(|u| u.level() != EE_TECH_CIV_DEFERRED_INDEX) {
         return Err("invalid deferred civilization upgrade");
     }
     Ok(())
@@ -68,8 +68,8 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
         for list in [&civ.purchased_upgrades, &civ.deferred_upgrades] {
             let count = u32::try_from(list.count).map_err(|_| "too many civilization upgrades")?;
             out.extend(count.to_le_bytes());
-            for value in list.as_slice() {
-                out.extend(value.to_le_bytes());
+            for upgrade in list.as_slice() {
+                out.extend(upgrade.to_record().to_le_bytes());
             }
         }
     }
@@ -119,7 +119,7 @@ fn decode(bytes: &[u8]) -> Result<Vec<(PlayerId, EeGameCivFields)>, &'static str
                 return Err("invalid civilization upgrade count");
             }
             for _ in 0..count {
-                list.push(u32::from_le_bytes(input.read()?));
+                list.push(CivUpgrade::from_record(u32::from_le_bytes(input.read()?)));
             }
         }
         check_lists(&civ)?;

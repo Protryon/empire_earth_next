@@ -3,7 +3,9 @@
 //! can run without retaining an arena borrow.
 
 use crate::ids::TechnologyId;
-use crate::ids::{ClassId, GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{
+    CivPower, CivUpgrade, ClassId, GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle,
+};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -12,11 +14,6 @@ use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::outputs::Acquired;
 use ee_data::known;
 use ee_data::unit_roles::{Role, Roles};
-
-const CIV_POWER_FLAMING_ARROWS: i64 = 0x26;
-const CIV_POWER_CRUSADERS: i64 = 0x29;
-const CIV_POWER_EMISSARIES: i64 = 0x2b;
-const CIV_POWER_ADAPTATION: i64 = 0x39;
 
 /// `kTechNone` (PlayEffect's none)
 /// the anti-air ammunition (`ammo_type` 0x3c): its searches walk the unit list
@@ -32,10 +29,6 @@ pub(super) fn influence_rect(
         right: right / size,
         bottom: bottom / size,
     })
-}
-
-fn split_upgrade(upgrade: u32) -> (u32, u32) {
-    (upgrade >> 16, upgrade & 0xffff)
 }
 
 #[derive(Debug, PartialEq)]
@@ -84,21 +77,20 @@ pub struct AdaptationSource {
 /// Resolve the purchased upgrades and their powers together in the owning world.
 #[derive(Default, Clone)]
 pub struct Purchases {
-    powers: Vec<i32>,
-    upgrades: Vec<u32>,
+    powers: Vec<CivPower>,
+    upgrades: Vec<CivUpgrade>,
     points: u32,
 }
 impl Purchases {
     fn copy_from(world: &crate::World, civ: &crate::units::player_civ::EeGameCivFields) -> Self {
-        use crate::tech::civ::{level_powers, LEVEL_MASK};
+        use crate::tech::civ::level_powers;
         let upgrades = civ.purchased_upgrades.as_slice().to_vec();
-        let powers =
-            upgrades.iter().flat_map(|upgrade| level_powers(&world.data.rules, upgrade & LEVEL_MASK)).collect();
+        let powers = upgrades.iter().flat_map(|upgrade| level_powers(&world.data.rules, upgrade.level())).collect();
         Self { upgrades, powers, points: civ.available_points }
     }
 
-    fn has(&self, power: i64) -> bool {
-        self.powers.contains(&(power as i32))
+    fn has(&self, power: CivPower) -> bool {
+        self.powers.contains(&power)
     }
 }
 
@@ -140,8 +132,8 @@ impl crate::units::player::PlayerQuery for Producers {
 /// A power takes priority over a shuffled ordinary upgrade.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Acquisition {
-    Power { power: u32, category: u32 },
-    Upgrade(u32),
+    Power { power: CivPower, category: u32 },
+    Upgrade(CivUpgrade),
 }
 
 /// Restore the recipient's budget after a grant, using the original source
@@ -162,10 +154,10 @@ impl AdaptationGrant {
         let rules = &world.data.rules;
         let (upgrade, acquired) = match kind {
             Acquisition::Power { power, category } => {
-                (civ::make_upgrade(category, civ::power_level(rules, power)), Acquired::Power(power))
+                (CivUpgrade::new(category, civ::power_level(rules, power)), Acquired::Power(power))
             }
             Acquisition::Upgrade(upgrade) => {
-                let (category, level) = split_upgrade(upgrade);
+                let (category, level) = (upgrade.category(), upgrade.level());
                 let name = world.tech().civ_tables().upgrade_info(category, level).map_or(Acquired::Unknown, |info| {
                     Acquired::Upgrade {
                         value: info.level.value,
@@ -935,7 +927,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
 }
 
 fn transferred_class(r: &impl SiteData, purchases: &Purchases, mut class: ClassSummary) -> ClassSummary {
-    if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
+    if !purchases.has(known::civ_power::FLAMING_ARROWS) {
         let plain = match class.kind {
             known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING => Some(known::unit::ARCH03_SIMPLE_BOWMAN),
             known::unit::ARCH05_COMPOSITE_BOW_FLAMING => Some(known::unit::ARCH05_COMPOSITE_BOW),
@@ -946,7 +938,7 @@ fn transferred_class(r: &impl SiteData, purchases: &Purchases, mut class: ClassS
             class = r.class_at(t);
         }
     }
-    if !purchases.has(CIV_POWER_CRUSADERS) {
+    if !purchases.has(known::civ_power::CRUSADERS) {
         let plain = match class.kind {
             known::unit::INF04_SHORT_SWORD_CRUSADER => Some(known::unit::INF04_SHORT_SWORD),
             known::unit::INF06_LONGSWORD_CRUSADER => Some(known::unit::INF06_LONGSWORD),
@@ -958,7 +950,7 @@ fn transferred_class(r: &impl SiteData, purchases: &Purchases, mut class: ClassS
             class = r.class_at(t);
         }
     }
-    if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == known::unit::EMISSARY {
+    if !purchases.has(known::civ_power::EMISSARIES) && class.kind == known::unit::EMISSARY {
         class = r.class_at(known::unit::PRIEST);
     }
 
@@ -976,7 +968,7 @@ pub(crate) fn keeps_conversion_class(
     // Adaptation can grant powers before the normal class substitution
     // and can turn a captured town center into a settlement.
     if matches!(summary.kind, known::unit::B_SETTLEMENT | known::unit::B_TOWN_CENTER)
-        && purchases.has(CIV_POWER_ADAPTATION)
+        && purchases.has(known::civ_power::ADAPTATION)
     {
         return false;
     }
@@ -1052,15 +1044,15 @@ impl DamageTransfer {
 
 /// A civilization power takes precedence over all purchased upgrades.
 enum Adaptation {
-    Power { power: u32, category: u32 },
-    Upgrades(Vec<u32>),
+    Power { power: CivPower, category: u32 },
+    Upgrades(Vec<CivUpgrade>),
 }
 
 impl AdaptationSource {
     fn plan(self, recipient: &Purchases) -> Adaptation {
-        let first = crate::tech::civ::POWER_FIRST as u32;
-        let missing = (first..first.wrapping_add(self.power_count))
-            .find(|&p| self.purchases.has(i64::from(p)) && !recipient.has(i64::from(p)));
+        let missing = (0..self.power_count as i32)
+            .map(CivPower::of_row)
+            .find(|&power| self.purchases.has(power) && !recipient.has(power));
         match missing {
             Some(power) => Adaptation::Power { power, category: self.category },
             None => Adaptation::Upgrades(self.purchases.upgrades),
@@ -1091,7 +1083,7 @@ impl ConversionPlan {
         let input = r.utility_input(unit);
         let (player, purchases, class) = r.conversion_source(unit, player_index);
         let adapt = matches!(class.kind, known::unit::B_SETTLEMENT | known::unit::B_TOWN_CENTER)
-            && purchases.has(CIV_POWER_ADAPTATION)
+            && purchases.has(known::civ_power::ADAPTATION)
             && r.health(unit).built;
         let adaptation = if adapt { r.adaptation_source(unit).map(|source| source.plan(&purchases)) } else { None };
         Self {
@@ -1113,7 +1105,7 @@ impl ConversionPlan {
         player_index: i64,
         conversion: bool,
         world: &mut crate::World,
-        shuffle: impl FnOnce(&mut [u32], &mut crate::World) -> bool,
+        shuffle: impl FnOnce(&mut [CivUpgrade], &mut crate::World) -> bool,
     ) -> Conversion {
         let Self { input, player, purchases, class, settlement, adaptation } = self;
         let (note, source_id) = input.begin(UtilityOperation::ConvertUnit, world);

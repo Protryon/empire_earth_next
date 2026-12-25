@@ -234,7 +234,7 @@ pub fn prepare_local_ai(
         description.push_str(&format!(
             " civ={} purchases={:?} remaining={}",
             String::from_utf8_lossy(&choice.name),
-            actual.purchased_upgrades.as_slice(),
+            actual.purchased_upgrades.as_slice().iter().map(|u| u.to_record()).collect::<Vec<_>>(),
             actual.available_points
         ));
     }

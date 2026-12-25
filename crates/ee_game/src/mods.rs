@@ -272,7 +272,10 @@ impl ActiveMods {
 
     /// What the simulation is given of the civilizations: with the premade ones' upgrades, once the game has read their
     /// table.
-    pub fn for_simulation(&self, premades: impl FnOnce() -> Vec<(String, Vec<u32>)>) -> Arc<CivilizationMods> {
+    pub fn for_simulation(
+        &self,
+        premades: impl FnOnce() -> Vec<(String, Vec<ee_sim::ids::CivUpgrade>)>,
+    ) -> Arc<CivilizationMods> {
         if !self.needs_premades() {
             return Arc::default();
         }

@@ -1,0 +1,11 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -281,7 +281,7 @@
+             G.committed[id], line.helpers[id] = true, view.time + 6000
+         end
+         if not line.helped then
+-            print(string.format("classic_lua fort.assist target=%d gun=%d first=%d n=%d", t.id, line.gun, troops[1], #troops))
++            print(string.format("classic_lua fort.assist target=%d gun=%d first=%d n=%d members=%s", t.id, line.gun, troops[1], #troops,table.concat(troops,",")))
+             line.helped = true
+         end
+     end

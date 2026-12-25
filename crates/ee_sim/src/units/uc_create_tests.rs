@@ -624,11 +624,11 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
         UnitStep::new(&mut world, handle, false).special_shot(true),
         SpecialShot::Flaming { class: Some(fallback), player: 4 }
     );
-    let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-    let index = (power - crate::tech::civ::POWER_FIRST) as usize;
+    let power = known::civ_power::FLAMING_ARROWS;
+    let index = power.row() as usize;
     world.tech_mut().civ_mut().powers.resize(index + 1, Default::default());
     world.tech_mut().civ_mut().powers[index] =
-        crate::tech::civ::EeTechCivPower { id: power, unit_type: 5, ..Default::default() };
+        crate::tech::civ::EeTechCivPower { id: power.raw(), unit_type: 5, ..Default::default() };
     assert_eq!(
         UnitStep::new(&mut world, handle, false).special_shot(true),
         SpecialShot::Flaming { class: Some(projectile), player: 4 }

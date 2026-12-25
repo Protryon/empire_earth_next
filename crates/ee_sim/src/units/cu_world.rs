@@ -1077,7 +1077,7 @@ impl super::cu_records::RecordQuery for SquadronQueues {
     type Value = std::ops::RangeInclusive<i64>;
 
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
-        let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
+        let power = known::civ_power::PARATROOPERS;
         let extra = super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power);
         1..=3 + i64::from(extra)
     }

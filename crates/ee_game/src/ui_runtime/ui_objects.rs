@@ -450,7 +450,7 @@ mod tests {
         let mut original = EESMDialogMessage::new();
         original.text.assign_bytes(b"first");
         original.sound.assign_bytes(b"voice.wav");
-        original.fields.unit_type = 8;
+        original.fields.unit_type = ee_sim::ids::ClassId::new(8);
         original.fields.duration = 4200;
         let worker = Arc::<crate::physics::EePhysicsObject>::default();
         let physics = crate::physics::Physics::from_worker(worker.clone());
@@ -469,7 +469,10 @@ mod tests {
         assert!(dialog.worker.upgrade().is_none());
         assert_eq!(dialog.message.text.bytes(), b"first");
         assert_eq!(dialog.message.sound.bytes(), b"voice.wav");
-        assert_eq!((dialog.message.fields.unit_type, dialog.message.fields.duration), (8, 4200));
+        assert_eq!(
+            (dialog.message.fields.unit_type, dialog.message.fields.duration),
+            (ee_sim::ids::ClassId::new(8), 4200)
+        );
         assert_eq!(pending.upgrade().unwrap().text.bytes(), b"changed");
         drop(next);
         assert!(pending.upgrade().is_none());

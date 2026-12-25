@@ -1,5 +1,5 @@
 //! The same accepted-choice path as multiplayer without the game adapter.
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{CivUpgrade, PlayerId};
 use ee_sim::tech::{civ_file::Civilization, civ_session::GrantRules};
 use ee_sim::world::{game_hooks::WorldStore, Player};
 
@@ -8,7 +8,8 @@ fn approved_choices_complete_even_without_a_class_database_or_file_capture() {
     let session = WorldStore::default();
     let slot = PlayerId::new(2).unwrap();
     let rules = GrantRules { can_buy: true, allow_custom: true, local: Some(slot) };
-    let choice = Civilization { name: b"Local".to_vec(), upgrades: vec![1, 2] };
+    let choice =
+        Civilization { name: b"Local".to_vec(), upgrades: [1, 2].map(|level| CivUpgrade::new(0, level)).to_vec() };
     assert!(session.update(|sim_world| choice.accept(&session, slot, rules, sim_world).is_none()));
     session.update(|world| {
         let mut player = Box::new(Player::new());
@@ -26,7 +27,7 @@ fn approved_choices_complete_even_without_a_class_database_or_file_capture() {
         assert!(!p.saved.civilization_locked && !p.saved.civilization_chosen);
         assert_eq!(p.civilization.name.bytes_vec(), b"Local");
         // An unavailable effect does not reject a committed item or skip its successor.
-        assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[1, 2]);
+        assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[1, 2].map(|level| CivUpgrade::new(0, level)));
         assert_eq!(p.civilization.available_points, 8);
     });
 }
@@ -49,7 +50,8 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
         lobby_custom: true,
         editor: false,
     };
-    let choice = Civilization { name: b"Test".to_vec(), upgrades: vec![1, 2] };
+    let choice =
+        Civilization { name: b"Test".to_vec(), upgrades: [1, 2].map(|level| CivUpgrade::new(0, level)).to_vec() };
     let validate = || {
         session.inspect(|world| {
             UpgradeRequest { name: &choice.name, upgrades: &choice.upgrades }.validate(world, player, player, rules)

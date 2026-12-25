@@ -20,7 +20,7 @@ use crate::ai::units_save::{
     self, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave,
 };
 use crate::cp::Selection;
-use crate::ids::{MapHandle, PathRequestId, UnitHandle};
+use crate::ids::{ClassId, MapHandle, PathRequestId, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
 
@@ -83,7 +83,7 @@ pub const FORWARD_MS: i32 = 600_000;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Remembered {
     pub player: i32,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub x: i32,
     pub y: i32,
     pub hp: i32,
@@ -1264,7 +1264,7 @@ impl UnitsState {
                 .map(|(&id, r)| EeAiUnitsRemembered {
                     id: id as i32,
                     player: r.player as i32,
-                    unit_type: r.unit_type as i32,
+                    unit_type: r.unit_type.raw().into(),
                     x: r.x as i32,
                     y: r.y as i32,
                     hit_points: r.hp as i32,
@@ -1329,7 +1329,7 @@ impl UnitsState {
                     m.id as i32,
                     Remembered {
                         player: m.player as i32,
-                        unit_type: m.unit_type as i32,
+                        unit_type: ClassId::from_saved(m.unit_type),
                         x: m.x as i32,
                         y: m.y as i32,
                         hp: m.hit_points as i32,
@@ -2025,7 +2025,10 @@ mod tests {
         s.event_add(UnitEventKind::Attacked, 3, 4, 2, 10, 500);
         s.event_add(UnitEventKind::Died, 9, 0, 7, 0, 600);
         s.forward.insert(1, (2, 300));
-        s.memory.insert(40, Remembered { player: 2, unit_type: 12, x: 5, y: 6, hp: 80, seen: 700, building: 1 });
+        s.memory.insert(
+            40,
+            Remembered { player: 2, unit_type: ClassId::new(12), x: 5, y: 6, hp: 80, seen: 700, building: 1 },
+        );
         s.hurt.push((7, 800));
         s.marks.push(DangerMark { x: 1, y: 2, r: 3, value: 4, until: 5000 });
         s.trades.insert((1, 2), (30, 4));
