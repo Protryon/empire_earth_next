@@ -16,7 +16,7 @@ use crate::world::UnitView;
 /// Preserve per-resource order through the lifetime totals and AI event.
 pub(super) struct GiveTribute {
     pub from: CpHandle,
-    pub sender: i32,
+    pub sender: crate::ids::PlayerId,
     pub to: crate::ids::PlayerHandle,
     pub receiver: Option<CpHandle>,
     pub amounts: [i32; 5],

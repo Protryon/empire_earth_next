@@ -32,7 +32,6 @@ use std::sync::Arc;
 
 use crate::ai::lua_host::{self, Config, Input, LuaHost};
 use crate::ai::lua_value::{self, OwnedKey, Value};
-use crate::ai::names::StrategyEventKind;
 use crate::ai::next_save;
 use crate::ai::next_save::StrategyEvent;
 use crate::ai::next_state::*;
@@ -429,10 +428,10 @@ pub(crate) fn next_event_add_in(player: &crate::world::Player, event: StrategyEv
     }
 }
 
-pub(super) fn record_tribute(world: &mut crate::World, me: CpHandle, sender: i32, amount: i32) {
+pub(super) fn record_tribute(world: &mut crate::World, me: CpHandle, sender: PlayerId, amount: i32) {
     let (_, objects) = me.select_in(world).expect("registered computer player");
     if let Some(state) = LiveNext::existing(objects) {
-        let event = StrategyEvent { kind: StrategyEventKind::Tribute, unit_type: sender, count: amount };
+        let event = StrategyEvent::tribute(sender, amount);
         state.apply(|s| s.event_add(event));
     }
 }
@@ -2334,7 +2333,7 @@ fn trace_events(world: &crate::World, session: &Session, me: CpHandle, view: &Vi
                 TraceSample::capture(world, me),
                 None,
                 "next.event",
-                format!("kind={} cls={} n={}", e.kind.name().unwrap_or(c"?").to_string_lossy(), e.unit_type, e.count)
+                format!("kind={} cls={} n={}", e.kind().name().unwrap_or(c"?").to_string_lossy(), e.subject(), e.count)
                     .as_bytes(),
             );
         }

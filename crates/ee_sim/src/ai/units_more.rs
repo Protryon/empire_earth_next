@@ -1333,7 +1333,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     s.command().submit(world_ops::GiveTribute {
         from: me_handle,
-        sender: g.me.player_id().raw() as i32,
+        sender: g.me.player_id(),
         to: target,
         receiver,
         amounts: amount,
@@ -1349,21 +1349,14 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
-    let sender = g.me.player_id().raw() as i32;
+    let sender = g.me.player_id();
     let Some((_, Some(cp))) = recipient(input, s, other) else { return refuse(l, Refusal::BadArgument) };
     if !s.read(|world, _| {
         let Some((receiver, objects)) = cp.select_in(world) else { return false };
         if !objects.has_strategy() {
             return false;
         }
-        crate::ai::next_game::next_event_add_in(
-            receiver,
-            crate::ai::next_save::StrategyEvent {
-                kind: crate::ai::names::StrategyEventKind::HelpRequest,
-                unit_type: sender,
-                count: n,
-            },
-        );
+        crate::ai::next_game::next_event_add_in(receiver, crate::ai::next_save::StrategyEvent::help_request(sender, n));
         true
     }) {
         return refuse(l, Refusal::BadArgument);

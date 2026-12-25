@@ -328,8 +328,7 @@ impl NextState {
 
     /// `EECPNextEventAdd`'s body: merged with an event of the same kind and type, at most 256
     pub fn event_add(&mut self, event: StrategyEvent) {
-        let same = |e: &&mut StrategyEvent| e.kind == event.kind && e.unit_type == event.unit_type;
-        if let Some(e) = self.events.iter_mut().find(same) {
+        if let Some(e) = self.events.iter_mut().find(|e| e.same_subject(event)) {
             e.count = e.count.wrapping_add(event.count);
             return;
         }
@@ -881,10 +880,32 @@ mod tests {
     }
 
     #[test]
+    fn live_events_merge_with_loaded_events_only_for_the_same_subject_and_kind() {
+        use crate::ids::{ClassId, PlayerId};
+        let player = PlayerId::new(3).unwrap();
+        let class = ClassId::new(3);
+        let mut s = NextState::default();
+        s.event_add(StrategyEvent::from_record(StrategyEventKind::Tribute, 3, i32::MAX));
+        s.event_add(StrategyEvent::from_record(StrategyEventKind::Tribute, 259, 4));
+        s.event_add(StrategyEvent::help_request(player, 7));
+        s.event_add(StrategyEvent::unit_lost(class));
+        s.event_add(StrategyEvent::tribute(player, 1));
+        assert_eq!(
+            s.events,
+            [
+                StrategyEvent::tribute(player, i32::MIN),
+                StrategyEvent::from_record(StrategyEventKind::Tribute, 259, 4),
+                StrategyEvent::help_request(player, 7),
+                StrategyEvent::unit_lost(class),
+            ]
+        );
+    }
+
+    #[test]
     fn events_merge_and_cap() {
         let mut s = NextState::default();
         use StrategyEventKind::*;
-        let event = |kind, unit_type, count| StrategyEvent { kind, unit_type, count };
+        let event = StrategyEvent::from_record;
         s.event_add(event(UnitLost, 7, 1));
         s.event_add(event(UnitLost, 7, 2));
         s.event_add(event(ProductionLost, 7, 1));
@@ -1006,7 +1027,7 @@ mod tests {
     #[test]
     fn save_round_trip() {
         let mut s = NextState { epoch: 2, ..NextState::default() };
-        s.event_add(StrategyEvent { kind: StrategyEventKind::ProductionLost, unit_type: 3, count: 4 });
+        s.event_add(StrategyEvent::from_record(StrategyEventKind::ProductionLost, 3, 4));
         s.spots.push(Spot { player: 2, x: 1, y: 2, time: 3, unit: 0 });
         s.threats.push(Spot { player: 2, x: 5, y: 6, time: 7, unit: 8 });
         s.home = vec![31, 32];

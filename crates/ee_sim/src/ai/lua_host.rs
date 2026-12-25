@@ -1777,7 +1777,7 @@ mod tests {
             view.enemies.push(Enemy { player: n, ..Default::default() });
             view.threats.push(Threat { player: n, ..Default::default() });
             view.soldiers.push(Soldiers { unit_type: ClassId::new(5), count: n, strength: 1 });
-            view.events.push(StrategyEvent { kind: StrategyEventKind::from_number(n), unit_type: n, count: 2 });
+            view.events.push(StrategyEvent::from_record(StrategyEventKind::from_number(n), n, 2));
         }
         view.site_units = (0..7).map(|n| (0..n).collect()).collect();
         let results = vec![crate::ai::next_save::OrderResult { verb: b"a\0b".to_vec(), code: 2, reason: 6, count: 1 }];

@@ -782,11 +782,7 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
         if !matches!(phase, Departure::Swap) {
             crate::ai::next_game::next_event_add_in(
                 world.player_by_handle(player.0).expect("registered player"),
-                crate::ai::next_save::StrategyEvent {
-                    kind: crate::ai::names::StrategyEventKind::UnitLost,
-                    unit_type: class.unit_type().raw() as i32,
-                    count: 1,
-                },
+                crate::ai::next_save::StrategyEvent::unit_lost(class.unit_type()),
             );
         }
         if !class.land_building() {

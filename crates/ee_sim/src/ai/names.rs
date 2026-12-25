@@ -43,9 +43,9 @@ pub enum StrategyEventKind {
     AdvanceLost,
     NoSite,
     GroupWants,
-    /// A tribute this AI received: the sender is in the event's `unit_type`, the amount in `count`.
+    /// A tribute this AI received: its subject is the sender, its count the amount.
     Tribute,
-    /// Another AI asked this one for troops: the sender is in `unit_type`, the wanted count in `count`.
+    /// Another AI asked this one for troops: its subject is the sender.
     HelpRequest,
     /// Another number in a save. It is saved again as it was.
     Unknown(i32),

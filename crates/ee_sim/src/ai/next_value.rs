@@ -381,14 +381,14 @@ fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32
     ]);
     out.array(view.events.len());
     for (i, e) in view.events.iter().enumerate() {
-        let kind = (c"kind", text(e.kind.name().unwrap_or(c"unknown")));
+        let kind = (c"kind", text(e.kind().name().unwrap_or(c"unknown")));
         out.map(3);
-        match e.kind {
-            StrategyEventKind::Tribute => out.fields(&[(c"amount", int(e.count)), kind, (c"player", int(e.unit_type))]),
+        match e.kind() {
+            StrategyEventKind::Tribute => out.fields(&[(c"amount", int(e.count)), kind, (c"player", int(e.subject()))]),
             StrategyEventKind::HelpRequest => {
-                out.fields(&[(c"count", int(e.count)), kind, (c"player", int(e.unit_type))])
+                out.fields(&[(c"count", int(e.count)), kind, (c"player", int(e.subject()))])
             }
-            _ => out.fields(&[(c"count", int(e.count)), kind, (c"type", name(e.unit_type))]),
+            _ => out.fields(&[(c"count", int(e.count)), kind, (c"type", name(e.subject()))]),
         }
         out.close_item(i);
     }
@@ -522,7 +522,7 @@ impl StepView {
             .chain(view.soldiers.iter().map(|s| s.unit_type))
             .chain(view.costs.iter().flat_map(|c| [Some(c.unit_type), c.producer]).flatten())
             .map(|class| class.raw().into())
-            .chain(view.events.iter().map(|e| e.unit_type));
+            .chain(view.events.iter().filter_map(|e| e.class_number()));
         let names: BTreeMap<i32, _> =
             types.map(|t| (t, names_db::class_name_ref(&self.session, i64::from(t)))).collect();
         let mut tree = TreeBuilder::default();
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn a_tribute_event_carries_the_sender_and_amount() {
         let mut view = View::default();
-        view.events.push(StrategyEvent { kind: StrategyEventKind::Tribute, unit_type: 3, count: 200 });
+        view.events.push(StrategyEvent::from_record(StrategyEventKind::Tribute, 3, 200));
         let t = view_text(view, Vec::new());
         assert!(t.contains("events=[{amount=200,kind=\"tribute\",player=3}]"), "{t}");
     }
@@ -608,7 +608,7 @@ mod tests {
     #[test]
     fn a_help_request_carries_the_sender_and_count() {
         let mut view = View::default();
-        view.events.push(StrategyEvent { kind: StrategyEventKind::HelpRequest, unit_type: 2, count: 3 });
+        view.events.push(StrategyEvent::from_record(StrategyEventKind::HelpRequest, 2, 3));
         let t = view_text(view, Vec::new());
         assert!(t.contains("events=[{count=3,kind=\"help_request\",player=2}]"), "{t}");
     }
@@ -629,7 +629,7 @@ mod tests {
         });
         view.site_units.push(vec![41, 42]);
         view.costs.push(ClassCost { unit_type: ClassId::new(7), ..Default::default() });
-        view.events.push(StrategyEvent { kind: StrategyEventKind::Unknown(9), unit_type: 7, count: 1 });
+        view.events.push(StrategyEvent::from_record(StrategyEventKind::Unknown(9), 7, 1));
         let t = view_text(view, vec![OrderResult { verb: b"?".to_vec(), code: 2, reason: 6, count: 0 }]);
         assert!(t.starts_with("{advancing=false,army_count=0,army_strength=0,boats=0,buildings=[],citizens=0,"), "{t}");
         assert!(t.contains("claim_range_max=45,claim_range_min=25,claim_range_step=5,"));

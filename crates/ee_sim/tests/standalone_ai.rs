@@ -779,7 +779,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
     assert_eq!(enemy, u32::from(ready && (published || wonder_with_rules != Some(false))));
     assert_eq!(stock, [9, 11]);
     assert_eq!(
-        events.iter().map(|e| (e.kind, e.unit_type, e.count)).collect::<Vec<_>>(),
+        events.iter().map(|e| (e.kind(), e.subject(), e.count)).collect::<Vec<_>>(),
         [(StrategyEventKind::HelpRequest, 1, 20), (StrategyEventKind::Tribute, 1, 11)]
     );
 }
