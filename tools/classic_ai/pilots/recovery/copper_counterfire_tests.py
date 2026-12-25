@@ -307,6 +307,15 @@ class Combat(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "before the first"):
                 cf.opening_rows([game, game], logs)
 
+    def test_change_a_crossing_with_upgrade_reports_on_both_sides(self):
+        army = ("army.lua", "units.lua")
+        whole = army+("siege.lua",)
+        for name in ("swapEarly", "swapCover"):
+            self.assertEqual(cf.policies(name, "passLine", ("siege.lua",), 0, False, True),
+                             (whole, whole))
+        self.assertEqual(cf.policies("swapCrew", "passForm", ("siege.lua",), 0, False, False),
+                         (army, whole))
+
     def test_replace_only_militia_against_an_existing_copper_control(self):
         files = ("militia.lua",)
         self.assertEqual(cf.policies("saveTown", "flank", files, 5, False, False, False, "militia.lua"),
@@ -322,8 +331,9 @@ class Combat(unittest.TestCase):
                 cf.policies(base, trial, changed, 0, start, siege, army, "militia.lua")
 
     def test_orders_after_copper_share_production_and_builders(self):
-        files = ("army.lua", "build.lua", "units.lua")
-        for name in ("receipt", "crewGuns", "crewLate"):
+        for name in ("receipt", "crewGuns", "crewLate", "fieldLine", "escortRatio", "shipPair"):
+            files = (("army.lua", "units.lua") if name in ("fieldLine", "escortRatio", "shipPair")
+                     else ("army.lua", "build.lua", "units.lua"))
             self.assertEqual(cf.policies(name, "escort", ("army.lua",), 0, False, False,
                                          replace_after="army.lua"), (files, files))
             for changed, start in ((("army.lua",), True), (("army.lua","units.lua"), False), ((), False)):

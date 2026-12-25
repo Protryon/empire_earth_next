@@ -121,6 +121,10 @@ departures after a changed order with a full five minutes to observe,
 18 of 23 carried a ranged engine before and 12 of 22 after. Only one
 departure per version carried at least four.
 
+The [departure study](CLASSIC_SIEGE_MUSTER.md) follows the next
+step, when the army cancels its unfilled requests. A completed
+weapon can miss the march if the army requested an older class.
+
 ## Reproduce one decision
 
 Use a clean checkout of `5fcd0c5805` as the working directory.

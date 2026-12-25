@@ -1,5 +1,33 @@
 # Classic AI campaign
 
+In the [army composition tests](CLASSIC_GUARD_MIX.md), giving part
+of the infantry budget to ranged escorts raised clears from 34 to
+63 in 108 settings. On defense against a mounted attack, replacing
+seven Phalanxes with six archers cost five towers over 16 fights. Bringing the
+defenders up to the attackers' age made a larger difference than
+changing the proportions of older troops.
+
+In the [siege response study](CLASSIC_SCREENED_SIEGE.md), 48 of
+68 one-unit orders reinforced a teammate. The reports now count
+one-fighter selections separately. In the AI replay on the fifth
+playtest map a rush killed the Trebuchet in 31 seconds but cost the
+Capitol. Holding the line and allowing shots from close by lost
+one building and kept the Capitol.
+
+In the [ranged escort study](CLASSIC_RANGED_ESCORTS.md), Classic
+marched with a median of two engines and 14 escorts. In the
+10–14 escort band, adding shooters cleared 63 of 88 positions.
+Extra melee cleared 56 and extra siege cleared 40. With at least
+15 escorts, extra siege cleared the most positions. The advantage
+of ranged recruits was largest in the Middle Ages.
+
+The [siege muster study](CLASSIC_SIEGE_MUSTER.md) found a free
+Basilisk left behind when an army asked for Trebuchets. Classic
+now takes available replacements and gives the first two siege
+weapons up to one extra minute to finish production. In 24 repeats
+of six affected decisions the median net resource lead improved
+by 2,037. The study also tracks soldiers who change ID on upgrade.
+
 In the [land recruitment study](CLASSIC_LAND_RECRUITS.md), a preference
 for a field weapon could send much of the land army's work to the siege
 factory. Classic now tries a trainable escort in that case. In 15 of

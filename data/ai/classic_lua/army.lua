@@ -1770,6 +1770,70 @@ local function muster(g, available)
     return ready
 end
 
+-- A paid engine can finish just after the three-minute muster.
+-- Allow up to one more minute to collect it. An unpaid request
+-- in the town's wish list is no reason to delay a formed army.
+function M.finish_battery(view, memory, g, list, used)
+    if view.era < ERA.bronze or view.era > ERA.industrial then return end
+    local missing = {}
+    for _, sl in ipairs(g.slots) do
+        if sl.asked and TAC.SIEGE[sl.c] then missing[#missing+1] = sl.c end
+    end
+    if #missing == 0 or not U.hire_for_jobs(memory) then return end
+    local team = ai.get(g.units, {"type", "inside"})
+    local guns, ready, held = 0, 0, {}
+    for i, id in ipairs(g.units) do
+        held[id] = true
+        if not team.inside[i] then
+            ready = ready + 1
+            if TAC.SIEGE[team.type[i]] then guns = guns + 1 end
+        end
+    end
+    -- Keep the full request. Only the first pair can delay departure.
+    if guns < 2 and view.time - g.phase_t < 240000 then
+        local function wait(name, reason)
+            if not g.waited_for_gun then
+                print(string.format("classic_lua army.wait_gun id=%d ready=%d guns=%d need=%s reason=%s",
+                    g.id, ready, guns, name, reason))
+                g.waited_for_gun = true
+            end
+            return true
+        end
+        local checked = {}
+        for _, name in ipairs(missing) do
+            if not checked[name] then
+                -- Let the usual slot filler claim the matching class.
+                if U.in_production(view, name) then return wait(name, "paid") end
+                for _, u in ipairs(list) do
+                    if not used[u.id] and not held[u.id] and u.type == name then
+                        return wait(name, "free")
+                    end
+                end
+                checked[name] = true
+            end
+        end
+    end
+    -- Upgrades can leave a free gun with no exact match in the
+    -- older slots. Give it to one group before cancelling those slots.
+    local take = {}
+    for _, name in ipairs(missing) do
+        local need = cls(name).epoch
+        for _, u in ipairs(list) do
+            if not used[u.id] and not held[u.id] and TAC.SIEGE[u.type] then
+                local era = cls(u.type).epoch
+                if u.type == name or (need and era and era >= need) then
+                    used[u.id] = true
+                    take[#take+1] = u.id
+                    print(string.format("classic_lua battery.join id=%d need=%s use=%s unit=%d",
+                        g.id, name, u.type, u.id))
+                    break
+                end
+            end
+        end
+    end
+    if #take > 0 then G.add(army(memory), g, take) end
+end
+
 -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
 -- deadline drops the open slots (Cancel)
 local function fill_requests(view, memory)
@@ -1785,6 +1849,7 @@ local function fill_requests(view, memory)
                 and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
                 and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
                 and muster(g) >= 12
+            if release and M.finish_battery(view, memory, g, list, used) then release = false end
             if release then
                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
             end
@@ -4963,6 +5028,11 @@ local function refresh_members(view, memory, a)
                 if id and id ~= old and cols.player[k] == memory.me then
                     g.units[k] = id
                     g.aims[old] = nil
+                    if g.role == "army" and g.phase == "task" and not g.sea and not g.air then
+                        local u = ai.unit(id)
+                        print(string.format("classic_lua army.swap id=%d old=%d new=%d type=%s",
+                            g.id, old, id, u and u.type or "-"))
+                    end
                     if g.role == "raid" or g.role == "push" then
                         local label = g.role == "raid" and "party" or "push"
                         print(string.format("classic_lua %s.swap id=%d old=%d new=%d", label, g.id, old, id))

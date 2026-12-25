@@ -198,3 +198,44 @@ The binding comparison used to undercount by one event per game. It now skips
 only the engine header, requires a binding trace from each game and keeps a failed
 rerun from leaving an old trace in place. The six comparison tests are part of
 the 78 harness tests on Linux.
+
+## Search coordinates and recorded answers (batches 136 through 140)
+
+Hull and path goals now share the signed [TilePoint](../../crates/ee_base/src/sparse/mod.rs)
+used by sparse grids. The continent ring takes a tile and visits neighbours
+in its original order without building a temporary ring. The same inclusive
+[AStarRect](../../crates/ee_sim/src/astar/storage.rs) describes hulls, flood
+bounds and sectors. The sub-sector repair walk takes half-open row and
+column ranges. It can still consult the preceding row and column.
+
+The [ASRN writer](../../crates/ee_sim/src/astar/world_view_capture.rs)
+encodes 33 kinds of world answers. It writes consecutive rows for path
+areas, blockers and modifier costs. An absent walker uses zero, while an
+absent blocker or gate uses minus one. Quiet queries return the same typed
+results and skip recording.
+
+The two seeds in each of the oracle, late, calamity, scenario and units
+profiles produced identical ordered captures on batches 125 and 140
+with the same scripts. The 1,083 per-tag digests include 119,415
+tile searches, 21,947 graph searches, 6,687,580 continent
+queries and changes, and 23,358 neighbour lists.
+
+## Placement and map geometry (batches 141 through 147 and 156 through 160)
+
+Shots and ground probes share the [walk across tile corners](../../crates/ee_sim/src/combat/walks.rs).
+Ground probes keep the starting height. A shot tests the interior corners
+half a step early and uses its last height for the final corner. A skipped
+wall check differs from checking a tile and finding no wall.
+
+The [placement code](../../crates/ee_sim/src/units/searches/uu_ffi/placement.rs)
+carries the footprint, facing and search rules from creation or unloading.
+It checks blockers twice when needed. A rejection cannot ask units to
+step aside. The preview uses the same map and class queries. Tests cover
+a restored diamond, both wall directions and the placement record.
+
+[Map creation](../../crates/ee_sim/src/world/map.rs) and loading agree on
+the dimensions and player count. [Tile rows](../../crates/ee_sim/src/terrain/mesh.rs)
+have inclusive ends in the same order for terrain and save readers.
+The mesh has an extra column of points. A map script resets both random
+streams from its seed and counts Gaia among the slots. Checking river
+spacing in one pass keeps the number of random draws unchanged.

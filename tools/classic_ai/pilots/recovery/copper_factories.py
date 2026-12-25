@@ -219,7 +219,7 @@ def column(banks, pairs, observer, seconds):
             events, members = march.observe(lines, cf.audit.LOG.path_lines(trace.path/"game.log"),
                                              seat, group, start, at, roster)
             buys = list(purchases(lines, seat, int(row["end_ms"])))
-            battle = march.fight(lines, seat, members, at, at+seconds*1000, prices)
+            battle = march.fight(lines, seat, members, at, at+seconds*1000, prices, group=group)
             yield dict(seed=seed, seat=seat, offset=offset, policy=arm, group=group, start_ms=start,
                        requested=size, wanted=plan["want"], dispatch_ms=at, wait_ms=at-start, events=events,
                        ticks=ticks, listed=len(roster), left=len(members), cancelled=cancelled,

@@ -40,15 +40,19 @@ to its own [result tables](results/).
 * [Check how long workers wait for help and identify the nearest soldier](CLASSIC_RAID_SUPPORT.md).
 * [Follow a Stone militia chase and see which workers get back to work](CLASSIC_WORKER_PURSUIT.md).
 * [Compare immediate counterattacks with gathering riders under fire](CLASSIC_COUNTERATTACKS.md).
+* [Separate solo charges from reinforcements and replay a siege under heavy escort](CLASSIC_SCREENED_SIEGE.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).
 * [How many guns should leave with an attack on a town?](CLASSIC_TOWN_BATTERIES.md)
 * [Replay real attack groups with extra infantry or siege](CLASSIC_FIELD_COLUMNS.md).
+* [Compare extra archers, infantry and siege by age and escort size](CLASSIC_RANGED_ESCORTS.md).
+* [Trade infantry for archers at fixed cost and compare home guards against four assaults](CLASSIC_GUARD_MIX.md).
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
 * [Check the home guard and the roster actually sent on a raid](CLASSIC_RAID_MUSTER.md).
 * [Refill infantry, cavalry and gun targets after losses](CLASSIC_STANDING_FORCE.md).
 * [Keep land recruitment moving when the preferred unit needs a siege factory](CLASSIC_LAND_RECRUITS.md).
+* [Collect the first two siege weapons and track the escort through upgrades](CLASSIC_SIEGE_MUSTER.md).
 * [Send home cavalry around an approaching escort](CLASSIC_CAVALRY_FLANK.md).
 * [Follow a requested battery from the factory to the first five minutes of fighting](CLASSIC_ARMY_MARCH.md).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).

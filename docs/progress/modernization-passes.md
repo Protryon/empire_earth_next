@@ -360,3 +360,88 @@ macOS targets, and the Linux gate passed 10,760 tests with 10 ignored.
   Both clients received the same 254,928-byte save.
 - Of 27 steady views, 26 matched exactly. The later volcano scene passed its
   crater comparison with a maximum difference of two channel levels.
+
+## Batches 126 through 140
+
+[Standalone reloads](ee-sim-native-replay.md#restoring-a-running-turn-batches-126-through-129-133-through-135)
+now retain active searches, farm geometry and alert lifetimes. Scenario
+[selection](typed-operations.md#scenario-player-references-and-media-batches-130-through-132)
+and [pathfinding](typed-interfaces.md#search-coordinates-and-recorded-answers-batches-136-through-140)
+use typed requests. The [survey](../idiomatic.md) found 175 functions with
+three or more plain integer parameters, down from 186. The A* count fell
+from 11 to zero. Numeric dispatch fell from 151 to 140.
+
+At `f9ea022b1d`, both build profiles linked and Clippy passed on Linux and for
+the Windows and macOS targets. The Linux Rust gate passed 10,778 tests
+with 10 ignored. Comparisons with batch 125 used `147a6bf9e0` scripts on
+both sides.
+
+- Six games matched on 18,516 ticks and 30,508 AI decisions. Two late
+  games matched on 2,744 ticks. All 19 AI binding games agreed on
+  24,317,732 events. Ten ordered simulation captures were identical.
+  All 28 scenario checks passed and the editor replay matched 9,358 lines.
+- Each build could resume the other's saves at both times in all six
+  settings. The 24 continuations agreed on 34,284 ticks. The input tapes
+  matched on 18,516 advancing batches and 12 save markers after excluding
+  empty polls. Direct replay and a portable reload after 16 advancing
+  batches each matched all 12 saves through the last tick. Reloading
+  after 64 batches exposed three rejected checkpoints.
+- Eight live cases passed. Each of six password LAN games stayed in sync for
+  998 to 1,009 ticks. A blinking caret affected one or two lobby images per
+  pair. Comparing the first and third runs across builds with the same
+  caret phase matched all 25 lobby images exactly in both directions.
+  All 18 Internet stages passed, including transfer of a 253,057-byte save.
+  Of 27 steady views, 26 matched exactly. The later volcano view passed its crater check with a maximum channel difference of 1.
+
+At `c841f470c0` the paired terrain reader and citizen checks are included.
+Both profiles linked again. The three Clippy checks, Linux gate
+(10,780 passed, 10 ignored), six games, two late games, scenario
+checks, editor replay, 27 steady views and eight live cases passed again.
+The first editor load retains its no-route case. The second now gives the
+six units a town to patrol and checks that all six move and take the route.
+Both the batch 125 and 140 executables passed the extended editor test.
+
+After restoring the victim's last attacker at `3f57127655`, both profiles,
+the three Clippy checks and all eight live cases passed. The Linux gate
+passed 10,781 tests with 10 ignored, including a round trip that
+releases the final reference and rejects an orphan. All 12 portable
+reloads after 64 batches now match through the last tick. The six game
+checks, two late games, scenarios, editor replay and 27 views also passed.
+
+## Batches 141 through 160
+
+[Placement and map geometry](typed-interfaces.md#placement-and-map-geometry-batches-141-through-147-and-156-through-160)
+now share their search rules between the preview and simulation.
+[HUD attributes and command targets](typed-operations.md#hud-attributes-and-command-targets-batches-148-through-155)
+keep the simulation's types. At `52aa61cb8e` the [survey](../idiomatic.md)
+found 155 functions with at least three plain integer parameters, down
+from 175. Numeric dispatch fell from 140 to 131.
+
+Both game profiles linked on the merged build. Clippy passed on Linux and for the Windows
+and macOS targets. The Linux Rust gate passed 10,798 tests with 10 ignored.
+The comparisons below used `c6fe02302c` and the same scripts from
+`147a6bf9e0` on both sides, before the next Classic siege changes.
+
+- Six games matched batch 140 on 18,516 ticks and 30,508 decisions.
+  Two late games agreed on 2,744 more ticks. All 19 AI binding games
+  matched on 24,317,732 events. The ten simulation captures matched
+  on 1,083 ordered digests. All 28 scenarios passed and the editor
+  replay matched on 9,358 lines.
+- All 24 saves loaded across builds in both directions. The continuations
+  matched for 34,284 ticks. The tapes agreed on 18,516 advancing batches
+  and 12 save markers. All 12 saves matched the last tick in direct
+  replay and with a portable reload after either 16 or 64 batches.
+- Eight live cases passed. Four password LAN games agreed for 1,003 to
+  1,010 ticks. One lobby image differed by a blinking caret in the first
+  pair. All 25 matched in the second pair. The Internet test passed all
+  18 stages, including sending and reloading a 259,226-byte save.
+- Of 27 steady views, 24 matched exactly. A later volcano view passed its
+  crater check with a maximum channel difference of three. Two industrial
+  views differed by one level at six pixels each. With one rendering thread
+  both industrial views matched exactly. Comparing the two runs of batch
+  160 alone reproduced the same six differences.
+
+The first run at 128 batches failed on three saves. At `52aa61cb8e`
+the same twelve tapes ran to the end after reloading there. That is
+one working interval. In a [wider sampling run](ee-sim-native-replay.md#retained-units-at-batch-160)
+129 of 540 points could create a portable checkpoint, up from 81.
