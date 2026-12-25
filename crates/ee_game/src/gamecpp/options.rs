@@ -201,17 +201,17 @@ fn slots(options: &GameOptions) -> [EeAppOptionsPlayerFields; LobbySeat::COUNT] 
     options.players.each_ref().map(|player| player.fields)
 }
 
-/// `Load`: the options and the sixteen slots from a game saved by version (major, minor) (game_options.rs load) -> the first read error.
+/// `Load`: the saved options and all sixteen slots, stopping at the first read error.
 pub(crate) fn load(
     options: &mut GameOptions,
-    (major, minor): (u32, u32),
+    version: ee_sim::save_versions::SaveVersion,
     file: &mut fs::GameFile,
     epochs: i32,
 ) -> fs::Result<()> {
     let l = limits(epochs, true);
     let (mut fields, mut players) = (options.fields, slots(options));
     let host = &mut OptionsFile { options: &mut *options, file };
-    let result = game_options::load(host, &mut fields, &mut players, major, minor, &l);
+    let result = game_options::load(host, &mut fields, &mut players, version, &l);
     options.fields = fields;
     for (player, fields) in options.players.iter_mut().zip(players) {
         player.fields = fields;

@@ -1,5 +1,6 @@
 //! Structural native player import. The catalog is the enabled dbobjects
 //! layout, without publishing unlinked media or scripts into the world.
+use crate::save_versions::SaveVersion;
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId},
     units::{
@@ -100,13 +101,13 @@ impl StagedPlayer {
     /// the population limit otherwise.
     pub fn read(
         bytes: &mut &[u8],
-        version: (u32, u32),
+        version: SaveVersion,
         catalog: &NativeCatalog,
         expected: PlayerId,
         roster: &[SavedUnitId],
         sim_world: &mut crate::World,
     ) -> Result<Self, &'static str> {
-        if !((0, 283)..=crate::save_versions::CURRENT).contains(&version) {
+        if !super::NativeHeader::supports(version) {
             return Err("unsupported native player version");
         }
         let mut tail = *bytes;
@@ -366,13 +367,13 @@ mod tests {
         let mut tail = data.as_slice();
         let owner = PlayerId::new(1).unwrap();
         let id = SavedUnitId::new(0x01000001);
-        let saved = StagedPlayer::read(&mut tail, (0, 285), &catalog, owner, &[id], sim_world).unwrap();
+        let saved = StagedPlayer::read(&mut tail, SaveVersion::minor(285), &catalog, owner, &[id], sim_world).unwrap();
         assert_eq!(tail, &[55]);
         assert_eq!(saved.units[0].0.id, id);
         assert!(saved.observer && saved.has_tech_tree);
         assert_eq!(saved.goal_counter, 391);
         let mut truncated = &data[..data.len() - 3];
-        assert!(StagedPlayer::read(&mut truncated, (0, 285), &catalog, owner, &[id], sim_world).is_err());
+        assert!(StagedPlayer::read(&mut truncated, SaveVersion::minor(285), &catalog, owner, &[id], sim_world).is_err());
         assert_eq!(truncated.len(), data.len() - 3);
         let mut input = &data[..data.len() - 6];
         let player = NativePlayer::read(&mut input, &catalog).unwrap();
@@ -394,7 +395,7 @@ mod tests {
         for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             data[fraction..fraction + 4].copy_from_slice(&invalid.to_le_bytes());
             let mut input = data.as_slice();
-            let err = StagedPlayer::read(&mut input, (0, 285), &catalog, owner, &[id], sim_world).err();
+            let err = StagedPlayer::read(&mut input, SaveVersion::minor(285), &catalog, owner, &[id], sim_world).err();
             assert_eq!(err, Some("nonfinite saved hit fraction"));
             assert_eq!(input.len(), data.len());
         }

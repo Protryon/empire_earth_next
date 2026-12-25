@@ -19,52 +19,6 @@ pub const CAMPAIGN_LEARNING: &[u8] = b"EELearningCampaign";
 /// What the names of the files inside a campaign's archive begin with.
 pub const CAMPAIGN_FILE_PREFIX: &[u8] = b"een1ve1s_";
 
-/// The save-game version (.rdata 0x4420ac/0x4420b0; the original wrote 0/250). The port's minor versions:
-/// 251 the computer slots' engine (EEGameOptionsPlayer, EEPPlayerHelper; docs/Ai/AI_LUA_PLAN.md S0); 252 the next
-/// engine's state and its script's memory after each computer player (docs/Ai/AI_LUA_PLAN.md 3.2); 253 the next engine's
-/// AI id after each computer player's engine, and the lobby choices' new numbering (ee/EECPEngine.h); 254 the running
-/// game's own values (ee/EESaveGameFiles.h EESaveHasLiveState, docs/RUST_PLAN.md R5a.2); 255 the UTF-8 text
-/// (EESaveTextIsUtf8); 256 more of the running state (the AI's schedule, timers, targets and path requests, the path
-/// manager, the area effects, contacts and tile order: EESaveHasRunningState); 257 the units' order in each map region
-/// (EESaveHasRegionOrder); 258 the computer players' experiment timers (EESaveHasExperimentTimers); 259 their count of
-/// units in production (EESaveHasProductionCount); 260 the towns' ids, order and counters (EESaveHasTowns); 261 the
-/// computer players' gatherer lists as saved (EESaveHasGathererOrder); 262 the dead attackers the units still hold
-/// (EESaveHasGhosts); 263 the continent manager as it is, with the herds' and towns' serials
-/// (EESaveHasContinentRegions); 264 the attack sub groups' positions (EESaveHasSubGroupPosition); 265 the computer
-/// players' claim ranges and danger zones (EESaveHasResourceState); 266 the order of the units their unit managers
-/// track (EESaveHasUnitManagerOrder); 267 their repair and site timers (EESaveHasCivilizationTimers); 268 the towns'
-/// areas (EESaveHasTownAreas); 269 the computer players' manager timers (EESaveHasManagerTimers); 270 the order of each
-/// player's unit list (EESaveHasPlayerUnitOrder); 271 the computer players' intelligence files
-/// (EESaveHasIntelligence); 272 the ghosts' resources and the gather goals' dead resources (EESaveHasGhostResources);
-/// 273 the contagion manager's last helper id (EESaveHasContagionCounter); 274 the next engine's site walkers
-/// (EECPNextState::mExplore: its state block's version 4); 275 the attack goals' dying targets and the goals' units out
-/// of the world (EESaveHasGoalGhosts); 276 the units' tile searches in progress (EESaveHasPathSearches); 277 the wall
-/// manager's path request (EESaveHasWallRequest); 278 the graph searches in progress (EESaveHasGraphSearches); 279 the
-/// players' active groups (EESaveHasActiveGroups); 280 the per-unit Lua interface's state after the next engine's
-/// (ee/EECPNextUnits.h, EESaveHasUnitsLuaState); 281 the computer players without the C++ managers' timers and
-/// intelligence files, main's next engine state block (EESaveHasLuaOnlyComputers); 282 the players' tech nodes that
-/// are not allowed (EESaveHasTechAllowed), the location goals' group path state; 283 every map tile's terrain type
-/// (EESaveHasTileTypes); 284 the base goal's path attempt count (EESaveHasGoalPathAttempts),
-/// 285 the model scale of complex units retained as ghosts (EESaveHasGhostScale); port: 286 each computer player's own
-/// difficulty (EESaveHasComputerDifficulty); port: 287 the game options' Lock Difficulty (EESaveHasLockDifficulty).
-/// Version 288 retains each complex unit’s push immunity deadline.
-/// Version 289 retains the moving crop geometry used in projectile collision.
-/// Version 291 retains the unit blocking a moving unit at save time.
-/// Version 292 preserves the sampled AI danger layers between scans.
-/// Version 293 preserves existing farm surfaces when the terrain changes.
-/// Version 294 holds the ids of the rows whose numbers the file uses.
-/// Version 295 retains whether a goal is inactive.
-/// Version 296 holds the units that a player's civilization has in the place of others.
-/// Version 297 keeps a heal goal's base record and location, and a unit's roll, pack and queued-build marks.
-/// Version 298 keeps each player's population bonus, gatherer limit, instant building and technology
-/// permissions.
-/// Version 299 keeps which groups hold one formation together.
-/// Version 300 keeps the exact floating-point stats of improved unit classes.
-/// Version 301 keeps what the mods keep in the game.
-pub const SAVE_MAJOR_VERSION: u32 = ee_sim::save_versions::CURRENT.0;
-/// See [`SAVE_MAJOR_VERSION`].
-pub const SAVE_MINOR_VERSION: u32 = ee_sim::save_versions::CURRENT.1;
-
 #[derive(Default)]
 struct Settings {
     fields: EeAppSettingsFields,

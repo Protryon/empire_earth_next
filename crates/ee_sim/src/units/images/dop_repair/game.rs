@@ -1,6 +1,7 @@
 //! Bind the pointer repair to the live unit and its owning player.
 
 use super::*;
+use crate::save_versions::SaveFeature;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::RecordUpdate;
@@ -63,7 +64,7 @@ impl Repair {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
-        let restored = restored_behavior(world, u, class, (self.walk.version.major, self.walk.version.minor));
+        let restored = restored_behavior(world, u, class, self.walk.version);
         let player = rec::player_key_in(world, u.rts.player);
         let Some(u) = rec::unit_mut_in(world, unit) else {
             return;
@@ -162,7 +163,7 @@ impl PendingRepair {
         if matches!(phase, RepairPhase::StartIdle) {
             cu_body::start_action(&mut Game::for_owner(owner), Some(unit), EEUnitActionID::kActionIdle, sim_world);
         }
-        if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
+        if version.has(SaveFeature::Ghosts) {
             use crate::units::world_save::{request_ghost, GhostRequest};
             if let Some(id) = links::missing_owner(sim_world, unit) {
                 if let GhostRequest::Create(init) = request_ghost(sim_world, id) {
@@ -176,11 +177,8 @@ impl PendingRepair {
         while let Some(work) = (&mut repair, stage).commit_in(owner, unit, sim_world) {
             stage = match work {
                 Work::RepairGoal(goal, call) => {
-                    let status = call.invoke_in(
-                        owner,
-                        crate::units::rust_goal::GoalArgs::Version(version.major, version.minor),
-                        sim_world,
-                    ) as i32;
+                    let status =
+                        call.invoke_in(owner, crate::units::rust_goal::GoalArgs::Version(version), sim_world) as i32;
                     Stage::Goals(Returned::Goal { goal, status })
                 }
                 Work::Clear(queue) => {

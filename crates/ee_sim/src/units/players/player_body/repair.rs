@@ -1,6 +1,7 @@
 //! A player's links after a load, step by step.
 
 use super::*;
+use crate::save_versions::{SaveFeature, SaveVersion};
 
 /// Pre-0xd7 saves have no off-map list. Adding a record only retains its
 /// unit, so the list and holder counts can be restored in the same edit.
@@ -119,7 +120,7 @@ pub(in crate::units) trait RepairRecords: GroupRecords {
         &mut self,
         player: PlayerHandle,
         previous: Option<UnitHandle>,
-        version: (u32, u32),
+        version: SaveVersion,
     ) -> Option<super::super::dop_repair::PendingRepair>;
     fn restore_placements(&mut self, player: PlayerHandle);
     fn patrols(&mut self, player: PlayerHandle, routes: &mut Routes) -> Option<(UnitHandle, PatrolGroupId)>;
@@ -143,7 +144,7 @@ impl RepairRecords for crate::World {
         &mut self,
         player: PlayerHandle,
         mut previous: Option<UnitHandle>,
-        version: (u32, u32),
+        version: SaveVersion,
     ) -> Option<super::super::dop_repair::PendingRepair> {
         use super::super::dop_records::RecordUpdate;
         while let Some(unit) = super::super::player_units::next_unit_in(self, player, previous) {
@@ -196,7 +197,7 @@ impl RepairRecords for crate::World {
 /// makes the entire roster use the original per-player order.
 #[must_use]
 pub struct RosterRepair {
-    pub(super) version: (u32, u32),
+    pub(super) version: SaveVersion,
     pub(super) deferred: Option<Vec<(crate::ids::PlayerHandle, i32)>>,
 }
 
@@ -217,14 +218,14 @@ impl RosterRepair {
             && seat.computer().expect("linked computer player").fields.replace_on_load
     }
 
-    pub fn new(world: &crate::World, version: (u32, u32), players: &[PlayerHandle]) -> Self {
-        let defer = crate::save_versions::EESaveHasTowns(version.0, version.1)
-            && !players.iter().any(|&player| Self::needs_replacement(world, player));
+    pub fn new(world: &crate::World, version: SaveVersion, players: &[PlayerHandle]) -> Self {
+        let defer =
+            version.has(SaveFeature::Towns) && !players.iter().any(|&player| Self::needs_replacement(world, player));
         Self { version, deferred: defer.then(Vec::new) }
     }
 
     /// A replacement copy or closed player has no subsequent roster pass.
-    pub fn individual(version: (u32, u32)) -> Self {
+    pub fn individual(version: SaveVersion) -> Self {
         Self { version, deferred: None }
     }
 }
@@ -256,13 +257,13 @@ pub(in crate::units) enum RepairCallback<T = crate::cp::town_world::PatrolPoints
 #[must_use = "finish restoring the player's sites, groups, events and technologies"]
 pub(in crate::units) struct PlayerRepair {
     pub(super) player: PlayerHandle,
-    pub(super) version: (u32, u32),
+    pub(super) version: SaveVersion,
     pub(super) air_traffic: i32,
     pub(super) phase: LinkPhase,
 }
 
 /// Rebuild the base player, patrols, air traffic and towns after applying civilization effects.
-pub(in crate::units) fn begin_repair(player: PlayerHandle, version: (u32, u32)) -> PlayerRepair {
+pub(in crate::units) fn begin_repair(player: PlayerHandle, version: SaveVersion) -> PlayerRepair {
     PlayerRepair { player, version, air_traffic: OK, phase: LinkPhase::Units(None) }
 }
 
@@ -275,8 +276,7 @@ impl PlayerRepair {
 
     pub(in crate::units) fn advance_links<R: RepairRecords>(&mut self, records: &mut R) -> RepairCallback<R::Patrol> {
         let p = self.player;
-        let (major, minor) = self.version;
-        let live = crate::save_versions::EESaveHasLiveState(major, minor);
+        let live = self.version.has(SaveFeature::LiveState);
         loop {
             match &mut self.phase {
                 LinkPhase::Units(previous) => {
@@ -345,7 +345,7 @@ impl PlayerRepair {
                     if let Some(route) = records.next_refresh(p, live, scan) {
                         return RepairCallback::Refresh(route);
                     }
-                    records.finish_unit_repair(p, major == 0 && minor < 0xd7);
+                    records.finish_unit_repair(p, self.version < SaveVersion::minor(0xd7));
                     self.phase = LinkPhase::Done;
                 }
                 LinkPhase::Done => return RepairCallback::Done,

@@ -7,6 +7,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use ee_base::random::float_to_long;
 use ee_data::known;
 
@@ -597,7 +598,7 @@ pub(super) fn save(f: &mut SaveFile, record: &super::lists::CpCenter) -> i32 {
 /// Restore each centre in order. Loading overwrites old IDs without
 /// releasing them. Members follow the published player buckets, but
 /// the main building's reference follows the live, shadow-aware registry.
-pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, version: (u32, u32)) -> i32 {
+pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, version: SaveVersion) -> i32 {
     use super::{lists, place_capture, Selection};
     use crate::units::{ffi::UnitLookup, player_units::UnitQuery};
     let owner = world.player_by_handle(player).expect("registered player");
@@ -608,8 +609,8 @@ pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, versio
             place_capture::placement_in(world, &recording, player, place_capture::PlacementCall::CenterRestore);
         let center = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers[index];
         if let Some(note) = scope.as_mut() {
-            note.word(version.0);
-            note.word(version.1);
+            note.word(version.major);
+            note.word(version.minor);
             note.center_state(center);
         }
         let main = center.main;

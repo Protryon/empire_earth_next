@@ -16,6 +16,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::astar::kinds::ContinentCategory;
 use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::save_versions::SaveVersion;
 use crate::units::player::PlayerMutation;
 use crate::units::uu_tiles::TileFootprint;
 use ee_data::known;
@@ -839,7 +840,7 @@ impl CenterReleases {
 pub(super) fn center_load_in(
     cp: &Cp<'_>,
     f: &mut SaveFile<'_>,
-    version: (u32, u32),
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut scope = pc::scope_begin_in(
@@ -850,7 +851,7 @@ pub(super) fn center_load_in(
         None,
         sim_world,
     );
-    let (r, center) = lists::load(version.0, version.1, f, |word| {
+    let (r, center) = lists::load(version, f, |word| {
         if let Some(scope) = &mut scope {
             scope.word(word);
         }
@@ -868,7 +869,7 @@ pub(super) fn center_save_at_in(
     cp: &Cp<'_>,
     i: usize,
     f: &mut SaveFile<'_>,
-    version: (u32, u32),
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let (scope, record) = cp.owner.update_in(sim_world, |world| {
@@ -876,8 +877,8 @@ pub(super) fn center_save_at_in(
         let c = h.with_fields(|r| r.lists().handle_at(i));
         let mut scope = pc::placement_in(h.world, &cp.session().recording, cp.me(), PlacementCall::CenterSave);
         if let Some(scope) = &mut scope {
-            scope.word(version.0);
-            scope.word(version.1);
+            scope.word(version.major);
+            scope.word(version.minor);
             h.with_center(c, |center| scope.center_state(center));
         }
         (scope, super::resource_center::save_record(&mut h, c))

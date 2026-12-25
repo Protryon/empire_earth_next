@@ -1,6 +1,7 @@
 //! Native saved IDs and owner order, before the player records have been
 //! bound to a class catalog. No destination units or handles are created.
 use super::{read_ghosts, EeUnitsWorldGhost, OrderSection, Pending};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::{
     astar::pm::{land, RequestRecord, SavedGraph, SavedSearch},
     cp::{
@@ -9,7 +10,6 @@ use crate::{
         timers::{self, Timers},
     },
     ids::{PlayerId, SavedUnitId},
-    save_versions,
     tech::area_effect_save::EeAreaEffectRunning,
     units::{
         group_obj::{self, SavedGroup, SavedPaths},
@@ -65,7 +65,7 @@ pub(super) struct NativeWorldTail {
 }
 
 impl NativeWorldTail {
-    fn read(input: &mut NativeFields<'_>, version: (u32, u32), seats: NativeSeats) -> Result<Self, &'static str> {
+    fn read(input: &mut NativeFields<'_>, version: SaveVersion, seats: NativeSeats) -> Result<Self, &'static str> {
         let mut searches = Vec::new();
         for _ in 0..input.number()? {
             searches
@@ -102,26 +102,26 @@ impl NativeWorldTail {
             disabled_techs.push(ids);
         }
         let mut rules = Vec::new();
-        if save_versions::EESaveHasPlayerRules(version.0, version.1) {
-            let improved_stats = save_versions::EESaveHasImprovedStats(version.0, version.1);
+        if version.has(SaveFeature::PlayerRules) {
+            let improved_stats = version.has(SaveFeature::ImprovedStats);
             rules = super::PlayerRules::load(input, improved_stats).map_err(|_| "invalid native player rules")?;
             if rules.len() != seats.count {
                 return Err("native player rules count mismatch");
             }
         }
         let mut formations = SharedFormations::default();
-        if save_versions::EESaveHasSharedFormations(version.0, version.1) {
+        if version.has(SaveFeature::SharedFormations) {
             formations = SharedFormations::load(input).map_err(|_| "invalid native formations")?;
             if !formations.is_valid(seats.count) {
                 return Err("invalid native formations");
             }
         }
         let mut mods = crate::mods::SavedMods::default();
-        if save_versions::EESaveHasModState(version.0, version.1) {
-            let layers = save_versions::EESaveHasTextureLayers(version.0, version.1);
+        if version.has(SaveFeature::Mods) {
+            let layers = version.has(SaveFeature::TextureLayers);
             mods = crate::mods::SavedMods::load(input, layers).map_err(|_| "invalid native mod state")?;
         }
-        let messages = if save_versions::EESaveHasSharedMessages(version.0, version.1) {
+        let messages = if version.has(SaveFeature::SharedMessages) {
             crate::scenario::shared_messages::SavedMessages::load(input).map_err(|_| "invalid native messages")?
         } else {
             Default::default()
@@ -149,8 +149,8 @@ pub struct NativeRoster {
 impl NativeRoster {
     /// Continue at the end of [super::NativeStart]. On success the next
     /// block is TileTypes. Leave the input untouched on every error.
-    pub fn read(bytes: &mut &[u8], version: (u32, u32), seats: NativeSeats) -> Result<Self, &'static str> {
-        if !((0, 283)..=save_versions::CURRENT).contains(&version) {
+    pub fn read(bytes: &mut &[u8], version: SaveVersion, seats: NativeSeats) -> Result<Self, &'static str> {
+        if !super::NativeHeader::supports(version) {
             return Err("unsupported native roster version");
         }
         let mut input = NativeFields(bytes);
@@ -159,7 +159,7 @@ impl NativeRoster {
         let regions = OrderSection::Regions.read(&mut input).map_err(|_| "invalid region order")?;
         let mut timers = timers::load_timers(&mut SaveFile::new(&mut input)).1.ok_or("invalid AI timers")?;
         let towns = town_save::load(&mut input, true).map_err(|_| "invalid saved towns")?;
-        let scale = save_versions::EESaveHasGhostScale(version.0, version.1);
+        let scale = version.has(SaveFeature::GhostScale);
         let ghosts = read_ghosts(&mut input, true, true, scale).map_err(|_| "invalid ghost list")?;
         let length = input.number()? as usize;
         let (continents, tail) = input.0.split_at_checked(length).ok_or("truncated continent regions")?;
@@ -320,7 +320,7 @@ mod tests {
             let mut data = sample(version, 0x1000001);
             data.extend(b"tiles");
             let mut input = data.as_slice();
-            let roster = NativeRoster::read(&mut input, (0, version), seats()).unwrap();
+            let roster = NativeRoster::read(&mut input, SaveVersion::minor(version), seats()).unwrap();
             assert_eq!(input, b"tiles");
             assert_eq!(roster.tail.messages.checkpoint().is_some(), version >= 304);
             assert!(roster.tail.searches.is_empty() && roster.tail.graphs.is_empty());
@@ -377,7 +377,7 @@ mod tests {
         let data = sample(285, 0x1000001);
         let reject = |bytes: &[u8]| {
             let mut input = bytes;
-            assert!(NativeRoster::read(&mut input, (0, 285), seats()).is_err());
+            assert!(NativeRoster::read(&mut input, SaveVersion::minor(285), seats()).is_err());
             assert_eq!(input, bytes);
         };
         for len in 0..data.len() {

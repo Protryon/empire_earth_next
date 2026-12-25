@@ -13,6 +13,7 @@ use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::ClassId;
 use crate::ids::PlayerId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId, UnitHandle};
+use crate::save_versions::SaveVersion;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
 
@@ -36,9 +37,6 @@ pub(super) fn capture_area(
 ) -> Option<super::area_fields::EeScenarioAreaFields> {
     Some(lists.by_id(area)?.as_area()?.fields)
 }
-
-/// Major and minor versions used by the in-memory save stream.
-pub type EeScenarioCapVersion = (u32, u32);
 
 /// A typed save target keeps manager, element and player IDs distinct.
 #[derive(Clone, Copy)]
@@ -67,7 +65,7 @@ pub trait CaptureFiles {
         world: &mut crate::World,
         target: CaptureSave,
         file: &mut MemoryFile,
-        version: EeScenarioCapVersion,
+        version: SaveVersion,
     ) -> i64;
 
     fn finish_file(&mut self, file: MemoryFile) {
@@ -162,7 +160,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     }
     fn serialize<T>(
         &mut self,
-        version: EeScenarioCapVersion,
+        version: SaveVersion,
         write: impl FnOnce(&mut Archive<'_, W::Files>) -> T,
         sim_world: &mut crate::World,
     ) -> T {
@@ -174,7 +172,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
 pub(super) struct Archive<'a, F> {
     world: &'a mut crate::World,
     files: &'a mut F,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     record: &'a mut Record,
 }
 
@@ -182,7 +180,7 @@ impl<'a, F: CaptureFiles> Archive<'a, F> {
     pub(super) fn new(
         world: &'a mut crate::World,
         files: &'a mut F,
-        version: EeScenarioCapVersion,
+        version: SaveVersion,
         record: &'a mut Record,
     ) -> Self {
         Self { world, files, version, record }
@@ -535,7 +533,7 @@ pub(super) fn effect<W: CaptureWorld>(
     effect: ScenarioElementId,
     cinematic: bool,
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     let scene = w.scene(sim_world);
@@ -660,7 +658,7 @@ fn effect_units(
 pub(super) fn effect_world<W: CaptureWorld>(
     w: &mut W,
     effect: ScenarioElementId,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     let m = w.scene(sim_world).manager;
@@ -782,7 +780,7 @@ pub(super) fn loaded_in(
     files: &mut impl CaptureFiles,
     manager: ScenarioManagerId,
     result: i32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
 ) -> Record {
     let mut record = Record::for_recording(tag(b"SMSV"), world.shared.recording.clone());
     record.i32(0);
@@ -820,7 +818,7 @@ fn round_save_in(
     world: &mut crate::World,
     files: &mut impl CaptureFiles,
     manager: ScenarioManagerId,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
 ) -> Record {
     let mut record = Record::payload(tag(b"SMSV"));
     record.i32(1);
@@ -836,7 +834,7 @@ pub(super) fn round_in(
     files: &mut impl CaptureFiles,
     manager: ScenarioManagerId,
     header: Option<crate::world::view::Header>,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
 ) -> RoundRecords {
     let rounds = world.scenario_mut().next_capture_round();
     let save = rounds.is_multiple_of(120).then(|| round_save_in(world, files, manager, version));
@@ -872,7 +870,7 @@ pub(super) fn player_attribute<W: CaptureWorld>(
     mode: i32,
     amount: i32,
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     let mut r = R::new(w, b"SMPA");
@@ -959,7 +957,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
     target: ChangeTarget<'_>,
     args: &[i32; 7],
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     let mut r = R::new(w, b"SMCU");

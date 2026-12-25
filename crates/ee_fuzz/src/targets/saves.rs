@@ -12,6 +12,7 @@ use ee_sim::astar::graph::GraphKind;
 use ee_sim::astar::graph::GraphStorage;
 use ee_sim::astar::storage::{Storage, StorageKind};
 use ee_sim::ids::AreaHandle;
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::units::tick_driver::offline::{AiCheckpoint, InputTape, MatchArchive, RestoredBatch};
 use ee_sim::units::world_save::{NativeChunks, NativeHeader, NativeRoster, NativeSeats, NativeStart, NativeTerrain};
 use ee_sim::world::game_hooks::WorldStore;
@@ -98,7 +99,7 @@ pub fn save_file(data: &[u8]) {
 
 /// The world section's first part.
 pub fn start(data: &[u8]) {
-    for version in [(0, 283), ee_sim::save_versions::CURRENT] {
+    for version in [SaveVersion::minor(283), SaveVersion::CURRENT] {
         let mut rest = data;
         if NativeStart::read(&mut rest, version).is_err() {
             assert_eq!(rest.len(), data.len(), "an error leaves the input alone");
@@ -112,7 +113,7 @@ pub fn roster(data: &[u8]) {
     let seats = NativeSeats::read(&mut words).ok();
     let players = seats.map_or(&[][..], |_| &data[12..]);
     let Some(seats) = seats else { return };
-    for version in [(0, 283), ee_sim::save_versions::CURRENT] {
+    for version in [SaveVersion::minor(283), SaveVersion::CURRENT] {
         let mut rest = players;
         if NativeRoster::read(&mut rest, version, seats).is_err() {
             assert_eq!(rest.len(), players.len(), "an error leaves the input alone");
@@ -124,7 +125,9 @@ pub fn roster(data: &[u8]) {
 pub fn terrain(data: &[u8]) {
     let Some((&length, rest)) = data.split_first_chunk() else { return };
     let (map, types) = rest.split_at((u32::from_le_bytes(length) as usize).min(rest.len()));
-    let _ = NativeTerrain::from_suffix(map, types);
+    for version in [SaveVersion::minor(283), SaveVersion::CURRENT] {
+        let _ = NativeTerrain::from_suffix(map, types, version);
+    }
 }
 
 /// The continent regions' block: a length, then the bytes; what loads saves to the same bytes.
@@ -170,7 +173,7 @@ pub fn civ_file(data: &[u8]) {
 
 /// The saved effects of a save's last sections, in a world without units.
 pub fn effects(data: &[u8]) {
-    for version in [(0, 283), ee_sim::save_versions::CURRENT] {
+    for version in [SaveVersion::minor(283), SaveVersion::CURRENT] {
         let _ = World::new().restore_native_effects(data, version);
     }
 }

@@ -96,9 +96,9 @@ fn load_point(p: &mut [f32; 3], host: &mut dyn GatherHost) -> i32 {
 
 /// `Save`'s part after the base goal's: the resource's and storage's ids (-1 out of the world before 0.272), the
 /// gathering flag, the waiting area, the waiting flag, the destination; the first failing status.
-pub fn save(goal: GoalId, major: u32, minor: u32, host: &mut dyn GatherHost, sim_world: &crate::World) -> i32 {
+pub fn save(goal: GoalId, version: SaveVersion, host: &mut dyn GatherHost, sim_world: &crate::World) -> i32 {
     let g = state(host, goal, sim_world);
-    let ghosts = major > 0 || minor >= VERSION_GHOST_RESOURCES;
+    let ghosts = version.has(SaveFeature::GhostResources);
     let mut ids = [u32::MAX; 2];
     for (k, unit) in [g.resource, g.storage].into_iter().enumerate() {
         if let Held::Object(u) = unit {

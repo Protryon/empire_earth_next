@@ -2,8 +2,9 @@
 //! binding saved unit IDs, rebasing timers or running any script. The
 //! destination must still resolve the named engine against its manifest.
 use super::{NativeCatalog, NativeHeader, NativePlayerState, NativeRoster, NativeSeats, NativeTechnologies};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::{
-    ai::{manifest, next_save, next_value, units_state::UnitsState},
+    ai::{manifest, next_save, next_value, units_save::checkpoint::Checkpoint, units_state::UnitsState},
     cp::{
         fields::EeCpFields,
         file::{SaveFile, FAILED, OK},
@@ -67,7 +68,9 @@ pub struct NativeComputer {
     pub engine: Option<Vec<u8>>,
     pub strategy: Option<next_save::NextSave>,
     pub strategy_len: usize,
-    pub units: Option<UnitsState>,
+    /// Validated bytes including the scan and wall planner, when present.
+    /// The map and request arena are not available until all seats are linked.
+    pub units: Option<Box<[u8]>>,
     /// From 0.286, the seat may override the match difficulty.
     pub own_difficulty: Option<u8>,
 }
@@ -136,7 +139,7 @@ impl NativeComputer {
         }
         let handle = CpHandle::from(seat.handle());
         if let Some(units) = &self.units {
-            if !units_bind::units_load(world, handle, &units.save()) {
+            if !units_bind::checkpoint::restore_player(world, handle, units) {
                 return Err("invalid native controller unit memory");
             }
         }
@@ -161,25 +164,16 @@ impl NativeComputer {
 
     /// Start immediately after NativePlayerState for a computer. On success
     /// the cursor is at the next player's controller or the end of the chunk.
-    pub fn read(bytes: &mut &[u8], version: (u32, u32), sim_world: &mut crate::World) -> Result<Self, &'static str> {
-        if !((0, 283)..=crate::save_versions::CURRENT).contains(&version) {
+    pub fn read(bytes: &mut &[u8], version: SaveVersion, sim_world: &mut crate::World) -> Result<Self, &'static str> {
+        if !super::NativeHeader::supports(version) {
             return Err("unsupported computer version");
         }
         let mut file = NativeFields(bytes);
-        let (major, minor) = version;
-        let mut pending = Pending { minor, town: [0; 2], centers: Vec::new() };
+        let mut pending = Pending { minor: version.minor, town: [0; 2], centers: Vec::new() };
         let mut fields = EeCpFields { lists: Some(Default::default()), ..Default::default() };
         let mut running = EeCpLoaded::default();
-        if save::load(
-            &mut pending,
-            &mut SaveFile::new(&mut file),
-            &mut fields,
-            major,
-            minor,
-            OK,
-            &mut running,
-            sim_world,
-        ) != OK
+        if save::load(&mut pending, &mut SaveFile::new(&mut file), &mut fields, version, OK, &mut running, sim_world)
+            != OK
         {
             return Err("invalid computer player state");
         }
@@ -204,13 +198,16 @@ impl NativeComputer {
         let units = if units.is_empty() {
             None
         } else {
-            let mut state = UnitsState::default();
-            if !state.load(units) {
+            let saved = Checkpoint::read(units).ok_or("invalid saved AI scan")?;
+            if !version.has(SaveFeature::DangerLayers) && (saved.next > 0 || saved.size != (0, 0)) {
+                return Err("unexpected saved AI scan");
+            }
+            if !UnitsState::default().load(saved.units) {
                 return Err("invalid saved AI unit state");
             }
-            Some(state)
+            Some(Box::from(units))
         };
-        let own_difficulty = if crate::save_versions::EESaveHasComputerDifficulty(major, minor) {
+        let own_difficulty = if version.has(SaveFeature::ComputerDifficulty) {
             let [value] = file.take().ok_or("truncated computer difficulty")?;
             (value != u8::MAX).then_some(value)
         } else {
@@ -258,7 +255,18 @@ mod tests {
         };
         fields.lists_mut().history.push((ClassId::new(42), 7));
         let mut pending = Pending { minor: 283, town: [32, -5], centers: vec![] };
-        assert_eq!(save::save(&mut pending, &mut test_file::file(&mut bytes), &fields, 0, 283, 150, OK, sim_world), OK);
+        assert_eq!(
+            save::save(
+                &mut pending,
+                &mut test_file::file(&mut bytes),
+                &fields,
+                SaveVersion::minor(283),
+                150,
+                OK,
+                sim_world
+            ),
+            OK
+        );
         let mut data = bytes.data;
         data.extend([1, 4, 0, 0, 0]);
         data.extend(b"boom");
@@ -266,22 +274,58 @@ mod tests {
         data.extend([0; 8]);
         data.push(99);
         let mut input = data.as_slice();
-        let mut ai = NativeComputer::read(&mut input, (0, 283), sim_world).unwrap();
+        let mut ai = NativeComputer::read(&mut input, SaveVersion::minor(283), sim_world).unwrap();
         assert_eq!(input, &[99]);
         assert_eq!(ai.own_difficulty, None);
         for (minor, byte, expected) in [(286, 0, Some(0)), (287, 2, Some(2)), (287, 255, None)] {
             let mut saved = data[..data.len() - 1].to_vec();
             let mut truncated = saved.as_slice();
             assert_eq!(
-                NativeComputer::read(&mut truncated, (0, minor), sim_world).err(),
+                NativeComputer::read(&mut truncated, SaveVersion::minor(minor), sim_world).err(),
                 Some("truncated computer difficulty")
             );
             assert_eq!(truncated, saved.as_slice());
             saved.extend([byte, 99]);
             let mut input = saved.as_slice();
-            let loaded = NativeComputer::read(&mut input, (0, minor), sim_world).unwrap();
+            let loaded = NativeComputer::read(&mut input, SaveVersion::minor(minor), sim_world).unwrap();
             assert_eq!(loaded.own_difficulty, expected);
             assert_eq!(input, &[99]);
+        }
+        // After 0.292 an unsampled controller may still carry just EENU.
+        // The planner can also be saved before a scan has run.
+        let plain = UnitsState::default().save();
+        let mut scan = b"EADG\x01".to_vec();
+        for value in [1_i32, 1, 6, 8, -8] {
+            scan.extend(value.to_le_bytes());
+        }
+        scan.extend(&plain);
+        let mut route = b"EADG\x02".to_vec();
+        route.extend(3_i32.to_le_bytes());
+        route.extend([0; 9]);
+        route.extend(&plain);
+        let record = |payload: &[u8]| {
+            let mut out = data[..end].to_vec();
+            out.extend(0_u32.to_le_bytes());
+            out.extend((payload.len() as u32).to_le_bytes());
+            out.extend(payload);
+            out.extend([2, 99]);
+            out
+        };
+        for (minor, payload) in [(291, &plain), (292, &plain), (292, &scan), (303, &route), (304, &scan)] {
+            let saved = record(payload);
+            let mut rest = saved.as_slice();
+            let decoded = NativeComputer::read(&mut rest, SaveVersion::minor(minor), sim_world).unwrap();
+            assert_eq!(decoded.units.as_deref(), Some(payload.as_slice()));
+            assert_eq!(decoded.own_difficulty, Some(2));
+            assert_eq!(rest, &[99]);
+        }
+        for (minor, payload) in
+            [(291, &scan[..]), (291, &route[..]), (292, &scan[..22]), (304, &route[..route.len() - 1])]
+        {
+            let saved = record(payload);
+            let mut rest = saved.as_slice();
+            assert!(NativeComputer::read(&mut rest, SaveVersion::minor(minor), sim_world).is_err());
+            assert_eq!(rest, saved);
         }
         assert_eq!(ai.fields.lists().history, [(ClassId::new(42), 7)]);
         assert_eq!(ai.town, [32, -5]);
@@ -309,7 +353,7 @@ mod tests {
         for len in [3, u32::MAX] {
             data[end..end + 4].copy_from_slice(&len.to_le_bytes());
             let mut input = data.as_slice();
-            assert!(NativeComputer::read(&mut input, (0, 283), sim_world).is_err());
+            assert!(NativeComputer::read(&mut input, SaveVersion::minor(283), sim_world).is_err());
             assert_eq!(input, data.as_slice());
         }
     }

@@ -720,9 +720,9 @@ fn finish_load_rebuilds_the_foundations_of_old_saves_only() {
 
     let foundations =
         |world: &crate::World| [key, last, unlisted].map(|id| world.units().get(id).unwrap().complex.is_foundation);
-    finish_units(&mut world, handle, (0, 201));
+    finish_units(&mut world, handle, SaveVersion::minor(201));
     assert_eq!(foundations(&world), [false; 3]);
-    finish_units(&mut world, handle, (0, 200));
+    finish_units(&mut world, handle, SaveVersion::minor(200));
     assert_eq!(foundations(&world), [true, true, false]);
 }
 

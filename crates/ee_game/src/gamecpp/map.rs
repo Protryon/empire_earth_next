@@ -13,6 +13,7 @@ use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, Textu
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{HandleKey, MapHandle, PlayerHandle, PlayerId, PlayerKey, TileHandle, UnitHandle};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::terrain::ColorSetId;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -403,7 +404,7 @@ fn map_set_tile_terrain(
 pub fn map_load_tile(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    version: (u32, u32),
+    version: SaveVersion,
     file: &mut GameFile,
     [x, y]: [i32; 2],
     sim_world: &mut ee_sim::World,
@@ -411,7 +412,7 @@ pub fn map_load_tile(
     let next = fields(m, sim_world).next_tile;
     let tile = map_tile_at(m, next as i64, sim_world).expect("a tile for each place of the grid");
     edit_map(m, |map| map.fields.next_tile = next.wrapping_add(1), sim_world);
-    if matches!(version, (0, 0..=0x2e)) {
+    if version <= SaveVersion::minor(46) {
         // the terrain (0 when the read fails), then the model, read past
         let terrain = ee_base::fs::FsFile::read_u32(file).unwrap_or(0) as i32;
         let _ = ee_base::fs::FsFile::read_u32(file);

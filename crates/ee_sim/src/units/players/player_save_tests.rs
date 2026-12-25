@@ -435,7 +435,7 @@ fn save_host() -> Mock {
 fn saved(major: u32, minor: u32, record: &EeUnitsPlayerSaved, sim_world: &mut crate::World) -> (Vec<Tok>, Mock) {
     let mut h = save_host();
     h.saved = *record;
-    let r = save(&mut h, major, minor, sim_world);
+    let r = save(&mut h, SaveVersion::new(major, minor), sim_world);
     assert_eq!(r, 0);
     assert_eq!(h.saved, *record, "a save leaves the record");
     (h.out.clone(), h)
@@ -449,7 +449,7 @@ fn loaded(
     sim_world: &mut crate::World,
 ) -> (i32, EeUnitsPlayerSaved, Mock) {
     let mut h = Mock { saved: start, input: file.iter().cloned().collect(), ..Default::default() };
-    let r = load(&mut h, major, minor, sim_world);
+    let r = load(&mut h, SaveVersion::new(major, minor), sim_world);
     (r, h.saved, h)
 }
 
@@ -546,9 +546,14 @@ fn each_era_stops_where_its_body_ended() {
     let sim_world = &mut crate::World::new();
     let (file, _) = saved(0, 280, &sample(), sim_world);
     let mut left = Vec::new();
-    for (minor, line, clear) in
-        [(0xd6, 4282, false), (0xe0, 4610, false), (0xe1, 4960, true), (0xe7, 4960, false), (0xe8, 5331, false)]
-    {
+    for (minor, line, clear) in [
+        (0xd6, 4282, false),
+        (0xd7, 4610, false),
+        (0xe0, 4610, false),
+        (0xe1, 4960, true),
+        (0xe7, 4960, false),
+        (0xe8, 5331, false),
+    ] {
         let (_, got, h) =
             loaded(0, minor, &file, EeUnitsPlayerSaved { free_unit_counter: 99, ..Default::default() }, sim_world);
         let dummy = h.log.iter().find(|e| e.0 == Trace::UpgradeDummyNew).unwrap();
@@ -569,8 +574,8 @@ fn each_era_stops_where_its_body_ended() {
     // era 1 leaves the off-map units, the wonders and era 4's words; era 2 the wonders and era 4's; 0xe8 sets the
     // free-unit counter without its word and reads no trade, refunds, vital buildings or interval (from 0xf1, 0xf2,
     // 0xf5, 0xf6)
-    assert_eq!(left, [18, 16, 13, 13, 13]);
-    for (minor, rest) in [(0xe9, 12), (0xf1, 7), (0xf2, 2), (0xf5, 1), (0xf6, 0)] {
+    assert_eq!(left, [18, 16, 16, 13, 13, 13]);
+    for (minor, rest) in [(0xe9, 12), (0xf0, 12), (0xf1, 7), (0xf2, 2), (0xf4, 2), (0xf5, 1), (0xf6, 0)] {
         let (_, _, h) = loaded(0, minor, &file, EeUnitsPlayerSaved::default(), sim_world);
         assert_eq!(h.input.len(), rest, "minor {minor:#x}");
     }
@@ -752,7 +757,7 @@ fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
         complex: true,
     };
     let mut h = UnitIo::default();
-    assert_eq!(save_unit(&mut h, &unit, 0, 0xe0), 7);
+    assert_eq!(save_unit(&mut h, &unit, SaveVersion::minor(0xe0)), 7);
     assert_eq!(h.out, [5, 1, 1]);
     let path = SavedUnit {
         snapshot: snapshot(),
@@ -761,11 +766,11 @@ fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
         complex: false,
     };
     let mut h = UnitIo::default();
-    assert_eq!(save_unit(&mut h, &path, 0, 0xe0), 0);
+    assert_eq!(save_unit(&mut h, &path, SaveVersion::minor(0xe0)), 0);
     assert_eq!(h.out, [known::unit::PATHPOINT.raw().into(), 0]);
     assert!(h.log.is_empty());
     let mut h = UnitIo::default();
-    save_unit(&mut h, &path, 0, 0x110);
+    save_unit(&mut h, &path, SaveVersion::minor(0x110));
     assert_eq!(h.out, [known::unit::PATHPOINT.raw().into(), 1, 0]);
 }
 
@@ -885,7 +890,7 @@ fn short_tree_flag_clears_the_slot_without_copying_the_database() {
     let (mut file, _) = saved(0, 280, &sample(), sim_world);
     file.truncate(file.iter().position(|t| *t == Tok::U(4242)).unwrap() + 1);
     let mut h = Mock { tech: true, input: file.into(), ..Default::default() };
-    load(&mut h, 0, 280, sim_world);
+    load(&mut h, SaveVersion::minor(280), sim_world);
     assert!(!h.tech);
     assert!(h.log.contains(&(Trace::SetGoalCounter, 0, 4242)));
     assert!(h.log.contains(&(Trace::TechDelete, 0, 0)));

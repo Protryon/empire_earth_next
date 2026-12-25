@@ -17,6 +17,7 @@
 
 use crate::combat::goal_objects::{GoalCapture, GoalHost};
 use crate::ids::{GoalId, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
 use crate::units::step::UnitStep;
 use crate::world::goal::GoalKind;
@@ -283,11 +284,7 @@ pub fn work<H: GoalHost>(h: &mut H, goal: Option<GoalId>, unit: Option<UnitHandl
 
 /// `Save`'s part after the base goal's: a has-target flag, then the target's id and the elapsed time, and from 0.297
 /// the location; the first error.
-pub(super) fn save_patient<H: GoalHost>(
-    h: &mut H,
-    (x, id): (EeCombatHealGoal, u32),
-    (major, minor): (u32, u32),
-) -> i32 {
+pub(super) fn save_patient<H: GoalHost>(h: &mut H, (x, id): (EeCombatHealGoal, u32), version: SaveVersion) -> i32 {
     let has = x.target.is_some();
     let mut file = h.file();
     let mut r = file.write_bool(has);
@@ -297,7 +294,7 @@ pub(super) fn save_patient<H: GoalHost>(
             r = file.write_u32(x.elapsed);
         }
     }
-    if r == 0 && crate::save_versions::EESaveHasHealGoals(major, minor) {
+    if r == 0 && version.has(SaveFeature::HealGoals) {
         r = super::goal_objects::save_point(&mut file, x.location);
     }
     r
@@ -309,12 +306,12 @@ pub(super) fn load_patient<H: GoalHost>(
     h: &mut H,
     goal: Option<GoalId>,
     mut x: EeCombatHealGoal,
-    (major, minor): (u32, u32),
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let r = {
         let mut file = h.file();
-        let has_location = crate::save_versions::EESaveHasHealGoals(major, minor);
+        let has_location = version.has(SaveFeature::HealGoals);
         let mut has = false;
         let mut r = file.read_bool(&mut has);
         if r != 0 || !(has || has_location) {

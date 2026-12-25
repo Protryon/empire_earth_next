@@ -5,6 +5,7 @@
 mod call;
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
@@ -563,12 +564,12 @@ impl GoalSeed {
 pub(super) enum GoalLinks {
     Build(super::build::BuildSite),
     Cast(super::calamity::Cast),
-    SavedBuild { major: u32, minor: u32 },
+    SavedBuild(SaveVersion),
     SavedCast,
     SavedHeal,
     SavedLoad(EEUnitGoalKind),
     SavedPatrol,
-    SavedUnload { snapshot: Option<super::unload::Unload>, version: super::dop_repair::Version },
+    SavedUnload { snapshot: Option<super::unload::Unload>, version: SaveVersion },
 }
 impl GoalLinks {
     /// Resume the queue walk in the same borrow for orders that only
@@ -577,7 +578,7 @@ impl GoalLinks {
     pub(super) fn repair_queued(
         world: &mut World,
         goal: impl Into<Option<GoalId>>,
-        version: super::dop_repair::Version,
+        version: SaveVersion,
     ) -> Option<i32> {
         #[cfg(test)]
         if !world.goals().executes_orders() {
@@ -585,7 +586,7 @@ impl GoalLinks {
         }
         let goal = goal.into()?;
         let links = match world.goals().get(goal)?.kind {
-            EEUnitGoalKind::kGoalBuildRepair => Self::SavedBuild { major: version.major, minor: version.minor },
+            EEUnitGoalKind::kGoalBuildRepair => Self::SavedBuild(version),
             EEUnitGoalKind::kGoalCastCalamity => Self::SavedCast,
             EEUnitGoalKind::kGoalHealUnit => Self::SavedHeal,
             EEUnitGoalKind::kGoalPatrol => Self::SavedPatrol,
@@ -599,7 +600,7 @@ impl GoalLinks {
         match self {
             Self::Build(site) => super::build::install(world, goal, site),
             Self::Cast(cast) => cast.install(world, goal),
-            Self::SavedBuild { major, minor } => return super::build::restore(world, goal, (major, minor)),
+            Self::SavedBuild(version) => return super::build::restore(world, goal, version),
             Self::SavedCast => return super::calamity::restore(world, goal),
             Self::SavedHeal => return crate::combat::goal_heal::restore_in(world, goal),
             Self::SavedPatrol => return super::patrol::restore(world, goal),

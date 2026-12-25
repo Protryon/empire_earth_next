@@ -15,6 +15,7 @@ mod tick;
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::CalamityId;
+use crate::save_versions::SaveVersion;
 use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{CalamityCheckpoint, CalamityCheckpointError, SavedCalamity, SavedContagion};
 
@@ -222,9 +223,9 @@ impl CalamityClasses {
     /// Before 0.30 the save cannot reconnect these contagions. Keep an
     /// empty file slot so helpers still resolve later records by index,
     /// and reject the record before acquiring unit references or media.
-    pub fn stage_restore(&self, record: CalamityHead, version: (u32, u32)) -> Option<CalamityHead> {
+    pub fn stage_restore(&self, record: CalamityHead, version: SaveVersion) -> Option<CalamityHead> {
         let class = self.class(ClassKey::Handle(record.links.class))?;
-        (version >= (0, 30)
+        (version >= SaveVersion::minor(30)
             || !matches!(
                 class.kind,
                 Some(Calamity::kCalamityPlague | Calamity::kCalamityLeprosy | Calamity::kCalamityFire)

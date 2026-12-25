@@ -75,7 +75,7 @@ macro_rules! set_distinct {
 }
 
 fn save_of(f: &EeCpFields, h: &mut Host, minor: u32, time: u32, sim_world: &mut crate::World) -> i32 {
-    save(&mut h.sections, &mut SaveFile::new(&mut h.file), f, 0, minor, time, OK, sim_world)
+    save(&mut h.sections, &mut SaveFile::new(&mut h.file), f, SaveVersion::minor(minor), time, OK, sim_world)
 }
 
 /// A record with lists: `centers` centres and the history.
@@ -176,7 +176,39 @@ fn distinct_of<T: Distinct>(_: &T, k: u32) -> T {
 }
 
 fn load_into(f: &mut EeCpFields, h: &mut Host, minor: u32, out: &mut EeCpLoaded, sim_world: &mut crate::World) -> i32 {
-    load(&mut h.sections, &mut SaveFile::new(&mut h.file), f, 0, minor, OK, out, sim_world)
+    load(&mut h.sections, &mut SaveFile::new(&mut h.file), f, SaveVersion::minor(minor), OK, out, sim_world)
+}
+
+#[test]
+fn accepted_computer_layouts_skip_the_retired_managers() {
+    for minor in 0..=305 {
+        let expected = match minor {
+            229..=250 => Some(ComputerLayout::Retail),
+            281.. => Some(ComputerLayout::Lua),
+            _ => None,
+        };
+        assert_eq!(layout(SaveVersion::minor(minor)), expected, "0.{minor}");
+    }
+    assert_eq!(layout(SaveVersion::new(1, 0)), Some(ComputerLayout::Lua));
+}
+
+#[test]
+fn prior_error_precedes_a_refused_version_and_resets_the_pending_load() {
+    let mut host = Host::default();
+    let mut out = EeCpLoaded { running: true, favorites_ok: true, ..Default::default() };
+    let r = load(
+        &mut host.sections,
+        &mut SaveFile::new(&mut host.file),
+        &mut fresh(),
+        SaveVersion::minor(280),
+        0xa,
+        &mut out,
+        &mut crate::World::new(),
+    );
+    assert_eq!(r, 0xa);
+    assert_eq!(host.file.at, 0);
+    assert!(host.sections.log.is_empty());
+    assert!(!out.running && !out.favorites_ok);
 }
 
 #[test]

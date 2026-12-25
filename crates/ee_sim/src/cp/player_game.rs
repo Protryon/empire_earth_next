@@ -17,6 +17,7 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
 use crate::ids::{ClassId, GoalId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -1716,11 +1717,11 @@ struct RestoreRoster {
     links: ManagerLinks,
     player: PlayerHandle,
     seed: u32,
-    version: (u32, u32),
+    version: SaveVersion,
 }
 
 impl RestoreRoster {
-    fn new(ctx: &EeCpPlaceCtx, version: (u32, u32), links: ManagerLinks) -> Self {
+    fn new(ctx: &EeCpPlaceCtx, version: SaveVersion, links: ManagerLinks) -> Self {
         Self { player: ctx.player, seed: u32::from(ctx.player_id.raw() % 10), version, links }
     }
 }
@@ -1757,7 +1758,7 @@ impl PlayerMutation for RestoreRoster {
             .collect();
         crate::units::player_lists::append_stranded(world, self.player, stranded);
         let p = world.player_by_handle_mut(self.player).expect("registered player");
-        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version.0, self.version.1);
+        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version);
     }
 }
 
@@ -1816,7 +1817,7 @@ impl<'a> FavoritePass<'a> {
 pub(crate) fn stage_managers(
     world: &mut crate::World,
     slot: crate::ids::PlayerId,
-    version: (u32, u32),
+    version: SaveVersion,
 ) -> Result<(), &'static str> {
     let ctx = world.player(slot).and_then(|p| controller(world, p)).ok_or("missing native manager owner")?;
     let roster = RestoreRoster::new(&ctx, version, ManagerLinks::Staged);
@@ -1841,15 +1842,10 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>, sim_world: 
     pass.result
 }
 
-pub(crate) fn restore_managers(
-    cp: &Cp<'_>,
-    (major, minor): (u32, u32),
-    result: i32,
-    sim_world: &mut crate::World,
-) -> i32 {
+pub(crate) fn restore_managers(cp: &Cp<'_>, version: SaveVersion, result: i32, sim_world: &mut crate::World) -> i32 {
     let s = cp.scope(EventCall::RestoreManagers, sim_world);
-    s.i(major as i64).i(minor as i64).i(result as i64);
-    let roster = RestoreRoster::new(&cp.ctx, (major, minor), ManagerLinks::Live);
+    s.i(version.major as i64).i(version.minor as i64).i(result as i64);
+    let roster = RestoreRoster::new(&cp.ctx, version, ManagerLinks::Live);
     let r = choose_favorites(cp, Some((result, roster)), sim_world);
     s.i(r as i64);
     s.finish_event(sim_world);
@@ -1890,8 +1886,7 @@ struct SaveCtx<'a> {
     cp: Cp<'a>,
     placement: Option<Arc<EeCpPlacementObj>>,
     open: bool,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 }
 
 impl save::Sections for SaveCtx<'_> {
@@ -1909,10 +1904,10 @@ impl save::Sections for SaveCtx<'_> {
         self.placement = self.cp.notify(LoadTown(self.cp.me(), tile), sim_world);
     }
     fn load_center(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32 {
-        pg::center_load_in(&self.cp, file, (self.major, self.minor), sim_world)
+        pg::center_load_in(&self.cp, file, self.version, sim_world)
     }
     fn save_center(&mut self, file: &mut SaveFile, index: usize, sim_world: &mut crate::World) -> i32 {
-        pg::center_save_at_in(&self.cp, index, file, (self.major, self.minor), sim_world)
+        pg::center_save_at_in(&self.cp, index, file, self.version, sim_world)
     }
 }
 
@@ -1953,11 +1948,11 @@ impl<'a> ComputerArchive<'a> {
     pub fn save(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
         let Self { cp, player } = self;
         let owner = cp.owner;
-        let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+        let crate::units::player_save::SaveFile { version, file, .. } = archive;
         let (now, snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut c = SaveCtx { owner, cp, placement, open: file.is_open(), major, minor };
+        let mut c = SaveCtx { owner, cp, placement, open: file.is_open(), version };
         let mut sf = SaveFile::new(file);
-        save::save(&mut c, &mut sf, &snapshot, major, minor, now, r, sim_world)
+        save::save(&mut c, &mut sf, &snapshot, version, now, r, sim_world)
     }
 
     /// Load the computer block after the player. The favourites, history and running values are
@@ -1965,16 +1960,16 @@ impl<'a> ComputerArchive<'a> {
     pub fn load(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
         let Self { cp, player } = self;
         let owner = cp.owner;
-        let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+        let crate::units::player_save::SaveFile { version, file, .. } = archive;
         let mut loaded = EeCpLoaded::default();
         let open = file.is_open();
         let mut sf = SaveFile::new(file);
         // File operations call the live placement and centre handlers. Never borrow
         // the world across them, and retain their changes even on a partial load.
         let (_, mut snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut c = SaveCtx { owner, cp, placement, open, major, minor };
-        let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded, sim_world);
-        let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
+        let mut c = SaveCtx { owner, cp, placement, open, version };
+        let r = save::load(&mut c, &mut sf, &mut snapshot, version, r, &mut loaded, sim_world);
+        let change = save::LoadedPlayer { player, snapshot, loaded, live: version.has(SaveFeature::LiveState) };
         c.cp.notify(change, sim_world);
         r
     }

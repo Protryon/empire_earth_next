@@ -5,6 +5,7 @@
 //! ([`civ_free`]).
 
 use crate::ids::{CivPower, CivUpgrade, ClassId};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::wide_text::WideText;
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
@@ -111,7 +112,7 @@ pub struct EeGameCivFields {
 impl EeGameCivFields {
     /// `Load`: the purchased upgrades, the points, the flags and the name (before 0.216 a narrow one); the first read
     /// error.
-    pub(crate) fn load(&mut self, major: u32, minor: u32, f: &mut impl ee_base::fs::FileIo) -> ee_base::fs::Result<()> {
+    pub(crate) fn load(&mut self, version: SaveVersion, f: &mut impl ee_base::fs::FileIo) -> ee_base::fs::Result<()> {
         let count = f.read_u32()?;
         for _ in 0..count {
             let upgrade = CivUpgrade::from_record(f.read_u32()?);
@@ -121,7 +122,7 @@ impl EeGameCivFields {
         self.max_points = f.read_u32()?;
         self.no_points_added = f.read_bool()?;
         self.unchanged = f.read_bool()?;
-        if major == 0 && minor < 0xd8 {
+        if version < SaveVersion::minor(0xd8) {
             let mut old = ee_base::ustring::ByteText::new();
             let r = old.load(f);
             self.name.assign_bytes(old.bytes());
@@ -129,7 +130,7 @@ impl EeGameCivFields {
         } else {
             self.name.load(f)?;
         }
-        if crate::save_versions::EESaveHasReplacedUnits(major, minor) {
+        if version.has(SaveFeature::ReplacedUnits) {
             for _ in 0..f.read_u32()? {
                 let (old, new) = (f.read_i32()?, f.read_i32()?);
                 self.replaced_units.extend(crate::tech::traits::ReplacedUnit::from_numbers(old, new));
@@ -210,13 +211,12 @@ mod tests {
         assert_eq!(civ.save(file), Ok(()));
         assert_eq!(file.as_file_mut().set_position(0, 0, false), Ok(()));
         let mut loaded = EeGameCivFields { name: WideText::new(), ..Default::default() };
-        let (major, minor) = crate::save_versions::CURRENT;
-        assert_eq!(loaded.load(major, minor, file), Ok(()));
+        assert_eq!(loaded.load(SaveVersion::CURRENT, file), Ok(()));
         assert_eq!(loaded.replaced_units, civ.replaced_units);
         // an older file ends with the name
         assert_eq!(file.as_file_mut().set_position(0, 0, false), Ok(()));
         let mut older = EeGameCivFields { name: WideText::new(), ..Default::default() };
-        assert_eq!(older.load(0, 295, file), Ok(()));
+        assert_eq!(older.load(SaveVersion::minor(295), file), Ok(()));
         assert!(older.replaced_units.is_empty() && older.name.bytes() == b"Rome");
         assert_eq!(loaded.purchased_upgrades.as_slice(), &[CivUpgrade::new(1, 0x17), CivUpgrade::new(3, 1)]);
         assert_eq!((loaded.available_points, loaded.max_points), (u32::MAX, 31));

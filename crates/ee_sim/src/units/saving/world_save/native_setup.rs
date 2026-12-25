@@ -2,6 +2,7 @@
 //! exposes individual records only. No owner can tick a partially linked
 //! roster while units, group members and AI references are pending.
 use super::{NativeHeader, NativePlayerState, NativePlayers, NativeResearch};
+use crate::save_versions::SaveVersion;
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId, TechTreeId, UnitId},
     tech::nodes::EeTechTreeFields,
@@ -63,7 +64,7 @@ pub struct NativeSetup {
     counters: [u32; 8],
     phase: Phase,
     calamities_staged: bool,
-    version: (u32, u32),
+    version: SaveVersion,
     time_of_day: f32,
     round: Option<crate::scenario::round::OfflineRound>,
     unit_order: Option<super::Pending>,
@@ -312,7 +313,7 @@ impl NativePlayers {
         }
         // Player installation queues fixups. Load the clock and stream while the
         // candidate is still fresh and before path lookup requires match timing.
-        let counters = world.restore_native_clock(physics, start.speed)?;
+        let counters = world.restore_native_clock(physics, start.speed, header.version)?;
         // Research and controller repair both draw before the first input. Replay
         // the seed from the physics chunk when the deferred queue starts.
         world.set_loaded_seed(Some(world.gameplay_seed()));

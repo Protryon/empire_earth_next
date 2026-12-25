@@ -6,6 +6,7 @@
 //! count each start a new result whatever came before).
 
 use crate::ids::TechnologyId;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_base::fs::ResultCode as _;
 
@@ -40,14 +41,6 @@ pub(super) enum Maximum {
     FlightTime,
     Power,
     Garrison,
-}
-/// The save's inputs: the version, whether it carries the port's live state (0.254) and running state (0.256).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeUnitsUnitSaveIn {
-    pub major: u32,
-    pub minor: u32,
-    pub live_state: u8,
-    pub running_state: u8,
 }
 
 pub(super) trait Writer: SaveIo {
@@ -132,10 +125,10 @@ fn fraction(value: i64, max: i64) -> f32 {
 
 /// `RTSUnit::Save`: the tile, the id and the flags (the editor selection written as false; versions up to 0.6 the id
 /// and the tile only). The first write error.
-pub(super) fn rts_save<H: Writer>(host: &mut H, rts: &EeUnitsRtsUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
+pub(super) fn rts_save<H: Writer>(host: &mut H, rts: &EeUnitsRtsUnitFields, version: SaveVersion) -> i32 {
     let mut w = W { host };
     let ([x, y], id) = (rts.tile_or_far().map(i64::from), get!(rts, unit_id) as i64);
-    if inp.major == 0 && inp.minor <= 6 {
+    if version <= SaveVersion::minor(6) {
         let mut r = w.ulong(id);
         if r == 0 {
             r = w.long(x);
@@ -170,9 +163,9 @@ pub(super) fn unit_save<H: Writer>(
     host: &mut H,
     rts: &EeUnitsRtsUnitFields,
     unit: &EeUnitsUnitFields,
-    inp: &EeUnitsUnitSaveIn,
+    version: SaveVersion,
 ) -> i32 {
-    let r = rts_save(host, rts, inp);
+    let r = rts_save(host, rts, version);
     if r != 0 {
         return r;
     }
@@ -219,12 +212,14 @@ pub(super) enum SaveAction {
 }
 
 impl<'a> SavePhase<'a> {
-    pub(super) fn advance(self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> SaveAction {
+    pub(super) fn advance(self, host: &mut impl Writer, version: SaveVersion) -> SaveAction {
         let mut w = W { host };
         let cx = match self {
             Self::Begin(snapshot) => {
-                let Some(unit) = &snapshot.unit else { return SaveAction::Done(rts_save(w.host, &snapshot.rts, inp)) };
-                let r = unit_save(w.host, &snapshot.rts, unit, inp);
+                let Some(unit) = &snapshot.unit else {
+                    return SaveAction::Done(rts_save(w.host, &snapshot.rts, version));
+                };
+                let r = unit_save(w.host, &snapshot.rts, unit, version);
                 if r != 0 {
                     return SaveAction::Done(r);
                 }
@@ -246,18 +241,18 @@ impl<'a> SavePhase<'a> {
                 cx
             }
         };
-        SaveAction::Done(save_final_fields(&mut w, cx, inp))
+        SaveAction::Done(save_final_fields(&mut w, cx, version))
     }
 
     #[cfg(test)]
-    fn run(self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> i32 {
+    fn run(self, host: &mut impl Writer, version: SaveVersion) -> i32 {
         let cx = match self {
             Self::Begin(snapshot) => snapshot.complex.as_ref(),
             Self::AfterGoals(cx, _) | Self::AfterPath(cx, _) => Some(cx),
         };
         let mut phase = self;
         loop {
-            phase = match phase.advance(host, inp) {
+            phase = match phase.advance(host, version) {
                 SaveAction::Goals(count) => Self::AfterGoals(cx.unwrap(), host.save_goal_queues(count)),
                 SaveAction::Path => Self::AfterPath(cx.unwrap(), host.save_path()),
                 SaveAction::Done(status) => return status,
@@ -267,14 +262,10 @@ impl<'a> SavePhase<'a> {
 }
 
 #[cfg(test)]
-pub(super) fn complex_save_rest<H: Writer>(
-    host: &mut H,
-    cx: &EeUnitsComplexUnitFields,
-    inp: &EeUnitsUnitSaveIn,
-) -> i32 {
+pub(super) fn complex_save_rest<H: Writer>(host: &mut H, cx: &EeUnitsComplexUnitFields, version: SaveVersion) -> i32 {
     save_to_goals(&mut W { host }, cx);
     let count = host.queue_count();
-    SavePhase::AfterGoals(cx, host.save_goal_queues(count)).run(host, inp)
+    SavePhase::AfterGoals(cx, host.save_goal_queues(count)).run(host, version)
 }
 
 fn save_to_path<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields, mut r: i32) -> i32 {
@@ -310,7 +301,7 @@ fn save_to_path<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields, mut 
     )
 }
 
-fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
+fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields, version: SaveVersion) -> i32 {
     // This count starts a fresh status, including after any path failure.
     let mut r = w.host.save_unit_variables();
     if r != 0 {
@@ -328,17 +319,17 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
         w.float(get!(cx, sight)),
         w.ulong(get!(cx, u32c) as i64),
     );
-    if r == 0 && crate::save_versions::EESaveHasPushImmunity(inp.major, inp.minor) {
+    if r == 0 && version.has(SaveFeature::PushImmunity) {
         r = w.ulong(get!(cx, push_immune_until) as i64);
     }
-    if r == 0 && crate::save_versions::EESaveHasBlockingUnit(inp.major, inp.minor) {
+    if r == 0 && version.has(SaveFeature::BlockingUnit) {
         let blocker = w.host.id(SavedId::BlockingUnit);
         r = w.ulong(blocker);
     }
-    if r == 0 && crate::save_versions::EESaveHasUnitRoll(inp.major, inp.minor) {
+    if r == 0 && version.has(SaveFeature::UnitRoll) {
         r = chain!(w.float(get!(cx, roll)), w.bool(flag!(cx, is_packed)), w.bool(flag!(cx, has_shift_queued_build)),);
     }
-    if r == 0 && inp.live_state != 0 {
+    if r == 0 && version.has(SaveFeature::LiveState) {
         r = chain!(
             w.float(get!(cx, animation_fraction)),
             w.long(get!(cx, next_frame) as i64),
@@ -353,7 +344,7 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
         if r == 0 {
             r = w.host.save_bounded_path_tiles();
         }
-        if r == 0 && inp.running_state != 0 {
+        if r == 0 && version.has(SaveFeature::RunningState) {
             let frame = w.host.id(SavedId::Frame);
             r = chain!(
                 w.ulong(frame),
@@ -580,8 +571,8 @@ impl UnitSnapshot {
     }
 
     #[cfg(test)]
-    pub(super) fn write(&self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> i32 {
-        SavePhase::Begin(self).run(host, inp)
+    pub(super) fn write(&self, host: &mut impl Writer, version: SaveVersion) -> i32 {
+        SavePhase::Begin(self).run(host, version)
     }
 }
 

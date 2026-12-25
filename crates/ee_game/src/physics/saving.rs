@@ -73,7 +73,7 @@ pub(super) fn network_counters(file: &mut impl ee_sim::units::save_prim::SaveIo)
 pub(crate) fn load_multiplayer(
     p: &EePhysicsObject,
     file: &mut fs::GameFile,
-    version: (u32, u32),
+    version: ee_sim::save_versions::SaveVersion,
     destination: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<[u32; 8]> {
@@ -86,7 +86,7 @@ pub(crate) fn load_multiplayer(
     let mut c = SaveFile { world: sim_world, physics: p, file };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
-    let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
+    let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version);
     p.install_loaded_clock(c.world, saved)?;
 
     result?;

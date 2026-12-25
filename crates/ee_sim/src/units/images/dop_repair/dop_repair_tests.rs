@@ -3,8 +3,8 @@ use crate::ids::AreaEffectId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 
-const OLD: Version = Version { major: 0, minor: 0xd0 };
-const NEW: Version = Version { major: 1, minor: 0 };
+const OLD: SaveVersion = SaveVersion { major: 0, minor: 0xd0 };
+const NEW: SaveVersion = SaveVersion { major: 1, minor: 0 };
 
 #[test]
 fn classless_units_forget_links_orders_and_pending_cargo_but_keep_held_slots() {
@@ -60,7 +60,7 @@ fn old_saves_drop_harass_and_prefer_class_behavior_to_default() {
 fn repair_restores_live_built_wonders_and_starts_timers_only_for_old_saves() {
     let wonder = Some(EETechKind::kTechKindWonder);
     assert_eq!(wonder_timer(OLD, wonder, 1, true), Some(false));
-    assert_eq!(wonder_timer(Version { major: 0, minor: 0xe2 }, wonder, 1, true), Some(true));
+    assert_eq!(wonder_timer(SaveVersion { major: 0, minor: 0xe2 }, wonder, 1, true), Some(true));
     assert_eq!(wonder_timer(NEW, wonder, 1, true), Some(true));
     assert_eq!(wonder_timer(NEW, wonder, 0, true), None);
     assert_eq!(wonder_timer(NEW, wonder, 1, false), None);
@@ -341,7 +341,7 @@ fn roster_repair_prepares_one_complex_unit_then_follows_its_live_link() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.first_unit = Some(first);
     let player = world.register_unplaced_player(player);
-    let mut repair = begin_repair(player, (1, 2));
+    let mut repair = begin_repair(player, SaveVersion::new(1, 2));
     let RepairCallback::Unit(next) = repair.advance(&mut world) else { panic!("first complex unit") };
     assert_eq!(next.unit, saved_handle);
     assert_eq!((next.version.major, next.version.minor), (1, 2));
@@ -363,7 +363,7 @@ fn pointer_repair_leaves_an_explicitly_empty_command_alone() {
     unit.unit.unit_class = Some(crate::ids::ClassId::new(1));
     unit.pending_load_refs_mut().no_command = true;
     let (_, handle) = world.units_mut().insert(unit, true);
-    let repair = BeginRepair(crate::save_versions::CURRENT).apply(&mut world, handle).unwrap();
+    let repair = BeginRepair(SaveVersion::CURRENT).apply(&mut world, handle).unwrap();
     assert!(matches!(repair.phase, RepairPhase::Goals));
 }
 
@@ -376,7 +376,7 @@ fn idle_repair_checks_class_again_before_restoring_saved_links() {
     unit.unit.unit_class = Some(crate::ids::ClassId::new(1));
     unit.complex.current_research = Some(TechnologyId::new(12));
     let (id, handle) = world.units_mut().insert(unit, true);
-    let repair = BeginRepair((0, 123)).apply(&mut world, handle).unwrap();
+    let repair = BeginRepair(SaveVersion::minor(123)).apply(&mut world, handle).unwrap();
     assert!(matches!(repair.phase, RepairPhase::StartIdle));
     assert_eq!(world.units().get(id).unwrap().complex.current_research, Some(TechnologyId::new(12)));
     world.units_mut().get_mut(id).unwrap().unit.unit_class = None;
@@ -424,7 +424,7 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
     record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: goals.clone(), ..Default::default() }));
     let (id, unit) = world.units_mut().insert(record, true);
     let before = world.units().holders(id).unwrap();
-    stage_effects(&mut world, unit, (NEW.major, NEW.minor), true).unwrap();
+    stage_effects(&mut world, unit, NEW, true).unwrap();
     let record = world.units().get(id).unwrap();
     assert_eq!(record.complex.num_area_effects, 17);
     assert_eq!(world.units().holders(id), Some(before + 2));

@@ -13,13 +13,13 @@ use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::save_versions::LoadSource;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::goals::EeUnitsGoalQueue;
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use crate::units::unit_save::EeUnitsUnitSaveIn;
 use crate::world::unit_fields::TurnOrder;
 use crate::world::Unit;
 use ee_base::fs::ResultCode as _;
@@ -370,13 +370,13 @@ fn unit_load_rest(host: &mut impl SaveIo, unit: &mut EeUnitsUnitFields) -> i32 {
 pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     host: &mut H,
     mut cx: C,
-    inp: &EeUnitsUnitSaveIn,
+    version: SaveVersion,
     base: i32,
     initial_behavior: Option<crate::ids::BehaviorId>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: inp.minor };
-    let (major, minor) = (inp.major, inp.minor);
+    let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: version.minor };
+    let minor = version.minor;
     let mut r = base;
     if r == 0 {
         // (a failed read goes on at LoadFlags, whose first read starts a new result)
@@ -450,7 +450,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
         // LoadLateVersions:
         if minor >= 0xc9 && r == 0 {
             r = rd_bool!(sim_world, rd, cx, is_foundation);
-            if r == 0 && (major != 0 || minor >= 0xcd) {
+            if r == 0 && version >= SaveVersion::minor(0xcd) {
                 // (its loop reads into the original's `theState`)
                 r = crate::units::dop_load::unit_variables(rd.host, &mut rd.state, sim_world);
             }
@@ -458,17 +458,17 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     }
     // If there are no legacy defaults to install, a failed section must
     // not ask for the unit again after a callback.
-    if r != 0 && minor >= 0xf3 && (major != 0 || minor >= 0xf4) {
+    if r != 0 && minor >= 0xf3 && version >= SaveVersion::minor(0xf4) {
         return r;
     }
-    r = cx.set_with(|fields| load_versions(&mut rd, fields, major, minor, r), sim_world);
-    if r == 0 && crate::save_versions::EESaveHasBlockingUnit(major, minor) {
+    r = cx.set_with(|fields| load_versions(&mut rd, fields, version, r), sim_world);
+    if r == 0 && version.has(SaveFeature::BlockingUnit) {
         r = rd.value();
         if r == 0 {
             rd.host.link(Link::BlockingUnit, rd.value as u32, sim_world);
         }
     }
-    if r == 0 && crate::save_versions::EESaveHasUnitRoll(major, minor) {
+    if r == 0 && version.has(SaveFeature::UnitRoll) {
         r = chain!(
             rd_float!(sim_world, rd, cx, roll),
             rd_bool!(sim_world, rd, cx, is_packed),
@@ -481,10 +481,11 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
 fn load_versions(
     rd: &mut R<'_, impl Loader>,
     cx: &mut EeUnitsComplexUnitFields,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     mut r: i32,
 ) -> i32 {
+    // Some older fields depend on the minor word even when the major changes.
+    let minor = version.minor;
     if minor >= 0xd3 && r == 0 {
         r = rd_long!(local, rd, cx, formation_rank);
         if r == 0 {
@@ -501,7 +502,7 @@ fn load_versions(
         r = rd_ulong!(local, rd, cx, camouflage_timer);
     }
     // LoadFinalVersions:
-    if major == 0 && minor <= 0xea {
+    if version <= SaveVersion::minor(0xea) {
         put!(local, cx, is_special_attack, false);
         put!(local, cx, disabled_reason, None);
     } else if r == 0 {
@@ -517,15 +518,15 @@ fn load_versions(
     } else if r == 0 {
         r = rd_ushort!(local, rd, cx, planet_id);
     }
-    if major == 0 && minor < 0xf4 {
+    if version < SaveVersion::minor(0xf4) {
         put!(local, cx, sight, 0.0);
     } else if r == 0 {
         r = rd_float!(local, rd, cx, sight);
     }
-    if (major != 0 || minor >= 0xf5) && r == 0 {
+    if version >= SaveVersion::minor(0xf5) && r == 0 {
         r = rd_ulong!(local, rd, cx, u32c);
     }
-    if !crate::save_versions::EESaveHasPushImmunity(major, minor) {
+    if !version.has(SaveFeature::PushImmunity) {
         put!(local, cx, push_immune_until, 0);
     } else if r == 0 {
         r = rd_ulong!(local, rd, cx, push_immune_until);
@@ -791,13 +792,13 @@ impl SavedPose {
 pub(super) struct PoseTarget {
     pub unit: UnitHandle,
     pub source: LoadSource,
-    pub version: (u32, u32),
+    pub version: SaveVersion,
 }
 
 impl RecordUpdate<PoseTarget> for SavedPose {
     type Output = Option<EEUnitActionID>;
     fn apply(self, world: &mut crate::World, target: PoseTarget) -> Self::Output {
-        let PoseTarget { unit, source, version: (major, minor) } = target;
+        let PoseTarget { unit, source, version } = target;
         RecordEdit::Scale { saved: self.scale, source }.apply(world, unit);
         if let Some(index) = self.launcher {
             RecordEdit::LauncherClass(index).apply(world, unit);
@@ -809,7 +810,7 @@ impl RecordUpdate<PoseTarget> for SavedPose {
         // resume there. Scenarios and older saves still initialize such a unit to idle.
         if action == EEUnitActionID::kActionInvalid as u32
             && source == LoadSource::SavedGame
-            && crate::save_versions::EESaveHasRunningState(major, minor)
+            && version.has(SaveFeature::RunningState)
         {
             record.complex.command = None;
             record.pending_load_refs_mut().no_command = true;
@@ -961,7 +962,7 @@ pub(super) fn load_with<H: Loader>(
     host: &mut H,
     records: &mut impl super::eu_more::UnitRecords,
     handle: UnitHandle,
-    inp: &EeUnitsUnitSaveIn,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let (status, depth, behavior) = records.records(
@@ -981,8 +982,8 @@ pub(super) fn load_with<H: Loader>(
     if !depth.is_complex() {
         return status;
     }
-    let status = complex_load_rest(host, ArenaUnit { records, handle }, inp, status, behavior, sim_world);
-    if status != 0 || inp.live_state == 0 {
+    let status = complex_load_rest(host, ArenaUnit { records, handle }, version, status, behavior, sim_world);
+    if status != 0 || !version.has(SaveFeature::LiveState) {
         return status;
     }
     // No callback occurs between the turret snapshot and the final live ID.
@@ -993,7 +994,7 @@ pub(super) fn load_with<H: Loader>(
                 let x = &unit.complex;
                 x.turret_angles.iter().take(x.num_turret_angles.max(0) as usize).copied().collect()
             });
-            match super::dop_load::live_state(host, inp.running_state != 0, angles) {
+            match super::dop_load::live_state(host, version.has(SaveFeature::RunningState), angles) {
                 Err(code) => code,
                 Ok(state) => {
                     super::step::UnitStep::for_tick(world, handle).stage_live_state(state);

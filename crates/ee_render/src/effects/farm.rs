@@ -8,6 +8,7 @@ use crate::effects::host::{EffectHost, MeshHost};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+use ee_sim::save_versions::SaveFeature;
 
 use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
@@ -584,8 +585,8 @@ pub fn farm_file<H: FarmHost, F: FileIo>(
     h: &mut H,
 ) -> Result<()> {
     let a = &mut *r.own;
-    let has_sway = ee_sim::save_versions::EESaveHasFarmSway(version.major, version.minor);
-    let has_heights = ee_sim::save_versions::EESaveHasFarmHeights(version.major, version.minor);
+    let has_sway = version.has(SaveFeature::FarmSway);
+    let has_heights = version.has(SaveFeature::FarmHeights);
     if load {
         let _ = h.load_media();
         a.sway = farm::Sway::default();

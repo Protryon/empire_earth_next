@@ -11,7 +11,7 @@ fn queued_heal_repair_retains_the_complex_unit_and_preserves_the_saved_timer() {
     world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(parent);
     world.unit_ids.register(41, child);
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, false, 0);
-    let version = crate::units::dop_repair::Version { major: 1, minor: 0 };
+    let version = crate::save_versions::SaveVersion::new(1, 0);
     for (target, status) in [(43, 3), (41, 0)] {
         let saved = EeCombatHealGoal {
             target: None,

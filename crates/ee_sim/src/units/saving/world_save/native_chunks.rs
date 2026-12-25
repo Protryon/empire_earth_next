@@ -2,6 +2,7 @@
 //! persistent objects, not necessarily the order of their bodies. Keep
 //! display and still-uninstalled sections available to the caller.
 use super::{NativeHeader, NativeRoster, NativeSeats, NativeStart};
+use crate::save_versions::SaveVersion;
 use crate::units::save_prim::NativeFields;
 use ee_base::{codec::compression, error::checksum::ErrorChecksum};
 use std::collections::BTreeMap;
@@ -94,13 +95,14 @@ impl NativeChunks {
         engines: &[crate::ai::manifest::Entry],
         display_weather: bool,
     ) -> Result<super::NativeSetup, &'static str> {
+        self.header.check_rows(world.tech().rows())?;
         // Lua scripts use the original map seed. Physics resumes from its
         // separate random stream in chunk 8.
         let mut world = world;
         world.set_ai_seed(self.seed);
         let players =
             super::NativePlayers::read(&self.players, &self.header, objects, tech, &self.roster, engines, &mut world)?;
-        let terrain = super::NativeTerrain::from_suffix(&self.map, self.terrain_types()?)?;
+        let terrain = super::NativeTerrain::from_suffix(&self.map, self.terrain_types()?, self.header.version)?;
         let setup = players
             .stage(world, &self.header, &self.start, &self.physics)?
             .stage_terrain(terrain, &self.roster, &self.start)?
@@ -182,7 +184,7 @@ fn checksum_entries_preserve_labels_order_and_wrapping_totals() {
     assert!(read_checksum(&bytes).is_err());
 }
 
-fn sections(bytes: &[u8], version: (u32, u32), tags: &[i32]) -> Result<BTreeMap<i32, Vec<u8>>, &'static str> {
+fn sections(bytes: &[u8], version: SaveVersion, tags: &[i32]) -> Result<BTreeMap<i32, Vec<u8>>, &'static str> {
     // Unlike editor documents, resumable matches include both the
     // multiplayer clock and the environment. Tag 9 is unused.
     let mut listed = tags.to_vec();
@@ -193,7 +195,7 @@ fn sections(bytes: &[u8], version: (u32, u32), tags: &[i32]) -> Result<BTreeMap<
     let mut input = NativeFields(bytes);
     let mut decoded = BTreeMap::new();
     for _ in tags {
-        if (input.number()?, input.number()?) != version {
+        if SaveVersion::new(input.number()?, input.number()?) != version {
             return Err("native section version mismatch");
         }
         let tag = input.number()? as i32;
@@ -255,17 +257,17 @@ mod tests {
     fn native_directory_resolves_mixed_payloads_in_file_order() {
         let data = stream();
         assert!(compression::is_compressed(&data[16..]));
-        let parts = sections(&data, (0, 283), &TAGS).unwrap();
+        let parts = sections(&data, SaveVersion::minor(283), &TAGS).unwrap();
         assert_eq!(parts[&12], [12; 1024]);
         for tag in 1..=8 {
             assert_eq!(parts[&tag], [tag as u8; 4]);
         }
-        assert!(sections(&data, (0, 284), &TAGS).is_err());
-        assert!(sections(&data[..data.len() - 1], (0, 283), &TAGS).is_err());
-        assert!(sections(&data, (0, 283), &TAGS[..10]).is_err());
+        assert!(sections(&data, SaveVersion::minor(284), &TAGS).is_err());
+        assert!(sections(&data[..data.len() - 1], SaveVersion::minor(283), &TAGS).is_err());
+        assert!(sections(&data, SaveVersion::minor(283), &TAGS[..10]).is_err());
         let mut trailing = data;
         trailing.push(0);
-        assert!(sections(&trailing, (0, 283), &TAGS).is_err());
+        assert!(sections(&trailing, SaveVersion::minor(283), &TAGS).is_err());
     }
 
     #[test]
@@ -274,7 +276,7 @@ mod tests {
         for (offset, value) in [(8, 11), (8, 9), (12, 0), (12, i32::MAX), (20, -1), (20, 1023)] {
             let mut changed = data.clone();
             changed[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-            assert!(sections(&changed, (0, 283), &TAGS).is_err());
+            assert!(sections(&changed, SaveVersion::minor(283), &TAGS).is_err());
         }
     }
 }

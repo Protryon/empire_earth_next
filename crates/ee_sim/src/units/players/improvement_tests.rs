@@ -113,7 +113,7 @@ fn a_save_round_trips_the_levels_and_points() {
     n.file = m.written.iter().copied().collect();
     reset(&mut n.levels, &mut n.total);
     // the current version: the levels and the points (read and cleared), then each raised level applied again
-    assert_eq!(upgrade_load(&mut n, 0, 0x110), 0);
+    assert_eq!(upgrade_load(&mut n, SaveVersion::minor(272)), 0);
     assert_eq!(n.calls, vec![(kImprovementMissileArmor, 2)]);
     assert_eq!((n.levels[5], n.total), (3, 2));
 }
@@ -126,7 +126,7 @@ fn old_saves_read_the_old_words_and_drop_leadership() {
     words[1] = 2;
     m.file = words.iter().copied().chain(std::iter::repeat_n(9, 16)).collect();
     // 0x17 < minor <= 0x6a: the levels, then the 16 old words (that read's status); leadership back to 1
-    assert_eq!(load(&mut m, 0, 0x50), 0);
+    assert_eq!(load(&mut m, SaveVersion::minor(80)), 0);
     assert_eq!(m.calls, vec![(kImprovementAttack, 1)]);
     assert_eq!(m.levels[kImprovementLeadership as usize], 1);
     assert!(m.file.is_empty());
@@ -134,17 +134,40 @@ fn old_saves_read_the_old_words_and_drop_leadership() {
     let mut m = Mock::new();
     m.file = words.iter().copied().collect();
     m.file.push_back(42);
-    assert_eq!(load(&mut m, 0, 0x90), 0);
+    assert_eq!(load(&mut m, SaveVersion::minor(144)), 0);
     assert_eq!(m.file, vec![42]);
     // a failed levels read skips the points and still applies what is there
     let mut m = Mock::new();
     m.fail_at = Some(1);
     m.levels[4] = 3;
-    assert_eq!(load(&mut m, 0, 0x110), 7);
+    assert_eq!(load(&mut m, SaveVersion::minor(272)), 7);
     assert_eq!(m.calls, vec![(kImprovementLaserArmor, 2)]);
     // a failed name read stops the upgrade's load
     let mut m = Mock::new();
     m.name = 3;
-    assert_eq!(upgrade_load(&mut m, 0, 0x110), 3);
+    assert_eq!(upgrade_load(&mut m, SaveVersion::minor(272)), 3);
     assert_eq!(m.reads, 0);
+}
+
+#[test]
+fn upgrade_boundaries_leave_the_next_record_intact() {
+    for (version, extra, leadership) in [
+        (SaveVersion::minor(23), 0, 1),
+        (SaveVersion::minor(24), 16, 1),
+        (SaveVersion::minor(106), 16, 1),
+        (SaveVersion::minor(107), 0, 1),
+        (SaveVersion::minor(160), 0, 1),
+        (SaveVersion::minor(161), 1, 1),
+        (SaveVersion::minor(216), 1, 1),
+        (SaveVersion::minor(217), 1, 3),
+        (SaveVersion::new(1, 0), 1, 3),
+    ] {
+        let mut m = Mock::new();
+        m.file = std::iter::repeat_n(1, LEVELS + extra).collect();
+        m.file[kImprovementLeadership as usize] = 3;
+        m.file.push_back(71);
+        assert_eq!(load(&mut m, version), 0, "{version:?}");
+        assert_eq!(m.levels[kImprovementLeadership as usize], leadership, "{version:?}");
+        assert_eq!(m.file, [71], "{version:?}");
+    }
 }

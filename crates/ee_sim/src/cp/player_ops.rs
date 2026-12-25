@@ -16,6 +16,7 @@ use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use ee_data::known;
@@ -688,7 +689,7 @@ pub(crate) fn purchase(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>)
 /// stood on it in the saved game.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stranded(
-    version: (u32, u32),
+    version: SaveVersion,
     on_map: bool,
     complex: bool,
     terrain: Option<TerrainType>,
@@ -697,7 +698,7 @@ pub(crate) fn stranded(
     projectile: bool,
     can_move: impl FnOnce() -> bool,
 ) -> bool {
-    !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
+    !version.has(SaveFeature::TileTypes)
         && on_map
         && complex
         && terrain == Some(TerrainType::CLIFF)
@@ -1163,7 +1164,7 @@ mod tests {
     #[test]
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
-        let old = (0, 282);
+        let old = SaveVersion::minor(282);
         assert!(stranded(old, true, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || {
             asked = true;
             false
@@ -1205,7 +1206,7 @@ mod tests {
     #[test]
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
         assert!(!stranded(
-            (0, 283),
+            SaveVersion::minor(283),
             true,
             true,
             Some(TerrainType::CLIFF),

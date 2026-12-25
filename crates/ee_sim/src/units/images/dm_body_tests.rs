@@ -337,7 +337,7 @@ fn an_old_record_is_skipped_by_its_eras_reads() {
     let mut world = crate::World::new();
     for minor in [0x18, 0x20, 0x26, 0x27, 0x64, 0x65, 0x80, 0xbc] {
         let mut fields = BufferIo::reader(vec![0; 32]);
-        assert_eq!(load(&mut world, &mut fields, (0, minor), TILE), Ok(None));
+        assert_eq!(load(&mut world, &mut fields, SaveVersion::minor(minor), TILE), Ok(None));
         assert_eq!(fields.position, 20 + usize::from(minor <= 0x64) + 8 * usize::from(minor >= 0x27));
         assert!(world.restorables.at(0).is_none());
     }
@@ -393,9 +393,9 @@ fn tile_images_queue_in_order_even_when_a_nested_record_is_short() {
     use crate::world::restore::Restorable::Doppelganger;
     let mut world = crate::World::new();
     let mut fields = BufferIo::reader(vec![0, 0x78, 0x56, 0x34, 0xf2, 0xfe, 0xff, 0xff, 0xff, 2, 7, 0, 0, 0]);
-    let first = load(&mut world, &mut fields, (0, 280), TILE).unwrap().unwrap();
-    let second = load(&mut world, &mut fields, (0, 280), TILE).unwrap().unwrap();
-    assert!(load(&mut world, &mut fields, (0, 280), TILE).is_err());
+    let first = load(&mut world, &mut fields, SaveVersion::minor(280), TILE).unwrap().unwrap();
+    let second = load(&mut world, &mut fields, SaveVersion::minor(280), TILE).unwrap().unwrap();
+    assert!(load(&mut world, &mut fields, SaveVersion::minor(280), TILE).is_err());
     assert_eq!(fields.position, 14);
     assert_eq!(world.restorables.at(0), Some(Doppelganger(first)));
     assert_eq!(world.restorables.at(1), Some(Doppelganger(second)));
@@ -413,10 +413,10 @@ fn a_file_that_ends_stops_before_allocating() {
     use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
     let mut world = crate::World::new();
     let mut empty = MemoryFile::new(MemoryBuffer::new(16, true, 1));
-    load_tile(&mut world, GameFile::of_memory(&mut empty), (1, 0), TILE, u32::MAX);
+    load_tile(&mut world, GameFile::of_memory(&mut empty), SaveVersion::new(1, 0), TILE, u32::MAX);
     assert!(world.restorables.at(0).is_none());
     // an old record's fields, too
-    load_tile(&mut world, GameFile::of_memory(&mut empty), (0, 0x80), TILE, u32::MAX);
+    load_tile(&mut world, GameFile::of_memory(&mut empty), SaveVersion::minor(128), TILE, u32::MAX);
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn one_tile_load_registers_both_images_on_the_supplied_world() {
     map.reserve_tiles(1);
     let (index, tile) = map.take_next_tile(0.).unwrap();
     world.install_map(map);
-    load_tile(&mut world, GameFile::of_memory(&mut file), (0, 280), tile.unwrap(), 2);
+    load_tile(&mut world, GameFile::of_memory(&mut file), SaveVersion::minor(280), tile.unwrap(), 2);
     assert_eq!(file.state().position(), 18);
     for (i, expected) in [(0, (17, 3)), (1, (41, 2))] {
         let Some(Restorable::Doppelganger(id)) = world.restorables.at(i) else { panic!("missing saved image") };

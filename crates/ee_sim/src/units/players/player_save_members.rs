@@ -55,7 +55,7 @@ pub fn transfer_rts(
 
 /// These records use only file primitives and the borrowed World.
 pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile<'_>, section: Section, save: bool) -> i32 {
-    let SaveFile { file, major, minor, .. } = file;
+    let SaveFile { file, version, .. } = file;
     match section {
         Section::Active | Section::Group(_) => {
             let pl = w.player_by_handle(p).expect("group owner");
@@ -98,7 +98,7 @@ pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile<'_>
                 Section::Civilization | Section::CivilizationFile => {
                     let result = match section {
                         Section::Civilization if save => pl.civilization.save(file),
-                        Section::Civilization => pl.civilization.load(major, minor, file),
+                        Section::Civilization => pl.civilization.load(version, file),
                         Section::CivilizationFile if save => pl.names.civilization_file.save(file),
                         _ => pl.names.civilization_file.load(file),
                     };

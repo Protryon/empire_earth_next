@@ -6,12 +6,11 @@ use super::*;
 const FIRST_TECHNOLOGY: i32 = 1000;
 
 /// `EETechTree::Load` from a saved game: the research lists for `ApplySavedState`, the epochs, each epoch's counter
-/// (14 epochs before 0.0xea); every epoch up to the current one researched. The read status.
+/// (14 epochs before 0.234); every epoch up to the current one researched. The read status.
 pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
     h: &mut H,
     _t: Tree,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut num_epochs = 0;
@@ -110,7 +109,7 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
     // The counter section runs even after a failed range read. Its own
     // reads never replace the range result. Commit each counter before
     // selecting the next live epoch, including after a failed read.
-    let epochs = if major == 0 && minor < 0xea { 14 } else { num_epochs };
+    let epochs = if version < SaveVersion::minor(234) { 14 } else { num_epochs };
     let tree = h.tree().0;
     let mut previous = None;
     for index in 0..=epochs.max(0) {

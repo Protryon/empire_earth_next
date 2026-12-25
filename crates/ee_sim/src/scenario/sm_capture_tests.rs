@@ -48,7 +48,7 @@ impl CaptureFiles for Files {
         world: &mut crate::World,
         target: CaptureSave,
         file: &mut MemoryFile,
-        _: EeScenarioCapVersion,
+        _: SaveVersion,
     ) -> i64 {
         self.saved.push(target);
         let object = match target {
@@ -98,7 +98,7 @@ impl CaptureWorld for Table {
     }
 }
 
-fn round_save(w: &mut Table, manager: ScenarioManagerId, version: EeScenarioCapVersion) {
+fn round_save(w: &mut Table, manager: ScenarioManagerId, version: SaveVersion) {
     let (scene, files) = w.source();
     let record = scene.owner().update(|world| round_save_in(world, files, manager, version));
     w.commit(record);
@@ -305,7 +305,7 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
         (mid, first)
     });
     w.files.fail_on = Some(first.to_raw());
-    round_save(&mut w, mid, (0, 0));
+    round_save(&mut w, mid, SaveVersion::default());
     write_world(|world| world.scenario_mut().remove_manager(mid));
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMSV"));
@@ -367,7 +367,7 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
     w.header = Some(header.publish_installed());
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| effect_world(&mut w, eid, (0, 0), sim_world));
+        .update(|sim_world| effect_world(&mut w, eid, SaveVersion::default(), sim_world));
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMEW"));
 
@@ -396,10 +396,10 @@ fn every_120th_round_records_the_saves_too() {
     }
     world.scenario_mut().manager_mut(mid).unwrap().fields.time = 2.5;
     world.restore_gameplay_seed(71);
-    let first = round_in(&mut world, &mut files, mid, None, (0, 0));
+    let first = round_in(&mut world, &mut files, mid, None, SaveVersion::default());
     world.scenario_mut().manager_mut(mid).unwrap().fields.time = 3.5;
     world.restore_gameplay_seed(72);
-    let mut second = round_in(&mut world, &mut files, mid, None, (0, 0));
+    let mut second = round_in(&mut world, &mut files, mid, None, SaveVersion::default());
     world.scenario_mut().remove_manager(mid);
     second.trigger = Some(Record::payload(tag(b"SMTE")));
     let records: Vec<_> = first.into_records().chain(second.into_records()).collect();
@@ -505,7 +505,7 @@ fn the_effect_record_is_read_in_the_store_by_id() {
     w.manager = Some(ScenarioManagerId::from_parts(0x200, 1));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| effect_world(&mut w, eid, (0, 0), sim_world));
+        .update(|sim_world| effect_world(&mut w, eid, SaveVersion::default(), sim_world));
     write_world(|world| world.scenario_mut().remove_element(eid));
     assert_eq!(words(&w.committed[0])[0], 17);
 }
@@ -524,7 +524,14 @@ fn class_change_preserves_signed_player_and_optional_upgrade_words() {
     let sim_world = &mut crate::World::new();
     let mut w = Table { seed: 13, ..Default::default() };
     let args = [1, 2, 3, 4, 5, 6, 7];
-    unit_change(&mut w, ChangeTarget::Class { player: None, upgrade: None }, &args, 11, (0, 0), sim_world);
+    unit_change(
+        &mut w,
+        ChangeTarget::Class { player: None, upgrade: None },
+        &args,
+        11,
+        SaveVersion::default(),
+        sim_world,
+    );
     unit_change(
         &mut w,
         ChangeTarget::Class {
@@ -538,7 +545,7 @@ fn class_change_preserves_signed_player_and_optional_upgrade_words() {
         },
         &args,
         11,
-        (0, 0),
+        SaveVersion::default(),
         sim_world,
     );
     assert_eq!(words(&w.committed[0]), [1, 1, 2, 3, 4, 5, 6, 7, 11, 13, u32::MAX, 0]);
@@ -559,11 +566,11 @@ fn missing_and_stale_units_keep_their_distinct_id_sentinels() {
         UnitIdentity { handle: Some(UnitHandle::fixture(1)), id: 0 }
     );
     let mut w = Table { seed: 13, ..Default::default() };
-    unit_change(&mut w, ChangeTarget::Unit(None), &[1, 2, -1, 4, 5, 6, 7], 11, (0, 0), sim_world);
+    unit_change(&mut w, ChangeTarget::Unit(None), &[1, 2, -1, 4, 5, 6, 7], 11, SaveVersion::default(), sim_world);
     assert_eq!(words(&w.committed[0]), [0, 1, 2, u32::MAX, 4, 5, 6, 7, 11, 13, 0]);
     // A formerly live target retains its original ID in the arguments.
     let gone = crate::world::unit::UnitKey::PlayerBucket(7);
-    unit_change(&mut w, ChangeTarget::Unit(Some(gone)), &[1, 2, 7, 4, 5, 6, 7], 11, (0, 0), sim_world);
+    unit_change(&mut w, ChangeTarget::Unit(Some(gone)), &[1, 2, 7, 4, 5, 6, 7], 11, SaveVersion::default(), sim_world);
     assert_eq!(words(&w.committed[1]), [0, 1, 2, 7, 4, 5, 6, 7, 11, 13, 0]);
 }
 
@@ -594,7 +601,14 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
     });
     let mut w = Table { seed: 13, ..Default::default() };
     crate::scenario::world_views::fixture_scene(None).owner().update(|sim_world| {
-        unit_change(&mut w, ChangeTarget::Unit(Some(unit.into())), &[1, 2, 3, 4, 5, 6, 7], 11, (0, 0), sim_world)
+        unit_change(
+            &mut w,
+            ChangeTarget::Unit(Some(unit.into())),
+            &[1, 2, 3, 4, 5, 6, 7],
+            11,
+            SaveVersion::default(),
+            sim_world,
+        )
     });
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
     assert_eq!(
@@ -648,7 +662,7 @@ fn save_releases_lists_before_callbacks_and_resolves_the_next_slot_again() {
     });
     let mut w = Table::default();
     w.files.replace_next = Some((mid, next));
-    round_save(&mut w, mid, (0, 0));
+    round_save(&mut w, mid, SaveVersion::default());
     let d = &w.committed[0].data;
     assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
     let bytes = [first.to_raw().to_le_bytes(), next.to_raw().to_le_bytes()].concat();
@@ -714,7 +728,7 @@ fn manager_archive_writes_pending_as_effects_before_the_manager() {
             m.lists.list_mut(ScenarioElementKind::Pending).push(pending);
         }
     });
-    round_save(&mut w, mid, (0, 0));
+    round_save(&mut w, mid, SaveVersion::default());
     assert!(matches!(w.files.saved.as_slice(), [
         CaptureSave::Element(ScenarioElementKind::Effects, first),
         CaptureSave::Element(ScenarioElementKind::Effects, second),
@@ -760,8 +774,8 @@ fn detached_load_record_preserves_failure_and_matches_round_archive_bytes() {
         }
     });
     let mut w = Table::default();
-    let record = owner.update(|world| loaded_in(world, &mut w.files, mid, -7, (0, 0)));
-    round_save(&mut w, mid, (0, 0));
+    let record = owner.update(|world| loaded_in(world, &mut w.files, mid, -7, SaveVersion::default()));
+    round_save(&mut w, mid, SaveVersion::default());
     write_world(|world| world.scenario_mut().remove_manager(mid));
     assert_eq!(record.tag, tag(b"SMSV"));
     assert_eq!(&words(&record)[..2], &[0, (-7i32) as u32]);
@@ -787,10 +801,10 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
         Table { manager: Some(manager), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| player_attribute(&mut table, p(2), 1, 2, 3, 9, (0, 0), sim_world));
+        .update(|sim_world| player_attribute(&mut table, p(2), 1, 2, 3, 9, SaveVersion::default(), sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| player_attribute(&mut table, p(1), 1, 2, 3, 9, (0, 0), sim_world));
+        .update(|sim_world| player_attribute(&mut table, p(1), 1, 2, 3, 9, SaveVersion::default(), sim_world));
     assert_eq!(&words(&table.committed[0])[..8], &[2, 1, 2, 3, 9, 91, 1, 72]);
     assert_eq!(&words(&table.committed[1])[..7], &[1, 1, 2, 3, 9, 91, 0]);
     assert!(matches!(table.files.saved.as_slice(),
@@ -819,10 +833,10 @@ fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
     tokens(&mut table, b"raw", b"text", 7, &crate::World::new());
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| effect(&mut table, pending, false, 8, (0, 0), sim_world));
+        .update(|sim_world| effect(&mut table, pending, false, 8, SaveVersion::default(), sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| player_attribute(&mut table, p(3), 1, 2, 3, 9, (0, 0), sim_world));
+        .update(|sim_world| player_attribute(&mut table, p(3), 1, 2, 3, 9, SaveVersion::default(), sim_world));
     let tags: Vec<_> = table.committed.iter().map(|r| r.tag).collect();
     assert_eq!(tags, [tag(b"SMTK"), tag(b"SMEX"), tag(b"SMEW"), tag(b"SMPA")]);
     assert_eq!(&words(&table.committed[0])[4..], &[7, 91]);

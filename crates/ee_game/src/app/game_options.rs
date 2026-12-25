@@ -10,6 +10,7 @@
 use crate::app::save_io::{LoadHost, SaveHost, Text};
 use ee_base::fs;
 use ee_sim::ai::seat::ComputerEngine;
+use ee_sim::save_versions::{SaveFeature, SaveVersion};
 
 /// The records (ee_sim app options_fields.rs: the world's views read them too).
 pub use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -156,8 +157,7 @@ pub fn load_player<H: LoadHost + ?Sized>(
     h: &mut H,
     p: &mut EeAppOptionsPlayerFields,
     slot: usize,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     l: &EeAppOptionsLimits,
 ) -> fs::Result<()> {
     let result = load_slot(h, p, slot);
@@ -165,10 +165,10 @@ pub fn load_player<H: LoadHost + ?Sized>(
     p.computer_difficulty = None;
     p.engine = ComputerEngine::Classic;
     result?;
-    if major > 0 || minor >= 251 {
+    if version >= SaveVersion::minor(251) {
         let mut number = ComputerEngine::Classic.number();
         let engine = h.read_ulong(&mut number);
-        if major == 0 && minor < 253 {
+        if version < SaveVersion::minor(253) {
             // the first AI came before Random then
             let renumbered = match number {
                 1 => ComputerEngine::Listed(0),
@@ -203,14 +203,13 @@ pub fn load<H: LoadHost + ?Sized>(
     h: &mut H,
     o: &mut EeAppOptionsFields,
     players: &mut [EeAppOptionsPlayerFields],
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     l: &EeAppOptionsLimits,
 ) -> fs::Result<()> {
     // Old games have no difficulty lock. The variant is validated after
     // any amount of input, including a failure in an earlier slot.
     o.lock_difficulty = false;
-    let result = load_options(h, o, players, major, minor, l);
+    let result = load_options(h, o, players, version, l);
     if o.variant >= l.variants || !h.variant_known(o.variant) {
         o.variant = 0;
     }
@@ -221,12 +220,11 @@ fn load_options<H: LoadHost + ?Sized>(
     h: &mut H,
     o: &mut EeAppOptionsFields,
     players: &mut [EeAppOptionsPlayerFields],
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     l: &EeAppOptionsLimits,
 ) -> fs::Result<()> {
     for (i, p) in players.iter_mut().enumerate() {
-        load_player(h, p, i, major, minor, l)?;
+        load_player(h, p, i, version, l)?;
     }
     h.read_ulong(&mut o.game_speed)?;
     h.read_ulong(&mut o.load_type)?;
@@ -258,10 +256,10 @@ fn load_options<H: LoadHost + ?Sized>(
     h.load_text(Text::Scenario)?;
     h.read_ulong(&mut o.campaign_checksum)?;
     h.read_bool(&mut o.is_scenario_game)?;
-    if major > 0 || minor >= 200 {
+    if version >= SaveVersion::minor(200) {
         h.load_text(Text::MapName)?;
     }
-    if ee_sim::save_versions::EESaveHasLockDifficulty(major, minor) {
+    if version.has(SaveFeature::LockDifficulty) {
         h.read_bool(&mut o.lock_difficulty)?;
     }
     Ok(())

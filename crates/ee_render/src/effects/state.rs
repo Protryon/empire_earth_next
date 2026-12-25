@@ -53,25 +53,7 @@ pub fn identity() -> GeTransformation {
 
 // ---- the save file
 
-/// A saved game's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`): the effects' loads read what the
-/// version that wrote them wrote. Ordered as the original's tests read it (`major > 0 || minor >= n` is
-/// `version >= SaveVersion::minor(n)`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SaveVersion {
-    pub major: u32,
-    pub minor: u32,
-}
-
-impl SaveVersion {
-    pub const fn new(major: u32, minor: u32) -> SaveVersion {
-        SaveVersion { major, minor }
-    }
-
-    /// Version 0.`minor`.
-    pub const fn minor(minor: u32) -> SaveVersion {
-        SaveVersion { major: 0, minor }
-    }
-}
+pub use ee_sim::save_versions::SaveVersion;
 
 /// `GE3DPoint::Load(FSFile&)`: 4 on a closed file.
 pub(crate) fn load_point<F: FileIo>(f: &mut F) -> Result<Ge3DPoint> {

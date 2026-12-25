@@ -13,6 +13,7 @@ use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, PlayerId, TownHandle, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::save_versions::SaveVersion;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use crate::units::player_areas::{AreaKind, OwnedArea};
@@ -99,12 +100,12 @@ pub trait PlayerBodyHost: SelectionHost {
     fn swap_player_lists(&mut self, swap: PlayerListSwap, sim_world: &mut crate::World);
     fn unregister_doppelgangers(&mut self, player: PlayerHandle, sim_world: &mut crate::World);
     fn clear_events(&mut self, player: PlayerHandle, owned: bool, sim_world: &mut crate::World);
-    fn herd_repair(&mut self, herd: HerdHandle, version: (u32, u32), sim_world: &mut crate::World);
+    fn herd_repair(&mut self, herd: HerdHandle, version: SaveVersion, sim_world: &mut crate::World);
     fn register_herds(&mut self, player: PlayerHandle, sim_world: &mut crate::World);
     fn repair_events_and_selection(
         &mut self,
         player: PlayerHandle,
-        version: (u32, u32),
+        version: SaveVersion,
         sim_world: &mut crate::World,
     ) -> i32;
     fn keep_mobile(&mut self, group: crate::ids::GroupId, sim_world: &mut crate::World);
@@ -186,7 +187,7 @@ fn visit_areas<H: PlayerBodyHost>(
     h: &mut H,
     player: PlayerHandle,
     kind: AreaKind,
-    version: Option<(u32, u32)>,
+    version: Option<SaveVersion>,
     sim_world: &mut crate::World,
 ) {
     let teardown = version.is_none();
@@ -826,18 +827,18 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
     RosterRepair::claim_slot(&mut world, human, b"original");
     assert_eq!(world.player_by_handle(human).unwrap().names.name.bytes(), b"original");
     assert!(!RosterRepair::needs_replacement(&world, human));
-    assert!(RosterRepair::new(&world, (0, 259), &players).deferred.is_none());
-    let roster = RosterRepair::new(&world, (0, 260), &players);
-    assert_eq!(roster.version, (0, 260));
+    assert!(RosterRepair::new(&world, SaveVersion::new(0, 259), &players).deferred.is_none());
+    let roster = RosterRepair::new(&world, SaveVersion::new(0, 260), &players);
+    assert_eq!(roster.version, SaveVersion::minor(260));
     assert!(roster.deferred.is_some());
-    assert!(RosterRepair::individual((0, 260)).deferred.is_none());
+    assert!(RosterRepair::individual(SaveVersion::minor(260)).deferred.is_none());
 
     RosterRepair::claim_slot(&mut world, computer, b"replacement");
     world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), computer);
     assert_eq!(world.player_by_handle(computer).unwrap().names.name.bytes(), b"replacement");
     assert!(RosterRepair::needs_replacement(&world, computer));
-    assert!(RosterRepair::new(&world, (0, 260), &players).deferred.is_none());
-    assert!(RosterRepair::new(&world, (1, 0), &[human]).deferred.is_some());
+    assert!(RosterRepair::new(&world, SaveVersion::new(0, 260), &players).deferred.is_none());
+    assert!(RosterRepair::new(&world, SaveVersion::new(1, 0), &[human]).deferred.is_some());
 
     // Replacement is sampled again after restoring the player's managers.
     world.player_by_handle_mut(computer).unwrap().computer_mut().unwrap().fields.replace_on_load = false;
@@ -860,8 +861,12 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     let civilization = &mut world.player_by_handle_mut(handle).unwrap().civilization;
     civilization.no_points_added = false;
     civilization.available_points = 1;
-    let mut repair =
-        PlayerRepair { player: handle, version: (0, 254), air_traffic: 3, phase: LinkPhase::Routes(Routes::default()) };
+    let mut repair = PlayerRepair {
+        player: handle,
+        version: SaveVersion::minor(254),
+        air_traffic: 3,
+        phase: LinkPhase::Routes(Routes::default()),
+    };
     assert!(matches!(repair.advance(&mut world), RepairCallback::Blink));
     assert_eq!(repair.air_traffic, OK);
     let lists = world.player_by_handle(handle).unwrap().lists.as_ref().unwrap();

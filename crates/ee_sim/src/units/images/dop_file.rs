@@ -2,6 +2,7 @@
 //! The saved tail follows the base record and transform; pre-0xe6 saves omit the foundation byte.
 
 use crate::ids::{DoppelgangerId, GraphicObjectHandle, PlayerHandle, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::units::dop_records::{Appearance, ImageEdit, Observation, RecordUpdate};
 use crate::units::obj_fields::{EeUnitsComplexDopFields, ImageLink};
 use crate::units::rec;
@@ -18,7 +19,7 @@ pub(super) struct NativeImage {
     pub(super) installed: Option<DoppelgangerId>,
 }
 
-pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'static str> {
+pub(super) fn read_image(input: &mut &[u8], tile: u32, version: SaveVersion) -> Result<NativeImage, &'static str> {
     use super::save_prim::NativeFields;
     let mut file = NativeFields(input);
     let complex = file.flag()?;
@@ -36,11 +37,12 @@ pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'
                 .map_err(|_| "invalid native image transform")?,
             ..Default::default()
         };
-        let (major, minor) = crate::save_versions::CURRENT;
-        read_fixed_tail(&mut fields, &mut state, major, minor).map_err(|_| "invalid native image tail")?;
-        for angles in part_lists(&mut state) {
-            for _ in 0..file.number()? {
-                angles.push(f32::from_bits(file.number()?));
+        read_fixed_tail(&mut fields, &mut state, version).map_err(|_| "invalid native image tail")?;
+        if version.has(SaveFeature::RememberedParts) {
+            for angles in part_lists(&mut state) {
+                for _ in 0..file.number()? {
+                    angles.push(f32::from_bits(file.number()?));
+                }
             }
         }
         let model = std::mem::take(&mut state.model).saved();
@@ -70,12 +72,7 @@ impl NativeImage {
 
 /// Read the base and optional complex fields under the tile loader's borrow.
 /// The manager still registers the image for repair after a short read.
-pub(super) fn load(
-    world: &mut crate::World,
-    image: DoppelgangerId,
-    file: &mut impl FieldIo,
-    (major, minor): (u32, u32),
-) {
+pub(super) fn load(world: &mut crate::World, image: DoppelgangerId, file: &mut impl FieldIo, version: SaveVersion) {
     let (status, tail) = super::dm_dop::load(world, image, file);
     if status.is_err() {
         return;
@@ -86,7 +83,7 @@ pub(super) fn load(
     if let Ok(t) = ee_data::value_codecs::transform_read(file) {
         fields.transformation = t;
     }
-    let _ = read_tail(file, &mut fields, major, minor);
+    let _ = read_tail(file, &mut fields, version);
     ImageEdit::Model(fields).apply(world, image);
 }
 
@@ -99,11 +96,10 @@ fn part_lists(r: &mut EeUnitsComplexDopFields) -> [&mut Vec<f32>; 3] {
 fn read_tail(
     file: &mut impl FieldIo,
     r: &mut EeUnitsComplexDopFields,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> ee_base::fs::Result<()> {
-    read_fixed_tail(file, r, major, minor)?;
-    if crate::save_versions::EESaveHasRememberedParts(major, minor) {
+    read_fixed_tail(file, r, version)?;
+    if version.has(SaveFeature::RememberedParts) {
         for angles in part_lists(r) {
             for _ in 0..file.read_u32()? {
                 angles.push(file.read_f32()?);
@@ -118,8 +114,7 @@ fn read_tail(
 fn read_fixed_tail(
     file: &mut impl FieldIo,
     r: &mut EeUnitsComplexDopFields,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> ee_base::fs::Result<()> {
     let model = file.read_i32();
     r.model = ImageLink::Saved(*model.as_ref().unwrap_or(&0) as u32);
@@ -130,7 +125,7 @@ fn read_fixed_tail(
     r.scale = file.read_f32()?;
     r.tile_x = file.read_i32()?;
     r.tile_y = file.read_i32()?;
-    if major == 0 && minor < 0xe6 {
+    if version < SaveVersion::minor(230) {
         return Ok(());
     }
     r.is_foundation = file.read_u8()? != 0;

@@ -9,6 +9,7 @@ use super::resource_center::*;
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use ee_data::known;
 
 fn center(h: &mut Fake, units: &[UnitHandle], main: Option<UnitHandle>, active: bool) -> CenterHandle {
@@ -173,7 +174,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     record.rts.num_players = 2;
     record.rts.players[1] = Some(world.player_by_handle(player).unwrap().handle());
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&record).fixture_records());
-    assert_eq!(restore_all(&mut world, player, (1, 1)), 3);
+    assert_eq!(restore_all(&mut world, player, crate::save_versions::SaveVersion::new(1, 1)), 3);
     let centers = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers;
     assert_eq!(centers[0].units, [resource]);
     assert_eq!(centers[0].main, building);
@@ -190,7 +191,8 @@ fn capture_load_before_listing_even_on_short_read() {
     let minor = CP_ACTIVE_FLAG_VERSION;
     let mut bytes = Bytes::default();
     bytes.u32(2).u32(7).u32(9).u32(42).b(true);
-    let (r, c) = super::lists::load(0, minor, &mut test_file::file(&mut bytes), |word| words.push(word));
+    let (r, c) =
+        super::lists::load(SaveVersion::minor(minor), &mut test_file::file(&mut bytes), |word| words.push(word));
     assert_eq!(r, OK);
     assert_eq!(c, CpCenter { units: vec![7, 9], main: 42, active: true });
     assert_eq!(words, [0, minor, 0, 2, 7, 9, 42, 1]);
@@ -198,8 +200,21 @@ fn capture_load_before_listing_even_on_short_read() {
     words.clear();
     let mut short = Bytes::default();
     short.u32(2).u32(7);
-    let (r, c) = super::lists::load(0, minor, &mut test_file::file(&mut short), |word| words.push(word));
+    let (r, c) =
+        super::lists::load(SaveVersion::minor(minor), &mut test_file::file(&mut short), |word| words.push(word));
     assert_eq!(r, 0xa);
     assert_eq!(c, CpCenter { units: vec![7], ..Default::default() });
     assert_eq!(words, [0, minor, 0xa, 1, 7, u32::MAX, 2]);
+}
+
+#[test]
+fn the_centre_capture_reports_both_words_but_only_the_minor_selects_the_active_flag() {
+    let version = SaveVersion::new(1, CP_ACTIVE_FLAG_VERSION - 1);
+    let mut words = Vec::new();
+    let mut bytes = Bytes::default();
+    bytes.u32(0).u32(17).b(true);
+    let (r, _) = super::lists::load(version, &mut test_file::file(&mut bytes), |word| words.push(word));
+    assert_eq!(r, OK);
+    assert_eq!(bytes.at, 8);
+    assert_eq!(words, [1, version.minor, 0, 0, 17, 2]);
 }

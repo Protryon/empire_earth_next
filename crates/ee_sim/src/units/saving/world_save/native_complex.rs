@@ -1,6 +1,7 @@
 //! Complex unit staging for saved unit goals. Read through
 //! the live section without publishing a unit, starting its action, or
 //! looking up another unit before all of the saved IDs have been decoded.
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::{
@@ -16,7 +17,6 @@ use crate::{
         rust_goal::{GoalBase, Held},
         save_prim::{NativeFields, Primitive, SaveIo},
         unit_load::{self, Loader, SavedPose},
-        unit_save::EeUnitsUnitSaveIn,
         waypoints::{EeUnitsWaypoint, EeUnitsWaypoints},
     },
     world::{unit::PendingComplexUnitRefs, unit_fields::EeUnitsComplexUnitFields, Unit},
@@ -50,7 +50,7 @@ fn point(file: &mut NativeFields<'_>) -> Result<[f32; 3], &'static str> {
 impl NativeQueue {
     // Stage only the layouts present in current native files. Unlike goal
     // creation in the game this cannot retain units or start their actions.
-    fn read(file: &mut NativeFields<'_>, version: (u32, u32)) -> Result<Self, &'static str> {
+    fn read(file: &mut NativeFields<'_>, version: SaveVersion) -> Result<Self, &'static str> {
         let mut goals = Vec::new();
         for _ in 0..file.number()? {
             let [kind] = file.take().ok_or("missing native goal type")?;
@@ -62,12 +62,8 @@ impl NativeQueue {
                 b1d: file.flag()?,
                 start_time: file.number()?,
                 creation_time: file.number()?,
-                path_attempts: if crate::save_versions::EESaveHasGoalPathAttempts(version.0, version.1) {
-                    file.number()? as i32
-                } else {
-                    0
-                },
-                inactive: crate::save_versions::EESaveHasInactiveGoals(version.0, version.1) && file.flag()?,
+                path_attempts: if version.has(SaveFeature::GoalPathAttempts) { file.number()? as i32 } else { 0 },
+                inactive: version.has(SaveFeature::InactiveGoals) && file.flag()?,
             };
             let kind = EEUnitGoalKind::from_id(kind.into()).ok_or("unsupported active native goal")?;
             let order = match kind {
@@ -139,7 +135,7 @@ struct Stage<'a> {
     pose: Option<SavedPose>,
     path: Option<[i32; 2]>,
     queues: Vec<NativeQueue>,
-    version: (u32, u32),
+    version: SaveVersion,
 }
 
 impl Stage<'_> {
@@ -278,8 +274,8 @@ impl Loader for Stage<'_> {
 impl NativeComplex {
     /// Decode immediately after a complex [super::NativeUnitBase]. Preserve
     /// the input on unsupported goal records and malformed sections.
-    pub fn read(bytes: &mut &[u8], version: (u32, u32), sim_world: &mut crate::World) -> Result<Self, &'static str> {
-        if !((0, 283)..=crate::save_versions::CURRENT).contains(&version) {
+    pub fn read(bytes: &mut &[u8], version: SaveVersion, sim_world: &mut crate::World) -> Result<Self, &'static str> {
+        if !super::NativeHeader::supports(version) {
             return Err("unsupported unit version");
         }
         let mut reader = Stage {
@@ -297,8 +293,7 @@ impl NativeComplex {
         // heading and class-dependent reset inputs, so no draw is needed.
         crate::units::unit_bulk::reset(&mut unit.complex, &Default::default());
         unit.waypoints = Some(Box::default());
-        let input = EeUnitsUnitSaveIn { major: version.0, minor: version.1, live_state: 1, running_state: 1 };
-        let status = unit_load::complex_load_rest(&mut reader, &mut unit.complex, &input, 0, None, sim_world);
+        let status = unit_load::complex_load_rest(&mut reader, &mut unit.complex, version, 0, None, sim_world);
         if let Some(error) = reader.error {
             return Err(error);
         }
@@ -371,7 +366,7 @@ mod tests {
             words(&mut bytes, &[45, 100]);
             bytes.push(1);
             let mut file = NativeFields(&bytes);
-            let queue = NativeQueue::read(&mut file, (0, minor)).unwrap();
+            let queue = NativeQueue::read(&mut file, SaveVersion::minor(minor)).unwrap();
             assert!(file.0.is_empty());
             assert_eq!(queue.timer, GoalTimer { start: 45, time: 100, started: true });
             assert_eq!(queue.goals[0].0.path_attempts, if minor >= 284 { 7 } else { 0 });
@@ -381,7 +376,10 @@ mod tests {
             let NativeOrder::Attack(attack) = &queue.goals[1].1 else { panic!() };
             assert_eq!((attack.saved, attack.sidestep), (Some(SavedAttack { target: 88, attacker: 31 }), 4));
             bytes[4] = 255;
-            assert_eq!(NativeQueue::read(&mut NativeFields(&bytes), (0, minor)), Err("unsupported active native goal"));
+            assert_eq!(
+                NativeQueue::read(&mut NativeFields(&bytes), SaveVersion::minor(minor)),
+                Err("unsupported active native goal")
+            );
         }
     }
 
@@ -415,7 +413,7 @@ mod tests {
         }
         bytes.extend([0; 9]);
         let mut file = NativeFields(&bytes);
-        let queue = NativeQueue::read(&mut file, (0, 285)).unwrap();
+        let queue = NativeQueue::read(&mut file, SaveVersion::minor(285)).unwrap();
         assert!(file.0.is_empty());
         let NativeOrder::Gather(g) = &queue.goals[0].1 else { panic!() };
         assert_eq!((g.resource, g.storage), (Held::Saved(42), Held::Saved(u32::MAX)));
@@ -436,7 +434,10 @@ mod tests {
         let mut data = vec![0; 16 + 12 + 64 + 1 + 4 + 4 + 24 + 8 + 28];
         data.extend(u32::MAX.to_le_bytes());
         let mut input = data.as_slice();
-        assert_eq!(NativeComplex::read(&mut input, (0, 285), sim_world).err(), Some("invalid turret count"));
+        assert_eq!(
+            NativeComplex::read(&mut input, SaveVersion::minor(285), sim_world).err(),
+            Some("invalid turret count")
+        );
         assert_eq!(input, data);
     }
 }
