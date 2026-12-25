@@ -17,7 +17,9 @@ panel = confirm.panel
 audit = panel.audit
 BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua",),
              "scopepost": ("units.lua", "siege.lua"), "safeplant": ("units.lua", "siege.lua"),
-             "catSight": ("units.lua", "siege.lua"),
+             "catSight": ("units.lua", "siege.lua"), "wideStep": ("units.lua", "siege.lua"),
+             "fieldPost": ("siege.lua",), "fieldShelter": ("siege.lua", "lib/groups.lua"),
+             "holdLine": ("siege.lua", "lib/groups.lua"),
              "standoff": ("units.lua", "siege.lua", "lib/groups.lua"),
              "bothorders": ("units.lua", "siege.lua", "lib/groups.lua")}
 

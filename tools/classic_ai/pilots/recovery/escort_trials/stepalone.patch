@@ -1,0 +1,20 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -101,15 +101,12 @@
+     local dx, dy = from.x-t.x, from.y-t.y
+     local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
+     local reach = range/100 - 0.65
+-    -- The combat reach check for a projectile adds the attacker's
+-    -- collision radius. A guard tower's radius is one tile.
+-    local offset = t.type:find("^b_guard_tower_") and 100 or 50
+-    local defs = G.defences_near(t.x, t.y, 26, 1)
++    local defs = G.defences_near(t.x, t.y, 26, 0)
+     for _, side in ipairs({0, 1, -1, 2, -2}) do
+         local x = t.x + round((dx*reach - dy*side)/dist)
+         local y = t.y + round((dy*reach + dx*side)/dist)
+         local dd = d2(x, y, t.x, t.y)*10000
+-        if dd < range*range and dd > ((t.range or 0)+offset)^2 and not G.defended(defs, x, y) then
++        if dd < range*range and dd > ((t.range or 0)+50)^2 and not G.defended(defs, x, y) then
+             local tile = ai.tile(x, y)
+             if tile and tile.explored and ai.reach(gun.x, gun.y, x, y) then return x, y end
+         end

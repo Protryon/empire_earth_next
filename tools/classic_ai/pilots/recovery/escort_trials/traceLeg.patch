@@ -1,0 +1,18 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -436,8 +436,13 @@
+     for _, u in ipairs(recs) do
+         if h.waiting[u.id] and not G.committed[u.id] then
+             local moving = u.action == "move"
+-            if (moving and u.tx and near(u.tx, u.ty, h.x, h.y, 2))
+-                    or (not moving and u.action ~= "attack" and near(u.x, u.y, h.x, h.y, 3)) then
++            local covered = (moving and u.tx and near(u.tx, u.ty, h.x, h.y, 2))
++                    or (not moving and u.action ~= "attack" and near(u.x, u.y, h.x, h.y, 3))
++            print(string.format("classic_lua fort.reposition group=%d hit=%d hp=%d from=%d,%d gun=%d"
++                .. " action=%s goal=%d,%d at=%d,%d target=%d stalled=%d covered=%d incoming=%d",
++                g.id, u.id, u.hp, u.x, u.y, gun.id, u.action or "-", u.tx or -1, u.ty or -1,
++                h.x, h.y, h.id, u.stalled and 1 or 0, covered and 1 or 0, hits and hits[u.id] or 0))
++            if covered then
+                 G.committed[u.id] = true
+             else
+                 pull[#pull+1] = u.id

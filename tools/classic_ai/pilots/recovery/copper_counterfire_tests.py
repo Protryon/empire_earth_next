@@ -88,13 +88,22 @@ class Combat(unittest.TestCase):
         self.assertEqual(set(changed), set(cf.BASELINES["bothorders"]))
         original, changed = cf.policies("bothorders", "rescue", ("siege.lua",), 1, False, True)
         self.assertEqual(original, changed)
-        for base in ("scopepost", "catSight"):
+        for base in ("scopepost", "catSight", "wideStep"):
             original, changed = cf.policies(base, "safeplant", ("siege.lua",), 5, False, True)
             self.assertEqual(original, ("units.lua", "siege.lua"))
             self.assertEqual(original, changed)
         parts = ("siege.lua", "lib/groups.lua")
         original, changed = cf.policies("scopepost", "standoff", parts, 5, False, True)
         self.assertEqual(changed, original + ("lib/groups.lua",))
+        original, changed = cf.policies("fieldPost", "holdLine", parts, 0, False, True)
+        self.assertEqual(original, ("siege.lua",))
+        self.assertEqual(changed, ("siege.lua", "lib/groups.lua"))
+        for name in ("fieldShelter", "holdLine"):
+            original, changed = cf.policies(name, "escort", ("siege.lua",), 0, False, True)
+            self.assertEqual(original, ("siege.lua", "lib/groups.lua"))
+            self.assertEqual(original, changed)
+            with self.assertRaisesRegex(ValueError, "existing siege module"):
+                cf.policies(name, "escort", parts, 0, False, True)
         with self.assertRaisesRegex(ValueError, "existing siege module"):
             cf.policies("standoff", "other", parts, 5, False, True)
         for base, names, start in (("livegun", ("siege.lua",), False),

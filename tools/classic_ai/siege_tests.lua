@@ -96,6 +96,134 @@ assert(not S.raid_goal(g, view.time))
 next_step(1000)
 assert(not S.battery(g, army, view) and not next(orders))
 
+-- Projectile reach includes the firing tower's collision radius.
+-- This diagonal used to order the gun within sqrt(45) tiles of
+-- a six-tile tower. With no safe tile, let the attack approach.
+reset()
+army[1].range = 700
+local diagonal = tower(20, 20)
+diagonal.y = 15
+assert(S.battery(g, army, view) == "hold")
+assert(orders[1].command == "attack" and orders[1].target == diagonal.id)
+assert(not g.line.px)
+
+-- Check the advance from eight bearings. If the AI picks an
+-- intermediate post, the gun can shoot from outside tower range.
+local posts = 0
+for _, offset in ipairs({{10,0},{10,5},{0,10},{-5,10},{-10,0},{-10,-5},{0,-10},{5,-10}}) do
+    reset()
+    local t = tower(20, army[1].x+offset[1])
+    t.y = army[1].y+offset[2]
+    assert(S.battery(g, army, view) == "hold")
+    if orders[1].command == "move" then
+        posts = posts+1
+        local distance2 = (orders[1].target-t.x)^2 + (orders[1].y-t.y)^2
+        assert(distance2 > 49 and distance2 < 64)
+    else
+        assert(orders[1].command == "attack" and orders[1].target == t.id)
+    end
+end
+assert(posts > 0)
+
+-- Even a good angle on the visible tower can be covered by
+-- another remembered tower.
+reset()
+covered = true
+local second = tower(20, 20)
+assert(S.battery(g, army, view) == "hold")
+assert(not g.line.px and orders[1].command == "attack" and orders[1].target == second.id)
+
+
+-- A close sortie interrupts the coordinated shot. Only the soldier
+-- hit by the tower should withdraw. The escort can still fight.
+reset()
+local post = tower(20, 17)
+local sortie = enemy(21, 12, "soldier", "cav03_horseman", 100)
+view.guard_hits = {[2]=post.id}
+-- The other soldiers are already engaging the rider. The group
+-- can advance towards it while the gun stands and fires.
+for i=2,6 do
+    army[i].action, army[i].target = "attack", sortie.id
+    g.aims[i] = sortie.id
+end
+G.committed[4] = true
+G.step(view, mem, nil, true, S)
+assert(orders[2].forced and orders[2].target < 10 and G.committed[2])
+assert(not g.aims[2] and not orders[4])
+assert(orders[1].command == "attack" and orders[1].target == sortie.id and G.committed[1])
+assert(orders[3].command == "move" and orders[3].target == sortie.x and not orders[3].forced)
+
+-- A forced move to cover must survive the next group step. Once in
+-- position, wait for the gun. A new order to leave cover must be stopped.
+local x, y = orders[2].target, orders[2].y
+next_step(1000)
+army[2].action, army[2].tx, army[2].ty = "move", x, y
+S.escort(g, army, mem, {}, view)
+assert(G.committed[2] and not orders[2])
+next_step(1000)
+army[2].x, army[2].y, army[2].action = x, y, "idle"
+S.escort(g, army, mem, {}, view)
+assert(G.committed[2] and not orders[2])
+next_step(1000)
+army[2].action, army[2].tx = "move", 21
+S.escort(g, army, mem, {}, view)
+assert(G.committed[2] and orders[2].forced and orders[2].target == x)
+next_step(5000)
+S.escort(g, army, mem, {}, view)
+assert(not G.committed[2] and not orders[2] and not g.shelter)
+
+-- Cover ends on a new task, a changed destination or loss of the gun.
+for _, change in ipairs({
+    function() g.task = "raid" end, function() g.x = g.x+1 end,
+    function() army[1].type = "inf02_spearman" end,
+}) do
+    reset()
+    g.task = "push"
+    view.guard_hits = {[2]=tower(20, 17).id, [3]=20}
+    S.escort(g, army, mem, {}, view)
+    assert(orders[2].forced and orders[3].forced and not orders[5])
+    next_step(1000)
+    change()
+    S.escort(g, army, mem, {}, view)
+    assert(not G.committed[2] and not next(orders) and not g.shelter)
+end
+
+-- An unusable or distant gun, a friendly or hidden tower, a defensive
+-- assignment and a rejected order cannot take a soldier out of the fight.
+for _, change in ipairs({
+    function() army[1].range = 600 end,
+    function() army[1].x = 35 end,
+    function() G.committed[1] = true end,
+    function() actors[20].player = 1 end,
+    function() actors[20] = nil end,
+    function() g.task = "defend" end,
+    function() g.sea = true end,
+    function() ai.reach = function() return false end end,
+    function() ai.move = function() return "fail" end end,
+}) do
+    reset()
+    local move, reach = ai.move, ai.reach
+    view.guard_hits = {[2]=tower(20, 17).id}
+    change()
+    S.escort(g, army, mem, {}, view)
+    assert(not G.committed[2] and not next(orders))
+    ai.move, ai.reach = move, reach
+end
+
+-- Once the firing tower leaves sight a ship can be the only
+-- remaining target. The retreat still has its own destination.
+reset()
+view.guard_hits = {[2]=tower(20,17).id}
+S.escort(g, army, mem, {}, view)
+local px, py = orders[2].target, orders[2].y
+next_step(1000)
+army[2].action, army[2].tx, army[2].ty = "move", px, py
+actors[20], seen = nil, {}
+enemy(21,12,"ship","ship_war01",400)
+G.step(view, mem, nil, true, S)
+assert(G.committed[2] and not orders[2], "ship overrode shelter")
+assert(orders[3] and orders[3].command=="move")
+
 -- A stray hit does not make a gun pace. At half health under
 -- sustained tower fire it moves away once, then resumes its shot.
 reset()

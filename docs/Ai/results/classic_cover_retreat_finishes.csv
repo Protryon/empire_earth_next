@@ -1,0 +1,5 @@
+seed,seat,offset,policy,final_result,final_ms,verified_events,verified_ticks
+1842,2,1,livegun,win,11121386,58156,10544
+1844,1,10,livegun,win,9539636,66309,10544
+1846,2,5,safeplant,win,10661396,67038,10544
+1846,2,10,livegun,win,9126671,77799,10544
