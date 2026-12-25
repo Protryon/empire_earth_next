@@ -2,7 +2,7 @@
 //! The scenario receives edits on store, including before stepping or changing an operator.
 //!
 //! A host call can come back into the screen (an operator combo's selection changes the operator): it is only used
-//! through `&self`; the rows' first indexes are atomic.
+//! through `&self`; each list keeps its first row in a Cell.
 
 use std::cell::Cell;
 
@@ -107,17 +107,6 @@ pub struct ClauseRow {
     pub slot: usize,
 }
 
-impl ClauseRow {
-    /// The two lists' rows have their controls one after the other from `conditions` and `effects` on.
-    fn from_control(id: u32, conditions: u32, effects: u32) -> Option<Self> {
-        let row = |list, first| {
-            let slot = id.checked_sub(first).filter(|&slot| slot < 2)? as usize;
-            Some(ClauseRow { list, slot })
-        };
-        row(TriggerList::Conditions, conditions).or_else(|| row(TriggerList::Effects, effects))
-    }
-}
-
 /// Where a list's shown rows go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepTo {
@@ -149,17 +138,6 @@ pub enum ClauseEdit {
     /// The condition or effect of the line.
     Target(ClauseRow, u32),
     Operator(ClauseRow, Join),
-}
-
-impl ClauseEdit {
-    /// A line picked in a row's combo box; the operators' have And and Or.
-    pub fn from_combo(id: u32, line: u32) -> Option<Self> {
-        if let Some(row) = ClauseRow::from_control(id, 0x9ce, 0x9d4) {
-            return Some(Self::Target(row, line));
-        }
-        let row = ClauseRow::from_control(id, 0x9d0, 0x9d6)?;
-        Some(Self::Operator(row, *[Join::And, Join::Or].get(line as usize)?))
-    }
 }
 
 impl TriggerRows {
@@ -213,19 +191,6 @@ pub enum StatementAction {
     Operator(ClauseRow),
     Remove(ClauseRow),
     Step(TriggerList, StepTo),
-}
-
-impl StatementAction {
-    pub fn from_control(id: u32) -> Option<Self> {
-        use TriggerList::{Conditions, Effects};
-        match id {
-            0x9dc => Some(Self::Step(Conditions, StepTo::Back)),
-            0x9dd => Some(Self::Step(Conditions, StepTo::On)),
-            0x9de => Some(Self::Step(Effects, StepTo::Back)),
-            0x9df => Some(Self::Step(Effects, StepTo::On)),
-            _ => ClauseRow::from_control(id, 0x9d8, 0x9da).map(Self::Remove),
-        }
-    }
 }
 
 /// Trigger-level choices, shared with iced and the scripted editor. The duration remains
@@ -622,49 +587,14 @@ mod tests {
         t.activate(&mut h, vec!["Always True".into(), "A".into()], vec!["Do Nothing".into()], sim_world);
         let mut model = t.model.edit();
         let rows = &mut model.trigger_rows;
-        rows.edit(ClauseEdit::from_combo(0x9ce, 1).unwrap());
-        rows.edit(ClauseEdit::from_combo(0x9ce, 9).unwrap());
+        let first = ClauseRow { list: TriggerList::Conditions, slot: 0 };
+        rows.edit(ClauseEdit::Target(first, 1));
+        rows.edit(ClauseEdit::Target(first, 9));
         assert_eq!(rows.conditions[0].target, 1);
         let second = ClauseRow { list: TriggerList::Effects, slot: 1 };
-        let or = ClauseEdit::from_combo(0x9d7, 1).unwrap();
+        let or = ClauseEdit::Operator(second, Join::Or);
         assert_eq!(rows.edit(or), Some(StatementAction::Operator(second)));
         assert_eq!(rows.effects[1].operator, Join::Or);
-    }
-
-    #[test]
-    fn a_control_names_its_row() {
-        use TriggerList::{Conditions, Effects};
-        for (first, list) in [(0x9ce, Conditions), (0x9d4, Effects)] {
-            for slot in 0..2 {
-                let row = ClauseRow { list, slot };
-                let id = first + slot as u32;
-                assert_eq!(ClauseEdit::from_combo(id, 7), Some(ClauseEdit::Target(row, 7)));
-                assert_eq!(ClauseEdit::from_combo(id + 2, 0), Some(ClauseEdit::Operator(row, Join::And)));
-                assert_eq!(ClauseEdit::from_combo(id + 2, 1), Some(ClauseEdit::Operator(row, Join::Or)));
-                assert_eq!(ClauseEdit::from_combo(id + 2, 2), None);
-            }
-        }
-        for id in [0x9cd, 0x9d2, 0x9d3, 0x9d8] {
-            assert_eq!(ClauseEdit::from_combo(id, 0), None);
-        }
-        let remove = |list, slot| Some(StatementAction::Remove(ClauseRow { list, slot }));
-        let step = |list, to| Some(StatementAction::Step(list, to));
-        let actions: Vec<_> = (0x9d7..=0x9e0).map(StatementAction::from_control).collect();
-        assert_eq!(
-            actions,
-            [
-                None,
-                remove(Conditions, 0),
-                remove(Conditions, 1),
-                remove(Effects, 0),
-                remove(Effects, 1),
-                step(Conditions, StepTo::Back),
-                step(Conditions, StepTo::On),
-                step(Effects, StepTo::Back),
-                step(Effects, StepTo::On),
-                None,
-            ]
-        );
     }
 
     #[test]

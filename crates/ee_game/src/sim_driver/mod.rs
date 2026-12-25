@@ -33,6 +33,7 @@ pub mod sed_digest;
 pub mod sed_host;
 pub mod sed_run;
 pub mod sed_steps;
+mod sed_trigger;
 pub mod sim_host;
 pub mod stdio;
 pub(crate) mod unit_sweep;
