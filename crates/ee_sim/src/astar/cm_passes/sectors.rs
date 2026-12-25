@@ -176,7 +176,7 @@ struct GridView<'a> {
 }
 
 impl crate::astar::sub_sector_links::Grid for GridView<'_> {
-    fn id_at(&mut self, x: i32, y: i32) -> u16 {
+    fn id_at(&mut self, tile @ TilePoint { x, y }: TilePoint) -> u16 {
         if let Some(fill) = self.fill {
             return fill.id_at(x, y) as u16;
         }
@@ -184,7 +184,7 @@ impl crate::astar::sub_sector_links::Grid for GridView<'_> {
         if (x as u32) >= r.width || (y as u32) >= r.height {
             return 0;
         }
-        r.sub_sector_id_at_in(self.world, TilePoint { x, y })
+        r.sub_sector_id_at_in(self.world, tile)
     }
     fn present(&mut self, id: u16) -> bool {
         self.r.table_at(EeAStarCmTable::PathSubSectors, id as usize).is_some()
@@ -196,14 +196,12 @@ impl Cm {
         &mut self,
         world: &mut crate::World,
         fill: Option<&EeAStarFlood>,
-        x0: i32,
-        x1: i32,
-        y0: i32,
-        y1: i32,
+        columns: std::ops::Range<i32>,
+        rows: std::ops::Range<i32>,
     ) {
         let mut links = Vec::new();
         let mut view = GridView { world, r: self.rec(), fill };
-        crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
+        crate::astar::sub_sector_links::link_walk(&mut view, columns, rows, &mut links);
         self.rec().apply_links(world.areas_mut(), &links);
     }
 }
@@ -221,6 +219,6 @@ impl Cm {
                 }
             }
         }
-        self.walk(world, Some(&fill.f), 0, sx, 0, sy);
+        self.walk(world, Some(&fill.f), 0..sx, 0..sy);
     }
 }
