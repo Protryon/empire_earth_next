@@ -288,6 +288,7 @@ fn gltf_loaded_directly_renders_on_gpu_with_frame_blending() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
+        commands: &FrameCommands::immediate(),
     };
 
     // Load glTF directly into MeshTable (no model cache meshes)

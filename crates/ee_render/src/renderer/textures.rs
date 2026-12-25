@@ -1,4 +1,5 @@
-//! The renderer's textures: decoded once from the game's PNG files into RGBA images (with their MIP chain), uploaded
+//! The renderer's textures: decoded once from the game's PNG files into RGBA images (with their MIP chain), or a
+//! texture pack's compressed blocks as they are ([`super::texture_blocks`]), uploaded
 //! to the device the first time a pass draws with them, and found again by name. Each is a [`TextureId`] into the
 //! renderer's own table, never an address.
 
@@ -9,6 +10,7 @@ use std::sync::Arc;
 
 use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
+use super::texture_blocks::{BlockLevel, BlockTexture, TextureFile, BLOCK_BYTES};
 use super::texture_files::{self, TextureFiles, TexturePack, TextureRequest};
 use crate::holder::{Held, Holder};
 use crate::scene::draw_names::TextureLoading;
@@ -39,6 +41,13 @@ impl Image {
             height,
             rgba,
         })
+    }
+
+    /// Whether every texel is fully opaque.
+    fn opaque(&self) -> bool {
+        self.rgba
+            .chunks(4096)
+            .all(|texels| texels.as_chunks::<4>().0.iter().fold(255, |all, texel| all & texel[3]) == 255)
     }
 
     /// Sets alpha to 0 for every texel whose RGB exactly matches `rgb` (pointer blue colour key).
@@ -176,18 +185,55 @@ pub struct Texture {
     width: u32,
     height: u32,
     mip_mapped: bool,
+    /// every texel of every level is fully opaque (the pixels never change: a changed picture is another texture)
+    opaque: bool,
     pixels: Pixels,
 }
 
 enum Pixels {
     Decoded(Arc<[Image]>),
+    Blocks(Arc<[BlockLevel]>),
     Uploaded(wgpu::TextureView),
+}
+
+/// A texture's levels on their way to the device.
+enum Levels {
+    Decoded(Arc<[Image]>),
+    Blocks(Arc<[BlockLevel]>),
 }
 
 impl Texture {
     fn new(levels: Vec<Image>) -> Texture {
         let (width, height) = (levels[0].width, levels[0].height);
-        Texture { width, height, mip_mapped: levels.len() > 1, pixels: Pixels::Decoded(levels.into()) }
+        Texture {
+            width,
+            height,
+            mip_mapped: levels.len() > 1,
+            opaque: levels.iter().all(Image::opaque),
+            pixels: Pixels::Decoded(levels.into()),
+        }
+    }
+
+    /// A compressed texture, its blocks kept when `load` can draw them.
+    fn from_blocks(blocks: BlockTexture, load: TextureLoad) -> Texture {
+        match blocks.loaded(load) {
+            Ok(BlockTexture { levels, opaque }) => Texture {
+                width: levels[0].width,
+                height: levels[0].height,
+                mip_mapped: levels.len() > 1,
+                opaque,
+                pixels: Pixels::Blocks(levels.into()),
+            },
+            Err(blocks) => Texture::new(levels(blocks.image(), load)),
+        }
+    }
+
+    /// The first frame of a texture's files.
+    fn from_file(file: TextureFile, load: TextureLoad) -> Option<Texture> {
+        match file {
+            TextureFile::Png(png) => Image::from_png(&png).map(|image| Texture::new(levels(image, load))),
+            TextureFile::Blocks(frames) => frames.into_iter().next().map(|blocks| Texture::from_blocks(blocks, load)),
+        }
     }
 }
 
@@ -456,9 +502,9 @@ pub trait TextureSource: Send + Sync {
     /// The texture pack the player's settings ask for now.
     fn pack(&self) -> TexturePack;
     /// The picture in `file`, exactly this name.
-    fn read(&self, file: &str) -> Option<ee_base::png::PngTexture>;
+    fn read(&self, file: &str) -> Option<TextureFile>;
     /// The picture `name`, or the one with its file name alone.
-    fn picture(&self, name: &str) -> Option<ee_base::png::PngTexture>;
+    fn picture(&self, name: &str) -> Option<TextureFile>;
 }
 
 /// Part of the texture tables, held by this thread until dropped.
@@ -511,29 +557,29 @@ impl TextureLibrary {
     }
 
     /// The picture `name` as its file has it, for a caller that decodes it itself.
-    pub fn picture(&self, name: &str) -> Option<ee_base::png::PngTexture> {
+    pub fn picture(&self, name: &str) -> Option<TextureFile> {
         self.source.as_ref()?.picture(name)
     }
 
     /// Load a model texture. The read which chooses the pack and counts the frames has already
     /// decoded every PNG. Keep those pixels and build MIP chains without blocking draws.
-    fn load_animated(
+    fn load_animated<F: Into<TextureFile>>(
         &self,
         name: &str,
         stage: TextureStage,
         request: &TextureRequest,
         pack: impl FnOnce() -> TexturePack,
-        mut read: impl FnMut(&str) -> Option<ee_base::png::PngTexture>,
+        mut read: impl FnMut(&str) -> Option<F>,
     ) -> Option<AnimatedTextureId> {
         let stem = &name[..texture_files::texture_stem(name.as_bytes())];
         if let Some(id) = self.animated().use_at(stem, stage) {
             return Some(id);
         }
 
-        let mut frames = Vec::new();
+        let mut frames = None;
         let files = texture_files::texture_files(name, request, &pack(), |file| {
-            frames = read(file)?.frames;
-            Some(frames.len() as u32)
+            let read = frames.insert(read(file)?.into());
+            Some(read.frame_count() as u32)
         })?;
         let keys: Vec<_> = files.decode.iter().map(|(file, load)| (file.to_ascii_lowercase(), *load)).collect();
         {
@@ -549,13 +595,18 @@ impl TextureLibrary {
         }
 
         // A grid texture uses just the first frame. Each separate frame has its own load.
-        let mut prepared: Vec<_> = keys
-            .iter()
-            .zip(frames)
-            .map(|((_, load), frame)| {
-                Image::from_frame(Cow::Owned(frame)).map(|image| Texture::new(levels(image, *load)))
-            })
-            .collect();
+        let loads = keys.iter().map(|&(_, load)| load);
+        let mut prepared: Vec<_> = match frames? {
+            TextureFile::Png(png) => loads
+                .zip(png.frames)
+                .map(|(load, frame)| {
+                    Image::from_frame(Cow::Owned(frame)).map(|image| Texture::new(levels(image, load)))
+                })
+                .collect(),
+            TextureFile::Blocks(frames) => {
+                loads.zip(frames).map(|(load, blocks)| Some(Texture::from_blocks(blocks, load))).collect()
+            }
+        };
 
         // Another loader may have won the race or the tables may have been cleared. Never carry
         // IDs across the unlocked interval. Give existing entries priority and count each use.
@@ -639,27 +690,29 @@ impl TextureLibrary {
     }
 
     /// The texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load`: found again when
-    /// asked before (None when it was missing then), else decoded from `read`'s PNG. The tables are free while it is
+    /// asked before (None when it was missing then), else made from `read`'s file. The tables are free while it is
     /// read and decoded.
-    pub fn named(
+    pub fn named<F: Into<TextureFile>>(
         &self,
         name: &str,
         load: TextureLoad,
-        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
+        read: impl FnOnce() -> Option<F>,
     ) -> Option<TextureId> {
-        self.named_as(name, name.to_ascii_lowercase(), load, read, |image| levels(image, load))
+        self.named_as(name, name.to_ascii_lowercase(), load, read, |file| Texture::from_file(file, load))
     }
 
     /// Like [`TextureLibrary::named`], quantizing the texture and its MIP chain to 16-bit `A4R4G4B4` (matching classic
     /// `pixel_depth: 16, has_alpha: true` textures such as space cliffs).
-    pub fn named_a4r4g4b4(
+    pub fn named_a4r4g4b4<F: Into<TextureFile>>(
         &self,
         name: &str,
         load: TextureLoad,
-        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
+        read: impl FnOnce() -> Option<F>,
     ) -> Option<TextureId> {
         let key = format!("{}#a4r4g4b4", name.to_ascii_lowercase());
-        self.named_as(name, key, load, read, |image| levels_a4r4g4b4(image, load))
+        self.named_as(name, key, load, read, |file| {
+            Some(Texture::new(levels_a4r4g4b4(Image::from_png(&file.into_png())?, load)))
+        })
     }
 
     /// Like [`TextureLibrary::named`], but applies an RGB colour key (setting matching texels' alpha to 0).
@@ -671,23 +724,26 @@ impl TextureLibrary {
         read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
     ) -> Option<TextureId> {
         let key = format!("{}#key:{red:02x}{green:02x}{blue:02x}", name.to_ascii_lowercase());
-        self.named_as(name, key, load, read, |image| levels(image.with_color_key([red, green, blue]), load))
+        self.named_as(name, key, load, read, |file| {
+            let image = Image::from_png(&file.into_png())?;
+            Some(Texture::new(levels(image.with_color_key([red, green, blue]), load)))
+        })
     }
 
-    fn named_as(
+    fn named_as<F: Into<TextureFile>>(
         &self,
         name: &str,
         key: String,
         load: TextureLoad,
-        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
-        levels: impl FnOnce(Image) -> Vec<Image>,
+        read: impl FnOnce() -> Option<F>,
+        make: impl FnOnce(TextureFile) -> Option<Texture>,
     ) -> Option<TextureId> {
         let key = (key, load);
         if let Some(id) = self.textures().by_name.get(&key) {
             return *id;
         }
-        let png = read().or_else(|| read_texture_fallback(name));
-        let texture = png.as_ref().and_then(Image::from_png).map(|image| Texture::new(levels(image)));
+        let file = read().map(Into::into).or_else(|| read_texture_fallback(name).map(Into::into));
+        let texture = file.and_then(make);
         // another thread may have loaded it meanwhile: its texture stays
         let mut textures = self.textures();
         let Textures { table, by_name } = &mut *textures;
@@ -703,30 +759,33 @@ impl TextureLibrary {
         ids: impl IntoIterator<Item = Option<TextureId>>,
     ) -> TextureViews {
         let mut views = HashMap::new();
-        let mut new: Vec<(TextureId, Arc<[Image]>, bool)> = Vec::new();
+        let mut new: Vec<(TextureId, Levels, Sampled)> = Vec::new();
         {
             let textures = self.textures();
             for id in ids.into_iter().flatten() {
                 let Entry::Vacant(entry) = views.entry(id) else { continue };
                 let Some(texture) = textures.table.get(id) else { continue };
+                let sampled = Sampled { mip_mapped: texture.mip_mapped, opaque: texture.opaque };
                 match &texture.pixels {
-                    Pixels::Uploaded(view) => drop(entry.insert((view.clone(), texture.mip_mapped))),
-                    Pixels::Decoded(_) if new.iter().any(|(other, ..)| *other == id) => {}
-                    Pixels::Decoded(levels) => new.push((id, Arc::clone(levels), texture.mip_mapped)),
+                    Pixels::Uploaded(view) => drop(entry.insert((view.clone(), sampled))),
+                    _ if new.iter().any(|(other, ..)| *other == id) => {}
+                    Pixels::Decoded(levels) => new.push((id, Levels::Decoded(Arc::clone(levels)), sampled)),
+                    Pixels::Blocks(levels) => new.push((id, Levels::Blocks(Arc::clone(levels)), sampled)),
                 }
             }
         }
         if !new.is_empty() {
-            let uploaded: Vec<_> = new
-                .into_iter()
-                .map(|(id, levels, mip_mapped)| (id, upload(device, queue, &levels), mip_mapped))
-                .collect();
+            let upload = |levels| match levels {
+                Levels::Decoded(levels) => upload(device, queue, &levels),
+                Levels::Blocks(levels) => upload_blocks(device, queue, &levels),
+            };
+            let uploaded: Vec<_> = new.into_iter().map(|(id, levels, sampled)| (id, upload(levels), sampled)).collect();
             let mut textures = self.textures();
-            for (id, view, mip_mapped) in uploaded {
+            for (id, view, sampled) in uploaded {
                 if let Some(texture) = textures.table.get_mut(id) {
                     texture.pixels = Pixels::Uploaded(view.clone());
                 }
-                views.insert(id, (view, mip_mapped));
+                views.insert(id, (view, sampled));
             }
         }
         TextureViews(views)
@@ -738,8 +797,15 @@ impl TextureLibrary {
     }
 }
 
+/// What a pass knows of a texture it samples.
+#[derive(Clone, Copy)]
+struct Sampled {
+    mip_mapped: bool,
+    opaque: bool,
+}
+
 /// The views a pass draws with, its own: a texture dropped from the library meanwhile is still drawn.
-pub struct TextureViews(HashMap<TextureId, (wgpu::TextureView, bool)>);
+pub struct TextureViews(HashMap<TextureId, (wgpu::TextureView, Sampled)>);
 
 impl TextureViews {
     /// The view of `texture` (None: untextured, or a stale id).
@@ -749,38 +815,83 @@ impl TextureViews {
 
     /// Whether `texture` has a MIP chain.
     pub fn mip_mapped(&self, texture: Option<TextureId>) -> bool {
-        texture.and_then(|id| self.0.get(&id)).is_some_and(|(_, mip_mapped)| *mip_mapped)
+        texture.and_then(|id| self.0.get(&id)).is_some_and(|(_, sampled)| sampled.mip_mapped)
+    }
+
+    /// Whether every texel a draw with `texture` samples is fully opaque (without a view it samples white).
+    pub fn opaque(&self, texture: Option<TextureId>) -> bool {
+        texture.and_then(|id| self.0.get(&id)).is_none_or(|(_, sampled)| sampled.opaque)
     }
 }
 
 /// The levels as an RGBA texture on the device.
 fn upload(device: &wgpu::Device, queue: &wgpu::Queue, levels: &[Image]) -> wgpu::TextureView {
-    let top = &levels[0];
+    let levels = levels.iter().map(|l| DeviceLevel {
+        size: (l.width, l.height),
+        bytes: &l.rgba,
+        bytes_per_row: l.width * 4,
+        rows: l.height,
+    });
+    upload_as(device, queue, wgpu::TextureFormat::Rgba8Unorm, levels)
+}
+
+/// The levels as a BC7 texture on the device; decoded first for one that has no BC7.
+fn upload_blocks(device: &wgpu::Device, queue: &wgpu::Queue, levels: &[BlockLevel]) -> wgpu::TextureView {
+    if !device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
+        let decoded: Vec<_> = levels.iter().map(BlockLevel::image).collect();
+        return upload(device, queue, &decoded);
+    }
+    // (a copy is of whole blocks, past the edge of a level that is not)
+    let levels = levels.iter().map(|l| DeviceLevel {
+        size: (l.width.next_multiple_of(4), l.height.next_multiple_of(4)),
+        bytes: &l.blocks,
+        bytes_per_row: l.width.div_ceil(4) * BLOCK_BYTES as u32,
+        rows: l.height.div_ceil(4),
+    });
+    upload_as(device, queue, wgpu::TextureFormat::Bc7RgbaUnorm, levels)
+}
+
+/// One level as the device copies it: its size, its bytes, those of a row (of texels or blocks) and the rows.
+struct DeviceLevel<'a> {
+    size: (u32, u32),
+    bytes: &'a [u8],
+    bytes_per_row: u32,
+    rows: u32,
+}
+
+fn upload_as<'a>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    format: wgpu::TextureFormat,
+    levels: impl ExactSizeIterator<Item = DeviceLevel<'a>>,
+) -> wgpu::TextureView {
+    let mut levels = levels.peekable();
+    let (width, height) = levels.peek().map_or((1, 1), |top| top.size);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("renderer texture"),
-        size: wgpu::Extent3d { width: top.width, height: top.height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         mip_level_count: levels.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    for (level, image) in levels.iter().enumerate() {
+    for (mip_level, level) in (0..).zip(levels) {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,
-                mip_level: level as u32,
+                mip_level,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &image.rgba,
+            level.bytes,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(image.width * 4),
-                rows_per_image: Some(image.height),
+                bytes_per_row: Some(level.bytes_per_row),
+                rows_per_image: Some(level.rows),
             },
-            wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 },
+            wgpu::Extent3d { width: level.size.0, height: level.size.1, depth_or_array_layers: 1 },
         );
     }
     texture.create_view(&wgpu::TextureViewDescriptor::default())

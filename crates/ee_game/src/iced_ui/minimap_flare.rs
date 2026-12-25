@@ -50,9 +50,10 @@ impl Sprite {
 
 #[cfg(not(test))]
 pub(crate) fn load(library: &ee_render::renderer::textures::TextureLibrary) {
+    use ee_render::renderer::texture_blocks::TextureFile;
     // the texture pack's flare while the pack is on (drawn at the same 16 logical pixels: only sharper)
     let sprite = crate::gamecpp::preferences::pack_texture_png("textures\\Flare")
-        .or_else(|| library.picture("textures\\Flare"))
+        .or_else(|| library.picture("textures\\Flare").map(TextureFile::into_png))
         .and_then(|texture| texture.frames.into_iter().next())
         .and_then(Sprite::new);
     mailbox(|m| m.minimap_flare = sprite);

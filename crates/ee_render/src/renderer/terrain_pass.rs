@@ -8,15 +8,22 @@
 //! the texture modulating the corner colour (colour and alpha), linear vertex fog over the view's depth, and
 //! Direct3D 7's pixel centres. The corner colour is made as the classic vertex's bytes (`lrintf(c * 255)`). The
 //! water's are the same but for the depth: tested, not written (`EEROWater::RenderScene`'s z test only).
+//!
+//! Most of the terrain is a tile's base layer: alpha 1 at every corner under a texture without alpha. The long stretches
+//! of it are drawn at their place in the order by a pipeline without blending ([`stretches`]): the same picture, and a
+//! GPU that draws in tiles need not shade what a later opaque draw covers.
 
 use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::{Arc, Weak};
 
 use wgpu::util::DeviceExt;
 
+use super::pipelines::Pipelines;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
-use super::terrain::{uniforms, PointRect, TerrainDraw, TerrainSampler};
-use super::textures::TextureLibrary;
+use super::terrain::{uniforms, MaterialDraw, PointRect, TerrainCorner, TerrainDraw, TerrainSampler, WindowUpload};
+use super::textures::{TextureId, TextureLibrary};
 
 const SHADER: &str = r#"
 struct Terrain {
@@ -43,7 +50,8 @@ struct In {
 };
 
 struct Out {
-    @builtin(position) position: vec4<f32>,
+    // invariant: a border tile blended over its base layer passes the depth test at the same depth
+    @invariant @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) fog: f32,
@@ -112,6 +120,12 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     let c = textureSampleBias(tex, smp, in.uv, in.lod_bias) * in.color;
     return vec4<f32>(mix(u.fog_color.rgb, c.rgb, in.fog), c.a);
 }
+
+@fragment
+fn fs_opaque(in: Out) -> @location(0) vec4<f32> {
+    let c = textureSampleBias(tex, smp, in.uv, in.lod_bias).rgb * in.color.rgb;
+    return vec4<f32>(mix(u.fog_color.rgb, c, in.fog), 1.0);
+}
 "#;
 
 /// A texture of the points' kind: RGBA 32-bit floats, read with `textureLoad`.
@@ -151,6 +165,8 @@ fn write_rect(queue: &wgpu::Queue, texture: &wgpu::Texture, rect: PointRect, tex
 pub(crate) enum Kind {
     /// the terrain: depth LESS_EQUAL, written
     Terrain,
+    /// the terrain where its alpha is 1: as [`Kind::Terrain`], replace blend
+    Opaque,
     /// the highlights: no depth test, not written
     Highlight,
     /// the water: depth LESS_EQUAL, not written
@@ -163,7 +179,7 @@ impl Kind {
     /// Whether it writes depth, and its depth test.
     pub(crate) fn depth(self) -> (bool, wgpu::CompareFunction) {
         match self {
-            Kind::Terrain => (true, wgpu::CompareFunction::LessEqual),
+            Kind::Terrain | Kind::Opaque => (true, wgpu::CompareFunction::LessEqual),
             Kind::Highlight => (false, wgpu::CompareFunction::Always),
             Kind::Water => (false, wgpu::CompareFunction::LessEqual),
             Kind::Grid => (false, wgpu::CompareFunction::Less),
@@ -183,19 +199,133 @@ struct Grid {
     size: (u32, u32),
     points: wgpu::Texture,
     window: wgpu::Texture,
+    /// what the window texture was last written with
+    written: WindowUpload,
+}
+
+/// The corners a pass drew last, on the device. The same allocation has the same corners (the weak reference keeps the
+/// address from being used again, and [`std::sync::Arc`] gives nobody a corner to change while there is one).
+#[derive(Default)]
+struct KeptCorners {
+    corners: Weak<Vec<TerrainCorner>>,
+    /// the draws the buffer and `stretches` were made for, and whether each one's texture is opaque
+    draws: Vec<(Range<u32>, bool, bool)>,
+    buffer: Option<wgpu::Buffer>,
+    /// each draw's [`stretches`]
+    stretches: Vec<Vec<(Range<u32>, bool)>>,
+}
+
+impl KeptCorners {
+    /// Makes what is missing or out of date for `draws` of `corners`; their buffer (None: nothing to draw).
+    fn refresh(
+        &mut self,
+        device: &wgpu::Device,
+        corners: &Arc<Vec<TerrainCorner>>,
+        draws: &[MaterialDraw],
+        materials: &[Material],
+    ) -> Option<wgpu::Buffer> {
+        let draws = || draws.iter().zip(materials).map(|(d, m)| (d.corners.clone(), d.point_sample, m.opaque));
+        if !std::ptr::eq(self.corners.as_ptr(), Arc::as_ptr(corners)) || !self.draws.iter().cloned().eq(draws()) {
+            self.corners = Arc::downgrade(corners);
+            self.draws = draws().collect();
+            let mut bytes = corner_bytes(corners.iter());
+            for (corners, ..) in self.draws.iter().filter(|(_, point_sample, _)| *point_sample) {
+                for corner in bytes.as_chunks_mut::<CORNER_BYTES>().0[as_usize(corners)].iter_mut() {
+                    corner[12] |= 128; // flags bit 7: no MIP bias
+                }
+            }
+            self.buffer = (!corners.is_empty()).then(|| corner_buffer(device, &bytes));
+            let stretches = |(range, _, opaque): &(Range<u32>, _, _)| stretches(corners, range.clone(), *opaque);
+            self.stretches = self.draws.iter().map(stretches).collect();
+        }
+        self.buffer.clone()
+    }
+}
+
+fn as_usize(range: &Range<u32>) -> Range<usize> {
+    range.start as usize..range.end as usize
 }
 
 /// The terrain pass: its pipelines by target format, layouts, samplers, the grid's textures, the white texture.
 #[derive(Default)]
 pub struct TerrainPass {
     /// by target format and kind
-    pipelines: HashMap<(wgpu::TextureFormat, Kind), wgpu::RenderPipeline>,
+    pipelines: Pipelines<(wgpu::TextureFormat, Kind)>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16), wgpu::Sampler>,
     point_sampler: Option<wgpu::Sampler>,
     line_sampler: Option<wgpu::Sampler>,
     grid: Option<Grid>,
     white: Option<wgpu::TextureView>,
+    stats: DrawStats,
+    /// the terrain's corners and the water's
+    corners: KeptCorners,
+    water_corners: KeptCorners,
+    /// The materials drawn on this map. A texture's pixels never change and its id is never given to another one
+    /// ([`super::textures`]), so its bind group serves as long as the map.
+    materials: HashMap<(Option<TextureId>, Sampling), Material>,
+    /// the frame's bind group for the terrain and for the water, with the uniforms it was made of
+    frames: [Option<([f32; 48], wgpu::BindGroup)>; 2],
+}
+
+/// How a material is sampled: as the settings say, or a space map's cliff.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Sampling {
+    Linear { mip_linear: bool, anisotropy: u16 },
+    Point,
+}
+
+/// A material as the pass binds it.
+#[derive(Clone)]
+struct Material {
+    group: wgpu::BindGroup,
+    /// every texel is fully opaque
+    opaque: bool,
+}
+
+/// The draws of a frame's terrain and their polygons, and those of them drawn opaque (the frame timer's line).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawStats {
+    pub draws: u64,
+    pub polygons: u64,
+    pub opaque_draws: u64,
+    pub opaque_polygons: u64,
+}
+
+impl DrawStats {
+    fn add(&mut self, corners: &Range<u32>, opaque: bool) {
+        let polygons = u64::from(corners.end - corners.start) / 3;
+        self.draws += 1;
+        self.polygons += polygons;
+        self.opaque_draws += u64::from(opaque);
+        self.opaque_polygons += if opaque { polygons } else { 0 };
+    }
+}
+
+/// The fewest polygons in a row that are worth a draw without blending of their own.
+const OPAQUE_STRETCH: usize = 64;
+
+/// A material's corners in their order as stretches drawn alike: whether every corner's alpha is 1 (under a texture
+/// that is `opaque`). An opaque stretch shorter than [`OPAQUE_STRETCH`] polygons stays in the blended draw around it.
+fn stretches(corners: &[TerrainCorner], range: Range<u32>, opaque: bool) -> Vec<(Range<u32>, bool)> {
+    if !opaque {
+        return vec![(range, false)];
+    }
+    let polygons = corners[range.start as usize..range.end as usize].chunks(3);
+    let solid: Vec<bool> = polygons.map(|polygon| polygon.iter().all(|c| c.alpha == Some(1.0))).collect();
+    let mut out: Vec<(Range<u32>, bool)> = Vec::new();
+    let mut start = range.start;
+    for same in solid.chunk_by(|a, b| a == b) {
+        let end = (start + same.len() as u32 * 3).min(range.end);
+        // (a material that is opaque throughout costs no further draw)
+        let opaque = same[0] && same.len() >= OPAQUE_STRETCH.min(solid.len());
+        match out.last_mut() {
+            Some((last, false)) if !opaque => last.end = end,
+            _ => out.push((start..end, opaque)),
+        }
+        start = end;
+    }
+    out
 }
 
 impl TerrainPass {
@@ -203,6 +333,14 @@ impl TerrainPass {
     /// point cache must start over).
     pub fn holds(&self, size: (u32, u32)) -> bool {
         self.grid.as_ref().is_some_and(|g| g.size == size)
+    }
+
+    /// Drops what was kept of a map's ground.
+    pub fn release(&mut self) {
+        self.corners = KeptCorners::default();
+        self.water_corners = KeptCorners::default();
+        self.materials.clear();
+        self.frames = [None, None];
     }
 
     fn layout(
@@ -257,17 +395,32 @@ impl TerrainPass {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, kind: Kind) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&(format, kind)) {
-            return p.clone();
-        }
-        let (_, _, layout, module) = self.layout(device);
+        self.layout(device);
+        let (_, _, layout, module) = self.layout.as_ref().expect("the layout");
+        self.pipelines.for_draw("terrain", (format, kind), |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    /// Makes the pipelines a match is known to use; how many. The grid's is made when it is first shown.
+    pub(super) fn prepare_pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        self.layout(device);
+        let (_, _, layout, module) = self.layout.as_ref().expect("the layout");
+        let keys = [Kind::Terrain, Kind::Opaque, Kind::Highlight, Kind::Water].map(|kind| (format, kind));
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        module: &wgpu::ShaderModule,
+        (format, kind): (wgpu::TextureFormat, Kind),
+    ) -> wgpu::RenderPipeline {
         // Direct3D 7 blends alpha with the colour's factors
         let blend = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::SrcAlpha,
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("renderer terrain"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -275,7 +428,7 @@ impl TerrainPass {
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
                 buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: 40,
+                    array_stride: CORNER_BYTES as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![
                         0 => Float32x3, 1 => Uint32, 2 => Uint32x2, 3 => Float32, 4 => Float32x2, 5 => Uint32
@@ -293,11 +446,11 @@ impl TerrainPass {
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fs"),
+                entry_point: Some(if kind == Kind::Opaque { "fs_opaque" } else { "fs" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: if kind == Kind::Grid {
+                    blend: if matches!(kind, Kind::Grid | Kind::Opaque) {
                         None
                     } else {
                         Some(wgpu::BlendState { color: blend, alpha: blend })
@@ -307,9 +460,7 @@ impl TerrainPass {
             }),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert((format, kind), pipeline.clone());
-        pipeline
+        })
     }
 
     fn sampler(&mut self, device: &wgpu::Device, s: TerrainSampler) -> wgpu::Sampler {
@@ -335,15 +486,17 @@ impl TerrainPass {
     }
 
     /// The grid's textures for `size`, made again (empty) when the size changed.
-    fn grid(&mut self, device: &wgpu::Device, size: (u32, u32)) -> &Grid {
+    fn grid(&mut self, device: &wgpu::Device, size: (u32, u32)) -> &mut Grid {
         if !self.holds(size) {
+            self.frames = [None, None];
             self.grid = Some(Grid {
                 size,
                 points: float_texture(device, "renderer terrain points", size),
                 window: float_texture(device, "renderer terrain window", size),
+                written: WindowUpload::default(),
             });
         }
-        self.grid.as_ref().expect("the grid")
+        self.grid.as_mut().expect("the grid")
     }
 
     /// Uploads the frame's chunks and window, then draws the terrain into the targets; the number of draw calls.
@@ -357,13 +510,18 @@ impl TerrainPass {
             for chunk in &t.chunks {
                 write_rect(queue, &grid.points, chunk.rect, &chunk.texels);
             }
-            write_rect(queue, &grid.window, t.window.rect, &t.window.texels);
+            // (the wave moves ten times a second, the fog of war with the units)
+            if grid.written != t.window {
+                write_rect(queue, &grid.window, t.window.rect, &t.window.texels);
+                grid.written.clone_from(&t.window);
+            }
         }
         if t.draws.is_empty() && t.highlights.is_empty() && t.grid_draws.is_empty() {
             return 0;
         }
-        let Some(frame) = self.frame_group(targets, t) else { return 0 };
+        let Some(frame) = self.frame_group(targets, t, 0) else { return 0 };
         let pipeline = self.pipeline(device, targets.color_format, Kind::Terrain);
+        let opaque_pipeline = self.pipeline(device, targets.color_format, Kind::Opaque);
         let highlight_pipeline = self.pipeline(device, targets.color_format, Kind::Highlight);
         let grid_pipeline = (!t.grid_draws.is_empty()).then(|| self.pipeline(device, targets.color_format, Kind::Grid));
         let groups =
@@ -374,27 +532,39 @@ impl TerrainPass {
         } else {
             self.line_material_groups(targets, textures, t.grid_draws.iter().map(|d| d.texture))
         };
-        let highlights_from = t.corners.len() as u32;
-        let grid_from = highlights_from + t.highlights.len() as u32;
-        let vertex_buffer =
-            terrain_corner_buffer(device, &t.corners, &t.draws, t.highlights.iter().chain(&t.grid_corners));
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = begin(&mut encoder, targets, &frame);
-            pass.set_pipeline(&pipeline);
+        let corners = self.corners.refresh(device, &t.corners, &t.draws, &groups);
+        let stretches = &self.corners.stretches;
+        let grid_from = t.highlights.len() as u32;
+        let over = corner_bytes(t.highlights.iter().chain(&t.grid_corners));
+        let over = (!over.is_empty()).then(|| corner_buffer(device, &over));
+        let mut stats = DrawStats::default();
+        targets.draw(|pass| {
+            let [x, y, w, h] = frame.viewport;
+            pass.set_viewport(x, y, w, h, 0.0, 1.0);
             pass.set_bind_group(0, &frame.group, &[]);
-            pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-            for (d, group) in t.draws.iter().zip(&groups) {
-                pass.set_bind_group(1, group, &[]);
-                pass.draw(d.corners.clone(), 0..1);
+            if let Some(corners) = &corners {
+                pass.set_vertex_buffer(0, corners.slice(..));
+            }
+            let mut set = None;
+            for (stretches, material) in stretches.iter().zip(&groups) {
+                pass.set_bind_group(1, &material.group, &[]);
+                for (corners, opaque) in stretches.iter().cloned() {
+                    if set.replace(opaque) != Some(opaque) {
+                        pass.set_pipeline(if opaque { &opaque_pipeline } else { &pipeline });
+                    }
+                    stats.add(&corners, opaque);
+                    pass.draw(corners, 0..1);
+                }
+            }
+            if let Some(over) = &over {
+                pass.set_vertex_buffer(0, over.slice(..));
             }
             if !t.highlights.is_empty() {
                 pass.set_pipeline(&highlight_pipeline);
-                pass.set_bind_group(1, &white, &[]);
-                pass.draw(highlights_from..highlights_from + t.highlights.len() as u32, 0..1);
+                pass.set_bind_group(1, &white.group, &[]);
+                pass.draw(0..grid_from, 0..1);
             }
             if let Some(grid_pipeline) = &grid_pipeline {
-                let [x, y, w, h] = frame.viewport;
                 pass.set_viewport(x, y, w, h, 0.0, 0.0);
                 pass.set_pipeline(grid_pipeline);
                 for (d, group) in t.grid_draws.iter().zip(&grid_groups) {
@@ -402,9 +572,14 @@ impl TerrainPass {
                     pass.draw(grid_from + d.corners.start..grid_from + d.corners.end, 0..1);
                 }
             }
-        }
-        queue.submit(Some(encoder.finish()));
-        t.draws.len() as u64 + u64::from(!t.highlights.is_empty()) + t.grid_draws.len() as u64
+        });
+        self.stats = stats;
+        stats.draws + u64::from(!t.highlights.is_empty()) + t.grid_draws.len() as u64
+    }
+
+    /// What the last terrain drawn was made of.
+    pub(super) fn draw_stats(&self) -> DrawStats {
+        self.stats
     }
 
     /// Draws the frame's water (`t.water`) into the targets over the textures the terrain's draw uploaded this frame;
@@ -414,36 +589,42 @@ impl TerrainPass {
         if water.draws.is_empty() || !self.holds(t.points) {
             return 0;
         }
-        let Some(frame) = self.frame_group(targets, t) else { return 0 };
+        let Some(frame) = self.frame_group(targets, t, 1) else { return 0 };
         let device = targets.device;
         let pipeline = self.pipeline(device, targets.color_format, Kind::Water);
         let groups =
             self.material_groups(targets, textures, t.sampler, water.draws.iter().map(|d| (d.texture, d.point_sample)));
-        let vertex_buffer = corner_buffer(device, water.corners.iter());
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = begin(&mut encoder, targets, &frame);
+        let Some(vertex_buffer) = self.water_corners.refresh(device, &water.corners, &water.draws, &groups) else {
+            return 0;
+        };
+        targets.draw(|pass| {
+            let [x, y, w, h] = frame.viewport;
+            pass.set_viewport(x, y, w, h, 0.0, 1.0);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &frame.group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-            for (d, group) in water.draws.iter().zip(&groups) {
-                pass.set_bind_group(1, group, &[]);
+            for (d, material) in water.draws.iter().zip(&groups) {
+                pass.set_bind_group(1, &material.group, &[]);
                 pass.draw(d.corners.clone(), 0..1);
             }
-        }
-        targets.queue.submit(Some(encoder.finish()));
+        });
         water.draws.len() as u64
     }
 
     /// The frame's bind group (the uniforms, the grid's textures) and the scaled view rectangle; None without a depth
-    /// target, a grid or a view on the target.
-    fn frame_group<'t>(&mut self, targets: &FrameTargets<'t>, t: &TerrainDraw) -> Option<FrameBinding<'t>> {
-        let depth = targets.depth?;
+    /// target, a grid or a view on the target. `layer`: 0 for the terrain, 1 for the water; each keeps its last group
+    /// while the camera, the fog and the light stay the same.
+    fn frame_group(&mut self, targets: &FrameTargets<'_>, t: &TerrainDraw, layer: usize) -> Option<FrameBinding> {
+        targets.depth?;
         let viewport = scaled_viewport(t.viewport, targets.logical, targets.physical)?;
         let device = targets.device;
         self.layout(device);
         let grid = self.grid.as_ref()?;
-        let uniform_bytes: Vec<u8> = uniforms(t).iter().flat_map(|v| v.to_le_bytes()).collect();
+        let uniforms = uniforms(t);
+        if let Some((_, group)) = self.frames[layer].as_ref().filter(|(made_of, _)| *made_of == uniforms) {
+            return Some(FrameBinding { group: group.clone(), viewport });
+        }
+        let uniform_bytes: Vec<u8> = uniforms.iter().flat_map(|v| v.to_le_bytes()).collect();
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("renderer terrain"),
             contents: &uniform_bytes,
@@ -463,7 +644,8 @@ impl TerrainPass {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&window_view) },
             ],
         });
-        Some(FrameBinding { group, depth, viewport })
+        self.frames[layer] = Some((uniforms, group.clone()));
+        Some(FrameBinding { group, viewport })
     }
 
     /// A material bind group per texture (None: the white texture, untextured), sampled as `sampler` says (or with
@@ -473,8 +655,27 @@ impl TerrainPass {
         targets: &FrameTargets<'_>,
         textures: &TextureLibrary,
         sampler: TerrainSampler,
-        materials: impl IntoIterator<Item = (Option<super::textures::TextureId>, bool), IntoIter: Clone>,
-    ) -> Vec<wgpu::BindGroup> {
+        materials: impl IntoIterator<Item = (Option<TextureId>, bool), IntoIter: Clone>,
+    ) -> Vec<Material> {
+        let linear = Sampling::Linear { mip_linear: sampler.mip_linear, anisotropy: sampler.anisotropy };
+        let materials = materials
+            .into_iter()
+            .map(|(texture, point_sample)| (texture, if point_sample { Sampling::Point } else { linear }));
+        let new: Vec<_> = materials.clone().filter(|material| !self.materials.contains_key(material)).collect();
+        if !new.is_empty() {
+            self.make_materials(targets, textures, sampler, new);
+        }
+        materials.map(|material| self.materials[&material].clone()).collect()
+    }
+
+    /// Adds the bind groups of `new` materials.
+    fn make_materials(
+        &mut self,
+        targets: &FrameTargets<'_>,
+        textures: &TextureLibrary,
+        sampler: TerrainSampler,
+        new: Vec<(Option<TextureId>, Sampling)>,
+    ) {
         let (device, queue) = (targets.device, targets.queue);
         let sampler = self.sampler(device, sampler);
         let point_sampler = self
@@ -496,23 +697,22 @@ impl TerrainPass {
             })
             .clone();
         let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
-        let (_, material_layout, _, _) = self.layout(device);
-        let materials = materials.into_iter();
-        let views = textures.views(device, queue, materials.clone().map(|(texture, _)| texture));
-        materials
-            .map(|(texture, point_sample)| {
-                let view = views.get(texture).unwrap_or(&white);
-                let smp = if point_sample { &point_sampler } else { &sampler };
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("renderer terrain material"),
-                    layout: material_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(smp) },
-                    ],
-                })
-            })
-            .collect()
+        self.layout(device);
+        let Some((_, material_layout, _, _)) = &self.layout else { return };
+        let views = textures.views(device, queue, new.iter().map(|&(texture, _)| texture));
+        for (texture, sampling) in new {
+            let view = views.get(texture).unwrap_or(&white);
+            let smp = if sampling == Sampling::Point { &point_sampler } else { &sampler };
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("renderer terrain material"),
+                layout: material_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(smp) },
+                ],
+            });
+            self.materials.insert((texture, sampling), Material { group, opaque: views.opaque(texture) });
+        }
     }
 
     /// A material bind group per 3D line batch (Nearest + Repeat sampler, matching `AreaEffect` / `CircleAreaEffect`).
@@ -520,7 +720,7 @@ impl TerrainPass {
         &mut self,
         targets: &FrameTargets<'_>,
         textures: &TextureLibrary,
-        materials: impl IntoIterator<Item = Option<super::textures::TextureId>, IntoIter: Clone>,
+        materials: impl IntoIterator<Item = Option<TextureId>, IntoIter: Clone>,
     ) -> Vec<wgpu::BindGroup> {
         let (device, queue) = (targets.device, targets.queue);
         let sampler = self
@@ -558,74 +758,75 @@ impl TerrainPass {
     }
 }
 
-/// A draw's frame: its bind group, the depth target, the view rectangle in physical pixels.
-struct FrameBinding<'t> {
+/// A draw's frame: its bind group, the view rectangle in physical pixels.
+struct FrameBinding {
     group: wgpu::BindGroup,
-    depth: &'t wgpu::TextureView,
     viewport: [f32; 4],
 }
 
-/// The terrain corners' vertex buffer, setting `flags` bit 7 (`no_mip_bias`) on corners belonging to `point_sample`
-/// draws, followed by `extra` (highlights and grid lines).
-fn terrain_corner_buffer<'c>(
-    device: &wgpu::Device,
-    corners: &[super::terrain::TerrainCorner],
-    draws: &[super::terrain::MaterialDraw],
-    extra: impl Iterator<Item = &'c super::terrain::TerrainCorner>,
-) -> wgpu::Buffer {
-    let mut gpu_corners: Vec<[u32; 10]> = corners.iter().map(|c| c.gpu()).collect();
-    for d in draws {
-        if d.point_sample {
-            for w in &mut gpu_corners[d.corners.start as usize..d.corners.end as usize] {
-                w[3] |= 128;
-            }
+/// A corner's size in a vertex buffer.
+const CORNER_BYTES: usize = 40;
+
+/// The corners as the vertex shader reads them.
+fn corner_bytes<'c>(corners: impl Iterator<Item = &'c TerrainCorner>) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(corners.size_hint().0 * CORNER_BYTES);
+    for corner in corners {
+        let mut words = [0u8; CORNER_BYTES];
+        for (to, word) in words.as_chunks_mut().0.iter_mut().zip(corner.gpu()) {
+            *to = word.to_le_bytes();
         }
+        bytes.extend_from_slice(&words);
     }
-    let vertices: Vec<u8> =
-        gpu_corners.into_iter().chain(extra.map(|c| c.gpu())).flatten().flat_map(|w| w.to_le_bytes()).collect();
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("renderer terrain corners"),
-        contents: &vertices,
-        usage: wgpu::BufferUsages::VERTEX,
-    })
+    bytes
 }
 
-/// The corners' vertex buffer.
-fn corner_buffer<'c>(
-    device: &wgpu::Device,
-    corners: impl Iterator<Item = &'c super::terrain::TerrainCorner>,
-) -> wgpu::Buffer {
-    let vertices: Vec<u8> = corners.flat_map(|c| c.gpu()).flat_map(|w| w.to_le_bytes()).collect();
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("renderer terrain corners"),
-        contents: &vertices,
-        usage: wgpu::BufferUsages::VERTEX,
-    })
+fn corner_buffer(device: &wgpu::Device, contents: &[u8]) -> wgpu::Buffer {
+    let usage = wgpu::BufferUsages::VERTEX;
+    let label = Some("renderer terrain corners");
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label, contents, usage })
 }
 
-/// A render pass loading and storing the frame's colour and depth, over the view rectangle.
-fn begin<'e>(
-    encoder: &'e mut wgpu::CommandEncoder,
-    targets: &FrameTargets<'_>,
-    frame: &FrameBinding<'_>,
-) -> wgpu::RenderPass<'e> {
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("renderer terrain"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: targets.color,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-        })],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: frame.depth,
-            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-    });
-    let [x, y, w, h] = frame.viewport;
-    pass.set_viewport(x, y, w, h, 0.0, 1.0);
-    pass
+#[cfg(test)]
+mod stretch_tests {
+    use super::*;
+    use crate::renderer::terrain::{CornerAt, CornerColor};
+
+    fn polygons(alphas: &[(usize, Option<f32>)]) -> Vec<TerrainCorner> {
+        let corner = |alpha| TerrainCorner {
+            at: CornerAt::Point(0, 0),
+            color: CornerColor::Lit,
+            visibility: None,
+            alpha,
+            uv: [0.0; 2],
+        };
+        alphas.iter().flat_map(|&(count, alpha)| std::iter::repeat_n(corner(alpha), count * 3)).collect()
+    }
+
+    #[test]
+    fn long_opaque_stretches_are_drawn_on_their_own() {
+        let long = OPAQUE_STRETCH;
+        let (one, half) = (Some(1.0), Some(0.5));
+        let all = |alphas: &[(usize, Option<f32>)], opaque| {
+            let corners = polygons(alphas);
+            let len = corners.len() as u32;
+            let found = stretches(&corners, 0..len, opaque);
+            assert_eq!(found.iter().flat_map(|(r, _)| r.clone()).collect::<Vec<_>>(), (0..len).collect::<Vec<_>>());
+            found.into_iter().map(|(r, opaque)| (r.len() / 3, opaque)).collect::<Vec<_>>()
+        };
+        assert_eq!(all(&[(2, one)], true), [(2, true)], "a whole material, however short");
+        assert_eq!(all(&[(2, one)], false), [(2, false)], "a texture with holes");
+        assert_eq!(all(&[(2, None)], true), [(2, false)], "the fog's own alpha");
+        assert_eq!(all(&[(2, one), (3, half), (long - 1, one), (1, half)], true), [(long + 5, false)], "short ones");
+        assert_eq!(all(&[(long, one), (3, half), (2, one)], true), [(long, true), (5, false)]);
+        assert_eq!(all(&[(1, half), (long, one), (1, half), (long, one)], true).len(), 4);
+        // a later material's corners
+        assert_eq!(stretches(&polygons(&[(4, half), (2, one)]), 12..18, true), [(12..18, true)]);
+    }
+
+    #[test]
+    fn one_corner_below_alpha_one_makes_its_polygon_blended() {
+        let mut corners = polygons(&[(1, Some(1.0))]);
+        corners[2].alpha = Some(0.999);
+        assert_eq!(stretches(&corners, 0..3, true), [(0..3, false)]);
+    }
 }

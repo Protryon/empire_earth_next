@@ -237,6 +237,8 @@ pub fn action_for_control_click(control: Control, click: ButtonClick) -> Option<
 pub struct HudScreen {
     assets: Assets,
     snapshot: Snapshot,
+    /// Counts the changes of what [`HudScreen::view`] reads (`revision`).
+    changes: u64,
     /// Optional GPU-composited minimap override from Renderer R3.8 (`Renderer::minimap()`), cached by revision.
     gpu_minimap: Option<(u64, MinimapSnapshot)>,
     /// The pointer can leave a panel for the world without sending iced a mouse event.
@@ -338,6 +340,7 @@ impl HudScreen {
         HudScreen {
             assets,
             snapshot,
+            changes: 0,
             gpu_minimap: None,
             now_ms: 0,
             last_pointer: None,
@@ -366,12 +369,27 @@ impl HudScreen {
 
     /// Installs a GPU-composited minimap snapshot from Renderer R3.8.
     pub fn set_gpu_minimap(&mut self, revision: u64, snapshot: MinimapSnapshot) {
+        if !self.gpu_minimap.as_ref().is_some_and(|(_, shown)| shown.same_drawing(&snapshot)) {
+            self.changes += 1;
+        }
         self.gpu_minimap = Some((revision, snapshot));
     }
 
     /// Clears the Renderer R3.8 GPU minimap override, falling back to `snapshot.minimap` (`classic`).
     pub fn clear_gpu_minimap(&mut self) {
-        self.gpu_minimap = None;
+        if self.gpu_minimap.take().is_some() {
+            self.changes += 1;
+        }
+    }
+
+    /// The number of the state [`HudScreen::view`] draws, another one after each change of it: a new snapshot, a minimap
+    /// drawn otherwise ([`MinimapSnapshot::same_drawing`]), the help of the button under the pointer shown, changed or hidden. `None` while a button blinks: its
+    /// face changes with the clock. (The render scale also counts for the view: it is the frame's, which the overlay
+    /// compares itself.)
+    pub fn revision(&self) -> Option<u64> {
+        let blinks =
+            |ctl: &LiveControl| ctl.blink_start.is_some() && self.assets.db.blink_rates.contains_key(&ctl.control);
+        (!self.controls().any(blinks)).then_some(self.changes)
     }
 
     /// Returns the active minimap snapshot (Renderer R3.8 GPU texture when present, else CPU fallback).
@@ -390,6 +408,14 @@ impl HudScreen {
     /// Hit-test at draw time, including after a stationary pointer's control disappears.
     /// Show Form 11 help after one millisecond at rest, matching its minimum delay.
     pub(super) fn set_pointer(&mut self, point: Point, active: bool, size: Size, now: u64) {
+        let shown = self.button_help.as_ref().map(|help| help.text.clone());
+        self.point_at(point, active, size, now);
+        if self.button_help.as_ref().map(|help| &help.text) != shown.as_ref() {
+            self.changes += 1;
+        }
+    }
+
+    fn point_at(&mut self, point: Point, active: bool, size: Size, now: u64) {
         self.now_ms = now;
         // Reactivating the HUD does not synthesize a mouse move over the old button.
         let moved = self.last_pointer.replace(point) != Some(point);
@@ -470,6 +496,7 @@ impl HudScreen {
     /// Replaces the live snapshot read from form 11 on the UI thread.
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
+        self.changes += 1;
     }
 
     /// Handles a HUD message and returns any game action to dispatch on the UI thread.

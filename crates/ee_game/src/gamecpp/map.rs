@@ -114,6 +114,11 @@ pub(crate) fn tile_visibility(t: impl HandleKey<TileHandle>, player: PlayerId, s
     with_tile(t, |tile| tile.visibility(player.index()), sim_world)
 }
 
+/// A tile's units (none for no tile), for a reader that holds the World while it goes through them.
+pub(crate) fn tile_units_in(tile: Option<TileHandle>, sim_world: &ee_sim::World) -> &[UnitHandle] {
+    tile.map_or(&[], |tile| sim_world.tile_by_handle(tile).expect("installed tile").units())
+}
+
 /// Snapshot before processing a unit, which can itself update the tile list.
 pub(crate) fn tile_units(
     tile: impl HandleKey<TileHandle>,

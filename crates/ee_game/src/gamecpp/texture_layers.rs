@@ -284,6 +284,7 @@ impl TextureLayers {
 mod tests {
     use super::*;
     use ee_base::png::{PngFrame, PngTexture};
+    use ee_render::renderer::texture_blocks::TextureFile;
     use ee_render::renderer::texture_files::{TexturePack, TextureRequest};
     use ee_render::renderer::textures::{TextureSource, TextureStage};
     use ee_render::scene::draw_names::TextureLoading;
@@ -303,11 +304,11 @@ mod tests {
         fn pack(&self) -> TexturePack {
             TexturePack::default()
         }
-        fn read(&self, _: &str) -> Option<PngTexture> {
-            Some(picture())
+        fn read(&self, _: &str) -> Option<TextureFile> {
+            Some(picture().into())
         }
-        fn picture(&self, _: &str) -> Option<PngTexture> {
-            Some(picture())
+        fn picture(&self, _: &str) -> Option<TextureFile> {
+            Some(picture().into())
         }
     }
 

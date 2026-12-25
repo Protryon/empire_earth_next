@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use wgpu::util::DeviceExt;
 
+use super::pipelines::Pipelines;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::textures::{TextureId, TextureLibrary};
 
@@ -169,7 +170,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 /// The sky pass: its pipelines by target format and blend, the sampler, the white texture.
 #[derive(Default)]
 pub struct SkyPass {
-    pipelines: HashMap<(wgpu::TextureFormat, SkyBlend), wgpu::RenderPipeline>,
+    pipelines: Pipelines<(wgpu::TextureFormat, SkyBlend)>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<bool, wgpu::Sampler>,
     white: Option<wgpu::TextureView>,
@@ -225,11 +226,26 @@ impl SkyPass {
         format: wgpu::TextureFormat,
         blend: SkyBlend,
     ) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&(format, blend)) {
-            return p.clone();
-        }
-        let (_, layout, module) = self.layout(device);
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        self.layout(device);
+        let (_, layout, module) = self.layout.as_ref().expect("the layout");
+        self.pipelines.for_draw("sky", (format, blend), |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    /// Makes the pipelines; how many.
+    pub(super) fn prepare_pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        self.layout(device);
+        let (_, layout, module) = self.layout.as_ref().expect("the layout");
+        let keys = [SkyBlend::Opaque, SkyBlend::Alpha].map(|blend| (format, blend));
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, layout, module, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        module: &wgpu::ShaderModule,
+        (format, blend): (wgpu::TextureFormat, SkyBlend),
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("renderer sky"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -266,9 +282,7 @@ impl SkyPass {
             }),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert((format, blend), pipeline.clone());
-        pipeline
+        })
     }
 
     fn sampler(&mut self, device: &wgpu::Device, mip_maps: bool) -> wgpu::Sampler {
@@ -291,7 +305,9 @@ impl SkyPass {
 
     /// Draws the sky into the targets (behind what is there: depth 1, tested); the number of draw calls.
     pub fn draw(&mut self, sky: &SkyDraw, textures: &TextureLibrary, targets: &FrameTargets<'_>) -> u64 {
-        let Some(depth) = targets.depth else { return 0 };
+        if targets.depth.is_none() {
+            return 0;
+        }
         let Some([x, y, w, h]) = scaled_viewport(sky.viewport, targets.logical, targets.physical) else { return 0 };
         let device = targets.device;
         let uniform_bytes: Vec<u8> = sky.uniforms().iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -342,24 +358,7 @@ impl SkyPass {
         if draws.is_empty() {
             return 0;
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("renderer sky"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets.color,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
+        targets.draw(|pass| {
             // the sky lies at the far plane: the depth range 1..1
             pass.set_viewport(x, y, w, h, 1.0, 1.0);
             for (pipeline, group, vertex_buffer, index_buffer, count) in &draws {
@@ -369,8 +368,7 @@ impl SkyPass {
                 pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..*count, 0, 0..1);
             }
-        }
-        targets.queue.submit(Some(encoder.finish()));
+        });
         draws.len() as u64
     }
 }

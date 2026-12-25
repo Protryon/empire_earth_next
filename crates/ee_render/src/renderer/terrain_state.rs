@@ -10,6 +10,7 @@
 //! session: the state holds no reference to them.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::renderer::terrain::{PointFacts, PointRect, Ripple, TerrainPoints, WindowUpload};
 use crate::renderer::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan};
@@ -18,7 +19,7 @@ use crate::renderer::terrain_water::{self, WATER_GRID};
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
-use ee_sim::terrain::TerrainField;
+use ee_sim::terrain::{PointsRevision, TerrainField};
 
 /// `GETextureSet::GetTexture`'s and `GetTextureIndices`' slot of tile (x, y): the texture column and row.
 pub fn texture_set_slot(x: u32, y: u32, coverage: u32, width: u32, height: u32) -> (u32, u32) {
@@ -109,8 +110,8 @@ pub struct TerrainRender {
     terrain_visibility: Vec<f32>,
     /// `SetGlobalWaterState`'s 33 x 33 water texture grid (`[i][j]` at `i * WATER_GRID + j`).
     water_texture_indices: Vec<u32>,
-    /// `mTerrainMaterialMap` (texture -> first list index) and the textures.
-    terrain_map: HashMap<Option<AnimatedTextureId>, u32>,
+    /// `mTerrainMaterialMap` (texture -> first list index) in its order, and the textures.
+    terrain_map: Vec<(Option<AnimatedTextureId>, u32)>,
     terrain_materials: Vec<Option<AnimatedTextureId>>,
     /// `mWaterAnimationMaterialList`'s textures (one per water frame) and `mWaterMaterialList`'s.
     water_animation: Vec<Option<AnimatedTextureId>>,
@@ -124,10 +125,9 @@ pub struct TerrainRender {
     /// TEST ONLY (`EE_SIM_CAPTURE` set, as the colour fractal's seed): the textures ordered by rank, not id
     /// ([`TextureOrder::Ranked`]), so a tile's base layer and the materials' draw order are the same every run.
     pinned_texture_order: bool,
-    /// The ranks of the last frame (empty unless pinned).
-    texture_ranks: HashMap<AnimatedTextureId, u32>,
-    /// The last frame's plan (its rows, window, visible points, polygons and materials).
-    plan: VisiblePlan,
+    /// The last frame's plan (its rows, window, visible points, polygons and materials). Never edited: another plan is
+    /// another allocation, which is how [`crate::renderer::terrain_corners`] tells them apart.
+    plan: Arc<VisiblePlan>,
 }
 
 impl TerrainRender {
@@ -139,7 +139,7 @@ impl TerrainRender {
             water_color: WHITE,
             terrain_visibility: vec![0.0; SIDE * SIDE],
             water_texture_indices: vec![0; WATER_GRID * WATER_GRID],
-            terrain_map: HashMap::new(),
+            terrain_map: Vec::new(),
             terrain_materials: Vec::new(),
             water_animation: Vec::new(),
             water_materials: Vec::new(),
@@ -150,8 +150,7 @@ impl TerrainRender {
             global_water_set: TextureSetId(0),
             water_animation_period: 80,
             pinned_texture_order: !cfg!(test) && std::env::var_os("EE_SIM_CAPTURE").is_some(),
-            texture_ranks: HashMap::new(),
-            plan: VisiblePlan::default(),
+            plan: Arc::default(),
         }
     }
 
@@ -268,8 +267,8 @@ impl TerrainRender {
     }
 
     /// The water materials' textures, in list order (material i shows the water animation's frame after i).
-    pub fn water_textures(&self) -> Vec<Option<AnimatedTextureId>> {
-        self.water_materials.clone()
+    pub fn water_textures(&self) -> &[Option<AnimatedTextureId>] {
+        &self.water_materials
     }
 
     // ---- the frame
@@ -302,18 +301,19 @@ impl TerrainRender {
             order,
         };
         let plan = terrain_visible::update_visible_terrain(&input, viewport, orthographic);
-        self.texture_ranks = ranks;
         terrain.set_visible_tile_count(plan.num_visible_tiles);
         // the lists rebuilt (the water list from the animation frames)
-        self.terrain_map.clear();
-        self.terrain_materials.clear();
         self.water_materials = self.water_animation.clone();
-        // the terrain materials: the plan's textures in order (the map keeps a repeated texture's first index)
+        // the terrain materials: the plan's textures in order (the map keeps a repeated texture's first index); the map
+        // runs in the draw order: by id, or by rank when the order is pinned
+        self.terrain_materials.clone_from(&plan.materials);
+        let mut first = HashMap::new();
         for (k, &texture) in plan.materials.iter().enumerate() {
-            self.terrain_map.entry(texture).or_insert(k as u32);
-            self.terrain_materials.push(texture);
+            first.entry(texture).or_insert(k as u32);
         }
-        self.plan = plan;
+        self.terrain_map = first.into_iter().collect();
+        self.terrain_map.sort_by_key(|&(texture, _)| (order.key(texture), TextureOrder::Id.key(texture)));
+        self.plan = Arc::new(plan);
         terrain.set_visible_window(ee_sim::terrain::field::VisibleWindow {
             origin: self.visible_bottom_left(),
             size: self.visible_tile_size(),
@@ -322,7 +322,7 @@ impl TerrainRender {
     }
 
     /// The last frame's plan.
-    pub fn plan(&self) -> &VisiblePlan {
+    pub fn plan(&self) -> &Arc<VisiblePlan> {
         &self.plan
     }
 
@@ -384,12 +384,8 @@ impl TerrainRender {
 
     /// `mTerrainMaterialMap` in its order (the draw order): (texture, first material index), by id, or by rank
     /// when the order is pinned.
-    pub fn material_map_in_order(&self) -> Vec<(Option<AnimatedTextureId>, u32)> {
-        let mut entries: Vec<_> = self.terrain_map.iter().map(|(&t, &i)| (t, i)).collect();
-        let order =
-            if self.pinned_texture_order { TextureOrder::Ranked(&self.texture_ranks) } else { TextureOrder::Id };
-        entries.sort_by_key(|&(texture, _)| (order.key(texture), TextureOrder::Id.key(texture)));
-        entries
+    pub fn material_map_in_order(&self) -> &[(Option<AnimatedTextureId>, u32)] {
+        &self.terrain_map
     }
 
     /// The map's points as the new renderer's terrain reads them.
@@ -439,6 +435,10 @@ pub struct RenderPoints<'a> {
 impl TerrainPoints for RenderPoints<'_> {
     fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    fn revision(&self) -> Option<&PointsRevision> {
+        Some(self.terrain.points_revision())
     }
 
     fn point(&self, x: u32, y: u32) -> Option<PointFacts> {

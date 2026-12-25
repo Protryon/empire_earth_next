@@ -231,8 +231,52 @@ impl Runtime {
     /// The layers as `stack` has them (bottom first): the screens not in it close.
     pub(super) fn arrange(&mut self, stack: &[ScreenId]) {
         let place = |s: &Screen| stack.iter().position(|id| id.layer() == s.id().layer());
+        let closed: Vec<ScreenId> = self.layers.iter().filter(|s| place(s).is_none()).map(|s| s.id().layer()).collect();
         self.layers.retain(|s| place(s).is_some());
         self.layers.sort_by_key(|s| place(s));
+        for id in closed {
+            self.forget_background(id);
+        }
+    }
+
+    /// Gives up the pictures of a closed screen that has a full-screen one (48 MB each with the 4x textures): the
+    /// next opening reads them again. The other screens' are small, and kept.
+    fn forget_background(&mut self, closed: ScreenId) {
+        match closed {
+            ScreenId::MainMenu => self.main_menu_assets = None,
+            ScreenId::SinglePlayer => self.single_player_assets = None,
+            ScreenId::Settings => self.settings_assets = None,
+            ScreenId::RandomMap => self.random_map_assets = None,
+            ScreenId::Campaign => self.campaign_assets = None,
+            ScreenId::LoadSave | ScreenId::InGameLoad | ScreenId::ScenarioPicker => self.file_picker_assets = None,
+            ScreenId::PauseMenu => self.pause_menu_assets = None,
+            ScreenId::PostGame => self.post_game_assets = None,
+            ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
+                self.civ_builder_assets = None
+            }
+            ScreenId::SaveGame => self.save_game_assets = None,
+            ScreenId::GameTools => self.game_tools_assets = None,
+            ScreenId::ScenarioIntro => self.scenario_intro_assets = None,
+            ScreenId::CustomCampaign => self.custom_campaign_assets = None,
+            ScreenId::CampaignScenario => self.campaign_scenario_assets = None,
+            ScreenId::CivChoice => self.civ_choice_assets = None,
+            ScreenId::Splash => self.splash_assets = None,
+            ScreenId::EditorSubscreens => self.editor_subscreens_assets = None,
+            ScreenId::CampaignEditor => self.campaign_editor_assets = None,
+            ScreenId::LanLobby => self.lan_lobby_assets = None,
+            ScreenId::LobbyInternet => self.lobby_internet_assets = None,
+            ScreenId::LobbyDialogs => self.lobby_dialogs_assets = None,
+            ScreenId::LobbyStaging => self.lobby_staging_assets = None,
+            ScreenId::ChatLog
+            | ScreenId::Hud
+            | ScreenId::Diplomacy
+            | ScreenId::ScenarioEditor
+            | ScreenId::ChatInput
+            | ScreenId::EditorTriggers
+            | ScreenId::ModalDialog
+            | ScreenId::DebugSound
+            | ScreenId::ModForm => {}
+        }
     }
 
     /// The first screen (from the bottom) that `pick` takes.

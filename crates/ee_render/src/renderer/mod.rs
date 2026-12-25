@@ -5,7 +5,8 @@
 //!   graphics [`system`] owns it with the [`display`] (the device and the frame) and the presenter ([`present`]).
 //! - [`frame::FrameDesc`] is what one frame draws, built on the CPU and tested with no device: typed lists, one per
 //!   pass, no render states.
-//! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device.
+//! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device; [`commands`] owns the
+//!   frame's encoder and render pass, which every pass below records into.
 //! - Each pass has its own pipelines and WGSL and the few states it needs ([`quad::QuadPass`] is the template):
 //!   [`sky`], [`terrain`] / [`terrain_pass`] (including [`water`]), [`models`] / [`model_pass`] (including
 //!   [`shadows`]), [`effects`] / [`effect_pass`], [`world2d`] / [`world2d_pass`], [`minimap`], and [`pointer`].
@@ -16,6 +17,7 @@
 
 pub mod built_models;
 pub mod capture;
+pub mod commands;
 pub mod display;
 pub mod effect_pass;
 pub mod effects;
@@ -34,6 +36,7 @@ pub mod model_pass;
 pub mod model_store;
 pub mod models;
 pub mod modes;
+mod pipelines;
 pub mod plan;
 pub mod pointer;
 pub mod posed_models;
@@ -42,6 +45,7 @@ pub mod quad;
 pub mod recorders;
 pub mod scene_pass;
 pub mod scene_state;
+pub(crate) mod scene_target;
 pub mod settings;
 pub mod shadows;
 pub mod sky;
@@ -49,6 +53,7 @@ pub mod stats;
 pub mod system;
 pub mod targets;
 pub mod terrain;
+pub mod terrain_corners;
 pub mod terrain_pass;
 pub mod terrain_state;
 pub mod terrain_visible;
@@ -56,9 +61,11 @@ pub mod terrain_visible;
 mod terrain_visible_golden;
 pub mod terrain_volume;
 pub mod terrain_water;
+pub mod texture_blocks;
 pub mod texture_files;
 pub mod texture_pack_log;
 pub mod textures;
+pub mod upload;
 pub mod vertex_color;
 pub mod water;
 pub mod world2d;
@@ -82,6 +89,11 @@ mod tests;
 mod water_tests;
 #[cfg(test)]
 mod world2d_tests;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use textures::AnimatedTextureId;
 
 pub use frame::FrameDesc;
 pub use plan::Pass;
@@ -111,6 +123,11 @@ pub struct Renderer {
     terrain: terrain_pass::TerrainPass,
     /// the terrain's points as last uploaded (which chunks a frame uploads)
     points: terrain::PointCache,
+    /// the corners of the terrain and the water as last made
+    terrain_corners: terrain_corners::PlanCorners<terrain::TerrainPolygons>,
+    water_corners: terrain_corners::PlanCorners<water::WaterPolygons>,
+    /// the decoded texture of a terrain's, a water's or (true) a cliff's: what [`Renderer::ground_texture`] found
+    ground_textures: HashMap<(AnimatedTextureId, bool), textures::TextureId>,
     /// the terrain's lights as the classic `Light` last gathered them (kept between frames, as its lit colours)
     terrain_lights: terrain::TerrainLights,
     /// the 3D scene's camera and view, and the water's ripple and clocks
@@ -360,6 +377,26 @@ impl Renderer {
         self.models.upload_stats()
     }
 
+    /// What the last terrain drawn was made of (the opt-in frame profiler).
+    pub fn terrain_draw_stats(&self) -> terrain_pass::DrawStats {
+        self.terrain.draw_stats()
+    }
+
+    /// Makes the pipelines a match is known to use, for frames of `format`; how many were not made yet.
+    pub(crate) fn prepare_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+    ) -> usize {
+        self.sky.prepare_pipelines(device, format)
+            + self.terrain.prepare_pipelines(device, format)
+            + self.models.prepare_pipelines(device, format)
+            + self.effects.prepare_pipelines(device, format)
+            + self.world2d.prepare_pipelines(device, queue, format)
+            + self.minimap.prepare_pipelines(device)
+    }
+
     /// A frame begins: its description, empty, at `size` game pixels.
     pub fn begin_frame(&mut self, size: (u32, u32)) -> &mut FrameDesc {
         self.current = FrameStats { frames: 1, ..FrameStats::default() };
@@ -455,31 +492,28 @@ impl Renderer {
         }
         let draws = frame.effects.take_draws();
         let ops = draws.draw_order();
-        let mut calls = 0u64;
-        let mut i = 0;
-        while i < ops.len() {
-            match &ops[i] {
-                effects::EffectOp::Quads(_) => {
-                    let mut batch_indices = Vec::new();
-                    while let Some(effects::EffectOp::Quads(idx)) = ops.get(i) {
-                        batch_indices.push(*idx);
-                        i += 1;
-                    }
-                    calls += self.effects.draw_batches(&draws, &batch_indices, &self.media.textures, targets);
-                }
-                effects::EffectOp::Models(range) => {
-                    calls += self.models.draw_range(
-                        &draws.models,
-                        range.clone(),
-                        draws.sampler,
-                        &mut self.meshes,
-                        &self.media.textures,
-                        targets,
-                    );
-                    i += 1;
-                }
+        let (mut quads, mut ranges) = (Vec::new(), Vec::new());
+        for op in &ops {
+            match op {
+                effects::EffectOp::Quads(index) => quads.push(*index),
+                effects::EffectOp::Models(range) => ranges.push(range.clone()),
             }
         }
+        let textures = &self.media.textures;
+        let models = self.models.prepare(&draws.models, &ranges, draws.sampler, &mut self.meshes, textures, targets);
+        let batches = self.effects.prepare(&draws, &quads, textures, targets);
+        if models.is_none() && batches.is_none() {
+            return 0;
+        }
+        let mut calls = 0u64;
+        targets.draw(|pass| {
+            for op in &ops {
+                calls += match op {
+                    effects::EffectOp::Quads(index) => batches.as_ref().map_or(0, |b| b.draw(pass, *index)),
+                    effects::EffectOp::Models(range) => models.as_ref().map_or(0, |m| m.draw(pass, range)),
+                };
+            }
+        });
         calls
     }
 
@@ -490,7 +524,11 @@ impl Renderer {
         let sampler = frame.model_sampler;
         let calls = self.models.draw(&draws, sampler, &mut self.meshes, &self.media.textures, targets);
         if let Some(frame) = self.frame.as_mut() {
-            frame.models = models::ModelDraws { pieces: Vec::new(), states: Vec::new(), ..draws };
+            // (the lists keep their room for the next models)
+            let models::ModelDraws { mut pieces, mut states, .. } = draws;
+            pieces.clear();
+            states.clear();
+            frame.models = models::ModelDraws { pieces, states, ..draws };
         }
         calls
     }
@@ -507,11 +545,10 @@ impl Renderer {
 
     /// The pointer sprite drawn last over the frame (also uploads any pending minimap update while we have the device).
     fn draw_pointer(&mut self, targets: &FrameTargets<'_>) -> u64 {
-        let Some(frame) = self.frame.as_mut() else { return 0 };
-        if let Some(desc) = frame.minimap.take() {
-            self.minimap.upload(&desc, targets.device, targets.queue);
+        if let Some(desc) = self.frame.as_mut().and_then(|frame| frame.minimap.take()) {
+            self.upload_minimap(&desc, targets);
         }
-        let Some(pointer) = frame.pointer.take() else { return 0 };
+        let Some(pointer) = self.frame.as_mut().and_then(|frame| frame.pointer.take()) else { return 0 };
         self.pointer.draw(&pointer, &self.media.textures, targets)
     }
 
@@ -522,9 +559,9 @@ impl Renderer {
         }
     }
 
-    /// Uploads a [`minimap::MinimapDesc`] immediately on `device`/`queue` (returns `true` if uploaded).
-    pub fn upload_minimap(&mut self, desc: &minimap::MinimapDesc, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
-        self.minimap.upload(desc, device, queue)
+    /// Uploads a [`minimap::MinimapDesc`] for the next submit (returns `true` if uploaded).
+    pub fn upload_minimap(&mut self, desc: &minimap::MinimapDesc, targets: &FrameTargets<'_>) -> bool {
+        self.minimap.upload(desc, targets.device, targets.queue, targets.commands)
     }
 
     /// Clean read/texture-view seam for the persistent GPU minimap texture (R3.8; ready for `hud.rs`'s
@@ -615,6 +652,55 @@ impl Renderer {
         self.points.refresh(points, &self.terrain_lights, view)
     }
 
+    /// The corners of the plan's terrain polygons and their draws (the last frame's while nothing changed).
+    pub fn terrain_corners(
+        &mut self,
+        plan: &Arc<terrain_visible::VisiblePlan>,
+        order: &[(Option<textures::TextureId>, u32)],
+        window: &terrain::WindowUpload,
+    ) -> (Arc<Vec<terrain::TerrainCorner>>, Vec<terrain::MaterialDraw>) {
+        self.terrain_corners.refresh(plan, order, window)
+    }
+
+    /// The plan's water over the frame's terrain, if it has one: [`water::water_draw`].
+    pub fn place_water(
+        &mut self,
+        plan: &Arc<terrain_visible::VisiblePlan>,
+        textures: &[Option<textures::TextureId>],
+        color: [f32; 3],
+    ) {
+        if let Some(t) = self.frame.as_mut().and_then(|f| f.terrain.as_mut()) {
+            t.water = water::water_draw(&mut self.water_corners, plan, textures, &t.window, color);
+        }
+    }
+
+    /// The decoded texture the ground is drawn with where a map has `texture`, as a `cliff` (16-bit texels) or not:
+    /// found by `find` (by its file's name) once. What an id was loaded from never changes, and a decoded texture found
+    /// by name stays as long as the session.
+    pub fn ground_texture(
+        &mut self,
+        texture: Option<AnimatedTextureId>,
+        cliff: bool,
+        find: impl FnOnce(&Renderer) -> Option<textures::TextureId>,
+    ) -> Option<textures::TextureId> {
+        let key = (texture?, cliff);
+        if let Some(&found) = self.ground_textures.get(&key) {
+            return Some(found);
+        }
+        let found = find(self)?;
+        self.ground_textures.insert(key, found);
+        Some(found)
+    }
+
+    /// The map is gone: what was kept of its ground is dropped.
+    pub fn forget_ground(&mut self) {
+        self.points.clear();
+        self.terrain_corners = Default::default();
+        self.water_corners = Default::default();
+        self.ground_textures.clear();
+        self.terrain.release();
+    }
+
     /// The renderer's textures and the textures materials hold, shared with the game's loaders.
     pub fn texture_library(&self) -> &std::sync::Arc<textures::TextureLibrary> {
         &self.media.textures
@@ -626,6 +712,11 @@ impl Renderer {
         let draws = self.quads.draw(frame, targets);
         self.current.draws += draws;
         draws
+    }
+
+    /// The frame's render passes and queue submits, for the stats line.
+    pub fn count_gpu(&mut self, counts: commands::GpuCounts) {
+        self.current.gpu = counts;
     }
 
     /// The frame ends: its counts added to the totals; a stats line when one is due.

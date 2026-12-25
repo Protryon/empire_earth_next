@@ -14,7 +14,8 @@ use ee_base::plat_ui::window::NativeKind;
 use ee_base::plat_winit::{GameWindow, SurfaceWindow};
 use wgpu::{PresentMode, TextureFormat};
 
-use crate::renderer::gpu::{poll_until, Gpu, GPU_WAIT_MS};
+use crate::renderer::commands::FrameCommands;
+use crate::renderer::gpu::{wait_for, Gpu, GPU_WAIT_MS};
 use crate::renderer::settings::FrameLimit;
 
 /// Presented frames the GPU may be behind by before a present waits for the oldest one's work (DXGI's frame latency).
@@ -49,13 +50,15 @@ pub fn select_present_mode(caps: &SwapCaps) -> PresentMode {
     mode
 }
 
-/// The first-time format choice: BGRA8Unorm when listed, otherwise the first listed (or BGRA8Unorm).
+/// The format of a window's swap chain: BGRA8Unorm when listed, otherwise the first listed without an sRGB conversion.
+/// The frame's texels are already what the screen shows, and wgpu lists the sRGB formats first on every backend: one of
+/// them would brighten the picture.
 pub fn select_swap_format(caps: &SwapCaps) -> TextureFormat {
-    if caps.formats.contains(&TextureFormat::Bgra8Unorm) {
-        TextureFormat::Bgra8Unorm
-    } else {
-        caps.formats.first().copied().unwrap_or(TextureFormat::Bgra8Unorm)
-    }
+    let listed = |wanted: fn(&TextureFormat) -> bool| caps.formats.iter().copied().find(wanted);
+    listed(|format| *format == TextureFormat::Bgra8Unorm)
+        .or_else(|| listed(|format| !format.is_srgb()))
+        .or_else(|| listed(|_| true))
+        .unwrap_or(TextureFormat::Bgra8Unorm)
 }
 
 /// A window's swap chain as configured.
@@ -68,22 +71,14 @@ pub struct SwapState {
 
 impl SwapState {
     /// The configuration a present into a `client`-sized window needs, when it is not the one in force.
-    /// `unthrottled` (no v-sync wanted, or a frame rate setting) takes the surface's fastest mode and, the first
-    /// time, its first format as listed (the original's choice); otherwise FIFO and BGRA when offered.
+    /// `unthrottled` (no v-sync wanted, or a frame rate setting) takes the surface's fastest mode, otherwise FIFO.
     pub fn plan(
         &mut self,
         caps: &mut dyn FnMut() -> SwapCaps,
         client: (u32, u32),
         unthrottled: bool,
     ) -> Option<SwapConfig> {
-        let mut mode = PresentMode::Fifo;
-        if unthrottled {
-            let caps = caps();
-            mode = select_present_mode(&caps);
-            if self.format.is_none() {
-                self.format = caps.formats.first().copied();
-            }
-        }
+        let mode = if unthrottled { select_present_mode(&caps()) } else { PresentMode::Fifo };
         let format = *self.format.get_or_insert_with(|| select_swap_format(&caps()));
         let wanted = SwapConfig { format, width: client.0, height: client.1, mode };
         (self.current != Some(wanted)).then_some(wanted)
@@ -128,6 +123,8 @@ pub struct Present<'a> {
     /// the frame and its texture's size
     pub frame: &'a wgpu::TextureView,
     pub frame_size: (u32, u32),
+    /// the frame's commands not submitted yet: the copy goes behind them, in one submit
+    pub commands: &'a FrameCommands,
     /// wait for v-sync (a flip without `NOVSYNC`)
     pub wait: bool,
     /// the brightness gamma (0 or 1: none)
@@ -370,11 +367,13 @@ pub struct Presenter {
     swaps: HashMap<GameWindow, Swap>,
     copy: Option<CopyPass>,
     /// the GPU work of the last presented frames, oldest first
-    frames: VecDeque<Arc<AtomicBool>>,
+    frames: VecDeque<Submitted>,
     limiter: FrameLimiter,
     started: Instant,
     /// `EE_GX_NOVSYNC`: never wait for v-sync
     no_vsync: Option<bool>,
+    /// wgpu's empty backend draws, which has no swap chain (`EE_WGPU_BACKEND=noop`)
+    draws_nothing: Option<bool>,
     wait_timed_out: bool,
     acquire_errors_logged: u32,
     log: fn(&str),
@@ -390,6 +389,7 @@ impl Presenter {
             limiter: FrameLimiter::default(),
             started: Instant::now(),
             no_vsync: None,
+            draws_nothing: None,
             wait_timed_out: false,
             acquire_errors_logged: 0,
             log,
@@ -404,6 +404,9 @@ impl Presenter {
     /// Shows `present.frame` in its window; false when nothing was shown (no surface for the window, or no image
     /// acquired).
     pub fn present(&mut self, gpu: &Gpu, present: &Present<'_>) -> bool {
+        if *self.draws_nothing.get_or_insert_with(|| gpu.adapter.get_info().backend == wgpu::Backend::Noop) {
+            return false;
+        }
         let no_vsync = *self.no_vsync.get_or_insert_with(|| std::env::var_os("EE_GX_NOVSYNC").is_some());
         let unthrottled = !present.wait || present.frame_limit != FrameLimit::VSync || no_vsync;
         let swap = match self.swaps.entry(present.window) {
@@ -450,21 +453,18 @@ impl Presenter {
             p.stats.acquire += p.lap();
         }
         let view = image.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        self.copy.get_or_insert_with(|| CopyPass::new(&gpu.device)).draw(
-            gpu,
-            &mut encoder,
-            &Copy {
-                from: present.frame,
-                from_size: present.frame_size,
-                to: &view,
-                to_format: image.texture.format(),
-                to_size: (image.texture.width(), image.texture.height()),
-                gamma: present.gamma,
-            },
-        );
-        gpu.queue.submit(Some(encoder.finish()));
-        let done = submitted_work(gpu);
+        let copy = Copy {
+            from: present.frame,
+            from_size: present.frame_size,
+            to: &view,
+            to_format: image.texture.format(),
+            to_size: (image.texture.width(), image.texture.height()),
+            gamma: present.gamma,
+        };
+        let copies = self.copy.get_or_insert_with(|| CopyPass::new(&gpu.device));
+        present.commands.encode(&gpu.device, |encoder| copies.draw(gpu, encoder, &copy));
+        let submission = present.commands.submit(&gpu.queue).expect("the copy, just recorded");
+        let done = Submitted::new(gpu, submission);
         drop(view);
         if let Some(p) = &mut self.profile {
             p.stats.submit += p.lap();
@@ -498,16 +498,17 @@ impl Presenter {
 
     /// A frame drawn but not shown (a minimized window, no swap chain image): the GPU's lag is limited all the same.
     pub fn skipped(&mut self, gpu: &Gpu) {
-        self.pace(gpu, submitted_work(gpu));
+        // (an empty submission: a place in the queue after all the frame's)
+        self.pace(gpu, Submitted::new(gpu, gpu.queue.submit(None)));
     }
 
     /// Waits while the GPU is more than [`MAX_FRAMES_IN_FLIGHT`] frames behind the one `done` stands for. Without a
     /// limit the resources of the frames in flight pile up (on WARP, past DX12's 2048 shader-visible samplers).
-    fn pace(&mut self, gpu: &Gpu, done: Arc<AtomicBool>) {
+    fn pace(&mut self, gpu: &Gpu, done: Submitted) {
         self.frames.push_back(done);
         while self.frames.len() > MAX_FRAMES_IN_FLIGHT {
             let oldest = self.frames.pop_front().expect("more than two");
-            if !poll_until(gpu, || oldest.load(Ordering::SeqCst)) && !self.wait_timed_out {
+            if !wait_for(gpu, &oldest.submission, || oldest.done()) && !self.wait_timed_out {
                 self.wait_timed_out = true;
                 (self.log)(&format!("GX: a presented frame is unfinished after {GPU_WAIT_MS} ms; not waiting for it"));
             }
@@ -515,12 +516,25 @@ impl Presenter {
     }
 }
 
-/// Set when the GPU has finished everything submitted so far.
-fn submitted_work(gpu: &Gpu) -> Arc<AtomicBool> {
-    let done = Arc::new(AtomicBool::new(false));
-    let signal = done.clone();
-    gpu.queue.on_submitted_work_done(move || signal.store(true, Ordering::SeqCst));
-    done
+/// A frame's last submission.
+struct Submitted {
+    submission: wgpu::SubmissionIndex,
+    /// set when the GPU has finished it and everything before it
+    done: Arc<AtomicBool>,
+}
+
+impl Submitted {
+    /// `submission`, the last one so far.
+    fn new(gpu: &Gpu, submission: wgpu::SubmissionIndex) -> Submitted {
+        let done = Arc::new(AtomicBool::new(false));
+        let signal = done.clone();
+        gpu.queue.on_submitted_work_done(move || signal.store(true, Ordering::SeqCst));
+        Submitted { submission, done }
+    }
+
+    fn done(&self) -> bool {
+        self.done.load(Ordering::SeqCst)
+    }
 }
 
 /// wgpu retains the window for the lifetime of the surface. Win32 and AppKit
@@ -580,7 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn swap_format_selection_prefers_bgra_else_the_first() {
+    fn swap_format_selection_prefers_bgra_and_avoids_srgb() {
         let formats = |formats| caps(formats, vec![]);
         assert_eq!(
             select_swap_format(&formats(vec![TextureFormat::Rgba8Unorm, TextureFormat::Bgra8Unorm])),
@@ -588,6 +602,20 @@ mod tests {
         );
         assert_eq!(select_swap_format(&formats(vec![TextureFormat::Rgba8Unorm])), TextureFormat::Rgba8Unorm);
         assert_eq!(select_swap_format(&formats(vec![])), TextureFormat::Bgra8Unorm);
+        // DX12's and Metal's lists as wgpu gives them: the sRGB formats first
+        assert_eq!(
+            select_swap_format(&formats(vec![TextureFormat::Bgra8UnormSrgb, TextureFormat::Bgra8Unorm])),
+            TextureFormat::Bgra8Unorm
+        );
+        assert_eq!(
+            select_swap_format(&formats(vec![TextureFormat::Rgba8UnormSrgb, TextureFormat::Rgba8Unorm])),
+            TextureFormat::Rgba8Unorm
+        );
+        assert_eq!(
+            select_swap_format(&formats(vec![TextureFormat::Bgra8UnormSrgb])),
+            TextureFormat::Bgra8UnormSrgb,
+            "a surface that offers nothing else"
+        );
     }
 
     #[test]
@@ -618,13 +646,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unthrottled_present_takes_the_fastest_mode_and_the_first_format() {
+    fn an_unthrottled_present_takes_the_fastest_mode_and_the_same_format() {
         let mut state = SwapState::default();
         let config = state.plan(&mut offered, (1024, 768), true).unwrap();
-        // the frame-limit path takes formats[0] as is (no BGRA preference), as the original did
         assert_eq!(
             config,
-            SwapConfig { format: TextureFormat::Rgba8Unorm, width: 1024, height: 768, mode: PresentMode::Immediate }
+            SwapConfig { format: TextureFormat::Bgra8Unorm, width: 1024, height: 768, mode: PresentMode::Immediate }
         );
     }
 
@@ -683,7 +710,7 @@ mod tests {
                 gpu.queue.submit(Some(encoder.finish()));
             }
             presenter.skipped(&gpu);
-            let behind = presenter.frames.iter().filter(|done| !done.load(Ordering::SeqCst)).count();
+            let behind = presenter.frames.iter().filter(|frame| !frame.done()).count();
             assert!(behind <= MAX_FRAMES_IN_FLIGHT, "{behind} frames behind");
         }
     }

@@ -134,6 +134,13 @@ Not loaded although they are present or referenced:
   The game sees the original's name and load; only the renderer's texture is 4x its size (2x at resolution 2). A
   picture the game measures itself (a pointer, a preview) is measured in the original's pixels. A pack texture bigger
   than its original always gets MIP levels (`TexturePack::load_plan`).
+  **Compressed files** (2026-12-24): in the pack, and only there, a picture may be `<name>.dds` in place of `<name>.png`
+  (frames `<name>@1.dds`, ...): BC7, which the device samples as it is, at a quarter of the memory. The PNG goes first when both
+  are there. A DDS with a DX10 header, one 2D `BC7_UNORM` picture with its whole MIP chain, its alpha mode "opaque" when every
+  texel of every level is (`renderer/texture_blocks.rs`; anything else stops the game with the file's name). A dropped MIP level
+  is a level not used. It is decoded where its pixels are needed: for the interface, a mod's texture layer, a device without
+  BC7, a surface that ignores an alpha the file has. `tools/upscale/bc7.py` makes such a pack from one of PNGs. Its
+  interface pictures, pointers (their colour key is an exact colour) and space cliffs stay PNG.
   The cache is keyed by name, so a texture's first load decides the file for every user of that name.
   The setting applies to textures loaded after it changes. Textures already cached keep theirs until they are
   released, so the settings screen says to restart. `EE_TEXTURE_PACK_LOG=1` prints every texture read that bypassed
@@ -157,7 +164,7 @@ lost. The keys are the rows of `setting_rows` and `option_rows` (`crates/ee_game
 | block | keys |
 |---|---|
 | `player` | `name`, `computer_difficulty` (campaigns and the lobby's computer players) |
-| `display` | `screen`, `window_mode` (0 full screen, 1 windowed), `resolution: {width, height}` (the game size), `window_width`, `window_height` (0 Auto), `ui_scale` (percent, 0 Auto), `render_resolution` (50-100 percent), `frame_rate_limit` (0 v-sync, -1 none), `brightness` (percent) |
+| `display` | `screen`, `window_mode` (0 full screen, 1 windowed), `resolution: {width, height}` (the game size), `window_width`, `window_height` (0 Auto), `ui_scale` (percent, 0 Auto), `render_resolution` (50-100 percent of the display's pixels; at the display's own size and in a window only the 3D scene is drawn smaller, the interface is not), `frame_rate_limit` (0 v-sync, -1 none), `brightness` (percent) |
 | `graphics` | `texture_resolution` (0, 2, 4), `texture_filtering` (0 bilinear, 1 trilinear, 2 anisotropic), `trilinear_filter`, `mip_levels_to_drop: {textures, terrain}`, `model_detail`, `effect_detail` (0-2), `unit_lighting`, `animation_smoothing`, `shadows`, `clouds`, `battlefield_ambients`, `show_blood` |
 | `audio` | `device` (empty: the system's default), `master_volume`, `sound_volume`, `music: {enabled, volume}`, `reverb`, `ambient_sounds`, `max_sounds` (percent), `mute_in_background` |
 | `input` | `mouse_sensitivity`, `right_hand_mouse`, `scroll: {side_speed, grab_speed}` (percent) |

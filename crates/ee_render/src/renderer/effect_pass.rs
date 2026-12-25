@@ -11,13 +11,16 @@ use std::collections::HashMap;
 use crate::gestate::{CompareFunction, CullMode};
 use wgpu::util::DeviceExt;
 
+use super::commands::FramePass;
 use super::effects::{batch_uniform_words, quad_indices, EffectDraws, EFFECT_VERTEX_BYTES};
 use super::model_pass::{blend_factors, compare_function, cull_face};
 use super::models::{AddressMode, Blend};
+use super::pipelines::Pipelines;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::TerrainSampler;
 use super::textures::TextureLibrary;
+use super::upload::{Upload, UploadBuffer};
 
 const SHADER: &str = r#"
 struct Batch {
@@ -109,14 +112,69 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 
 type PipelineKey = (wgpu::TextureFormat, Blend, Option<CompareFunction>, bool, CullMode);
 
+/// The size of a batch's uniforms ([`batch_uniform_words`]).
+const BATCH_BYTES: u64 = 208;
+
 /// The effects quad-batch pass: pipelines, layouts, samplers, and a shared quad index buffer.
-#[derive(Default)]
 pub struct EffectPass {
-    pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
+    vertices: UploadBuffer,
+    /// the batches' uniforms, each at the device's alignment
+    batches: UploadBuffer,
+    pipelines: Pipelines<PipelineKey>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16, AddressMode), wgpu::Sampler>,
     index_buffer: Option<(u32, wgpu::Buffer)>,
     white: Option<wgpu::TextureView>,
+}
+
+impl Default for EffectPass {
+    fn default() -> EffectPass {
+        EffectPass {
+            vertices: UploadBuffer::new("renderer effects vertices", wgpu::BufferUsages::VERTEX),
+            batches: UploadBuffer::new("renderer effects batches", wgpu::BufferUsages::UNIFORM),
+            pipelines: Pipelines::default(),
+            layout: None,
+            samplers: HashMap::new(),
+            index_buffer: None,
+            white: None,
+        }
+    }
+}
+
+/// Quad batches ready to draw in the frame's pass.
+pub(super) struct PreparedBatches {
+    viewport: [f32; 4],
+    vertices: Upload,
+    indices: wgpu::Buffer,
+    uniforms: wgpu::BindGroup,
+    /// by the batch's index in the effects' list
+    batches: HashMap<usize, PreparedBatch>,
+}
+
+struct PreparedBatch {
+    pipeline: wgpu::RenderPipeline,
+    material: wgpu::BindGroup,
+    /// its uniforms' place
+    uniforms: u32,
+    depth_range: (f32, f32),
+    first_vertex: i32,
+    quads: u32,
+}
+
+impl PreparedBatches {
+    /// Draws the batch `index`; the number of draw calls (0 for one not prepared).
+    pub(super) fn draw(&self, pass: &mut FramePass, index: usize) -> u64 {
+        let Some(batch) = self.batches.get(&index) else { return 0 };
+        let ([x, y, w, h], (near, far)) = (self.viewport, batch.depth_range);
+        pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));
+        pass.set_pipeline(&batch.pipeline);
+        pass.set_bind_group(0, &self.uniforms, &[batch.uniforms]);
+        pass.set_bind_group(1, &batch.material, &[]);
+        pass.set_vertex_buffer(0, self.vertices.slice());
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        pass.draw_indexed(0..batch.quads * 6, batch.first_vertex, 0..1);
+        1
+    }
 }
 
 impl EffectPass {
@@ -137,7 +195,7 @@ impl EffectPass {
                     0,
                     wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
+                        has_dynamic_offset: true,
                         min_binding_size: None,
                     },
                 )],
@@ -170,12 +228,26 @@ impl EffectPass {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, key: PipelineKey) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&key) {
-            return p.clone();
-        }
-        let (format, blend, depth_test, depth_write, culling) = key;
         self.layout(device);
         let (_, _, layout, shader) = self.layout.as_ref().expect("the layout");
+        self.pipelines.for_draw("effects", key, |key| Self::make_pipeline(device, layout, shader, key))
+    }
+
+    /// Makes the pipelines a match is known to use; how many.
+    pub(super) fn prepare_pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        self.layout(device);
+        let (_, _, layout, shader) = self.layout.as_ref().expect("the layout");
+        let keys = [Blend::Alpha, Blend::Add]
+            .map(|blend| (format, blend, Some(CompareFunction::LessEqual), false, CullMode::None));
+        self.pipelines.prepare(keys, |key| Self::make_pipeline(device, layout, shader, key))
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        shader: &wgpu::ShaderModule,
+        (format, blend, depth_test, depth_write, culling): PipelineKey,
+    ) -> wgpu::RenderPipeline {
         let (src_factor, dst_factor) = blend_factors(blend);
         let blending = wgpu::BlendComponent { src_factor, dst_factor, operation: wgpu::BlendOperation::Add };
         let attrs = [
@@ -183,7 +255,7 @@ impl EffectPass {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 12, shader_location: 1 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 16, shader_location: 2 },
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("renderer effects"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -222,9 +294,7 @@ impl EffectPass {
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,
-        });
-        self.pipelines.insert(key, pipeline.clone());
-        pipeline
+        })
     }
 
     fn sampler(&mut self, device: &wgpu::Device, s: TerrainSampler, mode: AddressMode) -> wgpu::Sampler {
@@ -278,118 +348,85 @@ impl EffectPass {
         textures: &TextureLibrary,
         targets: &FrameTargets<'_>,
     ) -> u64 {
-        if batch_indices.is_empty() || draws.quad_vertices.is_empty() {
-            return 0;
+        let Some(batches) = self.prepare(draws, batch_indices, textures, targets) else { return 0 };
+        let mut calls = 0;
+        targets.draw(|pass| calls = batch_indices.iter().map(|&i| batches.draw(pass, i)).sum());
+        calls
+    }
+
+    /// The quad batches named by `batch_indices` put on the device, in one buffer of vertices and one of uniforms;
+    /// None when there is nothing to draw.
+    pub(super) fn prepare(
+        &mut self,
+        draws: &EffectDraws,
+        batch_indices: &[usize],
+        textures: &TextureLibrary,
+        targets: &FrameTargets<'_>,
+    ) -> Option<PreparedBatches> {
+        let max_quads = batch_indices.iter().map(|&i| draws.batches[i].quad_count).max().unwrap_or(0);
+        if max_quads == 0 || draws.quad_vertices.is_empty() {
+            return None;
         }
         let (device, queue) = (targets.device, targets.queue);
-        let Some(depth) = targets.depth else { return 0 };
-        let Some([x, y, w, h]) = scaled_viewport(draws.models.viewport, targets.logical, targets.physical) else {
-            return 0;
-        };
-        let max_quads = batch_indices.iter().map(|&i| draws.batches[i].quad_count).max().unwrap_or(0);
-        if max_quads == 0 {
-            return 0;
-        }
-        let index_buf = self.indices(device, max_quads);
+        targets.depth?;
+        let viewport = scaled_viewport(draws.models.viewport, targets.logical, targets.physical)?;
+        let indices = self.indices(device, max_quads);
         let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
-        let vbytes: Vec<u8> = draws.quad_vertices.iter().flat_map(|v| v.gpu()).flat_map(|w| w.to_le_bytes()).collect();
-        let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("renderer effects vertices"),
-            contents: &vbytes,
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let pipelines: Vec<wgpu::RenderPipeline> = batch_indices
-            .iter()
-            .map(|&i| {
-                let s = &draws.models.states[draws.batches[i].state as usize];
-                self.pipeline(device, (targets.color_format, s.blend, s.depth.test, s.depth.write, s.culling))
-            })
-            .collect();
-        let mut samplers_by_mode: HashMap<AddressMode, wgpu::Sampler> = HashMap::new();
-        for &i in batch_indices {
-            let mode = draws.batches[i].address_mode;
-            samplers_by_mode.entry(mode).or_insert_with(|| self.sampler(device, draws.sampler, mode));
-        }
-        let (batch_layout, material_layout, _, _) = self.layout.as_ref().expect("the layout");
-        let batch_groups: Vec<wgpu::BindGroup> = batch_indices
-            .iter()
-            .map(|&i| {
-                let b = &draws.batches[i];
-                let s = &draws.models.states[b.state as usize];
-                let words = batch_uniform_words(
-                    &draws.models.camera_inverse,
-                    &draws.models.camera_to_clip,
-                    draws.models.viewport,
-                    s,
-                    b,
-                );
-                let bytes: Vec<u8> = words.into_iter().flat_map(|w| w.to_le_bytes()).collect();
-                let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("renderer effects batch"),
-                    contents: &bytes,
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("renderer effects batch"),
-                    layout: batch_layout,
-                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
-                })
-            })
-            .collect();
-        let views = textures.views(device, queue, batch_indices.iter().map(|&i| draws.batches[i].texture));
-        let mut mat_groups: HashMap<(Option<super::textures::TextureId>, AddressMode), wgpu::BindGroup> =
-            HashMap::new();
+        let vertex_bytes: Vec<u8> =
+            draws.quad_vertices.iter().flat_map(|v| v.gpu()).flat_map(|w| w.to_le_bytes()).collect();
+        let (vertices, _) = self.vertices.write(targets, &vertex_bytes);
+        let stride = BATCH_BYTES.next_multiple_of(self.batches.alignment(device));
+        let mut uniform_bytes = Vec::with_capacity(batch_indices.len() * stride as usize);
         for &i in batch_indices {
             let b = &draws.batches[i];
-            mat_groups.entry((b.texture, b.address_mode)).or_insert_with(|| {
+            let words = batch_uniform_words(
+                &draws.models.camera_inverse,
+                &draws.models.camera_to_clip,
+                draws.models.viewport,
+                &draws.models.states[b.state as usize],
+                b,
+            );
+            uniform_bytes.extend(words.into_iter().flat_map(u32::to_le_bytes));
+            uniform_bytes.resize(uniform_bytes.len().next_multiple_of(stride as usize), 0);
+        }
+        let (uniform_upload, _) = self.batches.write(targets, &uniform_bytes);
+        let (batch_layout, _, _, _) = self.layout(device);
+        let uniforms = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("renderer effects batches"),
+            layout: batch_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform_upload.binding_of(BATCH_BYTES) }],
+        });
+        let views = textures.views(device, queue, batch_indices.iter().map(|&i| draws.batches[i].texture));
+        let mut materials: HashMap<(Option<super::textures::TextureId>, AddressMode), wgpu::BindGroup> = HashMap::new();
+        let mut batches = HashMap::with_capacity(batch_indices.len());
+        for (place, &i) in batch_indices.iter().enumerate() {
+            let b = &draws.batches[i];
+            let s = &draws.models.states[b.state as usize];
+            let pipeline =
+                self.pipeline(device, (targets.color_format, s.blend, s.depth.test, s.depth.write, s.culling));
+            let sampler = self.sampler(device, draws.sampler, b.address_mode);
+            let (_, material_layout, _, _) = self.layout(device);
+            let material = materials.entry((b.texture, b.address_mode)).or_insert_with(|| {
                 let view = views.get(b.texture).unwrap_or(&white);
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("renderer effects material"),
                     layout: material_layout,
                     entries: &[
                         wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&samplers_by_mode[&b.address_mode]),
-                        },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
                     ],
                 })
             });
+            let batch = PreparedBatch {
+                pipeline,
+                material: material.clone(),
+                uniforms: (place as u64 * stride) as u32,
+                depth_range: s.depth.range,
+                first_vertex: b.vertex_start as i32,
+                quads: b.quad_count,
+            };
+            batches.insert(i, batch);
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let mut calls = 0;
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("renderer effects"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets.color,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            pass.set_index_buffer(index_buf.slice(..), wgpu::IndexFormat::Uint16);
-            for ((&i, pipeline), bgroup) in batch_indices.iter().zip(&pipelines).zip(&batch_groups) {
-                let b = &draws.batches[i];
-                let (near, far) = draws.models.states[b.state as usize].depth.range;
-                pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, bgroup, &[]);
-                pass.set_bind_group(1, &mat_groups[&(b.texture, b.address_mode)], &[]);
-                let byte_offset = u64::from(b.vertex_start) * EFFECT_VERTEX_BYTES;
-                pass.set_vertex_buffer(0, vertex_buf.slice(byte_offset..));
-                pass.draw_indexed(0..b.quad_count * 6, 0, 0..1);
-                calls += 1;
-            }
-        }
-        queue.submit(Some(encoder.finish()));
-        calls
+        Some(PreparedBatches { viewport, vertices, indices, uniforms, batches })
     }
 }

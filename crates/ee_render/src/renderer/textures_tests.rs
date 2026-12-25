@@ -117,9 +117,10 @@ fn one_unlocked_pack_read_supplies_all_frames_and_their_distinct_loads() {
         .unwrap();
     assert_eq!(reads, 1);
     let load = TextureLoad { drop_levels: 1, mip_maps: true, opaque: true };
-    let first = library.named(r"textures-4x\fire", load, || panic!("read twice")).unwrap();
+    let first = library.named(r"textures-4x\fire", load, || -> Option<TextureFile> { panic!("read twice") }).unwrap();
     let bare = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-    let second = library.named(r"textures-4x\fire@1", bare, || panic!("read twice")).unwrap();
+    let second =
+        library.named(r"textures-4x\fire@1", bare, || -> Option<TextureFile> { panic!("read twice") }).unwrap();
     let mut tables = library.lock();
     let TextureTables { textures, animated } = &mut *tables;
     assert_eq!(animated.loaded_as(anim), Some((r"textures\Fire", TextureLoad { drop_levels: 0, ..load })));
@@ -152,7 +153,7 @@ fn grid_fallback_uses_only_frame_zero_and_preserves_cached_hits_and_misses() {
     let again = load(r"textures\fire").unwrap();
     assert_ne!(id, again);
     assert_eq!(library.textures().len(), 1);
-    library.named(r"textures\missing", TextureLoad::default(), || None);
+    library.named(r"textures\missing", TextureLoad::default(), || None::<TextureFile>);
     assert_eq!(load(r"textures\missing"), None);
     assert_eq!(library.textures().len(), 1);
 }
@@ -173,7 +174,13 @@ fn overlapping_loads_share_the_winner_and_balance_both_uses() {
     assert_eq!(library.textures().len(), 2);
     assert_eq!(library.animated().resolve(MaterialTexture::current(outer)).unwrap().1, stage);
     library.animated().release_loaded(outer);
-    let hit = library.load_animated(name, stage, &MODEL, || panic!("pack lookup on hit"), |_| panic!("read on hit"));
+    let hit = library.load_animated(
+        name,
+        stage,
+        &MODEL,
+        || panic!("pack lookup on hit"),
+        |_| -> Option<TextureFile> { panic!("read on hit") },
+    );
     assert_eq!(hit, Some(outer));
     let mut animated = library.animated();
     animated.release_loaded(outer);
@@ -261,7 +268,7 @@ fn an_uploaded_texture_drops_its_decoded_levels() {
     let id = library.textures().insert(top, load);
     let decoded = match &library.textures().table.get(id).unwrap().pixels {
         Pixels::Decoded(levels) => Arc::downgrade(levels),
-        Pixels::Uploaded(_) => panic!("nothing drew it"),
+        _ => panic!("nothing drew it"),
     };
 
     let first = library.views(&gpu.device, &gpu.queue, [Some(id)]);
@@ -270,4 +277,100 @@ fn an_uploaded_texture_drops_its_decoded_levels() {
     assert_eq!(first.get(Some(id)), second.get(Some(id)), "uploaded once");
     assert!(second.mip_mapped(Some(id)));
     assert_eq!(library.textures().size(id), Some((4, 2)));
+}
+
+#[test]
+fn a_texture_knows_whether_every_texel_is_opaque() {
+    let image = |alpha: &[u8]| Image {
+        width: alpha.len() as u32,
+        height: 1,
+        rgba: alpha.iter().flat_map(|&a| [9, 9, 9, a]).collect(),
+    };
+    let mut many = vec![255; 5000];
+    assert!(image(&many).opaque());
+    many[4999] = 254;
+    assert!(!image(&many).opaque());
+    let opaque = |alpha: &[u8], load| Texture::new(levels(image(alpha), load)).opaque;
+    let chain = TextureLoad { mip_maps: true, ..TextureLoad::default() };
+    assert!(opaque(&[255; 8], chain), "every level of the chain");
+    assert!(!opaque(&[255, 255, 255, 0], chain));
+    assert!(opaque(&[255, 255, 255, 0], TextureLoad { opaque: true, ..chain }), "loaded without its alpha");
+    let keyed = levels(image(&[255; 4]).with_color_key([9, 9, 9]), TextureLoad::default());
+    assert!(!Texture::new(keyed).opaque, "the colour key's holes");
+}
+
+use crate::renderer::texture_blocks::tests::texture as blocks;
+
+/// The red of each level (the test blocks' differ by level).
+fn reds(texture: &Texture) -> Vec<u8> {
+    match &texture.pixels {
+        Pixels::Blocks(levels) => levels.iter().map(|l| l.image().rgba[0]).collect(),
+        Pixels::Decoded(levels) => levels.iter().map(|l| l.rgba[0]).collect(),
+        Pixels::Uploaded(_) => panic!("nothing drew it"),
+    }
+}
+
+#[test]
+fn a_compressed_texture_is_loaded_as_its_png_would_be() {
+    let load = TextureLoad { drop_levels: 1, mip_maps: true, opaque: true };
+    let chain = Texture::from_blocks(blocks(16, 8, 255), load);
+    assert!(matches!(chain.pixels, Pixels::Blocks(_)));
+    assert_eq!((chain.width, chain.height, chain.mip_mapped, chain.opaque), (8, 4, true, true));
+    assert_eq!(reds(&chain), [12, 22, 32, 42], "without the dropped level");
+
+    let bare = Texture::from_blocks(blocks(16, 8, 100), TextureLoad::default());
+    assert!(matches!(bare.pixels, Pixels::Blocks(_)));
+    assert_eq!((bare.width, bare.height, bare.mip_mapped, bare.opaque), (16, 8, false, false));
+    assert_eq!(reds(&bare), [2]);
+}
+
+#[test]
+fn a_compressed_texture_no_device_can_take_as_it_is_is_decoded() {
+    // the surface ignores its file's alpha
+    let load = TextureLoad { drop_levels: 0, mip_maps: true, opaque: true };
+    let opaque = Texture::from_blocks(blocks(8, 8, 100), load);
+    assert!(matches!(opaque.pixels, Pixels::Decoded(_)) && opaque.opaque && opaque.mip_mapped);
+    // the top level left is 8 x 2, not whole blocks
+    let thin = Texture::from_blocks(blocks(16, 4, 255), TextureLoad { drop_levels: 1, ..load });
+    assert!(matches!(thin.pixels, Pixels::Decoded(_)));
+    assert_eq!((thin.width, thin.height), (8, 2));
+    // more levels dropped than there are
+    let least = Texture::from_blocks(blocks(8, 8, 255), TextureLoad { drop_levels: 9, ..load });
+    assert_eq!((least.width, least.height), (1, 1));
+}
+
+#[test]
+fn compressed_frames_get_their_own_loads() {
+    let library = TextureLibrary::default();
+    let read = |_: &str| Some(TextureFile::Blocks(vec![blocks(16, 16, 255), blocks(8, 8, 255)]));
+    let request = TextureRequest { has_alpha: true, ..MODEL };
+    let id = library.load_animated(r"textures\Fire", TextureStage::default(), &request, model_pack, read).unwrap();
+    let mut tables = library.lock();
+    let TextureTables { textures, animated } = &mut *tables;
+    assert_eq!(animated.frame_count(id), 2);
+    for (frame, mip_mapped) in [(0, true), (1, false)] {
+        let texture = animated.resolve(MaterialTexture { texture: id, frame: Some(frame) }).unwrap().0.unwrap();
+        assert_eq!((textures.size(texture), textures.mip_mapped(texture)), (Some((8, 8)), mip_mapped));
+        assert!(matches!(textures.table.get(texture).unwrap().pixels, Pixels::Blocks(_)));
+    }
+}
+
+/// Every level reaches the device whole: small ones too, whose last blocks reach past them.
+#[test]
+fn a_compressed_texture_is_uploaded_with_every_level() {
+    let Some(gpu) = crate::renderer::test_gpu::fallback() else { return };
+    gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let library = TextureLibrary::default();
+    let load = TextureLoad { mip_maps: true, ..TextureLoad::default() };
+    let id = library.named("fire", load, || Some(TextureFile::Blocks(vec![blocks(16, 8, 100)]))).unwrap();
+    let views = library.views(&gpu.device, &gpu.queue, [Some(id)]);
+    let texture = views.get(Some(id)).unwrap().texture();
+    let compressed = gpu.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+    let format = if compressed { wgpu::TextureFormat::Bc7RgbaUnorm } else { wgpu::TextureFormat::Rgba8Unorm };
+    assert_eq!((texture.format(), texture.mip_level_count()), (format, 5));
+    assert_eq!((texture.width(), texture.height()), (16, 8));
+    assert!(views.mip_mapped(Some(id)) && !views.opaque(Some(id)));
+    gpu.queue.submit([]);
+    let error = crate::renderer::test_gpu::block_on(gpu.device.pop_error_scope());
+    assert!(error.is_none(), "{error:?}");
 }

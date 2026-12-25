@@ -237,16 +237,10 @@ impl Assets {
 
     pub fn load(db: &UiDb) -> Result<Assets, String> {
         // `dbuiback.csv` row 161: `EEBackground.sst` is 3x2 tiles of 256x256 with active artwork in `0..640 x 0..480`.
-        let mut tiles = Vec::with_capacity(6);
-        for row in 1..=2 {
-            for col in 1..=3 {
-                tiles.push(theme::texture(&format!("eebackground_{row}_{col}"))?);
-            }
-        }
-        let stitched = ee_iced::Rgba::tiles(&tiles, 3);
+        let stitched = theme::tiled_texture("eebackground", 3, 2)?;
         let cw = 640.min(stitched.logical_width());
         let ch = 480.min(stitched.logical_height());
-        let background = stitched.cut(0..cw, 0..ch).handle();
+        let background = stitched.cut(0..cw, 0..ch).into_handle();
         let panel = theme::load_gold_panel_skin()?;
         Ok(Assets { background, panel, fonts: fonts(db)? })
     }

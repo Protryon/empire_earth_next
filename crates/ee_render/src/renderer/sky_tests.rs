@@ -2,6 +2,7 @@
 //! and its pixels on the fallback adapter (skipped where there is none).
 
 use super::capture;
+use super::commands::FrameCommands;
 use super::sky::*;
 use super::targets::FrameTargets;
 use super::test_gpu;
@@ -96,12 +97,12 @@ fn textures_keep_their_levels_and_are_found_again_by_name() {
     });
     let b = t.named(r"TEXTURES\sky", load, || {
         reads += 1;
-        None
+        None::<ee_base::png::PngTexture>
     });
     assert_eq!((a, reads), (b, 1), "found again by name, whatever its case");
     assert_eq!(t.textures().size(a.unwrap()), Some((1, 1)));
     assert!(!t.textures().mip_mapped(a.unwrap()));
-    assert_eq!(t.named("missing", load, || None), None);
+    assert_eq!(t.named("missing", load, || None::<ee_base::png::PngTexture>), None);
     assert_eq!(t.named("missing", load, || Some(png.clone())), None, "a missing texture stays missing");
     assert_eq!(t.textures().len(), 1);
 }
@@ -166,6 +167,7 @@ fn the_sky_pass_draws_behind_the_scene_in_its_viewport_lit_and_blended() {
         depth: Some(&depth_view),
         physical: (16, 8),
         logical: (16, 8),
+        commands: &FrameCommands::immediate(),
     };
     let textures = TextureLibrary::default();
     // a texture: left half white and opaque, right half transparent (4 texels: the linear filter between two of a

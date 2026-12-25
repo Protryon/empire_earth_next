@@ -407,6 +407,7 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
+        commands: &FrameCommands::immediate(),
     };
 
     let mut ren = Renderer::new();

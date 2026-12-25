@@ -1,5 +1,6 @@
 //! The game run owns the renderer, the display and the presenter.
 use std::sync::Arc;
+use std::time::Instant;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
@@ -129,9 +130,19 @@ impl System {
     }
 
     /// A black frame for a window of `window_size` (full screen: of the mode's size), with or without the depth buffer
-    /// the 3D world needs; false when the display is closed.
+    /// the 3D world needs; false when the display is closed. The first one with it also makes the 3D world's pipelines,
+    /// while the match loads.
     pub fn make_frame(&mut self, window_size: (u32, u32), depth: bool) -> bool {
-        self.display.make_frame(window_size, depth)
+        let made = self.display.make_frame(window_size, depth);
+        if let Some((gpu, targets)) = self.display.targets().filter(|(_, targets)| targets.depth.is_some()) {
+            let started = Instant::now();
+            let pipelines = self.renderer.prepare_pipelines(&gpu.device, &gpu.queue, targets.color_format);
+            if pipelines > 0 {
+                let ms = started.elapsed().as_secs_f64() * 1000.0;
+                log_line(&format!("GX: {pipelines} pipelines for the 3D world made in {ms:.0} ms"));
+            }
+        }
+        made
     }
 
     /// The frame and the window's swap chain released (before the window goes).
@@ -152,6 +163,16 @@ impl System {
         ready
     }
 
+    /// The 3D scene from here to [`System::finish_world`]: at the render resolution, when that is under the frame's.
+    pub fn begin_world(&mut self) {
+        self.display.begin_world();
+    }
+
+    /// The 3D scene is drawn: what comes next goes over it, at the frame's own resolution.
+    pub fn finish_world(&mut self) {
+        self.display.finish_world();
+    }
+
     /// The scene's view rectangle, which limits the clears.
     pub fn set_view(&mut self, view: GeRectangle) {
         self.display.set_view(view);
@@ -168,6 +189,7 @@ impl System {
     /// One of the renderer's passes at its place in the frame: `draw` gets the renderer and the frame's targets. False
     /// when there is no frame.
     pub fn draw_into_frame(&mut self, draw: &mut dyn FnMut(&mut Renderer, &FrameTargets<'_>)) -> bool {
+        self.display.drawing();
         let Some((_, targets)) = self.display.targets() else { return false };
         draw(&mut self.renderer, &targets);
         true
@@ -176,6 +198,7 @@ impl System {
     /// The UI overlay (iced): `draw` gets the frame being built; false when there is none.
     pub fn draw_overlay(&mut self, draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
         let Some((gpu, targets)) = self.display.targets() else { return false };
+        targets.submit(); // iced submits its own commands, which go over the frame's
         draw(&OverlayTarget {
             adapter: &gpu.adapter,
             device: &gpu.device,
@@ -217,6 +240,7 @@ impl System {
         let Some((gpu, targets)) = display.targets() else { return };
         let (width, height) = window.client_size();
         let (Ok(width @ 1..), Ok(height @ 1..)) = (u32::try_from(width), u32::try_from(height)) else {
+            targets.submit();
             return presenter.skipped(gpu); // minimized
         };
         if shown_size.replace(targets.logical) != Some(targets.logical) {
@@ -228,6 +252,7 @@ impl System {
         if let Some(p) = &mut presenter.profile {
             p.stats.prepare += p.lap();
         }
+        targets.settle();
         let settings = &display.settings;
         let shown = presenter.present(
             gpu,
@@ -236,14 +261,23 @@ impl System {
                 client: (width, height),
                 frame: targets.color,
                 frame_size: targets.physical,
+                commands: targets.commands,
                 wait: settings.with_screen(|s| s.full_screen) != Some(true) || settings.wait_for_vsync(),
                 gamma: settings.brightness(),
                 frame_limit: settings.frame_limit(),
             },
         );
         if !shown {
+            targets.submit();
             presenter.skipped(gpu);
         }
+    }
+
+    /// The frame ends: the renderer's stats line when one is due.
+    pub fn end_frame(&mut self) -> Option<String> {
+        self.display.submit(); // (a frame drawn but not shown)
+        self.renderer.count_gpu(self.display.take_counts());
+        self.renderer.end_frame()
     }
 }
 

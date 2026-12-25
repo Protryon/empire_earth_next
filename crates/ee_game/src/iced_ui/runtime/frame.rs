@@ -430,8 +430,14 @@ fn draw_frame_into(
                 );
             }
         }
+        // (the HUD alone, nothing over it: what is drawn stands until its state or the pointer changes)
+        let revision = match layers.as_slice() {
+            [Screen::Hud(hud)] => hud.revision(),
+            _ => None,
+        };
+        let backdrop = bottom.backdrop();
         messages =
-            overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {
+            overlay.frame(&target, Point::new(pointer.x, pointer.y), backdrop, revision, &mut clipboard, |size| {
                 layers
                     .iter()
                     .map(|s| ee_iced::overlay::Layer {

@@ -49143,6 +49143,50 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **A test that passes does not show that its numbers were converted rightly.** Run such a comparison after every
   change of numbers to names.
 
+## A render pass and a submit for every draw list (2026-12-24)
+
+- **Seen:** a crowded frame made 40 to 70 render passes and as many submits, one of each for every flush of models,
+  effects, bars and clears. A tile-based GPU (Apple's, most integrated ones) loads and stores the whole colour and depth
+  for each. A desktop card hardly notices.
+- **Fix:** `renderer/commands.rs` owns the frame's one encoder and its open pass, and every pass records into it. The
+  same frames now have 3 or 4 passes and 2 submits: the world, the pointer, the copy to the window, and the minimap when
+  it changed (iced's own come on top). The depth is cleared by the pass and dropped at its end.
+- **Why the passes could not simply be joined:** `write_buffer` happens before the whole submit it precedes, not at its
+  place between the draws. A buffer written again at 0 for each flush would give every draw the last flush's data, with no
+  error. `renderer/upload.rs` appends until the next submit.
+- **A state left by the draw before is a new kind of fault:** each draw sets its own viewport; the recorder resets it and
+  the scissor. A wrong command now spoils the whole frame, not one draw.
+- `EE_RENDER_STATS` and `tools/frame_bench.py` count the passes and submits (iced's not).
+
+## What the renderer asked of the GPU without need (2026-12-24)
+
+- **Without v-sync the whole picture was too bright.** wgpu lists a surface's sRGB formats first, on every backend, and
+  the presenter took the first one unless it waited for v-sync. The frame's values are already encoded, so the GPU
+  encoded them twice. The frame read back is right in both cases: only a capture of the window shows it.
+- **A blended or discarding draw hides nothing on a tile-based GPU,** also when every pixel has alpha 1. Such models and
+  terrain have pipelines with no blending and no `discard`. The order of the draws stays, so the picture does too.
+- **wgpu's blocking wait does not block on Metal.** `PollType::Wait` waits for an event on DX12 and Vulkan; on Metal it
+  is a loop that looks at the command buffer and sleeps 1 ms.
+- **A pipeline made at its first draw stops that frame.** Its pass's shaders are compiled with it: up to 0.36 s here.
+  They are made while a match loads (`renderer/pipelines.rs`), and the game log names each one that no list has.
+- **The Stone Age interface has at least four pictures.** 20 to 250 pixels of its stone differ by 1 from run to run. In
+  27 runs of one scene each of the four appeared with the old build and with the new one. A likely cause is where iced's
+  atlas puts the pictures; this is not proven. When two pictures differ, look where, and repeat the old build's run,
+  before you look for the cause in the change.
+
+## Measuring the renderer on Apple's GPU (2026-12-24)
+
+- **A GPU with little to do lowers its clock,** so its time for a frame says little: 4 times the pixels took 1.6 times as long,
+  and two builds that differ by 9% looked the same. Load it until the medians of two runs agree (`EE_GX_RENDER_SCALE=2.3`
+  on a 3456x2234 frame), then compare.
+- **Check that a measurement can change** before you believe that nothing changed. The render scale did not apply to the
+  harness's window; the same GPU time at 1 x and at 4 x showed it.
+- **The render scale has a limit:** a texture may have 8192 texels a side (wgpu's default limit, which `gpu.rs` keeps). A
+  larger frame is blank, with the error only in the log.
+- **Merging render passes can change pixels on Metal,** a few hundred at the edges of trees, though the draws and their
+  order are the same. WARP showed none. `@invariant` moves positions by a rounding error, and with them the ground's colours by one level.
+- **"Skipped" is not "passed":** 31 device tests asked for a fallback adapter, which macOS has not, and had never run there.
+
 ## Powers aimed at a unit were never cast (2026-12-24)
 
 - **Seen:** a game that lets every caster use its power (EE-SIM, `sim_oracle.py crossings`). The order was accepted, the

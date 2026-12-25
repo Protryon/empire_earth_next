@@ -690,6 +690,9 @@ fn execute(
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
         super::scene::camera(b as f32 / 100.0, c as f32 / 100.0, sim_world);
         result = "camera-moved";
+    } else if cfg!(feature = "test_profile") && op == "pan" && five && on_form && b <= 1_000 && c <= 100_000 {
+        super::scene::pan(b as u32, c as u32);
+        result = "panning";
     } else if let Some(forced) =
         (cfg!(feature = "test_profile") && op == "dialog" && on_form).then(|| super::force::forced_dialog(b)).flatten()
     {

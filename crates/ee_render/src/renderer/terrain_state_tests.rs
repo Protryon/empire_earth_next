@@ -126,7 +126,7 @@ fn a_frame_lists_its_materials_by_texture() {
     assert!(!r.visible_rows().is_empty());
     assert_eq!(r.visible_bottom_left(), (r.plan().bottom_left_x, r.plan().bottom_left_y));
     // the map: one entry per texture, in id order, at its first index
-    let entries = r.material_map_in_order();
+    let entries = r.material_map_in_order().to_vec();
     let keys: Vec<u64> = entries.iter().map(|&(t, _)| TextureOrder::Id.key(t)).collect();
     assert!(!entries.is_empty() && keys.windows(2).all(|w| w[0] < w[1]));
     for &(t, i) in &entries {
@@ -195,4 +195,54 @@ fn texture_set_slots_tile_the_grid() {
     assert_eq!(texture_set_slot(0, 0, 4, 2, 3), (0, 0));
     assert_eq!(texture_set_slot(5, 13, 4, 2, 3), (1, 0));
     assert_eq!(texture_set_slot(9, 9, 4, 2, 3), (0, 2));
+}
+
+/// The points of a map, counting how often one is read.
+struct Counted<'a>(RenderPoints<'a>, std::cell::Cell<usize>);
+
+impl TerrainPoints for Counted<'_> {
+    fn size(&self) -> (u32, u32) {
+        self.0.size()
+    }
+    fn point(&self, x: u32, y: u32) -> Option<PointFacts> {
+        self.1.set(self.1.get() + 1);
+        self.0.point(x, y)
+    }
+    fn revision(&self) -> Option<&PointsRevision> {
+        self.0.revision()
+    }
+}
+
+#[test]
+fn the_map_s_points_are_lit_again_only_after_an_edit_or_with_other_lights() {
+    use crate::renderer::terrain::{PointCache, TerrainLights};
+    let (r, mut terrain) = render(6, 6);
+    let (mut cache, view) = (PointCache::default(), PointRect { x: 0, y: 0, w: 13, h: 13 });
+    // the points read, and the chunks that went up
+    let mut refresh = |terrain: &TerrainField, lights: &TerrainLights| {
+        let points = Counted(r.points(terrain), Default::default());
+        let uploads = cache.refresh(&points, lights, view);
+        if let [upload] = &uploads[..] {
+            assert_eq!(upload.texels, crate::renderer::terrain::chunk_texels(&r.points(terrain), lights, upload.rect));
+        }
+        (points.1.get() > 0, uploads.len())
+    };
+    let day = TerrainLights { ambient: [0.5; 3], lights: Vec::new() };
+    assert_eq!(refresh(&terrain, &day), (true, 1));
+    assert_eq!(refresh(&terrain, &day), (false, 0), "nothing changed");
+    let (x, y) = valid_points(&terrain, 13)[20];
+    terrain.set_z(x, y, 1.5);
+    assert_eq!(refresh(&terrain, &day), (true, 1), "a height");
+    terrain.set_color_table(&[[0.25; 3]]);
+    assert_eq!(refresh(&terrain, &day), (true, 1), "the colours");
+    terrain.set_z(x, y, 1.5);
+    assert_eq!(refresh(&terrain, &day), (true, 0), "an edit to the same height");
+    assert_eq!(refresh(&terrain, &day), (false, 0));
+    let dusk = TerrainLights { ambient: [0.25; 3], lights: Vec::new() };
+    assert_eq!(refresh(&terrain, &dusk), (true, 1), "the lights");
+    assert_eq!(refresh(&terrain, &dusk), (false, 0));
+    // another map of the same size
+    let (_, mut other) = render(6, 6);
+    other.set_z(x, y, 0.5);
+    assert_eq!(refresh(&other, &dusk), (true, 1), "another map");
 }

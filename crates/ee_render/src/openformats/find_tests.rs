@@ -87,6 +87,34 @@ fn a_frame_that_does_not_decode_is_reported_with_the_first_files_name() {
 }
 
 #[test]
+fn a_pack_may_hold_compressed_files() {
+    use crate::renderer::texture_blocks::{tests::texture, TextureFile};
+    let (a, b) = (texture(8, 4, 255).to_dds(), texture(4, 4, 9).to_dds());
+    let host = TestHost::new(&[("Textures-4x\\x.dds", &a), ("Textures-4x\\x@1.dds", &b)]);
+    let TextureFile::Blocks(frames) = find_texture_file(&host, b"Textures-4x\\x").unwrap() else {
+        panic!("not blocks")
+    };
+    assert_eq!(frames, [texture(8, 4, 255), texture(4, 4, 9)]);
+    // whoever needs pixels
+    let pixels = find_texture(&host, b"Textures-4x\\x").unwrap();
+    assert_eq!((pixels.width, pixels.height, pixels.frames.len()), (8, 4, 2));
+    assert_eq!(pixels.frames[1].pixels, [2, 0, 0, 9].repeat(16));
+
+    // a PNG goes first; only a pack has compressed files; a broken one is told by name
+    let red = png([255, 0, 0]);
+    let host = TestHost::new(&[
+        ("textures-4x\\x.png", &red),
+        ("textures-4x\\x.dds", &a),
+        ("textures\\y.dds", &a),
+        ("textures-4x\\z.dds", b"DDS "),
+    ]);
+    assert!(matches!(find_texture_file(&host, b"textures-4x\\x"), Ok(TextureFile::Png(_))));
+    assert_eq!(find_texture(&host, b"textures\\y").err(), Some(FindError::NotFound));
+    let error = find_texture(&host, b"textures-4x\\z").err().unwrap();
+    assert!(error.message().unwrap().starts_with(b"textures-4x\\z.dds: "));
+}
+
+#[test]
 fn a_model_is_glb_first_then_gltf_with_its_buffers_beside_it() {
     let doc = br#"{"asset":{"version":"2.0"},"buffers":[{"byteLength":3,"uri":"sub/a.bin"}]}"#;
     let host = TestHost::new(&[("models\\m.gltf", doc), ("models\\sub\\a.bin", &[1, 2, 3])]);

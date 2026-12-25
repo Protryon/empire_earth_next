@@ -10,6 +10,7 @@
 
 use std::cell::Cell;
 use std::fmt;
+use std::sync::Arc;
 
 use ee_base::fs::field_io::FieldIo;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
@@ -67,6 +68,21 @@ struct VisibilityStats {
     visible_space: Cell<f32>,
 }
 
+/// Names a state of a terrain's points (heights, normals, colours): equal only for the same terrain with no edit of a
+/// point in between. The renderer keeps the lit points it made of a state; the simulation never reads it.
+#[derive(Clone, Debug, Default)]
+pub struct PointsRevision {
+    terrain: Arc<()>,
+    edits: u64,
+}
+
+impl PartialEq for PointsRevision {
+    fn eq(&self, other: &Self) -> bool {
+        // (whoever holds a revision keeps the terrain's allocation, so no later terrain can get its address)
+        Arc::ptr_eq(&self.terrain, &other.terrain) && self.edits == other.edits
+    }
+}
+
 /// The terrain of a map.
 pub struct TerrainField {
     /// `mPointRows` (each row owns its points).
@@ -90,6 +106,7 @@ pub struct TerrainField {
     playable_width: i32,
     playable_height: i32,
     visibility: VisibilityStats,
+    revision: PointsRevision,
 }
 
 impl fmt::Debug for TerrainField {
@@ -127,6 +144,7 @@ impl Default for TerrainField {
             playable_width: 0,
             playable_height: 0,
             visibility: VisibilityStats::default(),
+            revision: PointsRevision::default(),
         }
     }
 }
@@ -134,6 +152,7 @@ impl Default for TerrainField {
 impl TerrainField {
     /// `SetColorTable(colors)`: up to 256 colours, the rest white.
     pub fn set_color_table(&mut self, colors: &[[f32; 3]]) {
+        self.revision.edits += 1;
         for (i, slot) in self.color_table.iter_mut().enumerate() {
             *slot = colors.get(i).copied().unwrap_or([1.0; 3]);
         }
@@ -162,6 +181,11 @@ impl TerrainField {
     /// The view the queries read: the rows and the four planes.
     pub fn view(&self) -> GeTerrainView<'_> {
         GeTerrainView { point_rows: &self.point_rows, tile_rows: &self.tile_rows, planes: &self.planes }
+    }
+
+    /// The state the points and their colours are in: another one after each edit of them.
+    pub fn points_revision(&self) -> &PointsRevision {
+        &self.revision
     }
 
     pub fn point_rows(&self) -> &[GeTmRow<GeTmPoint>] {
@@ -214,6 +238,7 @@ impl TerrainField {
     }
 
     fn point_mut(&mut self, x: u32, y: u32) -> &mut GeTmPoint {
+        self.revision.edits += 1;
         let row = &mut self.point_rows[y as usize];
         &mut row.items[x.wrapping_sub(row.start) as usize]
     }
@@ -315,6 +340,7 @@ impl TerrainField {
     /// `CreateFlatMesh(width, height)`: a flat diamond of tiles, every height 0 and every normal straight up.
     pub fn create_flat_mesh(&mut self, width: i32, height: i32) {
         let normal = quantized(GeVector { x: 0.0, y: 0.0, z: 1.0 });
+        self.revision.edits += 1;
         self.space_tile_count = 0;
         self.playable_width = width;
         self.playable_height = height;
@@ -500,6 +526,7 @@ impl TerrainField {
             fractal_seed: self.fractal_seed,
             compute_fractal: false,
         };
+        self.revision.edits += 1;
         let result = mesh::load_body(io, &mut self.tile_rows, &mut self.point_rows, valid_sets, &mut state);
         self.space_tile_count = state.space_tile_count;
         self.minimum_z = state.minimum_z;

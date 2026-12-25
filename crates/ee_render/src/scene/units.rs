@@ -542,7 +542,9 @@ fn render_scene(
     mut drawn: impl FnMut(&mut System, ScenePass, &mut dyn FnMut(&mut DrawList)),
 ) {
     let lists = s.lists;
-    // before the models' recording starts
+    // the selection, the rings and the models, recorded into one models' pass in this order (each keeps its own depth
+    // range and test)
+    (s.models)(system, true);
     if !s.cinematic {
         drawn(system, ScenePass::Rings, &mut |d| {
             draw_object_selection(d, lists);
@@ -550,8 +552,6 @@ fn render_scene(
             draw_rings(d, lists, s.camera_yaw);
         });
     }
-    // the models, recorded into the models' pass
-    (s.models)(system, true);
     drawn(system, ScenePass::Models, &mut |d| {
         for o in lists.objects_in(Layer::Solid) {
             draw_object_model(d, o, s.camera_yaw, CullMode::None);
@@ -567,6 +567,8 @@ fn render_scene(
         }
     });
     (s.models)(system, false);
+    // the buildings being placed (one's outline draws the models recorded before it), the air rings and the bars
+    (s.models)(system, true);
     drawn(system, ScenePass::Models, &mut |d| {
         for g in &lists.ghosts {
             draw_placement(d, s, g);
@@ -578,6 +580,7 @@ fn render_scene(
             draw_bars(d, s);
         });
     }
+    (s.models)(system, false);
     (s.draw_effects)(system);
 }
 

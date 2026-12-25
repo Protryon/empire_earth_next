@@ -14,6 +14,7 @@ pub fn begin(g: &mut System) {
     models.release_entries(r);
     if released {
         r.clear_dynamic_meshes();
+        r.forget_ground();
     }
     let orthographic = r.media().camera.orthographic();
     r.set_scene_settings(scene_settings(orthographic));
@@ -34,9 +35,8 @@ fn scene_settings(orthographic: bool) -> SceneSettings {
 /// The frame ends: the renderer's stats line when one is due (`EE_RENDER_STATS`).
 pub fn end(g: &mut System) {
     let every = g.settings().stats_every();
-    let r = g.renderer();
-    r.set_stats_every(every);
-    if let Some(line) = r.end_frame() {
+    g.renderer().set_stats_every(every);
+    if let Some(line) = g.end_frame() {
         log_line(&line);
     }
 }
@@ -103,7 +103,7 @@ pub fn poll_gpu_minimap(g: &mut System, last_revision: u64, rect_w_frac: f32, re
     let mut out = GpuMinimapView::Inactive;
     g.draw_into_frame(&mut |r, targets| {
         if let Some(desc) = r.frame_mut().and_then(|f| f.minimap.take()) {
-            r.upload_minimap(&desc, targets.device, targets.queue);
+            r.upload_minimap(&desc, targets);
         }
         let mm = r.minimap();
         let rev = mm.revision();

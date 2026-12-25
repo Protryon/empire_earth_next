@@ -1,5 +1,5 @@
-//! The pass tests' device: wgpu's fallback adapter (WARP on Windows, llvmpipe on Linux) when there is one, else the
-//! test is skipped with a message. One device at a time ([`device_lock`]).
+//! The pass tests' device: wgpu's fallback adapter (WARP on Windows, llvmpipe on Linux) when there is one, on macOS,
+//! which has none, the GPU itself (Metal); else the test is skipped with a message. One device at a time ([`device_lock`]).
 
 use std::sync::MutexGuard;
 
@@ -21,7 +21,7 @@ pub struct TestGpu {
     _guard: MutexGuard<'static, ()>,
 }
 
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
     let waker = std::task::Waker::noop();
     let mut context = std::task::Context::from_waker(waker);
     let mut future = std::pin::pin!(future);
@@ -33,20 +33,23 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
-/// The fallback adapter's device, or None (and a "skipped" line) where there is none.
+/// The fallback adapter's device (macOS: the GPU's), or None (and a "skipped" line) where there is none.
 pub fn fallback() -> Option<TestGpu> {
     let guard = device_lock();
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::default(),
-        force_fallback_adapter: true,
+        force_fallback_adapter: !cfg!(target_os = "macos"),
         compatible_surface: None,
     }));
     let Ok(adapter) = adapter else {
         eprintln!("skipped: no fallback adapter (WARP, llvmpipe) on this machine");
         return None;
     };
-    let device = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()));
+    let device = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
+        ..wgpu::DeviceDescriptor::default()
+    }));
     let Ok((device, queue)) = device else {
         eprintln!("skipped: the fallback adapter gave no device");
         return None;

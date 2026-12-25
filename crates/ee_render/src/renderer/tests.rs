@@ -1,6 +1,7 @@
 //! The renderer's skeleton: the switch, the plan, the frame description and the ids with no device; the quad pass
 //! and the read-back on the fallback adapter (skipped where there is none).
 
+use super::commands::{FrameCommands, GpuCounts};
 use super::frame::{Rect, Rgba};
 use super::ids::Table;
 use super::test_gpu;
@@ -24,10 +25,12 @@ fn the_renderer_writes_a_stats_line_when_due() {
         for pass in Pass::ALL {
             assert!(!r.run_pass(pass, None), "without targets {pass:?} does not draw");
         }
+        r.count_gpu(GpuCounts { passes: 3, submits: 2 });
         let line = r.end_frame();
         assert_eq!(line.is_some(), frame == 1);
         if let Some(line) = line {
             assert!(line.starts_with("renderer: 2 frames, 0 passes, 0 draws, 0 instances"), "{line}");
+            assert!(line.contains("0 dynamic_rebuilds, 6 render_passes, 4 submits; passes [sky"), "{line}");
         }
     }
     assert_eq!(r.totals(), FrameStats::default());
@@ -113,6 +116,7 @@ fn the_quad_pass_draws_into_the_frame_targets_over_what_is_there() {
         depth: Some(&depth_view),
         physical: (16, 8),
         logical: (16, 8),
+        commands: &FrameCommands::immediate(),
     };
     let mut r = Renderer::new();
     let frame = r.begin_frame((16, 8));
@@ -129,4 +133,15 @@ fn the_quad_pass_draws_into_the_frame_targets_over_what_is_there() {
     assert!((126..=129).contains(&blended[0]) && (126..=129).contains(&blended[1]) && blended[2] == 0, "{blended:?}");
     let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
     assert_ne!(hash, 0);
+}
+
+#[test]
+fn a_matchs_pipelines_are_made_once() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let mut r = Renderer::new();
+    let format = wgpu::TextureFormat::Bgra8Unorm;
+    gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    assert_eq!(r.prepare_pipelines(&gpu.device, &gpu.queue, format), 22);
+    assert_eq!(r.prepare_pipelines(&gpu.device, &gpu.queue, format), 0, "another match makes none");
+    assert!(test_gpu::block_on(gpu.device.pop_error_scope()).is_none());
 }

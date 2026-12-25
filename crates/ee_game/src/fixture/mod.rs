@@ -12,7 +12,7 @@
 //!   - executes the newest line of <dir>/test.command, "<seq> <op> <form> <a> [<b> [<c>]]", once per sequence
 //!     number, only while <form> is on top: click, mselect, mcheck, mclick, mrange, medit, lselect, zoom, pointer
 //!     (held ms milliseconds), lclick, key, wheel (the platform's events), iclick, itype, screenevent, chat, boxselect,
-//!     cast ([`cast`]), effect and unit ([`effect`]), order, halt, freeze and camera (the reference scenes' holds, [`scene`]), and the lobby* commands (run on the lobby's own loop); the verdict goes to
+//!     cast ([`cast`]), effect and unit ([`effect`]), order, halt, freeze, camera and pan (the reference scenes' holds, [`scene`]), and the lobby* commands (run on the lobby's own loop); the verdict goes to
 //!     stderr ("TEST UI ...").
 //!
 //! Screen commands use the iced navigation model and published widget probes. The fixture

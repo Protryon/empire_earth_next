@@ -6,6 +6,8 @@
 
 use wgpu::util::DeviceExt;
 
+use super::commands::FrameCommands;
+
 const TRAPEZOID_SHADER: &str = r#"
 @vertex
 fn vs(@location(0) position: vec2<f32>) -> @builtin(position) vec4<f32> {
@@ -88,7 +90,13 @@ pub struct MinimapGpu {
 impl MinimapGpu {
     /// Uploads `desc` to the GPU texture when its revision or dimensions changed, and composites the camera
     /// trapezoid lines on the GPU when `desc.show_camera_lines` is true. Returns `true` when an upload ran.
-    pub fn upload(&mut self, desc: &MinimapDesc, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+    pub fn upload(
+        &mut self,
+        desc: &MinimapDesc,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        commands: &FrameCommands,
+    ) -> bool {
         if !desc.is_valid() {
             return false;
         }
@@ -154,12 +162,19 @@ impl MinimapGpu {
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.draw(0..8, 0..1);
             }
-            queue.submit(Some(encoder.finish()));
+            commands.before(queue, encoder);
         }
         self.uploaded_revision = desc.revision;
         self.camera_lines = desc.camera_lines;
         self.show_camera_lines = desc.show_camera_lines;
         true
+    }
+
+    /// Makes the pipeline of the camera's outline; how many.
+    pub(super) fn prepare_pipelines(&mut self, device: &wgpu::Device) -> usize {
+        let missing = usize::from(self.line_pipeline.is_none());
+        self.ensure_line_pipeline(device);
+        missing
     }
 
     fn ensure_line_pipeline(&mut self, device: &wgpu::Device) -> &wgpu::RenderPipeline {

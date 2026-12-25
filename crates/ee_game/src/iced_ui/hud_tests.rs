@@ -1811,6 +1811,181 @@ fn blink_rates_and_face_opacity_follow_the_hud_table() {
     }
 }
 
+/// The overlay draws the last frame again while the number stays: whatever changes the picture must change it.
+#[test]
+fn the_revision_changes_with_all_the_view_reads() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut host = FakeHudHost::idle();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
+    let button =
+        collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
+    let away = Point::new(400.0, 300.0);
+    let mut last = screen.revision().expect("nothing blinks");
+    let mut changed = |screen: &HudScreen, by: &str| {
+        let now = screen.revision().expect("nothing blinks");
+        let changed = now != last;
+        last = now;
+        assert!(changed, "{by}");
+    };
+
+    screen.set_snapshot(screen.snapshot().clone());
+    changed(&screen, "a snapshot");
+    let minimap = MinimapSnapshot::from_gpu_readback(1, 1, vec![128; 4], [[0.5; 4]; 4], false);
+    screen.set_gpu_minimap(7, minimap.clone());
+    changed(&screen, "a minimap");
+    screen.set_gpu_minimap(8, minimap);
+    changed(&screen, "the next minimap");
+    screen.clear_gpu_minimap();
+    changed(&screen, "no minimap");
+    screen.set_pointer(button, true, DESIGN, 10);
+    screen.set_pointer(button, true, DESIGN, 11);
+    assert!(screen.button_help.is_some());
+    changed(&screen, "a button's help");
+    let mut other = screen.snapshot().clone();
+    for ctl in &mut other.controls {
+        ctl.help.push('!');
+    }
+    screen.set_snapshot(other);
+    changed(&screen, "the snapshot with another help");
+    screen.set_pointer(button, true, DESIGN, 12);
+    changed(&screen, "the help's new text");
+    screen.set_pointer(away, true, DESIGN, 13);
+    assert!(screen.button_help.is_none());
+    changed(&screen, "the help gone");
+
+    let still = screen.revision();
+    screen.set_pointer(away, true, DESIGN, 14);
+    screen.clear_gpu_minimap();
+    assert_eq!(screen.revision(), still, "nothing changed");
+
+    // a blinking button's face changes with the clock alone
+    let control = screen.snapshot.controls.iter().find(|c| model_button(c.control)).expect("a button").control;
+    screen.assets.db.blink_rates.insert(control, 500);
+    assert_eq!(screen.revision(), still);
+    screen.snapshot.controls.iter_mut().find(|c| c.control == control).unwrap().blink_start = Some(10);
+    assert_eq!(screen.revision(), None);
+}
+
+/// With the same revision the overlay draws what the renderer holds of the last frame: the same pixels, over whatever
+/// the world drew since; with another one it asks for the layers.
+#[test]
+fn the_hud_drawn_again_is_the_same_picture_and_a_new_revision_a_new_one() {
+    use ee_iced::overlay::{Backdrop, Layer, Target};
+    use ee_iced::wgpu;
+    use iced_test::futures::futures::executor::block_on;
+
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let Ok(adapter) = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) else { return };
+    let Ok((device, queue)) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())) else { return };
+    theme::load_test_fonts();
+    let phys = (1024, 768);
+    let format = wgpu::TextureFormat::Bgra8Unorm;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: phys.0, height: phys.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let target = Target {
+        adapter: &adapter,
+        device: &device,
+        queue: &queue,
+        view: &view,
+        format,
+        physical: phys,
+        logical: phys,
+    };
+    let mut overlay = ee_iced::Overlay::<Message, u32>::new(iced_core::Font::DEFAULT, 16.0);
+    let fill = |texture: &wgpu::Texture, rgba: [u8; 4]| {
+        queue.write_texture(
+            texture.as_image_copy(),
+            &rgba.repeat(128 * 128),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(128 * 4), rows_per_image: Some(128) },
+            texture.size(),
+        );
+    };
+    let mut picture = |screen: &HudScreen, green: f32| {
+        // (the world's frame under it)
+        let mut world = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        world.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.25, g: f64::from(green), b: 0.5, a: 1.0 }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        queue.submit(Some(world.finish()));
+        let mut asked = false;
+        let mut clipboard = iced_core::clipboard::Null;
+        overlay.frame(&target, Point::ORIGIN, Backdrop::Keep, screen.revision(), &mut clipboard, |size| {
+            asked = true;
+            vec![Layer { key: 1, element: screen.view(size), initial_focus: None }]
+        });
+        (asked, crate::iced_ui::mod_tests::read_back(&device, &queue, &texture, phys))
+    };
+
+    let sim_world = &mut ee_sim::World::new();
+    let selected = Snapshot::read(&mut FakeHudHost::with_unit_selected(), sim_world);
+    let mut screen = HudScreen::new(Assets::synthetic(), selected);
+    let (asked, _) = picture(&screen, 0.75);
+    assert!(asked, "the first frame");
+    let (asked, drawn) = picture(&screen, 0.75);
+    assert!(asked, "the pointer had come with the first frame");
+    for _ in 0..3 {
+        let (asked, again) = picture(&screen, 0.75);
+        assert!(!asked);
+        assert!(again == drawn, "the same picture");
+    }
+    let (asked, dark) = picture(&screen, 0.0);
+    assert!(!asked && dark != drawn, "over the world as it is now");
+
+    // The minimap's texture: its first drawing asks, new texels in it do not and still show; another texture asks.
+    let minimap = |rgba: [u8; 4]| {
+        let size = wgpu::Extent3d { width: 128, height: 128, depth_or_array_layers: 1 };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        fill(&texture, rgba);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        (texture, view)
+    };
+    let (map, map_view) = minimap([255, 0, 0, 255]);
+    let mut show = |screen: &mut HudScreen, view: &wgpu::TextureView, revision: u64| {
+        screen.set_gpu_minimap(revision, MinimapSnapshot::from_gpu_view(view.clone(), revision, [[0.5; 4]; 4], true));
+        picture(screen, 0.75)
+    };
+    let (asked, red) = show(&mut screen, &map_view, 1);
+    assert!(asked && red != drawn, "the minimap came");
+    fill(&map, [0, 0, 255, 255]);
+    let (asked, blue) = show(&mut screen, &map_view, 2);
+    assert!(!asked && blue != red, "the texture's new texels");
+    assert_eq!(screen.gpu_minimap_revision(), 2);
+    let (_other, other_view) = minimap([255, 0, 0, 255]);
+    let (asked, red_again) = show(&mut screen, &other_view, 3);
+    assert!(asked && red_again == red, "another texture");
+
+    screen.set_snapshot(Snapshot::default());
+    let (asked, other) = picture(&screen, 0.75);
+    assert!(asked && other != drawn, "another state");
+}
+
 #[test]
 fn editor_refresh_updates_and_clears_ping_while_keeping_last_image_and_camera() {
     let mut mm = MinimapSnapshot::from_gpu_readback(1, 1, vec![128; 4], [[0.5; 4]; 4], false);

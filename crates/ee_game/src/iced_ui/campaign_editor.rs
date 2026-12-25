@@ -216,17 +216,11 @@ impl Assets {
     /// Loads the tiled `camped` backdrop (cropped to its 800x600 artwork region, scaled 1.28x to 1024x768 per
     /// `dbuiback.csv`), `eegenericbutton` skin, and `uicontrols` sprites.
     pub fn load(db: &UiDb) -> Result<Self, String> {
-        let mut tiles = Vec::with_capacity(12);
-        for row in 1..=3 {
-            for col in 1..=4 {
-                tiles.push(theme::texture(&format!("camped_{row}_{col}"))?);
-            }
-        }
-        let stitched = ee_iced::Rgba::tiles(&tiles, 4);
+        let stitched = theme::tiled_texture("camped", 4, 3)?;
         let background = if stitched.width >= 800 && stitched.height >= 600 {
-            stitched.cut(0..800, 0..600).handle()
+            stitched.cut(0..800, 0..600).into_handle()
         } else {
-            stitched.handle()
+            stitched.into_handle()
         };
         let btn_tex = theme::texture("eegenericbutton")?;
         let mut button = theme::gold_button_skin(&btn_tex);

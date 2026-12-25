@@ -209,6 +209,7 @@ impl System {
         }
     }
 
+    /// The models recorded so far drawn now: one outside a block, or those of a block that what is drawn next goes over.
     fn draw_recorded_models(&mut self) {
         if self.renderer().frame_mut().is_some_and(|f| !f.models.pieces.is_empty()) {
             self.run_pass(Pass::Models);
@@ -268,6 +269,7 @@ impl System {
 
     /// The building placement's dotted lines, drawn now, from the texture coordinate `start_u` to `end_u`.
     pub fn draw_placement_lines(&mut self, lines: &[DrawnLine], start_u: f32, end_u: f32) {
+        self.draw_recorded_models(); // the building the lines go over
         self.world2d_view();
         let r = self.renderer();
         let textures = r.texture_library().clone();

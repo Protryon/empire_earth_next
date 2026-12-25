@@ -13,11 +13,12 @@
 //! No render state here: the pass ([`super::terrain_pass`]'s water draw) knows its few: alpha blending, depth
 //! LESS_EQUAL without writes, no culling, the texture modulating the corner colour, the scene's linear fog.
 
+use std::sync::Arc;
+
 use glam::Vec3;
 
-use super::terrain::{
-    corners_by_material, CornerAt, CornerColor, MaterialDraw, PlannedPolygon, TerrainCorner, WindowUpload,
-};
+use super::terrain::{CornerAt, CornerColor, MaterialDraw, PlannedPolygon, TerrainCorner, WindowUpload};
+use super::terrain_corners::{PlanCorners, PlanPolygons};
 use super::textures::TextureId;
 use crate::renderer::terrain_visible::{VisiblePlan, WATER_POLYGON_CAPACITY};
 
@@ -26,30 +27,37 @@ use crate::renderer::terrain_visible::{VisiblePlan, WATER_POLYGON_CAPACITY};
 pub struct WaterDraw {
     /// the water's lit colour (the mesh's water colour times the water's light), 0..1
     pub color: [f32; 3],
-    pub corners: Vec<TerrainCorner>,
+    pub corners: Arc<Vec<TerrainCorner>>,
     pub draws: Vec<MaterialDraw>,
 }
 
 /// The plan's water polygons on the map's points: a corner is the water over its point of the window,
 /// coloured by the water and darkened by that point's visibility. The first
 /// [`WATER_POLYGON_CAPACITY`] only (the classic arrays' size).
-pub fn water_polygons(plan: &VisiblePlan) -> Vec<PlannedPolygon> {
-    let (x0, y0) = (plan.bottom_left_x, plan.bottom_left_y);
-    plan.water_polygons
-        .iter()
-        .take(WATER_POLYGON_CAPACITY)
-        .map(|p| {
-            let points = p.vertices.map(|[a, b]| (x0.wrapping_add(a), y0.wrapping_add(b)));
-            PlannedPolygon {
-                corners: points.map(|(x, y)| CornerAt::Water(x, y)),
-                visibility: points.map(Some),
-                color: [CornerColor::Water; 3],
-                alpha: p.alpha,
-                uv: p.uv.unwrap_or_default(),
-                material: p.material,
-            }
-        })
-        .collect()
+#[derive(Default)]
+pub struct WaterPolygons;
+
+impl PlanPolygons for WaterPolygons {
+    fn count(plan: &VisiblePlan) -> usize {
+        plan.water_polygons.len().min(WATER_POLYGON_CAPACITY)
+    }
+
+    fn material(plan: &VisiblePlan, index: usize) -> u32 {
+        plan.water_polygons[index].material
+    }
+
+    fn polygon(plan: &VisiblePlan, index: usize) -> PlannedPolygon {
+        let p = &plan.water_polygons[index];
+        let points = p.vertices.map(|[a, b]| (plan.bottom_left_x.wrapping_add(a), plan.bottom_left_y.wrapping_add(b)));
+        PlannedPolygon {
+            corners: points.map(|(x, y)| CornerAt::Water(x, y)),
+            visibility: points.map(Some),
+            color: [CornerColor::Water; 3],
+            alpha: p.alpha,
+            uv: p.uv.unwrap_or_default(),
+            material: p.material,
+        }
+    }
 }
 
 /// The water's light on its colour: (colour x light), per channel.
@@ -57,11 +65,12 @@ pub fn water_color(color: [f32; 3], light: [f32; 3]) -> [f32; 3] {
     (Vec3::from(color) * Vec3::from(light)).to_array()
 }
 
-/// The frame's water from the plan, the water materials' textures (material i's, in list order: None where a
+/// The frame's water from the plan (its corners kept in `kept`), the water materials' textures (material i's, in list order: None where a
 /// texture is not known to the renderer, drawn untextured) and the frame's window (the visibility the classic
 /// skipped invisible polygons by); None without a visible tile row (the classic draws no water then).
 pub fn water_draw(
-    plan: &VisiblePlan,
+    kept: &mut PlanCorners<WaterPolygons>,
+    plan: &Arc<VisiblePlan>,
     textures: &[Option<TextureId>],
     window: &WindowUpload,
     color: [f32; 3],
@@ -71,6 +80,6 @@ pub fn water_draw(
     }
     let order: Vec<(Option<TextureId>, u32)> =
         textures.iter().enumerate().map(|(i, &texture)| (texture, i as u32)).collect();
-    let (corners, draws) = corners_by_material(&water_polygons(plan), &order, window);
+    let (corners, draws) = kept.refresh(plan, &order, window);
     Some(WaterDraw { color, corners, draws })
 }

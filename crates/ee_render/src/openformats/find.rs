@@ -5,6 +5,7 @@
 //! with its name and the problem (`ESVerify`).
 
 use crate::openformats::gltf_to_model;
+use crate::renderer::texture_blocks::{BlockTexture, TextureFile};
 use ee_base::fs::path_obj::FsPath;
 use ee_base::png::{png_to_picture, png_to_texture, Failure, PngTexture};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
@@ -200,18 +201,37 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
 /// missing or empty: a mod's picture ends its frames with an empty file, so that those of a longer one behind it on
 /// the path do not follow), decoded. A frame that does not decode is reported under the first file's name.
 pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> Result<PngTexture, FindError> {
-    let mut first = name.to_vec();
-    first.extend_from_slice(b".png");
-    let frame = host.read(&first).ok_or(FindError::NotFound)?;
-    let mut frames = vec![frame];
+    find_texture_file(host, name).map(TextureFile::into_png)
+}
+
+/// The texture `name` as its files hold it: [`find_texture`]'s PNGs, else, in a texture pack, its compressed files
+/// (`<name>.dds`, `<name>@1.dds`, ...).
+pub fn find_texture_file<H: OpenFormatHost>(host: &H, name: &[u8]) -> Result<TextureFile, FindError> {
+    let invalid = |kind: &str, problem| FindError::Invalid { file: [name, kind.as_bytes()].concat(), problem };
+    if let Some(frames) = read_frames(host, name, ".png") {
+        let slices: Vec<&[u8]> = frames.iter().map(|f| f.as_slice()).collect();
+        return png_to_texture(&slices).map(TextureFile::Png).map_err(|f| invalid(".png", f.0));
+    }
+    let frames = in_pack(name).then(|| read_frames(host, name, ".dds")).flatten().ok_or(FindError::NotFound)?;
+    let frames: Result<Vec<_>, _> = frames.iter().map(|f| BlockTexture::from_dds(f)).collect();
+    frames.map(TextureFile::Blocks).map_err(|problem| invalid(".dds", problem.as_bytes().to_vec()))
+}
+
+/// The files of a texture's frames (at least the first), of one kind.
+fn read_frames<H: OpenFormatHost>(host: &H, name: &[u8], kind: &str) -> Option<Vec<Vec<u8>>> {
+    let mut frames = vec![host.read(&[name, kind.as_bytes()].concat())?];
     for i in 1u32.. {
-        let mut file = name.to_vec();
-        file.extend_from_slice(format!("@{i}.png").as_bytes());
+        let file = [name, format!("@{i}{kind}").as_bytes()].concat();
         let Some(frame) = host.read(&file).filter(|f| !f.is_empty()) else { break };
         frames.push(frame);
     }
-    let slices: Vec<&[u8]> = frames.iter().map(|f| f.as_slice()).collect();
-    png_to_texture(&slices).map_err(|f| FindError::Invalid { file: first, problem: f.0 })
+    Some(frames)
+}
+
+/// Whether `name` is a texture pack's (`textures-4x\x`).
+fn in_pack(name: &[u8]) -> bool {
+    const PACK: &[u8] = b"textures-4x\\";
+    name.len() > PACK.len() && name[..PACK.len()].eq_ignore_ascii_case(PACK)
 }
 
 /// The picture `name` read as data (the colour palette, the volcano: never the texture pack's): `side` x `side` pixels,
@@ -253,7 +273,12 @@ pub use ee_sim::geom::model_tree::cem_to_collision_model;
 /// Every read is reported to the texture pack's log (`renderer::texture_pack_log`): a `textures\<name>` the pack holds,
 /// read while the pack is on, is a load that bypassed the pack.
 pub fn find_texture_in_path(path: Option<&FsPath>, name: &[u8]) -> Result<PngTexture, FindError> {
-    let found = verified(find_texture(&FsPathHost(path), name));
+    find_texture_file_in_path(path, name).map(TextureFile::into_png)
+}
+
+/// [`find_texture_in_path`], a compressed texture as it is: the renderer's textures.
+pub fn find_texture_file_in_path(path: Option<&FsPath>, name: &[u8]) -> Result<TextureFile, FindError> {
+    let found = verified(find_texture_file(&FsPathHost(path), name));
     if found.is_ok() {
         report_texture_read(path, name);
     }
@@ -270,14 +295,11 @@ pub fn find_picture_in_path(path: Option<&FsPath>, file: &str) -> Option<ee_base
 /// [`find_texture_in_path`]'s report to the texture pack's log.
 fn report_texture_read(path: Option<&FsPath>, name: &[u8]) {
     use crate::renderer::texture_pack_log as log;
-    const PACK: &[u8] = b"textures-4x\\";
-    if name.len() > PACK.len() && name[..PACK.len()].eq_ignore_ascii_case(PACK) {
+    if in_pack(name) {
         log::packed("the search path", name);
     } else {
         log::original("the search path", name, |packed| {
-            let mut file = packed.to_vec();
-            file.extend_from_slice(b".png");
-            FsPathHost(path).read(&file).is_some()
+            [".png", ".dds"].iter().any(|kind| FsPathHost(path).read(&[packed, kind.as_bytes()].concat()).is_some())
         });
     }
 }

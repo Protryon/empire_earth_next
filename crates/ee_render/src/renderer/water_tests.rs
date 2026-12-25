@@ -1,10 +1,14 @@
 //! The water pass: its description with no device (the wave, the plan's water polygons, the materials' order, the
 //! corners' words, the colour) and its pixels on the fallback adapter.
 
+use std::sync::Arc;
+
 use super::capture;
+use super::commands::FrameCommands;
 use super::sky_tests::{clear_depth, pixel};
 use super::targets::FrameTargets;
 use super::terrain::*;
+use super::terrain_corners::{PlanCorners, PlanPolygons};
 use super::terrain_pass::{Kind, TerrainPass};
 use super::test_gpu;
 use super::textures::{Image, TextureLibrary, TextureLoad, Textures};
@@ -52,9 +56,8 @@ fn plan(water: Vec<PlanPolygon<[u32; 2]>>) -> VisiblePlan {
 #[test]
 fn the_plan_s_water_polygons_are_the_water_over_map_points() {
     let p = plan(vec![water_polygon([(1, 1), (0, 1), (0, 0)], [0.5, 0.0, 0.5], 3)]);
-    let polygons = water_polygons(&p);
-    assert_eq!(polygons.len(), 1);
-    let w = polygons[0];
+    assert_eq!((WaterPolygons::count(&p), WaterPolygons::material(&p, 0)), (1, 3));
+    let w = WaterPolygons::polygon(&p, 0);
     assert_eq!(w.corners, [CornerAt::Water(11, 21), CornerAt::Water(10, 21), CornerAt::Water(10, 20)]);
     assert_eq!(w.visibility, [Some((11, 21)), Some((10, 21)), Some((10, 20))], "each corner's own point");
     assert_eq!(w.color, [CornerColor::Water; 3]);
@@ -62,7 +65,7 @@ fn the_plan_s_water_polygons_are_the_water_over_map_points() {
     assert_eq!(w.uv[0], [1.0, 0.0]);
     // the classic arrays hold 5,000 water polygons
     let many = plan(vec![water_polygon([(0, 0), (1, 0), (0, 1)], [0.5; 3], 0); WATER_POLYGON_CAPACITY + 7]);
-    assert_eq!(water_polygons(&many).len(), WATER_POLYGON_CAPACITY);
+    assert_eq!(WaterPolygons::count(&many), WATER_POLYGON_CAPACITY);
 }
 
 #[test]
@@ -78,7 +81,8 @@ fn the_water_is_drawn_by_material_in_list_order_without_the_invisible_shore() {
         water_polygon([(1, 0), (1, 1), (0, 1)], [0.0; 3], 0),
         water_polygon([(1, 1), (2, 1), (1, 2)], [0.0, 0.5, 0.0], 0),
     ]);
-    let w = water_draw(&p, &[Some(a), Some(b)], &window, [0.5, 0.25, 1.0]).expect("water");
+    let mut kept = PlanCorners::default();
+    let w = water_draw(&mut kept, &p.into(), &[Some(a), Some(b)], &window, [0.5, 0.25, 1.0]).expect("water");
     assert_eq!(w.color, [0.5, 0.25, 1.0]);
     assert_eq!(
         w.draws,
@@ -91,7 +95,7 @@ fn the_water_is_drawn_by_material_in_list_order_without_the_invisible_shore() {
     assert_eq!(w.corners[3].at, CornerAt::Water(10, 20));
     assert_eq!(w.corners[3].alpha, Some(0.5));
     // no visible tile row: no water
-    assert_eq!(water_draw(&VisiblePlan::default(), &[Some(a)], &window, [1.0; 3]), None);
+    assert_eq!(water_draw(&mut kept, &VisiblePlan::default().into(), &[Some(a)], &window, [1.0; 3]), None);
     // the lit colour
     assert_eq!(water_color([1.0, 0.5, 1.0], [0.5, 0.5, 0.25]), [0.5, 0.25, 0.25]);
 }
@@ -140,6 +144,7 @@ fn the_water_pass_blends_its_lit_fogged_colour_over_the_terrain() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
+        commands: &FrameCommands::immediate(),
     };
     let view = PointRect { x: 0, y: 0, w: 2, h: 2 };
     let mut t = TerrainDraw {
@@ -165,7 +170,7 @@ fn the_water_pass_blends_its_lit_fogged_colour_over_the_terrain() {
     assert_eq!(pass.draw_water(&t, &textures, &targets), 0, "no water");
     t.water = Some(WaterDraw {
         color: [0.0, 1.0, 0.0],
-        corners: quad.iter().map(|&p| corner(p)).collect(),
+        corners: Arc::new(quad.iter().map(|&p| corner(p)).collect()),
         draws: vec![MaterialDraw { texture: None, corners: 0..6, point_sample: false }],
     });
     assert_eq!(pass.draw_water(&t, &textures, &targets), 0, "no terrain drawn yet: no grid");

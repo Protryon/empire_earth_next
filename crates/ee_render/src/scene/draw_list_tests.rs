@@ -1,6 +1,7 @@
 use super::*;
 use crate::media::GameMedia;
 use crate::renderer::system::Graphics;
+use crate::renderer::texture_blocks::TextureFile;
 use crate::renderer::texture_files::TexturePack;
 use crate::renderer::textures::{TextureLibrary, TextureSource};
 use crate::scene::draw_names::LogRaster;
@@ -193,11 +194,11 @@ impl TextureSource for Dot {
     fn pack(&self) -> TexturePack {
         TexturePack::default()
     }
-    fn read(&self, file: &str) -> Option<PngTexture> {
+    fn read(&self, file: &str) -> Option<TextureFile> {
         let dot = PngFrame { width: 1, height: 1, channels: 4, pixels: vec![255; 4] };
-        (file == "dot").then(|| PngTexture { width: 1, height: 1, frames: vec![dot] })
+        (file == "dot").then(|| PngTexture { width: 1, height: 1, frames: vec![dot] }.into())
     }
-    fn picture(&self, _: &str) -> Option<PngTexture> {
+    fn picture(&self, _: &str) -> Option<TextureFile> {
         None
     }
 }

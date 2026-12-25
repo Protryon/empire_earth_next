@@ -143,6 +143,20 @@ fn a_screen_change_replaces_the_screen_and_preloads_only_the_new_pictures() {
     assert_eq!(pictures(&rt), single.preload_images());
 }
 
+#[test]
+fn a_closed_screen_gives_its_background_up_and_the_hud_keeps_its_pictures() {
+    let (mut rt, ..) = runtime_with_menus();
+    rt.hud_assets = Some(hud::Assets::synthetic());
+    rt.open(OpenedTexts::MainMenu(main_menu::Texts::default())).expect("opens");
+    rt.arrange(&[ScreenId::MainMenu]);
+    assert!(rt.main_menu_assets.is_some(), "an open screen keeps its background");
+    rt.open(OpenedTexts::Hud(Box::default())).expect("opens");
+    rt.arrange(&[ScreenId::Hud]);
+    assert!(rt.main_menu_assets.is_none(), "the main menu closed");
+    rt.arrange(&[]);
+    assert!(rt.hud_assets.is_some(), "the HUD's pictures are small and read slowly");
+}
+
 /// The pictures waiting for the next frame's upload.
 fn pictures(rt: &Runtime) -> Vec<iced_core::image::Handle> {
     rt.overlay.pending_preloads().iter().map(|(_, h)| h.clone()).collect()
@@ -2246,6 +2260,54 @@ fn fixture_world_events_use_the_action_for_their_screen() {
     assert_eq!(fixture_world_action(ScreenId::ScenarioEditor, cancel.number()), None);
 }
 
+/// The pixels of `texture` (`phys` texels), row by row.
+pub(super) fn read_back(
+    device: &ee_iced::wgpu::Device,
+    queue: &ee_iced::wgpu::Queue,
+    texture: &ee_iced::wgpu::Texture,
+    phys: (u32, u32),
+) -> Vec<u8> {
+    use ee_iced::wgpu;
+    let row_bytes = (phys.0 * 4 + 255) & !255;
+    let buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(row_bytes) * u64::from(phys.1),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buf,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row_bytes),
+                rows_per_image: Some(phys.1),
+            },
+        },
+        wgpu::Extent3d { width: phys.0, height: phys.1, depth_or_array_layers: 1 },
+    );
+    queue.submit(Some(enc.finish()));
+    let slice = buf.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("GPU readback failed");
+    rx.try_recv().expect("missing readback callback").expect("could not map rendered frame");
+    let data = slice.get_mapped_range();
+    let mut out = Vec::with_capacity((phys.0 * phys.1 * 4) as usize);
+    for y in 0..phys.1 {
+        let s = (y * row_bytes) as usize;
+        out.extend_from_slice(&data[s..s + (phys.0 * 4) as usize]);
+    }
+    out
+}
+
 #[test]
 fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
     use ee_iced::wgpu;
@@ -2290,47 +2352,15 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
             logical,
         };
         let mut clipboard = iced_core::clipboard::Null;
-        overlay.frame(&target, iced_core::Point::ORIGIN, ee_iced::overlay::Backdrop::Clear(bg), &mut clipboard, |sz| {
-            vec![ee_iced::overlay::Layer { key: 1, element: build(sz), initial_focus: None }]
-        });
-        let row_bytes = (phys.0 * 4 + 255) & !255;
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row_bytes) * u64::from(phys.1),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row_bytes),
-                    rows_per_image: Some(phys.1),
-                },
-            },
-            wgpu::Extent3d { width: phys.0, height: phys.1, depth_or_array_layers: 1 },
+        overlay.frame(
+            &target,
+            iced_core::Point::ORIGIN,
+            ee_iced::overlay::Backdrop::Clear(bg),
+            None,
+            &mut clipboard,
+            |sz| vec![ee_iced::overlay::Layer { key: 1, element: build(sz), initial_focus: None }],
         );
-        queue.submit(Some(enc.finish()));
-        let slice = buf.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).expect("GPU readback failed");
-        rx.try_recv().expect("missing readback callback").expect("could not map rendered frame");
-        let data = slice.get_mapped_range();
-        let mut out = Vec::with_capacity((phys.0 * phys.1 * 4) as usize);
-        for y in 0..phys.1 {
-            let s = (y * row_bytes) as usize;
-            out.extend_from_slice(&data[s..s + (phys.0 * 4) as usize]);
-        }
-        out
+        read_back(&device, &queue, &texture, phys)
     };
 
     // 1. Main-menu 3-slice SkinnedButton across 2560x1440 (1.875x), 1920x1080 (1.40625x), and 1024x768 (1.0x):

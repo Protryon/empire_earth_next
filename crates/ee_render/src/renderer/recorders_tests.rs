@@ -8,6 +8,7 @@ use crate::renderer::gltf_mesh::{LoadedModel, LoadedNode};
 use crate::renderer::model_store::{ModelDrawState, ModelStore};
 use crate::renderer::models::{MeshData, MeshKey, MeshTable};
 use crate::renderer::system::Graphics;
+use crate::renderer::texture_blocks::TextureFile;
 use crate::renderer::texture_files::TexturePack;
 use crate::renderer::textures::{TextureLibrary, TextureSource};
 use crate::renderer::FrameDesc;
@@ -26,12 +27,12 @@ impl TextureSource for Dots {
     fn pack(&self) -> TexturePack {
         TexturePack::default()
     }
-    fn read(&self, _: &str) -> Option<PngTexture> {
+    fn read(&self, _: &str) -> Option<TextureFile> {
         None
     }
-    fn picture(&self, name: &str) -> Option<PngTexture> {
+    fn picture(&self, name: &str) -> Option<TextureFile> {
         let dot = PngFrame { width: 1, height: 1, channels: 4, pixels: vec![255; 4] };
-        (name == DOTTED_LINE).then(|| PngTexture { width: dot.width, height: dot.height, frames: vec![dot] })
+        (name == DOTTED_LINE).then(|| PngTexture { width: dot.width, height: dot.height, frames: vec![dot] }.into())
     }
 }
 

@@ -386,6 +386,8 @@ ee_base::seam! {
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
     fn mouse_follow(worker: &GraphicsWorker) = rust::mouse_follow;
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
+    fn begin_world(system: &mut FrameSystem) = crate::rts::ge_direct::begin_world;
+    fn finish_world(system: &mut FrameSystem) = crate::rts::ge_direct::finish_world;
     fn begin_scene(system: &mut FrameSystem) -> bool = crate::rts::ge_direct::begin_scene;
     fn draw_interface(system: &mut FrameSystem, worker: &mut GraphicsWorker) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
     fn show_frame(system: &mut FrameSystem) = crate::rts::ge_direct::show_frame;
@@ -598,6 +600,7 @@ pub fn render<C: GraphicsCpp>(
         let mut drawn = false;
         {
             let _draw_pass = crate::sim_world::enter_render_draw_pass();
+            c.begin_world(system);
             c.scene_starting(system, worker);
             // The lobby can open while the scene is drawn. It covers the next frame.
             if !c.lobby_shown() {
@@ -606,6 +609,8 @@ pub fn render<C: GraphicsCpp>(
                     c.render_scene(system, worker);
                 }
             }
+            // the labels, the selection box and the interface go over it at the frame's own resolution
+            c.finish_world(system);
             c.frame_done(system, worker);
         }
         #[cfg(all(feature = "test_profile", not(test)))]
@@ -635,8 +640,9 @@ pub fn render<C: GraphicsCpp>(
                 let done = std::time::Instant::now();
                 let p = system.end_present_profile();
                 let stats = system.renderer().model_upload_stats();
+                let terrain = system.renderer().terrain_draw_stats();
                 ee_render::renderer::system::log_line(&format!(
-                    "frame_us world={} graphics={} scene={} ui={} present={} total={} model_bytes={} staging_growths={} mesh_uploads={} resident_meshes={} mesh_bytes={} gpu_creations={} shown={} readbacks={} hook={} prepare={} acquire={} submit={} swap={} wait={} limit={} textures={} texture_bytes={} buffers={} buffer_bytes={}",
+                    "frame_us world={} graphics={} scene={} ui={} present={} total={} model_bytes={} staging_growths={} mesh_uploads={} resident_meshes={} mesh_bytes={} gpu_creations={} shown={} readbacks={} hook={} prepare={} acquire={} submit={} swap={} wait={} limit={} textures={} texture_bytes={} buffers={} buffer_bytes={} model_draws={} model_pieces={} opaque_draws={} opaque_pieces={} terrain_draws={} terrain_polygons={} opaque_terrain_draws={} opaque_terrain_polygons={}",
                     before_graphics.duration_since(before_world).as_micros(),
                     entered.duration_since(before_graphics).as_micros(),
                     after_scene.duration_since(entered).as_micros(),
@@ -646,6 +652,8 @@ pub fn render<C: GraphicsCpp>(
                     stats.bytes, stats.staging_growths, stats.mesh_uploads, stats.resident_meshes, stats.resident_bytes,
                     stats.gpu_buffer_creations, p.shown, p.readbacks, p.hook, p.prepare, p.acquire, p.submit,
                     p.swap, p.wait, p.limit, p.textures, p.texture_bytes, p.buffers, p.buffer_bytes,
+                    stats.draws, stats.pieces, stats.opaque_draws, stats.opaque_pieces,
+                    terrain.draws, terrain.polygons, terrain.opaque_draws, terrain.opaque_polygons,
                 ));
             }
         }
@@ -1023,10 +1031,12 @@ mod tests {
             order,
             [
                 "frame_starting",
+                "begin_world",
                 "scene_starting",
                 "lobby_shown",
                 "begin_scene",
                 "render_scene",
+                "finish_world",
                 "frame_done",
                 "draw_interface",
                 "lobby_shown",
@@ -1037,7 +1047,7 @@ mod tests {
         let mut c = Fake::default();
         render(&mut c, &mut f, true, true, true);
         assert_eq!((c.count("begin_scene"), c.count("render_scene"), c.count("show_frame")), (1, 0, 0));
-        assert_eq!(c.count("frame_done"), 1);
+        assert_eq!((c.count("begin_world"), c.count("finish_world"), c.count("frame_done")), (1, 1, 1));
     }
 
     #[test]
