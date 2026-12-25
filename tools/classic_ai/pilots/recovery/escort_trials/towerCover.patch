@@ -1,0 +1,18 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -791,13 +791,13 @@
+         end
+     end
+     if guard then return guard end
+-    -- A working tower can punish the pursuit even with no mobile guard.
++    -- The tower should cover the deposit and the pursuer throughout the step.
+     for _, id in ipairs(ai.units{category = "building", built = true, near = {site.x, site.y, 9}}) do
+         local u = ai.unit(id)
+         if u and u.type:find("tower") and (u.attack or 0) > 0 and ai.can_hurt(u.type, enemy.type)
+                 and 10000 * R.d2(u.x, u.y, enemy.x, enemy.y) <= (u.range or 0)^2 then
+             local d = R.d2(site.x, site.y, u.x, u.y)
+-            if d <= 81 and (not distance or d < distance) then
++            if d <= 81 and 10000 * d <= u.range^2 and (not distance or d < distance) then
+                 guard, distance = u, d
+             end
+         end

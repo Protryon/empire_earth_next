@@ -1,10 +1,14 @@
 # Buying time at a mine
 
-Classic now moves just the miner taking a close melee hit, if a
+The first local policy moved just the miner taking a close melee hit if a
 mobile defender within nine tiles of the deposit can hurt the
 attacker and reach the site. Every ordered step is at most two
 tiles. The starting and requested tiles must both be within three
 tiles of the assigned deposit. The other workers keep their jobs.
+Classic now also accepts [a tower covering the deposit and the
+pursuer](CLASSIC_TOWER_DODGE.md) against a small raid when no
+mobile defender qualifies. The results below isolate the original
+mobile defender rule.
 
 ## What the orders do
 

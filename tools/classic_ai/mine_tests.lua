@@ -4,14 +4,25 @@ local ERA = require("lib.era")
 local R = require("classic_lua.resource")
 local M = require("classic_lua.militia")
 local units, orders, m, foe, helpers, blocked, count, refused
+local towers, raid
 ai = {
     unit = function(id) return units[id] end,
     units = function(q)
-        assert(q.category == "soldier" and q.near[1] == 10 and q.near[2] == 10)
+        assert(q.near[1] == 10 and q.near[2] == 10 and q.near[3] == 9)
+        if q.category == "building" then
+            assert(q.built)
+            return towers
+        end
+        assert(q.category == "soldier")
         return helpers
     end,
     seen = function(q)
         assert(q.enemy and q.armed and q.category == "soldier")
+        if q.near[3] == 10 then
+            assert(q.near[1] == 10 and q.near[2] == 10)
+            return raid
+        end
+        assert(q.near[3] == 4)
         return foe and {4} or {}
     end,
     keys = function(t)
@@ -20,7 +31,7 @@ ai = {
         table.sort(ids)
         return ids
     end,
-    can_hurt = function(a, b) return a == "spear" and b == "sword" end,
+    can_hurt = function(a, b) return (a == "spear" or a == "guard_tower") and b == "sword" end,
     reach = function() return blocked ~= "land" end,
     tile = function() return {continent=blocked == "water" and 0 or 1} end,
     gatherers = function() return {[3]=count} end,
@@ -48,7 +59,9 @@ local function setup()
         [3]={id=3, kind="gold", player=0, x=10, y=10, amount=2500},
         [4]={id=4, category="soldier", player=2, x=8, y=10, type="sword", range=100, attack=40},
         [5]={id=5, category="soldier", player=1, x=15, y=12, type="spear", attack=30, speed=7, hp=200},
+        [6]={id=6, category="building", player=1, x=11, y=14, type="guard_tower", attack=50, range=500},
     }
+    towers, raid = {}, {4}
     orders, blocked, count, foe, helpers, refused = {}, nil, 5, true, {5}, false
     m = {me=1, militia={}, t={personality={militia=true},behavior={mining_limit=6}}, cp={era=ERA.bronze}}
     R.state(m).mine_orders = {[1]=3, [2]=3}
@@ -111,6 +124,43 @@ for _, change in ipairs({
     hit(1000)
     assert(#orders == 0 and not m.militia.dodging)
 end
+
+-- The tower can reach both the mine and an attacker exactly on its range
+-- boundary. Recheck how many enemies are visible before taking another step.
+setup()
+helpers, towers, raid = {}, {6}, {4,7,8,9}
+hit(1000)
+assert(#orders == 1 and orders[1] == "move")
+raid[5] = 10
+step(2000)
+assert(#orders == 1)
+foe = false
+step(3000)
+assert(#orders == 2 and orders[2] == "gather" and not m.militia.dodging)
+
+for _, change in ipairs({
+    function() units[6] = nil end,
+    function() units[6].type = "barracks" end,
+    function() units[6].attack = 0 end,
+    function() units[6].range = nil end,
+    function() units[6].range = 499 end, -- mine only
+    function() units[6].x = 6 end,      -- enemy only
+    function() units[6].x = 16 end,
+    function() units[4].type = "immune" end,
+    function() raid = {4,7,8,9,10} end,
+}) do
+    setup()
+    helpers, towers = {}, {6}
+    change()
+    hit(1000)
+    assert(#orders == 0 and not m.militia.dodging)
+end
+
+-- A soldier in reach retains priority even during a larger fight.
+setup()
+towers, raid = {6}, {4,7,8,9,10}
+hit(1000)
+assert(#orders == 1 and orders[1] == "move")
 
 -- Stop instead of interrupting newer orders or refilling a full patch.
 for _, change in ipairs({

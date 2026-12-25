@@ -108,14 +108,11 @@ class Combat(unittest.TestCase):
         module = ("militia.lua",)
         def trial(names=module, offset=0, start=True, base="steadyLabor"):
             return cf.policies(base, "dodge", names, offset, start, False, replace_after="militia.lua")
-        self.assertEqual(trial(), (module, module))
-        self.assertEqual(trial(base="turnMiner"), (module, module))
-        self.assertEqual(trial(base="logRiders"), (module, module))
-        for kwargs in (dict(names=("army.lua",)), dict(offset=1), dict(start=False),
-                       dict(base="turnMiner", offset=1), dict(base="turnMiner", start=False),
-                       dict(base="logRiders", offset=1), dict(base="logRiders", start=False)):
-            with self.assertRaises(ValueError):
-                trial(**kwargs)
+        for base in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower"):
+            self.assertEqual(trial(base=base), (module, module))
+            for kwargs in (dict(names=("army.lua",)), dict(offset=1), dict(start=False)):
+                with self.subTest(base=base, **kwargs), self.assertRaises(ValueError):
+                    trial(base=base, **kwargs)
 
     def test_replace_army_changes_one_private_planner_only(self):
         names = ("army.lua",)

@@ -773,7 +773,7 @@ end
 
 -- The unit can start its own flight before Lua receives an attack.
 -- Redirect only the miner taking the hit. Keep a short step local to
--- its assigned deposit, and only start if a soldier can help there.
+-- its assigned deposit, and only start if a soldier or tower can help.
 local STEP_MS, DELAY_MS, MINE_RADIUS = 900, 15000, 3
 local STEPS = {{2,0}, {0,2}, {-2,0}, {0,-2}, {1,1}, {-1,1}, {-1,-1}, {1,-1},
     {1,0}, {0,1}, {-1,0}, {0,-1}}
@@ -790,6 +790,25 @@ local function mine_guard(site, enemy)
             end
         end
     end
+    if guard then return guard end
+    -- When no soldier can intervene, keep the chase near a working
+    -- tower. An edge shot on a passing raider gives too little cover.
+    for _, id in ipairs(ai.units{category="building", built=true, near={site.x, site.y, 9}}) do
+        local u = ai.unit(id)
+        if u and (u.attack or 0) > 0 and (u.range or 0) > 0 and u.type:find("tower") then
+            local d = R.d2(site.x, site.y, u.x, u.y)
+            local reach = u.range^2
+            if d <= 81 and (not distance or d < distance) and 10000 * d <= reach
+                    and 10000 * R.d2(u.x, u.y, enemy.x, enemy.y) <= reach
+                    and ai.can_hurt(u.type, enemy.type) then
+                guard, distance = u, d
+            end
+        end
+    end
+    -- A single tower can punish a small raid. Against a field army
+    -- keep the engine's escape order instead of circling the deposit.
+    if guard and #ai.seen{enemy=true, armed=true, category="soldier",
+                         near={site.x, site.y, MILITIA_RANGE}} > 4 then return end
     return guard
 end
 
@@ -827,8 +846,9 @@ local function sidestep(memory, u, site, foe, time, task)
     task = task or {mine=site.id, start=time}
     task.x, task.y, task.time = dx, dy, time
     mi.dodging[u.id] = task
-    print(string.format("classic_lua militia.step worker=%d mine=%d site=%d,%d from=%d,%d to=%d,%d elapsed=%d guard=%d at=%d,%d",
-        u.id, site.id, site.x, site.y, u.x, u.y, dx, dy, time - task.start, guard.id, guard.x, guard.y))
+    print(string.format("classic_lua militia.step worker=%d mine=%d site=%d,%d from=%d,%d to=%d,%d elapsed=%d guard=%d at=%d,%d%s",
+        u.id, site.id, site.x, site.y, u.x, u.y, dx, dy, time - task.start, guard.id, guard.x, guard.y,
+        guard.category == "building" and " cover=tower" or ""))
 end
 
 local function mine_hit(memory, u, a, time)

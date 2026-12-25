@@ -1,0 +1,17 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -429,6 +429,14 @@
+     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
+     if memory.t.personality.claim_needed then
+         local rm = R.state(memory)
++        if view.era >= ERA.bronze and (reserved.iron or 0) > view.stock.iron and #rm.lists.iron < 3 then
++            R.memo("iron_trace", function()
++                print(string.format("classic_lua budget.iron epoch=%d share=%d advance=%d want=%d miners=%d iron=%d rate=%d gold=%d food=%d army=%d strength=%d threat=%d",
++                    view.epoch, share, memory.civ and memory.civ.advancing and 1 or 0, reserved.iron, #rm.lists.iron,
++                    view.stock.iron, view.income.iron, view.stock.gold, view.stock.food, view.army_count, view.army_strength, view.threat_strength))
++                return true
++            end)
++        end
+         -- If the iron crew leaves while saving for Copper, keep paying
+         -- for immediate defenders and workers. Only use the surplus to
+         -- prepay a line of recruits. Spearmen need both food and iron.

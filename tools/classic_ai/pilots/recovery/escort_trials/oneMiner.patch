@@ -1,0 +1,24 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -820,6 +820,10 @@
+ local function sidestep(memory, u, site, foe, time, task)
+     local guard = mine_guard(site, foe)
+     if not guard then return end
++    -- With a larger raiding party allow only one pursuit at a time.
++    local alone = guard.category == "building" and not task
++        and #ai.seen{enemy=true, armed=true, category="soldier", near={site.x, site.y, MILITIA_RANGE}} > 4
++    if alone and time < ((memory.militia.last_decoy or {})[site.id] or 0) then return end
+     local best, dx, dy
+     for _, step in ipairs(STEPS) do
+         local x, y = u.x + step[1], u.y + step[2]
+@@ -842,6 +846,10 @@
+     task = task or {mine=site.id, start=time}
+     task.x, task.y, task.time = dx, dy, time
+     mi.dodging[u.id] = task
++    if alone then
++        mi.last_decoy = mi.last_decoy or {}
++        mi.last_decoy[site.id] = time + DELAY_MS
++    end
+     print(string.format("classic_lua militia.step worker=%d mine=%d site=%d,%d from=%d,%d to=%d,%d elapsed=%d guard=%d at=%d,%d%s",
+         u.id, site.id, site.x, site.y, u.x, u.y, dx, dy, time - task.start, guard.id, guard.x, guard.y,
+         guard.category == "building" and " cover=tower" or ""))
