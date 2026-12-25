@@ -457,19 +457,15 @@ pub fn tile_top_above_in(
     (above, found)
 }
 
-/// `EEIsLineBlocked` (78) (`wall` Some when a tile was asked, `last`: the last free tile).
-pub fn line_blocked_in(
-    world: &crate::World,
-    [x1, y1]: Tile,
-    [x2, y2]: Tile,
-) -> (bool, Option<Option<UnitHandle>>, [i32; 2]) {
+/// UUTL 78 records the last tile reached even when no wall was probed.
+pub fn line_blocked_in(world: &crate::World, start: Tile, end: Tile) -> crate::units::uu_line::LineResult {
     let reader = &mut super::uu_cases::View(world);
-    let endpoints = uu_world::LineEndpoints::read(reader, [x1, y1], [x2, y2]);
+    let endpoints = uu_world::LineEndpoints::read(reader, start, end);
     let n = Note::begin(world, 78);
-    n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
-    let (blocked, found, last_x, last_y) = uu_world::check_line(reader, endpoints);
-    n.b(blocked).i(last_x.into()).i(last_y.into());
-    (blocked, found, [last_x, last_y])
+    n.i(start[0].into()).i(start[1].into()).i(end[0].into()).i(end[1].into());
+    let result = uu_world::check_line(reader, endpoints);
+    n.b(result.blocked).i(result.last[0].into()).i(result.last[1].into());
+    result
 }
 
 /// `EEGetPathLengthTo` (80) (`tile` in and out).

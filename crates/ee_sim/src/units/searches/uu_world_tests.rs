@@ -7,6 +7,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::units::uu_line::{LineResult, WallProbe};
 use ee_data::known;
 use std::collections::BTreeMap;
 
@@ -919,7 +920,10 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
 fn a_wall_on_the_line_blocks_it() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
-    assert_eq!(line_blocked(&mut w, 1, 1, 5, 1, sim_world), (false, Some(None), 4, 1));
+    assert_eq!(
+        line_blocked(&mut w, [1, 1], [5, 1], sim_world),
+        LineResult { blocked: false, wall: WallProbe::Checked(None), last: [4, 1] }
+    );
     let wall = Some(w.add(3, 1, ClassId::new(0x60), 1, |c| c.is_wall = true));
     // bare: one tile up, above the start's height
     assert_eq!(tile_top_above(&mut w, 3, 1, 0.5, true, sim_world), (true, wall));
@@ -927,13 +931,13 @@ fn a_wall_on_the_line_blocks_it() {
     assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, true, sim_world), (false, None));
     assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, false, sim_world), (true, None));
     let reads = w.placement_reads;
-    let (blocked, blocker, x, y) = line_blocked(&mut w, 1, 1, 5, 1, sim_world);
-    assert_eq!((blocked, blocker, x, y), (true, Some(wall), 3, 1));
+    let result = line_blocked(&mut w, [1, 1], [5, 1], sim_world);
+    assert_eq!(result, LineResult { blocked: true, wall: WallProbe::Checked(wall), last: [3, 1] });
     assert_eq!(w.placement_reads - reads, 1, "endpoints, line capture and obstruction scan share one read");
     assert_eq!(tile_top_above(&mut w, 20, 1, -1., false, sim_world), (false, None));
     assert_eq!(tile_top_above(&mut w, 3, 1, 1., true, sim_world), (false, wall));
     assert_eq!(tile_top_above(&mut w, 3, 1, 1., false, sim_world), (true, wall));
-    assert_eq!(line_blocked(&mut w, 1, 1, 20, 1, sim_world), (false, None, 0, 0));
+    assert_eq!(line_blocked(&mut w, [1, 1], [20, 1], sim_world), LineResult::default());
 }
 
 #[test]
@@ -1136,4 +1140,24 @@ fn submarine_placement_resolves_the_part_while_motion_uses_the_supplied_unit() {
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(part);
     assert_eq!(Dive::Placement(Some(parent)).unit(&world), Some(complex));
     assert_eq!(Dive::Motion(Some(complex)).unit(&world), Some(complex));
+}
+
+#[test]
+fn a_clear_adjacent_line_skips_the_wall_query_but_a_diagonal_probes_a_corner() {
+    let sim_world = &crate::World::new();
+    let mut w = World::new(8, 8);
+    assert_eq!(
+        line_blocked(&mut w, [1, 1], [2, 1], sim_world),
+        LineResult { blocked: false, wall: WallProbe::Unchecked, last: [1, 1] }
+    );
+    assert_eq!(
+        line_blocked(&mut w, [1, 1], [2, 2], sim_world),
+        LineResult { blocked: false, wall: WallProbe::Checked(None), last: [1, 1] }
+    );
+    w.add(2, 1, ClassId::new(0x60), 1, |c| c.is_wall = true);
+    let second = w.add(1, 2, ClassId::new(0x60), 1, |c| c.is_wall = true);
+    assert_eq!(
+        line_blocked(&mut w, [1, 1], [2, 2], sim_world),
+        LineResult { blocked: true, wall: WallProbe::Checked(Some(second)), last: [2, 1] }
+    );
 }

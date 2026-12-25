@@ -121,10 +121,9 @@ fn a_near_or_skipping_shot_asks_nothing_of_the_walls() {
     let mut m = Mock { capture: true, ..Default::default() };
     let a = m.unit(10);
     let b = m.unit(20);
-    let (blocked, blocker, _, _) =
-        line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Shot, Mock::tile_top_above, sim_world);
-    assert!(!blocked);
-    assert_eq!(blocker, None);
+    let result = line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Shot, Mock::tile_top_above, sim_world);
+    assert!(!result.blocked);
+    assert_eq!(result.wall, WallProbe::Unchecked);
     assert!(m.walls.is_empty());
     let w = words(&m.records[0]);
     assert_eq!(&w[..2], &[10, 20]);
@@ -143,9 +142,9 @@ fn high_fire_skips_range_records_but_not_shot_records() {
     m.edit(a).rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.unit_class = Some(id);
-    assert!(!line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Range, Mock::tile_top_above, sim_world).0);
+    assert!(!line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Range, Mock::tile_top_above, sim_world).blocked);
     assert!(m.records.is_empty());
-    assert!(!line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Shot, Mock::tile_top_above, sim_world).0);
+    assert!(!line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Shot, Mock::tile_top_above, sim_world).blocked);
     assert_eq!(m.records[0].tag, TAG_CBLB);
 }
 
@@ -162,10 +161,9 @@ fn a_blocking_wall_is_the_blocker() {
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.unit_class = Some(id);
     m.edit(b).rts.tile_xy.get_or_insert_default()[0] = 6;
-    let (blocked, blocker, _, _) =
-        line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Shot, Mock::tile_top_above, sim_world);
-    assert!(blocked);
-    assert_eq!(blocker, Some(UnitHandle::from_u64(m.wall)));
+    let result = line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Shot, Mock::tile_top_above, sim_world);
+    assert!(result.blocked);
+    assert_eq!(result.wall, WallProbe::Checked(UnitHandle::from_u64(m.wall)));
     assert!(!m.walls.is_empty());
     // the melee shot is bare: no weapon point, no target top
     assert_eq!(m.models.get(), 0);

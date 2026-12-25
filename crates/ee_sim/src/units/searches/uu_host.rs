@@ -33,7 +33,7 @@ impl super::uu::SearchHost for &crate::World {
     fn line_blocked(&mut self, from: Tile, to: Tile, _sim_world: &crate::World) -> bool {
         let mut reader = super::uu_cases::View(self);
         let endpoints = super::uu_world::LineEndpoints::read(&mut reader, from, to);
-        super::uu_world::check_line(&mut reader, endpoints).0
+        super::uu_world::check_line(&mut reader, endpoints).blocked
     }
 }
 

@@ -24,6 +24,7 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player_stats::Statistic;
+use crate::units::uu_line::{LineResult, WallProbe};
 use ee_data::known;
 use std::collections::BTreeMap;
 
@@ -676,20 +677,11 @@ impl TileTop {
     }
 }
 
-/// `EEIsLineBlocked` (0x24dd2e): whether a wall blocks the tile line (thin, without its ends) from the first tile at
-/// its height, a diagonal step between two raised tiles included; the last free tile and the last wall asked
-/// (None: never asked) go back.
-pub fn line_blocked<H: UuWorld + ?Sized>(
-    h: &mut H,
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-    sim_world: &crate::World,
-) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
+/// Ground-level line of sight. Both endpoints are excluded from the thin line.
+pub fn line_blocked<H: UuWorld + ?Sized>(h: &mut H, from: Tile, to: Tile, sim_world: &crate::World) -> LineResult {
     h.read_placement(
         |reader| {
-            let endpoints = LineEndpoints::read(reader, [x1, y1], [x2, y2]);
+            let endpoints = LineEndpoints::read(reader, from, to);
             check_line(reader, endpoints)
         },
         sim_world,
@@ -717,23 +709,20 @@ impl LineEndpoints {
     }
 }
 
-pub(super) fn check_line(
-    reader: &mut dyn PlacementReader,
-    endpoints: LineEndpoints,
-) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
+pub(super) fn check_line(reader: &mut dyn PlacementReader, endpoints: LineEndpoints) -> LineResult {
     let LineEndpoints { start, end, capture, from, to } = endpoints;
     if from.is_none() || to.is_none() {
-        return (false, None, 0, 0);
+        return LineResult::default();
     }
     let line = reader.obstruction_line(&capture, start, end);
     let height = reader.height(from);
-    let mut blocker = None;
+    let mut blocker = WallProbe::Unchecked;
     let result = crate::combat::walks::scan_obstructions(start, end, line, height, None, |at, height| {
         let tile = TileTop::read(reader, at);
-        blocker = Some(tile.wall);
+        blocker = WallProbe::Checked(tile.wall);
         tile.bare_above(height)
     });
-    (result.blocked, blocker, result.last[0], result.last[1])
+    LineResult { blocked: result.blocked, wall: blocker, last: result.last }
 }
 
 // ---- the path length ----

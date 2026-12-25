@@ -157,11 +157,11 @@ mod game {
             written: &mut u8,
             last: &mut [i32; 2],
         ) -> bool {
-            let (blocked, found, last_tile) = f::line_blocked_in(self.0, from, to);
-            *written = u8::from(found.is_some());
-            *wall = found.unwrap_or(None);
-            *last = last_tile;
-            blocked
+            let result = f::line_blocked_in(self.0, from, to);
+            *written = u8::from(matches!(result.wall, crate::units::uu_line::WallProbe::Checked(_)));
+            *wall = result.wall.unit();
+            *last = result.last;
+            result.blocked
         }
         fn can_place_unit_on_tile(
             &mut self,
