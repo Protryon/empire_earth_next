@@ -254,6 +254,11 @@ impl UnitArchive {
                 ghosts.remove(&target);
             }
         }
+        // The group goal owns both links independently of its members.
+        // A pending group can be the last holder of a depleted source.
+        for target in self.selections.gather_targets() {
+            ghosts.remove(&target);
+        }
         for owner in self.rows.values().filter(|r| !r.is_ghost()) {
             for id in [owner.resources.current, owner.resources.last].into_iter().flatten() {
                 ghosts.remove(&id);

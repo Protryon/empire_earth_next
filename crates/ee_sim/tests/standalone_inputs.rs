@@ -1045,6 +1045,12 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
 
 #[test]
 fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
+    use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNaval, kUnitCategoryNavalCitizen};
+    surface_route(kUnitCategoryNaval, kUnitCategoryNavalCitizen);
+    surface_route(kUnitCategoryNavalCitizen, kUnitCategoryNaval);
+}
+
+fn surface_route(category: ee_sim::unit_ids::EEUnitCategory, other: ee_sim::unit_ids::EEUnitCategory) {
     use ee_sim::astar::pm::{call, land, PathCall, PathReply};
     let ship = |serial| {
         let (session, handle) = land_session_after(serial);
@@ -1058,7 +1064,7 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
             }
             let class = world.units().get_by_handle(handle).unwrap().unit.unit_class.unwrap();
             let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
-            fields.category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryNaval;
+            fields.category = category;
             fields.domains = Domains::SEA;
             fields.terrain_types[0] = false;
             fields.terrain_types[1] = true;
@@ -1073,6 +1079,10 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
     queue_land(&source.store, first);
     let pending = source.store.inspect(land::checkpoint).unwrap();
     target.store.update(|world| {
+        let class = world.units().get_by_handle(second).unwrap().unit.unit_class.unwrap();
+        world.class_mut(class).unwrap().fields.category = other;
+        assert!(land::restore(world, &pending).is_err());
+        world.class_mut(class).unwrap().fields.category = category;
         world.units_mut().get_by_handle_mut(second).unwrap().complex.water_state = 3;
         assert!(land::restore(world, &pending).is_err());
         world.units_mut().get_by_handle_mut(second).unwrap().complex.water_state = 0;

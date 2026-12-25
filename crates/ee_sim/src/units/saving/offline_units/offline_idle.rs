@@ -94,6 +94,7 @@ pub(super) struct Status {
     direction: u32,
     disabled: bool,
     reason: Option<CalamityId>,
+    special_attack: bool,
     tinted: bool,
     experience: u16,
     // Counts include both the active casts and any unrelated bonuses.
@@ -109,6 +110,11 @@ pub(super) struct Status {
 }
 
 impl Status {
+    // The portable status record stores a 16-bit calamity ID in a word.
+    // Reserve the top bit for the unit's independent special attack flag.
+    // Older records always had a clear upper half. Reject other high bits.
+    const SPECIAL_ATTACK: u32 = 1 << 31;
+
     pub(super) fn set_prior_attackers(&mut self, count: u32) {
         self.scalars.prior_attackers = count;
     }
@@ -116,7 +122,8 @@ impl Status {
     pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
         file.write_u32(self.opening)?;
         file.write_u32(self.direction)?;
-        file.write_u32(CalamityId::to_record(self.reason).into())?;
+        let special = if self.special_attack { Self::SPECIAL_ATTACK } else { 0 };
+        file.write_u32(u32::from(CalamityId::to_record(self.reason)) | special)?;
         file.write_u16(self.experience)?;
         let has_scalars = self.scalars != Scalars::default();
         let has_morale = self.morale != [0; 2];
@@ -154,7 +161,8 @@ impl Status {
     pub(super) fn read(file: &mut MemoryBuffer, idle: &Idle) -> Result<Self> {
         let opening = file.read_u32()?;
         let direction = file.read_u32()?;
-        let reason = match file.read_u32()? {
+        let word = file.read_u32()?;
+        let reason = match word & !Self::SPECIAL_ATTACK {
             0 => None,
             row => Some(CalamityId::new(u16::try_from(row).map_err(|_| Error::Failed)?)),
         };
@@ -185,6 +193,7 @@ impl Status {
             opening,
             direction,
             reason,
+            special_attack: word & Self::SPECIAL_ATTACK != 0,
             experience,
             disabled: flags & 1 != 0,
             tinted: flags & 2 != 0,
@@ -299,6 +308,7 @@ impl Idle {
                 direction: cx.gate_direction,
                 disabled: cx.is_disabled,
                 reason: cx.disabled_reason,
+                special_attack: cx.is_special_attack,
                 tinted: cx.is_tinted,
                 experience: cx.experience,
                 morale: [cx.positive_morale, cx.negative_morale],
@@ -410,6 +420,7 @@ impl Idle {
             gate_direction: self.status.direction,
             is_disabled: self.status.disabled,
             disabled_reason: self.status.reason,
+            is_special_attack: self.status.special_attack,
             is_tinted: self.status.tinted,
             experience: self.status.experience,
             positive_morale: self.status.morale[0],
