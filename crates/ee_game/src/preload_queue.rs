@@ -4,19 +4,16 @@ use ee_base::ts::{Event, MessageThread};
 use ee_sim::world::preload::PreloadPost;
 use std::sync::{Arc, Mutex};
 
-pub const MESSAGE_QUIT: u32 = 0x401;
-pub const MESSAGE_QUEUE_DONE: u32 = 0x40c;
-pub const MESSAGE_LOAD_GAME: u32 = 0x402;
-pub const MESSAGE_LOAD_TECHNOLOGY: u32 = 0x40a;
-
-enum Post {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Post {
+    Quit,
     LoadGame { skip_media: bool, clear_world: bool },
     Media(PreloadPost),
     Barrier,
 }
 
 pub struct Worker {
-    pub thread: Arc<MessageThread>,
+    pub(crate) thread: Arc<MessageThread<Post>>,
     pub created: Event,
     pub done: Event,
     pub queue_done: Event,
@@ -56,7 +53,7 @@ impl PreloadQueue {
         let active = slot.as_mut()?;
         if !active.stopping {
             active.stopping = true;
-            active.worker.thread.post(MESSAGE_QUIT, 0, 0, true);
+            active.worker.thread.post(Post::Quit);
         }
         Some(active.worker.clone())
     }
@@ -72,21 +69,12 @@ impl PreloadQueue {
         self.admit(Some(worker), Post::Barrier)
     }
     fn admit(&self, expected: Option<&Arc<Worker>>, post: Post) -> bool {
-        let (message, first, second) = match post {
-            Post::LoadGame { skip_media, clear_world } => {
-                (MESSAGE_LOAD_GAME, usize::from(skip_media), usize::from(clear_world))
-            }
-            Post::Media(PreloadPost { player, technology }) => {
-                (MESSAGE_LOAD_TECHNOLOGY, player as isize as usize, technology.raw() as isize as usize)
-            }
-            Post::Barrier => (MESSAGE_QUEUE_DONE, 0, 0),
-        };
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let Some(active) = slot.as_ref() else { return false };
         if active.stopping || expected.is_some_and(|worker| !Arc::ptr_eq(&active.worker, worker)) {
             return false;
         }
-        active.worker.thread.post(message, first, second, true);
+        active.worker.thread.post(post);
         true
     }
 }
@@ -107,7 +95,11 @@ mod tests {
             })
         };
         let first = queue.start(start).unwrap();
-        queue.post_media(PreloadPost { player: -1, technology: ee_sim::ids::TechnologyId::new(-2) });
+        let media = PreloadPost {
+            player: ee_sim::ids::PlayerId::new(16).unwrap(),
+            technology: ee_sim::ids::TechnologyId::new(-2),
+        };
+        queue.post_media(media);
         assert!(queue.load_game(true, false));
         assert!(queue.barrier(&first));
         queue.shutdown().unwrap();
@@ -117,16 +109,16 @@ mod tests {
         assert!(queue.remove(&first).is_none());
         assert!(!queue.barrier(&first));
         assert!(queue.barrier(&second));
-        for (id, a, b) in [
-            (0x40a, usize::MAX, usize::MAX - 1),
-            (0x402, 1, 0),
-            (MESSAGE_QUEUE_DONE, 0, 0),
-            (MESSAGE_QUIT, 0, 0),
-            (MESSAGE_QUEUE_DONE, 0, 0),
+        for expected in [
+            Post::Media(media),
+            Post::LoadGame { skip_media: true, clear_world: false },
+            Post::Barrier,
+            Post::Quit,
+            Post::Barrier,
         ] {
-            let posted = thread.receive().unwrap();
-            assert_eq!((posted.message, posted.first, posted.second), (id, a, b));
+            assert_eq!(thread.receive(), Some(expected));
         }
+        assert_eq!(thread.receive(), None);
         assert!(queue.remove(&second).is_some());
         assert!(queue.current().is_none());
     }

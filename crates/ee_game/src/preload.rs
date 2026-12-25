@@ -1,9 +1,7 @@
 //! The data pre-loading thread's queue and media loader. The preloader and its
 //! waiters share its events. The session's queue names the active worker.
 
-use crate::preload_queue::{
-    PreloadQueue, Worker, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE, MESSAGE_QUIT,
-};
+use crate::preload_queue::{Post, PreloadQueue, Worker};
 use crate::sim_world::ReleasedWorld;
 use ee_base::string_ids;
 use ee_sim::ids::NetSlot;
@@ -27,26 +25,6 @@ pub(crate) fn shutdown(preload: &PreloadQueue) {
 /// `EEDataPreLoading::LoadGameErrorDone`: tells the user interface that loading the game failed once the error box is closed.
 fn load_game_error_done(_: &[u8]) {
     crate::ui_runtime::ui_objects::UiSignal::LoadErrorDismissed.post();
-}
-
-/// `HandleMessage`: a technology's graphics loaded, the game loaded, the queue's end reported.
-fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
-    match message {
-        MESSAGE_LOAD_TECHNOLOGY => {
-            load_technology(dispatch.owner, parameter1, ee_sim::ids::TechnologyId::new(parameter2 as isize as i32))
-        }
-        MESSAGE_LOAD_GAME => {
-            if dispatch.queue.current().is_some() {
-                load_game(dispatch.owner, parameter1 != 0, parameter2 != 0);
-            }
-        }
-        MESSAGE_QUEUE_DONE => {
-            if let Some(loader) = dispatch.queue.current() {
-                loader.queue_done.set();
-            }
-        }
-        _ => {}
-    }
 }
 
 /// `LoadGame`: the game world built from the current game options with the load progress, then loaded reported to
@@ -178,9 +156,8 @@ fn load_start_graphics(owner: &crate::sim_world::WorldCell) {
 }
 
 /// Load what a technology brings while it is researched.
-fn load_technology(owner: &crate::sim_world::WorldCell, player: usize, technology: ee_sim::ids::TechnologyId) {
-    let Some(player) = u8::try_from(player).ok().and_then(ee_sim::ids::PlayerId::new) else { return };
-    for row in needed(owner, |needed| needed.technology(player, technology)) {
+fn load_technology(owner: &crate::sim_world::WorldCell, post: ee_sim::world::preload::PreloadPost) {
+    for row in needed(owner, |needed| needed.technology(post.player, post.technology)) {
         crate::preload_media::load_ahead(&owner.shared().graphics, row);
     }
 }
@@ -197,30 +174,24 @@ fn needed(
     })
 }
 
-/// One `Receive` of the thread: its result, the message and the two parameters.
-fn receive(thread: &MessageThread) -> (i64, u32, usize, usize) {
-    match thread.receive() {
-        Ok(m) => (0, m.message, m.first, m.second),
-        Err(_) => (3, 0, 0, 0),
-    }
-}
-
 /// `Main`: the thread handles its messages as they come (1 ms apart) until told to quit.
 fn preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
-    receive(&loader.thread);
     loader.created.set();
     loop {
         loader.thread.wait_posted(std::time::Duration::MAX);
-        let (result, message, parameter1, parameter2) = receive(&loader.thread);
-        if result != 0 {
-            continue;
-        }
+        let Some(post) = loader.thread.receive() else { continue };
         fp::round_to_nearest();
-        if message == MESSAGE_QUIT {
-            break;
+        match post {
+            Post::Quit => break,
+            Post::Media(media) => load_technology(dispatch.owner, media),
+            Post::LoadGame { skip_media, clear_world } => {
+                if dispatch.queue.current().is_some() {
+                    load_game(dispatch.owner, skip_media, clear_world);
+                }
+            }
+            Post::Barrier => loader.queue_done.set(),
         }
-        handle_message(dispatch, message, parameter1, parameter2);
         ee_base::plat_core::time::sleep(1); // others take the World between two messages
     }
     loader.done.set();
@@ -303,7 +274,7 @@ mod tests {
         assert!(!waited);
         // The first session's thread got no barrier: its own post is the next message.
         assert!(first.load_game(true, false));
-        assert_eq!(thread.receive().unwrap().message, MESSAGE_LOAD_GAME);
+        assert_eq!(thread.receive(), Some(Post::LoadGame { skip_media: true, clear_world: false }));
         preload_destruct(&second);
         assert!(first.current().is_some_and(|worker| std::sync::Arc::ptr_eq(&worker, &other)));
     }
@@ -316,6 +287,26 @@ mod tests {
         assert!(text(string_ids::IDS_LOADING_COMPLETE).starts_with("Loading Complete"));
         assert!(text(string_ids::IDS_WAITING_FOR_PLAYERS).starts_with("Waiting for players"));
         assert!(text(string_ids::IDS_NO_NETWORK_PORT).starts_with("The game could not open its network port"));
+    }
+
+    #[test]
+    fn the_loader_keeps_a_request_posted_between_publication_and_startup() {
+        let queue = PreloadQueue::default();
+        let worker = queue
+            .start(|| {
+                Ok::<_, ()>(Worker {
+                    thread: std::sync::Arc::new(MessageThread::new("test")),
+                    created: Event::new(true),
+                    done: Event::new(true),
+                    queue_done: Event::new(true),
+                })
+            })
+            .unwrap();
+        assert!(queue.barrier(&worker));
+        queue.shutdown().unwrap();
+        preload_main(Dispatch { owner: crate::sim_world::cell(), queue: &queue });
+        assert!(worker.queue_done.wait_timeout(0));
+        assert!(worker.done.wait_timeout(0));
     }
 
     /// The worker of each session ends by its own quit, after what was posted before it.

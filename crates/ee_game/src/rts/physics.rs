@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::gamecpp::net::ServerHandle;
 use crate::lle::nemsg::NetMessage;
-use crate::physics::{EePhysicsObject, Physics};
+use crate::physics::{EePhysicsObject, Physics, PhysicsTimer, WorkerMessage};
 use crate::rts::minimap::WorkingMap;
 use crate::sim_world::WorldScope;
 use ee_base::fs::{FsFile as _, FsWrite, GameFile, ResultCode as _};
@@ -39,12 +39,12 @@ pub struct EeRtsPhysicsFields {
     pub ticks_owed: AtomicU32,
     /// the constructor's ticks per second
     pub default_ticks_per_second: Plain<u32>,
-    /// the thread is to end (message 0x401)
+    /// Set when the simulation worker receives Quit.
     pub stop_thread: AtomicBool,
     /// (= true before the thread starts)
     pub slow_playback: Plain<bool>,
-    /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
-    pub thread: OnceLock<Arc<MessageThread>>,
+    /// Requests from other threads go to the worker of this session.
+    pub(crate) thread: OnceLock<Arc<MessageThread<WorkerMessage>>>,
     pub thread_created: Event,
     pub start_thread_main_loop: Event,
     pub thread_done: Event,
@@ -234,23 +234,17 @@ pub(crate) mod rust {
 
 /// The platform's calls (the Rust Thread System, Time Manager and simulation flags), a trait so that the tests can
 /// stand in for them.
-pub trait PhysicsPlat {
+trait PhysicsPlat {
     fn event_set(&mut self, event: &Event);
     fn event_clear(&mut self, event: &Event);
     fn event_wait(&mut self, event: &Event, timeout: u32) -> i32;
     fn thread_new(
         &mut self,
-        slot: &mut Option<Arc<MessageThread>>,
+        slot: &mut Option<Arc<MessageThread<WorkerMessage>>>,
         worker: Arc<EePhysicsObject>,
         priority: ThreadPriority,
     ) -> i32;
-    fn thread_receive(
-        &mut self,
-        thread: Option<&MessageThread>,
-        message: &mut u32,
-        first: &mut usize,
-        second: &mut usize,
-    ) -> i32;
+    fn thread_receive(&mut self, thread: Option<&MessageThread<WorkerMessage>>) -> Option<WorkerMessage>;
     fn timer_stop(&mut self, timer: Option<SystemTimer>);
     /// Puts a timer in `slot` that sets `event` every `interval` milliseconds -> 0, otherwise the error code.
     fn timer_start(&mut self, slot: &mut Option<SystemTimer>, interval: u32, event: &Arc<Event>) -> i32;
@@ -258,7 +252,7 @@ pub trait PhysicsPlat {
     fn time(&mut self) -> u32;
     fn sleep(&mut self, milliseconds: u32);
     /// Wait until the thread has a message to receive, at most for `milliseconds`.
-    fn wait_message(&mut self, thread: Option<&MessageThread>, milliseconds: u32);
+    fn wait_message(&mut self, thread: Option<&MessageThread<WorkerMessage>>, milliseconds: u32);
     fn sim_mode(&mut self) -> bool;
     fn sim_run(&mut self) -> bool;
     fn sim_after_tick(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap);
@@ -276,11 +270,6 @@ const TIMER_NOT_STARTED: i32 = 3;
 /// A thread that could not be started.
 #[cfg(not(test))]
 const THREAD_NOT_CREATED: i32 = 1;
-/// `TSThread::Receive` with nothing counted.
-#[cfg(not(test))]
-const RECEIVE_NOTHING: i32 = 3;
-/// `kThreadMessageQuit`.
-const MESSAGE_QUIT: u32 = 0x401;
 /// A physics tick and this side's inputs to it.
 pub(crate) struct TickBatch {
     pub(crate) tick: NetMessage,
@@ -339,7 +328,7 @@ pub(crate) fn server_queue_clear(worker: &EePhysicsObject) {
 }
 
 /// `RTSPhysics::RTSPhysics`: the thread (waited for until it starts).
-pub fn construct<P: PhysicsPlat>(
+fn construct<P: PhysicsPlat>(
     p: &mut P,
     worker: &Arc<EePhysicsObject>,
     default_ticks_per_second: i32,
@@ -369,7 +358,7 @@ pub fn construct<P: PhysicsPlat>(
 }
 
 /// `RTSPhysics::~RTSPhysics`: the timer stopped, the queued server messages dropped.
-pub fn destruct<P: PhysicsPlat>(p: &mut P, worker: &EePhysicsObject) {
+fn destruct<P: PhysicsPlat>(p: &mut P, worker: &EePhysicsObject) {
     let f = &worker.rts;
     f.stop_timer(p);
     close_messages(worker);
@@ -377,7 +366,7 @@ pub fn destruct<P: PhysicsPlat>(p: &mut P, worker: &EePhysicsObject) {
 
 /// `RTSPhysics::Load`: the seed, the counters and flags (the saved running flag read and dropped), then the timer
 /// reset at the saved interval and restarted only when it already ran; the first read error.
-pub fn load<P: PhysicsPlat>(
+fn load<P: PhysicsPlat>(
     p: &mut P,
     physics: &EePhysicsObject,
     file: &mut GameFile,
@@ -442,7 +431,7 @@ pub fn save(physics: &EePhysicsObject, file: &mut dyn FsWrite, seed: u32) -> i32
 /// Program seconds per tick, restarting a running timer on change. The
 /// caller owns admission of the resulting frequency to the simulation.
 #[must_use]
-pub fn set_speed<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, speed: f32) -> u32 {
+fn set_speed<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, speed: f32) -> u32 {
     let f = &physics.rts;
     if speed != physics.shared.clock.timer_seconds() {
         physics.shared.clock.set_timer_seconds(speed);
@@ -460,12 +449,11 @@ pub fn set_speed<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, speed: f3
     f.ticks_per_second.get()
 }
 
-/// `RTSPhysics::HandleMessage`: quit; stop the timer; start it.
-pub fn handle_message<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, message: u32) {
+/// Apply a timer request on the simulation thread.
+fn apply_timer<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, timer: PhysicsTimer) {
     let f = &physics.rts;
-    match message {
-        MESSAGE_QUIT => f.stop_thread.store(true, Ordering::Release),
-        0x402 => {
+    match timer {
+        PhysicsTimer::Stop => {
             f.stop_timer(p);
             p.event_clear(&f.timer_tick);
             f.ticks_run.set(0);
@@ -474,7 +462,7 @@ pub fn handle_message<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, mess
             // Do not acquire the frame gate before acknowledging this stop.
             f.set_timer_running(false);
         }
-        0x404 => {
+        PhysicsTimer::Start => {
             f.ticks_run.set(0);
             f.clear_ticks_owed();
             p.event_clear(&f.timer_tick);
@@ -482,7 +470,6 @@ pub fn handle_message<P: PhysicsPlat>(p: &mut P, physics: &EePhysicsObject, mess
             f.set_timer_running(true);
             f.start_posted.store(false, Ordering::Release);
         }
-        _ => {}
     }
 }
 
@@ -556,7 +543,6 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
     // The minimap belongs to this thread. Everyone else sees what it publishes.
     let mut map = WorkingMap::default();
     let mut last_time: u32 = 0;
-    let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
     let stop = || f.stop_thread.load(Ordering::Acquire);
     let running = || f.timer_running();
     let owed = || f.ticks_owed.load(Ordering::Relaxed);
@@ -564,10 +550,10 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
     p.event_wait(&f.start_thread_main_loop, u32::MAX);
     let thread = f.thread.get().map(|thread| &**thread);
     while !stop() {
-        let r = p.thread_receive(thread, &mut message, &mut first, &mut second);
+        let message = p.thread_receive(thread);
         p.round_to_nearest();
-        if r == OK {
-            receiver.handle_message(message, first);
+        if let Some(message) = message {
+            receiver.handle_message(message);
         }
         if running() && !stop() && p.sim_mode() {
             // cleared before the question, so that whoever stops the run and then finds it set can rely on it
@@ -592,8 +578,8 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                 if !more {
                     break;
                 }
-                if p.thread_receive(thread, &mut message, &mut first, &mut second) == OK {
-                    receiver.handle_message(message, first);
+                if let Some(message) = p.thread_receive(thread) {
+                    receiver.handle_message(message);
                 }
             }
         } else if running() && !stop() {
@@ -698,7 +684,7 @@ impl PhysicsPlat for Plat {
     }
     fn thread_new(
         &mut self,
-        slot: &mut Option<Arc<MessageThread>>,
+        slot: &mut Option<Arc<MessageThread<WorkerMessage>>>,
         worker: Arc<EePhysicsObject>,
         priority: ThreadPriority,
     ) -> i32 {
@@ -720,22 +706,8 @@ impl PhysicsPlat for Plat {
             THREAD_NOT_CREATED
         }
     }
-    fn thread_receive(
-        &mut self,
-        thread: Option<&MessageThread>,
-        message: &mut u32,
-        first: &mut usize,
-        second: &mut usize,
-    ) -> i32 {
-        match thread.expect("live physics thread").receive() {
-            Ok(m) => {
-                *message = m.message;
-                *first = m.first;
-                *second = m.second;
-                OK
-            }
-            Err(_) => RECEIVE_NOTHING,
-        }
+    fn thread_receive(&mut self, thread: Option<&MessageThread<WorkerMessage>>) -> Option<WorkerMessage> {
+        thread.expect("live physics thread").receive()
     }
     fn timer_stop(&mut self, timer: Option<SystemTimer>) {
         drop(timer); // that stops it
@@ -752,7 +724,7 @@ impl PhysicsPlat for Plat {
     fn sleep(&mut self, milliseconds: u32) {
         ee_base::plat_core::time::sleep(milliseconds);
     }
-    fn wait_message(&mut self, thread: Option<&MessageThread>, milliseconds: u32) {
+    fn wait_message(&mut self, thread: Option<&MessageThread<WorkerMessage>>, milliseconds: u32) {
         let limit = std::time::Duration::from_millis(u64::from(milliseconds));
         thread.expect("live physics thread").wait_posted(limit);
     }
@@ -819,10 +791,9 @@ pub fn physics_set_speed(physics: &EePhysicsObject, speed: f32) -> u32 {
     set_speed(&mut Plat, physics, speed)
 }
 
-/// `RTSPhysics::HandleMessage` (the base's: EEPhysics calls it for the messages it does not take).
 #[cfg(not(test))]
-pub fn physics_handle_message(physics: &EePhysicsObject, message: u32) {
-    handle_message(&mut Plat, physics, message)
+pub(crate) fn physics_timer(physics: &EePhysicsObject, timer: PhysicsTimer) {
+    apply_timer(&mut Plat, physics, timer)
 }
 
 #[cfg(test)]
@@ -835,7 +806,7 @@ mod tests {
     struct FakePlat<'a> {
         log: &'a std::cell::RefCell<Vec<String>>,
         waits: Vec<i32>,
-        receives: Vec<(i32, u32)>,
+        receives: Vec<Option<WorkerMessage>>,
         times: Vec<u32>,
         sim: bool,
         abort_clear: bool,
@@ -863,7 +834,7 @@ mod tests {
         }
         fn thread_new(
             &mut self,
-            slot: &mut Option<Arc<MessageThread>>,
+            slot: &mut Option<Arc<MessageThread<WorkerMessage>>>,
             _worker: Arc<EePhysicsObject>,
             priority: ThreadPriority,
         ) -> i32 {
@@ -871,10 +842,12 @@ mod tests {
             *slot = None;
             0
         }
-        fn thread_receive(&mut self, _t: Option<&MessageThread>, m: &mut u32, _a: &mut usize, _b: &mut usize) -> i32 {
-            let (r, msg) = if self.receives.is_empty() { (1, 0) } else { self.receives.remove(0) };
-            *m = msg;
-            r
+        fn thread_receive(&mut self, _t: Option<&MessageThread<WorkerMessage>>) -> Option<WorkerMessage> {
+            if self.receives.is_empty() {
+                None
+            } else {
+                self.receives.remove(0)
+            }
         }
         fn timer_stop(&mut self, _t: Option<SystemTimer>) {
             self.note("timer_stop".into());
@@ -894,7 +867,7 @@ mod tests {
         fn sleep(&mut self, ms: u32) {
             self.note(format!("sleep({ms})"));
         }
-        fn wait_message(&mut self, _t: Option<&MessageThread>, ms: u32) {
+        fn wait_message(&mut self, _t: Option<&MessageThread<WorkerMessage>>, ms: u32) {
             self.note(format!("wait_message({ms})"));
         }
         fn sim_mode(&mut self) -> bool {
@@ -1071,7 +1044,7 @@ mod tests {
         assert_eq!(log.borrow().iter().filter(|l| *l == "plat:timer_stop").count(), 1);
         f.ticks_run.set(5);
         f.ticks_owed.store(2, Ordering::Relaxed);
-        handle_message(&mut p, &object, 0x402);
+        apply_timer(&mut p, &object, PhysicsTimer::Stop);
         assert_eq!(f.ticks_owed.load(Ordering::Relaxed), 0);
         assert_eq!((object.shared.clock.timer_seconds(), f.ticks_run.get(), f.timer_running()), (0.25, 0, false));
         assert_eq!(set_speed(&mut p, &object, 0.1), 10);
@@ -1079,15 +1052,15 @@ mod tests {
         assert!(!f.timer_on());
         f.announce_start();
         assert!(f.timer_on() && !f.timer_running(), "a start on its way");
-        handle_message(&mut p, &object, 0x404);
+        apply_timer(&mut p, &object, PhysicsTimer::Start);
         assert!(f.timer_on() && f.timer_running());
-        handle_message(&mut p, &object, 0x402);
+        apply_timer(&mut p, &object, PhysicsTimer::Stop);
         assert!(!f.timer_on());
-        handle_message(&mut p, &object, 0x404);
+        apply_timer(&mut p, &object, PhysicsTimer::Start);
         log.borrow_mut().clear();
         assert_eq!(set_speed(&mut p, &object, 0.25), 4);
         assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_start(250)");
-        handle_message(&mut p, &object, 0x401);
+        Physics::from_worker(object.clone()).handle_message(WorkerMessage::Quit);
         assert!(f.stop_thread.load(Ordering::Acquire));
     }
 
@@ -1120,14 +1093,14 @@ mod tests {
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
         let tick = &f.timer_tick;
         f.timer_interval.set(2);
-        handle_message(&mut p, &object, 0x404);
+        apply_timer(&mut p, &object, PhysicsTimer::Start);
         for _ in 0..3 {
             assert!(tick.wait_timeout(20_000));
         }
-        handle_message(&mut p, &object, 0x402);
+        apply_timer(&mut p, &object, PhysicsTimer::Stop);
         tick.wait_timeout(30); // one may have been in flight
         assert!(!tick.wait_timeout(30), "stopped");
-        handle_message(&mut p, &object, 0x404);
+        apply_timer(&mut p, &object, PhysicsTimer::Start);
         assert_eq!(set_speed(&mut p, &object, 1.0 / 256.0), 256);
         assert!(tick.wait_timeout(20_000), "restarted at the new speed");
         destruct(&mut p, &object);
@@ -1155,12 +1128,12 @@ mod tests {
                     sim: false,
                     abort_clear: false,
                 };
-                handle_message(&mut p, &object, 0x402);
+                apply_timer(&mut p, &object, PhysicsTimer::Stop);
                 assert!(!f.timer_running());
                 assert_eq!((f.ticks_run.get(), f.ticks_owed.load(Ordering::Relaxed)), (0, 0));
                 assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:event_clear");
                 log.borrow_mut().clear();
-                handle_message(&mut p, &object, 0x404);
+                apply_timer(&mut p, &object, PhysicsTimer::Start);
                 assert!(f.timer_running());
                 assert_eq!(log.borrow().join(" "), "plat:event_clear plat:timer_start(1000)");
             }
@@ -1182,7 +1155,7 @@ mod tests {
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: true };
         let aborted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            handle_message(&mut p, &object, 0x402);
+            apply_timer(&mut p, &object, PhysicsTimer::Stop);
         }));
         assert!(aborted.is_err());
         assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:event_clear");
@@ -1224,7 +1197,7 @@ mod tests {
         let mut p = FakePlat {
             log: &log,
             waits: vec![0],
-            receives: vec![(1, 0)],
+            receives: vec![None],
             times: vec![35, 40],
             sim: false,
             abort_clear: false,

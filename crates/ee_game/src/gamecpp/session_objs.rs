@@ -1123,9 +1123,10 @@ mod tests {
     #[test]
     fn a_game_starts_while_the_physics_thread_waits_for_the_world() {
         use crate::physics::{EePhysicsObject, Physics};
+        use crate::physics::{PhysicsTimer, WorkerMessage};
         use ee_sim::netmsg::session::SessHost as _;
-        const DIALOG: u32 = 0x508;
-        const START: u32 = 0x404;
+        const DIALOG: WorkerMessage = WorkerMessage::Dialog(1);
+        const START: WorkerMessage = WorkerMessage::Timer(PhysicsTimer::Start);
         const TIME: std::time::Duration = std::time::Duration::from_secs(20);
         let owner: &'static WorldCell = Box::leak(Box::new(WorldCell::isolated()));
         let worker = Arc::new(EePhysicsObject {
@@ -1146,8 +1147,8 @@ mod tests {
                 thread.receive().expect("a message")
             };
             let dialog = next();
-            Physics::from_worker(physics.clone()).handle_message(dialog.message, dialog.first);
-            read.send([dialog.message, next().message]).unwrap();
+            Physics::from_worker(physics.clone()).handle_message(dialog);
+            read.send([dialog, next()]).unwrap();
         })
         .unwrap();
         let session = sessions().insert(new_comms(), Role::Client(client_record()), &owner.shared(), Some(owner));
@@ -1155,7 +1156,7 @@ mod tests {
         std::thread::spawn(move || {
             let _ready = crate::sim_world::ready_on_this_thread();
             owner.command(|sim_world| {
-                owner.physics().worker().rts.thread.get().unwrap().post(DIALOG, 1, 0, true);
+                owner.physics().worker().rts.thread.get().unwrap().post(DIALOG);
                 Frame::new(session, false).start_physics(sim_world);
                 assert!(owner.physics().worker().rts.timer_on(), "whoever stops the game now waits for its start");
             });

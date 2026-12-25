@@ -46,8 +46,7 @@ use crate::sim_world::WorldScope;
 use ee_sim::world::view::{Header, WorldView};
 
 use input::{drain_input, report_statistics, Report};
-pub(crate) use messages::PhysicsTimer;
-use messages::WorkerMessage;
+pub(crate) use messages::{PhysicsTimer, WorkerMessage};
 use out_of_synch::out_of_synch_checksum;
 use outcome::present_outcome;
 pub(crate) use saving::load_multiplayer;
@@ -244,7 +243,7 @@ mod sys {
     }
     pub use crate::civilization::civ_whole_ffi::civ_builder_set_blinking;
     pub(super) use crate::commands::area_effect_ffi::record_area_tick;
-    pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
+    pub(super) use crate::rts::physics::{physics_load, physics_save, physics_set_speed, physics_timer};
     pub(super) fn check_store(
         owner: &crate::sim_world::WorldCell,
         at: u64,
@@ -264,7 +263,7 @@ mod sys {
     pub(super) fn blink_game_options() {
         panic!("no UI in the tests")
     }
-    pub fn physics_handle_message(_: &super::EePhysicsObject, _: u32) {
+    pub fn physics_timer(_: &super::EePhysicsObject, _: super::PhysicsTimer) {
         panic!("no engine in the tests")
     }
     pub fn physics_load(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _: &mut ee_sim::World) -> i32 {
@@ -322,11 +321,6 @@ pub(crate) fn set_frame_rate(
 ) {
     let (frequency, speed) = program_rate(p, interval, sim_world);
     sim_world.admit_timer_rate(receiver, frequency, speed);
-}
-
-/// Dispatch the base timer and quit messages.
-fn rts_handle_message(p: &EePhysicsObject, message: u32) {
-    sys::physics_handle_message(p, message as u32)
 }
 
 /// `new EEMRecord(kind, {values})` (a Rust record: gamecpp mrecord.rs), its members integers.
@@ -425,9 +419,8 @@ impl Physics {
 
 impl EePhysicsObject {
     fn post(&self, request: WorkerMessage) {
-        let (message, payload) = request.encode();
         if let Some(thread) = self.rts.thread.get() {
-            thread.post(message, payload, 0, true);
+            thread.post(request);
         }
     }
 }
@@ -477,11 +470,25 @@ fn format_game_clock(time: f32, speed: f32) -> String {
 }
 
 #[test]
-fn worker_messages_keep_only_their_own_payloads() {
-    for id in [0x401, 0x402, 0x404, 0x502, 0x503, 0x508, 0x509, 0x50a, u32::MAX] {
-        let expected = if id == 0x508 { usize::MAX } else { 0 };
-        assert_eq!(WorkerMessage::decode(id, usize::MAX).encode(), (id, expected));
+fn the_worker_reads_its_posts_including_the_full_dialog_key_before_quitting() {
+    let worker = EePhysicsObject::default();
+    let thread = worker.rts.thread.get_or_init(|| Arc::new(ee_base::ts::MessageThread::new("test")));
+    let requests = [
+        WorkerMessage::Timer(PhysicsTimer::Stop),
+        WorkerMessage::Timer(PhysicsTimer::Start),
+        WorkerMessage::Daylight(DaylightCommand::Toggle),
+        WorkerMessage::Daylight(DaylightCommand::Snap),
+        WorkerMessage::Dialog(usize::MAX),
+        WorkerMessage::AutoSave,
+        WorkerMessage::Quit,
+    ];
+    for request in requests {
+        worker.post(request);
     }
+    for request in requests {
+        assert_eq!(thread.receive(), Some(request));
+    }
+    assert_eq!(thread.receive(), None);
 }
 
 impl Physics {
