@@ -148,7 +148,7 @@ pub enum PathCall {
     },
     /// `RequestPath`: `flags` an `EECPASGFlags`
     RequestPath {
-        player: i64,
+        player: crate::ids::RecordedPlayer,
         from: (i32, i32),
         to: (i32, i32),
         flags: crate::astar::request::EePathAsgFlags,
@@ -167,11 +167,8 @@ pub enum PathCall {
         modifier: Option<super::super::modifier_obj::GraphPlanner>,
         arg8: bool,
     },
-    /// `AddPending`: unit id `unit` waits for the map to ask its path to `tile`
-    AddPending {
-        unit: u32,
-        tile: (i32, i32),
-    },
+    /// The unit waits for the map to ask for its path again.
+    AddPending(Pending),
 }
 
 /// A call's answer.
@@ -251,7 +248,7 @@ impl QueueOp {
                 now,
                 clock: if on { PathClock::read(world) } else { PathClock::default() },
             },
-            PathCall::AddPending { unit, tile } => Self::AddPending(Pending { unit, x: tile.0, y: tile.1 }),
+            PathCall::AddPending(pending) => Self::AddPending(pending),
             _ => return None,
         })
     }
@@ -350,7 +347,7 @@ impl PathManager {
                 // any remaining walker, so defer resolving the rest until it returns.
                 for (i, p) in self.pending.iter().enumerate().rev() {
                     let Some(unit) = super::super::pm_host::saved_unit(world, p.unit) else { continue };
-                    let origin = PathOrigin::Pending { to: (p.x, p.y) };
+                    let origin = PathOrigin::Pending { to: p.tile };
                     if let Some((input, missing)) = UnitStart::prepare(UnitStep::for_tick(world, unit), origin) {
                         return Some(CallPlan::Unit {
                             input,
@@ -364,7 +361,6 @@ impl PathManager {
                 return None;
             }
             C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
-                let player = player as i32;
                 let (request, count) =
                     request::new_graph(world, self.next_request_id, player, from.into(), to.into(), &flags.flags);
                 self.next_request_id = self.next_request_id.wrapping_add(1);
@@ -452,7 +448,7 @@ impl PathManager {
                 self.request_unit_path(host, unit, from, to, unlimited, revs, graph, modifier, arg8, sim_world)
             }
             C::RequestPath { .. }
-            | C::AddPending { .. }
+            | C::AddPending(_)
             | C::HasAutoPath { .. }
             | C::IsPathDone { .. }
             | C::PathGoal { .. }
@@ -494,7 +490,7 @@ pub(crate) fn restore_pending(
         owner,
         |world| {
             let unit = world.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id);
-            Some((PathCall::AddPending { unit, tile }, ()))
+            Some((PathCall::AddPending(Pending { unit: SavedUnitId::new(unit), tile }), ()))
         },
         sim_world,
     ));

@@ -12,6 +12,7 @@
 //! than the count give `None`.
 
 use super::search_save::{lists_end, write_flags, write_ints, NodeLinks, SearchFields};
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::{GraphKind, GraphNode, GraphStorage, Obj, NIL};
 use crate::units::save_prim::NativeFields;
 
@@ -63,8 +64,8 @@ impl GraphStorage {
             w.extend(n.cost.to_le_bytes());
             w.extend(n.path_cost.to_le_bytes());
             w.extend(n.estimate.to_le_bytes());
-            w.extend(n.x.to_le_bytes());
-            w.extend(n.y.to_le_bytes());
+            w.extend(n.tile.x.to_le_bytes());
+            w.extend(n.tile.y.to_le_bytes());
         }
         w.extend(self.free.to_le_bytes());
         write_ints(&mut w, self.closed_table.as_deref());
@@ -108,8 +109,7 @@ impl GraphStorage {
                 cost: r.u32()?,
                 path_cost: r.i32()?,
                 estimate: r.i32()?,
-                x: r.i32()?,
-                y: r.i32()?,
+                tile: TilePoint { x: r.i32()?, y: r.i32()? },
             };
             match tag {
                 OBJ_NONE | OBJ_FREE => {}
@@ -191,7 +191,7 @@ impl GraphStorage {
                     std::iter::successors((head != NIL).then_some(head), |&i| {
                         Some(self.node(i).next).filter(|&next| next != NIL)
                     })
-                    .all(|i| self.bucket(self.node(i).x, self.node(i).y) == bucket)
+                    .all(|i| self.bucket(self.node(i).tile) == bucket)
                 })
             })
     }
@@ -215,9 +215,9 @@ mod tests {
         s.init_begin(6);
         s.prepare_arrays(6);
         s.init_end();
-        let a = s.new_node(4, 5, object_of(3), 3);
-        let b = s.new_node(6, 5, object_of(5), 5);
-        let c = s.new_node(1, 1, object_of(1), 1);
+        let a = s.new_node(TilePoint { x: 4, y: 5 }, object_of(3), 3);
+        let b = s.new_node(TilePoint { x: 6, y: 5 }, object_of(5), 5);
+        let c = s.new_node(TilePoint { x: 1, y: 1 }, object_of(1), 1);
         s.release_node(c);
         s.nodes[b as usize].parent = a;
         s.nodes[b as usize].cost = 17;
@@ -230,6 +230,22 @@ mod tests {
 
     fn object_of(index: i32) -> Obj {
         crate::ids::AreaHandle::from_raw(0x1000 + index as usize)
+    }
+
+    #[test]
+    fn saved_node_ends_in_two_signed_coordinates_in_xy_order() {
+        let mut s = GraphStorage::new(GraphKind::Hashed);
+        assert!(s.init(4));
+        let tile = TilePoint { x: -2, y: 0x1234_5678 };
+        let node = s.new_node(tile, object_of(1), 1);
+        s.add_open(node);
+        let bytes = s.to_bytes();
+        // Three header words, the node tag, then seven words before its tile.
+        let end = 3 * 4 + NODE_BYTES;
+        assert_eq!(&bytes[end - 8..end], &[0xfe, 0xff, 0xff, 0xff, 0x78, 0x56, 0x34, 0x12]);
+        let other = GraphStorage::from_bytes(GraphKind::Hashed, &bytes, &mut object_of).unwrap();
+        assert_eq!(other.node(node).tile, tile);
+        assert_eq!(other.to_bytes(), bytes);
     }
 
     #[test]
@@ -255,7 +271,10 @@ mod tests {
         let mut a = s.clone();
         let mut b = GraphStorage::from_bytes(GraphKind::Hashed, &s.to_bytes(), &mut object_of).unwrap();
         // the next node either takes comes off the same free list with the same arena index
-        assert_eq!(a.new_node(2, 2, object_of(2), 2), b.new_node(2, 2, object_of(2), 2));
+        assert_eq!(
+            a.new_node(TilePoint { x: 2, y: 2 }, object_of(2), 2),
+            b.new_node(TilePoint { x: 2, y: 2 }, object_of(2), 2)
+        );
         assert_eq!(a.view(0), b.view(0));
         a.reset_nodes();
         b.reset_nodes();

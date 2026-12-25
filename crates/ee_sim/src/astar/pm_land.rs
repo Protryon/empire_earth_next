@@ -120,7 +120,7 @@ struct Walker {
 }
 
 fn walker(world: &World, id: u32) -> Option<Walker> {
-    let handle = pm_host::saved_unit(world, id)?;
+    let handle = pm_host::saved_unit(world, crate::ids::SavedUnitId::new(id))?;
     if pm_host::resolve(world, id) != Some(handle) {
         return None;
     }

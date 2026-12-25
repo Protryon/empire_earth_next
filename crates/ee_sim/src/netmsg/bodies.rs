@@ -11,6 +11,7 @@ mod selected;
 
 use crate::app::options_fields::{LobbyOption, SlotField};
 use crate::game_ids::ResourceType;
+use crate::ids::RecordedPlayer;
 use crate::ids::{
     ClassId, GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitClassHandle, UnitHandle,
 };
@@ -81,11 +82,11 @@ pub enum UnitCommand {
     },
     Pack {
         class: Option<UnitClassHandle>,
-        player_id: i64,
+        player_id: RecordedPlayer,
     },
     Unpack {
         class: Option<UnitClassHandle>,
-        player_id: i64,
+        player_id: RecordedPlayer,
         owner: Option<PlayerHandle>,
     },
 }

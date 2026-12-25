@@ -37,7 +37,7 @@ fn handles(units: &[usize]) -> Vec<UnitHandle> {
 }
 
 fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement, _: &mut crate::World) -> Option<UnitHandle> {
-    h.replaced.push((UnitHandle::opt_u64(r.unit), r.player, UnitClassHandle::opt_u64(r.class)));
+    h.replaced.push((UnitHandle::opt_u64(r.unit), i64::from(r.player.number()), UnitClassHandle::opt_u64(r.class)));
     let step = if r.class == Some(UnitClassHandle::fixture(42)) { 10 } else { 20 };
     UnitHandle::from_u64(UnitHandle::opt_u64(r.unit) + step)
 }

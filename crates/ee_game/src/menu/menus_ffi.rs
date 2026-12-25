@@ -6,7 +6,6 @@ use crate::iced_ui::nav::Model;
 use crate::iced_ui::ScreenId;
 use crate::menu::custom_campaign::Control;
 use crate::ui_runtime::world_form::FormKey;
-use std::cell::RefCell;
 
 use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus::*;
@@ -14,12 +13,16 @@ use crate::menu::single_player::StartSlot;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view};
 
-thread_local! {
-    /// The menus' state (the UI thread's; borrowed only around its own reads and writes).
-    pub(crate) static MENUS: RefCell<Menus> = const { RefCell::new(Menus {
-    descriptions: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
-    first_scenarios: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
-}) };
+struct BuiltIns;
+
+impl CampaignStore for BuiltIns {
+    fn with_campaign<R>(&mut self, campaign: BuiltInCampaign, edit: impl FnOnce(&mut CampaignInfo) -> R) -> R {
+        crate::iced_ui::with_built_in_campaigns(|catalog| edit(catalog.entry(campaign)))
+    }
+}
+
+pub(crate) fn run_command(host: &mut Form, command: MenuCommand, world: &mut ee_sim::World) {
+    execute(host, &mut BuiltIns, command, world);
 }
 
 /// Model-backed menus have no world form.
@@ -254,7 +257,7 @@ pub(crate) fn dispatch_screen_event(event: MenuEvent, form: Option<FormKey>, sim
     let mut host = Form(form);
     match event {
         MenuEvent::Menu(command) => {
-            MENUS.with(|state| execute(&mut host, state, command, sim_world));
+            run_command(&mut host, command, sim_world);
         }
         MenuEvent::Options(event) => {
             crate::menu::main_game_options::dispatch(&mut host, event, sim_world);

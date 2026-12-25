@@ -570,8 +570,8 @@ pub trait UcHost {
             sim_world,
         )
     }
-    fn unit_player_id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
-        self.map_records(|world| spawn_owner_in(world, unit), sim_world).unwrap_or_default()
+    fn unit_player_id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> crate::ids::PlayerId {
+        self.map_records(|world| spawn_owner_in(world, unit), sim_world).unwrap_or(crate::ids::PlayerId::GAIA)
     }
     fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]

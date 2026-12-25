@@ -7,6 +7,7 @@ mod shots;
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
 use crate::ids::FamilyId;
+use crate::ids::RecordedPlayer;
 use crate::ids::TechnologyId;
 use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -162,7 +163,7 @@ pub enum Publication {
 
 struct Airport {
     plan: crate::units::cls_level::RunwayPlan,
-    player: i32,
+    player: crate::ids::PlayerId,
     foundation: bool,
     unit: Option<UnitHandle>,
     keep: bool,
@@ -180,7 +181,7 @@ impl Publication {
                 add_pending(world, player, unit, Some(creator));
                 let record = world.unit_classes().by_handle(class)?;
                 if record.fields.unit_type == known::unit::B_AIRPORT {
-                    let player = world.player_by_handle(player)?.raw_id() as i32;
+                    let player = world.player_by_handle(player)?.player_id();
                     let plan = crate::units::cls_level::prepare_runways(world, class, complex);
                     return Some(Airport { plan, player, foundation, unit, keep });
                 }
@@ -243,12 +244,7 @@ impl CreationEvent {
                 else {
                     return;
                 };
-                plan.create(
-                    &mut crate::units::cls_host::ClsGame::new(records.owner),
-                    i64::from(player),
-                    foundation,
-                    sim_world,
-                );
+                plan.create(&mut crate::units::cls_host::ClsGame::new(records.owner), player, foundation, sim_world);
                 // Creating runways can change the airport's class effects.
                 let effect = host.class_profile(class, sim_world).attached_effect;
                 if let Some(effect) = effect {
@@ -518,12 +514,12 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     transformation: [[f32; 4]; 4],
-    player_id: i64,
+    player_id: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
-    let placement = h.placement_world(class, player_id as usize, PlacementSite::Matrix, sim_world);
+    let placement = h.placement_world(class, player_id.slot(), PlacementSite::Matrix, sim_world);
     create_placed(h, class, GeTransformation { m: transformation }, placement, foundation, creator, sim_world)
 }
 
@@ -570,7 +566,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
-    player_id: i64,
+    player_id: RecordedPlayer,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -582,7 +578,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    let placement = h.placement_world(class, player_id as usize, PlacementSite::TileCenter(&mut point), sim_world);
+    let placement = h.placement_world(class, player_id.slot(), PlacementSite::TileCenter(&mut point), sim_world);
     let player = placement.player;
     let map = placement.map;
     let unit;
@@ -642,7 +638,7 @@ impl super::rec::ClassUnit<'_> {
             .unit
             .and_then(|u| crate::world::view::UnitView::from_world_handle(self.world, u.key()))
             .and_then(|u| u.player_in(self.world))
-            .map(|p| p.id());
+            .map(|p| p.player_id());
         let origin = self.unit.map(|u| u.complex.container.and_then(|id| self.world.units().get(id)).unwrap_or(u));
         let position = origin.map_or([0.; 3], |u| {
             let m = &u.physical_model.location.m;
@@ -668,11 +664,11 @@ impl super::rec::ClassUnit<'_> {
         })
     }
 
-    pub(super) fn immediate(self) -> Option<(UnitClassHandle, i32, [i32; 2])> {
+    pub(super) fn immediate(self) -> Option<(UnitClassHandle, crate::ids::PlayerId, [i32; 2])> {
         let unit = self.unit?;
         let class = self.world.class(self.class.links.death_class?)?.as_handle();
         self.world.map()?.tile_at_pos(unit.rts.tile?)?;
-        let owner = super::rec::order_player(self.world, crate::ids::PlayerId::GAIA)?.id() as i32;
+        let owner = super::rec::order_player(self.world, crate::ids::PlayerId::GAIA)?.player_id();
         Some((class, owner, unit.rts.tile_or_far()))
     }
 }
@@ -752,7 +748,7 @@ fn spawn_placed_remains(
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let id = h.unit_player_id(p.target, sim_world) as i32;
+    let id = h.unit_player_id(p.target, sim_world);
     h.spawn_at(p.class, None, t.m, id, sim_world);
 }
 

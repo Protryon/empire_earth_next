@@ -12,7 +12,7 @@
 
 pub(crate) use super::cu_records::FinalRelease;
 use super::rec::UnitRef;
-use crate::ids::{UnitHandle, UnitHandleKey};
+use crate::ids::{SavedUnitId, UnitHandle, UnitHandleKey};
 
 /// `UpdateReloadTimer` / `UpdateTargetSearchTimer`: a timer above 0 counted down by the tick, not below 0; `None`
 /// when it is not above 0 (the C++ returns without a write).
@@ -99,7 +99,7 @@ pub(crate) enum StepUnit {
     ComplexOf(Option<UnitHandle>),
     Live(u32),
     /// Saved effects reference the player's hash bucket, not the live registry.
-    Saved(u32),
+    Saved(SavedUnitId),
     SavedComplex(u32),
     /// After an effect, resolve only the original generation. A stale key yields no unit.
     Retained(crate::ids::UnitId),
@@ -448,13 +448,13 @@ mod tests {
         use crate::ids::{PlayerId, SavedUnitId};
         let mut world = crate::World::new();
         let player = PlayerId::new(1).unwrap();
-        let saved = SavedUnitId::from_parts(player, 17).raw();
+        let saved = SavedUnitId::from_parts(player, 17);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.unit_id = saved;
+        unit.rts.unit_id = saved.raw();
         unit.rts.player = Some(player);
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut seat = Box::new(crate::world::Player::new());
-        let slot = saved as usize & 127;
+        let slot = saved.raw() as usize & 127;
         seat.buckets[slot].first = Some(handle);
         seat.buckets[slot].count = 1;
         world.set_player(player, seat);
@@ -487,7 +487,7 @@ mod tests {
         world.unit_ids.register(10, Some(handle));
         let holders = world.units().holders(key);
         {
-            let mut step = UnitStep::resolve(&mut world, StepUnit::Saved(10));
+            let mut step = UnitStep::resolve(&mut world, StepUnit::Saved(SavedUnitId::new(10)));
 
             assert_eq!(step.handle, None);
             assert_eq!(step.retain(), None);

@@ -1164,7 +1164,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
             PathCall::RequestPath {
                 from: (0, 0),
                 to: (1, 63),
-                player: 1,
+                player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
                 flags: EePathAsgFlags { player: 1, flags: [true; 17] },
                 kind: MachineType::LAND,
                 revs: 500,

@@ -23,39 +23,45 @@ use crate::units::uu_tiles::*;
 #[test]
 fn the_sub_tile_steps_follow_the_cases() {
     // the tile itself: four spots of a half-tile unit, the square always
-    let s = sub_tile_steps(0.5, 1, 0, 0, false);
+    let s = sub_tile_steps(0.5, 1, [0, 0], false);
     assert_eq!(s, EeUnitsUuSteps { start_x: 0.25, start_y: 0.25, step_x: 0.0, step_y: 0.5, count: 4 });
     // from the left (dx -1, dy 0): from the far side, down the tile, one side's spots
-    let s = sub_tile_steps(0.5, 1, -1, 0, false);
+    let s = sub_tile_steps(0.5, 1, [-1, 0], false);
     assert_eq!(s, EeUnitsUuSteps { start_x: 0.75, start_y: 0.75, step_x: 0.0, step_y: -0.5, count: 2 });
     // the leg's length matches: one spot
-    assert_eq!(sub_tile_steps(0.5, 2, -1, 2, false).count, 1);
-    assert_eq!(sub_tile_steps(0.5, 3, -1, 2, false).count, 2);
-    assert_eq!(sub_tile_steps(0.5, 3, -1, 2, true).count, 4);
+    assert_eq!(sub_tile_steps(0.5, 2, [-1, 2], false).count, 1);
+    assert_eq!(sub_tile_steps(0.5, 3, [-1, 2], false).count, 2);
+    assert_eq!(sub_tile_steps(0.5, 3, [-1, 2], true).count, 4);
     // the corner (1, 1): a half step
-    let s = sub_tile_steps(0.25, 1, 1, 1, false);
+    let s = sub_tile_steps(0.25, 1, [1, 1], false);
     assert_eq!(s, EeUnitsUuSteps { start_x: 0.125, start_y: 0.125, step_x: 0.0, step_y: 0.125, count: 1 });
     // an unlisted pair falls through to the truncated square
-    let s = sub_tile_steps(0.3, 1, 5, 5, false);
+    let s = sub_tile_steps(0.3, 1, [5, 5], false);
     assert_eq!((s.start_x, s.step_y, s.count), (0.15, 0.3, 9));
     // a zero size: the C++'s integer indefinite, squared (wrapping)
-    assert_eq!(sub_tile_steps(0.0, 1, 9, 9, false).count, 0);
+    assert_eq!(sub_tile_steps(0.0, 1, [9, 9], false).count, 0);
 }
 
 #[test]
 fn the_rings_list_their_tiles_in_order() {
-    assert_eq!(square_ring(5, 5, 1, 1), vec![[4, 5], [6, 5], [5, 4], [5, 6]]);
-    assert_eq!(square_ring(0, 0, 2, 1), vec![[-1, 0], [2, 0], [0, -1], [0, 1], [1, -1], [1, 1]]);
-    assert_eq!(square_ring_tiles(0, 0, 1), vec![[-1, 1], [0, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [0, -1], [1, -1]]);
-    assert_eq!(square_ring_tiles(3, 3, 0), vec![[3, 3], [3, 3]]);
+    assert_eq!(square_ring(TileFootprint::square([5, 5], 1)), vec![[4, 5], [6, 5], [5, 4], [5, 6]]);
+    assert_eq!(
+        square_ring(TileFootprint::rectangle([0, 0], [2, 1])),
+        vec![[-1, 0], [2, 0], [0, -1], [0, 1], [1, -1], [1, 1]]
+    );
+    assert_eq!(
+        square_ring_tiles([0, 0], 1),
+        vec![[-1, 1], [0, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [0, -1], [1, -1]]
+    );
+    assert_eq!(square_ring_tiles([3, 3], 0), vec![[3, 3], [3, 3]]);
     let mut out = vec![[9, 9]];
-    tiles_in_radius(0, 0, 1, false, &mut out);
+    tiles_in_radius([0, 0], 1, false, &mut out);
     assert_eq!(out, vec![[9, 9], [-1, -1], [-1, 0], [0, -1], [0, 0]]);
     let mut out = Vec::new();
-    tiles_in_radius(0, 0, 1, true, &mut out);
+    tiles_in_radius([0, 0], 1, true, &mut out);
     assert_eq!(out.len(), 9);
     let mut out = Vec::new();
-    tiles_in_radius(0, 0, 0x8000_0000, true, &mut out);
+    tiles_in_radius([0, 0], 0x8000_0000, true, &mut out);
     assert!(out.is_empty());
 }
 
@@ -97,17 +103,28 @@ fn the_compass_turns_and_steps() {
     assert_eq!(turn_direction(3, 1, false), 7);
     assert_eq!(turn_direction(9, 4, true), 9);
     assert_eq!(turn_direction(2, 0, true), 2);
-    assert_eq!(tile_in_direction(10, 10, 0, 2), [8, 12]);
-    assert_eq!(tile_in_direction(10, 10, 7, 1), [11, 9]);
-    assert_eq!(tile_in_direction(10, 10, 8, 1), [10, 10]);
+    assert_eq!(tile_in_direction([10, 10], 0, 2), [8, 12]);
+    assert_eq!(tile_in_direction([10, 10], 7, 1), [11, 9]);
+    assert_eq!(tile_in_direction([10, 10], 8, 1), [10, 10]);
     assert_eq!(move_in_direction(10.25, 3.5, 6, 2), [12.25, 3.5]);
     assert_eq!(slot_tile([4, 4], 1), [2, 6]);
     assert_eq!(slot_tile([4, 4], 9), [4, 4]);
     // north (straight up y): sector 4; east: 6; south: 3 (the wrap); west: 1
-    assert_eq!(tile_direction(0, 0, 0, 5), 4);
-    assert_eq!(tile_direction(0, 0, 5, 0), 6);
-    assert_eq!(tile_direction(0, 0, 0, -5), 3);
-    assert_eq!(tile_direction(0, 0, -5, 0), 1);
+    assert_eq!(tile_direction([0, 0], [0, 5]), 4);
+    assert_eq!(tile_direction([0, 0], [5, 0]), 6);
+    assert_eq!(tile_direction([0, 0], [0, -5]), 3);
+    assert_eq!(tile_direction([0, 0], [-5, 0]), 1);
+}
+
+#[test]
+fn compass_steps_round_trip_from_offset_and_wrapping_tiles() {
+    for start in [[-7, 33], [i32::MAX, i32::MIN]] {
+        for direction in 0..8 {
+            let target = tile_in_direction(start, direction, 3);
+            assert_eq!(tile_direction(start, target), direction);
+            assert_eq!(tile_in_direction(target, direction, -3), start);
+        }
+    }
 }
 
 #[test]
@@ -152,6 +169,7 @@ struct Mock {
     scans: usize,
     selection: Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)>,
     block_once: Option<(i32, i32)>,
+    line_checks: Vec<(Tile, Tile)>,
     parts: Vec<UnitHandle>,
     tiles: BTreeMap<(i32, i32), MockTile>,
     units: Vec<MockUnit>,
@@ -230,7 +248,8 @@ impl SearchHost for Mock {
     fn position(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         self.u(obj.unwrap()).position
     }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32, _sim_world: &crate::World) -> bool {
+    fn line_blocked(&mut self, from: Tile, to: Tile, _sim_world: &crate::World) -> bool {
+        self.line_checks.push((from, to));
         if let Some(next) = self.block_once.take() {
             self.tiles.get_mut(&next).unwrap().0 = TerrainType::new(3);
             return true;
@@ -272,7 +291,7 @@ impl SearchTerrain for Mock {
 
     fn surrounding_tiles(&mut self, target: Option<UnitHandle>, _virtual_call: bool) -> Vec<Tile> {
         let u = self.u(target.unwrap());
-        square_ring(u.rts.tile_or_far()[0], u.rts.tile_or_far()[1], 1, 1)
+        square_ring(TileFootprint::square(u.rts.tile_or_far(), 1))
     }
 
     fn container_continent(&mut self, _container: Option<UnitHandle>, _unit: Option<UnitHandle>) -> Option<AreaHandle> {
@@ -599,21 +618,22 @@ fn the_corners_close_between_two_walls() {
     let mut m = Mock::with_tiles(8, 8);
     m.add(2, 3, ClassId::new(9), 1, |c| c.is_wall = true);
     m.add(3, 2, ClassId::new(9), 1, |c| c.is_wall = true);
-    assert!(is_corner_blocked(&mut m, 2, 3, 3, 2, sim_world));
-    assert!(!is_corner_blocked(&mut m, 2, 3, 4, 4, sim_world));
-    assert!(!is_corner_blocked(&mut m, 2, 3, 30, 4, sim_world));
+    assert!(is_corner_blocked(&mut m, [2, 3], [3, 2], sim_world));
+    assert!(!is_corner_blocked(&mut m, [2, 3], [4, 4], sim_world));
+    assert!(!is_corner_blocked(&mut m, [2, 3], [30, 4], sim_world));
     m.tiles.get_mut(&(2, 3)).unwrap().2.insert(0, None);
-    assert!(!is_corner_blocked(&mut m, 2, 3, 3, 2, sim_world));
+    assert!(!is_corner_blocked(&mut m, [2, 3], [3, 2], sim_world));
     m.tiles.get_mut(&(2, 3)).unwrap().2.remove(0);
     // the ring around (3, 3): its top-left corner (2, 2) is closed by the walls at (2, 3) and (3, 2); so is the
     // bottom-left one (2, 4): the C++ tests (x - 1, bottom - 1) with (x, height + 1), here the same two tiles
-    assert_eq!(ring_corners(&mut m, 0, 3, 3, 1, 1, sim_world), vec![[4, 2], [4, 4]]);
-    assert_eq!(ring_corners(&mut m, 0x100, 3, 3, 1, 1, sim_world), vec![[4, 2], [4, 4]]);
-    assert_eq!(ring_corners(&mut m, 1, 3, 3, 1, 1, sim_world).len(), 4);
+    let footprint = TileFootprint::square([3, 3], 1);
+    assert_eq!(ring_corners(&mut m, 0, footprint, sim_world), vec![[4, 2], [4, 4]]);
+    assert_eq!(ring_corners(&mut m, 0x100, footprint, sim_world), vec![[4, 2], [4, 4]]);
+    assert_eq!(ring_corners(&mut m, 1, footprint, sim_world).len(), 4);
     let mut out = vec![[0, 0]];
-    block_ring(&mut m, 1, 3, 3, 1, 1, &mut out, true, sim_world);
+    block_ring(&mut m, 1, footprint, &mut out, true, sim_world);
     assert_eq!(out.len(), 9);
-    block_ring(&mut m, 1, 3, 3, 1, 1, &mut out, false, sim_world);
+    block_ring(&mut m, 1, footprint, &mut out, false, sim_world);
     assert_eq!(out.len(), 8);
 }
 
@@ -621,22 +641,22 @@ fn the_corners_close_between_two_walls() {
 fn the_rings_drop_edge_tiles_and_keep_their_orders() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(8, 8);
-    let ring = ring_tiles(&mut m, 4, 4, 1, 1, 1, sim_world);
+    let ring = ring_tiles(&mut m, TileSquare::new([4, 4], 1), 1, 1, sim_world);
     // the centre first, then the eight in the C++'s order (sides (3,4) (5,4) (4,3) (4,5), corners (3,3) (3,5) (5,3)
     // (5,5): indices 8 2 6 1 7 3 5 0 4)
     assert_eq!(ring, vec![[4, 4], [4, 3], [5, 3], [5, 4], [5, 5], [4, 5], [3, 5], [3, 4], [3, 3]]);
     // the tile on the edge (x 0) is dropped
-    assert_eq!(ring_tiles(&mut m, 1, 4, 1, 1, 1, sim_world).len(), 6);
-    assert_eq!(ring_tiles(&mut m, 4, 4, 1, 0, 1, sim_world), vec![[4, 4]]);
-    let sorted = sorted_ring_tiles(&mut m, [6.9, 4.2, 0.0], 4, 4, 1, 1, 1, sim_world);
+    assert_eq!(ring_tiles(&mut m, TileSquare::new([1, 4], 1), 1, 1, sim_world).len(), 6);
+    assert_eq!(ring_tiles(&mut m, TileSquare::new([4, 4], 1), 0, 1, sim_world), vec![[4, 4]]);
+    let sorted = sorted_ring_tiles(&mut m, [6.9, 4.2, 0.0], TileSquare::new([4, 4], 1), 1, 1, sim_world);
     // nearest (6, 4) first: (5, 4), then (5, 3) and (5, 5) at 2 (in the ring's order: a stable insertion sort)
     assert_eq!(&sorted[..3], &[[5, 4], [5, 3], [5, 5]]);
     let before = m.reads;
     m.read_placement(
         |reader| {
             let origin = [6.9, 4.2, 0.];
-            assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 1, 1), sorted);
-            assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 0, 0), [[4, 4]]);
+            assert_eq!(sorted_ring_tiles_in(reader, origin, TileSquare::new([4, 4], 1), 1, 1), sorted);
+            assert_eq!(sorted_ring_tiles_in(reader, origin, TileSquare::new([4, 4], 1), 0, 0), [[4, 4]]);
         },
         sim_world,
     );
@@ -1485,6 +1505,22 @@ fn nearby_candidates_resume_after_a_blocked_line_on_fresh_terrain() {
     assert_eq!(out, [5.25, 5.25, 7.]);
     assert_eq!(map.scans, 2);
     assert_eq!(map.reads, 1, "only the initial actor pair precedes the scans");
+}
+
+#[test]
+fn nearby_candidates_check_the_line_from_each_tile_to_the_container() {
+    let world = crate::World::new();
+    let mut map = Mock::with_tiles(10, 10);
+    let unit = map.add(1, 1, ClassId::new(50), 1, |_| {});
+    let container = map.add(2, 3, ClassId::new(51), 1, |_| {});
+    map.block_once = Some((8, 7));
+    let mut out = [0.0; 3];
+    let candidates = [[4, 5], [6, 7]];
+    assert!(pick_tile_near(&mut map, &candidates, Some(unit), Some(container), false, &mut out, &world));
+    assert_eq!(map.line_checks, [([4, 5], [2, 3]), ([6, 7], [2, 3])]);
+    map.line_checks.clear();
+    assert!(pick_tile_near(&mut map, &candidates, Some(unit), Some(container), true, &mut out, &world));
+    assert!(map.line_checks.is_empty());
 }
 
 #[test]

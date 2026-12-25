@@ -6,10 +6,10 @@ mod conversion;
 mod health;
 mod site;
 
-use crate::ids::TechnologyId;
 use crate::ids::{
-    CivPower, CivUpgrade, ClassId, GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle,
+    CivPower, CivUpgrade, ClassId, GoalId, GraphicObjectHandle, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle,
 };
+use crate::ids::{RecordedPlayer, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -255,7 +255,7 @@ pub trait ConstructionHost: UbHost {
     fn begin_conversion(
         &mut self,
         unit: Option<UnitHandle>,
-        player_index: i64,
+        player_index: PlayerId,
         conversion: bool,
         sim_world: &mut crate::World,
     ) -> Conversion;
@@ -517,7 +517,7 @@ impl Health {
 pub struct Creation {
     class: Option<UnitClassHandle>,
     tile: [i32; 2],
-    player: i32,
+    player: RecordedPlayer,
     foundation: bool,
 }
 
@@ -731,7 +731,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
         |r| Creation {
             class: r.class_at(unit_type).handle,
             tile: [x as i32, y as i32],
-            player: r.player_id(Some(player)) as i32,
+            player: RecordedPlayer::from(r.player_id(Some(player))),
             foundation: true,
         },
         sim_world,

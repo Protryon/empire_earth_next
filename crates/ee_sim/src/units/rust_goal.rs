@@ -215,8 +215,8 @@ impl GoalPhase {
                                     Facing::Point(target) => {
                                         cu_more::face_point_target(game, Some(unit), target, sim_world)
                                     }
-                                    Facing::Square { x, y, size } => {
-                                        cu_more::face_toward_square(game, Some(unit), x, y, size, sim_world)
+                                    Facing::Square(square) => {
+                                        cu_more::face_toward_square(game, Some(unit), square, sim_world)
                                     }
                                 }
                             }
@@ -235,8 +235,24 @@ impl GoalPhase {
                             #[cfg(not(test))]
                             let handle = {
                                 use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-                                create_from_slot(owner, known::unit::RES_EAGLE, tree.tile, 0, sim_world)
-                                    .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
+                                create_from_slot(
+                                    owner,
+                                    known::unit::RES_EAGLE,
+                                    tree.tile,
+                                    crate::ids::PlayerId::GAIA,
+                                    sim_world,
+                                )
+                                .unwrap_or_else(|| {
+                                    create_unit(
+                                        owner,
+                                        None,
+                                        None,
+                                        tree.tile,
+                                        crate::ids::PlayerId::GAIA,
+                                        false,
+                                        sim_world,
+                                    )
+                                })
                             };
                             #[cfg(test)]
                             let handle = None;
@@ -787,7 +803,7 @@ impl ExploreHost for OpHost<'_> {
             |host, (x, y), ring, sim_world| {
                 // Capture the ring before shuffling. Later rings retain the initial
                 // session even if a path check or draw observer reenters.
-                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(sim_world, x, y, ring)
+                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(sim_world, [x, y], ring)
                     .into_iter()
                     .map(|t| (t[0], t[1]))
                     .collect();

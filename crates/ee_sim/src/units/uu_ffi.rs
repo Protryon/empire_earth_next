@@ -49,19 +49,19 @@ pub(super) use walls::WallShape;
 pub use walls::{build_wall, plan_wall_in, shape_wall_in, WallSource};
 
 /// `EEGetSquareRingTiles` (33).
-pub(crate) fn square_ring_tiles(world: &crate::World, x: i32, y: i32, radius: i32) -> Vec<Tile> {
+pub(crate) fn square_ring_tiles(world: &crate::World, [x, y]: Tile, radius: i32) -> Vec<Tile> {
     let n = Note::begin(world, 33);
     n.i(x.into()).i(y.into()).i(radius.into());
-    let tiles = uu_tiles::square_ring_tiles(x, y, radius);
+    let tiles = uu_tiles::square_ring_tiles([x, y], radius);
     n.t(&tiles);
     tiles
 }
 
 /// `EEGetTilesInRadius` (35): appended to `tiles`.
-pub fn tiles_in_radius(world: &crate::World, x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
+pub fn tiles_in_radius(world: &crate::World, [x, y]: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
     let n = Note::begin(world, 35);
     n.i(x.into()).i(y.into()).i(radius.into()).b(inclusive).t(tiles);
-    uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
+    uu_tiles::tiles_in_radius([x, y], radius, inclusive, tiles);
     n.t(tiles);
 }
 
@@ -108,25 +108,6 @@ pub(crate) fn is_corner_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     n.b(r);
     r
-}
-
-/// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn ring_corners(
-    owner: &dyn GameWorld,
-    corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    square: bool,
-    sim_world: &crate::World,
-) -> Vec<Tile> {
-    super::uu_cases::read_records_in(
-        owner,
-        |reader| super::uu_direct::corners_in(reader.0, corners, [x, y], [width, height], square),
-        sim_world,
-    )
 }
 
 /// Accumulate the utility record in the caller's existing world read.
@@ -515,16 +496,7 @@ pub fn path_length_to_in(
     let n = Note::begin(sim_world, 80);
     n.i(recorded_id(&record)).i(tile[0].into()).i(tile[1].into()).i(limit.into()).i(i64::from(walls));
     let n = n.pause();
-    let r = uu_world::path_length_to(
-        &mut Scoped(owner),
-        unit,
-        map,
-        [record.tile_x(), record.tile_y()],
-        tile,
-        limit,
-        walls,
-        sim_world,
-    );
+    let r = uu_world::path_length_to(&mut Scoped(owner), unit, map, record.tile(), tile, limit, walls, sim_world);
     n.resume(sim_world).f(r).i(tile[0].into()).i(tile[1].into());
     r
 }
@@ -696,7 +668,7 @@ impl uu_reads::VolcanoSite {
             return Some(Displacement { unit: Some(unit), point, reset_path: false });
         }
         let z = source.physical_model.location.z();
-        block_ring_in(world, 0, self.square, tiles, false, true);
+        block_ring_in(world, 0, self.square, tiles, false);
         self.order_ring(tiles);
         let map = super::rec::MapSource::Order.select(world)?;
         let mut reader = super::uu_cases::View(world);

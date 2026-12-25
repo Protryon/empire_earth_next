@@ -87,7 +87,7 @@ pub(super) fn check_site(
         if unit.is_some() {
             let to = if continent != 0 { h.build_region(continent) } else { None };
             let u = h.record(unit);
-            let id = h.build_continent([u.tile_x(), u.tile_y()]);
+            let id = h.build_continent(u.tile());
             let from = if id != 0 { h.build_region(id) } else { None };
             if !h.connected_for(unit, [from, to]) {
                 return false;
@@ -232,11 +232,11 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: Option<UnitHandle>, 
                 }
                 blocked = !stands(h, step);
                 if !blocked {
-                    let direction = tile_direction(current[0], current[1], step[0], step[1]);
-                    let side = tile_in_direction(current[0], current[1], turn_direction(direction, 1, true), 1);
+                    let direction = tile_direction(current, step);
+                    let side = tile_in_direction(current, turn_direction(direction, 1, true), 1);
                     blocked = !stands(h, side);
                     if !blocked {
-                        let side = tile_in_direction(current[0], current[1], turn_direction(direction, 1, false), 1);
+                        let side = tile_in_direction(current, turn_direction(direction, 1, false), 1);
                         blocked = !stands(h, side);
                     }
                 }
@@ -244,11 +244,11 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: Option<UnitHandle>, 
             if blocked {
                 break 'test true;
             }
-            let direction = tile_direction(current[0], current[1], x, y);
-            let side = tile_in_direction(current[0], current[1], turn_direction(direction, 1, true), 1);
+            let direction = tile_direction(current, [x, y]);
+            let side = tile_in_direction(current, turn_direction(direction, 1, true), 1);
             let mut keep = !stands(h, side);
             if !keep {
-                let side = tile_in_direction(current[0], current[1], turn_direction(direction, 1, false), 1);
+                let side = tile_in_direction(current, turn_direction(direction, 1, false), 1);
                 keep = !stands(h, side);
             }
             keep
@@ -385,7 +385,7 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
     let mut count = 0;
     let kind = if facing_only { PathRegion::WaterBody } else { PathRegion::Space };
     let offset = me.class().tile_size().max(1) as f32 * 0.5;
-    let (mut x, mut y) = (me.tile_x() as f32 + offset, me.tile_y() as f32 + offset);
+    let [mut x, mut y] = me.tile().map(|v| v as f32 + offset);
     if !facing_only {
         let location = h.transform(complex);
         let facing = um_arctan2(location.m[1][0], location.m[0][0]);

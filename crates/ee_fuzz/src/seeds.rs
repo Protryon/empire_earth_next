@@ -10,6 +10,7 @@ use ee_data::spec::{Table, Type};
 use ee_sim::ai::lua_value::{self, OwnedKey, Value};
 use ee_sim::ai::next_save;
 use ee_sim::ai::units_save::{self, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave};
+use ee_sim::astar::continent_grid::TilePoint;
 use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
@@ -539,7 +540,7 @@ pub fn graph_storage() -> Vec<Vec<u8>> {
         .map(|kind| {
             let mut storage = GraphStorage::new(kind);
             for i in 0..5 {
-                storage.new_node(i, i + 1, AreaHandle::from_raw(9), i + 2);
+                storage.new_node(TilePoint { x: i, y: i + 1 }, AreaHandle::from_raw(9), i + 2);
             }
             storage.to_bytes()
         })

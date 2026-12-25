@@ -15,7 +15,7 @@ use crate::astar::continent::{EeAStarContinentList, EE_ASTAR_CONTINENT_LISTS};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::SparsePoints;
 use crate::astar::hull::EeHullPoint;
-use crate::astar::kinds::{stored, AreaType, ContinentCategory, TileKind};
+use crate::astar::kinds::{stored, AreaType, ContinentCategory, ForestKind, TileKind};
 use crate::astar::objects::{AreaKey, AreaPayload, AreaTable};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
 use crate::ids::{AreaHandle, AreaRef, HandleKey, TownHandle};
@@ -23,8 +23,8 @@ use crate::ids::{AreaHandle, AreaRef, HandleKey, TownHandle};
 // ---- the tile helpers over the safe `astar::objects` table
 
 /// The forest `h`'s `GetResourceKind()` in `world`.
-pub fn forest_resource_kind_in(world: &crate::World, h: impl HandleKey<AreaHandle>) -> i32 {
-    crate::astar::objects::inspect_forest_in(world, h, |f| f.resource_kind).unwrap_or(0)
+pub fn forest_sound_in(world: &crate::World, h: impl HandleKey<AreaHandle>) -> Option<ForestKind> {
+    crate::astar::objects::inspect_forest_in(world, h, |f| f.sound_kind()).flatten()
 }
 
 /// `SetNextRenewal` in `world`.
@@ -511,9 +511,11 @@ fn write_fields(o: &mut Out, payload: &AreaPayload) {
         }
         AreaPayload::Forest(obj) => {
             let r = &obj.rec;
-            for v in [r.resource_kind, r.num_resources1, r.num_resources2, r.num_resources3, r.l78] {
-                o.long(v);
+            o.long(r.resource_kind);
+            for count in r.resources {
+                o.long(count);
             }
+            o.long(r.l78);
             o.u32(r.next_renewal);
             o.u16(r.continent_id);
             o.u16(r.id);
@@ -738,8 +740,9 @@ pub fn capture_fill_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
         let Some(h) = h else { continue };
         cap_area(&mut o, world, h);
         crate::astar::objects::inspect_forest_in(world, h, |f| {
-            for v in [f.resource_kind, f.num_resources1, f.num_resources2, f.num_resources3] {
-                o.long(v);
+            o.long(f.resource_kind);
+            for count in f.resources {
+                o.long(count);
             }
             o.u32(f.next_renewal);
             o.u32(f.continent_id as u32);
@@ -927,9 +930,9 @@ fn read_fields(i: &mut In, payload: &mut AreaPayload) -> Option<()> {
         AreaPayload::Forest(obj) => {
             let r = &mut obj.rec;
             r.resource_kind = i.long()?;
-            r.num_resources1 = i.long()?;
-            r.num_resources2 = i.long()?;
-            r.num_resources3 = i.long()?;
+            for count in &mut r.resources {
+                *count = i.long()?;
+            }
             r.l78 = i.long()?;
             r.next_renewal = i.u32()?;
             r.continent_id = i.u16()?;
@@ -1548,6 +1551,36 @@ mod tests {
         // a count past the bytes left is refused
         let big = 100u32.to_le_bytes();
         assert_eq!(In::new(&big, &crate::World::new()).count(), None);
+    }
+
+    #[test]
+    fn forest_words_keep_their_order_and_an_unrecognized_kind() {
+        let world = crate::World::new();
+        let words = [258i32, -5, 19, i32::MAX, 7, -1, 9, 31];
+        let bytes = words.into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>();
+        let mut forest = AreaPayload::Forest(Box::default());
+        let mut input = In::new(&bytes, &world);
+        assert_eq!(read_fields(&mut input, &mut forest), Some(()));
+        assert_eq!(input.at, bytes.len());
+        let AreaPayload::Forest(f) = &forest else { unreachable!() };
+        assert_eq!(f.rec.resources, [-5, 19, i32::MAX]);
+        assert_eq!(f.rec.sound_kind(), Some(ForestKind::NewEngland));
+        assert_eq!((f.rec.next_renewal, f.rec.continent_id, f.rec.id), (u32::MAX, 9, 31));
+        let mut out = Out { bytes: Vec::new(), capture: false };
+        write_fields(&mut out, &forest);
+        assert_eq!(out.bytes, bytes);
+    }
+
+    #[test]
+    fn short_forest_input_updates_only_the_complete_counts() {
+        let world = crate::World::new();
+        let bytes = [2i32, 3, 8, 13].into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>();
+        for (length, expected) in [(7, [0, 0, 0]), (8, [3, 0, 0]), (15, [3, 8, 0]), (16, [3, 8, 13])] {
+            let mut forest = AreaPayload::Forest(Box::default());
+            assert_eq!(read_fields(&mut In::new(&bytes[..length], &world), &mut forest), None);
+            let AreaPayload::Forest(f) = forest else { unreachable!() };
+            assert_eq!((f.rec.resource_kind, f.rec.resources), (2, expected));
+        }
     }
 
     #[test]

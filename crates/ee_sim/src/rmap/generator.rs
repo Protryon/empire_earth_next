@@ -5,7 +5,7 @@ use super::map::{is_cell_set, Circle, Land, LandId, LandOwner, Map, Ring, Team};
 use crate::ids::PlayerId;
 use crate::rmap::clumps::Clumps;
 use crate::rmap::fractal;
-use crate::rmap::grid::is_square_open;
+use crate::rmap::grid::{is_square_open, Cell};
 use crate::rmap::kinds::{LandTeam, MapCharacteristics, MapObject};
 use crate::rmap::math::{lrintf, sqrt, sqrt_u32, um_arctan2, um_cos, um_sin, Point, Rotation, Vector, HALF_PI, TWO_PI};
 use crate::rmap::points::{find_closest_point, place_point_on_ring, place_points_on_ring, relax_points, spread_points};
@@ -991,7 +991,7 @@ fn adjust_positions(map: &mut Map) {
             if x < map.s.grid_size
                 && y < map.s.grid_size
                 && map.valid_tiles.get(x, y) != 0
-                && !is_square_open(&map.valid_tiles, x, y, radius)
+                && !is_square_open(&map.valid_tiles, Cell::new(x, y), radius)
             {
                 searching = false;
                 map.lands[i].position = Point::new(x as f32, y as f32);

@@ -8,6 +8,9 @@ use crate::ids::FamilyId;
 use crate::ids::{ClassId, GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
+use crate::units::uu_tiles::TileFootprint;
+#[cfg(test)]
+use crate::units::uu_tiles::TileSquare;
 use ee_data::known;
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
@@ -48,10 +51,8 @@ pub struct EeUnitsCzUnit {
 /// Map and goal data available while a search holds the arena.
 pub trait CitizenRecords {
     fn can_gather(&mut self, u: UnitHandle, target: UnitHandle, tile: CzTile) -> bool;
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>);
-    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
-    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
-    /// A unit without a record reads as the default.
+    fn side_tiles(&mut self, footprint: TileFootprint, tiles: &mut Vec<CzTile>);
+    fn ring_corners(&mut self, corners: i32, footprint: TileFootprint, tiles: &mut Vec<CzTile>);
     fn unit(&mut self, u: UnitHandle) -> EeUnitsCzUnit;
     fn map_size(&mut self) -> (u32, u32);
     fn tile(&mut self, x: i32, y: i32) -> Option<crate::ids::TileHandle>;
@@ -78,10 +79,10 @@ pub trait StorageRecords: CitizenRecords {
 #[cfg(test)]
 pub trait WoodSite: CitizenRecords {
     fn class_tile_size(&mut self, unit_type: ClassId) -> i32;
-    fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
+    fn square_ring_tiles(&mut self, center: CzTile, radius: i32) -> Vec<CzTile>;
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
     fn unit_continent(&mut self, u: UnitHandle) -> u16;
-    fn block_takes(&mut self, u: UnitHandle, unit_type: ClassId, x: i32, y: i32, size: i32) -> bool;
+    fn block_takes(&mut self, u: UnitHandle, unit_type: ClassId, square: TileSquare) -> bool;
 }
 
 /// `FindWoodSite`: rings 2..9 around the citizen for a tile on its continent where a unit of the type fits.
@@ -90,12 +91,12 @@ pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type:
     let size = h.class_tile_size(unit_type);
     let (s, (w, hgt)) = (h.unit(u), h.map_size());
     for radius in 2..10 {
-        for t in h.square_ring_tiles(s.tile_x, s.tile_y, radius) {
+        for t in h.square_ring_tiles([s.tile_x, s.tile_y], radius) {
             if (t[0] as u32) >= w || (t[1] as u32) >= hgt {
                 continue;
             }
             let continent = h.tile_continent(t[0], t[1]);
-            if h.unit_continent(u) != continent || !h.block_takes(u, unit_type, t[0], t[1], size) {
+            if h.unit_continent(u) != continent || !h.block_takes(u, unit_type, TileSquare::new(t, size)) {
                 continue;
             }
             return Some([t[0] as f32, t[1] as f32]);
@@ -192,9 +193,9 @@ impl<'a> ResourceSearch<'a> {
             return false;
         }
         let [x, y] = self.corner;
-        r.side_tiles(x, y, self.size, &mut self.tiles);
+        r.side_tiles(TileFootprint::square(self.corner, self.size), &mut self.tiles);
         let mut corners = Vec::new();
-        r.ring_corners(1, x, y, self.size, self.size, &mut corners);
+        r.ring_corners(1, TileFootprint::rectangle(self.corner, [self.size; 2]), &mut corners);
         self.tiles.extend(corners);
         self.next_tile = 0;
         self.size += 2;
@@ -256,7 +257,7 @@ impl<'a> ResourceSearch<'a> {
         let (other, o, u) = (candidate.handle, candidate.source, self.request.worker);
 
         if self.land {
-            let location = find_gather_point(h, u, o.tile_x as u32, o.tile_y as u32, o.tile_size, o.tile_size);
+            let location = find_gather_point(h, u, [o.tile_x, o.tile_y], [o.tile_size; 2]);
             if ee_base::math::um::floor(location[0]) == o.tile_x && ee_base::math::um::floor(location[1]) == o.tile_y {
                 return None;
             }
@@ -424,14 +425,8 @@ fn is_water(terrain: TerrainType) -> bool {
 /// `FindGatherPoint`: where the citizen gathers or builds at a footprint: the free tile nearest it (a farm's own
 /// tiles when farming, the corners when needed, not on a wall piece of the type being built), else the footprint's
 /// corner; z from the map.
-pub fn find_gather_point(
-    r: &mut impl CitizenRecords,
-    u: UnitHandle,
-    x: u32,
-    y: u32,
-    size_x: i32,
-    size_y: i32,
-) -> [f32; 3] {
+pub fn find_gather_point(r: &mut impl CitizenRecords, u: UnitHandle, origin: CzTile, size: [i32; 2]) -> [f32; 3] {
+    let footprint = TileFootprint::rectangle(origin, size);
     let s = r.unit(u);
     let farm = if s.goal_kind == Some(EEUnitGoalKind::kGoalGather) && s.goal_state.is_some() {
         r.active_resource(s.goal_state)
@@ -452,9 +447,8 @@ pub fn find_gather_point(
                 fx += 1;
             }
         }
-        _ => r.square_ring(x as i32, y as i32, size_x, size_y, &mut tiles),
+        _ => r.side_tiles(footprint, &mut tiles),
     }
-    let origin = [x as i32, y as i32];
     filter_tiles(r, &mut tiles, false);
     let center = r.tile(origin[0], origin[1]);
     let water = center.is_some_and(|center| is_water(r.tile_terrain(center)));
@@ -467,7 +461,7 @@ pub fn find_gather_point(
         && !scouting_boat
         && (water || tiles.is_empty())
     {
-        r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
+        r.ring_corners(0, footprint, &mut tiles);
         filter_tiles(r, &mut tiles, water);
     }
     nearest_point(r, &s, origin, &mut tiles)
@@ -509,7 +503,7 @@ fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile,
 /// `HasGatherPoint`: a gather point beside the resource (not just its own corner tile).
 pub fn has_gather_point(h: &mut impl CitizenRecords, u: UnitHandle, resource: UnitHandle) -> bool {
     let r = h.unit(resource);
-    let location = find_gather_point(h, u, r.tile_x as u32, r.tile_y as u32, r.tile_size, r.tile_size);
+    let location = find_gather_point(h, u, [r.tile_x, r.tile_y], [r.tile_size; 2]);
     !(ee_base::math::um::floor(location[0]) == r.tile_x && ee_base::math::um::floor(location[1]) == r.tile_y)
 }
 

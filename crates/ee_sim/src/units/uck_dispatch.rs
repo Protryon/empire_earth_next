@@ -1,7 +1,8 @@
 //! Unit-class behavior selected from the category's inherited kinds.
 
 use super::unit_queries::DispatchClass;
-use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::RecordedPlayer;
+use crate::ids::{ClassId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::*;
@@ -392,7 +393,7 @@ impl FootprintNote {
         let note = super::uu_note::Note::begin(world, tag);
         note.i(if record.obj().is_none() { -2 } else { i64::from(record.id()) });
         let size = record.0.class_fields.as_ref().map(|class| i64::from(class.tile_size));
-        (record, Self { note: note.pause(), at: [record.tile_x(), record.tile_y()], size })
+        (record, Self { note: note.pause(), at: record.tile(), size })
     }
 
     /// Note the occupants of the footprint. The call stays open.
@@ -525,24 +526,26 @@ pub(crate) struct DropSite {
     pub target: Option<UnitHandle>,
     pub at: ee_base::math::types::Ge3DPoint,
     pub class: super::rec::ClassRef,
-    pub player: i32,
+    pub player: PlayerId,
 }
 
 enum CreationPlayer {
     Gaia,
-    Explicit(i64),
+    Explicit(RecordedPlayer),
     Producer,
     Handle(Option<PlayerHandle>),
 }
 
 impl CreationPlayer {
-    fn resolve(self, world: &crate::World, creator: Option<UnitHandle>) -> Option<i64> {
+    fn resolve(self, world: &crate::World, creator: Option<UnitHandle>) -> Option<RecordedPlayer> {
+        // The player at a staging slot need not have that slot as its gameplay number.
         Some(match self {
-            Self::Gaia => i64::from(world.player(crate::ids::PlayerId::from_index(0)?)?.raw_id() as i32),
-            Self::Explicit(id) => id,
-            Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, creator)? as i32),
+            Self::Gaia => RecordedPlayer::from(world.player(PlayerId::GAIA)?.player_id()),
+            Self::Explicit(owner) => owner,
+            Self::Producer => RecordedPlayer::from(super::uc_body::spawn_owner_in(world, creator)?),
             Self::Handle(player) => {
-                i64::from(super::player::with_player_in(world, player, |p| p.raw_id()).unwrap_or(0) as i32)
+                let id = super::player::with_player_in(world, player, |p| p.player_id()).unwrap_or(PlayerId::GAIA);
+                RecordedPlayer::from(id)
             }
         })
     }
@@ -822,7 +825,7 @@ pub mod game {
         creator: Option<UnitHandle>,
         placement: Placement,
         player: CreationPlayer,
-        found: i64,
+        foundation: bool,
     }
 
     enum Spawn<'a> {
@@ -842,8 +845,8 @@ pub mod game {
                         class: death.into(),
                         creator: None,
                         placement: Placement::Exact(Site::Tile(tile)),
-                        player: CreationPlayer::Explicit(i64::from(owner)),
-                        found: 0,
+                        player: CreationPlayer::Explicit(owner.into()),
+                        foundation: false,
                     };
                     Some((spawn, None))
                 }
@@ -854,8 +857,8 @@ pub mod game {
                         class: drop.class,
                         creator: drop.creator,
                         placement: Placement::Exact(Site::Tile(tile)),
-                        player: CreationPlayer::Explicit(i64::from(drop.player)),
-                        found: 0,
+                        player: CreationPlayer::Explicit(drop.player.into()),
+                        foundation: false,
                     };
                     Some((spawn, Some(drop)))
                 }
@@ -892,10 +895,10 @@ pub mod game {
         creator: Option<UnitHandle>,
         placement: Placement,
         player: CreationPlayer,
-        found: i64,
+        foundation: bool,
         sim_world: &mut crate::World,
     ) -> Option<Created> {
-        let request = UnitSpawn { class, creator, placement, player, found };
+        let request = UnitSpawn { class, creator, placement, player, foundation };
         spawn(owner, Spawn::Unit(request), sim_world).map(|(created, _)| created)
     }
 
@@ -908,10 +911,10 @@ pub mod game {
         use ee_base::math::types::GeTransformation;
 
         let h = &mut Game::for_owner(owner);
-        let (site, player, (class, kind, z), (creator, found, drop)) = h.map_records(
+        let (site, player, (class, kind, z), (creator, foundation, drop)) = h.map_records(
             |world| {
-                let (UnitSpawn { class, creator, placement, player, found }, drop) = request.resolve(world)?;
-                let pending = (creator, found, drop);
+                let (UnitSpawn { class, creator, placement, player, foundation }, drop) = request.resolve(world)?;
+                let pending = (creator, foundation, drop);
                 let site = match placement {
                     Placement::Exact(site) => site,
                     Placement::Centered(at) => {
@@ -938,7 +941,6 @@ pub mod game {
             },
             sim_world,
         )?;
-        let foundation = found != 0;
         let unit = match site {
             Site::Tile([x, y]) => match kind {
                 Creation::Mining => ucb_release::mining_create_unit(
@@ -1010,15 +1012,9 @@ pub mod game {
                 Creation::Submerged => {
                     ucg_sea::submerged_create_unit_at(h, class, &m, player, foundation, creator, sim_world)
                 }
-                Creation::Base => crate::units::uc_create::base_create_unit_at(
-                    h,
-                    class,
-                    m,
-                    player,
-                    found & 1 != 0,
-                    creator,
-                    sim_world,
-                ),
+                Creation::Base => {
+                    crate::units::uc_create::base_create_unit_at(h, class, m, player, foundation, creator, sim_world)
+                }
             },
         };
         Some((Created { class, unit }, drop))
@@ -1029,19 +1025,11 @@ pub mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: crate::ids::ClassId,
         at: ee_base::math::types::Ge3DPoint,
-        player: i32,
+        player: RecordedPlayer,
         sim_world: &mut crate::World,
     ) -> Option<Created> {
         let class = crate::units::rec::ClassRef::Slot(class);
-        create_resolved(
-            owner,
-            class,
-            None,
-            Placement::Centered(at),
-            CreationPlayer::Explicit(i64::from(player)),
-            0,
-            sim_world,
-        )
+        create_resolved(owner, class, None, Placement::Centered(at), CreationPlayer::Explicit(player), false, sim_world)
     }
 
     pub(crate) fn create_for_gaia(
@@ -1052,14 +1040,22 @@ pub mod game {
         sim_world: &mut crate::World,
     ) -> Option<Created> {
         let class = crate::units::rec::ClassRef::Slot(class);
-        create_resolved(owner, class, caster, Placement::Exact(Site::Tile(tile)), CreationPlayer::Gaia, 0, sim_world)
+        create_resolved(
+            owner,
+            class,
+            caster,
+            Placement::Exact(Site::Tile(tile)),
+            CreationPlayer::Gaia,
+            false,
+            sim_world,
+        )
     }
 
     pub(crate) fn create_from_slot(
         owner: &dyn crate::world::game_hooks::GameWorld,
         id: crate::ids::ClassId,
         tile: [i32; 2],
-        player: i32,
+        player: PlayerId,
         sim_world: &mut crate::World,
     ) -> Option<Option<UnitHandle>> {
         create_resolved(
@@ -1067,8 +1063,8 @@ pub mod game {
             crate::units::rec::ClassRef::Slot(id),
             None,
             Placement::Exact(Site::Tile(tile)),
-            CreationPlayer::Explicit(i64::from(player)),
-            0,
+            CreationPlayer::Explicit(player.into()),
+            false,
             sim_world,
         )
         .map(|created| created.unit)
@@ -1079,7 +1075,7 @@ pub mod game {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         tile: [i32; 2],
-        player: i32,
+        player: impl Into<RecordedPlayer>,
         foundation: bool,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
@@ -1088,8 +1084,8 @@ pub mod game {
             class.into(),
             creator,
             Placement::Exact(Site::Tile(tile)),
-            CreationPlayer::Explicit(i64::from(player)),
-            i64::from(foundation),
+            CreationPlayer::Explicit(player.into()),
+            foundation,
             sim_world,
         )
         .expect("creation by handle")
@@ -1110,7 +1106,7 @@ pub mod game {
             None,
             Placement::Exact(Site::Tile(tile)),
             CreationPlayer::Handle(player),
-            i64::from(foundation),
+            foundation,
             sim_world,
         )
         .expect("creation by handle")
@@ -1130,7 +1126,7 @@ pub mod game {
             unit,
             Placement::Exact(Site::Matrix(matrix)),
             CreationPlayer::Producer,
-            0,
+            false,
             sim_world,
         )
         .and_then(|created| created.unit)
@@ -1139,7 +1135,7 @@ pub mod game {
     pub(in crate::units) fn create_on_ground(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: crate::units::rec::ClassRef,
-        player: i32,
+        player: PlayerId,
         point: [f32; 2],
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
@@ -1148,8 +1144,8 @@ pub mod game {
             class,
             None,
             Placement::Ground(point),
-            CreationPlayer::Explicit(i64::from(player)),
-            0,
+            CreationPlayer::Explicit(player.into()),
+            false,
             sim_world,
         )
         .expect("ground placement resolves missing classes as base units")
@@ -1161,8 +1157,8 @@ pub mod game {
         class: impl Into<crate::units::rec::ClassRef>,
         creator: Option<UnitHandle>,
         mat: Option<[[f32; 4]; 4]>,
-        player: i64,
-        found: i64,
+        player: PlayerId,
+        foundation: bool,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         let site = Site::Matrix(mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m));
@@ -1171,8 +1167,8 @@ pub mod game {
             class.into(),
             creator,
             Placement::Exact(site),
-            CreationPlayer::Explicit(player),
-            found,
+            CreationPlayer::Explicit(player.into()),
+            foundation,
             sim_world,
         )
         .expect("matrix placement resolves missing classes as base units")

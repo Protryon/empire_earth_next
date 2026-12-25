@@ -12,7 +12,7 @@
 //! `SumEnemyValue`'s start corner is clipped at 0. The enemies are read through the world's views: the players at
 //! war with the given one (`enemies[id] != 0`), player 0 only when asked.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, PlayerId};
 use ee_base::random::float_to_long;
 
 use crate::world::{PlayerView, WorldView};
@@ -167,8 +167,8 @@ pub fn enemy_indices(
     players: u32,
     with_first: bool,
     me: Option<PlayerHandle>,
-    slot: impl Fn(usize) -> Option<(PlayerHandle, u32)>,
-    at_war: impl Fn(u32) -> bool,
+    slot: impl Fn(usize) -> Option<(PlayerHandle, PlayerId)>,
+    at_war: impl Fn(PlayerId) -> bool,
 ) -> Option<Vec<usize>> {
     let me = me?;
     let mut out = Vec::new();
@@ -185,17 +185,17 @@ pub fn enemy_indices(
 /// [`enemy_indices`] over the world's views: `player`'s slot of `world`.
 pub fn world_enemies(
     world: &crate::world::ArenaView<'_>,
-    player: u32,
+    player: PlayerId,
     players: u32,
     with_first: bool,
 ) -> Option<Vec<usize>> {
-    let me: Option<PlayerView<'_>> = world.player(player as usize);
+    let me: Option<PlayerView<'_>> = world.player(player.index());
     enemy_indices(
         players,
         with_first,
         me.as_ref().map(|p| p.key()),
-        |i| world.player(i).map(|p| (p.key(), p.id())),
-        |id| me.as_ref().is_some_and(|p| p.enemy(id as usize) != 0),
+        |i| world.player(i).map(|p| (p.key(), p.player_id())),
+        |id| me.as_ref().is_some_and(|p| p.enemy(id.index()) != 0),
     )
 }
 
@@ -320,18 +320,17 @@ impl EeCpInfluence {
         Some(table)
     }
 
-    pub(crate) fn installed_enemy_sum(&self, world: &crate::World, player: u32, r: EeCpRect) -> i32 {
-        use crate::ids::PlayerId;
-        let Some(me) = PlayerId::from_index(player as usize).and_then(|id| world.player(id)) else { return 0 };
+    pub(crate) fn installed_enemy_sum(&self, world: &crate::World, player: PlayerId, r: EeCpRect) -> i32 {
+        let Some(me) = world.player(player) else { return 0 };
         enemy_indices(
             self.players(),
             true,
             Some(me.handle()),
             |i| {
                 let p = world.player(PlayerId::from_index(i)?)?;
-                Some((p.handle(), p.raw_id()))
+                Some((p.handle(), p.player_id()))
             },
-            |id| me.saved.enemies.get(id as usize).is_some_and(|&v| v != 0),
+            |id| me.saved.enemies.get(id.index()).is_some_and(|&v| v != 0),
         )
         .map_or(0, |enemies| self.sum_enemy_value(&enemies, r))
     }

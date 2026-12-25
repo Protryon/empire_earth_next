@@ -114,7 +114,7 @@ pub trait PathLayout {
 /// Only immutable data can be inspected together. Release all records before
 /// changing membership, dispatching commands or refreshing an upgrade.
 pub trait GroupRecords {
-    fn player_id(&self, player: impl PlayerKey) -> u32;
+    fn player_id(&self, player: impl PlayerKey) -> crate::ids::PlayerId;
     /// Compute accepted positions while the source units still belong to this selection.
     fn fill_members(&self, player: impl PlayerKey, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers;
     type Layout<'a>: PathLayout;

@@ -2132,7 +2132,8 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         let enemy = int_at(l, 1);
         input.command_seat(l)?;
-        (enemy > 0).then_some(PrepareRoute { input, enemy: enemy as usize })
+        let enemy = PlayerId::from_index(usize::try_from(enemy).ok()?)?;
+        (enemy != PlayerId::GAIA).then_some(PrepareRoute { input, enemy })
     });
     let Some((ctx, enemy, flags)) = prepared.flatten() else {
         l.push_nil();
@@ -2141,7 +2142,7 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     // Coordinates follow admission, after the old routes have been released.
     let s = StateRef { ctx, owner: l.owner(), token: l.token() };
     let (from, to) = ([int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]);
-    let handle = route_request(s, enemy as i64, flags, from, to);
+    let handle = route_request(s, enemy, flags, from, to);
     if handle == 0 {
         l.push_nil();
         return 1;
@@ -2226,10 +2227,10 @@ fn wall_path_tiles(s: StateRef, _unit: UnitHandle, _map: MapHandle, _ends: [[i32
 /// citizen's terrain mask after releasing it, before pathfinding reenters.
 struct PrepareRoute<'t> {
     input: BindingWorld<'t>,
-    enemy: usize,
+    enemy: PlayerId,
 }
 impl PlayerMutation for PrepareRoute<'_> {
-    type Output = Option<(UnitsStateId, usize, crate::astar::request::EePathAsgFlags)>;
+    type Output = Option<(UnitsStateId, PlayerId, crate::astar::request::EePathAsgFlags)>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         if let Some(view) = self.input.view(world) {
             view.map_handle()?;
@@ -2237,7 +2238,7 @@ impl PlayerMutation for PrepareRoute<'_> {
             world.path_manager.as_ref()?;
             crate::units::rec::MapSource::Order.select(world)?;
         }
-        self.input.slot_in(world, self.enemy)?;
+        self.input.slot_in(world, self.enemy.index())?;
         let citizen = world.unit_classes().handle_at(known::unit::CITIZEN.index())?;
         let key = self.input.player.units_key(world).expect("admitted route binding");
         key.clear_routes(world);
@@ -2255,28 +2256,25 @@ impl PlayerMutation for PrepareRoute<'_> {
 /// Submit the wall planner request, returning zero when rejected.
 fn route_request(
     s: StateRef,
-    enemy: i64,
+    enemy: PlayerId,
     flags: crate::astar::request::EePathAsgFlags,
     from: [i32; 2],
     to: [i32; 2],
 ) -> i64 {
     use crate::astar::kinds::MachineType;
     use crate::astar::modifier_obj::GraphPlanner;
-    use crate::astar::request;
-    let r = s.command().execute(|sim_world| {
-        request::request_path(
-            s.command().state().owner,
-            enemy as i32 as i64,
-            (i64::from(from[0]), i64::from(from[1])),
-            (i64::from(to[0]), i64::from(to[1])),
-            &flags,
-            MachineType::WATER,
-            -1,
-            Some(GraphPlanner::wall(enemy as u32, 0)),
-            true,
-            sim_world,
-        )
-    });
+    use crate::astar::pm;
+    let route = pm::PathCall::RequestPath {
+        player: enemy.into(),
+        from: from.into(),
+        to: to.into(),
+        flags,
+        kind: MachineType::WATER,
+        revs: -1,
+        modifier: Some(GraphPlanner::wall(enemy, PlayerId::GAIA)),
+        unlimited: true,
+    };
+    let r = s.command().execute(|sim_world| pm::call(s.command().state().owner, route, sim_world).request());
     let Some(r) = r else { return 0 };
     s.with_mut(|st| {
         st.next_route = st.next_route.checked_add(1).unwrap_or(1);

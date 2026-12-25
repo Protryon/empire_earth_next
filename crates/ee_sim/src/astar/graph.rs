@@ -21,6 +21,7 @@
 //! | `update_open` | re-files the node | nothing (the fast list is unsorted) |
 //! | `remove_best_open` | sorted list (refilled from the buckets) | front of the fast open list (`Pop`) |
 
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::storage::{TILE_CLOSED, TILE_OPEN};
 
 /// The C++ NULL of a node link.
@@ -45,16 +46,14 @@ pub struct GraphNode {
     pub cost: u32,
     pub path_cost: i32,
     pub estimate: i32,
-    pub x: i32,
-    pub y: i32,
+    pub tile: TilePoint,
 }
 
 /// A node as the goals see one (`IsGoalNode`, `GetStepCost`, `SearchDone`): its tile, costs, index and object. The
 /// C++ goals read `object`, `index` and `tile` of the nodes the machine hands them, never the links.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GraphNodeView {
-    pub x: i32,
-    pub y: i32,
+    pub tile: TilePoint,
     pub cost: u32,
     pub path_cost: i32,
     pub estimate: i32,
@@ -89,8 +88,7 @@ pub enum GraphList {
 /// `EEAIAStarGraphMachineBase`'s search members.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GraphMachineState {
-    pub tile_x: i32,
-    pub tile_y: i32,
+    pub tile: TilePoint,
     pub revs: i32,
     pub num_runs: i32,
     pub steps: i32,
@@ -183,8 +181,7 @@ impl GraphStorage {
     pub fn view(&self, node: i32) -> GraphNodeView {
         let n = self.node(node);
         GraphNodeView {
-            x: n.x,
-            y: n.y,
+            tile: n.tile,
             cost: n.cost,
             path_cost: n.path_cost,
             estimate: n.estimate,
@@ -194,7 +191,7 @@ impl GraphStorage {
     }
 
     /// 0x16233 `GetBucket`: the hash of a tile (the high nibble's fold replaces the hash, as in the C++).
-    pub fn bucket(&self, x: i32, y: i32) -> i32 {
+    pub fn bucket(&self, TilePoint { x, y }: TilePoint) -> i32 {
         let mut h = x.wrapping_shl(4).wrapping_add(y);
         let high = h & (0xf000_0000u32 as i32);
         if high != 0 {
@@ -213,7 +210,7 @@ impl GraphStorage {
     }
 
     /// 0x162b0 `NewNode`: a cleared node for the tile, object and index, from the free list or new.
-    pub fn new_node(&mut self, x: i32, y: i32, object: Obj, index: i32) -> i32 {
+    pub fn new_node(&mut self, tile: TilePoint, object: Obj, index: i32) -> i32 {
         let node = if self.free != NIL {
             let node = self.free;
             self.free = self.node(node).next;
@@ -223,7 +220,7 @@ impl GraphStorage {
             (self.nodes.len() - 1) as i32
         };
         *self.n(node) =
-            GraphNode { object, parent: NIL, next: NIL, prev: NIL, index, cost: 0, path_cost: 0, estimate: 0, x, y };
+            GraphNode { object, parent: NIL, next: NIL, prev: NIL, index, cost: 0, path_cost: 0, estimate: 0, tile };
         node
     }
 
@@ -294,8 +291,7 @@ impl GraphStorage {
             }
         }
         if !inserted {
-            let (x, y) = (self.node(node).x, self.node(node).y);
-            let b = self.bucket(x, y);
+            let b = self.bucket(self.node(node).tile);
             let head = self.bucket_head(false, b);
             if head != NIL {
                 self.n(head).prev = node;
@@ -317,7 +313,7 @@ impl GraphStorage {
 
     /// 0x16258 `GetFirstPathNode`: the found path's first node's tile and index (`None`: no path, the C++'s zeros),
     /// and the cursor on the next.
-    pub fn first_path_node(&mut self) -> Option<(i32, i32, i32)> {
+    pub fn first_path_node(&mut self) -> Option<(TilePoint, i32)> {
         if self.path == NIL {
             return None;
         }
@@ -327,16 +323,16 @@ impl GraphStorage {
         } else {
             let p = *self.node(self.path);
             self.path_cursor = NIL;
-            Some((p.x, p.y, p.index))
+            Some((p.tile, p.index))
         }
     }
 
     /// 0x1634f `GetNextPathNode`: the cursor's tile and index, the cursor onto its parent (`None` at the end).
-    pub fn next_path_node(&mut self) -> Option<(i32, i32, i32)> {
+    pub fn next_path_node(&mut self) -> Option<(TilePoint, i32)> {
         if self.path_cursor != NIL {
             let p = *self.node(self.path_cursor);
             self.path_cursor = p.parent;
-            return Some((p.x, p.y, p.index));
+            return Some((p.tile, p.index));
         }
         None
     }
@@ -428,8 +424,7 @@ impl GraphStorage {
     /// 0x1656d: re-files an open node after its cost changed: unlinked, then into the sorted open list when it is
     /// no dearer than the tail, else at the head of its hash bucket.
     fn hashed_update_open(&mut self, node: i32) {
-        let (x, y) = (self.node(node).x, self.node(node).y);
-        let b = self.bucket(x, y);
+        let b = self.bucket(self.node(node).tile);
         let cost = self.node(node).cost;
         let (prev, next) = (self.node(node).prev, self.node(node).next);
         if prev != NIL {
@@ -490,10 +485,11 @@ impl GraphStorage {
         self.set_bucket_head(false, b, node);
     }
 
-    fn nearest_in(&self, mut node: i32, x: i32, y: i32, best: &mut i32, best_distance: &mut i32) {
+    fn nearest_in(&self, mut node: i32, tile: TilePoint, best: &mut i32, best_distance: &mut i32) {
         while node != NIL {
             let n = self.node(node);
-            let distance = (n.x.wrapping_sub(x)).wrapping_abs().wrapping_add((n.y.wrapping_sub(y)).wrapping_abs());
+            let distance =
+                n.tile.x.wrapping_sub(tile.x).wrapping_abs().wrapping_add(n.tile.y.wrapping_sub(tile.y).wrapping_abs());
             if *best_distance == -1 || distance < *best_distance {
                 *best = node;
                 *best_distance = distance;
@@ -504,12 +500,12 @@ impl GraphStorage {
 
     /// 0x1665f `RemoveNearestClosed`: the closed node nearest to the tile (Manhattan; the first of equals in list
     /// order: the closed list, then the buckets, the last first), unlinked and its closed flag cleared.
-    pub fn remove_nearest_closed(&mut self, x: i32, y: i32) -> i32 {
+    pub fn remove_nearest_closed(&mut self, tile: TilePoint) -> i32 {
         let mut best_distance = -1;
         let mut result = NIL;
-        self.nearest_in(self.closed_list, x, y, &mut result, &mut best_distance);
+        self.nearest_in(self.closed_list, tile, &mut result, &mut best_distance);
         for i in (0..self.bucket_count).rev() {
-            self.nearest_in(self.bucket_head(true, i), x, y, &mut result, &mut best_distance);
+            self.nearest_in(self.bucket_head(true, i), tile, &mut result, &mut best_distance);
         }
         if result != NIL {
             let (prev, next) = (self.node(result).prev, self.node(result).next);
@@ -519,8 +515,7 @@ impl GraphStorage {
                     self.n(next).prev = prev;
                 }
             } else {
-                let (rx, ry) = (self.node(result).x, self.node(result).y);
-                let b = self.bucket(rx, ry);
+                let b = self.bucket(self.node(result).tile);
                 if result == self.bucket_head(true, b) {
                     self.set_bucket_head(true, b, next);
                 } else {
@@ -540,13 +535,13 @@ impl GraphStorage {
 
     /// 0x16771 `RemoveNearestOpen`: the open node nearest to the tile (the sorted list, the fast list, then the
     /// buckets, the last first), unlinked from whichever list holds it and its open flag cleared.
-    pub fn remove_nearest_open(&mut self, x: i32, y: i32) -> i32 {
+    pub fn remove_nearest_open(&mut self, tile: TilePoint) -> i32 {
         let mut best_distance = -1;
         let mut result = NIL;
-        self.nearest_in(self.sorted_open, x, y, &mut result, &mut best_distance);
-        self.nearest_in(self.open_list, x, y, &mut result, &mut best_distance);
+        self.nearest_in(self.sorted_open, tile, &mut result, &mut best_distance);
+        self.nearest_in(self.open_list, tile, &mut result, &mut best_distance);
         for i in (0..self.bucket_count).rev() {
-            self.nearest_in(self.bucket_head(false, i), x, y, &mut result, &mut best_distance);
+            self.nearest_in(self.bucket_head(false, i), tile, &mut result, &mut best_distance);
         }
         if result != NIL {
             let (prev, next) = (self.node(result).prev, self.node(result).next);
@@ -556,8 +551,7 @@ impl GraphStorage {
                     self.n(next).prev = prev;
                 }
             } else {
-                let (rx, ry) = (self.node(result).x, self.node(result).y);
-                let b = self.bucket(rx, ry);
+                let b = self.bucket(self.node(result).tile);
                 if self.bucket_head(false, b) == result {
                     if next != NIL {
                         self.n(next).prev = NIL;
@@ -655,8 +649,7 @@ impl GraphStorage {
                         self.n(node).prev = NIL;
                         self.n(node).next = NIL;
                     } else {
-                        let (x, y) = (self.node(node).x, self.node(node).y);
-                        let b = self.bucket(x, y);
+                        let b = self.bucket(self.node(node).tile);
                         self.set_bucket_head(false, b, next);
                         if next != NIL {
                             self.n(next).prev = NIL;
@@ -837,7 +830,7 @@ pub trait GraphHost {
     /// `G::GetGoalID()`
     fn goal_id(&mut self) -> i32;
     /// `G::Estimate(from, to)`
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32;
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32;
     /// `G::IsGoalNode(node)` (`None`: the C++ NULL)
     fn is_goal_node(&mut self, node: Option<&GraphNodeView>) -> bool;
     /// `M::mID`
@@ -847,7 +840,7 @@ pub trait GraphHost {
     /// `M::mNeighbors[i]`
     fn neighbor(&mut self, object: Obj, i: u32) -> Obj;
     /// `M::GetGraphLocation()`
-    fn graph_location(&mut self, object: Obj) -> (i32, i32);
+    fn graph_location(&mut self, object: Obj) -> TilePoint;
     /// `G::CanEnter(neighbor, from)`
     fn can_enter(&mut self, neighbor: Obj, from: Obj) -> bool;
     /// `G::GetStepCost(parent, object)`
@@ -860,8 +853,8 @@ pub trait GraphHost {
     fn rev_limit(&mut self) -> i32;
     fn max_revs(&mut self) -> i32;
     /// `G::mStartTile`, `G::mGoalTile`
-    fn start_tile(&mut self) -> (i32, i32);
-    fn goal_tile(&mut self) -> (i32, i32);
+    fn start_tile(&mut self) -> TilePoint;
+    fn goal_tile(&mut self) -> TilePoint;
     /// The machine's members.
     fn state(&mut self) -> GraphMachineState;
     fn set_state(&mut self, state: &GraphMachineState);
@@ -878,18 +871,17 @@ pub fn start<H: GraphHost + ?Sized>(st: &mut GraphStorage, host: &mut H) -> bool
     let goal = host.goal_tile();
     let sector = host.goal_id();
     with(host, |s| {
-        s.tile_x = goal.0;
-        s.tile_y = goal.1;
+        s.tile = goal;
         s.sector = sector;
     });
     let object = host.start_object();
     let id = host.object_id(object);
-    let (sx, sy) = host.start_tile();
-    let node = st.new_node(sx, sy, object, id);
+    let start = host.start_tile();
+    let node = st.new_node(start, object, id);
     st.current = node;
     st.nodes[node as usize].path_cost = 0;
     let state = host.state();
-    let estimate = host.estimate(sx, sy, state.tile_x, state.tile_y);
+    let estimate = host.estimate(start, state.tile);
     let n = &mut st.nodes[node as usize];
     n.estimate = estimate;
     n.cost = (n.estimate.wrapping_add(n.path_cost)) as u32;
@@ -971,16 +963,15 @@ pub fn restart<H: GraphHost + ?Sized>(st: &mut GraphStorage, host: &mut H) -> bo
     if node != NIL {
         let n = *st.node(node);
         with(host, |s| {
-            s.tile_x = n.x;
-            s.tile_y = n.y;
+            s.tile = n.tile;
             s.sector = n.index;
         });
         st.path = node;
         st.current = node;
     } else {
         let object = host.start_object();
-        let (sx, sy) = host.start_tile();
-        let node = st.new_node(sx, sy, object, -1);
+        let start = host.start_tile();
+        let node = st.new_node(start, object, -1);
         st.current = node;
         let n = &mut st.nodes[node as usize];
         n.path_cost = 0;
@@ -996,8 +987,8 @@ pub fn restart<H: GraphHost + ?Sized>(st: &mut GraphStorage, host: &mut H) -> bo
 /// tie); the other goes back to its list.
 pub fn next_node<H: GraphHost + ?Sized>(st: &mut GraphStorage, host: &mut H) -> i32 {
     let s = host.state();
-    let mut open = st.remove_nearest_open(s.tile_x, s.tile_y);
-    let closed = st.remove_nearest_closed(s.tile_x, s.tile_y);
+    let mut open = st.remove_nearest_open(s.tile);
+    let closed = st.remove_nearest_closed(s.tile);
     if open != NIL {
         if closed != NIL {
             if st.node(open).cost <= st.node(closed).cost {
@@ -1019,7 +1010,7 @@ pub fn add_node<H: GraphHost + ?Sized>(st: &mut GraphStorage, host: &mut H, pare
     let step = host.step_cost(&parent_view, object);
     // `unsigned long theCost = inParent->mPathCost + theStep`
     let cost = parent_view.path_cost.wrapping_add(step) as u32;
-    let (x, y) = host.graph_location(object);
+    let at = host.graph_location(object);
     let index = host.object_id(object);
     let open = st.open_node(index);
     let closed = st.closed_node(index);
@@ -1035,11 +1026,11 @@ pub fn add_node<H: GraphHost + ?Sized>(st: &mut GraphStorage, host: &mut H, pare
         st.release_node(closed);
     }
     if open == NIL {
-        let node = st.new_node(x, y, object, index);
+        let node = st.new_node(at, object, index);
         st.nodes[node as usize].path_cost = cost as i32;
         st.nodes[node as usize].parent = parent;
         let s = host.state();
-        let estimate = host.estimate(x, y, s.tile_x, s.tile_y);
+        let estimate = host.estimate(at, s.tile);
         let n = &mut st.nodes[node as usize];
         n.estimate = estimate;
         n.cost = (n.estimate as u32).wrapping_add(cost);

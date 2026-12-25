@@ -4,6 +4,7 @@
 use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;
 use crate::scenario::placement::TileQuery;
+use crate::units::uu_tiles::TileFootprint;
 
 /// Selection uses the complex unit in an active group but the original
 /// unit for the viewed-unit comparison.
@@ -56,9 +57,9 @@ pub(super) fn tiles(
     sim_world: &crate::World,
 ) -> Vec<(i32, i32)> {
     let list = match op {
-        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(sim_world, a, b, c, c, true),
+        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(sim_world, TileFootprint::square([a, b], c)),
         TileQuery::Corner(a, b, c) => {
-            crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true, sim_world)
+            crate::units::uu_direct::ring_corners(scene.owner(), 0, TileFootprint::square([a, b], c), sim_world)
         }
         TileQuery::NearPoint(a, b, distance) => {
             let mut list = Vec::new();

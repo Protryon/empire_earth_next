@@ -35,7 +35,7 @@ struct Mock {
     ends: [Option<UnitHandle>; 2],
     distances: BTreeMap<Option<UnitHandle>, f32>,
     placements: BTreeMap<Option<UnitHandle>, Placement>,
-    players: BTreeMap<i64, PlayerHandle>,
+    players: BTreeMap<PlayerId, PlayerHandle>,
     local: Option<PlayerHandle>,
     cargo: Vec<Option<UnitHandle>>,
     emptied: Vec<Option<UnitHandle>>,
@@ -77,7 +77,7 @@ impl Mock {
         edit(self.placements.entry(unit).or_default());
         self
     }
-    fn player(mut self, index: i64, player: PlayerHandle) -> Self {
+    fn player(mut self, index: PlayerId, player: PlayerHandle) -> Self {
         self.players.insert(index, player);
         self
     }
@@ -117,7 +117,7 @@ impl ConstructionHost for Mock {
     fn begin_conversion(
         &mut self,
         unit: Option<UnitHandle>,
-        player_index: i64,
+        player_index: PlayerId,
         conversion: bool,
         sim_world: &mut crate::World,
     ) -> Conversion {
@@ -189,7 +189,7 @@ impl SiteData for Mock {
     fn conversion_source(
         &self,
         unit: Option<UnitHandle>,
-        index: i64,
+        index: PlayerId,
     ) -> (Option<PlayerHandle>, Purchases, ClassSummary) {
         let player = Some(self.players[&index]);
         (player, self.purchases(player), self.unit_class(unit))
@@ -217,8 +217,8 @@ impl SiteData for Mock {
     fn placement(&self, unit: Option<UnitHandle>) -> Placement {
         self.placements.get(&unit).copied().unwrap_or_default()
     }
-    fn player_id(&self, _player: Option<PlayerHandle>) -> u32 {
-        0
+    fn player_id(&self, _player: Option<PlayerHandle>) -> PlayerId {
+        PlayerId::GAIA
     }
     fn unit_class(&self, unit: Option<UnitHandle>) -> ClassSummary {
         self.class_summary(self.unit_classes.get(&unit).copied().flatten())
@@ -462,7 +462,7 @@ const PLAYER: PlayerHandle = PlayerHandle::fixture(40);
 fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
-        .player(2, PLAYER)
+        .player(PlayerId::new(2).unwrap(), PLAYER)
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary {
             handle: Some(CLASS),
@@ -475,7 +475,7 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
             v.current = 1;
             v.maximum = 2;
         });
-    let new = convert_unit(&mut h, UNIT, 2, false, sim_world);
+    let new = convert_unit(&mut h, UNIT, PlayerId::new(2).unwrap(), false, sim_world);
     // the copy is made of the plain class; no complex unit (the mock's): nothing else of the new unit is asked
     assert_eq!(new, None);
     assert_eq!(h.created[0].class, Some(UnitClassHandle::fixture(31)));
@@ -488,7 +488,7 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
 fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
-        .player(1, PLAYER)
+        .player(PlayerId::new(1).unwrap(), PLAYER)
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_TOWN_CENTER, ..Default::default() })
         .with_health(UNIT, |v| v.built = true)
@@ -497,7 +497,7 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     h.recipient.powers.push(known::civ_power::ADAPTATION);
     h.recipient.points = 12;
     h.source.powers.push(known::civ_power::SLAVERY);
-    convert_unit(&mut h, UNIT, 1, true, sim_world);
+    convert_unit(&mut h, UNIT, PlayerId::new(1).unwrap(), true, sim_world);
     assert_eq!(h.acquired, [Acquisition::Power { power: known::civ_power::SLAVERY, category: 5 }]);
     assert_eq!(h.grants[0].1, 77);
     assert_eq!(h.restored, [(Some(PLAYER), 12, h.grants[0].2)]);
@@ -512,25 +512,25 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
 #[test]
 fn adaptation_draws_only_for_multiple_upgrade_candidates_without_a_power() {
     let mut h = Mock::default()
-        .player(1, PLAYER)
+        .player(PlayerId::new(1).unwrap(), PLAYER)
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_SETTLEMENT, ..Default::default() })
         .with_health(UNIT, |v| v.built = true);
     h.recipient.powers.push(known::civ_power::ADAPTATION);
-    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    assert!(!ConversionPlan::read(&h, UNIT, PlayerId::new(1).unwrap()).needs_draw());
     h.source.upgrades.push(CivUpgrade::new(0, 1));
-    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    assert!(!ConversionPlan::read(&h, UNIT, PlayerId::new(1).unwrap()).needs_draw());
     h.source.upgrades.push(CivUpgrade::new(0, 2));
-    assert!(ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    assert!(ConversionPlan::read(&h, UNIT, PlayerId::new(1).unwrap()).needs_draw());
     h.source.powers.push(known::civ_power::FLAMING_ARROWS);
-    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    assert!(!ConversionPlan::read(&h, UNIT, PlayerId::new(1).unwrap()).needs_draw());
 }
 
 #[test]
 fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
-        .player(1, PLAYER)
+        .player(PlayerId::new(1).unwrap(), PLAYER)
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_SETTLEMENT, ..Default::default() })
         .with_health(UNIT, |v| v.built = true);
@@ -538,7 +538,7 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
     let level = |level| CivUpgrade::new(0, level);
     h.source.upgrades = [56, 55, 54].map(level).to_vec();
     h.recipient.upgrades = vec![level(54)];
-    convert_unit(&mut h, UNIT, 1, false, sim_world);
+    convert_unit(&mut h, UNIT, PlayerId::new(1).unwrap(), false, sim_world);
     assert_eq!(h.shuffled, [[56, 55, 54].map(level)]);
     assert_eq!(h.acquired, [Acquisition::Upgrade(level(55))]);
     assert_eq!(h.grants[0].1, 55);
@@ -560,7 +560,7 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
         .place(UNIT, |p| p.player = Some(PLAYER))
         .place(NEW_UNIT, |p| p.player = Some(PLAYER));
     h.groups.insert(3, vec![u(9), UNIT]);
-    let new = replace_unit(&mut h, UNIT, 1, Some(CLASS), sim_world);
+    let new = replace_unit(&mut h, UNIT, PlayerId::new(1).unwrap(), Some(CLASS), sim_world);
     assert_eq!(new, NEW_UNIT);
     // The health transfer reads both units in the same edit that sets the new health.
     // The group addition releases the first scan before checking the remaining slots.
@@ -580,7 +580,15 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
         .spawn(Some(CLASS), NEW_UNIT)
         .place(NEW_UNIT, |p| p.complex = NEW_UNIT)
         .place(UNIT, |p| p.complex = UNIT);
-    assert_eq!(replace(&mut h, Replacement { unit: UNIT, player: 1, class: Some(CLASS) }, false, sim_world), NEW_UNIT);
+    assert_eq!(
+        replace(
+            &mut h,
+            Replacement { unit: UNIT, player: RecordedPlayer::from(PlayerId::new(1).unwrap()), class: Some(CLASS) },
+            false,
+            sim_world
+        ),
+        NEW_UNIT
+    );
     assert!(h.children.is_empty());
 }
 
@@ -1346,10 +1354,18 @@ fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
     unit.rts.tile_xy = Some([12, 17]);
     unit.complex.is_foundation = true;
     let (_, unit) = world.units_mut().insert(unit, true);
-    let copy = Creation::copy(&world, &Replacement { unit: Some(unit), player: 3, class: None });
+    let copy = Creation::copy(
+        &world,
+        &Replacement { unit: Some(unit), player: RecordedPlayer::from(PlayerId::new(3).unwrap()), class: None },
+    );
     assert_eq!(
         copy,
-        Creation { class: Some(world.class(id).unwrap().as_handle()), tile: [12, 17], player: 3, foundation: true }
+        Creation {
+            class: Some(world.class(id).unwrap().as_handle()),
+            tile: [12, 17],
+            player: RecordedPlayer::from(PlayerId::new(3).unwrap()),
+            foundation: true
+        }
     );
 }
 
@@ -1420,4 +1436,13 @@ fn refused_adaptation_yields_only_for_pending_outputs() {
     let (acquired, ready) = grant.advance(&mut world, kind, None).unwrap();
     assert!(ready.is_none());
     assert!(grant.advance(&mut world, kind, Some((acquired, false))).is_none());
+}
+
+#[test]
+fn only_a_valid_replacement_number_has_a_player_slot() {
+    for number in [0, 1, 16, 17, 256, u32::MAX] {
+        let owner = RecordedPlayer::from_record(number);
+        assert_eq!(owner.number(), number);
+        assert_eq!(owner.slot(), PlayerId::from_index(number as usize));
+    }
 }

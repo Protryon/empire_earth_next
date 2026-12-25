@@ -7,16 +7,18 @@
 //! their requests back at the loaded game's first tick) and the request's saved record (`EESaveAutoPathRequest`,
 //! `EELoadAutoPathRequest`; save 0.277).
 
+#[cfg(not(test))]
 use crate::astar::kinds::MachineType;
 use std::collections::BTreeMap;
 
 use crate::astar::pm::{EePathRequestRecord, RequestRecord};
-use crate::ids::{PathRequestId, UnitHandle};
+use crate::ids::{PathRequestId, RecordedPlayer, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 
 /// `EECPASGFlags`' layout (ee/EECPASGFlags.h): the player and the 17 walker flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathAsgFlags {
+    /// The capture writes this word separately. A fresh request copies only the mask.
     pub player: i32,
     pub flags: [bool; 17],
 }
@@ -78,19 +80,28 @@ pub fn new(
     to: [i32; 2],
     flags: &[bool; 17],
 ) -> PathRequestId {
-    owner.update(|world| new_graph(world, id, player, from, to, flags).0)
+    owner.update(|world| new_graph(world, id, RecordedPlayer::from_record(player as u32), from, to, flags).0)
 }
 
 /// Bind the new request to the current generation of the sub-sector table.
 pub(super) fn new_graph(
     world: &mut crate::World,
     id: i32,
-    player: i32,
+    player: RecordedPlayer,
     from: [i32; 2],
     to: [i32; 2],
     flags: &[bool; 17],
 ) -> (PathRequestId, i32) {
-    let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
+    let r = EePathRequestRecord {
+        from,
+        to,
+        player: player.number() as i32,
+        id,
+        length: 0,
+        done: false,
+        flags_player: 0,
+        flags: *flags,
+    };
     let handle = from_record_in(world, RequestRecord { r, path: Vec::new() });
     (handle, (super::pm_host::sub_sectors_in(world).len() + 1) as i32)
 }
@@ -350,38 +361,6 @@ pub fn path_tiles(owner: &dyn GameWorld, id: PathRequestId) -> Vec<[i32; 2]> {
 
 // ---- the game's manager's calls for a request (pm.rs `call`)
 
-/// `gPathManager.RequestPath(player, from, to, flags, kind, revs, modifier, unlimited)` -> the request (one
-/// reference, the caller's), or `None` when the manager takes no request now.
-#[allow(clippy::too_many_arguments)]
-pub fn request_path(
-    owner: &dyn GameWorld,
-    player: i64,
-    from: (i64, i64),
-    to: (i64, i64),
-    flags: &EePathAsgFlags,
-    kind: MachineType,
-    revs: i64,
-    modifier: Option<super::modifier_obj::GraphPlanner>,
-    unlimited: bool,
-    sim_world: &mut crate::World,
-) -> Option<PathRequestId> {
-    crate::astar::pm::call(
-        owner,
-        crate::astar::pm::PathCall::RequestPath {
-            player,
-            from: (from.0 as i32, from.1 as i32),
-            to: (to.0 as i32, to.1 as i32),
-            flags: *flags,
-            kind,
-            revs,
-            modifier,
-            unlimited,
-        },
-        sim_world,
-    )
-    .request()
-}
-
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.
 pub fn cancel_and_release(owner: &dyn GameWorld, id: PathRequestId, sim_world: &mut crate::World) {
     super::pm::call_then(
@@ -416,10 +395,10 @@ pub(crate) fn probe_exploration(
                 let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
                 let flags =
                     EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
-                let player = u.player_in(world).map_or(0, |p| i64::from(p.id()));
+                let player = u.player_in(world).map_or(crate::ids::PlayerId::GAIA, |p| p.player_id());
                 (
                     super::pm::PathCall::RequestPath {
-                        player,
+                        player: player.into(),
                         from,
                         to,
                         flags,

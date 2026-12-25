@@ -929,7 +929,7 @@ mod live {
                             class,
                             None,
                             [point.x as i32, point.y as i32],
-                            request.player.raw().into(),
+                            request.player,
                             false,
                             sim_world,
                         )

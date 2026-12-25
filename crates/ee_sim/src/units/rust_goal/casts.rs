@@ -57,8 +57,12 @@ pub(in crate::units) fn replacement_for(
         .get_by_handle(unit)
         .and_then(|u| u.rts.player)
         .and_then(|id| world.player_by_handle(world.player_key(id)))
-        .map_or(0, |p| i64::from(p.raw_id()));
-    Some(super::super::uu_body::Replacement { unit: Some(unit), class: Some(class), player })
+        .map_or(crate::ids::PlayerId::GAIA, crate::world::Player::player_id);
+    Some(super::super::uu_body::Replacement {
+        unit: Some(unit),
+        class: Some(class),
+        player: crate::ids::RecordedPlayer::from(player),
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]

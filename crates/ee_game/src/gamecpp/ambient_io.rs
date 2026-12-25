@@ -257,11 +257,11 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
             let class = world.class(unit.unit.unit_class?)?;
             if class.fields.resource_type == ResourceType::WOOD {
                 c.num_trees += 1;
-                if c.forest_type == 0 {
+                if c.forest_type.is_none() {
                     let [x, y] = unit.rts.tile_or_far();
                     let point = ee_sim::astar::continent_grid::TilePoint { x, y };
                     if let Some(forest) = ee_sim::astar::cm_queries::forest_at_in(world, point) {
-                        c.forest_type = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
+                        c.forest_type = ee_sim::astar::cm_io::forest_sound_in(world, forest);
                     }
                 }
             }

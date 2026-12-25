@@ -10,7 +10,7 @@ fn dump_lines() {
     (host.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
         m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, None, false, sim_world)
     });
-    m.pending.push(Pending { unit: 9, x: 3, y: 4 });
+    m.pending.push(Pending { unit: SavedUnitId::new(9), tile: (3, 4) });
     let mut world = crate::World::new();
     let mut live = Box::new(crate::world::Unit::new(true));
     live.rts.unit_id = 7;
@@ -128,7 +128,7 @@ fn saved_layouts() {
 
     let mut rs =
         RunningState { lcc: 3, next_request_id: 7, next_region_time: 9, updating_regions: true, ..Default::default() };
-    rs.record.add_history(1, 2, 3, 4);
+    rs.record.add_history(crate::astar::pm_record::RequestStamp::from_record(1, 4), (2, 3));
     let mut w: Vec<Item> = Vec::new();
     rs.write(&mut w);
     let mut r: VecDeque<Item> = w.into_iter().collect();
@@ -148,13 +148,13 @@ fn loaded_searches_go_first() {
     let s = SavedSearch { unit: 2, tile: [7, 7], ..SavedSearch::default() };
     let mut w: Vec<Item> = vec![Item::U32(1)];
     s.write(&mut w);
-    m.pending.push(Pending { unit: 2, x: 7, y: 7 });
-    m.pending.push(Pending { unit: 3, x: 1, y: 1 });
+    m.pending.push(Pending { unit: SavedUnitId::new(2), tile: (7, 7) });
+    m.pending.push(Pending { unit: SavedUnitId::new(3), tile: (1, 1) });
     let mut r: VecDeque<Item> = w.into_iter().collect();
     let mut queue = crate::world::game_hooks::LoadQueue::default();
     LoadedPaths::decode(SavedPart::Searches, &mut r).unwrap().stage(&mut m, &mut queue);
     assert!(!queue.is_empty());
-    assert_eq!(m.pending, [Pending { unit: 3, x: 1, y: 1 }]);
+    assert_eq!(m.pending, [Pending { unit: SavedUnitId::new(3), tile: (1, 1) }]);
     // the fake's map is there and its machines load: the loaded search goes first
     m.restore_searches(&mut host, sim_world);
     assert_eq!(m.paths.len(), 2);
@@ -335,7 +335,9 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     let run_fixups = |_sim_world: &mut crate::World| {
         for record in crate::world::game_hooks::LoadQueue::records_for(owner) {
             assert!(matches!(record, RestoreRecord::Dump(name) if name == "before resolution"));
-            owner.update(|sim_world| call(owner, PathCall::AddPending { unit: 3, tile: (1, 2) }, sim_world));
+            owner.update(|sim_world| {
+                call(owner, PathCall::AddPending(Pending { unit: SavedUnitId::new(3), tile: (1, 2) }), sim_world)
+            });
         }
     };
     owner.update(|world| {
@@ -350,13 +352,17 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
                 assert_eq!(handle, None);
                 let before = with_manager(owner, |m, _, _sim_world| m.pending.len(), sim_world);
                 assert_eq!(before, Some(1));
-                call(owner, PathCall::AddPending { unit: 4, tile: (5, 6) }, sim_world);
+                call(owner, PathCall::AddPending(Pending { unit: SavedUnitId::new(4), tile: (5, 6) }), sim_world);
                 request::await_request(
                     owner,
                     28,
                     Box::new(|owner, handle, sim_world| {
                         assert_eq!(handle, None);
-                        call(owner, PathCall::AddPending { unit: 5, tile: (7, 8) }, sim_world);
+                        call(
+                            owner,
+                            PathCall::AddPending(Pending { unit: SavedUnitId::new(5), tile: (7, 8) }),
+                            sim_world,
+                        );
                     }),
                     sim_world,
                 );
@@ -366,26 +372,22 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     });
     assert_eq!(owner.update(|sim_world| with_manager(owner, |m, _, _sim_world| m.pending.len(), sim_world)), Some(0));
     run_fixups(sim_world);
-    let pending = owner
-        .update(|sim_world| {
-            with_manager(
-                owner,
-                |m, _, _sim_world| m.pending.iter().map(|p| (p.unit, p.x, p.y)).collect::<Vec<_>>(),
-                sim_world,
-            )
-        })
-        .unwrap();
-    assert_eq!(pending, vec![(3, 1, 2), (4, 5, 6)]);
+    let pending =
+        owner.update(|sim_world| with_manager(owner, |m, _, _sim_world| m.pending.clone(), sim_world)).unwrap();
+    assert_eq!(
+        pending,
+        [Pending { unit: SavedUnitId::new(3), tile: (1, 2) }, Pending { unit: SavedUnitId::new(4), tile: (5, 6) }]
+    );
     // Both the graph reader and its owner scheduled the first resolution.
     // The request registered from inside it must wait for the next tick.
     run_fixups(sim_world);
     assert_eq!(
         owner.update(|sim_world| with_manager(owner, |m, _, _sim_world| m.pending.last().copied(), sim_world)),
-        Some(Some(Pending { unit: 5, x: 7, y: 8 }))
+        Some(Some(Pending { unit: SavedUnitId::new(5), tile: (7, 8) }))
     );
     assert_eq!(
         other.update(|sim_world| with_manager(other, |m, _, _| m.pending.clone(), sim_world)),
-        Some(vec![Pending { unit: 42, x: 8, y: 9 }])
+        Some(vec![Pending { unit: SavedUnitId::new(42), tile: (8, 9) }])
     );
 }
 
@@ -444,4 +446,20 @@ fn empty_queues_skip_detachment_and_missing_unit_diagnostics() {
     });
     let payload: Vec<_> = [10u32, 0, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
     assert_eq!(bytes, record_bytes(u32::from_le_bytes(*b"PMRQ"), &payload));
+}
+
+#[test]
+fn loaded_graphs_skip_unnamed_walkers_and_remove_every_covered_request() {
+    let mut manager = PathManager::default();
+    let mut queue = crate::world::game_hooks::LoadQueue::default();
+    let first = Pending { unit: SavedUnitId::new(0), tile: (-3, 0) };
+    let covered = Pending { unit: SavedUnitId::new(0x8000_0001), tile: (7, 8) };
+    let last = Pending { unit: SavedUnitId::new(u32::MAX), tile: (4, i32::MAX) };
+    manager.pending.extend([covered, first, Pending { tile: (9, 2), ..covered }, last]);
+    let graph = |unit| SavedGraph { unit, ..SavedGraph::default() };
+    LoadedPaths::Graphs(vec![graph(-1), graph(covered.unit.raw() as i32)]).stage(&mut manager, &mut queue);
+    assert_eq!(manager.pending, [first, last]);
+    LoadedPaths::Searches(vec![SavedSearch { unit: u32::MAX, ..SavedSearch::default() }])
+        .stage(&mut manager, &mut queue);
+    assert_eq!(manager.pending, [first]);
 }

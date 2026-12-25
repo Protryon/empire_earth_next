@@ -876,12 +876,39 @@ even while a player is being created. Closed seats consume no number. Nature is 
 - The save tests keep 16 and reject 17, 256 and the largest 32-bit word before reading the rest of a player.
   The [batch checks](modernization-passes.md#batch-35) cover the game, scripts and saves together.
 
+### Replacing and creating units (batches 50 and 51)
+
+A live player supplies its `PlayerId`. A staging slot can still contain a player with a different
+gameplay number. Creation reads that number from the player when the order runs. A missing producer
+stops the request. A missing handle uses Gaia in the calls that used zero before.
+
+A gate order or a calamity record can contain a number outside the 17 slots. `Replacement` and
+`Creation` carry the recorded owner through dispatch. All 32 bits survive in the trace, including
+the all-ones value. Only a valid slot can take part in a player lookup. Creation takes a `bool`
+for a foundation, including farms, aircraft runways and the editor's placements.
+
+### Players on path requests (batch 54)
+
+A new unit search starts with the player's own `PlayerId`. Graph requests can also resume
+from saves. The saved player and the player word in the terrain flags are independent.
+`RecordedPlayer` keeps all 32 bits of a player number for a request, a replacement or a
+creation. Its `slot()` checks the entire word before indexing the world.
+
+The graph save test restores and writes the owner and the flag word separately. A high bit
+on a saved number cannot make it refer to a live player with the same low byte.
+
+### Players in a route planner (batch 62)
+
+Both wall planning and enemy avoidance keep the saved player and enemy as
+`RecordedPlayer`. New planners take live player slots. Influence queries use a
+`PlayerId`, including when the planner reads the installed world directly.
+
+The save test writes both numbers back unchanged even if neither is a valid slot.
+Without a live player there is no enemy set to add a penalty to the cost of a step.
+
 Further work
 
-- `Player::raw_id()` and `PlayerView::id()` are still there for the callers that want a `u32`.
-- The player a new unit is made for: `Replacement`, `Creation` and `create_unit` in `units/uu_body.rs`,
-  `units/uck_dispatch.rs`, `uc_*`, `ucb_release.rs` and `ucg_sea.rs` still take an `i32` or `i64`.
-- The path tables' owners (`astar/`).
+- `Player::raw_id()` and `PlayerView::id()` remain for callers that still need a `u32`.
 
 ### Recording orders (batch 46)
 
@@ -1012,3 +1039,24 @@ two string types see [the string pass](strings.md).
 table that owns the sounds. The loader gets the local player's `PlayerId` from the simulation.
 The command queue takes the caller's action type. Play uses `GameAction` and the test that
 replays recorded calls can still use the numbers from the recording.
+
+## The first blocking unit on a path (batch 52)
+
+A path area and a sector can start on open ground or on a blocking unit. The fill now keeps
+the first blocker as an `Option<EeAStarBlocker>`. A unit can already block a tile before it has
+a saved number. Its wall or gate still has a player, so the optional `SavedUnitId` lives inside
+the blocker with its `PlayerId`.
+
+The area record and the view capture keep the original signed field. All ones means no saved
+number. Zero and the other values with the high bit set round-trip unchanged. The Linux path
+and identity tests passed all 465 cases, including the last player slot and resetting a fill.
+
+## Trees and ambient sounds (batch 55)
+
+The path fill, removal of a tree and the choice of ambient sound share `ForestKind`. The names
+come from `dbambientsounds.csv`. The last group with a positive count supplies the sound. A forest
+that loses its last tree keeps its previous group.
+
+Saves keep the signed group number and the three counts in their original order. A saved zero
+lets the search continue to the next visible forest. An unknown nonzero number selects the first
+sound and stays intact until the counts are evaluated again.

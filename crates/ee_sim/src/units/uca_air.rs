@@ -1055,8 +1055,8 @@ pub(crate) mod game {
                 class,
                 carrier,
                 Some(at.m),
-                i64::from(player.raw()),
-                0,
+                player,
+                false,
                 sim_world,
             )
         }
@@ -1073,7 +1073,13 @@ pub(crate) mod game {
     /// Position and executable command come from the same live plane.
     pub(crate) fn depart(queries: crate::units::unit_queries::ActionQueries<'_>, sim_world: &mut crate::World) {
         if let Some(plan) = queries.inspect_link(|world, plane| DeparturePlan::read(world, plane?), sim_world) {
-            let plane = crate::units::uu_body::game::convert(queries.owner, queries.unit, 0, false, sim_world);
+            let plane = crate::units::uu_body::game::convert(
+                queries.owner,
+                queries.unit,
+                crate::ids::PlayerId::GAIA,
+                false,
+                sim_world,
+            );
             fly_off_map(&mut Game::for_owner(queries.owner), queries.class, plane, plan, sim_world);
         }
     }

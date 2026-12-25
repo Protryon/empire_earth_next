@@ -30,13 +30,9 @@ impl PathManager {
     }
 
     /// The units the loaded searches hold ask no path again (their unit's load put them in `mPending`).
-    fn drop_pending(&mut self, units: impl Iterator<Item = u32> + Clone) {
+    fn drop_pending(&mut self, units: impl Iterator<Item = SavedUnitId>) {
         for id in units {
-            for p in (0..self.pending.len()).rev() {
-                if self.pending[p].unit == id {
-                    self.pending.remove(p);
-                }
-            }
+            self.pending.retain(|p| p.unit != id);
         }
     }
 
@@ -615,13 +611,12 @@ impl LoadedPaths {
                 queue.queue(WorldFixup::PathRunning);
             }
             Self::Searches(searches) => {
-                manager.drop_pending(searches.iter().map(|search| search.unit));
+                manager.drop_pending(searches.iter().map(|search| SavedUnitId::new(search.unit)));
                 manager.loaded_searches.extend(searches);
                 queue.queue(WorldFixup::PathSearches);
             }
             Self::Graphs(searches) => {
-                manager
-                    .drop_pending(searches.iter().filter(|search| search.unit != -1).map(|search| search.unit as u32));
+                manager.drop_pending(searches.iter().filter_map(|search| SavedUnitId::from_record(search.unit)));
                 manager.loaded_graphs = searches;
                 queue.queue_graphs();
             }

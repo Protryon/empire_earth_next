@@ -8,6 +8,7 @@ use crate::ids::UnitHandle;
 use crate::terrain::ground::SlopeAxis;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{ClassField, FloatField, Query};
+use crate::units::uu_tiles::TileSquare;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
@@ -274,17 +275,13 @@ pub fn face_toward<H: CuMoreHost + ?Sized>(
 pub fn face_toward_square<H: CuMoreHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    x: i32,
-    y: i32,
-    size: i32,
+    square: TileSquare,
     sim_world: &mut crate::World,
 ) {
     let transform = h.location_transform(unit, sim_world);
-    let half = size as f32 * 0.5;
-    let tx = floor(x as f32 + half) as i32;
-    let ty = floor(y as f32 + half) as i32;
+    let [tx, ty] = square.facing_point();
     let l = [transform.m[0][3], transform.m[1][3]];
-    let yaw = um_arctan2(-((tx as f32 + 0.5) - l[0]), (ty as f32 + 0.5) - l[1]);
+    let yaw = um_arctan2(-(tx - l[0]), ty - l[1]);
     h.face(unit, transform, yaw, sim_world);
 }
 
@@ -302,10 +299,10 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option
     }
     let target = world.units().get_by_handle(target)?;
     let class = target.unit.unit_class.and_then(|id| world.class(id));
-    let tile = target.rts.tile_or_far().map(|tile| tile as f32);
+    let tile = target.rts.tile_or_far();
     let size = class.map_or(0, |c| c.fields.tile_size);
     let point = if size > 1 {
-        tile.map(|corner| floor(corner + size as f32 * 0.5) as f32 + 0.5)
+        TileSquare::new(tile, size).facing_point()
     } else if let Some(part) = target.unit.complex_unit {
         let model = &world.units().get(part)?.physical_model;
         let graphic = super::uu_body::linked_graphic(world, target, class);
@@ -318,7 +315,7 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option
             None => [model.location.m[0][3], model.location.m[1][3]],
         }
     } else {
-        tile.map(|corner| corner + 0.5)
+        tile.map(|corner| corner as f32 + 0.5)
     };
     Some([point[0] - at[0], point[1] - at[1]])
 }
@@ -346,7 +343,7 @@ pub fn face_target<H: CuMoreHost + ?Sized>(
     if size > 1 {
         let x = h.read_peer(unit, target, Query::TileX, sim_world) as i32;
         let y = h.read_peer(unit, target, Query::TileY, sim_world) as i32;
-        face_toward_square(h, unit, x, y, size, sim_world);
+        face_toward_square(h, unit, TileSquare::new([x, y], size), sim_world);
         return;
     }
     face_point_target(h, unit, target, sim_world);

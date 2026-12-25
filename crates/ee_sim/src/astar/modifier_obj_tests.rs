@@ -122,7 +122,7 @@ fn the_squared_distance_is_two_float_terms() {
 #[test]
 fn the_saved_route_planners_come_back() {
     let mut out = EePathSavedGraph::default();
-    let mut i = Influence { player: 3, enemy: 2, ..Default::default() };
+    let mut i = Influence::new(PlayerId::new(3).unwrap(), PlayerId::new(2).unwrap());
     i.weights[4] = 1.5;
     let planner = GraphPlanner::EnemyAvoidance(i);
     assert_eq!(planner.save(&mut out), SAVED_ENEMY_AVOIDANCE);
@@ -130,9 +130,26 @@ fn the_saved_route_planners_come_back() {
     out.modifier = SAVED_ENEMY_AVOIDANCE as i32;
     assert_eq!(from_saved(&out), Some(planner));
     assert_eq!(GraphPlanner::storm(false).save(&mut out), SAVED_STORM_SNOW);
-    for (kind, want) in [(2, Some(GraphPlanner::wall(0, 0))), (9, Some(GraphPlanner::StormRain)), (5, None)] {
+    for (kind, want) in
+        [(2, Some(GraphPlanner::wall(PlayerId::GAIA, PlayerId::GAIA))), (9, Some(GraphPlanner::StormRain)), (5, None)]
+    {
         let s = EePathSavedGraph { modifier: kind, ..Default::default() };
         assert_eq!(from_saved(&s), want);
+    }
+}
+
+#[test]
+fn invalid_planner_players_keep_both_saved_words_and_match_no_live_slot() {
+    for modifier in [SAVED_ENEMY_AVOIDANCE as i32, 2] {
+        let input =
+            EePathSavedGraph { modifier, modifier_player: 0x8000_0001, modifier_enemy: u32::MAX, ..Default::default() };
+        let planner = from_saved(&input).unwrap();
+        let (GraphPlanner::EnemyAvoidance(info) | GraphPlanner::WallPlanner(info)) = planner else { panic!() };
+        assert_eq!(info.player.slot(), None);
+        assert_eq!(info.enemy.slot(), None);
+        let mut out = EePathSavedGraph::default();
+        assert_eq!(planner.save(&mut out) as i32, modifier);
+        assert_eq!((out.modifier_player, out.modifier_enemy), (input.modifier_player, input.modifier_enemy));
     }
 }
 
@@ -199,7 +216,9 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     let step =
         SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: None, straight: false, other: true };
     let cost = |table: &crate::cp::influence::EeCpInfluence, size, player| {
-        step.avoidance_cost(size, |rect| crate::cp::ffi::influence_enemies(table, &view, player, rect, true, true))
+        step.avoidance_cost(size, |rect| {
+            crate::cp::ffi::influence_enemies(table, &view, PlayerId::new(player).unwrap(), rect, true, true)
+        })
     };
     table.add(1, 20, 19, 19);
     table.add(2, 30, 36, 18);

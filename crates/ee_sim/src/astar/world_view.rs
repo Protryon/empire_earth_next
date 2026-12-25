@@ -6,6 +6,7 @@
 use crate::astar::area_goals::{AreaView, EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::goals::View;
+use crate::astar::kinds::ForestKind;
 use crate::astar::machine::TileStep;
 use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
@@ -13,7 +14,7 @@ use crate::astar::path_goals::PathView;
 use crate::astar::search_note::{self, NoteKind};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, UnitHandle, UnitId};
+use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerId, SavedUnitId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{Map, TileView, UnitView, WorldView};
@@ -191,9 +192,9 @@ const FULL: f32 = 1.0;
 // ---- the pure decisions
 
 /// What the area fills read of a unit on a tile.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TileUnit {
-    pub id: u32,
+    pub id: Option<SavedUnitId>,
     pub hit_points: i64,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
@@ -201,10 +202,19 @@ pub(crate) struct TileUnit {
     pub blocks_tile: bool,
     pub is_wall: bool,
     pub foundation: bool,
-    pub player_id: i32,
+    pub player_id: PlayerId,
 }
 
 impl TileUnit {
+    fn blocker(&self) -> EeAStarBlocker {
+        EeAStarBlocker {
+            unit_id: self.id,
+            player_id: self.player_id,
+            is_gate: self.category == Some(EEUnitCategory::kUnitCategoryGate),
+            is_wall: self.is_wall,
+        }
+    }
+
     fn alive_or_resource(&self) -> bool {
         self.hit_points > 0 || self.category == Some(EEUnitCategory::kUnitCategoryResource)
     }
@@ -221,13 +231,17 @@ impl TileUnit {
     }
 }
 
-/// `EEAIGetResourceKind`: the wood kind of a tree type (1 maples, spruces and cacti; 3 the palms and late trees; 2
-/// others).
-pub(crate) fn resource_kind(unit_type: ClassId) -> i32 {
-    match unit_type.raw() {
-        0xee | 0xef | 0x151..=0x158 => 1,
-        0x159 | 0x15a | 0x15e..=0x161 => 3,
-        _ => 2,
+/// Classify the tree by its class, even if the terrain has a different climate.
+pub(crate) fn resource_kind(unit_type: ClassId) -> ForestKind {
+    use known::unit::{
+        TREE_01_MAPLE, TREE_02_MAPLE, TREE_03_SPRUCE, TREE_07_SPRUCE, TREE_09_SPRUCE, TREE_10_SPRUCE, TREE_11_SPRUCE,
+        TREE_12_SPRUCE, TREE_15_CACTUS, TREE_16_CACTUS, TREE_18, TREE_19, TREE_20, TREE_21_PALM, TREE_24, TREE_25,
+    };
+    match unit_type {
+        TREE_01_MAPLE | TREE_02_MAPLE | TREE_03_SPRUCE | TREE_07_SPRUCE | TREE_09_SPRUCE | TREE_10_SPRUCE
+        | TREE_11_SPRUCE | TREE_12_SPRUCE | TREE_15_CACTUS | TREE_16_CACTUS => ForestKind::NewEngland,
+        TREE_18 | TREE_19 | TREE_20 | TREE_21_PALM | TREE_24 | TREE_25 => ForestKind::Desert,
+        _ => ForestKind::Jungle,
     }
 }
 
@@ -313,6 +327,25 @@ fn note(v: &mut EeAStarWorldView, question: Question, x: i32, y: i32, answer: i3
         return answer;
     }
     v.notes.answer(NoteKind::View, [question as i32, x, y, arg, arg2], answer)
+}
+
+fn note_unit(
+    view: &mut EeAStarWorldView,
+    question: Question,
+    tile: [i32; 2],
+    unit: Option<SavedUnitId>,
+    player: Option<PlayerId>,
+) -> Option<SavedUnitId> {
+    let [x, y] = tile;
+    SavedUnitId::from_record(note(
+        view,
+        question,
+        x,
+        y,
+        SavedUnitId::to_record(unit),
+        player.map_or(0, |p| p.raw().into()),
+        0,
+    ))
 }
 
 fn note_bool(v: &mut EeAStarWorldView, question: Question, x: i32, y: i32, answer: bool, arg: i32, arg2: i32) -> bool {
@@ -473,14 +506,14 @@ fn tile_in<'w>(world: &'w crate::World, v: &EeAStarWorldView, x: i32, y: i32) ->
 fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> TileUnit {
     let c = u.class_in(world);
     TileUnit {
-        id: u.id(),
+        id: SavedUnitId::from_record(u.id() as i32),
         hit_points: u.hit_points(),
         category: c.map(|c| c.category()),
         unit_type: c.map(|c| c.unit_type()).unwrap_or_default(),
         blocks_tile: c.is_some_and(|c| c.blocks_tile()),
         is_wall: c.is_some_and(|c| c.wall()),
         foundation: foundation(u),
-        player_id: u.player_in(world).map_or(0, |p| p.id() as i32),
+        player_id: u.player_in(world).map_or(PlayerId::GAIA, |p| p.player_id()),
     }
 }
 
@@ -533,19 +566,19 @@ fn can_move_on_terrain(world: &crate::World, w: &UnitView<'_>, terrain: TerrainT
     )
 }
 
-/// `EEAIHasResourceUnit`: the wood kind of the first wood unit on a tile not in deep water, 0 if none.
-pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_>>) -> i32 {
-    let Some(tl) = tl else { return 0 };
-    if tl.terrain_type() == TerrainType::DEEP_WATER {
-        return 0;
+/// The first tree on this tile, skipping units that have no live class.
+pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_>>) -> Option<ForestKind> {
+    let tile = tl?;
+    if tile.terrain_type() == TerrainType::DEEP_WATER {
+        return None;
     }
-    for u in tl.units_in(world).flatten() {
+    for u in tile.units_in(world).flatten() {
         let Some(c) = u.class_in(world) else { continue };
         if c.unit_class().fields.resource_type == ResourceType::WOOD {
-            return resource_kind(c.unit_type());
+            return Some(resource_kind(c.unit_type()));
         }
     }
-    0
+    None
 }
 
 /// The manager's inline `GetContinentID(x, y)`.
@@ -883,9 +916,10 @@ impl AreaView for SearchView<'_> {
         note(self, Question::StoredPathAreaId, x, y, a as i32, 0, 0) as u16
     }
 
-    fn resource_kind(&mut self, x: i32, y: i32) -> i32 {
+    fn resource_kind(&mut self, x: i32, y: i32) -> Option<ForestKind> {
         let answer = tile_resource_kind_in(self.world, tile_in(self.world, self, x, y));
-        note(self, Question::ResourceKind, x, y, answer, 0, 0)
+        note(self, Question::ResourceKind, x, y, answer.map_or(0, |kind| kind as i32), 0, 0);
+        answer
     }
 
     fn has_blocker(&mut self, x: i32, y: i32) -> bool {
@@ -893,33 +927,36 @@ impl AreaView for SearchView<'_> {
         note_bool(self, Question::HasBlocker, x, y, a, 0, 0)
     }
 
-    fn first_blocker_id(&mut self, x: i32, y: i32) -> i32 {
-        let a = tile_units(self, x, y).iter().find(|u| u.blocks_area()).map_or(-1, |u| u.id as i32);
-        note(self, Question::FirstBlockerId, x, y, a, 0, 0)
+    fn first_blocker_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId> {
+        let a = tile_units(self, x, y).iter().find(|u| u.blocks_area()).and_then(|u| u.id);
+        note_unit(self, Question::FirstBlockerId, [x, y], a, None)
     }
 
-    fn first_blocker(&mut self, x: i32, y: i32) -> EeAStarBlocker {
-        let b = tile_units(self, x, y).iter().find(|u| u.blocks_area()).map_or(
-            EeAStarBlocker { found: false, unit_id: -1, player_id: 0, is_gate: false, is_wall: false },
-            |u| EeAStarBlocker {
-                found: true,
-                unit_id: u.id as i32,
-                player_id: u.player_id,
-                is_gate: u.category == Some(EEUnitCategory::kUnitCategoryGate),
-                is_wall: u.is_wall,
-            },
+    fn first_blocker(&mut self, x: i32, y: i32) -> Option<EeAStarBlocker> {
+        let blocker = tile_units(self, x, y).iter().find(|u| u.blocks_area()).map(TileUnit::blocker);
+        let (unit, player, gate, wall) = match blocker {
+            Some(b) => (b.unit_id, b.player_id, b.is_gate, b.is_wall),
+            None => (None, PlayerId::GAIA, false, false),
+        };
+        note(
+            self,
+            Question::FirstBlocker,
+            x,
+            y,
+            i32::from(blocker.is_some()),
+            SavedUnitId::to_record(unit),
+            player.raw().into(),
         );
-        note(self, Question::FirstBlocker, x, y, i32::from(b.found), b.unit_id, b.player_id);
-        note(self, Question::FirstBlocker, x, y, i32::from(b.is_gate), i32::from(b.is_wall), 0);
-        b
+        note(self, Question::FirstBlocker, x, y, i32::from(gate), i32::from(wall), 0);
+        blocker
     }
 
-    fn first_obstacle_id(&mut self, x: i32, y: i32) -> i32 {
-        let a = tile_units(self, x, y).iter().find(|u| u.is_obstacle()).map_or(-1, |u| u.id as i32);
-        note(self, Question::FirstObstacleId, x, y, a, 0, 0)
+    fn first_obstacle_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId> {
+        let a = tile_units(self, x, y).iter().find(|u| u.is_obstacle()).and_then(|u| u.id);
+        note_unit(self, Question::FirstObstacleId, [x, y], a, None)
     }
 
-    fn own_wall_first(&mut self, x: i32, y: i32, player_id: i32) -> bool {
+    fn own_wall_first(&mut self, x: i32, y: i32, player_id: PlayerId) -> bool {
         for u in tile_units(self, x, y) {
             if u.is_wall
                 && u.hit_points > 0
@@ -927,39 +964,39 @@ impl AreaView for SearchView<'_> {
                 && u.player_id == player_id
                 && !u.foundation
             {
-                return note_bool(self, Question::OwnWallFirst, x, y, true, player_id, 0);
+                return note_bool(self, Question::OwnWallFirst, x, y, true, player_id.raw().into(), 0);
             }
             if u.blocks_area() {
-                return note_bool(self, Question::OwnWallFirst, x, y, false, player_id, 0);
+                return note_bool(self, Question::OwnWallFirst, x, y, false, player_id.raw().into(), 0);
             }
         }
-        note_bool(self, Question::OwnWallFirst, x, y, false, player_id, 0)
+        note_bool(self, Question::OwnWallFirst, x, y, false, player_id.raw().into(), 0)
     }
 
-    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32 {
+    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId> {
         for u in tile_units(self, x, y) {
             if !(u.hit_points > 0) && u.category != Some(EEUnitCategory::kUnitCategoryResource) {
                 continue;
             }
             if u.category == Some(EEUnitCategory::kUnitCategoryGate) && u.player_id == player_id {
-                return note(self, Question::AreaGateOwner, x, y, u.id as i32, player_id, 0);
+                return note_unit(self, Question::AreaGateOwner, [x, y], u.id, Some(player_id));
             }
             if (u.blocks_tile || u.category == Some(EEUnitCategory::kUnitCategoryGate)) && !u.foundation {
-                return note(self, Question::AreaGateOwner, x, y, u.id as i32, player_id, 0);
+                return note_unit(self, Question::AreaGateOwner, [x, y], u.id, Some(player_id));
             }
         }
-        note(self, Question::AreaGateOwner, x, y, -1, player_id, 0)
+        note_unit(self, Question::AreaGateOwner, [x, y], None, Some(player_id))
     }
 
-    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32 {
+    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId> {
         for u in tile_units(self, x, y) {
             if (u.category == Some(EEUnitCategory::kUnitCategoryGate) && u.hit_points > 0 && u.player_id == player_id)
                 || u.blocks_area()
             {
-                return note(self, Question::SectorGateOwner, x, y, u.id as i32, player_id, 0);
+                return note_unit(self, Question::SectorGateOwner, [x, y], u.id, Some(player_id));
             }
         }
-        note(self, Question::SectorGateOwner, x, y, -1, player_id, 0)
+        note_unit(self, Question::SectorGateOwner, [x, y], None, Some(player_id))
     }
 
     fn live_dock(&mut self, x: i32, y: i32) -> bool {

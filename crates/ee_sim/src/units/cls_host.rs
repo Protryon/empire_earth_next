@@ -100,8 +100,8 @@ impl tr::TransportMap for TransportView<'_> {
         super::ucn_noted::surrounding_tiles_in(self.world, (class, unit), &mut tiles, 0, false);
         tiles
     }
-    fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile, sim_world: &crate::World) -> bool {
-        super::uu::SearchHost::line_blocked(&mut self.world, x1, y1, x2, y2, sim_world)
+    fn line_blocked(&mut self, from: Tile, to: Tile, sim_world: &crate::World) -> bool {
+        super::uu::SearchHost::line_blocked(&mut self.world, from, to, sim_world)
     }
     fn unload_origin(&mut self, unit: Option<UnitHandle>) -> (Tile, crate::units::uu_line::CombatCapture) {
         let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| u.rts.tile_or_far());
@@ -215,7 +215,7 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        crate::units::uu_ffi::tiles_in_radius(self.world, at[0], at[1], 2, true, &mut tiles);
+        crate::units::uu_ffi::tiles_in_radius(self.world, at, 2, true, &mut tiles);
         tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {

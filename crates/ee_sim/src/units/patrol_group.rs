@@ -670,24 +670,10 @@ impl<'a> Ffi<'a> {
     }
     fn create_point(&mut self, tile: [i32; 2], player: PlayerId, sim_world: &mut crate::World) -> Option<UnitHandle> {
         let owner = self.owner;
-        crate::units::uck_dispatch::game::create_from_slot(
-            owner,
-            known::unit::PATHPOINT,
-            tile,
-            player.raw().into(),
-            sim_world,
-        )
-        .unwrap_or_else(|| {
-            crate::units::uck_dispatch::game::create_unit(
-                owner,
-                None,
-                None,
-                tile,
-                player.raw().into(),
-                false,
-                sim_world,
-            )
-        })
+        crate::units::uck_dispatch::game::create_from_slot(owner, known::unit::PATHPOINT, tile, player, sim_world)
+            .unwrap_or_else(|| {
+                crate::units::uck_dispatch::game::create_unit(owner, None, None, tile, player, false, sim_world)
+            })
     }
 }
 

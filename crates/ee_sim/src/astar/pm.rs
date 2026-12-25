@@ -32,7 +32,7 @@ mod update;
 use super::search_pool::{GraphSearchId, TileSearchId};
 use crate::astar::kinds::MachineType;
 use crate::astar::request;
-use crate::ids::{MapHandle, PathRequestId, UnitHandle};
+use crate::ids::{MapHandle, PathRequestId, SavedUnitId, UnitHandle};
 use std::collections::VecDeque;
 use std::ops::ControlFlow;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -120,7 +120,7 @@ pub struct TileRequest {
     pub to: (i32, i32),
     pub kind: MachineType,
     /// Accepted request's unit id and time, sampled before cancellation.
-    pub history: Option<(u32, u32)>,
+    pub history: Option<crate::astar::pm_record::RequestStamp>,
 }
 
 /// Saved requests name the walker in the player bucket. A live route can
@@ -128,7 +128,7 @@ pub struct TileRequest {
 #[derive(Clone, Copy)]
 pub enum PathWalker {
     Handle(Option<UnitHandle>),
-    Saved(u32),
+    Saved(SavedUnitId),
 }
 
 /// Pending requests recover their origin and graph policy after dropping the old path.
@@ -171,7 +171,7 @@ pub struct UnitStart {
 
 pub enum UnitSearch {
     Tile(TileRequest),
-    Graph { player: i32, count: i32 },
+    Graph { player: crate::ids::PlayerId, count: i32 },
 }
 
 /// Missing bindings leave the spare pool untouched (no machine).
@@ -265,11 +265,11 @@ impl Node {
 }
 
 /// `EEPathManagerPending`: a unit asking its path again when the map is there.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pending {
-    pub unit: u32,
-    pub x: i32,
-    pub y: i32,
+    pub unit: SavedUnitId,
+    /// Unclamped destination from the unit record.
+    pub tile: (i32, i32),
 }
 
 /// A queued search as the capture and the dumps see it.
@@ -941,7 +941,7 @@ impl PathManager {
         }
         let _ = write!(s, "\nPENDING {}:", self.pending.len());
         for p in &self.pending {
-            let _ = write!(s, " u{}@{},{}", p.unit, p.x, p.y);
+            let _ = write!(s, " u{}@{},{}", p.unit.raw(), p.tile.0, p.tile.1);
         }
         let _ = writeln!(
             s,

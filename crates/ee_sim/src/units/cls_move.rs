@@ -337,7 +337,7 @@ impl Escape {
         use super::uu_note::{tile_direction, Note};
         use crate::world::game_hooks::GameplayPair;
         let turn = |world: &mut crate::World, distance, spread: bool| {
-            let tile = |handle| super::rec::unit_in(world, handle).map_or((0, 0), |u| u.rts.tile_or_far().into());
+            let tile = |handle| super::rec::unit_in(world, handle).map_or([0, 0], |u| u.rts.tile_or_far());
             let direction = tile_direction(world, tile(unit), tile(enemy));
             let note = Note::begin(world, 32);
             note.i(direction.into()).i(i64::from(spread));

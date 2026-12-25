@@ -67,14 +67,20 @@ impl CitizenRecords for Mock {
         self.gathered.push(tile);
         true
     }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = vec![[x + size, y], [x - 1, y]];
+    fn side_tiles(&mut self, footprint: TileFootprint, tiles: &mut Vec<CzTile>) {
+        match footprint {
+            TileFootprint::Square(square) => {
+                let [x, y] = square.origin;
+                *tiles = vec![[x + square.side, y], [x - 1, y]];
+            }
+            TileFootprint::Rectangle { origin: [x, y], width, .. } => {
+                tiles.extend([[x + width, y], [x - 1, y], [x, y + 1]]);
+            }
+        }
     }
-    fn ring_corners(&mut self, _c: i32, x: i32, y: i32, w: i32, h: i32, tiles: &mut Vec<CzTile>) {
+    fn ring_corners(&mut self, _c: i32, footprint: TileFootprint, tiles: &mut Vec<CzTile>) {
+        let ([x, y], [w, h]) = footprint.dimensions();
         tiles.extend([[x - 1, y - 1], [x + w, y + h]]);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, w: i32, _h: i32, tiles: &mut Vec<CzTile>) {
-        tiles.extend([[x + w, y], [x - 1, y], [x, y + 1]]);
     }
     fn unit(&mut self, u: UnitHandle) -> EeUnitsCzUnit {
         self.units.get(&u.raw_u64()).copied().unwrap_or_default()
@@ -146,7 +152,7 @@ impl WoodSite for Mock {
     fn class_tile_size(&mut self, _t: ClassId) -> i32 {
         1
     }
-    fn square_ring_tiles(&mut self, x: i32, y: i32, r: i32) -> Vec<CzTile> {
+    fn square_ring_tiles(&mut self, [x, y]: CzTile, r: i32) -> Vec<CzTile> {
         vec![[x + r, y], [x - r, y]]
     }
     fn tile_continent(&mut self, x: i32, _y: i32) -> u16 {
@@ -155,8 +161,9 @@ impl WoodSite for Mock {
     fn unit_continent(&mut self, _u: UnitHandle) -> u16 {
         1
     }
-    fn block_takes(&mut self, _u: UnitHandle, _t: ClassId, x: i32, _y: i32, _s: i32) -> bool {
-        x > 12
+    fn block_takes(&mut self, _u: UnitHandle, _t: ClassId, square: TileSquare) -> bool {
+        assert_eq!(square.side, 1);
+        square.origin[0] > 12
     }
 }
 
@@ -190,15 +197,15 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     m.put(1, 12, 10, |_| {});
     // the ring of (10, 10) 1x1: (11, 10), (9, 10), (10, 11); (11, 10) is held
     m.put(5, 11, 10, |u| u.category = EEUnitCategory::kUnitCategoryBuilding);
-    let p = find_gather_point(&mut m, handle(1), 10, 10, 1, 1);
+    let p = find_gather_point(&mut m, handle(1), [10, 10], [1, 1]);
     assert_eq!(p, [10.5, 11.5, 1.0]);
     // a farm and a foundation do not hold a tile; a cliff is dropped
     m.units.get_mut(&5).unwrap().unit_type = known::unit::B_FARM;
-    assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 10.5, 1.1]);
+    assert_eq!(find_gather_point(&mut m, handle(1), [10, 10], [1, 1]), [11.5, 10.5, 1.1]);
     m.terrain.insert((11, 10), TerrainType::CLIFF);
     m.terrain.insert((10, 11), TerrainType::CLIFF);
     m.terrain.insert((9, 10), TerrainType::CLIFF);
-    assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [10.0, 10.0, 1.0]);
+    assert_eq!(find_gather_point(&mut m, handle(1), [10, 10], [1, 1]), [10.0, 10.0, 1.0]);
     // unit 5's ring from (12, 10): (12, 10) is the citizen's own tile (held), (11, 11) the nearest free one
     assert!(has_gather_point(&mut m, handle(1), handle(5)));
 }
@@ -233,12 +240,12 @@ fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     m.terrain.insert((9, 10), TerrainType::DEEP_WATER);
     m.terrain.insert((10, 11), TerrainType::SHALLOW_WATER);
     // the corners (9, 9) and (11, 11) are land: the nearest to (0, 0) wins
-    assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [9.5, 9.5, 0.9]);
+    assert_eq!(find_gather_point(&mut m, handle(1), [10, 10], [1, 1]), [9.5, 9.5, 0.9]);
     // a wall build drops the tiles of its own pieces
     m.walls.insert(Some(GoalId::fixture(77)), ClassId::new(0x99));
     m.put(9, 9, 9, |u| (u.unit_type, u.foundation) = (ClassId::new(0x99), 0));
     m.units.get_mut(&9).unwrap().category = EEUnitCategory::kUnitCategoryAmbient;
-    assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 11.5, 1.1]);
+    assert_eq!(find_gather_point(&mut m, handle(1), [10, 10], [1, 1]), [11.5, 11.5, 1.1]);
 }
 
 fn search(m: &mut Mock, range: i32, taken: &[UnitHandle]) -> u64 {

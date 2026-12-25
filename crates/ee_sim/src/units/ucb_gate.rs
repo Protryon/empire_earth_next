@@ -233,7 +233,11 @@ fn build_gate<H: GateConstruction + ?Sized>(
         }
         let piece = replace(
             h,
-            crate::units::uu_body::Replacement { unit: wall, player: i64::from(id), class: plan.class },
+            crate::units::uu_body::Replacement {
+                unit: wall,
+                player: crate::ids::RecordedPlayer::from_record(id),
+                class: plan.class,
+            },
             sim_world,
         );
         h.rotate(piece, order.direction, part, sim_world);
@@ -294,7 +298,11 @@ fn gate_replaced<H: GateHost + ?Sized>(
         taken.push(old);
         let piece = replace_child(
             h,
-            crate::units::uu_body::Replacement { unit: old, player: i64::from(id), class: new_class },
+            crate::units::uu_body::Replacement {
+                unit: old,
+                player: crate::ids::RecordedPlayer::from_record(id),
+                class: new_class,
+            },
             sim_world,
         );
         h.rotate(piece, direction, part, sim_world);
@@ -389,9 +397,9 @@ pub(super) fn nearest_target_building(world: &crate::World, unit: Option<UnitHan
     let map = rec::MapSource::Active(None).select(world);
     search_rings(|radius| {
         #[cfg(test)]
-        let tiles = super::uu_tiles::square_ring_tiles(x, y, radius);
+        let tiles = super::uu_tiles::square_ring_tiles([x, y], radius);
         #[cfg(not(test))]
-        let tiles = super::uu_ffi::square_ring_tiles(world, x, y, radius);
+        let tiles = super::uu_ffi::square_ring_tiles(world, [x, y], radius);
         tiles.into_iter().find_map(|[i, j]| {
             map?.tile(i.into(), j.into())?.units().iter().copied().find(|&unit| targetable_building(world, Some(unit)))
         })

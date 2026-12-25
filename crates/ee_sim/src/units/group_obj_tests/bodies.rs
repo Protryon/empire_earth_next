@@ -240,7 +240,10 @@ impl crate::units::player_body::RepairRecords for World {
             status = self.answer("atc_repair") as i32;
         }
         self.player_lists.loaded_ids.clear();
-        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player) >= 1 }
+        crate::units::player_body::TrafficRepair {
+            status,
+            restore_towns: self.player_id(player) != crate::ids::PlayerId::GAIA,
+        }
     }
     fn next_player_unit(&mut self, _player: PlayerHandle, previous: Option<UnitHandle>) -> Option<UnitHandle> {
         self.log.push(format!("body next_unit {:#x} 0 0", UnitHandle::opt_u64(previous)));

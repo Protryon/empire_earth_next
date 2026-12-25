@@ -172,13 +172,13 @@ impl RunwayHost for Construction<'_> {
         class: Option<UnitClassHandle>,
         x: i64,
         y: i64,
-        player: i64,
+        player: crate::ids::PlayerId,
         foundation: bool,
         creator: Option<UnitHandle>,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         assert_eq!(class, Some(self.runway));
-        assert_eq!(player, 3);
+        assert_eq!(player.raw(), 3);
         assert!(!foundation);
         assert!(self.world.shared.camera.following());
         self.log.push(format!("create {x} {y} after {}", UnitHandle::opt_u64(creator)));
@@ -216,7 +216,7 @@ fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
     assert_eq!(map.tile(16, 14).unwrap().height(), 0.75);
     assert_eq!(map.tile(17, 14).unwrap().height(), 1.);
     let mut host = Construction { world: &world, runway, log: vec![] };
-    plan.create(&mut host, 3, false, sim_world);
+    plan.create(&mut host, crate::ids::PlayerId::new(3).unwrap(), false, sim_world);
     assert_eq!(
         host.log,
         [

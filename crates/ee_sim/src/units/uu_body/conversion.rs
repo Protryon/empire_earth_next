@@ -61,7 +61,7 @@ pub(super) fn transfer_groups(
 pub fn convert_unit<H: ConstructionHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    player_index: i64,
+    player_index: PlayerId,
     conversion: bool,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
@@ -291,7 +291,7 @@ pub struct Conversion {
 }
 
 impl ConversionPlan {
-    pub(super) fn read(r: &impl SiteData, unit: Option<UnitHandle>, player_index: i64) -> Self {
+    pub(super) fn read(r: &impl SiteData, unit: Option<UnitHandle>, player_index: PlayerId) -> Self {
         let input = r.utility_input(unit);
         let (player, purchases, class) = r.conversion_source(unit, player_index);
         let adapt = matches!(class.kind, known::unit::B_SETTLEMENT | known::unit::B_TOWN_CENTER)
@@ -314,14 +314,14 @@ impl ConversionPlan {
 
     pub(super) fn begin(
         self,
-        player_index: i64,
+        player_index: PlayerId,
         conversion: bool,
         world: &mut crate::World,
         shuffle: impl FnOnce(&mut [CivUpgrade], &mut crate::World) -> bool,
     ) -> Conversion {
         let Self { input, player, purchases, class, settlement, adaptation } = self;
         let (note, source_id) = input.begin(UtilityOperation::ConvertUnit, world);
-        note.i(source_id).i(player_index).b(conversion);
+        note.i(source_id).i(player_index.raw().into()).b(conversion);
         let note = note.pause();
         let acquisition = adaptation.and_then(|choice| match choice {
             Adaptation::Power { power, category } => Some(Acquisition::Power { power, category }),
@@ -342,11 +342,14 @@ impl ConversionPlan {
 pub fn make_unit_copy<H: ConstructionHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    player: i64,
+    player: PlayerId,
     class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
-    let request = h.read_site(|r| Creation::copy(r, &Replacement { unit, player, class }), sim_world);
+    let request = h.read_site(
+        |r| Creation::copy(r, &Replacement { unit, player: RecordedPlayer::from(player), class }),
+        sim_world,
+    );
     create_copy(h, unit, request, sim_world)
 }
 
@@ -354,7 +357,7 @@ impl Creation {
     pub(super) fn copy(r: &impl SiteData, &Replacement { unit, player, class }: &Replacement) -> Self {
         let class = if class.is_none() { r.unit_class(unit).handle } else { class };
         let source = r.placement(unit);
-        Self { class, tile: source.tile, player: player as i32, foundation: source.foundation }
+        Self { class, tile: source.tile, player, foundation: source.foundation }
     }
 }
 
@@ -381,7 +384,7 @@ fn create_copy(
 /// Parameters used to build the successor before releasing the original unit.
 pub struct Replacement {
     pub unit: Option<UnitHandle>,
-    pub player: i64,
+    pub player: RecordedPlayer,
     pub class: Option<UnitClassHandle>,
 }
 
@@ -390,11 +393,11 @@ pub struct Replacement {
 pub fn replace_unit<H: ConstructionHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    player: i64,
+    player: PlayerId,
     class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
-    replace(h, Replacement { unit, player, class }, true, sim_world)
+    replace(h, Replacement { unit, player: RecordedPlayer::from(player), class }, true, sim_world)
 }
 
 pub(super) fn replace<H: ConstructionHost + ?Sized>(
@@ -413,7 +416,7 @@ pub(super) fn replace<H: ConstructionHost + ?Sized>(
         sim_world,
     );
     let (note, source_id) = input.begin(UtilityOperation::ReplaceUnit, sim_world);
-    note.i(source_id).i(player).i(kind);
+    note.i(source_id).i(player.number().into()).i(kind);
     let note = note.pause();
     let new_unit = create_copy(h, unit, request, sim_world);
     let (new, fraction, refresh) = h.edit_site(

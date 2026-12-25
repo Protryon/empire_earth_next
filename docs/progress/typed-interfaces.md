@@ -78,3 +78,46 @@ The editor, random map adapter and simulation share these types. Terrain changes
 `TilePoint` and vertex color changes take a `ColorSetId`. The capture still writes the same
 coordinate fields in the same order. All 15 simulation map tests and 41 game map and editor
 tests passed on Linux.
+
+## Tiles, footprints and line tests (batches 56–59)
+
+A unit view reads both tile coordinates together. A tile can have negative coordinates
+before clipping. A compass step retains the original wrapping arithmetic and direction order.
+
+A `TileSquare` carries its origin and side length. A `TileFootprint` distinguishes squares from
+rectangles, including a rectangle whose sides happen to be equal. This distinction selects the
+record type and fields in a capture. Rings keep their original order at equal distances.
+
+Line tests pass the candidate tile first and the container second. The next candidate sees
+any terrain changes made by a failed line test. The tests check both the direction of the
+query and when it reads the terrain. All 813 tests in the focused run passed on Linux.
+
+## Random map grids (batches 66 and 67)
+
+A generator `Cell` keeps both unsigned coordinates. The game converts them to one signed
+tile at the drawing and unit-placement boundary. The grid-size calculation reads the map's
+two dimensions in the same record. Out-of-range values retain their original bits.
+
+There are three ways to visit a square. Resource placement clips each end to the map,
+visiting x first and y inside each column. This order matters when a herd picks a random
+index. A test for space at the map edge includes the extra far corner on each axis.
+A claim starts at its corner and writes a square of the given side length.
+
+The 134 map tests include all twelve synthetic digests from the original generator.
+They also cover wrapping at the edge, an empty grid, painting in two passes, and a paint
+callback that changes the height before the next tile is read.
+
+## Facing a building (batch 68)
+
+Moving and stationary units now use the same footprint to pick a point to face.
+They take the centre of the middle tile. An even side chooses the tile on the
+positive side of the midpoint. Tests cover odd and even sizes across zero and
+check the resulting pose. All 442 tests in the focused run passed on Linux.
+
+## Graph node locations (batch 69)
+
+A graph node keeps its location as a `TilePoint` during flood fill, graph
+search and save restoration. Each saved location still ends in two signed
+coordinates, x followed by y. A test checks those words with unequal values
+on opposite sides of zero. The fuzz seed generator uses the same constructor
+as the game. The focused runs passed 561 simulation and 36 fuzz tests.

@@ -73,7 +73,7 @@ pub struct Mock {
     pub command: EEUnitActionID,
     pub command_reads: Vec<(u64, usize)>,
     pub stopped_effects: Vec<u64>,
-    pub owner_id: u32,
+    pub owner_id: Option<crate::ids::PlayerId>,
     pub(super) clock: crate::units::rec::Tick,
     pub health_changes: Vec<(u64, i32)>,
     pub selected_unit: Option<u64>,
@@ -356,10 +356,10 @@ impl crate::units::uc_body::PlacementHost for Mock {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         m: [[f32; 4]; 4],
-        player: i32,
+        player: crate::ids::PlayerId,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        self.spawn_points.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), m, player));
+        self.spawn_points.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), m, player.raw().into()));
         self.new_unit
     }
     fn allocate_unit(
@@ -412,7 +412,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
     fn placement_world(
         &mut self,
         class: Option<UnitClassHandle>,
-        _: usize,
+        _: Option<crate::ids::PlayerId>,
         site: PlacementSite<'_>,
         sim_world: &mut crate::World,
     ) -> crate::units::uc_body::PlacementWorld {
@@ -468,10 +468,15 @@ impl crate::units::uc_body::TileSpawn for Mock {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         tile: [i32; 2],
-        player: i32,
+        player: crate::ids::PlayerId,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        self.spawn_tiles.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), tile, player));
+        self.spawn_tiles.push((
+            UnitClassHandle::opt_u64(class),
+            UnitHandle::opt_u64(creator),
+            tile,
+            player.raw().into(),
+        ));
         self.new_unit
     }
 }
@@ -730,8 +735,8 @@ impl UcHost for Mock {
         self.animations.push((UnitHandle::opt_u64(unit), animation));
     }
 
-    fn unit_player_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
-        self.owner_id
+    fn unit_player_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> crate::ids::PlayerId {
+        self.owner_id.unwrap_or(crate::ids::PlayerId::GAIA)
     }
     fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.stopped_effects.push(UnitHandle::opt_u64(unit))
@@ -1083,8 +1088,8 @@ impl crate::units::uc_create::FarmHost for Mock {
     fn farm_type(&mut self, _: Option<PlayerHandle>) -> Option<ClassId> {
         self.farm
     }
-    fn farm_owner(&mut self, _: Option<PlayerHandle>, _: Option<UnitClassHandle>) -> Option<u32> {
-        self.farm.map(|_| 0)
+    fn farm_owner(&mut self, _: Option<PlayerHandle>, _: Option<UnitClassHandle>) -> Option<crate::ids::PlayerId> {
+        self.farm.map(|_| crate::ids::PlayerId::GAIA)
     }
     fn block_takes(
         &mut self,

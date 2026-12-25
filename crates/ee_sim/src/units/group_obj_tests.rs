@@ -183,8 +183,15 @@ impl PathLayout for TestLayout {
 }
 
 impl GroupRecords for World {
-    fn player_id(&self, player: impl PlayerKey) -> u32 {
-        player.key().map_or(0, |player| (player.raw() >> 8) as u32)
+    fn player_id(&self, player: impl PlayerKey) -> crate::ids::PlayerId {
+        use crate::ids::PlayerId;
+        // Handles are opaque. Use the last real slot for the player issuing the orders.
+        match player.key() {
+            Some(PLAYER) => PlayerId::new(16).unwrap(),
+            Some(OTHER_PLAYER) => PlayerId::new(2).unwrap(),
+            None => PlayerId::GAIA,
+            Some(other) => panic!("unregistered fixture player {other:?}"),
+        }
     }
     fn fill_members(&self, _player: impl PlayerKey, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
         let members = (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect();
@@ -430,7 +437,7 @@ impl GroupHost for World {
             panic!("expected group path request")
         };
         assert_eq!(flags.player, 0);
-        self.log.push(format!("request {player} {from:?} {to:?}"));
+        self.log.push(format!("request {} {from:?} {to:?}", player.number()));
         self.next_path += 1;
         let path = request::from_record_in(
             sim_world,
@@ -902,10 +909,10 @@ fn path_requests_borrow_location_goals_but_resample_tiles_after_dispatch() {
     w.arena.clone().edit(|sim_world| set_goal_raw(&w, group, Some(goal), sim_world));
     w.arena.clone().edit(|sim_world| request_all_paths(&mut w, group, sim_world));
     assert!(w.move_on_goal.is_some());
-    assert_eq!(w.log, ["request 80 (1, 1) (12, 16)"]);
+    assert_eq!(w.log, ["request 16 (1, 1) (12, 16)"]);
     w.arena.clone().edit(|sim_world| set_goal_raw(&w, group, None, sim_world));
     w.arena.clone().edit(|sim_world| request_all_paths(&mut w, group, sim_world));
-    assert_eq!(w.log[1], "request 80 (31, 1) (9, 3)");
+    assert_eq!(w.log[1], "request 16 (31, 1) (9, 3)");
     assert!(w.move_on_goal.is_none());
 }
 
@@ -920,7 +927,7 @@ fn a_second_cluster_uses_the_tile_after_immediate_delivery() {
     w.arena.clone().edit(|sim_world| add(&mut w, g, b, sim_world));
     w.move_on_delivery = Some((b, 55));
     w.arena.clone().edit(|sim_world| request_all_paths(&mut w, g, sim_world));
-    assert_eq!(w.log, ["request 80 (1, 1) (9, 3)", "request 80 (55, 2) (9, 3)"]);
+    assert_eq!(w.log, ["request 16 (1, 1) (9, 3)", "request 16 (55, 2) (9, 3)"]);
     assert!(w.inspect(|world, _| world.path_requests.is_empty()));
     w.arena.clone().edit(|sim_world| clear(&mut w, g, sim_world));
     w.arena.clone().edit(|sim_world| dereference(&mut w, g, sim_world));
@@ -1008,7 +1015,7 @@ fn path_requests_wait_follow_and_cancel() {
         w.arena.clone().edit(|sim_world| set_goal_raw(&w, g, Some(GoalId::fixture(0x77)), sim_world));
         let members = w.inspect(|world, _| units(world, g));
         assert!(w.arena.clone().edit(|sim_world| request_paths(&mut w, g, &members, sim_world)));
-        assert_eq!(w.log[0], "request 80 (2, 2) (9, 3)");
+        assert_eq!(w.log[0], "request 16 (2, 2) (9, 3)");
         let r = w.inspect(|world, _| requests(world, g));
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].0, 41);

@@ -698,7 +698,7 @@ fn missile_sweep(
                 }
                 let owner = crate::gamecpp::records::owner_of(a, sim_world);
                 let tile = crate::gamecpp::records::with_unit(a, |unit| unit.rts.tile_or_far(), sim_world);
-                let player = gc::records::player_id(owner, sim_world).raw().into();
+                let player = gc::records::player_id(owner, sim_world);
                 let created = ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
                     Some(class),

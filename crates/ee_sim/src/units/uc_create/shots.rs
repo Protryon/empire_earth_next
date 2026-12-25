@@ -259,7 +259,7 @@ impl Shot {
 pub enum SpecialShot {
     Ordinary,
     Special,
-    Flaming { class: Option<UnitClassHandle>, player: i32 },
+    Flaming { class: Option<UnitClassHandle>, player: crate::ids::PlayerId },
 }
 
 impl super::super::step::UnitStep<'_> {
@@ -310,7 +310,7 @@ impl super::super::step::UnitStep<'_> {
         let class = self.world.unit_classes().handle_at(ty as usize);
         let player = crate::world::view::UnitView::from_world_id(self.world, id)
             .and_then(|u| u.player_in(self.world))
-            .map_or(0, |p| p.id() as i32);
+            .map_or(crate::ids::PlayerId::GAIA, |p| p.player_id());
         SpecialShot::Flaming { class, player }
     }
 }
@@ -448,11 +448,11 @@ pub(super) enum ShotStage {
 }
 
 pub(super) enum ShotCall {
-    Flaming(Option<UnitClassHandle>, i32),
+    Flaming(Option<UnitClassHandle>, crate::ids::PlayerId),
     Idle,
     Publish(ShotStage),
     Move,
-    Spawn(Option<UnitClassHandle>, i32),
+    Spawn(Option<UnitClassHandle>, crate::ids::PlayerId),
     Place(ShotPlacement),
 }
 
@@ -495,7 +495,10 @@ impl ShotPass {
                 ShotStage::Choose if self.created.is_some() => ShotStage::Position(None),
                 ShotStage::Choose | ShotStage::Mount => {
                     let projectile = ClassProfile::in_world(world, class).and_then(|p| p.projectile);
-                    return ShotCall::Spawn(projectile, spawn_owner_in(world, unit).unwrap_or_default() as i32);
+                    return ShotCall::Spawn(
+                        projectile,
+                        spawn_owner_in(world, unit).unwrap_or(crate::ids::PlayerId::GAIA),
+                    );
                 }
                 ShotStage::Position(transferred) => {
                     return ShotCall::Place(position_shot_in(
@@ -528,9 +531,9 @@ impl ShotPass {
                 if self.cargo.is_some() {
                     return ShotCall::Move;
                 }
-                return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world) as i32);
+                return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world));
             }
-            ShotStage::Mount => return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world) as i32),
+            ShotStage::Mount => return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world)),
             ShotStage::Position(transferred) => {
                 if let Some(saved) = transferred {
                     projectile = saved;

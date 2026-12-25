@@ -117,7 +117,7 @@ fn a_tile_faces_away_from_the_map_middle() {
     assert_eq!(facing_quarter(&m, 18, 10), 3);
     assert_eq!(facing_quarter(&m, 10, 10), 2, "the middle itself");
     // a space map: the continent's hull centre
-    assert_eq!(quarter(2, 0, 20, Some([2, 2])), 0);
+    assert_eq!(quarter([2, 0], 20, Some([2, 2])), 0);
 }
 
 #[test]
@@ -148,10 +148,10 @@ fn terrain_runs_count_until_the_terrain_changes() {
     for x in 5..10 {
         m.map_mut().unwrap().tile_mut(x, 4).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     }
-    assert_eq!(terrain_run(m.map(), 4, 4, 1, 0, 5, TerrainType::DEEP_WATER), (true, 5));
-    assert_eq!(terrain_run(m.map(), 6, 4, 1, 0, 5, TerrainType::DEEP_WATER), (false, 3), "the map ends");
+    assert_eq!(terrain_run(m.map(), [4, 4], [1, 0], 5, TerrainType::DEEP_WATER), (true, 5));
+    assert_eq!(terrain_run(m.map(), [6, 4], [1, 0], 5, TerrainType::DEEP_WATER), (false, 3), "the map ends");
     assert_eq!(
-        terrain_run(m.map(), 0, 0, -1, 0, 5, TerrainType::LAND),
+        terrain_run(m.map(), [0, 0], [-1, 0], 5, TerrainType::LAND),
         (false, 0),
         "the unsigned coordinate wraps off the map"
     );

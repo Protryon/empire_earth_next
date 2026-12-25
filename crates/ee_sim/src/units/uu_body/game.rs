@@ -35,7 +35,7 @@ pub(in crate::units) fn place(
 pub fn convert(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
-    player_index: i64,
+    player_index: PlayerId,
     conversion: bool,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
@@ -125,7 +125,7 @@ impl ConstructionHost for OwnedGame<'_> {
     fn begin_conversion(
         &mut self,
         unit: Option<UnitHandle>,
-        player_index: i64,
+        player_index: PlayerId,
         conversion: bool,
         sim_world: &mut crate::World,
     ) -> Conversion {
@@ -177,7 +177,7 @@ impl ConstructionHost for OwnedGame<'_> {
                     other,
                     |h, mut cargo, player, sim_world| {
                         if conversion {
-                            let id = i64::from(h.read_site(|r| r.player_id(player), sim_world));
+                            let id = h.read_site(|r| r.player_id(player), sim_world);
                             cargo = convert_unit(h, cargo, id, true, sim_world);
                         }
                         board(owner, unit, cargo, conversion, sim_world);

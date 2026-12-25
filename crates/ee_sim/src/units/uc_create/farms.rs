@@ -24,7 +24,7 @@ pub(crate) struct FarmPlot {
     pub(super) class: Option<UnitClassHandle>,
     pub(super) center: [i32; 2],
     pub(super) size: i32,
-    pub(super) owner: u32,
+    pub(super) owner: crate::ids::PlayerId,
     pub(super) technology: Option<TechnologyId>,
 }
 
@@ -85,7 +85,7 @@ impl FarmPlot {
     pub(crate) fn installed(world: &crate::World, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> bool {
         use crate::scenario::create::{installed_class, installed_roster};
         let Some(plot) = Self::resolve(world, unit, player) else { return false };
-        let Some(seat) = crate::ids::PlayerId::from_index(plot.owner as usize) else { return false };
+        let seat = plot.owner;
         let Some(owner) = world.player(seat).filter(|p| Some(p.handle()) == player) else {
             return false;
         };
@@ -119,7 +119,8 @@ impl FarmPlot {
 
     fn at(world: &crate::World, player: Option<PlayerHandle>, kind: ClassId, center: [i32; 2]) -> Option<Self> {
         let class = super::super::rec::ClassRef::Slot(kind).resolve(world)?;
-        let owner = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
+        let owner = crate::world::PlayerView::from_world_handle(world, player)
+            .map_or(crate::ids::PlayerId::GAIA, |p| p.player_id());
         Some(Self {
             kind,
             class: Some(class.as_handle()),
@@ -174,7 +175,11 @@ pub trait FarmHost: UcCreateRust + PlacementHost {
         sim_world: &crate::World,
     ) -> bool;
     #[cfg(test)]
-    fn farm_owner(&mut self, player: Option<PlayerHandle>, class: Option<UnitClassHandle>) -> Option<u32>;
+    fn farm_owner(
+        &mut self,
+        player: Option<PlayerHandle>,
+        class: Option<UnitClassHandle>,
+    ) -> Option<crate::ids::PlayerId>;
 }
 
 /// `ReplantFarm(unit, player)`: the player's farms planted on the free plots of the 3x3 grid around the unit, each
@@ -209,7 +214,7 @@ pub(super) fn plant_grid<H: FarmHost + ?Sized>(
         if !h.block_takes(player, plot.kind, at, plot.size, sim_world) {
             continue;
         }
-        let wall = h.spawn_on_tile(plot.class, None, at, plot.owner as i32, sim_world);
+        let wall = h.spawn_on_tile(plot.class, None, at, plot.owner, sim_world);
         planted += 1;
         h.set_unit_hit_points(wall, 1, sim_world);
         h.move_unit_to(wall, at, sim_world);
@@ -235,7 +240,7 @@ pub(super) fn plant_grid<H: FarmHost + ?Sized>(
     if sim_world.shared.log.is_open() {
         let time = sim_world.game_time_ms();
         let [x, y] = plot.center;
-        let owner = plot.owner;
+        let owner = plot.owner.raw();
         sim_world
             .shared
             .log

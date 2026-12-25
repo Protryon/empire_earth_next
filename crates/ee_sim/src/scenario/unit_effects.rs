@@ -493,7 +493,7 @@ mod live {
                 crate::units::uu_body::game::convert(
                     self.scene.owner(),
                     self.scene.records(|records| records.saved(id).handle, sim_world),
-                    player.raw().into(),
+                    player,
                     false,
                     sim_world,
                 );

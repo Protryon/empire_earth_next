@@ -206,6 +206,7 @@ struct List {
 /// The driver's fakes, as the host.
 #[derive(Default)]
 struct Driver {
+    form: SettingsForm,
     out: Vec<String>,
     settings: Dump,
     defaults: Dump,
@@ -490,7 +491,6 @@ fn replays_the_cpp_golden() {
     let lines: Vec<&str> = GOLDEN.lines().collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("case ")).collect();
     assert_eq!(starts.len(), 2000);
-    let state = RefCell::new(SettingsForm::new());
     let mut differ = Vec::new();
     let mut d = Driver::default();
     let mut seen = [0usize; 19];
@@ -549,7 +549,7 @@ fn replays_the_cpp_golden() {
         d.displays = parse_displays(lines[a + 8]);
         d.out = lines[a..a + 9].iter().map(|x| x.to_string()).collect();
         d.sliders_set.clear();
-        dispatch(&mut d, &state, KINDS[kind], sim_world);
+        dispatch(&mut d, KINDS[kind], sim_world);
         // the original's events passed on what the save or the sound engine answered, which nobody read
         let result = match KINDS[kind] {
             SettingsEvent::AcceptInGame | SettingsEvent::AcceptInMenu => e["save"],
@@ -588,6 +588,10 @@ fn replays_the_cpp_golden() {
 
 /// Reconstruct the argument words only at the historical replay boundary.
 impl SettingsActions for Driver {
+    fn with_form<R>(&mut self, f: impl FnOnce(&mut SettingsForm) -> R) -> R {
+        f(&mut self.form)
+    }
+
     fn rasterizer_name(&mut self, index: u32) -> Vec<u8> {
         self.rasterizer_names.get(index as usize).cloned().unwrap_or_default().into_bytes()
     }
@@ -781,4 +785,32 @@ impl Driver {
         }
         0
     }
+}
+
+#[test]
+fn output_lines_follow_each_forms_original_device_list() {
+    let mut a = Driver::default();
+    let mut b = Driver::default();
+    a.with_form(|s| {
+        s.output_devices = vec![b"Office".to_vec(), b"Desk".to_vec(), b"Office".to_vec()];
+        s.in_game = true;
+        s.quality_guard = true;
+    });
+    b.with_form(|s| {
+        assert!(!s.in_game);
+        assert!(!s.quality_guard);
+        assert!(s.output_devices.is_empty());
+        s.output_devices.push(b"Desk".to_vec());
+    });
+    assert_eq!(b.with_form(|s| s.output_line(b"Desk")), 1);
+    a.with_form(|s| {
+        assert!(s.in_game && s.quality_guard);
+        assert_eq!(s.output_line(b"Desk"), 2);
+        assert_eq!(s.output_line(b"Office"), 3);
+        assert_eq!(s.output_line(b"Removed"), 0);
+        assert_eq!(s.output_name(2), b"Desk");
+        for line in [0, 4, u32::MAX] {
+            assert!(s.output_name(line).is_empty());
+        }
+    });
 }

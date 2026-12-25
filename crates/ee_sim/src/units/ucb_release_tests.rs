@@ -420,11 +420,27 @@ fn buildings_sit_just_above_the_ground_and_docks_on_the_water() {
     let mut m = GeTransformation::IDENTITY.m;
     m[2][3] = 2.0;
     let mut h = Mock::default().complex(1);
-    create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 3, false, None, sim_world);
+    create_unit_at(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        m,
+        RecordedPlayer::from(crate::ids::PlayerId::new(3).unwrap()),
+        false,
+        None,
+        sim_world,
+    );
     // the transformation BaseCreateUnitAt levels: its z read into the levelling
     assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
     let mut h = Mock::default().unit_type(known::unit::B_DOCK).complex(1);
-    create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 3, false, None, sim_world);
+    create_unit_at(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        m,
+        RecordedPlayer::from(crate::ids::PlayerId::new(3).unwrap()),
+        false,
+        None,
+        sim_world,
+    );
     assert_eq!(h.levels[0], 0.0);
 }
 
@@ -432,7 +448,16 @@ fn buildings_sit_just_above_the_ground_and_docks_on_the_water() {
 fn an_off_map_building_gets_the_sentinel() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1);
-    create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 1, false, None, sim_world);
+    create_unit(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        3,
+        4,
+        RecordedPlayer::from(crate::ids::PlayerId::new(1).unwrap()),
+        false,
+        None,
+        sim_world,
+    );
     assert!(h.projections.is_empty());
 }
 
@@ -445,7 +470,7 @@ fn a_mine_ties_to_the_first_resource_it_can_gather() {
         &mut h,
         Some(UnitClassHandle::fixture(1)),
         GeTransformation::IDENTITY.m,
-        2,
+        RecordedPlayer::from(crate::ids::PlayerId::new(2).unwrap()),
         false,
         None,
         sim_world,
@@ -603,7 +628,16 @@ fn a_tiled_mine_uses_terrain_height_before_scanning_its_new_footprint() {
         .with_tile(9)
         .units_at(9, &[77]);
     h.elevation = 2.0;
-    let mine = mining_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, false, None, sim_world);
+    let mine = mining_create_unit(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        3,
+        4,
+        RecordedPlayer::from(crate::ids::PlayerId::new(2).unwrap()),
+        false,
+        None,
+        sim_world,
+    );
     assert_eq!(mine, Some(UnitHandle::fixture(50)));
     assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
     assert_eq!(h.building.mine, Some((u(50), u(77))));
@@ -616,7 +650,15 @@ fn space_placement_keeps_the_projected_transform_for_the_caller() {
     let mut h = Mock::default().complex(1).cruise(4.);
     h.leveled = Some(2.);
     let mut t = GeTransformation::IDENTITY;
-    space_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), &mut t, 2, false, None, sim_world);
+    space_create_unit(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        &mut t,
+        RecordedPlayer::from(crate::ids::PlayerId::new(2).unwrap()),
+        false,
+        None,
+        sim_world,
+    );
     assert_eq!(h.levels, [4.]);
     assert_eq!(t.m[2][3], 4.);
 }

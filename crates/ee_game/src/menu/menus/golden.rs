@@ -196,7 +196,7 @@ impl MenuHost for Driver {
 }
 
 /// The play campaign form's mouse over (its event code), its description label and the campaign buttons it hung on:
-/// the screen's model now (`campaign_description`, the iced screen's hover), checked against the golden's lines.
+/// the screen's model now (`CampaignCatalog::description`, the iced screen's hover), checked against the golden's lines.
 const PC_MOUSE_OVER: u32 = 0x0805;
 const PC_INTRO_LABEL: u32 = 2;
 const PC_CAMPAIGN_BUTTONS: [u32; 3] = [3, 4, 5];
@@ -211,11 +211,11 @@ impl Driver {
     }
 
     /// The mouse over the entity: the description the screen shows for it, as the form's label got it.
-    fn campaign_mouse_over(&mut self, state: &RefCell<Menus>) {
+    fn campaign_mouse_over(&mut self, state: &CampaignCatalog) {
         let campaign = PC_CAMPAIGN_BUTTONS.iter().position(|&b| b == self.entity).unwrap_or(usize::MAX);
-        let text = campaign_description(&state.borrow(), campaign);
+        let text = state.description(campaign);
         self.line(format!("deletearray {PC_INTRO_LABEL}"));
-        self.out.push(cat(&[format!("  append {PC_INTRO_LABEL} '").as_bytes(), &text, b"'"]));
+        self.out.push(cat(&[format!("  append {PC_INTRO_LABEL} '").as_bytes(), text, b"'"]));
     }
 }
 
@@ -293,7 +293,7 @@ fn replays_the_menus_golden() {
         if event == MenuCommand::MainOpened {
             d.main_menu_model(sim_world);
         }
-        execute(&mut d, &RefCell::default(), event, sim_world);
+        execute(&mut d, &mut CampaignCatalog::default(), event, sim_world);
         civ_max = d.civ_max;
         let state = format!(
             "' mp {} state {} editor {} saved {} won {} box '",
@@ -325,7 +325,7 @@ fn replays_the_play_campaign_golden() {
         CAMPAIGN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with(b"case ")).collect();
     assert_eq!(starts.len(), 2000);
-    let state = RefCell::default();
+    let mut state = CampaignCatalog::default();
     let mut manager: [Vec<u8>; 3] = Default::default();
     let mut seen = std::collections::BTreeSet::new();
     for (n, &a) in starts.iter().enumerate() {
@@ -354,7 +354,7 @@ fn replays_the_play_campaign_golden() {
             ..Default::default()
         };
         match event {
-            Some(command) => execute(&mut d, &state, command, sim_world),
+            Some(command) => execute(&mut d, &mut state, command, sim_world),
             None => d.campaign_mouse_over(&state),
         }
         if event == Some(MenuCommand::CampaignOpened) {

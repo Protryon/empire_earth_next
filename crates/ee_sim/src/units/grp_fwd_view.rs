@@ -63,7 +63,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         tile: [i32; 2],
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        crate::units::uck_dispatch::game::create_from_slot(self.0, kind, tile, player.raw().into(), sim_world).flatten()
+        crate::units::uck_dispatch::game::create_from_slot(self.0, kind, tile, player, sim_world).flatten()
     }
     fn add_build_target(&mut self, id: u32, target: u32, sim_world: &mut crate::World) {
         super::cu_cargo::BuildOrder::Linked { part: id, target }.append(self.0, sim_world);

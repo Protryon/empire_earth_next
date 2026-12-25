@@ -769,10 +769,13 @@ pub mod game {
     use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
 
-    fn square_footprint(world: &crate::World, objects: (Option<UnitClassHandle>, Option<UnitHandle>)) -> [i32; 4] {
+    fn square_footprint(
+        world: &crate::World,
+        objects: (Option<UnitClassHandle>, Option<UnitHandle>),
+    ) -> crate::units::uu_tiles::TileFootprint {
         let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| u.rts.tile_or_far());
         let size = world.unit_classes().by_handle(objects.0).map_or(0, |c| c.fields.tile_size);
-        [x, y, size, size]
+        crate::units::uu_tiles::TileFootprint::square([x, y], size)
     }
 
     pub(in crate::units) fn base_ring(
@@ -785,7 +788,7 @@ pub mod game {
         if !append {
             tiles.clear();
         }
-        crate::units::uu_ffi::block_ring_in(world, corners, square_footprint(world, objects), tiles, append, true);
+        crate::units::uu_ffi::block_ring_in(world, corners, square_footprint(world, objects), tiles, append);
     }
 
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {}

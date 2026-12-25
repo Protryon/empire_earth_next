@@ -29,14 +29,14 @@ fn tile_facts_keep_signed_ai_values_and_null_nodes() {
 
 fn unit() -> TileUnit {
     TileUnit {
-        id: 7,
+        id: Some(SavedUnitId::new(7)),
         hit_points: 10,
         category: Some(EEUnitCategory::kUnitCategoryAirplane),
         unit_type: ClassId::default(),
         blocks_tile: true,
         is_wall: false,
         foundation: false,
-        player_id: 2,
+        player_id: PlayerId::new(2).unwrap(),
     }
 }
 
@@ -58,13 +58,13 @@ fn the_area_blocker_is_a_live_tile_blocker_or_gate_not_a_foundation() {
 #[test]
 fn the_wood_kinds_by_tree_type() {
     for t in [0xee, 0xef, 0x151, 0x152, 0x153, 0x154, 0x155, 0x156, 0x157, 0x158] {
-        assert_eq!(resource_kind(ClassId::new(t)), 1, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)) as i32, 1, "{t:#x}");
     }
     for t in [0x159, 0x15a, 0x15e, 0x15f, 0x160, 0x161] {
-        assert_eq!(resource_kind(ClassId::new(t)), 3, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)) as i32, 3, "{t:#x}");
     }
     for t in [0, 0xed, 0xf0, 0x150, 0x15b, 0x15c, 0x15d, 0x162] {
-        assert_eq!(resource_kind(ClassId::new(t)), 2, "{t:#x}");
+        assert_eq!(resource_kind(ClassId::new(t)) as i32, 2, "{t:#x}");
     }
 }
 
@@ -289,4 +289,13 @@ fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     assert_eq!(search.continent_id(1, 0), 7);
     assert_eq!(search.tile_value(1, 0), 21);
     assert_eq!(search.tile_flag(1, 0), -17);
+}
+
+#[test]
+fn a_blocking_unit_without_a_saved_number_keeps_its_player() {
+    let tile = TileUnit { id: None, player_id: PlayerId::new(16).unwrap(), ..unit() };
+    let blocker = tile.blocker();
+    assert!(tile.blocks_area());
+    assert_eq!(blocker.unit_id, None);
+    assert_eq!(blocker.player_id.raw(), 16);
 }
