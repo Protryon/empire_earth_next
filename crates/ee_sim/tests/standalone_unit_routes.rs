@@ -1995,6 +1995,47 @@ fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() 
 }
 
 #[test]
+fn special_attack_survives_independently_of_group_and_disable_reason() {
+    use ee_sim::ids::CalamityId;
+
+    for reason in [None, Some(CalamityId::new(u16::MAX))] {
+        let (mut source, key) = actor();
+        let write = |world: &World| UnitArchive::capture(world).unwrap().encode().unwrap();
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.disabled_reason = reason;
+        cx.is_disabled = reason.is_some();
+        // Keep a status record even with both options clear.
+        cx.experience = 7;
+        let before = write(&source);
+        source.units_mut().get_mut(key).unwrap().complex.is_special_attack = true;
+        let bytes = write(&source);
+        assert_eq!(before.len(), bytes.len());
+        let changes: Vec<_> = bytes
+            .iter()
+            .zip(&before)
+            .enumerate()
+            .filter_map(|(i, (new, old))| (new != old).then_some((i, new ^ old)))
+            .collect();
+        assert_eq!(changes.len(), 1);
+        let (offset, bit) = changes[0];
+        assert_eq!(bit, 0x80);
+        let mut bad = bytes.clone();
+        bad[offset] |= 0x40;
+        assert!(UnitArchive::decode(&bad).is_err());
+
+        let mut dest = prepared();
+        UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+        let restored = &dest.units().get_by_saved(saved()).unwrap().complex;
+        assert!(restored.is_special_attack);
+        assert_eq!(restored.disabled_reason, reason);
+        assert_eq!(write(&dest), bytes);
+        UnitArchive::decode(&before).unwrap().restore(&mut dest).unwrap();
+        assert!(!dest.units().get_by_saved(saved()).unwrap().complex.is_special_attack);
+        assert_eq!(write(&dest), before);
+    }
+}
+
+#[test]
 fn portable_units_keep_grazing_deadlines_growth_and_motion_bits() {
     for initialized in [false, true] {
         for growth in [0_f32, -0., 0.625, 1.] {
