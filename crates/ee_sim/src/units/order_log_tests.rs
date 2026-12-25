@@ -34,67 +34,76 @@ fn pt(index: u32, x: f32, y: f32) -> (u32, Vec<u8>) {
     (index, v)
 }
 
+fn member(class: u16, id: u32) -> GroupUnit {
+    GroupUnit { class: ClassId::new(class), id: SavedUnitId::new(id) }
+}
+
 #[derive(Default)]
 struct World {
-    group: Vec<Option<(i64, u64)>>,
-    makes: Option<i64>,
+    group: Vec<Option<GroupUnit>>,
+    makes: Option<ClassId>,
 }
 
 impl OrderWorld for World {
-    fn class_name(&mut self, t: i64) -> String {
-        format!("c{t}")
+    fn class_name(&self, class: Option<ClassId>) -> String {
+        format!("c{}", ClassId::to_record(class))
     }
-    fn tech_name(&mut self, tech: TechnologyId) -> String {
+    fn tech_name(&self, tech: TechnologyId) -> String {
         format!("t{}", tech.raw())
     }
-    fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)> {
-        (id == 7).then_some((12, 2, 30, 40))
+    fn target(&self, id: SavedUnitId) -> Option<Target> {
+        assert!(id.raw() > 0 && id.raw() <= i32::MAX as u32);
+        (id == SavedUnitId::new(7)).then_some(Target {
+            class: ClassId::new(12),
+            owner: Some(player(2)),
+            tile: (30, 40),
+        })
     }
-    fn makes_unit(&mut self, _tech: TechnologyId) -> Option<i64> {
-        self.makes
+    fn trained_unit_name(&self, _tech: TechnologyId) -> Option<String> {
+        self.makes.map(|class| self.class_name(Some(class)))
     }
-    fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
+    fn group_units(&self) -> Vec<Option<GroupUnit>> {
         self.group.clone()
     }
 }
 
 #[test]
 fn a_move_names_its_group_and_point() {
-    let mut w = World { group: vec![Some((5, 100)), None, Some((3, 101)), Some((5, 102))], makes: None };
+    let w = World { group: vec![Some(member(5, 100)), None, Some(member(3, 101)), Some(member(5, 102))], makes: None };
     let m = Fake(vec![f(2, 12.9), f(3, -3.5), b(4, true), b(6, false)]);
-    let line = order_line(Kind::PathTo, &m, &mut w, 5000, player(1)).unwrap();
+    let line = order_line(Kind::PathTo, &m, &w, 5000, player(1)).unwrap();
     assert_eq!(line, "EE-GAME 5000 p1 order verb=move units=4 classes=c3:1,c5:2 ids=100,101,102 at=12,-3 forced=1\n");
 }
 
 #[test]
 fn an_attack_on_a_known_and_an_unknown_target() {
-    let mut w = World::default();
-    let line =
-        order_line(Kind::AttackUnit, &Fake(vec![i(1, 7), b(2, true), b(3, true)]), &mut w, 1, player(3)).unwrap();
+    let w = World::default();
+    let line = order_line(Kind::AttackUnit, &Fake(vec![i(1, 7), b(2, true), b(3, true)]), &w, 1, player(3)).unwrap();
     assert_eq!(line, "EE-GAME 1 p3 order verb=convert units=0 classes=- ids=- target=7:c12:p2@30,40 queued=1\n");
-    let line = order_line(Kind::RepairUnit, &Fake(vec![i(1, 0)]), &mut w, 1, player(3)).unwrap();
-    assert!(line.ends_with(" target=0:-\n"), "{line}");
+    for id in [0, -1, i32::MIN, i32::MAX] {
+        let line = order_line(Kind::RepairUnit, &Fake(vec![i(1, id)]), &w, 1, player(3)).unwrap();
+        assert!(line.ends_with(&format!(" target={id}:-\n")), "{line}");
+    }
 }
 
 #[test]
 fn research_of_a_unit_is_training_and_not_the_group() {
-    let mut w = World { group: vec![Some((1, 9))], makes: Some(44) };
+    let mut w = World { group: vec![Some(member(1, 9))], makes: Some(ClassId::new(44)) };
     let m = Fake(vec![i(1, 7), i(2, 600), b(3, true)]);
-    let line = order_line(Kind::ResearchTechnology, &m, &mut w, 2, player(1)).unwrap();
+    let line = order_line(Kind::ResearchTechnology, &m, &w, 2, player(1)).unwrap();
     assert_eq!(line, "EE-GAME 2 p1 order verb=train target=7:c12:p2@30,40 class=c44 times=5\n");
     w.makes = None;
     let line =
-        order_line(Kind::BuildWall, &Fake(vec![pt(1, 1.0, 2.0), pt(2, 3.0, 4.0), i(3, 9)]), &mut w, 2, player(1))
-            .unwrap();
+        order_line(Kind::BuildWall, &Fake(vec![pt(1, 1.0, 2.0), pt(2, 3.0, 4.0), i(3, 9)]), &w, 2, player(1)).unwrap();
     assert_eq!(line, "EE-GAME 2 p1 order verb=wall units=1 classes=c1:1 ids=9 tech=t9 at=1,2 at=3,4\n");
 }
 
 #[test]
 fn improvement_orders_name_the_stat_and_preserve_the_wire_index() {
-    let mut w = World::default();
+    let w = World::default();
     for (kind, name) in [(11, "range"), (9, "hit_points"), (13, "unknown")] {
         let m = Fake(vec![i(1, 7), i(2, kind)]);
-        let line = order_line(Kind::ImproveUnit, &m, &mut w, 5000, player(2)).unwrap();
+        let line = order_line(Kind::ImproveUnit, &m, &w, 5000, player(2)).unwrap();
         assert_eq!(
             line,
             format!("EE-GAME 5000 p2 order verb=improve target=7:c12:p2@30,40 improvement={kind} stat={name}\n")
@@ -104,13 +113,13 @@ fn improvement_orders_name_the_stat_and_preserve_the_wire_index() {
 
 #[test]
 fn other_messages_are_not_logged() {
-    assert!(order_line(Kind::Chat, &Fake(vec![]), &mut World::default(), 0, player(1)).is_none());
+    assert!(order_line(Kind::Chat, &Fake(vec![]), &World::default(), 0, player(1)).is_none());
 }
 
 #[test]
 fn ids_stop_after_24() {
-    let mut w = World { group: (0..26).map(|k| Some((1, k))).collect(), makes: None };
-    let s = units(&mut w);
+    let w = World { group: (0..26).map(|k| Some(member(1, k))).collect(), makes: None };
+    let s = units(&w);
     assert!(s.starts_with(" units=26 classes=c1:26 ids=0,1,"), "{s}");
     assert!(s.ends_with(",22,23,..."), "{s}");
 }
@@ -118,14 +127,14 @@ fn ids_stop_after_24() {
 #[test]
 fn a_selection_is_logged_when_it_changes() {
     let mut last = Vec::new();
-    let mut w = World { group: vec![Some((2, 5))], makes: None };
+    let mut w = World { group: vec![Some(member(2, 5))], makes: None };
     assert_eq!(
-        select_line(&mut last, player(1), &units(&mut w), 9).unwrap(),
+        select_line(&mut last, player(1), &units(&w), 9).unwrap(),
         "EE-GAME 9 p1 select units=1 classes=c2:1 ids=5\n"
     );
-    assert!(select_line(&mut last, player(1), &units(&mut w), 10).is_none());
+    assert!(select_line(&mut last, player(1), &units(&w), 10).is_none());
     w.group.clear();
-    assert!(select_line(&mut last, player(1), &units(&mut w), 11).is_some());
+    assert!(select_line(&mut last, player(1), &units(&w), 11).is_some());
 }
 
 #[test]
@@ -171,9 +180,9 @@ fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
         .alloc(crate::world::Group { units: vec![handle, UnitHandle::fixture(999)], ..Default::default() });
     let mut player = crate::world::Player::new();
     player.objects.active_group = Some(group);
-    let mut game = Game { world: &world, player: PlayerView::from_player(&player) };
-    assert_eq!(game.group_units(), vec![Some((44, 74)), None]);
-    assert_eq!(game.target(91), Some((44, 0, 5, 8)));
+    let game = Game { world: &world, player: PlayerView::from_player(&player) };
+    assert_eq!(game.group_units(), vec![Some(member(44, 74)), None]);
+    assert_eq!(game.target(SavedUnitId::new(91)), Some(Target { class: ClassId::new(44), owner: None, tile: (5, 8) }));
     world.groups_mut().remove(group);
     assert!(Game { world: &world, player: PlayerView::from_player(&player) }.group_units().is_empty());
 }
@@ -203,4 +212,12 @@ fn the_physics_log_keeps_selection_and_order_framing_separate() {
     assert!(render(&mut world, &human, Framing::Selection).is_none());
     human.kind.kind = Computer;
     assert!(render(&mut world, &human, Framing::Command).is_none());
+}
+
+#[test]
+fn missing_members_keep_their_place_in_the_id_limit() {
+    let mut group = vec![None; 23];
+    group.extend([Some(member(3, u32::MAX)), Some(member(5, 7))]);
+    let w = World { group, makes: None };
+    assert_eq!(units(&w), " units=25 classes=c3:1,c5:1 ids=4294967295,...");
 }
