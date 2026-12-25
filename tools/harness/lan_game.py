@@ -30,8 +30,8 @@ others must go on; summary.json has how long it stood still (`stalls`). There it
 staging room instead, before the launch.
 With --close-window the joiner or the host of two closes its window, in the room or in play, and its program must end
 within 2 s, also when the other one answers nothing; --lost-client leaves and --lost-host leaves check that too.
-With --lost-host a third player joins, and the host leaves the running game: its window is closed (`leaves`) or it uses
-Exit game (`exits`). One of the two others must become the host, and an order of the other must run at both.
+With --lost-host a third player joins. The host closes its window (`leaves`), uses Exit game (`exits`) or dies
+without warning (`crash`). One of the two others must become the host, and an order of the other must run at both.
 With --dialogue migration the host closes its window during a cinematic. Check that it ends on departure and
 that the new host alone can skip the next one. Compare both remaining players' checksums throughout.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
@@ -1312,7 +1312,7 @@ LOST_HOST_WAIT = 240    # the others may take this long to find a new host: 80 s
 
 
 def lost_host(a, host, joiner, third, summary):
-    """The host leaves the running game: its window is closed, or it leaves by the pause menu. One of the other two must
+    """The host leaves the running game, with or without warning. One of the other two must
     become the host and the other its client, in a game that both play on: an order of the new client must run at both.
     summary.json has what each saw, second by second (`seen`), whatever the outcome."""
     fg, ends = fixture_game, (joiner, third)
@@ -1330,6 +1330,16 @@ def lost_host(a, host, joiner, third, summary):
         fg.press(host, None, GAME, 'hud_options', (PAUSE,), 'the pause menu to leave')
         fg.press(host, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'the question of Exit game')
         fg.click_widget(host, None, fg.MESSAGE_BOX, 'ok', 'leaves the running game')
+    elif a.lost_host == 'crash':
+        # Kill only this fixture's own host. It cannot send a goodbye
+        # or finish a part-way broadcast to the other two processes.
+        host.check_alive()
+        host.proc.kill()
+        code = host.proc.wait(10)
+        if code != -signal.SIGKILL:
+            raise RuntimeError(f'the host exited unexpectedly with code {code}')
+        summary['killed_host'] = host.proc.pid
+        host.note('KILLED in the running game')
     else:
         closed = Closed(host)
         host.note('CLOSED in the running game')
@@ -2133,7 +2143,7 @@ def exercise_lan(a, info=None):
     finally:
         for g in ends:
             g.stop()
-        fixture_driver.fail_on_exit(summary, ends)
+        fixture_driver.fail_on_exit(summary, [g for g in ends if g.proc.pid != summary.get('killed_host')])
         try:
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
@@ -2236,9 +2246,9 @@ def main():
                     help='with --lost-client: the joiner is lost from the running game; it stops answering (silent), its '
                          'window is closed (leaves), it leaves by the pause menu, resigned before or not, or it alone '
                          'changes a unit and is removed as out of sync (desync)')
-    ap.add_argument('--lost-host', choices=('leaves', 'exits'),
-                    help='a third player joins, and the host leaves the running game: its window is closed, or it uses '
-                         'Exit game; one of the others must become the host of the game they play on (POSIX)')
+    ap.add_argument('--lost-host', choices=('leaves', 'exits', 'crash'),
+                    help='a third player joins. The host closes its window, uses Exit game or dies without warning. '
+                         'The other players must continue with a new host (POSIX)')
     ap.add_argument('--close-window', metavar='WHERE-WHO[-silent]',
                     choices=[f'{where}-{who}{silent}' for where in ('room', 'play') for who in ('joiner', 'host')
                              for silent in ('', '-silent')],
@@ -2291,6 +2301,8 @@ def main():
         ap.error('--lost-client is a run of its own')
     if a.lost_in_play and a.lost_client in (None, 'kicked') or a.lost_client in ('exits', 'resigns', 'desync') and not a.lost_in_play:
         ap.error('--lost-in-play goes with --lost-client silent, leaves, exits, resigns or desync, the last three only with it')
+    if a.lost_host == 'crash':
+        a.checksums = a.checksums or 1
     if a.lost_host and (a.lobby_only or a.leave_launch or a.lost_client or a.share_file or a.return_via_summary
                         or a.joiner_orders or a.desync_check):
         ap.error('--lost-host is a run of its own')
