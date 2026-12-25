@@ -17,6 +17,7 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
 use crate::ids::{ClassId, GoalId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -1890,8 +1891,7 @@ struct SaveCtx<'a> {
     cp: Cp<'a>,
     placement: Option<Arc<EeCpPlacementObj>>,
     open: bool,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 }
 
 impl save::Sections for SaveCtx<'_> {
@@ -1909,10 +1909,10 @@ impl save::Sections for SaveCtx<'_> {
         self.placement = self.cp.notify(LoadTown(self.cp.me(), tile), sim_world);
     }
     fn load_center(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32 {
-        pg::center_load_in(&self.cp, file, (self.major, self.minor), sim_world)
+        pg::center_load_in(&self.cp, file, self.version, sim_world)
     }
     fn save_center(&mut self, file: &mut SaveFile, index: usize, sim_world: &mut crate::World) -> i32 {
-        pg::center_save_at_in(&self.cp, index, file, (self.major, self.minor), sim_world)
+        pg::center_save_at_in(&self.cp, index, file, self.version, sim_world)
     }
 }
 
@@ -1954,10 +1954,11 @@ impl<'a> ComputerArchive<'a> {
         let Self { cp, player } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+        let version = SaveVersion::new(major, minor);
         let (now, snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut c = SaveCtx { owner, cp, placement, open: file.is_open(), major, minor };
+        let mut c = SaveCtx { owner, cp, placement, open: file.is_open(), version };
         let mut sf = SaveFile::new(file);
-        save::save(&mut c, &mut sf, &snapshot, major, minor, now, r, sim_world)
+        save::save(&mut c, &mut sf, &snapshot, version, now, r, sim_world)
     }
 
     /// Load the computer block after the player. The favourites, history and running values are
@@ -1966,15 +1967,16 @@ impl<'a> ComputerArchive<'a> {
         let Self { cp, player } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+        let version = SaveVersion::new(major, minor);
         let mut loaded = EeCpLoaded::default();
         let open = file.is_open();
         let mut sf = SaveFile::new(file);
         // File operations call the live placement and centre handlers. Never borrow
         // the world across them, and retain their changes even on a partial load.
         let (_, mut snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut c = SaveCtx { owner, cp, placement, open, major, minor };
-        let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded, sim_world);
-        let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
+        let mut c = SaveCtx { owner, cp, placement, open, version };
+        let r = save::load(&mut c, &mut sf, &mut snapshot, version, r, &mut loaded, sim_world);
+        let change = save::LoadedPlayer { player, snapshot, loaded, live: version.has(SaveFeature::LiveState) };
         c.cp.notify(change, sim_world);
         r
     }

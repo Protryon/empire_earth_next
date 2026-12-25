@@ -23,6 +23,7 @@ use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
 use crate::ids::{ClassId, PlayerHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 /// The file transfers x before y, stopping on error. Keep a partially
 /// loaded town, including the value returned by the failing transfer.
 pub(crate) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool) -> i32 {
@@ -143,15 +144,22 @@ fn restored_fields(
     Some(&mut p.computer_mut()?.fields)
 }
 
-/// The save versions' predicates (ee/EESaveGameFiles.h).
-pub fn has_live_state(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= 254
+/// Only the original computer blocks and the Lua-only layout have readers.
+/// Intermediate saves contain the retired managers with additional fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ComputerLayout {
+    Retail,
+    Lua,
 }
-pub fn has_running_state(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= 256
-}
-pub fn has_lua_only_computers(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= 281
+
+fn layout(version: SaveVersion) -> Option<ComputerLayout> {
+    if (SaveVersion::minor(229)..=SaveVersion::minor(EE_CP_LEGACY_LAST_VERSION)).contains(&version) {
+        Some(ComputerLayout::Retail)
+    } else if version >= SaveVersion::minor(281) {
+        Some(ComputerLayout::Lua)
+    } else {
+        None
+    }
 }
 
 /// A field's `FSFile` overload: 4-byte `long`/`unsigned long`, `float`, `bool`.
@@ -357,42 +365,37 @@ pub(crate) fn overlay_current(snapshot: &mut EeCpFields, saved: &EeCpFields) {
 
 /// `EEComputerPlayer::Load` after `EEPlayer::Load` (whose result is `r`): the refusals, the managers' blocks (or a
 /// retail file's legacy blocks), the fields, the centres, the history; `out` gets the running state.
-#[allow(clippy::too_many_arguments)]
 pub fn load(
     sections: &mut impl Sections,
     f: &mut SaveFile<'_>,
     p: &mut EeCpFields,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     r: i32,
     out: &mut EeCpLoaded,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let mut r = r;
     *out = EeCpLoaded::default();
-    // only the original's last two blocks load (from 0.229: the Learning Campaign's scenarios are 0.231 files)
-    if r == OK && major == 0 && minor < 0xe5 {
-        return FAILED;
+    if r != OK {
+        return r;
     }
-    let legacy = major == 0 && minor <= EE_CP_LEGACY_LAST_VERSION;
-    if r == OK && !legacy && !has_lua_only_computers(major, minor) {
-        return FAILED;
-    }
-    // the combat manager's block: a retail file's (skipped); none since stage 6 (the empty EECPCombatManager wrote
-    // nothing; deleted in the AI Thread cluster's round 2)
-    if r == OK && legacy {
-        r = legacy_load::skip_combat_manager(f, major, minor);
-    }
-    if r == OK && legacy {
-        let mut tile = sections.town_tile();
-        r = legacy_load::skip_civilization_manager(f, major, minor, &mut tile);
-        sections.set_town_tile(tile, sim_world);
-        if r == OK {
-            r = legacy_load::skip_exploration_manager(f, major, minor);
+    let mut r = match layout(version) {
+        None => return FAILED,
+        Some(ComputerLayout::Retail) => {
+            let r = legacy_load::skip_combat_manager(f, version);
+            if r != OK {
+                return r;
+            }
+            // A partial read still publishes the town tile before reporting the error.
+            let mut tile = sections.town_tile();
+            let r = legacy_load::skip_civilization_manager(f, version, &mut tile);
+            sections.set_town_tile(tile, sim_world);
+            if r != OK {
+                return r;
+            }
+            legacy_load::skip_exploration_manager(f, version)
         }
-    } else if r == OK {
-        r = sections.load_placement(f, sim_world); // (stage 6: the managers' block is the town centre tile)
-    }
+        Some(ComputerLayout::Lua) => sections.load_placement(f, sim_world),
+    };
     seg_a!(load_fields, f, r, p);
     load_fields!(f, r, p; is_enable_time_set);
     seg_b!(load_fields, f, r, p);
@@ -433,18 +436,18 @@ pub fn load(
     }
     seg_f!(load_fields, f, r, p);
     // (0.229-0.231, the original's seventh block: the same fields up to here, without these four)
-    if major > 0 || minor >= 0xe8 {
+    if version >= SaveVersion::minor(0xe8) {
         seg_g!(load_fields, f, r, p);
     }
-    if major > 0 || minor >= 0xec {
+    if version >= SaveVersion::minor(0xec) {
         seg_h!(load_fields, f, r, p);
     }
-    if major > 0 || minor >= 0xed {
+    if version >= SaveVersion::minor(0xed) {
         seg_i!(load_fields, f, r, p);
     }
     out.favorites_ok = r == OK;
     // port (0.256): the running values the original saved otherwise or not at all, put back at the first tick
-    if r == OK && has_running_state(major, minor) {
+    if r == OK && version.has(SaveFeature::RunningState) {
         let mut v = EeCpLoaded { favorites_ok: true, ..Default::default() };
         let mut word = 0i32;
         (r, word) = f.read_long(word);
@@ -474,13 +477,11 @@ pub fn load(
 /// `EEComputerPlayer::Save` after `EEPlayer::Save` (whose result is `r`): the managers' blocks, the fields (the
 /// enable-time flag as false, the next attack and expansion times relative to `game_time`), the centres, the
 /// history and the running state.
-#[allow(clippy::too_many_arguments)]
 pub fn save(
     sections: &mut impl Sections,
     f: &mut SaveFile<'_>,
     p: &EeCpFields,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     game_time: u32,
     r: i32,
     sim_world: &mut crate::World,
@@ -530,7 +531,7 @@ pub fn save(
     seg_h!(save_fields, f, r, p);
     seg_i!(save_fields, f, r, p);
     // port (0.256): the running values, without changing the running game
-    if r == OK && has_running_state(major, minor) {
+    if r == OK && version.has(SaveFeature::RunningState) {
         save_fields!(f, r, p; population_cap, is_enable_time_set, regroup_pending, next_population_time, last_damaged_time);
     }
     r

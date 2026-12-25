@@ -12,6 +12,7 @@ use super::place_capture::PlacementCall;
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
 use crate::ids::{CenterHandle, ClassId, KeyIssuer, UnitHandle};
+use crate::save_versions::SaveVersion;
 
 /// `EEUnitHandle`'s none.
 pub const EE_CP_LISTS_NONE: u32 = 0xffff_ffff;
@@ -345,10 +346,12 @@ pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, active: boo
 
 /// Read a centre before listing it. A short read still contributes the
 /// partial centre and its capture words.
-pub(super) fn load(major: u32, minor: u32, f: &mut SaveFile, mut word: impl FnMut(u32)) -> (i32, CpCenter) {
+pub(super) fn load(version: SaveVersion, f: &mut SaveFile, mut word: impl FnMut(u32)) -> (i32, CpCenter) {
     let mut c = new_center();
-    word(major);
-    word(minor);
+    word(version.major);
+    word(version.minor);
+    // Resource centres have always selected their active flag by minor alone.
+    let minor = version.minor;
     let r = rc::load_into(f, minor, &mut c);
     word(r as u32);
     word(c.units.len() as u32);
