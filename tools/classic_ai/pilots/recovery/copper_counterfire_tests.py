@@ -15,6 +15,11 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_single_tower_death_writes_a_numeric_worker_count(self):
+        lost = "EE-AI 50 p1 cp unit.death unit=infantry id=3 killer=2:b_guard_tower_middle:t"
+        result = cf.combat([lost], 1, 80)
+        self.assertEqual((result["fallen"], str(result["fallen_workers"])), (1, "0"))
+
     def test_longer_games_require_the_right_seat_and_the_right_kind_of_timeout(self):
         b, c = (Path("a"), Path("b")), (Path("late1"), Path("late2"))
         a = dict(seed=2, seat=2, offset=0, policy="home", sample_ms=8, result="win")
@@ -87,6 +92,11 @@ class Combat(unittest.TestCase):
             original, changed = cf.policies(base, "safeplant", ("siege.lua",), 5, False, True)
             self.assertEqual(original, ("units.lua", "siege.lua"))
             self.assertEqual(original, changed)
+        parts = ("siege.lua", "lib/groups.lua")
+        original, changed = cf.policies("scopepost", "standoff", parts, 5, False, True)
+        self.assertEqual(changed, original + ("lib/groups.lua",))
+        with self.assertRaisesRegex(ValueError, "existing siege module"):
+            cf.policies("standoff", "other", parts, 5, False, True)
         for base, names, start in (("livegun", ("siege.lua",), False),
                                    ("bothorders", ("lib/groups.lua",), False),
                                    ("safeplant", ("siege.lua", "army.lua"), False),
