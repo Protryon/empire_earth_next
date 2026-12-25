@@ -1,0 +1,29 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1787,6 +1787,26 @@
+                 and muster(g) >= 12
+             if release then
+                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
++                -- A newer siege weapon may already be free after an
++                -- advance. Collect it before cancelling the old slots.
++                if view.era >= ERA.bronze and view.era <= ERA.industrial and U.hire_for_jobs(memory) then
++                    local replacements = {}
++                    for _, slot in ipairs(g.slots) do
++                        if TAC.SIEGE[slot.c] and slot.asked then
++                            for _, u in ipairs(list) do
++                                if not used[u.id] and TAC.SIEGE[u.type]
++                                        and cls(u.type).epoch >= cls(slot.c).epoch then
++                                    used[u.id] = true
++                                    replacements[#replacements+1] = u.id
++                                    print(string.format("classic_lua battery.join id=%d need=%s use=%s unit=%d",
++                                        g.id, slot.c, u.type, u.id))
++                                    break
++                                end
++                            end
++                        end
++                    end
++                    if #replacements > 0 then G.add(mem, g, replacements) end
++                end
+             end
+             if expired or release then
+                 -- Cancel: the open slots go, and one production order each with them

@@ -1,0 +1,42 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2860,6 +2860,39 @@
+                         all = false
+                     end
+                 end
++                -- A newly assigned catapult may be fighting at the factory while the escort waits here.
++                if not all and not g.air and not g.sea and g.mission == 2 and g.task == "defend"
++                        and view.era >= ERA.bronze and view.era <= ERA.industrial and U.hire_for_jobs(memory)
++                        and rx >= 0 and view.time - g.phase_t < 20000 and view.time >= (g.next_recall or 0) then
++                    local home, escorts, strays = 0, {}, {}
++                    for _, id in ipairs(g.units) do
++                        local u = R.unit(id)
++                        if u and not u.inside and u.player == ai.me() then
++                            local here = d2(rx, ry, u.x, u.y) <= 144
++                            if not TAC.SIEGE[u.type] then
++                                escorts[#escorts+1] = u
++                                if here then home = home + 1 end
++                            elseif not here and (u.action == "attack" or u.action == "idle") then
++                                strays[#strays+1] = u
++                            end
++                        end
++                    end
++                    if home >= 6 then
++                        for _, u in ipairs(strays) do
++                            local near = false
++                            for _, e in ipairs(escorts) do
++                                if d2(u.x, u.y, e.x, e.y) <= 16 then near = true; break end
++                            end
++                            if not near and ai.reach(u.x, u.y, rx, ry)
++                                    and ai.move({u.id}, rx, ry, {forced=true}) == "ok" then
++                                print(string.format("classic_lua army.recall id=%d unit=%d at=%d,%d home=%d,%d escorts=%d action=%s",
++                                    g.id, u.id, u.x, u.y, rx, ry, home, u.action))
++                                g.aims[u.id] = nil
++                                g.next_recall = view.time + 8000
++                            end
++                        end
++                    end
++                end
+                 if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0 then
+                     g.phase = "task"
+                     assign_task(view, memory, g)

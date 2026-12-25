@@ -87,16 +87,44 @@ class Decisions(unittest.TestCase):
 
     def test_forest_draw_precedes_any_fallback(self):
         row = self.b | dict(policy="coastTimber", original="gather a=528 result=ok", changed="move n=1")
-        self.assertEqual(d.event(row), d.HOOKS["forest"])
+        for name in ("coastTimber", "treeLocal", "treePath"):
+            self.assertEqual(d.event(row | dict(policy=name)), d.HOOKS["forest"])
         name, hook = d.event(row)
         src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()
         self.assertIn(b"if view.time == 16288208", d.alter(src, hook, 16288208, 5))
         with self.assertRaises(ValueError):
             d.event(row | dict(original="gather a=528 result=denied"))
 
+    def test_recall_keeps_the_single_gun_order(self):
+        row = dict(policy="gunRecall", original="attack n=1 result=ok", changed="move n=1 result=ok")
+        self.assertEqual(d.event(row), d.HOOKS["march"])
+        for cmd in ("attack n=1 result=ok", "move n=1 result=refused", "move n=2 result=ok"):
+            with self.assertRaisesRegex(ValueError, "one engine"):
+                d.event(row | dict(changed=cmd))
+
+    def test_wall_screen_draws_after_attack(self):
+        for name in ("wallEarly", "wallCover", "wallArchers"):
+            row = dict(policy=name, changed="attack n=4 a=8 result=ok")
+            self.assertEqual(d.event(row), d.HOOKS["march"])
+            with self.assertRaisesRegex(ValueError, "worker at the wall"):
+                d.event(row | dict(changed="move n=4 a=8 result=ok"))
+
+    def test_breach_repeats_the_same_move_with_an_escort(self):
+        a = "move n=2 a=11 b=2 first=5 result=ok"
+        b = a.replace("n=2", "n=14")
+        row = dict(policy="passLine", original=a, changed=b)
+        self.assertEqual(d.event(row), d.HOOKS["march"])
+        for cmd in (a, b.replace("move", "attack"), b.replace("ok", "blocked"),
+                    b.replace("a=11", "a=12"), b.replace("first=5", "first=7")):
+            with self.assertRaises(ValueError):
+                d.event(row | dict(changed=cmd))
+
     def test_march_replays_the_actual_move(self):
         row = self.b | dict(policy="paidField", original="move n=3 result=ok", changed="move n=2 result=ok")
         name, hook = d.event(row)
+        for policy in ("groupBattery", "escortRatio", "marchPair", "pairDirect"):
+            self.assertEqual(d.event(row | dict(policy=policy, changed="train n=1 result=ok")),
+                             d.HOOKS["march"])
         src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()
         self.assertIn(hook.encode()+b"    if view.time == 211", d.alter(src, hook, 211, 1))
         with self.assertRaises(ValueError):

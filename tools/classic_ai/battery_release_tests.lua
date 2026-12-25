@@ -1,0 +1,185 @@
+-- Exercise release and cancellation through the real slot filler.
+package.path = "data/ai/?.lua;" .. package.path
+local Army = dofile(arg[1] or "data/ai/classic_lua/army.lua")
+local ERA = require("lib.era")
+local U = require("classic_lua.units")
+local function capture(fn, name, substitute)
+    for i = 1, math.huge do
+        local key, old = debug.getupvalue(fn, i)
+        assert(key, name)
+        if key == name then
+            if substitute then debug.setupvalue(fn, i, substitute) end
+            return old
+        end
+    end
+end
+local fill = capture(Army.step, "fill_requests")
+local cat, treb, cannon = "gun_siege04_catapult", "gun_siege06_trebuchet", "gun_siege07_basilisk_cannon"
+local age = {[cat]=3, [treb]=5, [cannon]=6}
+local queue, taken, pool, cancelled, orders, blocked, inside
+local view = {era=ERA.bronze, time=180000, town_x=8, town_y=1}
+local memory = {t={personality={demand_split=true}}}
+local function reset()
+    queue, taken, pool, cancelled, orders, blocked, inside = {}, {}, {}, 0, 0, false, {}
+    memory.army = {groups={}}
+    view.time = 180000
+end
+local function group(key, wanted, guns)
+    local g = {id=key, role="army", mission=2, units={}, slots={}, phase="wait",
+        state="arrived", phase_t=0, deadline=600000, aims={}}
+    for i=1,12 do g.units[i] = key*100+i end
+    for i=1,guns or 0 do g.units[i] = g.units[i]+500 end
+    for _, name in ipairs(wanted) do g.slots[#g.slots+1] = {c=name, asked=true} end
+    memory.army.groups[key] = g
+    return g
+end
+ai = {}
+function ai.keys(t)
+    local keys = {}
+    for key in pairs(t) do keys[#keys+1] = key end
+    table.sort(keys)
+    return keys
+end
+function ai.class(name) return {epoch=age[name]} end
+function ai.me() return 1 end
+function ai.seen() return blocked and {55} or {} end
+function ai.get(ids)
+    local c = {id={}, player={}, type={}, inside={}}
+    for i, id in ipairs(ids) do
+        c.id[i], c.player[i], c.type[i] = id, 1, id>500 and cat or "spear"
+        c.inside[i] = inside[id]
+    end
+    return c
+end
+function ai.take(ids)
+    for _, id in ipairs(ids) do
+        assert(not taken[id], "same engine assigned twice")
+        taken[id] = true
+    end
+end
+capture(fill, "free_pool", function() return {}, pool end)
+function U.in_production(_, name) return queue[name] end
+function U.cancel_request(_, _, n) cancelled = cancelled+n end
+function U.request(_, _, _, n) orders = orders+n end
+
+reset()
+local g = group(1, {cat, cat})
+fill(view, memory)
+assert(#g.slots==0 and cancelled==2 and orders==0, "unpaid requests do not extend the wait")
+
+reset()
+g = group(1, {cat, cat})
+queue[cat] = true
+local report, messages = print, {}
+print = function(line) messages[#messages+1] = line end
+fill(view, memory)
+assert(#g.slots==2 and cancelled==0 and orders==0)
+view.time = 239999
+fill(view, memory)
+print = report
+assert(#messages == 1 and messages[1] ==
+    "classic_lua army.wait_gun id=1 ready=12 guns=0 need=" .. cat .. " reason=paid")
+assert(#g.slots==2)
+view.time = 240000
+fill(view, memory)
+assert(#g.slots==0 and cancelled==2, "paid queue cannot extend the wait past four minutes")
+
+reset()
+g = group(1, {cat, cat})
+pool = {{id=90, type=cat}}
+messages = {}
+print = function(line) messages[#messages+1] = line end
+fill(view, memory)
+print = report
+assert(#messages == 1 and messages[1]:match(" reason=free$"))
+assert(#g.units==13 and taken[90] and #g.slots==1 and cancelled==0)
+pool = {}
+view.time = 181000
+fill(view, memory)
+assert(#g.slots==0 and cancelled==1 and orders==0)
+
+-- Use the surviving field roster. The original plan can be much larger.
+for _, sample in ipairs({
+    {12, 1, 0, true}, {12, 2, 0, false}, {17, 2, 0, false},
+    {18, 2, 0, false}, {18, 2, 1, false}, {21, 3, 0, false},
+    {24, 3, 0, false}, {36, 4, 0, false}, {36, 1, 0, true}
+}) do
+    reset()
+    local size, guns, shelter, wait = table.unpack(sample)
+    g = group(1, {cat}, guns)
+    for i=13,size do g.units[i] = 100+i end
+    if shelter > 0 then inside[g.units[size]] = 77 end
+    queue[cat] = true
+    fill(view, memory)
+    assert((#g.slots > 0) == wait and cancelled == (wait and 0 or 1))
+end
+
+-- The time limit does not cap the number of free guns in the party.
+reset()
+g = group(1, {cat, cat, cat, cat}, 2)
+pool = {{id=86, type=cat}, {id=87, type=cat}, {id=88, type=treb}, {id=89, type=cannon}}
+queue[cat] = true
+fill(view, memory)
+assert(#g.slots==0 and #g.units==16 and cancelled==4)
+assert(taken[86] and taken[87] and taken[88] and taken[89])
+
+reset()
+g = group(1, {cat}, 2)
+g.units[13] = 113
+inside[g.units[2]] = 77
+queue[cat] = true
+fill(view, memory)
+assert(#g.slots==1 and cancelled==0, "a garrisoned engine cannot support the march")
+
+reset()
+g = group(1, {treb, treb})
+local h = group(2, {treb})
+pool = {{id=70, type=cat}, {id=71, type="spear"}, {id=72, type=cannon}}
+local reserve = {id=4, units={72}, aims={[72]=100}}
+memory.army.groups[reserve.id] = reserve
+fill(view, memory)
+assert(#g.slots==0 and #g.units==13 and g.units[13]==72)
+assert(#reserve.units==0 and not reserve.aims[72])
+assert(not taken[70] and not taken[71] and taken[72] and #h.units==12 and cancelled==3)
+
+reset()
+g = group(1, {treb})
+pool = {{id=101, type=cannon}}
+fill(view, memory)
+assert(not taken[101] and #g.units==12, "upgrade already included in this muster")
+
+reset()
+g = group(1, {treb})
+pool = {{id=72, type=cannon}}
+g.slots[1].asked = false
+fill(view, memory)
+assert(#g.units==12 and not taken[72] and cancelled==0)
+
+for _, reason in ipairs({"island","planets","deathmatch"}) do
+    reset()
+    memory.t[reason] = true
+    g = group(1, {treb})
+    queue[treb], pool = true, {{id=72, type=cannon}}
+    fill(view, memory)
+    assert(#g.units==12 and #g.slots==0 and not taken[72])
+    memory.t[reason] = nil
+end
+for _, era in ipairs({ERA.copper, ERA.atomic_ww1}) do
+    reset()
+    view.era = era
+    g = group(1, {treb})
+    queue[treb], pool = true, {{id=72, type=cannon}}
+    fill(view, memory)
+    assert(#g.units==12 and #g.slots==0 and not taken[72])
+end
+reset()
+view.era = ERA.bronze
+g = group(1, {treb})
+pool = {{id=72, type=cannon}}
+blocked = true
+fill(view, memory)
+assert(#g.slots==1 and #g.units==12, "home defense keeps priority")
+view.time = 600000
+fill(view, memory)
+assert(#g.slots==0 and #g.units==12 and not taken[72], "expired teams keep the original deadline")
+print("Classic siege release checks passed")

@@ -1,0 +1,14 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -5019,6 +5019,11 @@
+                 if id and id ~= old and cols.player[k] == memory.me then
+                     g.units[k] = id
+                     g.aims[old] = nil
++                    if g.role == "army" and g.phase == "task" and not g.sea and not g.air then
++                        local u = ai.unit(id)
++                        print(string.format("classic_lua army.swap id=%d old=%d new=%d type=%s",
++                            g.id, old, id, u and u.type or "-"))
++                    end
+                     if g.role == "raid" or g.role == "push" then
+                         local label = g.role == "raid" and "party" or "push"
+                         print(string.format("classic_lua %s.swap id=%d old=%d new=%d", label, g.id, old, id))

@@ -19,7 +19,7 @@ local next_id = {[1] = 11, [2] = 12, [3] = 13}
 local function resolve(id)
     if view.time <= 600000 then id = next_id[id] or id end
     if owner[id] then
-        return {id = id, player = owner[id], x = 3, y = 6, hp = 80, attack = 4}
+        return {id = id, player = owner[id], x = 3, y = 6, hp = 80, attack = 4, type = "arch06_long_bow"}
     end
 end
 ai = {
@@ -48,6 +48,10 @@ local army = {groups = {
     [3] = {units = {}, aims = {}},
 }}
 local g, h = army.groups[1], army.groups[2]
+g.id, g.role, g.phase = 1, "army", "gather"
+h.id, h.role, h.phase = 2, "army", "task"
+local notes, report = {}, print
+print = function(message) notes[#notes+1] = message end
 spent = 900
 refresh(view, memory, army)
 assert(reads == 0 and g.units[1] == 1)
@@ -59,6 +63,8 @@ assert(h.units[1] == 2 and h.units[2] == 13 and h.units[3] == 4)
 assert(h.aims[2] == 9 and not h.lost)
 refresh(view, memory, army)
 assert(reads == 2)
+print = report
+assert(#notes == 1 and notes[1] == "classic_lua army.swap id=2 old=3 new=13 type=arch06_long_bow")
 -- The second group's first ID still resolves to a visible enemy after
 -- conversion. Only the upgraded soldier contributes to the group.
 local surviving, x, y, strength = members(h)

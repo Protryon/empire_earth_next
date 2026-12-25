@@ -57,7 +57,7 @@ def assess(lines, seat, opponents, seconds, end, prices):
         raise ValueError("need a positive horizon and distinct sides")
     for (ms, group), members in teams(lines, seat).items():
         stop = min(end+1, ms+seconds*1000)
-        result = march.fight(lines, seat, members, ms, stop, prices, opponents)
+        result = march.fight(lines, seat, members, ms, stop, prices, opponents, group=group)
         yield dict(group=group, march_ms=ms, observed_ms=stop-ms, size=len(members),
                    guns=sum(u in march.GUNS for u in members.values()),
                    phalanxes=sum(u == "inf04_phalanx" for u in members.values()), **result,
