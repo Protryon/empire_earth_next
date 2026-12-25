@@ -145,12 +145,6 @@ impl EePhysicsObject {
         with_requests(self, |requests| requests.taking)
     }
 
-    /// A save and a tick both serialize the input take with the snapshot.
-    /// A load already owns the destination and calls timing_snapshot_in.
-    fn timing_snapshot(&self, sim_world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
-        self.timing_snapshot_in(sim_world)
-    }
-
     /// The clock of this worker's session, all zero once another World has taken its place.
     pub(crate) fn saved(&self, world: &ee_sim::World) -> EeUnitsPhysicsSaved {
         if std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
@@ -165,16 +159,17 @@ impl EePhysicsObject {
         self.owner.inspect(std::panic::Location::caller(), |world| self.saved(world).ticks_to_process)
     }
 
-    fn timing_snapshot_in(&self, world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
+    /// Take the pending restart together with the clock, under the session's world lock.
+    fn timing_snapshot(&self, world: &mut ee_sim::World) -> ee_base::fs::Result<EeUnitsPhysicsSaved> {
         if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
-            return Err(ee_base::fs::Error::Failed.code());
+            return Err(ee_base::fs::Error::Failed);
         }
         Ok(world.physics_snapshot(self.members.restart.take()))
     }
 
-    fn install_loaded_clock(&self, world: &mut ee_sim::World, loaded: EeUnitsPhysicsSaved) -> Result<(), i32> {
+    fn install_loaded_clock(&self, world: &mut ee_sim::World, loaded: EeUnitsPhysicsSaved) -> ee_base::fs::Result<()> {
         if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
-            return Err(ee_base::fs::Error::Failed.code());
+            return Err(ee_base::fs::Error::Failed);
         }
         // Commit even on a short read. A start during RTS I/O is
         // superseded by this commit. A later start remains pending.
@@ -266,10 +261,18 @@ mod sys {
     pub fn physics_timer(_: &super::EePhysicsObject, _: super::PhysicsTimer) {
         panic!("no engine in the tests")
     }
-    pub fn physics_load(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _: &mut ee_sim::World) -> i32 {
+    pub fn physics_load(
+        _: &super::EePhysicsObject,
+        _: &mut ee_base::fs::GameFile,
+        _: &mut ee_sim::World,
+    ) -> ee_base::fs::Result<()> {
         panic!("no engine in the tests")
     }
-    pub fn physics_save(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _seed: u32) -> i32 {
+    pub fn physics_save(
+        _: &super::EePhysicsObject,
+        _: &mut ee_base::fs::GameFile,
+        _seed: u32,
+    ) -> ee_base::fs::Result<()> {
         panic!("no engine in the tests")
     }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>, _sim_world: &mut ee_sim::World) {
@@ -798,7 +801,7 @@ mod tests {
         });
         assert_eq!(store.inspect(|world| world.saved_physics()).tick_start_time, 17);
         assert_eq!(other.owner.inspect(std::panic::Location::caller(), |world| other.saved(world)).tick_start_time, 0);
-        let sample = || store.update(|world| physics.timing_snapshot_in(world)).unwrap();
+        let sample = || store.update(|world| physics.timing_snapshot(world)).unwrap();
         let snapshot = sample();
         assert_eq!((snapshot.tick_start_time, snapshot.previous_tick_start_time), (-1, -1));
         assert!(!input.pending());
@@ -817,7 +820,7 @@ mod tests {
         let physics = EePhysicsObject { shared: world.shared.clone(), ..Default::default() };
         let input = &physics.members.restart;
         input.submit(41);
-        let save = physics.timing_snapshot_in(&mut world).unwrap();
+        let save = physics.timing_snapshot(&mut world).unwrap();
         assert_eq!((save.tick_start_time, save.previous_tick_start_time, save.ticks_to_process), (41, 41, 0));
         input.submit(73);
         assert!(begin_load(&physics, &mut ee_sim::World::new()).is_err());
@@ -829,10 +832,10 @@ mod tests {
         assert!(physics.install_loaded_clock(&mut ee_sim::World::new(), loaded).is_err());
         assert!(input.pending());
         physics.install_loaded_clock(&mut world, loaded).unwrap();
-        let after = physics.timing_snapshot_in(&mut world).unwrap();
+        let after = physics.timing_snapshot(&mut world).unwrap();
         assert_eq!((after.tick_start_time, after.previous_tick_start_time), (100, 73));
         input.submit(93);
-        assert_eq!(physics.timing_snapshot_in(&mut world).unwrap().tick_start_time, 93);
+        assert_eq!(physics.timing_snapshot(&mut world).unwrap().tick_start_time, 93);
         input.submit(94);
         let mut other = ee_sim::World::new();
         other.set_loaded_seed(Some(17));
@@ -842,7 +845,7 @@ mod tests {
         other.restore_loaded_seed();
         assert_eq!(other.gameplay_seed(), 17);
         assert!(physics.reset_clock(&mut world, 111, 112));
-        let reset = physics.timing_snapshot_in(&mut world).unwrap();
+        let reset = physics.timing_snapshot(&mut world).unwrap();
         assert_eq!((reset.tick_start_time, reset.previous_tick_start_time), (111, 112));
     }
 
@@ -870,7 +873,7 @@ mod tests {
         destination.set_loaded_seed(Some(88));
         begin_load(&physics, &mut destination).unwrap();
         for len in 0..8 {
-            assert_eq!(network_counters(&mut Counters(len)), Err(17));
+            assert_eq!(network_counters(&mut Counters(len)), Err(ee_base::fs::Error::Other(17)));
         }
         destination.restore_loaded_seed();
         assert_eq!(destination.gameplay_seed(), 77);

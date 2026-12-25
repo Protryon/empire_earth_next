@@ -49413,3 +49413,13 @@ partway through a single broadcast exposed the difference. The first bad tick st
 state and units, with four inputs on one side and none on the other. The host turns the other player
 into an observer and the fixture used to wait for movement for four minutes. The check now compares
 the logs at the loss of the seat. See [the two delivery orders](docs/progress/rust-game1.md#losing-part-of-the-last-turn-25-december-2026).
+
+## Restarting the physics timer concealed a failed load (2026-12-25)
+
+A truncated record read with the timer stopped gave end of file. Reading the same bytes with a running
+timer gave success, because the restart overwrote the first error. Both cases now report the read error.
+A running timer still restarts and its debt is cleared, even after a partial read.
+
+A record can also have a zero millisecond interval. The platform timer uses a minimum of one millisecond,
+but the worker divided elapsed time by the original zero to count missed ticks. The worker now applies the
+same minimum for that division. The value written back to the saved record stays unchanged.
