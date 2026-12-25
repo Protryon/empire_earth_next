@@ -1,6 +1,7 @@
 //! Form 11 built in, for the tests without `Data/db`.
 
 use super::*;
+use crate::hud::resource::Resource;
 
 impl Form11Db {
     /// Faithful built-in form 11 definition for unit tests when `Data/db/` is not on disk.
@@ -30,7 +31,7 @@ impl Form11Db {
 
         let mut backgrounds = vec![
             bg_tile(
-                BG_UNIT_INFO_TRANSLUCENT,
+                Background::UnitInfo,
                 1,
                 [0.0, 0.7208, 0.17, 0.9417],
                 "ingamebackground_01b",
@@ -39,9 +40,9 @@ impl Form11Db {
                 3.7857,
                 false,
             ),
-            bg_solid(BG_MINIMAP_LEFT, 1, [0.83125, 0.7233, 0.83875, 0.9417], [0, 0, 0, 255], true),
+            bg_solid(Background::MinimapLeft, 1, [0.83125, 0.7233, 0.83875, 0.9417], [0, 0, 0, 255], true),
             bg_tile(
-                BG_NO_UNIT_INFO,
+                Background::NoUnitInfo,
                 1,
                 [0.0, 0.9042, 0.175, 0.9417],
                 "ingamebackground_01a",
@@ -50,12 +51,19 @@ impl Form11Db {
                 1.0227,
                 true,
             ),
-            bg_solid(BG_MINIMAP_TOP, 1, [0.8381, 0.7233, 1.0, 0.7258], [0, 0, 0, 255], true),
-            bg_solid(BG_MINIMAP_RIGHT, 1, [0.99875, 0.7258, 1.0, 0.9392], [0, 0, 0, 255], true),
-            bg_solid(BG_MINIMAP_BOTTOM, 1, [0.8381, 0.9383, 1.0, 0.9417], [0, 0, 0, 255], true),
-            bg_bmp(BG_UNIT_ICONS_LEFT, 2, [0.0, 0.9417, 0.125, 1.0], "ingamebackground_01b", [0, 70, 200, 140], true),
+            bg_solid(Background::MinimapTop, 1, [0.8381, 0.7233, 1.0, 0.7258], [0, 0, 0, 255], true),
+            bg_solid(Background::MinimapRight, 1, [0.99875, 0.7258, 1.0, 0.9392], [0, 0, 0, 255], true),
+            bg_solid(Background::MinimapBottom, 1, [0.8381, 0.9383, 1.0, 0.9417], [0, 0, 0, 255], true),
+            bg_bmp(
+                Background::UnitIconsLeft,
+                2,
+                [0.0, 0.9417, 0.125, 1.0],
+                "ingamebackground_01b",
+                [0, 70, 200, 140],
+                true,
+            ),
             bg_tile(
-                BG_UNIT_ICONS_MIDDLE,
+                Background::UnitIconsMiddle,
                 2,
                 [0.125, 0.9417, 0.375, 1.0],
                 "ingamebackground_01b",
@@ -64,9 +72,16 @@ impl Form11Db {
                 1.0,
                 true,
             ),
-            bg_bmp(BG_UNIT_ICONS_RIGHT, 2, [0.375, 0.9417, 0.5, 1.0], "ingamebackground_01b", [199, 70, -1, 140], true),
+            bg_bmp(
+                Background::UnitIconsRight,
+                2,
+                [0.375, 0.9417, 0.5, 1.0],
+                "ingamebackground_01b",
+                [199, 70, -1, 140],
+                true,
+            ),
             bg_tile(
-                BG_SAVED_GROUPS_END,
+                Background::SavedGroupsEnd,
                 2,
                 [0.5, 0.9417, 1.0, 1.0],
                 "ingamebackground_01b",
@@ -76,7 +91,7 @@ impl Form11Db {
                 true,
             ),
             bg_tile(
-                BG_TOP_BAR_TILEABLE,
+                Background::TopBar,
                 2,
                 [0.0, 0.0, 1.0, 0.0292],
                 "ingamebackground_01a",
@@ -86,7 +101,7 @@ impl Form11Db {
                 true,
             ),
             bg_bmp(
-                BG_UNIT_INFO_TOP_EDGE,
+                Background::UnitInfoTopEdge,
                 2,
                 [0.0, 0.715, 0.16, 0.7233],
                 "ingamebackground_01a",
@@ -94,7 +109,7 @@ impl Form11Db {
                 false,
             ),
             bg_bmp(
-                BG_UNIT_INFO_TOP_RIGHT,
+                Background::UnitInfoTopRight,
                 2,
                 [0.16, 0.715, 0.18625, 0.8492],
                 "ingamebackground_01a",
@@ -102,7 +117,7 @@ impl Form11Db {
                 false,
             ),
             bg_bmp(
-                BG_MINIMAP_TOP_LEFT,
+                Background::MinimapTopLeft,
                 2,
                 [0.81375, 0.715, 0.84, 0.8492],
                 "ingamebackground_01a",
@@ -110,7 +125,7 @@ impl Form11Db {
                 true,
             ),
             bg_bmp(
-                BG_MINIMAP_TOP_EDGE,
+                Background::MinimapTopEdge,
                 2,
                 [0.84, 0.715, 1.0, 0.7233],
                 "ingamebackground_01a",
@@ -118,7 +133,7 @@ impl Form11Db {
                 true,
             ),
             bg_tile(
-                BG_RESOURCE_BAR,
+                Background::ResourceBar,
                 2,
                 [0.175, 0.9042, 0.8256, 0.9417],
                 "ingamebackground_01a",
@@ -127,9 +142,9 @@ impl Form11Db {
                 1.0,
                 true,
             ),
-            bg_solid(BG_EPOCH_TRANSLUCENT, 3, [0.3125, 0.0025, 0.6881, 0.0267], [0, 0, 0, 89], true),
+            bg_solid(Background::Epoch, 3, [0.3125, 0.0025, 0.6881, 0.0267], [0, 0, 0, 89], true),
             bg_tile(
-                BG_SAVED_GROUPS,
+                Background::SavedGroups,
                 3,
                 [0.5, 0.9417, 0.8756, 1.0],
                 "ingamebackground_01a",
@@ -139,7 +154,7 @@ impl Form11Db {
                 false,
             ),
             bg_bmp(
-                BG_EPOCH_LEFT_BOOKEND,
+                Background::EpochLeftEnd,
                 3,
                 [0.2356, 0.0, 0.3125, 0.0292],
                 "ingamebackground_01a",
@@ -147,7 +162,7 @@ impl Form11Db {
                 true,
             ),
             bg_bmp(
-                BG_EPOCH_RIGHT_BOOKEND,
+                Background::EpochRightEnd,
                 3,
                 [0.6881, 0.0, 0.765, 0.0292],
                 "ingamebackground_01a",
@@ -155,7 +170,7 @@ impl Form11Db {
                 true,
             ),
             bg_bmp(
-                BG_UNIT_INFO_BOTTOM_RIGHT,
+                Background::UnitInfoBottomRight,
                 3,
                 [0.16, 0.8492, 0.18625, 0.9417],
                 "ingamebackground_01a",
@@ -163,33 +178,68 @@ impl Form11Db {
                 false,
             ),
             bg_bmp(
-                BG_MINIMAP_BOTTOM_LEFT,
+                Background::MinimapBottomLeft,
                 3,
                 [0.81375, 0.8492, 0.84, 0.9417],
                 "ingamebackground_01a",
                 [92, 0, 52, 112],
                 true,
             ),
-            bg_bmp(BG_ICON_STONE, 4, [0.3956, 0.9125, 0.4288, 0.9417], "ingamebackground_01a", [95, 0, 147, 35], true),
-            bg_bmp(BG_ICON_GOLD, 4, [0.5056, 0.9125, 0.5388, 0.9417], "ingamebackground_01a", [147, 0, 199, 35], true),
-            bg_bmp(BG_ICON_WOOD, 4, [0.2913, 0.9125, 0.3244, 0.9417], "ingamebackground_01a", [199, 0, 251, 35], true),
-            bg_bmp(BG_ICON_FOOD, 4, [0.1875, 0.9125, 0.2206, 0.9417], "ingamebackground_01a", [95, 35, 147, 70], true),
-            bg_bmp(BG_ICON_IRON, 4, [0.6113, 0.9125, 0.6444, 0.9417], "ingamebackground_01a", [147, 35, 199, 70], true),
             bg_bmp(
-                BG_ICON_POPULATION,
+                Background::Stone,
+                4,
+                [0.3956, 0.9125, 0.4288, 0.9417],
+                "ingamebackground_01a",
+                [95, 0, 147, 35],
+                true,
+            ),
+            bg_bmp(
+                Background::Gold,
+                4,
+                [0.5056, 0.9125, 0.5388, 0.9417],
+                "ingamebackground_01a",
+                [147, 0, 199, 35],
+                true,
+            ),
+            bg_bmp(
+                Background::Wood,
+                4,
+                [0.2913, 0.9125, 0.3244, 0.9417],
+                "ingamebackground_01a",
+                [199, 0, 251, 35],
+                true,
+            ),
+            bg_bmp(
+                Background::Food,
+                4,
+                [0.1875, 0.9125, 0.2206, 0.9417],
+                "ingamebackground_01a",
+                [95, 35, 147, 70],
+                true,
+            ),
+            bg_bmp(
+                Background::Iron,
+                4,
+                [0.6113, 0.9125, 0.6444, 0.9417],
+                "ingamebackground_01a",
+                [147, 35, 199, 70],
+                true,
+            ),
+            bg_bmp(
+                Background::Population,
                 4,
                 [0.72, 0.9125, 0.7531, 0.9417],
                 "ingamebackground_01a",
                 [199, 35, 251, 70],
                 true,
             ),
-            bg_solid(BG_UNIT_BEHAVIOR, 5, [0.1806, 0.7442, 0.3406, 0.7975], [0, 0, 0, 153], false),
-            bg_solid(BG_FORMATION, 5, [0.2206, 0.7442, 0.5406, 0.7975], [0, 0, 0, 153], false),
+            bg_solid(Background::Behaviors, 5, [0.1806, 0.7442, 0.3406, 0.7975], [0, 0, 0, 153], false),
+            bg_solid(Background::Formations, 5, [0.2206, 0.7442, 0.5406, 0.7975], [0, 0, 0, 153], false),
         ];
-        backgrounds.sort_by_key(|b| (b.priority, b.id));
+        backgrounds.sort_by_key(|b| (b.priority, b.id.number()));
 
-        let btn = |index, rect_frac, tex: &str, norm_uv, press_uv| ControlDef {
-            index,
+        let btn = |control, rect_frac, tex: &str, norm_uv, press_uv| ControlDef {
+            control,
             role: ControlRole::Button,
             rect_frac,
             normal: Some(cut(tex, norm_uv)),
@@ -205,8 +255,8 @@ impl Form11Db {
             fit_text: false,
             blocks_world_clicks: true,
         };
-        let lbl = |index, rect_frac, align, backdrop, blocks| ControlDef {
-            index,
+        let lbl = |control, rect_frac, align, backdrop, blocks| ControlDef {
+            control,
             role: ControlRole::Label,
             rect_frac,
             normal: None,
@@ -224,21 +274,21 @@ impl Form11Db {
         };
 
         let mut controls = vec![
-            btn(CTL_DIPLOMACY, [0.0469, 0.0, 0.0856, 0.0283], "topbuttons", [14, 1, 76, 35], [103, 1, 165, 35]),
-            btn(CTL_CHAT, [0.9581, 0.0, 0.9969, 0.0283], "topbuttons", [14, 176, 76, 210], [103, 176, 165, 210]),
-            btn(CTL_OPTIONS, [0.0031, 0.0, 0.0419, 0.0283], "topbuttons", [14, 71, 76, 105], [103, 71, 165, 105]),
-            btn(CTL_CIV_BUILDER, [0.0906, 0.0, 0.1263, 0.0283], "topbuttons", [14, 36, 76, 70], [103, 36, 165, 70]),
-            lbl(CTL_FOOD, [0.2238, 0.9142, 0.275, 0.9375], TextAlign::Left, None, true),
-            lbl(CTL_WOOD, [0.33, 0.9142, 0.3813, 0.9375], TextAlign::Left, None, true),
-            lbl(CTL_STONE, [0.4369, 0.9142, 0.4881, 0.9375], TextAlign::Left, None, true),
-            lbl(CTL_GOLD, [0.5438, 0.9142, 0.595, 0.9375], TextAlign::Left, None, true),
-            lbl(CTL_IRON, [0.65, 0.9142, 0.7013, 0.9375], TextAlign::Left, None, true),
-            lbl(CTL_HELP_INFO, [0.0, 0.9733, 1.0, 1.0], TextAlign::Left, None, true),
-            lbl(CTL_WIN_LOSE, [0.625, 0.0333, 0.9906, 0.0692], TextAlign::Right, Some([0, 0, 0, 77]), false),
-            lbl(CTL_POPULATION, [0.755, 0.9142, 0.8075, 0.9375], TextAlign::Center, None, true),
-            lbl(CTL_TITLE, [0.3125, 0.0, 0.6875, 0.0283], TextAlign::Center, None, true),
+            btn(Control::Diplomacy, [0.0469, 0.0, 0.0856, 0.0283], "topbuttons", [14, 1, 76, 35], [103, 1, 165, 35]),
+            btn(Control::Chat, [0.9581, 0.0, 0.9969, 0.0283], "topbuttons", [14, 176, 76, 210], [103, 176, 165, 210]),
+            btn(Control::Options, [0.0031, 0.0, 0.0419, 0.0283], "topbuttons", [14, 71, 76, 105], [103, 71, 165, 105]),
+            btn(Control::CivBuilder, [0.0906, 0.0, 0.1263, 0.0283], "topbuttons", [14, 36, 76, 70], [103, 36, 165, 70]),
+            lbl(Control::Resource(Resource::Food), [0.2238, 0.9142, 0.275, 0.9375], TextAlign::Left, None, true),
+            lbl(Control::Resource(Resource::Wood), [0.33, 0.9142, 0.3813, 0.9375], TextAlign::Left, None, true),
+            lbl(Control::Resource(Resource::Stone), [0.4369, 0.9142, 0.4881, 0.9375], TextAlign::Left, None, true),
+            lbl(Control::Resource(Resource::Gold), [0.5438, 0.9142, 0.595, 0.9375], TextAlign::Left, None, true),
+            lbl(Control::Resource(Resource::Iron), [0.65, 0.9142, 0.7013, 0.9375], TextAlign::Left, None, true),
+            lbl(Control::Help, [0.0, 0.9733, 1.0, 1.0], TextAlign::Left, None, true),
+            lbl(Control::Result, [0.625, 0.0333, 0.9906, 0.0692], TextAlign::Right, Some([0, 0, 0, 77]), false),
+            lbl(Control::Population, [0.755, 0.9142, 0.8075, 0.9375], TextAlign::Center, None, true),
+            lbl(Control::Title, [0.3125, 0.0, 0.6875, 0.0283], TextAlign::Center, None, true),
             ControlDef {
-                index: CTL_MINIMAP,
+                control: Control::MiniMap,
                 role: ControlRole::MiniMap,
                 rect_frac: [0.8388, 0.7258, 0.9988, 0.9392],
                 normal: None,
@@ -255,7 +305,7 @@ impl Form11Db {
                 blocks_world_clicks: true,
             },
             ControlDef {
-                index: CTL_HP_BAR,
+                control: Control::HP_BAR,
                 role: ControlRole::StatusBar,
                 rect_frac: [0.0544, 0.775, 0.1506, 0.8292],
                 normal: None,
@@ -272,7 +322,7 @@ impl Form11Db {
                 blocks_world_clicks: true,
             },
             ControlDef {
-                index: CTL_PORTRAIT,
+                control: Control::PORTRAIT,
                 role: ControlRole::Portrait,
                 rect_frac: [0.0056, 0.7742, 0.0525, 0.8283],
                 normal: None,
@@ -288,9 +338,9 @@ impl Form11Db {
                 fit_text: false,
                 blocks_world_clicks: true,
             },
-            lbl(CTL_UNIT_NAME, [0.0, 0.7508, 0.16, 0.7733], TextAlign::Left, None, true),
+            lbl(Control::UNIT_NAME, [0.0, 0.7508, 0.16, 0.7733], TextAlign::Left, None, true),
             ControlDef {
-                index: CTL_SECONDARY_BAR,
+                control: Control::Box(BoxControl::Bar(BoxBar::Third)),
                 role: ControlRole::StatusBar,
                 rect_frac: [0.0544, 0.8308, 0.1506, 0.8858],
                 normal: None,
@@ -306,41 +356,53 @@ impl Form11Db {
                 fit_text: false,
                 blocks_world_clicks: true,
             },
-            lbl(CTL_CIV_NAME, [0.0, 0.725, 0.16, 0.748], TextAlign::Center, None, true),
-            lbl(CTL_GAME_CLOCK, [0.7625, 0.0, 0.8656, 0.0283], TextAlign::Center, Some([0, 0, 0, 255]), true),
-            btn(CTL_BRIEFING, [0.8719, 0.0, 0.9106, 0.0283], "topbuttons", [14, 141, 76, 175], [103, 141, 165, 175]),
-            btn(CTL_IDLE_CITIZEN, [0.8888, 0.9517, 0.925, 0.9983], "mgbevels", [95, 0, 152, 57], [153, 0, 210, 57]),
-            btn(CTL_HIDDEN_UNITS, [0.9256, 0.9517, 0.9619, 0.9983], "mgbevels", [0, 67, 57, 124], [58, 67, 115, 124]),
+            lbl(Control::CIV_NAME, [0.0, 0.725, 0.16, 0.748], TextAlign::Center, None, true),
+            lbl(Control::Clock, [0.7625, 0.0, 0.8656, 0.0283], TextAlign::Center, Some([0, 0, 0, 255]), true),
             btn(
-                CTL_MINIMAP_FLARE,
-                [0.9625, 0.9517, 0.9988, 0.9983],
-                "mgbevels",
-                [116, 67, 173, 124],
-                [174, 67, 231, 124],
+                Control::Briefing,
+                [0.8719, 0.0, 0.9106, 0.0283],
+                "topbuttons",
+                [14, 141, 76, 175],
+                [103, 141, 165, 175],
             ),
             btn(
-                CTL_LARGE_CIV_BUILDER_ALERT,
+                Control::Idle(IdleUnit::Citizen),
+                [0.8888, 0.9517, 0.925, 0.9983],
+                "mgbevels",
+                [95, 0, 152, 57],
+                [153, 0, 210, 57],
+            ),
+            btn(
+                Control::HiddenUnits,
+                [0.9256, 0.9517, 0.9619, 0.9983],
+                "mgbevels",
+                [0, 67, 57, 124],
+                [58, 67, 115, 124],
+            ),
+            btn(Control::Flare, [0.9625, 0.9517, 0.9988, 0.9983], "mgbevels", [116, 67, 173, 124], [174, 67, 231, 124]),
+            btn(
+                Control::CivBuilderAlert,
                 [0.9125, 0.6542, 0.9531, 0.7167],
                 "mgbevels",
                 [0, 158, 32, 190],
                 [0, 158, 32, 190],
             ),
             btn(
-                CTL_LARGE_SCEN_BRIEFING_ALERT,
+                Control::BriefingAlert,
                 [0.9588, 0.6567, 0.9994, 0.7167],
                 "mgbevels",
                 [0, 193, 32, 222],
                 [0, 193, 32, 222],
             ),
             btn(
-                CTL_CANCEL_UI_MODE,
+                Control::CancelMode,
                 [0.2606, 0.8492, 0.3006, 0.9008],
                 "but_cancel input",
                 [1, 1, 64, 64],
                 [1, 1, 64, 64],
             ),
             btn(
-                CTL_PREV_MESSAGES,
+                Control::PreviousMessages,
                 [0.9144, 0.0, 0.9531, 0.0283],
                 "topbuttons",
                 [14, 211, 76, 245],
@@ -349,7 +411,7 @@ impl Form11Db {
         ];
 
         // 3x3 command card slots (78..=86, bottom-to-top).
-        let cmd_rects: [[f32; 4]; CTL_ACTION_COUNT] = [
+        let cmd_rects: [[f32; 4]; Control::ACTIONS as usize] = [
             [0.1806, 0.8508, 0.2206, 0.9042],
             [0.2206, 0.8508, 0.2606, 0.9042],
             [0.2606, 0.8508, 0.3006, 0.9042],
@@ -362,7 +424,7 @@ impl Form11Db {
         ];
         for (i, r) in cmd_rects.into_iter().enumerate() {
             controls.push(ControlDef {
-                index: CTL_ACTION_FIRST + i as u32,
+                control: Control::Action(i as u32),
                 role: ControlRole::Button,
                 rect_frac: r,
                 normal: Some(cut("act_borderup", [0, 0, 63, 63])),
@@ -381,10 +443,10 @@ impl Form11Db {
         }
 
         // 10 control group buttons (212..=221).
-        for i in 0..CTL_CONTROL_GROUP_COUNT {
+        for i in 0..Control::SAVED_GROUPS as usize {
             let x0 = 0.5 + i as f32 * 0.03875;
             controls.push(btn(
-                CTL_CONTROL_GROUP_FIRST + i as u32,
+                Control::SavedGroup(i as u32),
                 [x0, 0.9517, x0 + 0.03875, 0.9983],
                 "mgbevels",
                 [0, 0, 40, 40],
@@ -393,10 +455,10 @@ impl Form11Db {
         }
 
         // 7 chat lines (101..=107).
-        for i in 0..CTL_CHAT_LINE_COUNT {
+        for i in 0..Control::CHAT_LINES as usize {
             let y0 = 0.0292 + i as f32 * 0.0283;
             controls.push(lbl(
-                CTL_CHAT_LINE_FIRST + i as u32,
+                Control::ChatLine(i as u32),
                 [0.0, y0, 0.925, y0 + 0.0283],
                 TextAlign::Left,
                 Some([0, 0, 0, 115]),
@@ -404,7 +466,7 @@ impl Form11Db {
             ));
         }
 
-        controls.sort_by_key(|c| c.index);
+        controls.sort_by_key(|c| c.control);
         Form11Db { backgrounds, controls, initial_labels: HashMap::new(), blink_rates: HashMap::new() }
     }
 }

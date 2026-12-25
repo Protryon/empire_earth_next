@@ -5,8 +5,8 @@ pub fn physics_init(sim_world: &mut ee_sim::World, owner: &crate::sim_world::Wor
     owner.physics().init(sim_world);
 }
 
-pub fn sc_mg_show_dialog() -> u32 {
-    crate::iced_ui::hud_model::dialog::dismiss()
+pub fn sc_mg_show_dialog() {
+    crate::iced_ui::hud_model::dialog::dismiss();
 }
 
 /// `EEUIManager::CreateScenarioEditor` on the ready manager.
@@ -88,16 +88,6 @@ pub fn sc_cl_unpause() {
 pub fn ug_max_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let max = sim_world.world_record.max_players;
     crate::gamecpp::world::set_player_count(owner, max as u32, sim_world);
-}
-
-/// `gGamePreferences.Save()` (game core 24: was EEScreens.cpp's shim; nonzero -> true, as the C++ `bool` return).
-pub fn preferences_save() -> bool {
-    crate::gamecpp::preferences::save_g_prefs() != 0
-}
-
-/// `(int32_t)gGamePreferences.Save()` (game core 24: was EEScreens.cpp's shim).
-pub fn sc_preferences_save() -> i32 {
-    crate::gamecpp::preferences::save_g_prefs()
 }
 
 /// `EESetGameViewRectangle(GERectangle(left, top, right, bottom))` (game core 24: was EEScreens.cpp's shim).

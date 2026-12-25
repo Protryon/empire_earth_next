@@ -1,7 +1,7 @@
 //! Unit notifications resolve the unit and its linked records in the same World
 //! as the receiving player's state. Only scalar values survive the read phase.
 use super::next_scan::Roster;
-use super::units_state::*;
+use super::units_save::UnitEventKind;
 use super::CpHandle;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
@@ -14,10 +14,15 @@ pub(super) fn is_building(c: &ClassView<'_>) -> bool {
 }
 
 pub(super) enum Notice {
-    Damage { attacker_player: i32, amount: i32, lost: i32 },
+    Damage {
+        attacker_player: i32,
+        amount: i32,
+        lost: i32,
+    },
     Dealt(i32),
     Taken,
-    Status(i32),
+    /// Created, built or idle.
+    Status(UnitEventKind),
 }
 
 pub(super) enum Event<'a> {
@@ -160,8 +165,8 @@ pub(crate) fn attack_players(world: &mut World, slot: usize, defend: bool) {
     let orders = AttackOrders::collect(world, view, target);
     let now = view.time();
     let player = target.id() as i32;
-    let attacks = orders.enemies.into_iter().rev().map(|cp| (cp, EV_ATTACK_PLAYER));
-    let defenses = orders.allies.into_iter().rev().filter(|_| defend).map(|cp| (cp, EV_DEFEND_PLAYER));
+    let attacks = orders.enemies.into_iter().rev().map(|cp| (cp, UnitEventKind::AttackPlayer));
+    let defenses = orders.allies.into_iter().rev().filter(|_| defend).map(|cp| (cp, UnitEventKind::DefendPlayer));
     for (cp, kind) in attacks.chain(defenses) {
         let Some(key) = cp.units_key(world) else { continue };
         if let Some(state) = world.ai_units_states_mut().get_mut(key) {
@@ -191,7 +196,7 @@ pub(crate) fn receive_flare(
     let sender = PlayerView::from_world_handle(world, from).map_or(0, |p| p.id() as i32);
     let now = roster.map_or(0, Roster::time);
     if let Some(state) = world.ai_units_states_mut().get_mut(key) {
-        state.event_add(EV_FLARE, 0, sender, x, y, now);
+        state.event_add(UnitEventKind::Flare, 0, sender, x, y, now);
     }
 }
 
@@ -272,19 +277,26 @@ impl Notice {
                 let converted = u.hit_points() > 0 && u.player_in(world).is_some_and(|p| p.key() != me.key());
                 let unit_type = u.class_in(world).map_or(-1, |c| c.unit_type().raw() as i32);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                    s.event_add(if converted { EV_CONVERTED } else { EV_DIED }, id, killer, unit_type, 0, now);
+                    s.event_add(
+                        if converted { UnitEventKind::Converted } else { UnitEventKind::Died },
+                        id,
+                        killer,
+                        unit_type,
+                        0,
+                        now,
+                    );
                     s.held.remove(&id);
                 }
             }
             Self::Status(kind) => {
                 let unit_type = match (kind, u.class_in(world)) {
-                    (EV_CREATED, Some(c)) => c.unit_type().raw() as i32,
-                    (EV_BUILT, Some(c)) if is_building(&c) => c.unit_type().raw() as i32,
-                    (EV_IDLE, class) => class.map_or(0, |c| c.unit_type().raw() as i32),
+                    (UnitEventKind::Created, Some(c)) => c.unit_type().raw() as i32,
+                    (UnitEventKind::Built, Some(c)) if is_building(&c) => c.unit_type().raw() as i32,
+                    (UnitEventKind::Idle, class) => class.map_or(0, |c| c.unit_type().raw() as i32),
                     _ => return,
                 };
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                    if kind != EV_IDLE || s.held.contains(&id) {
+                    if kind != UnitEventKind::Idle || s.held.contains(&id) {
                         s.event_add(kind, id, 0, unit_type, 0, now);
                     }
                 }
@@ -391,7 +403,10 @@ mod tests {
         receive_flare(&mut world, Some(cp.0), Some(from), (1, 2));
         let events = &cp.units_in(&world).unwrap().events;
         assert_eq!(events.len(), 1);
-        assert_eq!((events[0].kind, events[0].other, events[0].unit_type, events[0].amount), (EV_FLARE, 3, 17, 41));
+        assert_eq!(
+            (events[0].kind, events[0].other, events[0].unit_type, events[0].amount),
+            (UnitEventKind::Flare, 3, 17, 41)
+        );
     }
 
     #[test]
@@ -444,8 +459,8 @@ mod tests {
             let kinds = events.iter().map(|e| e.kind).collect::<Vec<_>>();
             match i {
                 0 | 4 => assert!(kinds.is_empty()),
-                2 | 5 => assert_eq!(kinds, [EV_ATTACK_PLAYER, EV_ATTACK_PLAYER]),
-                _ => assert_eq!(kinds, [EV_DEFEND_PLAYER]),
+                2 | 5 => assert_eq!(kinds, [UnitEventKind::AttackPlayer, UnitEventKind::AttackPlayer]),
+                _ => assert_eq!(kinds, [UnitEventKind::DefendPlayer]),
             }
             assert!(events.iter().all(|e| (e.other, e.unit_type, e.amount) == (1, -1, 0)));
         }
@@ -498,7 +513,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
 
-        Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, None, 10);
+        Event::Unit(handle, Notice::Status(UnitEventKind::Idle)).record(&mut world, cp, None, 10);
         world.set_standalone_rate(1, 1.);
         let notify = |world: &mut World, time, event: Notification<'_>| {
             let mut saved = world.physics_snapshot(None);
@@ -512,7 +527,7 @@ mod tests {
         notify(&mut world, 20, Notification::To(cp, Event::Unit(handle, hit)));
         notify(&mut world, 30, dealt(8));
         notify(&mut world, 40, taken());
-        Notice::Status(EV_IDLE).record(&mut world, cp, id, None, 50);
+        Notice::Status(UnitEventKind::Idle).record(&mut world, cp, id, None, 50);
         world.units_mut().get_mut(id).unwrap().rts.player = Some(enemy);
         notify(&mut world, 60, dealt(5));
         notify(&mut world, 70, taken());
@@ -520,7 +535,12 @@ mod tests {
         let state = world.ai_units_states().get(key).unwrap();
         assert_eq!(
             state.events.iter().map(|e| (e.kind, e.time)).collect::<Vec<_>>(),
-            [(EV_IDLE, 10), (EV_ATTACKED, 20), (EV_DIED, 40), (EV_CONVERTED, 70)]
+            [
+                (UnitEventKind::Idle, 10),
+                (UnitEventKind::Attacked, 20),
+                (UnitEventKind::Died, 40),
+                (UnitEventKind::Converted, 70)
+            ]
         );
         assert_eq!(state.events[1].other, 0);
         assert_eq!(state.events[2].other, 43);

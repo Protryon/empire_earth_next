@@ -1,6 +1,7 @@
 //! What the players tab asks of the game.
 
 use super::*;
+use ee_sim::ai::seat::ComputerEngine;
 
 /// The world's own player.
 pub(crate) const GAIA: PlayerId = PlayerId::new(0).unwrap();
@@ -61,8 +62,8 @@ pub trait PlayersHost {
     fn set_option_color(&mut self, player: PlayerId, color: u32, sim_world: &mut ee_sim::World);
     fn option_cpu_only(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool;
     fn set_option_cpu_only(&mut self, player: PlayerId, cpu_only: bool, sim_world: &mut ee_sim::World);
-    fn option_engine(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32;
-    fn set_option_engine(&mut self, player: PlayerId, engine: u32, sim_world: &mut ee_sim::World);
+    fn option_engine(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> ComputerEngine;
+    fn set_option_engine(&mut self, player: PlayerId, engine: ComputerEngine, sim_world: &mut ee_sim::World);
 
     /// The computer player's flags, its citizen percentage (0 to 1, set in percent) and its AI engine.
     fn ai_flags(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> [bool; EE_SCREENS_SEPL_AI_COUNT];
@@ -74,7 +75,7 @@ pub trait PlayersHost {
     );
     fn citizens(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> f32;
     fn set_citizens(&mut self, player: PlayerId, percent: i32, sim_world: &mut ee_sim::World);
-    fn apply_engine(&mut self, player: PlayerId, engine: u32, sim_world: &mut ee_sim::World);
+    fn apply_engine(&mut self, player: PlayerId, engine: ComputerEngine, sim_world: &mut ee_sim::World);
 
     fn unit_limits(&mut self, sim_world: &ee_sim::World) -> UnitLimits;
     fn population_limit(&mut self, sim_world: &ee_sim::World) -> i32;

@@ -135,7 +135,7 @@ fn stale_screen_flags_are_ignored_and_omitted_on_save() {
     }
     read(&mut f, &mut s, &d, false);
     let mut saved = File::default();
-    assert_eq!(write(&mut saved, &s, false), 0);
+    assert!(write(&mut saved, &s, false));
     for key in retired {
         assert!(saved.get("ui_iced", key).is_none());
     }
@@ -156,7 +156,7 @@ fn legacy_render_engine_key_is_accepted_ignored_and_never_written_back() {
     }
     let mut f = File::default();
     let s = records();
-    assert_eq!(write(&mut f, &s, false), 0);
+    assert!(write(&mut f, &s, false));
     assert!(f.get("render", "engine").is_none(), "write must not emit legacy render.engine");
 }
 
@@ -203,7 +203,7 @@ fn writes_take_whole_percents_and_flags() {
     s.settings.side_scroll_speed = 3.33;
     s.settings.game_log = 5;
     s.settings.sound_volume = 2.5;
-    assert_eq!(write(&mut f, &s, false), 0);
+    assert!(write(&mut f, &s, false));
     assert_eq!(f.get("input", "mouse_sensitivity").unwrap(), "31");
     assert_eq!(f.get("input.scroll", "side_speed").unwrap(), "333");
     assert_eq!(f.get("debug", "game_log").unwrap(), "true");
@@ -247,7 +247,7 @@ fn each_text_has_a_row_of_its_own() {
     ];
     let mut saved = File::default();
     for game_options in [false, true] {
-        assert_eq!(write(&mut saved, &s, game_options), 0);
+        assert!(write(&mut saved, &s, game_options));
     }
     for ((block, key), field) in rows.into_iter().zip(fields) {
         assert_eq!(field, format!("{block}.{key}").as_bytes());

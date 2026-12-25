@@ -246,8 +246,8 @@ impl<L: NumberedLog> SeHost for Captured<L> {
     fn home_rotation(&mut self, _: &mut ee_sim::World) {
         self.log.call(Op::HomeRotation, 0, 0);
     }
-    fn open_civ_builder(&mut self) -> i32 {
-        self.log.call(Op::OpenCivBuilder, 0, 0) as i32
+    fn open_civ_builder(&mut self) {
+        self.log.call(Op::OpenCivBuilder, 0, 0);
     }
     fn load_triggers(&mut self, _: &mut ee_sim::World) {
         self.log.call(Op::LoadTriggers, 0, 0);
@@ -280,16 +280,18 @@ fn show<L: NumberedLog>(h: &mut Captured<L>, id: u32, shown: bool) {
     h.log.call(Op::Show, id, shown as u32);
 }
 
-/// One of the editor's events, those of the original's controls included; `None` for another form's.
+/// One of the editor's events, those of the original's controls included; false for another form's.
 pub(super) fn dispatch_captured<L: NumberedLog>(
     h: &mut Captured<L>,
     event: u32,
     sim_world: &mut ee_sim::World,
-) -> Option<i32> {
+) -> bool {
     if let Some(event) = ScenarioEvent::from_number(event) {
-        return Some(dispatch(h, event, sim_world));
+        dispatch(h, event, sim_world);
+        return true;
     }
-    match ControlEvent::from_number(event)? {
+    let Some(event) = ControlEvent::from_number(event) else { return false };
+    match event {
         ControlEvent::ShowTab => {
             let id = h.log.call(Op::EntityId, 0, 0);
             h.log.call(Op::Tab, TabCall::Show as u32, id);
@@ -350,7 +352,7 @@ pub(super) fn dispatch_captured<L: NumberedLog>(
         ControlEvent::ElevationTool => elevation_tool(h),
         ControlEvent::FindText => find_text(h),
     }
-    Some(0)
+    true
 }
 
 /// The elevation tab's tool radios: raise shows the elevation slider, lower the strength slider (each with the

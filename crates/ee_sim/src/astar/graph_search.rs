@@ -139,7 +139,7 @@ impl GraphHost for Hooks<'_> {
     fn start_object(&mut self) -> Obj {
         let from = self.g().from;
         let id = if from.is_some() { self.id(from) } else { -1 };
-        self.notes.answer(EV_GRAPH_START, [0, 0, 0, 0, 0], id);
+        self.notes.answer(NoteKind::GraphStart, [0, 0, 0, 0, 0], id);
         from
     }
     fn goal_id(&mut self) -> i32 {
@@ -153,7 +153,7 @@ impl GraphHost for Hooks<'_> {
             .wrapping_abs()
             .wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs())
             .wrapping_mul(10);
-        self.notes.answer(EV_GRAPH_ESTIMATE, [from_x, from_y, to_x, to_y, 0], e)
+        self.notes.answer(NoteKind::GraphEstimate, [from_x, from_y, to_x, to_y, 0], e)
     }
     fn is_goal_node(&mut self, node: Option<&GraphNodeView>) -> bool {
         let g = self.g();
@@ -177,7 +177,7 @@ impl GraphHost for Hooks<'_> {
                 }
             }
         };
-        self.notes.flag(EV_GRAPH_GOAL_NODE, [node.map_or(-1, |n| n.index), 0, 0, 0, 0], result)
+        self.notes.flag(NoteKind::GraphGoalNode, [node.map_or(-1, |n| n.index), 0, 0, 0, 0], result)
     }
     fn object_id(&mut self, object: Obj) -> i32 {
         self.id(object)
@@ -219,7 +219,7 @@ impl GraphHost for Hooks<'_> {
             }
         };
         let (n, f) = (self.id(neighbor), self.id(from));
-        self.notes.flag(EV_GRAPH_ENTER, [n, f, 0, 0, 0], result)
+        self.notes.flag(NoteKind::GraphEnter, [n, f, 0, 0, 0], result)
     }
     fn step_cost(&mut self, parent: &GraphNodeView, object: Obj) -> i32 {
         let cost = if let Some(m) = self.modifier {
@@ -238,7 +238,7 @@ impl GraphHost for Hooks<'_> {
             }
         };
         let id = self.id(object);
-        self.notes.answer(EV_GRAPH_COST, [parent.index, id, 0, 0, 0], cost)
+        self.notes.answer(NoteKind::GraphCost, [parent.index, id, 0, 0, 0], cost)
     }
     fn search_done(&mut self, current: Option<&GraphNodeView>, has_open: bool) {
         let mut g = self.g();
@@ -264,7 +264,7 @@ impl GraphHost for Hooks<'_> {
         self.goal.flags[FAILED] = g.flags[FAILED];
         self.goal.flags[TOOK_NEAREST] = g.flags[TOOK_NEAREST];
         self.notes.answer(
-            EV_GRAPH_SEARCH_DONE,
+            NoteKind::GraphSearchDone,
             [i32::from(g.flags[FAILED]), i32::from(g.flags[TOOK_NEAREST]), 0, 0, 0],
             0,
         );
@@ -1846,7 +1846,7 @@ pub(super) mod tests {
         let path = s.path();
         assert_eq!(path, vec![5, 4, 3, 2, 1]);
         let notes = s.notes.take();
-        assert_eq!(notes[0], (EV_GRAPH_START, [0, 0, 0, 0, 0], 1));
-        assert!(notes.iter().any(|n| n.0 == EV_GRAPH_COST && n.2 == 10));
+        assert_eq!(notes[0], (NoteKind::GraphStart, [0, 0, 0, 0, 0], 1));
+        assert!(notes.iter().any(|n| n.0 == NoteKind::GraphCost && n.2 == 10));
     }
 }

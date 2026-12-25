@@ -22,7 +22,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ai::names::{self, Names};
 use crate::ai::next_save;
-use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
+use crate::ai::units_save::{
+    self, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave,
+};
 
 const GOLDEN: &str = include_str!("golden_ai.txt");
 
@@ -234,7 +236,9 @@ fn mutations(seed: u32, b: &[u8], tails: &[usize]) -> Vec<(String, Vec<u8>)> {
 #[derive(Default)]
 struct Units {
     held: BTreeSet<i32>,
-    events: Vec<EeAiUnitsEvent>,
+    events: Vec<UnitsEvent>,
+    /// The kinds a generated state's events have in its block: some are no kind's number.
+    kinds: Vec<i32>,
     forward: BTreeMap<i32, (i32, i32)>,
     memory: BTreeMap<i32, EeAiUnitsRemembered>,
     memory_ms: i32,
@@ -307,8 +311,9 @@ fn gen_units(seed: u32, big: bool) -> Units {
         if g.next().is_multiple_of(16) {
             kind = if !g.next().is_multiple_of(2) { 0 } else { 8 };
         }
-        s.events.push(EeAiUnitsEvent {
-            kind,
+        s.kinds.push(kind);
+        s.events.push(UnitsEvent {
+            kind: UnitEventKind::Attacked,
             unit: g.val(),
             other: g.val(),
             unit_type: g.val(),
@@ -356,6 +361,21 @@ fn gen_units(seed: u32, big: bool) -> Units {
     s
 }
 
+/// The block of a generated state: its kinds go in as numbers.
+fn units_bytes(s: &Units) -> Vec<u8> {
+    let mut b = units_save::encode(&s.save());
+    let first = 16 + 4 * s.held.len();
+    for (event, kind) in b[first..].as_chunks_mut::<24>().0.iter_mut().zip(&s.kinds) {
+        event[..4].copy_from_slice(&kind.to_le_bytes());
+    }
+    b
+}
+
+/// The C++ knew the kinds up to `Converted`, and refused a block with another.
+fn decode_units(b: &[u8]) -> Option<UnitsSave> {
+    units_save::decode(b, &LIMITS).filter(|s| s.events.iter().all(|e| e.kind as i32 <= UnitEventKind::Converted as i32))
+}
+
 /// A block as the driver's C++ wrote it: version 3, before the militia and held reflexes (version 4 appends them, two
 /// int32 words; the golden predates them, so a version 4 block is compared in that layout).
 fn as_v3(mut b: Vec<u8>) -> Vec<u8> {
@@ -366,22 +386,21 @@ fn as_v3(mut b: Vec<u8>) -> Vec<u8> {
     b
 }
 
-const LIMITS: EeAiUnitsLimits =
-    EeAiUnitsLimits { max_events: 512, max_remembered: 4000, max_trades: 1024, event_kind_min: 1, event_kind_max: 7 };
+const LIMITS: EeAiUnitsLimits = EeAiUnitsLimits { max_events: 512, max_remembered: 4000, max_trades: 1024 };
 
 #[test]
 fn units_block() {
     let mut got = Vec::new();
     for seed in 1..=80u32 {
         let s = gen_units(seed, seed % 10 == 9);
-        let b = as_v3(units_save::encode(&s.save()));
+        let b = as_v3(units_bytes(&s));
         got.push(format!("nenu enc {seed} {} {:016x}", b.len(), fnv64(&b)));
         if seed <= 3 {
             got.push(format!("nenu hex {seed} {}", hex(&b)));
         }
         let tails = [4 + 16 * s.trades.len(), 4 + 8 * s.hurt.len() + 4 + 20 * s.marks.len()];
         for (name, m) in mutations(seed, &b, &tails) {
-            match units_save::decode(&m, &LIMITS) {
+            match decode_units(&m) {
                 None => got.push(format!("nenu dec {seed} {name} 0")),
                 Some(d) => {
                     let again = as_v3(units_save::encode(&Units::load(&d).save()));

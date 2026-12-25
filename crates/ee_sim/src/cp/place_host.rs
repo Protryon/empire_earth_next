@@ -6,6 +6,7 @@
 //! Searches with tied keys use [`PlaceHost::sort_order`] to reproduce the original unstable MSVC
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
+use super::place_capture::PlacementCall;
 use crate::game_ids::ResourceType;
 use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
@@ -493,7 +494,7 @@ pub trait PlaceHost {
         self.unit(unit).id
     }
     /// Open a placement scope and record the optional first unit argument (0xfffffffe if missing).
-    fn scope_open(&mut self, _method: u32, _unit: Option<UnitHandle>) -> u64 {
+    fn scope_open(&mut self, _call: PlacementCall, _unit: Option<UnitHandle>) -> u64 {
         0
     }
     /// whether the scope records

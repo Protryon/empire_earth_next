@@ -8,7 +8,7 @@
 //! hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
 
 use crate::hud::status_button::{Trade, TRADES};
-use crate::iced_ui::hud::{CTL_ACTION_FIRST, CTL_RESEARCH_FIRST};
+use crate::iced_ui::hud::Control;
 use crate::input::mouse_modes::MouseMode;
 use crate::rts::mouse::PointerShape;
 use ee_data::known;
@@ -413,7 +413,7 @@ pub enum PanelAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScreensPanelButton {
     pub action: PanelAction,
-    pub control: u32,
+    pub control: Control,
 }
 
 /// The panel's gate but for the player's `IsHuman` (the original asks it last).
@@ -438,12 +438,12 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
     match v.mode {
         PanelMode::Market => {
             for (&trade, &position) in TRADES.iter().zip(&v.trade_positions) {
-                out.push(command(Command::Trade(trade), (position as u32).wrapping_add(CTL_RESEARCH_FIRST)));
+                out.push(command(Command::Trade(trade), Control::Research(position as u32)));
             }
         }
         PanelMode::Commands | PanelMode::CommandsAndResearch => {
             if v.fanatic {
-                out.push(command(Command::Fanaticism, (v.fanatic_position as u32).wrapping_add(CTL_RESEARCH_FIRST)));
+                out.push(command(Command::Fanaticism, Control::Research(v.fanatic_position as u32)));
             }
             if v.jit {
                 let (button, position) = if v.jit_on {
@@ -451,17 +451,19 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
                 } else {
                     (Command::EnableJustInTime, v.jit_positions[1])
                 };
-                out.push(command(button, (position as u32).wrapping_add(CTL_RESEARCH_FIRST)));
+                out.push(command(button, Control::Research(position as u32)));
             }
             for (k, &c) in v.commands.iter().enumerate() {
                 if let Some(c) = c {
-                    out.push(command(c, k as u32 + CTL_ACTION_FIRST));
+                    out.push(command(c, Control::Action(k as u32)));
                 } else if free_slot < 0 {
                     free_slot = k as i32;
                 }
             }
         }
-        PanelMode::Research => out.push(EeScreensPanelButton { action: PanelAction::Stop, control: CTL_ACTION_FIRST }),
+        PanelMode::Research => {
+            out.push(EeScreensPanelButton { action: PanelAction::Stop, control: Control::Action(0) })
+        }
         PanelMode::None => {}
     }
     if v.mode.research() {
@@ -475,7 +477,7 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
                 let mut n = free_slot as u32;
                 while n < 9 {
                     if v.commands[n as usize].is_none() {
-                        out.push(command(Command::from_button(r.command as u32), n + CTL_ACTION_FIRST));
+                        out.push(command(Command::from_button(r.command as u32), Control::Action(n)));
                         free_slot += 1;
                         break;
                     }
@@ -484,7 +486,7 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
             } else {
                 out.push(EeScreensPanelButton {
                     action: PanelAction::Research(m),
-                    control: index as u32 + CTL_RESEARCH_FIRST,
+                    control: Control::Research(index as u32),
                 });
             }
         }

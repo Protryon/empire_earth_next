@@ -24,15 +24,15 @@ fn with_buttons(line: Line, count: usize) -> Form11Db {
     db
 }
 
-fn pixels(db: &Form11Db, index: u32, size: (f32, f32)) -> [f32; 4] {
-    db.controls.iter().find(|c| c.index == index).unwrap().layout_pixels(size)
+fn pixels(db: &Form11Db, control: Control, size: (f32, f32)) -> [f32; 4] {
+    db.controls.iter().find(|c| c.control == control).unwrap().layout_pixels(size)
 }
 
 #[test]
 fn without_mods_nothing_is_added() {
     let db = with_buttons(Line::Alerts, 0);
     assert_eq!(db.controls, Form11Db::builtin().controls);
-    assert!(db.controls.iter().all(|c| button_of(c.index).is_none()));
+    assert!(db.controls.iter().all(|c| !matches!(c.control, Control::Mod(_))));
 }
 
 #[test]
@@ -40,18 +40,18 @@ fn the_buttons_of_a_line_stay_apart_and_in_reach() {
     for size in SIZES {
         for count in 1..=12 {
             let alerts = with_buttons(Line::Alerts, count);
-            let mut right = pixels(&alerts, CTL_LARGE_CIV_BUILDER_ALERT, size)[0];
-            for at in 0..count as u32 {
-                let place = pixels(&alerts, FIRST_BUTTON + at, size);
+            let mut right = pixels(&alerts, Control::CivBuilderAlert, size)[0];
+            for at in 0..count {
+                let place = pixels(&alerts, Control::Mod(at), size);
                 assert!(place[2] <= right, "alert {at} of {count} at {size:?}: {place:?}, the one before at {right}");
                 assert!(place[2] - place[0] >= 10.0 && place[0] > size.0 / 2.0, "{place:?} at {size:?}");
                 right = place[0];
             }
             let bar = with_buttons(Line::TopBar, count);
-            let mut left = pixels(&bar, CTL_CIV_BUILDER, size)[2];
-            let title = pixels(&bar, CTL_TITLE, size)[0];
-            for at in 0..count as u32 {
-                let place = pixels(&bar, FIRST_BUTTON + at, size);
+            let mut left = pixels(&bar, Control::CivBuilder, size)[2];
+            let title = pixels(&bar, Control::Title, size)[0];
+            for at in 0..count {
+                let place = pixels(&bar, Control::Mod(at), size);
                 assert!(place[0] >= left, "button {at} of {count} at {size:?}: {place:?}, the one before at {left}");
                 assert!(place[2] - place[0] >= 8.0 && place[2] <= title, "{place:?} at {size:?}");
                 left = place[2];
@@ -63,11 +63,11 @@ fn the_buttons_of_a_line_stay_apart_and_in_reach() {
 #[test]
 fn a_few_buttons_have_the_distance_and_size_of_the_games_own() {
     let db = with_buttons(Line::Alerts, 4);
-    let of = |index: u32| db.controls.iter().find(|c| c.index == index).unwrap();
-    let (last, other) = (of(CTL_LARGE_CIV_BUILDER_ALERT), of(CTL_LARGE_SCEN_BRIEFING_ALERT));
+    let of = |control| db.controls.iter().find(|c| c.control == control).unwrap();
+    let (last, other) = (of(Control::CivBuilderAlert), of(Control::BriefingAlert));
     let step = other.rect_frac[0] - last.rect_frac[0];
     for at in 0..4 {
-        let made = of(FIRST_BUTTON + at);
+        let made = of(Control::Mod(at));
         let left = last.rect_frac[0] - step * (at + 1) as f32;
         assert!((made.rect_frac[0] - left).abs() < 1e-5, "{:?}", made.rect_frac);
         assert_eq!((made.rect_frac[1], made.rect_frac[3]), (last.rect_frac[1], last.rect_frac[3]));
@@ -79,12 +79,12 @@ fn a_few_buttons_have_the_distance_and_size_of_the_games_own() {
 /// The bar as the game shows it.
 fn full(db: &Form11Db) -> Snapshot {
     let shown = |id| db.backgrounds.iter().find(|b| b.id == id).map(|b| b.rect_frac);
-    let ids = std::iter::once(BG_RESOURCE_BAR).chain(RESOURCE_CONTROLS.iter().map(|r| r.1));
+    let ids = std::iter::once(Background::ResourceBar).chain(RESOURCE_CONTROLS.iter().map(|r| r.1));
     let backgrounds =
         ids.filter_map(|id| Some(LiveBackground { id, rect_frac: shown(id)?, across: None })).collect::<Vec<_>>();
-    let controls = RESOURCE_CONTROLS.iter().filter_map(|&(index, _)| {
-        let rect_frac = db.controls.iter().find(|c| c.index == index)?.rect_frac;
-        Some(LiveControl { index, rect_frac, ..LiveControl::default() })
+    let controls = RESOURCE_CONTROLS.iter().filter_map(|&(control, _)| {
+        let rect_frac = db.controls.iter().find(|c| c.control == control)?.rect_frac;
+        Some(LiveControl { control, rect_frac, ..LiveControl::default() })
     });
     Snapshot { controls: controls.collect(), backgrounds, ..Snapshot::default() }
 }
@@ -108,7 +108,7 @@ fn the_bar_closes_up_over_hidden_resources() {
             assert!(lefts.is_sorted(), "{lefts:?}");
             // what is left stands in the middle of the bar
             let bar = whole.backgrounds[0].rect_frac;
-            if let Some(strip) = left.backgrounds.iter().find(|b| b.id == BG_RESOURCE_BAR) {
+            if let Some(strip) = left.backgrounds.iter().find(|b| b.id == Background::ResourceBar) {
                 let middle = |r: [f32; 4]| (r[0] + r[2]) / 2.0;
                 assert!((middle(strip.rect_frac) - middle(bar)).abs() * size.0 <= 1.5, "{strip:?}");
                 assert!(lefts.iter().all(|&l| l > strip.rect_frac[0] && l < strip.rect_frac[2]));
@@ -139,7 +139,7 @@ fn a_cinematic_hides_the_buttons_and_leaves_how_they_are() {
     let now = HudNow { buttons, ..HudNow::default() };
     let mut model = HudModel::default();
     let seen = |model: &HudModel| {
-        let of = |at: usize| db.controls.iter().find(|c| button_of(c.index) == Some(at)).unwrap();
+        let of = |at: usize| db.controls.iter().find(|c| c.control == Control::Mod(at)).unwrap();
         now.buttons.iter().enumerate().map(|(at, b)| model.button_visible(of(at), b.shown)).collect::<Vec<_>>()
     };
     assert_eq!(seen(&model), [true, true, false]);

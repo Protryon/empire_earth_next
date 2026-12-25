@@ -385,8 +385,7 @@ fn golden_main_game() {
         kinds.insert(kind.clone());
         read_state(&mut w, case[1]);
         w.out.clear();
-        let result = dispatch(&mut w, event_of(&kind), sim_world);
-        w.line(format!("  result {result}"));
+        dispatch(&mut w, event_of(&kind), sim_world);
         let bitmaps: Vec<String> = w.bitmaps.iter().map(|(a, b)| format!("{a}/{b}")).collect();
         let after = format!(
             "  after ui {} ghosts {} pointer {} lock {} refresh {} group {} clock {} hidden {} cam {} zoom {} quick '{}' \
@@ -407,11 +406,13 @@ fn golden_main_game() {
         );
         w.line(after);
         // Two of the original's steps do nothing here and are not calls any more: the form's own refresh is empty, and
-        // the options menu runs its open event itself when it is pushed.
+        // the options menu runs its open event itself when it is pushed. An event has no result.
         let expected: Vec<&str> = case[2..]
             .iter()
             .copied()
-            .filter(|line| *line != "  refreshform" && !line.starts_with("  openevent 28 "))
+            .filter(|line| {
+                *line != "  refreshform" && !["  openevent 28 ", "  result "].iter().any(|g| line.starts_with(g))
+            })
             .collect();
         for (i, e) in expected.iter().enumerate() {
             assert!(i < w.out.len(), "case {n} ({kind}): missing line {i}: {e}");

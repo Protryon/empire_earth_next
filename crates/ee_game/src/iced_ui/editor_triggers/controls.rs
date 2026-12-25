@@ -45,7 +45,7 @@ impl EditorTriggersScreen {
         rect: Rectangle,
     ) -> Option<Element<'a, Message, R>> {
         use super::super::toolkit_text::ControlFont;
-        use crate::gamecpp::startup::FONT_U531930;
+        use crate::gamecpp::startup::FONT_ARIAL10;
         use ee_base::plat_ui::{
             rect::UiRect,
             text_box::{self, TextBoxGeometry},
@@ -53,7 +53,7 @@ impl EditorTriggersScreen {
         let [x, y, right, bottom] = dc.rect;
         let size = Size::new(right - x, bottom - y);
         let font = self.fonts.control(
-            ControlFont::global(FONT_U531930),
+            ControlFont::global(FONT_ARIAL10),
             Rectangle::with_size(size),
             2.0,
             DESIGN.height,
@@ -69,7 +69,7 @@ impl EditorTriggersScreen {
         let sx = rect.width / size.width;
         let sy = rect.height / size.height;
         let scaled =
-            self.fonts.control(ControlFont::global(FONT_U531930), rect, 2.0, DESIGN.height * sy, DESIGN.height)?;
+            self.fonts.control(ControlFont::global(FONT_ARIAL10), rect, 2.0, DESIGN.height * sy, DESIGN.height)?;
         for (row, line) in view.lines.iter().skip(top).take(view.visible as usize).enumerate() {
             let baseline = 3.0 + font.ascent() as f32 + row as f32 * font.line_height() as f32;
             scaled.place(&String::from_utf8_lossy(line), 3.0 * sx - 2.0, baseline * sy - 2.0, &mut glyphs);

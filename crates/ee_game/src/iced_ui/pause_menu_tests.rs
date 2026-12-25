@@ -41,7 +41,7 @@ impl FakeOptionsHost {
     fn opened(mut self, sim_world: &mut ee_sim::World) -> (Texts, Model) {
         let state = std::cell::RefCell::new(crate::menu::main_game_options::MainGameOptions::new());
         let open = crate::menu::main_game_options::OptionsEvent::Open;
-        assert_eq!(crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world), 0);
+        crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world);
         assert!(self.paused_on_open);
         let model = self.model.clone();
         (Texts::read(&mut self, &model, sim_world), model)
@@ -80,13 +80,13 @@ impl OptionsHost for FakeOptionsHost {
     fn restart(&mut self) {
         unreachable!("opening the options form cannot invoke restart");
     }
-    fn open_screen(&mut self, _id: crate::iced_ui::ScreenId, _world: &mut ee_sim::World) -> i32 {
+    fn open_screen(&mut self, _id: crate::iced_ui::ScreenId, _world: &mut ee_sim::World) {
         unreachable!("opening the options form cannot invoke open_screen");
     }
-    fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
+    fn close_screen(&mut self, _world: &mut ee_sim::World) {
         unreachable!("opening the options form cannot invoke close_screen");
     }
-    fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
+    fn open_settings(&mut self, _: &mut ee_sim::World) {
         unreachable!("opening the options form cannot open the settings");
     }
     fn ask(&mut self, _text: &[u8], _yes: OptionsEvent) {

@@ -1,7 +1,7 @@
 //! Timed gameplay chat. The main form decides which rows scroll and whether another
 //! line is needed. Each physical row owns its text, sender colour and expiry.
 use crate::hud::main_form::{display_chat_line, ChatHost};
-use crate::iced_ui::hud::{CTL_CHAT_LINE_COUNT, CTL_CHAT_LINE_FIRST};
+use crate::iced_ui::hud::Control;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
@@ -23,13 +23,15 @@ impl Line {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Chat {
-    pub(crate) lines: [Line; CTL_CHAT_LINE_COUNT],
+    pub(crate) lines: [Line; Control::CHAT_LINES as usize],
     pub(crate) offset: i32,
 }
 
-pub(crate) fn slot(control: u32) -> Option<usize> {
-    let index = control.checked_sub(CTL_CHAT_LINE_FIRST)? as usize;
-    (index < CTL_CHAT_LINE_COUNT).then_some(index)
+pub(crate) fn slot(control: Control) -> Option<usize> {
+    match control {
+        Control::ChatLine(line) => Some(line as usize),
+        _ => None,
+    }
 }
 
 struct Display<'a> {
@@ -99,7 +101,7 @@ pub(crate) fn post(name: String, text: String, color: [f32; 3], duration_ms: u32
     let w = crate::ui_host::obj_direct::window_size(false) as f32;
     let h = crate::ui_host::obj_direct::window_size(true) as f32;
     let def = mailbox(|m| {
-        m.hud_db.as_ref().and_then(|db| db.controls.iter().find(|d| d.index == CTL_CHAT_LINE_FIRST)).cloned()
+        m.hud_db.as_ref().and_then(|db| db.controls.iter().find(|d| d.control == Control::ChatLine(0))).cloned()
     });
     let fonts = FontCache::default();
     let mut width = w * 0.925;

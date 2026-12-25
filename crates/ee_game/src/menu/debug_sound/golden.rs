@@ -84,10 +84,10 @@ fn golden_debug_sound() {
             w.ids.insert(sorted_ids[k], t[21 + k].parse().unwrap());
         }
         let range = (w.entity == 1).then_some(w.range);
-        let result = if execute(&mut w, Command::of_control(id, range).unwrap(), sim_world) { 0 } else { 3 };
-        w.out.push(format!("  result {result}"));
+        execute(&mut w, Command::of_control(id, range).unwrap(), sim_world);
         volumes += w.out.iter().filter(|l| l.starts_with("  volume")).count();
-        let expected = &case[2..];
+        // (an event has no result)
+        let expected: Vec<_> = case[2..].iter().copied().filter(|line| !line.starts_with("  result ")).collect();
         assert_eq!(w.out, expected, "case {n} ({})", case[0]);
     }
     assert_eq!(events.len(), 11);

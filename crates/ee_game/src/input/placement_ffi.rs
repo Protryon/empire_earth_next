@@ -3,8 +3,8 @@
 //! (`EeScreensBuildWallFields`, `EeScreensBuildGateFields`: the members from `state` / `unit_class` on) and the world.
 
 use crate::editor::editor_unit_ffi::UnitEvent;
-use crate::hud::hud_ctl::EeScreensPoint;
 use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement, UnitTools};
+use ee_base::math::types::Ge2DPoint;
 use ee_sim::ids::PlayerId;
 
 /// The open editor's Units tab gets `event` for the tool `own` picks from its tools. A nested callback may have
@@ -65,7 +65,7 @@ pub fn gate_build(
 }
 
 /// No point yet (-99, -99).
-const NO_POINT: EeScreensPoint = EeScreensPoint { x: -99.0, y: -99.0 };
+const NO_POINT: Ge2DPoint = Ge2DPoint { x: -99.0, y: -99.0 };
 
 pub fn wall_initialize(wall: &Placement<EeScreensBuildWallFields>, player: Option<PlayerId>) {
     wall.set(|w| {

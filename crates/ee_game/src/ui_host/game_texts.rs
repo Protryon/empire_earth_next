@@ -80,11 +80,11 @@ pub(crate) fn send_cheat<C: Cpp + ?Sized>(
 }
 
 /// The campaign `name` loaded from the data path; the reason why not is the campaign error's.
-pub(crate) fn load_campaign<C: Cpp + ?Sized>(c: &mut C, name: &[u8], sim_world: &mut ee_sim::World) -> bool {
+pub(crate) fn load_campaign<C: Cpp + ?Sized>(c: &mut C, name: &[u8]) -> bool {
     let extension = out_text(|o| c.campaign_extension(o));
     let file = [&b"Campaigns\\"[..], name, &extension].concat();
     c.campaign_error_reset();
-    c.campaign_load(Text::of(&file), sim_world)
+    c.campaign_load(Text::of(&file))
 }
 
 /// The campaign's file on the data path, a valid one's archive added to it: whether it was added.
@@ -98,7 +98,7 @@ pub(crate) fn add_campaign_archive<C: Cpp + ?Sized>(c: &mut C, valid: bool, name
 }
 
 /// Takes a found scenario's header and its file's name.
-type KeepScenario<C> = fn(&mut C, &Header, &[u8], &mut ee_sim::World);
+type KeepScenario<C> = fn(&mut C, &Header, &[u8]);
 
 /// The current campaign's scenario `name` found and its header loaded; `keep` takes the loaded header and the file's
 /// name. Whether the header loaded.
@@ -115,7 +115,7 @@ fn campaign_scenario<C: Cpp + ?Sized>(
     let Ok(mut file) = c.data_find_file(Text::of(&name)) else { return false };
     let loaded = c.header_load(&mut header, &mut file, sim_world) == 0;
     if let (Some(keep), true) = (keep, loaded) {
-        keep(c, &header, file.name(), sim_world);
+        keep(c, &header, file.name());
     }
     loaded
 }
@@ -128,8 +128,8 @@ pub(crate) fn campaign_scenario_loads<C: Cpp + ?Sized>(c: &mut C, name: &[u8], s
 /// The current campaign's scenario `name` for the intro form: its media strings (the campaign's prefix on the sound
 /// and map) and its file's name into the form's manager. False when it is not found or its header does not load.
 pub(crate) fn prepare_campaign_intro<C: Cpp + ?Sized>(c: &mut C, name: &[u8], sim_world: &mut ee_sim::World) -> bool {
-    let keep = |c: &mut C, header: &Header, file: &[u8], sim_world: &mut ee_sim::World| {
-        c.campaign_update_checksum(sim_world);
+    let keep = |c: &mut C, header: &Header, file: &[u8]| {
+        c.campaign_update_checksum();
         c.intro_media_from_header(header);
         c.intro_prefix_media();
         c.intro_set_scenario(Text::of(file));

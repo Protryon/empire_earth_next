@@ -107,8 +107,6 @@ pub(crate) mod preload_queue;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
-#[cfg(not(test))]
-pub(crate) mod campaign_host;
 // game-side ownership of the simulation World (Phase 3 WP0)
 pub mod sim_world;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)
@@ -167,7 +165,7 @@ pub fn run_sim(args: &[String]) -> i32 {
     let _driver = owner.graphics_run.driver();
     #[cfg(windows)]
     {
-        sim_driver::ffi::sim_main(owner, args)
+        sim_driver::ffi::sim_main(owner, args).err().unwrap_or(0)
     }
     #[cfg(not(windows))]
     {

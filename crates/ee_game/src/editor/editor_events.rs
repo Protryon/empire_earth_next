@@ -33,16 +33,11 @@ impl game_event::Event for EditorEvent {
         _: Option<crate::ui_runtime::world_form::FormKey>,
         _: Option<crate::input::hotkeyobj::HotKey>,
         world: &mut ee_sim::World,
-    ) -> i32 {
+    ) {
         #[cfg(not(test))]
-        {
-            crate::editor::editor_form_ffi::deliver(*self, world)
-        }
+        crate::editor::editor_form_ffi::deliver(*self, world);
         #[cfg(test)]
-        {
-            let _ = world;
-            0
-        }
+        let _ = world;
     }
 }
 

@@ -48,11 +48,10 @@ fn the_main_game() {
     );
     let mut f = Fake::default();
     f.answer("media_dump_open", &[-5]);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_DUMP_MEDIA, 0, 0, 0, 0, sim_world), Some(5));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_DUMP_MEDIA, 0, 0, 0, 0, sim_world), Some(0));
     assert_eq!(f.calls(), "media_dump_open(false)");
     let mut f = Fake::default();
-    f.answer("post_enter_scenario_editor", &[6]);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, 0, 0, sim_world), Some(6));
+    run(&mut f, EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
         "sc_mg_clear_ghosts(Some(FormKey(256)))\n\
@@ -147,8 +146,8 @@ fn the_briefing_blinks_with_its_alert() {
         assert_eq!(
             f.calls(),
             format!(
-                "sci_main_form()\nsci_set_info_blinking(Some(FormKey(96)), {blinking})\nhud_blink(109, {blinking})\n\
-                 hud_visible(235, {blinking})\nhud_blink(235, {blinking})"
+                "sci_main_form()\nsci_set_info_blinking(Some(FormKey(96)), {blinking})\nhud_blink(Briefing, {blinking})\n\
+                 hud_visible(BriefingAlert, {blinking})\nhud_blink(BriefingAlert, {blinking})"
             )
         );
     }

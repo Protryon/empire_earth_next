@@ -362,7 +362,7 @@ pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &[u8]) -> NetM
         i(p.is_ready as i64),
         i(p.is_local as i64),
         i(p.b36 as i64),
-        i(p.engine as i32 as i64),
+        i(p.engine.number() as i32 as i64),
         i(p.computer_difficulty.map_or(-1, i64::from)),
     ];
     new_record(GameMessageKind::FullPlayerInformation, &values)
