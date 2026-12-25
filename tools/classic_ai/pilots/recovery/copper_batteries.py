@@ -39,9 +39,9 @@ def teams(lines, seat):
     return typed
 
 
-def observe(reference, marked, seat):
+def observe(reference, marked, seat, record="army.march"):
     """All non-observer records must still match, including the other player."""
-    marker = f" p{seat} next next.print classic_lua army.march "
+    marker = f" p{seat} next next.print classic_lua {record} "
     count = 0
     for a, b in zip_longest(reference, (line for line in marked if marker not in line)):
         if a != b:

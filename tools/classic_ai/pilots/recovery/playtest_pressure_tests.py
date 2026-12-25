@@ -59,7 +59,7 @@ class Saving(unittest.TestCase):
 
     def test_boundaries_and_refusals(self):
         lines = [command(20, "train", 3), message(30, "epoch.advance from=8 to=9"),
-                 message(35, "demand t2=9/0/0/4/4"), army(40, 64), command(50, "train", 1, b=3),
+                 message(35, "demand t2=9/0/0/4/4"), army(40, 64), command(50, "train", 1, b=5, n=3),
                  command(57, "train", 3, result="refused"), command(63, "train", 3, seat=1),
                  command(70, "train", 2), army(90, 2, 50), command(110, "train", 3),
                  command(111, "research", 8201), command(120, "research", 9)]

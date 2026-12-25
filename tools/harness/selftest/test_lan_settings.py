@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
@@ -116,3 +117,30 @@ class LanSettings(unittest.TestCase):
             lan_game.wait_mp_settings(joiner)
             synced.assert_called_once()
         joiner.iclick.assert_not_called()
+
+
+class StartingCitizens(unittest.TestCase):
+    def test_first_sample_of_each_slot_at_both_ends(self):
+        with TemporaryDirectory() as directory:
+            out = Path(directory)
+
+            def log(local, count=8, time=34):
+                lines = [f'EE-GAME 0 p0 start seed=17 local={local}']
+                for i, n in enumerate((12, 7, count, 5), 1):
+                    lines.append(f'EE-GAME {time} p{i} sample epoch=0 citizens={n} boats=0')
+                lines.append('EE-GAME 68 p3 sample epoch=0 citizens=8 boats=0')
+                (out / f'game-{local}.log').write_text('\n'.join(lines))
+
+            log(1)
+            with self.assertRaisesRegex(RuntimeError, 'both ends'):
+                lan_game.check_starting_citizens(out, {})
+            log(2, count=5)
+            with self.assertRaisesRegex(RuntimeError, 'both ends'):
+                lan_game.check_starting_citizens(out, {})
+            log(2, time=1000)
+            with self.assertRaisesRegex(RuntimeError, 'both ends'):
+                lan_game.check_starting_citizens(out, {})
+            log(2)
+            summary = {}
+            lan_game.check_starting_citizens(out, summary)
+            self.assertEqual(summary['starting_citizens'], {'1': (12, 7, 8, 5), '2': (12, 7, 8, 5)})

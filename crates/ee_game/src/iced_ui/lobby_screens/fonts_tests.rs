@@ -81,3 +81,18 @@ fn a_lobby_paragraph_wraps_its_lines_one_line_height_apart_and_centres_them() {
     assert_eq!(left.glyphs()[0].x, 0.0);
     assert!(lobby_sized_label(&cache, default, 1.0, "Login", Color::WHITE).is_some());
 }
+
+#[test]
+fn a_long_name_ends_in_an_ellipsis_inside_its_box() {
+    crate::iced_ui::theme::load_test_fonts();
+    let cache = FontCache::default();
+    let font = LobbyFonts::for_language("en").get(LobbyFontId::Default);
+    for scale in [0.78, 1.0, 1.875] {
+        let width = 122.0 * scale;
+        let f = cache.get(Face::Sans, font.px(scale), font.bold).unwrap();
+        let long = lobby_fitting(&cache, font, scale, "Sir Reginald Fortescue-Smythe the Third", width);
+        assert!(long.starts_with("Sir") && long.ends_with("..."), "{scale}: {long}");
+        assert!(f.measure(&long) as f32 <= width, "{scale}: {long}");
+        assert_eq!(lobby_fitting(&cache, font, scale, "Caesar", width), "Caesar");
+    }
+}

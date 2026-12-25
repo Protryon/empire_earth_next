@@ -1,0 +1,11 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4056,7 +4056,7 @@
+             if not by and u and u.category == "soldier" and e.player and e.player > 0
+                     and e.player ~= memory.me and view.era >= ERA.copper and not memory.t.deathmatch then
+                 view.unseen_hits = view.unseen_hits or {}
+-                view.unseen_hits[u.id] = {at=e.time, owner=e.player}
++                view.unseen_hits[u.id] = {at=e.time, owner=e.player, damage=e.damage or 0}
+             end
+             if by ~= nil and by.player ~= nil and by.player ~= memory.me then
+                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)

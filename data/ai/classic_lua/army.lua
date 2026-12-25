@@ -1748,7 +1748,7 @@ end
 -- Group updates run after recruitment and can skip a busy step. Read
 -- current owners before counting a release or issuing a march. An
 -- upgrade forwards the old ID, and a conversion can still be visible.
-local function muster(g)
+local function muster(g, available)
     if #g.units == 0 then return 0 end
     local cols = ai.get(g.units, {"id", "player", "inside"})
     local me, keep, seen, ready = ai.me(), {}, {}, 0
@@ -1759,7 +1759,10 @@ local function muster(g)
         elseif not seen[id] then
             seen[id] = true
             keep[#keep + 1] = id
-            if cols.inside[k] == nil then ready = ready + 1 end
+            if cols.inside[k] == nil then
+                ready = ready + 1
+                if available then available[ready] = id end
+            end
         end
         if id ~= old or cols.player[k] ~= me then g.aims[old] = nil end
     end
@@ -4500,9 +4503,14 @@ local function raid_step(view, memory)
     -- In the spear opening send seven to a reachable gathering spot
     -- away from known towers and leave at least three at home. Skip
     -- the town fallback when dispatching this smaller party.
+    -- Deaths, conversions and upgrades can change the pool between
+    -- group updates. Keep a real home guard and leave garrisons inside.
+    local small = memory.spears and view.era == ERA.stone and view.threat_strength == 0 and pool.state == "arrived"
+    if #pool.units < (small and 10 or o.min) then return end
+    local ids = {}
+    local available = muster(pool, ids)
     local e, warning, x, y
-    if memory.spears and view.era == ERA.stone and view.threat_strength == 0
-        and #pool.units >= 10 and pool.state == "arrived" then
+    if small and available >= 10 then
         for _, enemy in ipairs(view.enemies or {}) do
             local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y})
             if gx and (gx ~= enemy.town_x or gy ~= enemy.town_y) then
@@ -4512,7 +4520,7 @@ local function raid_step(view, memory)
         end
     end
     if not e then
-        if #pool.units < o.min then return end
+        if available < o.min then return end
         e, warning = raid_target(view, memory, a)
     end
     if e == nil then
@@ -4522,11 +4530,9 @@ local function raid_step(view, memory)
     -- still closing on town. Keep it available if the enemy inside
     -- the claim already matches our entire army.
     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
-    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
-    local ids = {}
-    for k = 1, n do
-        ids[k] = pool.units[k]
-    end
+    local n = math.min(o.max, available - o.keep, x and 7 or o.max)
+    if n <= 0 then return end
+    for k = available, n + 1, -1 do ids[k] = nil end
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)
@@ -4535,10 +4541,10 @@ local function raid_step(view, memory)
     if view.era >= ERA.copper then g.same_land = true end
     if x then
         g.same_land = true
-        print(string.format("classic_lua spear.party n=%d x=%d y=%d", n, x, y))
+        print(string.format("classic_lua spear.party n=%d x=%d y=%d", #g.units, x, y))
     end
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
-    g.raid_n, g.raid_sent = #ids, view.time
+    g.raid_n, g.raid_sent = #g.units, view.time
     if view.era >= ERA.copper then
         log_members(g, view.epoch, "party")
     end
@@ -4546,7 +4552,7 @@ local function raid_step(view, memory)
         warning.answered, g.same_land = true, true
         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
     end
-    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", #ids, e.player, e.town_x or -1,
+    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", g.raid_n, e.player, e.town_x or -1,
         e.town_y or -1, #pool.units))
 end
 
@@ -4900,6 +4906,7 @@ local function push_step(view, memory)
     g = G.create(a, {task = "push", role = "push", target = e.player, x = bx, y = by,
                      home_x = view.town_x, home_y = view.town_y})
     G.add(a, g, take)
+    take = g.units  -- use the roster accepted by the group for both strength and losses
     g.cover_max = o.cover_max
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
     local cols = ai.get(take, {"hp", "attack"})

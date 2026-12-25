@@ -1,4 +1,4 @@
-"""Compare two orders on exactly the same engagement deployments."""
+"""Compare orders on fixed deployments or battery sizes at a common town."""
 import argparse
 import csv
 from dataclasses import replace
@@ -9,7 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from scenarios import Battle
+from scenarios import Battle, GUNS, cost, prices
 import score
 
 METRICS = ("clear", "lost_fight", "guns_lost", "towers_down", "walls_down", "guards_lost",
@@ -17,8 +17,8 @@ METRICS = ("clear", "lost_fight", "guns_lost", "towers_down", "walls_down", "gua
            "tower_to_escort", "tower_to_gun", "guards_to_gun", "gun_to_tower", "gun_to_wall",
            "breached", "beyond_wall", "beyond_count", "beyond_guns", "rear_hit", "rear_damage", "rear_kill",
            "formations", "formation_orders", "launched", "riders_hit", "hit_first", "rider_losses")
-GROUPS = ("label", "seed", "seat", "facing", "width", "gap", "start", "defense", "guns", "mounted", "guard", "escort",
-          "unit", "opposing", "weight", "percent", "order", "response")
+GROUPS = ("label", "seed", "seat", "facing", "width", "gap", "start", "defense", "guns", "towers", "mounted", "guard", "escort",
+          "unit", "opposing", "weight", "percent", "order", "response", "screen", "epoch")
 
 
 def read(roots):
@@ -43,7 +43,8 @@ def read(roots):
                 continue
             seen[key] = digest
             row.update(clear=int(row["outcome"] == "clear"), lost_fight=int(row["outcome"] == "lost"),
-                       guard=row["defending"], escort=row["attacking"])
+                       guard=row["defending"], escort=row["attacking"],
+                       screen=sum(u not in GUNS for u in battle.attack))
             yield battle, row
 
 
@@ -94,6 +95,49 @@ def overview(roots, by, metrics):
         yield out
 
 
+def batteries(roots, mode, by, metrics):
+    """Pair each 2/4/6 comparison on the same terrain against the same defenders."""
+    if mode not in ("escort", "budget") or len(set(by)) != len(by):
+        raise ValueError("expected escort or budget and unique group fields")
+    panels = {}
+    for battle, row in read(roots):
+        if not battle.footprint:
+            raise ValueError("expected a shared staging footprint")
+        guns = [u for u in battle.attack if u in GUNS]
+        foot = [u for u in battle.attack if u not in GUNS]
+        if len(guns) not in (2, 4, 6) or len(set(guns)) != 1 or len(set(foot)) != 1:
+            raise ValueError("expected one line class and two, four or six guns")
+        key = (battle.seed, battle.epoch, battle.seat, battle.facing, battle.gap, battle.width,
+               battle.defense, battle.footprint, battle.order, battle.response, guns[0], foot[0])
+        panel = panels.setdefault(key, {})
+        if len(guns) in panel:
+            raise ValueError("duplicate formation")
+        panel[len(guns)] = (battle, row)
+    if not panels:
+        raise ValueError("no town comparisons")
+    for pair in ((2, 4), (4, 6)):
+        grouped = {}
+        for panel in panels.values():
+            if set(panel) != {2, 4, 6}:
+                raise ValueError("incomplete battery comparison")
+            (a, left), (b, right) = (panel[n] for n in pair)
+            if left["site"] != right["site"]:
+                raise ValueError("different staging sites")
+            infantry = [u for u in a.attack if u not in GUNS]
+            if mode == "escort":
+                if infantry != [u for u in b.attack if u not in GUNS]:
+                    raise ValueError("different escort")
+            else:
+                allowance = cost(panel[4][0].attack)
+                if any(not 0 <= allowance-cost(t.attack) < prices()[infantry[0]] for t in (a,b)):
+                    raise ValueError("different military budget")
+            group = tuple(left[k] for k in by)
+            if group != tuple(right[k] for k in by):
+                raise ValueError("different group fields")
+            grouped.setdefault(group, []).append((left, right))
+        yield from differences(grouped, by, pair, metrics)
+
+
 def differences(data, by, policies, metrics):
     for group, pairs in data.items():
         for metric in metrics:
@@ -113,12 +157,16 @@ def main():
     policies.add_argument("--orders", nargs=2, metavar=("CONTROL","TRIAL"))
     policies.add_argument("--responses", nargs=2, metavar=("CONTROL","TRIAL"))
     policies.add_argument("--overview", action="store_true", help="describe unique games by formation or policy")
+    policies.add_argument("--batteries", choices=("escort", "budget"),
+                          help="compare two, four and six guns with a fixed escort or a fixed army budget")
     p.add_argument("--by", choices=GROUPS, nargs="+", default=[])
     p.add_argument("--metrics", choices=METRICS, nargs="+", default=METRICS)
     p.add_argument("--out", type=Path)
     args = p.parse_args()
     if args.overview:
         rows = list(overview(args.roots, args.by, args.metrics))
+    elif args.batteries:
+        rows = list(batteries(args.roots, args.batteries, args.by, args.metrics))
     else:
         labels = args.orders or args.responses
         data = groups(args.roots, "order" if args.orders else "response", labels, args.by)

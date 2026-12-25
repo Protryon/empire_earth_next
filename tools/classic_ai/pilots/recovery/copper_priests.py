@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import training_receipt
 import copper_frontier as frontier
 import copper_pursuit as pursuit
 import copper_observers as observers
@@ -69,7 +70,7 @@ def spending(lines, seat, end, names):
         if event[4] == "next.cmd" and d["result"] == "ok":
             name = names[d["a"]]
             if name in PRIESTS or name == "prophet":
-                counts[name] += int(d["b"])
+                counts[name] += training_receipt.accepted(d["n"], d["b"])
         elif event[4] == "unit.death" and d["unit"] in PRIESTS:
             counts["lost"] += 1
             counts["died_"+d["goal"]] += 1

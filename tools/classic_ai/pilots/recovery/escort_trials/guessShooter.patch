@@ -1,0 +1,14 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4053,6 +4053,11 @@
+                 a.hits[e.unit] = {x = u.x, y = u.y, t = view.time}
+             end
+             local by = e.attacker ~= nil and ai.unit(e.attacker) or nil
++            if not by and u and u.category == "soldier" and e.player and e.player > 0
++                    and e.player ~= memory.me and view.era >= ERA.copper and not memory.t.deathmatch then
++                view.unseen_hits = view.unseen_hits or {}
++                view.unseen_hits[u.id] = {at=e.time, owner=e.player}
++            end
+             if by ~= nil and by.player ~= nil and by.player ~= memory.me then
+                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)
+                 if u and by.armed and (TAC.SIEGE[u.type] or by.category == "building") then

@@ -34,7 +34,7 @@ ai = {
     move = function() end,
     used = function() return 0, 1000 end,
     get = function(ids)
-        local cols = {id = {}, player = {}}
+        local cols = {id = {}, player = {}, inside = {}}
         for k, id in ipairs(ids) do
             cols.id[k], cols.player[k] = promoted and id == 3 and 103 or id, 1
         end
@@ -92,6 +92,31 @@ memory, pool = ready(10)
 raid(view, memory)
 g = G.role(memory.army, "raid")
 assert(g.same_land and g.x == 20 and #g.units == 7 and #pool.units == 3)
+
+-- A dead or converted soldier can still be listed in the pool.
+-- Neither it nor a garrison can count toward the departure or reserve.
+local live = ai.get
+ai.get = function(ids)
+    local c = live(ids)
+    c.id[1], c.player[2], c.inside[4] = nil, 2, 800
+    c.id[5] = c.id[3]  -- two old handles for one upgraded fighter
+    return c
+end
+memory, pool = ready(13)
+raid(view, memory)
+assert(not G.role(memory.army, "raid"), "only nine active soldiers")
+view.era, view.epoch = ERA.bronze, 3
+memory, pool = ready(19)
+raid(view, memory)
+assert(not G.role(memory.army, "raid"), "only fifteen active soldiers")
+memory, pool = ready(20)
+notes = {}
+raid(view, memory)
+g = assert(G.role(memory.army, "raid"))
+assert(g.raid_n == 14 and #g.units == 14 and g.units[1] == 103 and g.units[14] == 18)
+assert(#pool.units == 3 and pool.units[1] == 4 and pool.units[2] == 19 and pool.units[3] == 20)
+assert(notes[#notes]:find("army.raid sent=14", 1, true))
+ai.get = live
 
 -- Defense takes priority even when a fully staffed party is ready.
 view.era, view.epoch = ERA.bronze, 3

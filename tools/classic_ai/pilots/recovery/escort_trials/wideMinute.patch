@@ -1,0 +1,11 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -418,7 +418,7 @@
+                             and not G.defended(G.defences_near(x,y,24,2),x,y)
+                             and ai.move({u.id},x,y,{forced=true}) == "ok" then
+                         h = h or {gx=g.x, gy=g.y, task=g.task, wait={}}
+-                        g.safety, h.expires = h, now+14000
++                        g.safety, h.expires = h, now+60000
+                         p = {x=x, y=y, tower=t.id, expires=h.expires}
+                         h.wait[u.id] = p
+                         G.committed[u.id], g.aims[u.id] = true, nil

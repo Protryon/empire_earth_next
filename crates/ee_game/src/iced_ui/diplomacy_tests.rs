@@ -118,6 +118,7 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
         hostile_label: "Hostile".into(),
         local_name: "Caesar".into(),
         local_civ: "Roman Empire".into(),
+        local_color: None,
         local_resources: [1200, 850, 400, 600, 300],
         teams_locked,
         rows: vec![
@@ -133,6 +134,7 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
                 tributes: [100, 0, 0, 200, 0],
                 computer: None,
                 chosen: None,
+                color: None,
             },
             OpponentRow {
                 row_index: 1,
@@ -146,6 +148,7 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
                 tributes: [0, 0, 0, 0, 0],
                 computer: None,
                 chosen: None,
+                color: None,
             },
         ],
         difficulties: Vec::new(),
@@ -550,4 +553,24 @@ fn the_pending_tributes_are_the_models_numbers() {
     host.set_checked(Control::Row(0, Cell::Allied), true);
     assert!(host.model.checked(24));
     assert_eq!(host.fired, vec![DiplomacyEvent::Allied.into()]);
+}
+
+/// Eight player colours of a LAN game: blue, red, yellow, purple, orange, green, cyan, dark red.
+const PLAYER_COLORS: [[u8; 3]; 8] =
+    [[0, 0, 255], [255, 0, 0], [255, 255, 0], [225, 0, 225], [255, 153, 18], [0, 171, 0], [0, 255, 255], [156, 0, 0]];
+
+#[test]
+fn a_name_is_drawn_in_its_player_s_colour_lifted_until_it_is_readable() {
+    let brightness = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    for rgb in PLAYER_COLORS {
+        let c = readable_name_color(Some(rgb));
+        assert!(brightness(c) >= NAME_BRIGHTNESS - 0.0001, "{rgb:?}: {c:?}");
+        // the hue stays: the strongest channel is still the strongest
+        let strongest = (0..3).max_by_key(|&k| rgb[k]).unwrap();
+        assert!([c.r, c.g, c.b].iter().all(|&v| v <= [c.r, c.g, c.b][strongest]), "{rgb:?}: {c:?}");
+    }
+    // dark blue was the hardest to read on the near-black cells; yellow is light enough already
+    assert!(readable_name_color(Some([0, 0, 255])).r > 0.5);
+    assert_eq!(readable_name_color(Some([255, 255, 0])), Color::from_rgb(1.0, 1.0, 0.0));
+    assert_eq!(readable_name_color(None), Color::WHITE, "a colour not known");
 }

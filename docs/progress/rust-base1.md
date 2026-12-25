@@ -558,3 +558,16 @@ and the screen. The loading screen, the save form and the name box each define t
 place. EE-SIM validates the control in `--lobby` and reports an unknown number to the caller.
 
 The settings tour and both editors passed on Linux. See the [batch checks](modernization-passes.md#batch-35).
+
+## Player statistics and worker messages (batch 37)
+
+A player's 31 series now have one type, [`Statistic`](../../crates/ee_sim/src/units/player_stats.rs).
+The simulation, scenario conditions and match reports use the same names. The file and script interfaces
+keep the original numbers. Series zero is a real variable. A unit or a resource with no corresponding
+statistic maps to `None`. Tests check the reserved series and the stock order separately.
+
+[`MessageThread<M>`](../../crates/ee_base/src/ts/thread.rs) owns the requests it queues. The loader and
+physics worker each accept their own messages. Removing a request returns `None` when the queue is
+empty. A producer may post between publication and startup. The worker keeps those requests in order,
+including a barrier or a request to quit. Dispatch runs outside the queue lock so an event handler can
+post a follow-up request.
