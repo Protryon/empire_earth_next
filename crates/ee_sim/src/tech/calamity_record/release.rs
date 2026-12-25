@@ -127,7 +127,7 @@ impl ReleaseScope<'_> {
 }
 
 #[cfg(not(test))]
-impl Retirement<'_> {
+impl super::tick::Retirement<'_> {
     pub(super) fn release(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         assert!(self.tick.db.release(
             owner,
