@@ -28,6 +28,7 @@ use crate::rmap::game::{
     EeRmapGameWall, Game, GameHost, HeightMesh, PaintScan, Rows, TileGrid, Tiles,
 };
 use crate::rmap::generator::{run_step, Step};
+use crate::rmap::grid::Cell;
 use crate::rmap::map::{
     Circle, Feature, Grid, Land, LandId, LandOwner, Map, Object, Rect, ResourceKind, ResourceSlot, Ring, Settings,
     SpacingRule, Team, URandomState,
@@ -433,7 +434,7 @@ impl Tiles for PassHost<'_> {
 }
 
 impl GameHost for PassHost<'_> {
-    fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
+    fn interior_tile(&mut self, [x, y]: Tile, sim_world: &crate::World) -> Option<EeRmapGameTile> {
         self.world
             .source()
             .read(
@@ -446,7 +447,7 @@ impl GameHost for PassHost<'_> {
             )
             .flatten()
     }
-    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)> {
+    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<(Cell, i32)> {
         self.world
             .source()
             .read(
@@ -456,8 +457,8 @@ impl GameHost for PassHost<'_> {
             )
             .flatten()
     }
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32, sim_world: &mut crate::World) {
-        self.world.game.paint_terrain([x, y], texture, sim_world)
+    fn paint_terrain(&mut self, tile: Tile, texture: i32, sim_world: &mut crate::World) {
+        self.world.game.paint_terrain(tile, texture, sim_world)
     }
     fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         self.world.game.terrain(texture)
@@ -509,8 +510,7 @@ impl GameHost for PassHost<'_> {
         &mut self,
         owner: PlayerId,
         class: ClassId,
-        x: i32,
-        y: i32,
+        tile: Tile,
         heading: f32,
         sim_world: &mut crate::World,
     ) {
@@ -518,7 +518,7 @@ impl GameHost for PassHost<'_> {
             self.world,
             PlacementClass::Slot(class),
             self.world.player(owner),
-            Site::Tile(x, y),
+            Site::Tile(tile),
             heading,
             sim_world,
         );
@@ -533,7 +533,7 @@ impl GameHost for PassHost<'_> {
             source.read(world.owner, |w, map| line.next_piece(w, map, player, class), sim_world).flatten()
         {
             let unit =
-                create_unit(world, PlacementClass::Wall(profile), player, Site::Tile(x, y), 3.1415927, sim_world);
+                create_unit(world, PlacementClass::Wall(profile), player, Site::Tile([x, y]), 3.1415927, sim_world);
             world.complete_building(unit.complex, sim_world);
             line.placed.push([x, y]);
             // Completion can reshape the tile, so sample its slope afterwards.
@@ -551,7 +551,7 @@ enum PlacementClass {
 
 enum Site {
     Point(f32, f32),
-    Tile(i32, i32),
+    Tile(Tile),
 }
 
 impl Site {
@@ -566,7 +566,9 @@ impl Site {
                 };
                 ([x, y, 0.0], [tile(x), tile(y)])
             }
-            Self::Tile(x, y) => ([(x as u32 as f32) + 0.5, (y as u32 as f32) + 0.5, 0.0], [i64::from(x), i64::from(y)]),
+            Self::Tile([x, y]) => {
+                ([(x as u32 as f32) + 0.5, (y as u32 as f32) + 0.5, 0.0], [i64::from(x), i64::from(y)])
+            }
         }
     }
 }
@@ -939,8 +941,7 @@ impl RandomMap {
     /// player, neutral and moon rings.
     fn create_grids(&mut self, layout: GridLayout) -> u32 {
         let dimensions = layout.dimensions;
-        let (height, width, size) = (dimensions.l195610, dimensions.l195614, dimensions.size);
-        self.sc.grid_size = grid_size(height as u32, width as u32, self.sc.grid_size);
+        self.sc.grid_size = grid_size(&dimensions, self.sc.grid_size);
         let n = self.sc.grid_size.wrapping_add(1);
         self.claimed_tiles = Grid::new(n, 0);
         self.tiles = Grid::new(n, 0);
@@ -954,7 +955,7 @@ impl RandomMap {
             neutral_inner: self.sc.neutral_inner_radius,
             neutral_outer: self.sc.neutral_outer_radius,
         };
-        let r = rings(self.flat_area, size, radii);
+        let r = rings(self.flat_area, dimensions.size, radii);
         self.sc.half_map_size = r.half_map_size;
         self.ring = r.ring;
         self.neutral_ring = r.neutral_ring;

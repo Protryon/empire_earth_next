@@ -4,74 +4,78 @@
 use crate::rmap::map::{is_cell_set, Grid, LandOwner};
 use crate::rmap::math::{floor_unsigned, Point, Rotation, Vector, HALF_PI};
 
-fn clamped_square(size: u32, x: u32, y: u32, radius: u32) -> (u32, u32, u32, u32) {
-    let mut left = x.wrapping_sub(radius);
-    let mut right = x.wrapping_add(radius);
-    let mut top = y.wrapping_sub(radius);
-    let mut bottom = y.wrapping_add(radius);
-    if left >= size {
-        left = 0;
-    }
-    if top >= size {
-        top = 0;
-    }
-    if right >= size {
-        right = size.wrapping_sub(1);
-    }
-    if bottom >= size {
-        bottom = size.wrapping_sub(1);
-    }
-    (left, right, top, bottom)
+/// A cell of the random map generator. Off-map coordinates may wrap before
+/// a mask or the game's tile grid checks them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub x: u32,
+    pub y: u32,
 }
 
-/// `IsAnyMaskedTileClear`.
-pub fn is_any_masked_tile_clear(mask: &Grid<u8>, tiles: &Grid<u32>, x: u32, y: u32, radius: u32) -> bool {
-    let (left, right, top, bottom) = clamped_square(mask.size, x, y, radius);
-    let mut result = false;
-    let mut i = left;
-    while i <= right && !result {
-        let mut j = top;
-        while j <= bottom && !result {
-            result = mask.get(i, j) != 0 && (tiles.get(i, j) & 0x7fff) == 0;
-            j = j.wrapping_add(1);
+impl Cell {
+    pub const fn new(x: u32, y: u32) -> Self {
+        Self { x, y }
+    }
+
+    /// The candidate list is sampled by index. Keep x outermost, y innermost.
+    /// Each bound wraps first, then clips independently to its end of the grid.
+    pub(super) fn around(self, size: u32, radius: u32) -> impl Iterator<Item = Self> {
+        let axis = |center: u32| {
+            let low = center.wrapping_sub(radius);
+            let high = center.wrapping_add(radius);
+            let start = if low < size { low } else { 0 };
+            let end = if high < size { high + 1 } else { size };
+            start..end
+        };
+        let rows = axis(self.y);
+        axis(self.x).flat_map(move |x| rows.clone().map(move |y| Self { x, y }))
+    }
+
+    /// Test the corners of the footprint. The far corners include one extra
+    /// cell on both axes. An off-map corner rejects the entire footprint.
+    pub(super) fn corners_fit(self, size: u32, radius: u32, mut valid: impl FnMut(u32, u32) -> bool) -> bool {
+        let left = self.x.wrapping_sub(radius);
+        let right = self.x.wrapping_add(radius).wrapping_add(1);
+        let top = self.y.wrapping_sub(radius);
+        let bottom = self.y.wrapping_add(radius).wrapping_add(1);
+        left < size
+            && right < size
+            && top < size
+            && bottom < size
+            && valid(left, top)
+            && valid(left, bottom)
+            && valid(right, top)
+            && valid(right, bottom)
+    }
+
+    /// A claim starts at the corner of a square with the given side length.
+    pub(super) fn claim(self, size: u32, side: u32, mut set: impl FnMut(u32, u32)) {
+        for dx in 0..side {
+            let x = self.x.wrapping_add(dx);
+            if x >= size {
+                continue;
+            }
+            for dy in 0..side {
+                let y = self.y.wrapping_add(dy);
+                if y < size {
+                    set(x, y);
+                }
+            }
         }
-        i = i.wrapping_add(1);
     }
-    result
 }
 
-/// `AreAllMasked`.
-pub fn are_all_masked(mask: &Grid<u8>, other: &Grid<u8>, x: u32, y: u32, radius: u32) -> bool {
-    let (left, right, top, bottom) = clamped_square(mask.size, x, y, radius);
-    let mut result = true;
-    let mut i = left;
-    while i <= right && result {
-        let mut j = top;
-        while j <= bottom && result {
-            result = mask.get(i, j) != 0 && other.get(i, j) == 0;
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-    result
+pub fn is_any_masked_tile_clear(mask: &Grid<u8>, tiles: &Grid<u32>, center: Cell, radius: u32) -> bool {
+    center.around(mask.size, radius).any(|Cell { x, y }| mask.get(x, y) != 0 && (tiles.get(x, y) & 0x7fff) == 0)
 }
 
-/// `IsSquareOpen`: false when all four corners of the square are on the map and in the mask, true otherwise (despite
-/// its name, true means the square is not fully usable).
-pub fn is_square_open(mask: &Grid<u8>, x: u32, y: u32, radius: u32) -> bool {
-    let size = mask.size;
-    let left = x.wrapping_sub(radius);
-    let right = x.wrapping_add(radius).wrapping_add(1);
-    let top = y.wrapping_sub(radius);
-    let bottom = y.wrapping_add(radius).wrapping_add(1);
-    !(left < size
-        && right < size
-        && top < size
-        && bottom < size
-        && mask.get(left, top) != 0
-        && mask.get(left, bottom) != 0
-        && mask.get(right, top) != 0
-        && mask.get(right, bottom) != 0)
+pub fn are_all_masked(mask: &Grid<u8>, other: &Grid<u8>, center: Cell, radius: u32) -> bool {
+    center.around(mask.size, radius).all(|Cell { x, y }| mask.get(x, y) != 0 && other.get(x, y) == 0)
+}
+
+/// An open square has at least one unusable corner.
+pub fn is_square_open(mask: &Grid<u8>, center: Cell, radius: u32) -> bool {
+    !center.corners_fit(mask.size, radius, |x, y| mask.get(x, y) != 0)
 }
 
 /// `Unit11_1581c`: whether a land tile borders an empty one (8-neighbourhood, within the map).
@@ -100,16 +104,8 @@ pub fn is_land_of(tiles: &Grid<u32>, x: u32, y: u32, owner: LandOwner) -> bool {
     (tiles.get(x, y) & 0x7fff) == owner.tile_mark()
 }
 
-/// `MarkSquare`.
-pub fn mark_square(mask: &mut Grid<u8>, x: u32, y: u32, size_of_square: u32) {
-    let size = mask.size;
-    for i in 0..size_of_square {
-        for j in 0..size_of_square {
-            if x.wrapping_add(i) < size && y.wrapping_add(j) < size {
-                mask.set(x.wrapping_add(i), y.wrapping_add(j), 1);
-            }
-        }
-    }
+pub fn mark_square(mask: &mut Grid<u8>, origin: Cell, side: u32) {
+    origin.claim(mask.size, side, |x, y| mask.set(x, y, 1));
 }
 
 /// `MarkLine`.
@@ -154,32 +150,61 @@ mod tests {
     }
 
     #[test]
+    fn herd_candidates_are_clipped_in_generator_order() {
+        let cells: Vec<_> = Cell::new(0, 2).around(3, 1).collect();
+        assert_eq!(cells, [Cell::new(0, 1), Cell::new(0, 2), Cell::new(1, 1), Cell::new(1, 2)]);
+        assert_eq!(Cell::new(0, 0).around(0, 1).next(), None);
+        // At -1 the far bound wraps back to zero before clipping.
+        assert_eq!(
+            Cell::new(u32::MAX, 1).around(4, 1).collect::<Vec<_>>(),
+            [Cell::new(0, 0), Cell::new(0, 1), Cell::new(0, 2)]
+        );
+    }
+
+    #[test]
+    fn far_corners_extend_past_the_candidate_square() {
+        let mut mask = full(4);
+        let center = Cell::new(1, 1);
+        mask.set(3, 3, 0);
+        assert!(is_square_open(&mask, center, 1));
+        assert!(are_all_masked(&mask, &Grid::new(4, 0), center, 1));
+        assert!(!Cell::new(0, 0).corners_fit(4, 1, |_, _| panic!("off-map corner")));
+    }
+
+    #[test]
+    fn claim_wraps_each_coordinate_before_checking_the_bounds() {
+        let mut cells = Vec::new();
+        Cell::new(u32::MAX, 1).claim(3, 3, |x, y| cells.push((x, y)));
+        assert_eq!(cells, [(0, 1), (0, 2), (1, 1), (1, 2)]);
+    }
+
+    #[test]
     fn square_open_is_false_only_when_every_corner_is_usable() {
         let mask = full(10);
-        assert!(!is_square_open(&mask, 5, 5, 1));
+        assert!(!is_square_open(&mask, Cell::new(5, 5), 1));
         // a corner off the map: wrapping makes left huge
-        assert!(is_square_open(&mask, 0, 5, 1));
+        assert!(is_square_open(&mask, Cell::new(0, 5), 1));
         let mut hole = full(10);
         hole.set(4, 4, 0);
-        assert!(is_square_open(&hole, 5, 5, 1));
+        assert!(is_square_open(&hole, Cell::new(5, 5), 1));
     }
 
     #[test]
     fn any_masked_clear_looks_at_the_clamped_square() {
         let mask = full(4);
         let mut tiles = Grid::new(4, 1u32);
-        assert!(!is_any_masked_tile_clear(&mask, &tiles, 1, 1, 1));
+        assert!(!is_any_masked_tile_clear(&mask, &tiles, Cell::new(1, 1), 1));
         tiles.set(0, 0, 0x8000); // only the low 15 bits count
-        assert!(is_any_masked_tile_clear(&mask, &tiles, 1, 1, 1));
+        assert!(is_any_masked_tile_clear(&mask, &tiles, Cell::new(1, 1), 1));
     }
 
     #[test]
     fn all_masked_needs_mask_and_not_other() {
         let mask = full(4);
         let mut other = Grid::new(4, 0u8);
-        assert!(are_all_masked(&mask, &other, 1, 1, 1));
+        assert!(are_all_masked(&mask, &other, Cell::new(1, 1), 1));
         other.set(2, 2, 1);
-        assert!(!are_all_masked(&mask, &other, 1, 1, 1));
+        assert!(!are_all_masked(&mask, &other, Cell::new(1, 1), 1));
     }
 
     #[test]
@@ -203,7 +228,7 @@ mod tests {
     #[test]
     fn mark_square_clips_to_the_map() {
         let mut mask = Grid::new(3, 0u8);
-        mark_square(&mut mask, 2, 2, 4);
+        mark_square(&mut mask, Cell::new(2, 2), 4);
         assert_eq!(mask.data.iter().filter(|&&v| v == 1).count(), 1);
         assert_eq!(mask.get(2, 2), 1);
     }

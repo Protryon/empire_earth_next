@@ -1,5 +1,5 @@
 //! Golden maps: small synthetic scenarios run through the C++ generator before it was deleted (`rmap_dump --synthetic`,
-//! tools/rmap_gate/rmap_dump.cpp), compared by digest. The full matrix over the real scripts is `tools/rmap_gate`.
+//! the former tools/rmap_gate/rmap_dump.cpp). The twelve digests below cover four cases with three seeds each.
 
 use crate::ids::PlayerId;
 use crate::rmap::generator::{run_step, Step};

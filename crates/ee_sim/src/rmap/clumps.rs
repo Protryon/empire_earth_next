@@ -3,7 +3,7 @@
 //! the virtual calls are `match`es, in the same order (several of them draw random numbers).
 
 use super::map::{is_cell_set, Circle, LandId, LandOwner, Map, Object};
-use crate::rmap::grid::{is_land_of, is_square_open};
+use crate::rmap::grid::{is_land_of, is_square_open, Cell};
 use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::math::{floor, lrintf, Point, Rotation, Vector, PI, TWO_PI};
 use crate::rmap::resources::can_place_resource;
@@ -203,7 +203,7 @@ impl Clumps {
                 }
             } else {
                 let radius = lrintf((map.random.generate() * 0.25 + 0.75) * map.s.water_border as f32);
-                if is_square_open(&map.valid_tiles, x as u32, y as u32, radius as u32) {
+                if is_square_open(&map.valid_tiles, Cell::new(x as u32, y as u32), radius as u32) {
                     return false;
                 }
             }
