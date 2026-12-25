@@ -64,7 +64,7 @@ fn the_selection_is_group_zero() {
     assert_eq!(ids, vec![5, 6]);
     assert_eq!(h.player_selection(player(), sim_world), selection);
     let (log, mismatches) = h.finish();
-    assert_eq!((log, mismatches), (vec![PLAYER_SELECTION, 7], 0));
+    assert_eq!((log, mismatches), (vec![DryEvent::PlayerSelection as u32, 7], 0));
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn route_queries_use_the_dry_selection_and_skip_missing_slots() {
     let first = OrderMember::Slot(selection, 0);
     assert_eq!(h.path_to_point(first, 2., 3., sim_world), Some((5., 6., 7.)));
     assert_eq!(h.patrol_leader(first, false, sim_world), Some((7, None)));
-    assert_eq!(h.finish().0, vec![PATH_POINT, 7, bits(2.), bits(3.), bits(5.), bits(6.), bits(7.)]);
+    assert_eq!(h.finish().0, vec![DryEvent::PathPoint as u32, 7, bits(2.), bits(3.), bits(5.), bits(6.), bits(7.)]);
 }
 
 #[test]
@@ -101,14 +101,14 @@ fn a_carrier_part_logs_the_complex_id_before_its_load_goal() {
     assert_eq!(
         h.finish().0,
         vec![
-            COMPLEX_OF,
+            DryEvent::ComplexOf as u32,
             5,
             9,
-            LOAD_GOAL,
+            DryEvent::LoadGoal as u32,
             9,
             EEUnitGoalKind::kGoalLoadTransport as u32,
             1,
-            COMPLEX_OF,
+            DryEvent::ComplexOf as u32,
             5,
             EE_UNIT_ID_NONE,
         ]
@@ -137,22 +137,22 @@ fn groups_get_tags_and_their_calls_log_them() {
     assert_eq!(
         log,
         vec![
-            NEW_GROUP,
+            DryEvent::NewGroup as u32,
             1,
-            CLEAR_GOAL,
+            DryEvent::ClearGoal as u32,
             1,
-            SET_ACTION,
+            DryEvent::SetAction as u32,
             1,
             EEUnitActionID::kActionIdle as u32,
-            PLAN,
+            DryEvent::Plan as u32,
             1,
-            PENDING,
+            DryEvent::Pending as u32,
             7,
             1,
-            ADD_UNIT,
+            DryEvent::AddUnit as u32,
             1,
             0xffff_fff0,
-            REMOVE_UNIT,
+            DryEvent::RemoveUnit as u32,
             1,
             0xffff_fff0
         ]
@@ -166,7 +166,7 @@ fn goals_are_records_of_their_arguments() {
     let spec = EeGoalSpec::Explore { b1c: true };
     let goal = h.goal_new(&spec, sim_world).expect("an explore goal is made");
     assert_eq!(goal_trace(spec).kind, 10);
-    assert_eq!(h.goal_of(goal.index()).ctor, goal_trace(spec).tag);
+    assert_eq!(h.goal_of(goal.index()).constructor, goal_trace(spec).constructor);
     let clone = h.goal_clone(&goal, sim_world).unwrap();
     assert_ne!(clone, goal);
     h.goal_release(clone, sim_world);
@@ -175,9 +175,9 @@ fn goals_are_records_of_their_arguments() {
     assert!(h.goal_new(&heal, sim_world).is_none());
     let (log, _) = h.finish();
     let none = EE_UNIT_ID_NONE;
-    let mut expected = vec![LOG_GOAL_NEW, 1, none, none, 0, 0, 0, 1, 0, 0, none, 1];
-    expected.extend([CLONE, 1, LOG_GOAL_RELEASE, 1]);
-    expected.extend([LOG_GOAL_NEW, 5, none, none, 0, 0, 0, 0, 0, 0, none, 0]);
+    let mut expected = vec![DryEvent::LogGoalNew as u32, 1, none, none, 0, 0, 0, 1, 0, 0, none, 1];
+    expected.extend([DryEvent::Clone as u32, 1, DryEvent::LogGoalRelease as u32, 1]);
+    expected.extend([DryEvent::LogGoalNew as u32, 5, none, none, 0, 0, 0, 0, 0, 0, none, 0]);
     assert_eq!(log, expected);
 }
 
@@ -188,8 +188,8 @@ fn the_draws_walk_the_range_without_drawing() {
     assert_eq!(h.random(5, 1), 5);
     assert!(h.game.calls.is_empty());
     let (log, _) = h.finish();
-    assert_eq!(&log[..4], &[RANDOM, 2, 4, 2]);
-    assert_eq!(&log[log.len() - 4..], &[RANDOM, 5, 1, 5]);
+    assert_eq!(&log[..4], &[DryEvent::Random as u32, 2, 4, 2]);
+    assert_eq!(&log[log.len() - 4..], &[DryEvent::Random as u32, 5, 1, 5]);
 }
 
 #[test]
@@ -202,7 +202,19 @@ fn reads_go_to_the_game_and_are_logged() {
     assert_eq!(h.patrol_leader(OrderMember::Unit(9), true, sim_world), Some((9, Some(42))));
     assert_eq!(h.game.calls, vec![Call::MapHeight(1.0f32.to_bits(), 2.0f32.to_bits()), Call::TownPoint(9)]);
     let (log, _) = h.finish();
-    assert_eq!(log, vec![MAP_HEIGHT, 1.0f32.to_bits(), 2.0f32.to_bits(), 2.5f32.to_bits(), TOWN_POINT, 9, 1, 42]);
+    assert_eq!(
+        log,
+        vec![
+            DryEvent::MapHeight as u32,
+            1.0f32.to_bits(),
+            2.0f32.to_bits(),
+            2.5f32.to_bits(),
+            DryEvent::TownPoint as u32,
+            9,
+            1,
+            42
+        ]
+    );
 }
 
 #[test]
@@ -217,8 +229,8 @@ fn the_dry_answers_never_ask_the_game() {
     assert_eq!(h.wall_plan(player(), TechnologyId::new(1), (0.0, 0.0), (1.0, 1.0), sim_world).len(), 2);
     assert!(h.game.calls.is_empty());
     let (log, _) = h.finish();
-    assert_eq!(&log[..5], &[CAN_PRODUCE, 7, 12, MAKE_BUILDING, 7]);
-    assert_eq!(&log[8..13], &[FREE_FARMS, EE_UNIT_ID_NONE, 2, DRY_FARMS[0], DRY_FARMS[1]]);
+    assert_eq!(&log[..5], &[DryEvent::CanProduce as u32, 7, 12, DryEvent::MakeBuilding as u32, 7]);
+    assert_eq!(&log[8..13], &[DryEvent::FreeFarms as u32, EE_UNIT_ID_NONE, 2, DRY_FARMS[0], DRY_FARMS[1]]);
 }
 
 #[test]
@@ -230,8 +242,8 @@ fn a_load_goal_the_dry_host_made_reads_its_carrier() {
     let odd = h.load_goal_new(EEUnitGoalKind::kGoalLoadGarrison, 9, &[], false, sim_world);
     assert!(!h.load_goal_fields(odd, sim_world).0);
     let (log, _) = h.finish();
-    assert_eq!(&log[..8], &[NEW_LOAD, 12, 8, 1, 2, 1, 2, LOAD_FIELDS]);
-    assert_eq!(&log[8..12], &[CTOR_NEW_LOAD, 1, 8, 9]);
+    assert_eq!(&log[..8], &[DryEvent::NewLoad as u32, 12, 8, 1, 2, 1, 2, DryEvent::LoadFields as u32]);
+    assert_eq!(&log[8..12], &[DryConstructor::NewLoad as u32, 1, 8, 9]);
 }
 
 #[test]
@@ -245,7 +257,7 @@ fn a_keep_counts_the_disagreements_of_the_two_tests() {
     h.group_ids(selection, &mut ids, sim_world);
     assert!(ids.is_empty());
     let (log, mismatches) = h.finish();
-    assert_eq!((log, mismatches), (vec![KEEP_GROUND, 0, 0], 2));
+    assert_eq!((log, mismatches), (vec![DryEvent::KeepGround as u32, 0, 0], 2));
 }
 
 #[test]
@@ -261,8 +273,8 @@ fn interleaved_cases_keep_their_draws_and_logs_separate() {
     assert_eq!(ids, vec![5]);
     b.group_ids(b.selection(), &mut ids, sim_world);
     assert_eq!(ids, vec![6]);
-    assert_eq!(a.finish(), (vec![RANDOM, 10, 12, 10, RANDOM, 10, 12, 11], 0));
-    assert_eq!(b.finish(), (vec![RANDOM, 10, 12, 10], 0));
+    assert_eq!(a.finish(), (vec![DryEvent::Random as u32, 10, 12, 10, DryEvent::Random as u32, 10, 12, 11], 0));
+    assert_eq!(b.finish(), (vec![DryEvent::Random as u32, 10, 12, 10], 0));
 }
 
 #[test]
@@ -321,30 +333,30 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     assert_eq!(
         log,
         [
-            TECH_CLASS,
+            DryEvent::TechClass as u32,
             7,
             8,
             1,
             known::unit::B_CAPITOL.raw().into(),
-            CAPITOLS,
+            DryEvent::Capitols as u32,
             7,
             2,
-            CONTAINS,
+            DryEvent::Contains as u32,
             7,
             8,
             3,
             0,
-            CONTAINS,
+            DryEvent::Contains as u32,
             7,
             8,
             3,
             1,
-            POWER,
+            DryEvent::Power as u32,
             42,
             7,
-            COST,
+            DryEvent::Cost as u32,
             9,
-            CONTAINS,
+            DryEvent::Contains as u32,
             7,
             8,
             3,
@@ -364,7 +376,31 @@ fn group_acknowledgement_draws_only_for_nonempty_groups_in_member_order() {
     h.acknowledge_group(player(), selection, sim_world);
     let (log, mismatches) = h.finish();
     assert_eq!(mismatches, 0);
-    assert_eq!(log, [NEW_GROUP, 1, RANDOM, 0, 1, 0, ACKNOWLEDGE, 7, 0, 0, 5, RANDOM, 0, 1, 1, ACKNOWLEDGE, 7, 0, 1, 6]);
+    assert_eq!(
+        log,
+        [
+            DryEvent::NewGroup as u32,
+            1,
+            DryEvent::Random as u32,
+            0,
+            1,
+            0,
+            DryEvent::Acknowledge as u32,
+            7,
+            0,
+            0,
+            5,
+            DryEvent::Random as u32,
+            0,
+            1,
+            1,
+            DryEvent::Acknowledge as u32,
+            7,
+            0,
+            1,
+            6
+        ]
+    );
 }
 
 #[test]
@@ -406,7 +442,20 @@ fn rejected_boarders_publish_their_order_before_the_first_plan() {
         sim_world,
     );
     let (log, _) = h.finish();
-    assert!(log.ends_with(&[SET_GOAL, 1, goal_trace(spec).tag, 0, SET_ACTION, 1, 8000, PENDING, 7, 1, PLAN, 1]));
+    assert!(log.ends_with(&[
+        DryEvent::SetGoal as u32,
+        1,
+        goal_trace(spec).constructor as u32,
+        0,
+        DryEvent::SetAction as u32,
+        1,
+        8000,
+        DryEvent::Pending as u32,
+        7,
+        1,
+        DryEvent::Plan as u32,
+        1
+    ]));
 }
 
 #[test]
@@ -428,11 +477,11 @@ fn failed_group_constructor_still_sets_the_action_and_plans() {
     assert_eq!(
         log,
         [
-            NEW_GROUP,
+            DryEvent::NewGroup as u32,
             1,
-            CLEAR_GOAL,
+            DryEvent::ClearGoal as u32,
             1,
-            LOG_GOAL_NEW,
+            DryEvent::LogGoalNew as u32,
             5,
             none,
             none,
@@ -444,10 +493,10 @@ fn failed_group_constructor_still_sets_the_action_and_plans() {
             0,
             none,
             0,
-            SET_ACTION,
+            DryEvent::SetAction as u32,
             1,
             6000,
-            PLAN,
+            DryEvent::Plan as u32,
             1
         ]
     );
