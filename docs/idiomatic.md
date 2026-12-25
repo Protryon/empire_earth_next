@@ -39,6 +39,29 @@ the counts to find places, not as a grade.
 
 The other crates have none. Pull requests run `--ratchet`: no count of a crate may rise.
 
+## Comparing modernization passes
+
+Run `python3 -I tools/port/modernization_counts.py 5ddfb5eebf 138db18df0 9ce75f1c7f HEAD` to compare
+the first survey, batch 33, batch 38 and the current commit. The command reads committed files directly
+from Git. It can compare any local revisions without changing the checkout.
+
+| Measure | First survey | Batch 33 | Batch 38 |
+| --- | ---: | ---: | ---: |
+| Numeric constants | 10,713 | 1,701 | 1,672 |
+| Global locks | 221 | 65 | 65 |
+| Global atomics | 82 | 31 | 31 |
+| Thread locals | 41 | 31 | 31 |
+| Unsafe mentions | 83 | 59 | 59 |
+| Raw conversions | 297 | 127 | 127 |
+| `mFoo` fields | 4,683 | 0 | 0 |
+| Files over 1,500 lines | 97 | 25 | 25 |
+
+The original survey excludes test files, fixtures, examples, benchmarks and generated files by name.
+It counts large files in full. For the other rows it stops at the first ordinary inline test module.
+Locks include `OnceLock`, `LazyLock` and condition variables. Unsafe mentions include comments and
+declarations. Raw conversions count calls to `from_raw`, `from_u64` and `to_u64` across all types.
+For specific handle constructors use `tools/port/handle_numbers.py`.
+
 ## Crate map
 
 | Crate | Lines | State |
