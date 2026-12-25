@@ -546,10 +546,8 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - The scenario editor's first rows and tool bar buttons are `FirstRow` and `ToolbarAction`.
 - The graphics quality is a `Quality` with its preset, and a detail level a `DetailLevel` (`menu/settings.rs`), for the form
   and the screen alike. EE-SIM's lobby choices name the lobby's `Control`; a `--lobby` number of no control is refused.
-- Next step: a type `Statistic` for a player's 31 statistics series, which are plain numbers in about 25 files of `ee_sim`
-  and `ee_game` (`units/player_stats.rs`). Their numbers stay in saves, scenario conditions, Lua and the match reports.
-- Left: the saved game's own functions (`SaveIo`, 72 files) hand status numbers on, and so do the clocks and threads of
-  `rts/physics.rs`. The civilization builder's functions do too (`civilization/`, with the lane of the upgrades).
+- [Batch 37](#player-statistics-and-worker-messages-batch-37) introduced `Statistic`. Batches 38, 40 and 41 carried
+  the file and timing errors through `SaveIo`, physics and the civilization builder.
 
 ## Graphics and form controls (batch 35)
 
