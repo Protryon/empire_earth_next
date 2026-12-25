@@ -36,9 +36,11 @@ pub mod ag_sweep;
 pub mod ai;
 #[path = "classes/animate.rs"]
 pub mod animate;
+#[path = "movement/atc.rs"]
 pub mod atc;
 #[path = "saving/atc_save.rs"]
 pub mod atc_save;
+#[path = "movement/atc_views.rs"]
 pub mod atc_views;
 #[path = "unit/audio.rs"]
 pub mod audio;
@@ -192,6 +194,7 @@ pub mod improve;
 pub mod improvement;
 #[path = "classes/kinds.rs"]
 pub mod kinds;
+#[path = "movement/landing.rs"]
 pub mod landing;
 #[path = "goals/load/mod.rs"]
 pub mod load;
@@ -199,6 +202,7 @@ pub mod load;
 pub mod location;
 #[path = "saving/map_save.rs"]
 pub mod map_save;
+#[path = "movement/motion.rs"]
 pub mod motion;
 pub mod msvc_sort;
 pub mod notes;
@@ -206,6 +210,7 @@ pub mod notes;
 pub mod obj_fields;
 #[path = "saving/offline_units/mod.rs"]
 pub(crate) mod offline_units;
+#[path = "movement/order.rs"]
 pub mod order;
 #[path = "orders/order_log.rs"]
 pub mod order_log;
@@ -213,9 +218,11 @@ pub mod order_log;
 pub mod patrol;
 #[path = "groups/patrol_group.rs"]
 pub mod patrol_group;
+#[path = "movement/physics.rs"]
 pub mod physics;
 #[path = "saving/physics_save.rs"]
 pub mod physics_save;
+#[path = "movement/physics_tick.rs"]
 pub mod physics_tick;
 pub mod pick_sweep;
 pub mod placement;
@@ -263,13 +270,19 @@ pub mod player_upgrades;
 pub mod player_views;
 #[path = "players/players.rs"]
 pub mod players;
+#[path = "movement/pm/mod.rs"]
 pub mod pm;
+#[path = "movement/pm_air.rs"]
 pub mod pm_air;
+#[path = "movement/pm_flight.rs"]
 pub mod pm_flight;
+#[path = "movement/pm_ground.rs"]
 pub mod pm_ground;
+#[path = "movement/pm_host.rs"]
 pub mod pm_host;
 pub mod pm_note;
 #[cfg(test)]
+#[path = "movement/pm_tests.rs"]
 mod pm_tests;
 #[path = "orders/rally.rs"]
 pub mod rally;
@@ -302,6 +315,7 @@ pub mod sweep_game;
 pub mod sync_checksum;
 #[path = "players/tech_cases.rs"]
 pub mod tech_cases;
+#[path = "movement/tick.rs"]
 pub mod tick;
 #[cfg(not(test))]
 pub mod tick_driver;

@@ -22,7 +22,7 @@ There are **ten direct turret count reads** under S/units, S/combat and S/world 
 
 | Consumers | Consequence |
 | --- | --- |
-| [S/units/pm_host.rs:295](../../crates/ee_sim/src/units/pm_host.rs#L295) → [S/units/pm.rs:1346–1364](../../crates/ee_sim/src/units/pm.rs#L1346) | For non-air braking, a positive count chooses `spin_down_from`. Zero chooses `turn_toward` or a bearing-based turn. Air always spins down. |
+| [S/units/pm_host.rs:295](../../crates/ee_sim/src/units/movement/pm_host.rs#L295) → [S/units/pm.rs:1346–1364](../../crates/ee_sim/src/units/movement/pm/mod.rs#L1346) | For non-air braking, a positive count chooses `spin_down_from`. Zero chooses `turn_toward` or a bearing-based turn. Air always spins down. |
 | S/units/uc_body.rs:846,1912, S/combat/cg_query.rs:397, S/combat/world.rs:844 | Turret transforms and aiming depend on parts. The zero case skips `aim.turn` and changes the turret flag in the shot plan. |
 | S/units/cu_life.rs:302, S/units/host_fwd.rs:684 | Unit model and part handling uses the same installed layout. |
 | S/units/unit_file.rs:261, S/world/load_queue.rs:119, S/units/dop_repair/game.rs:33 | Save, restore and repair consult model part counts. Check compatibility across different media availability. |

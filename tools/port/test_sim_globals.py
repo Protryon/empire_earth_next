@@ -30,6 +30,15 @@ class CensusTests(unittest.TestCase):
             'ACTION_NAMES': 'immutable', 'TRIGGER_NAMES': 'immutable', 'OTHER': 'ambiguous',
         })
 
+    def test_model_table_in_movement_folder(self):
+        sites = rows('', **{'units/movement/pm/steps.rs': '''
+            static MODELS: [Kind; 12] = init();
+            static OTHER: [Kind; 12] = init();
+        '''})
+        self.assertEqual({s['name']: s['category'] for s in sites}, {
+            'MODELS': 'immutable', 'OTHER': 'ambiguous',
+        })
+
     def test_trait_services_and_declaration_specific_physics_models(self):
         sites = rows('', **{'units/player.rs': """
             static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = init();
