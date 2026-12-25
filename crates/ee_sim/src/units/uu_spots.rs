@@ -200,8 +200,7 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
         return find_open_spot(h, unit, target, out, sim_world);
     }
     let me = UuView(h.unit(unit, sim_world));
-    let size = other.class().tile_size();
-    let mut tiles = tiles_around(h, unit, target, other.tile(), size, 1, 0, true, sim_world);
+    let mut tiles = tiles_around(h, (unit, target), other.square(), 1, 0, true);
     h.search_terrain(|reader| {
         let mut keyed: Vec<(bool, Tile)> = {
             let area = reader.path_area(me.tile());
@@ -273,7 +272,7 @@ pub(super) fn find_next_free_tile<H: SearchHost + ?Sized>(
     sim_world: &crate::World,
 ) -> bool {
     let FreeTileTarget { piece, outer, record: p } = target;
-    let tiles = tiles_around(h, unit, piece, p.tile(), p.class().tile_size(), 1, 0, outer, sim_world);
+    let tiles = tiles_around(h, (unit, piece), p.square(), 1, 0, outer);
     pick_tile_near(h, &tiles, unit, piece, false, out, sim_world)
 }
 
@@ -328,7 +327,7 @@ pub fn wall_spot<H: SearchHost + ?Sized>(
     sim_world: &crate::World,
 ) -> bool {
     if t.0.stats_max_velocity <= 0.0 {
-        let mut tiles = tiles_around(h, unit, target, t.tile(), t.class().tile_size(), 1, 0, false, sim_world);
+        let mut tiles = tiles_around(h, (unit, target), t.square(), 1, 0, false);
         wall_side_tiles(h, unit, t.0.complex, &mut tiles, sim_world);
         pick_tile_near(h, &tiles, unit, target, false, out, sim_world)
     } else {

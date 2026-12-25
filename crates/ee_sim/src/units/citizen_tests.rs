@@ -69,7 +69,10 @@ impl CitizenRecords for Mock {
     }
     fn side_tiles(&mut self, footprint: TileFootprint, tiles: &mut Vec<CzTile>) {
         match footprint {
-            TileFootprint::Square { origin: [x, y], side } => *tiles = vec![[x + side, y], [x - 1, y]],
+            TileFootprint::Square(square) => {
+                let [x, y] = square.origin;
+                *tiles = vec![[x + square.side, y], [x - 1, y]];
+            }
             TileFootprint::Rectangle { origin: [x, y], width, .. } => {
                 tiles.extend([[x + width, y], [x - 1, y], [x, y + 1]]);
             }

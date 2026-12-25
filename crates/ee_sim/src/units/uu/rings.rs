@@ -125,44 +125,37 @@ pub fn remove_edge_tiles<H: UuHost + ?Sized>(h: &mut H, tiles: &mut Vec<Tile>, s
     }
 }
 
-/// The sides then the open corners of ring `ring` around the `size` square at (`x`, `y`).
-fn ring_sides_and_corners(
-    reader: &mut dyn PlacementReader,
-    [x, y, size]: [i32; 3],
-    ring: i32,
-    corners: i32,
-) -> Vec<Tile> {
-    let side = size + ring * 2 - 2;
-    let mut tiles = square_ring(TileFootprint::square([x - ring + 1, y - ring + 1], side));
-    ring_corner_tiles(reader, corners, [x - ring + 1, y - ring + 1], [side; 2], &mut tiles);
+/// The sides, then the open corners, in the order used by placement and firing.
+fn ring_sides_and_corners(reader: &mut dyn PlacementReader, square: TileSquare, ring: i32, corners: i32) -> Vec<Tile> {
+    let inside = square.inside_ring(ring);
+    let mut tiles = square_ring(TileFootprint::Square(inside));
+    ring_corner_tiles(reader, corners, inside.origin, [inside.side; 2], &mut tiles);
     tiles
 }
 
-/// `EEGetRingTiles` (0x24bb36): ring `ring` around the `size` square at (`x`, `y`) (a two- or one-tile square's in
+/// `EEGetRingTiles` (0x24bb36): ring `ring` around this square (a two- or one-tile square's in
 /// the C++'s fixed orders, the one-tile square's with its centre first), off-map and edge tiles dropped; ring 0 is
 /// the tile itself.
 pub fn ring_tiles<H: UuHost + ?Sized>(
     h: &mut H,
-    x: i32,
-    y: i32,
-    size: i32,
+    square: TileSquare,
     ring: i32,
     corners: i32,
     sim_world: &crate::World,
 ) -> Vec<Tile> {
     let mut out = Vec::new();
     if ring > 0 {
-        let mut tiles = h.read_placement(|r| ring_sides_and_corners(r, [x, y, size], ring, corners), sim_world);
+        let mut tiles = h.read_placement(|r| ring_sides_and_corners(r, square, ring, corners), sim_world);
         if tiles.len() == 12 {
             out.extend(RING_ORDER_12.iter().map(|&i| tiles[i]));
         } else if tiles.len() == 8 {
-            tiles.push([x, y]);
+            tiles.push(square.origin);
             out.extend(RING_ORDER_9.iter().map(|&i| tiles[i]));
         } else {
             out = tiles;
         }
     } else {
-        out.push([x, y]);
+        out.push(square.origin);
     }
     remove_edge_tiles(h, &mut out, sim_world);
     out
@@ -170,32 +163,29 @@ pub fn ring_tiles<H: UuHost + ?Sized>(
 
 /// `EEGetSortedRingTiles` (0x241299): ring `range` around the square, sorted (MSVC's `std::sort`) by the squared
 /// distance from the point's truncated tile; range 0 is the tile itself.
-#[allow(clippy::too_many_arguments)]
 pub fn sorted_ring_tiles<H: UuHost + ?Sized>(
     h: &mut H,
     from: [f32; 3],
-    x: i32,
-    y: i32,
-    size: i32,
+    square: TileSquare,
     range: i32,
     corners: i32,
     sim_world: &crate::World,
 ) -> Vec<Tile> {
     if range <= 0 {
-        return vec![[x, y]];
+        return vec![square.origin];
     }
-    h.read_placement(|r| sorted_ring_tiles_in(r, from, [x, y, size], range, corners), sim_world)
+    h.read_placement(|r| sorted_ring_tiles_in(r, from, square, range, corners), sim_world)
 }
 
 pub(in crate::units) fn sorted_ring_tiles_in(
     reader: &mut dyn PlacementReader,
     from: [f32; 3],
-    square: [i32; 3],
+    square: TileSquare,
     range: i32,
     corners: i32,
 ) -> Vec<Tile> {
     if range <= 0 {
-        return vec![[square[0], square[1]]];
+        return vec![square.origin];
     }
     let mut out = ring_sides_and_corners(reader, square, range, corners);
     let center = [crate::units::uu_tiles::trunc_long(from[0]), crate::units::uu_tiles::trunc_long(from[1])];

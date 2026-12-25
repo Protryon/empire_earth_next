@@ -34,7 +34,8 @@ use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu_tiles::{
-    jitter_heading, square_ring, sub_tile_steps, turn_direction, Tile, TileFootprint, RING_ORDER_12, RING_ORDER_9,
+    jitter_heading, square_ring, sub_tile_steps, turn_direction, Tile, TileFootprint, TileSquare, RING_ORDER_12,
+    RING_ORDER_9,
 };
 use crate::world::{ClassView, UnitView};
 use ee_base::math::transform::RotationOrder;
@@ -321,6 +322,9 @@ impl UuView {
     }
     pub fn tile(&self) -> Tile {
         self.rts().tile_or_far()
+    }
+    pub(super) fn square(&self) -> TileSquare {
+        TileSquare::new(self.tile(), self.class().tile_size())
     }
     pub fn is_valid(&self) -> bool {
         self.rts().is_valid

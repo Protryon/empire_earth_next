@@ -153,41 +153,32 @@ pub(in crate::units) fn place_on_tile(
     found
 }
 
-/// `EEGetTilesAround` (0x24119a): the target's surrounding tiles (its class's, through the vtable when
-/// `virtual_call`), or the square ring of `range` around (`x`, `y`), sorted nearer to the unit first (MSVC's
-/// `std::sort` by `DistanceSquaredToTile`); the centre tile first for a small or passable target that is no tree
-/// nor farm, and with no target.
-#[allow(clippy::too_many_arguments)]
+/// Nearby tiles for an approach to a target. With no target, search the ring of
+/// the supplied square. Sort closer tiles first, preserving the game's tie order.
 pub fn tiles_around<H: SearchHost + ?Sized>(
     h: &mut H,
-    obj: Option<UnitHandle>,
-    target: Option<UnitHandle>,
-    origin: Tile,
-    size: i32,
+    actors: (Option<UnitHandle>, Option<UnitHandle>),
+    square: TileSquare,
     range: i32,
     corners: i32,
     virtual_call: bool,
-    sim_world: &crate::World,
 ) -> Vec<Tile> {
-    h.search_terrain(|reader| {
-        surrounding(reader, (obj, target), origin, size, (range, corners), virtual_call, sim_world)
-    })
+    h.search_terrain(|reader| surrounding(reader, actors, square, range, corners, virtual_call))
 }
 
 pub(in crate::units) fn surrounding(
     h: &mut dyn SearchTerrain,
     (obj, target): (Option<UnitHandle>, Option<UnitHandle>),
-    [x, y]: Tile,
-    size: i32,
-    (range, corners): (i32, i32),
+    square: TileSquare,
+    range: i32,
+    corners: i32,
     virtual_call: bool,
-    _sim_world: &crate::World,
 ) -> Vec<Tile> {
     let mut out = if target.is_some() {
         h.surrounding_tiles(target, virtual_call)
     } else {
         let mut ring = Vec::new();
-        let footprint = TileFootprint::square([x - range + 1, y - range + 1], size + range * 2 - 2);
+        let footprint = TileFootprint::Square(square.inside_ring(range));
         block_ring_in(h, corners, footprint, &mut ring, false);
         ring
     };
@@ -203,7 +194,7 @@ pub(in crate::units) fn surrounding(
         (!tc.is_collidable() || tc.inner() < 0.6) && !tc.is_tree() && tc.unit_type() != known::unit::B_FARM
     };
     if first {
-        out.insert(0, [x, y]);
+        out.insert(0, square.origin);
     }
     out
 }
@@ -377,6 +368,7 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
         ..
     } = request;
     let class_obj = cls.1;
+    let square = TileSquare::new([x as i32, y as i32], size);
     let mut ring = i32::from(!include_center);
     let mut searching = true;
     let mut location = [0.0f32; 3];
@@ -385,9 +377,9 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
             break;
         }
         let tiles = if face_point {
-            sorted_ring_tiles(h, point, x as i32, y as i32, size, ring, i32::from(corners), sim_world)
+            sorted_ring_tiles(h, point, square, ring, i32::from(corners), sim_world)
         } else {
-            ring_tiles(h, x as i32, y as i32, size, ring, i32::from(corners), sim_world)
+            ring_tiles(h, square, ring, i32::from(corners), sim_world)
         };
         let mut i = 0;
         while searching && i < tiles.len() {

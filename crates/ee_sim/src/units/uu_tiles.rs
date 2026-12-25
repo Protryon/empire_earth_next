@@ -11,17 +11,37 @@ use std::f32::consts::{PI, TAU};
 
 pub type Tile = [i32; 2];
 
+/// The lower coordinates and side length of a unit's square on the map.
+/// The origin is also the sole candidate for a ring of range zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TileSquare {
+    pub origin: Tile,
+    pub side: i32,
+}
+
+impl TileSquare {
+    pub fn new(origin: Tile, side: i32) -> Self {
+        Self { origin, side }
+    }
+
+    /// The perimeter is one tile outside the square passed to the ring helpers.
+    pub(super) fn inside_ring(self, range: i32) -> Self {
+        let [x, y] = self.origin;
+        Self::new([x - range + 1, y - range + 1], self.side + range * 2 - 2)
+    }
+}
+
 /// A unit's footprint in signed map coordinates. The two forms have different
 /// utility records, even for a rectangle whose sides happen to be equal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TileFootprint {
-    Square { origin: Tile, side: i32 },
+    Square(TileSquare),
     Rectangle { origin: Tile, width: i32, height: i32 },
 }
 
 impl TileFootprint {
     pub fn square(origin: Tile, side: i32) -> Self {
-        Self::Square { origin, side }
+        Self::Square(TileSquare::new(origin, side))
     }
 
     pub fn rectangle(origin: Tile, [width, height]: [i32; 2]) -> Self {
@@ -30,7 +50,7 @@ impl TileFootprint {
 
     pub fn dimensions(self) -> (Tile, [i32; 2]) {
         match self {
-            Self::Square { origin, side } => (origin, [side; 2]),
+            Self::Square(square) => (square.origin, [square.side; 2]),
             Self::Rectangle { origin, width, height } => (origin, [width, height]),
         }
     }

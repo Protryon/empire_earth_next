@@ -11,15 +11,12 @@ pub(super) fn firing_tiles(
     range: i32,
 ) -> Vec<Tile> {
     let square = super::super::rec::unit_and_class_in(reader.0, target)
-        .map(|(u, class)| {
-            let [x, y] = u.rts.tile_or_far();
-            [x, y, class.map_or(0, |c| c.fields.tile_size)]
-        })
+        .map(|(u, class)| uu_tiles::TileSquare::new(u.rts.tile_or_far(), class.map_or(0, |c| c.fields.tile_size)))
         .unwrap_or_default();
-    let [x, y, size] = square;
+    let [x, y] = square.origin;
     let [inner, outer] = [range, range.wrapping_add(1)].map(|radius| {
         let n = Note::begin(reader.0, 6);
-        n.p(from).i(x.into()).i(y.into()).i(size.into()).i(radius.into()).i(0);
+        n.p(from).i(x.into()).i(y.into()).i(square.side.into()).i(radius.into()).i(0);
         let tiles = uu::sorted_ring_tiles_in(reader, from, square, radius, 0);
         n.t(&tiles);
         tiles

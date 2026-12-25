@@ -34,7 +34,7 @@ impl RingQuery {
             Self::Corners(corners) => (24, 25, Some(corners)),
         };
         let (code, [x, y], width, height) = match footprint {
-            TileFootprint::Square { origin, side } => (square, origin, side, None),
+            TileFootprint::Square(s) => (square, s.origin, s.side, None),
             TileFootprint::Rectangle { origin, width, height } => (rect, origin, width, Some(height)),
         };
         let note = Note::begin(world, code);

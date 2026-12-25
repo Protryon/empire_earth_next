@@ -641,22 +641,22 @@ fn the_corners_close_between_two_walls() {
 fn the_rings_drop_edge_tiles_and_keep_their_orders() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(8, 8);
-    let ring = ring_tiles(&mut m, 4, 4, 1, 1, 1, sim_world);
+    let ring = ring_tiles(&mut m, TileSquare::new([4, 4], 1), 1, 1, sim_world);
     // the centre first, then the eight in the C++'s order (sides (3,4) (5,4) (4,3) (4,5), corners (3,3) (3,5) (5,3)
     // (5,5): indices 8 2 6 1 7 3 5 0 4)
     assert_eq!(ring, vec![[4, 4], [4, 3], [5, 3], [5, 4], [5, 5], [4, 5], [3, 5], [3, 4], [3, 3]]);
     // the tile on the edge (x 0) is dropped
-    assert_eq!(ring_tiles(&mut m, 1, 4, 1, 1, 1, sim_world).len(), 6);
-    assert_eq!(ring_tiles(&mut m, 4, 4, 1, 0, 1, sim_world), vec![[4, 4]]);
-    let sorted = sorted_ring_tiles(&mut m, [6.9, 4.2, 0.0], 4, 4, 1, 1, 1, sim_world);
+    assert_eq!(ring_tiles(&mut m, TileSquare::new([1, 4], 1), 1, 1, sim_world).len(), 6);
+    assert_eq!(ring_tiles(&mut m, TileSquare::new([4, 4], 1), 0, 1, sim_world), vec![[4, 4]]);
+    let sorted = sorted_ring_tiles(&mut m, [6.9, 4.2, 0.0], TileSquare::new([4, 4], 1), 1, 1, sim_world);
     // nearest (6, 4) first: (5, 4), then (5, 3) and (5, 5) at 2 (in the ring's order: a stable insertion sort)
     assert_eq!(&sorted[..3], &[[5, 4], [5, 3], [5, 5]]);
     let before = m.reads;
     m.read_placement(
         |reader| {
             let origin = [6.9, 4.2, 0.];
-            assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 1, 1), sorted);
-            assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 0, 0), [[4, 4]]);
+            assert_eq!(sorted_ring_tiles_in(reader, origin, TileSquare::new([4, 4], 1), 1, 1), sorted);
+            assert_eq!(sorted_ring_tiles_in(reader, origin, TileSquare::new([4, 4], 1), 0, 0), [[4, 4]]);
         },
         sim_world,
     );
