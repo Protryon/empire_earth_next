@@ -297,7 +297,18 @@ mean change and its standard error. `moving` scrolls the camera to and fro.
   (`battle`, running) and -6% ±3 (`crowd`, running). At the round's start it had shown nothing in a running game;
   the reason is not known.
 
-What is left, by profile: the units' render lists (about 12% of a running frame before the last commits), copying effect
+Everything together, as merged into `rust`'s new drawing code: `rust` at `3813d438a8` against `7050432d65`, measured the
+same way (`rust`'s build got the empty backend and the `pan` command for it: without the first it draws with the
+software adapter, and the comparison means nothing).
+
+| Scene | State | `rust` before | merged | change | the slowest 5% |
+|---|---|---|---|---|---|
+| `battle` | running | 6.7 ms | 3.0 ms | -55% ±1.4 | -52% |
+| `battle` | moving | 6.7 ms | 3.2 ms | -51% ±2.6 | -43% |
+| `crowd` | running | 8.0 ms | 2.9 ms | -64% ±1.4 | -64% |
+| `crowd` | moving | 6.3 ms | 3.0 ms | -51% ±1.9 | -50% |
+
+What was left before that merge, by profile: the units' render lists (about 12% of a running frame before the last commits), copying effect
 records (2.5 to 3%), the minimap's composition (about 5%), and the corners remade while the camera moves.
 
 ## Rules that matter here
