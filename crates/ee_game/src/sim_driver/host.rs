@@ -2,6 +2,7 @@
 //! fake game in the unit tests, and the game's own answers ([`CppGame`]: sim_host.rs and the other modules; the C++
 //! table EESim.cpp filled, its world lock, after-load dump, extensions, cancel and wonder count, is Rust's).
 
+use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::ids::PlayerId;
 
 /// The session's physics clock and worker state.
@@ -35,10 +36,26 @@ pub struct EeSimDriverSwitches {
     pub scenario_dialogs: bool,
 }
 
-/// The lists a load or scenario screen shows (`which`).
-pub const EE_SIM_DRIVER_LIST_LOAD: i32 = 0;
-pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
-pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
+/// A list of a load or scenario screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenList {
+    /// The single player load screen's files.
+    Saves,
+    /// The files of the play scenario screen, which the lobby opens.
+    Scenarios,
+    /// The scenarios of the chosen campaign.
+    Campaign,
+}
+
+/// What pressing a control did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Done,
+    /// The screen is not on top, or has no such control.
+    NotOnTop,
+    /// The control does nothing when pressed.
+    NoTrigger,
+}
 
 /// The game as the driver sees it.
 use crate::iced_ui::ScreenId;
@@ -49,10 +66,10 @@ pub trait Game: Send + Sync {
     fn top_form(&self) -> Option<ScreenId>;
     /// The text of the message box on top that waits for its OK.
     fn message(&self) -> Option<String>;
-    /// The control's trigger fired on the UI thread: 0, 1 not on top or no such control, 2 no trigger. None: the UI
-    /// thread did not answer.
-    fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32>;
-    fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)>;
+    /// The control's trigger fired on the UI thread. None: the UI thread did not answer.
+    fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<Press>;
+    /// A lobby combo's lines and the selected one.
+    fn combo_lines(&self, control: i32) -> Option<(Vec<String>, Option<usize>)>;
     /// A lobby combo's line picked on the UI thread; false when the lobby is not on top. None as for `click`.
     fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
     /// The lobby is on top and set up: a pick holds as soon as it is made.
@@ -61,9 +78,11 @@ pub trait Game: Send + Sync {
     fn interface_idle(&self) -> bool;
     /// The new game runs, and the threads that loaded it have nothing left to do for it (waits for them).
     fn loading_settled(&self, owner: &crate::sim_world::WorldCell) -> bool;
-    fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)>;
-    fn list_select(&self, which: i32, index: u32) -> bool;
-    fn control_with_event(&self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32;
+    /// The list's lines and the selected one; None when its screen is not on top.
+    fn list_lines(&self, list: ScreenList) -> Option<(Vec<String>, Option<usize>)>;
+    fn list_select(&self, list: ScreenList, line: usize) -> bool;
+    /// The control of the screen on top that runs `event`.
+    fn control_with_event(&self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> Option<u32>;
     /// The clock of `sim_world`, for the samples and the end of the run.
     fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics;
     /// The same for the driver's own thread, which has no World: as of the last finished edit.
@@ -90,7 +109,6 @@ pub trait Game: Send + Sync {
     }
     fn dump_state(&self, owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World);
     fn request_save(&self, name: &str);
-    fn extension(&self, which: i32) -> String;
     fn set_run(&self, run: bool);
     /// Waits, after the run was stopped, until the simulation is between two communications ticks: whether it was in
     /// time.
@@ -163,7 +181,7 @@ pub trait Game: Send + Sync {
     );
     fn rules_add(&self, text: &str) -> Result<(), String>;
     fn rules_problems(&self) -> Vec<String>;
-    fn engine_choice(&self, name: &str) -> i32;
+    fn engine_choice(&self, name: &str) -> Option<ComputerEngine>;
     fn engine_ids(&self) -> Vec<String>;
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
@@ -188,10 +206,10 @@ impl Game for CppGame {
     fn message(&self) -> Option<String> {
         super::sim_host::message()
     }
-    fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32> {
+    fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<Press> {
         super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(screen, control, sim_world))
     }
-    fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)> {
+    fn combo_lines(&self, control: i32) -> Option<(Vec<String>, Option<usize>)> {
         super::sim_host::combo_lines(control)
     }
     fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool> {
@@ -206,14 +224,14 @@ impl Game for CppGame {
     fn loading_settled(&self, owner: &crate::sim_world::WorldCell) -> bool {
         super::sim_host::loading_settled(owner)
     }
-    fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)> {
-        super::sim_host::list_lines(which)
+    fn list_lines(&self, list: ScreenList) -> Option<(Vec<String>, Option<usize>)> {
+        super::sim_host::list_lines(list)
     }
-    fn list_select(&self, which: i32, index: u32) -> bool {
-        super::sim_host::list_select(which, index)
+    fn list_select(&self, list: ScreenList, line: usize) -> bool {
+        super::sim_host::list_select(list, line)
     }
-    fn control_with_event(&self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-        super::sim_host::control_with_event(screen, event, sim_world)
+    fn control_with_event(&self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> Option<u32> {
+        crate::iced_ui::nav_event_control(screen, event, sim_world)
     }
     fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics {
         super::sim_host::physics(owner, crate::gamecpp::records::PhysicsStatus::of(sim_world))
@@ -253,9 +271,6 @@ impl Game for CppGame {
     }
     fn request_save(&self, name: &str) {
         super::sim_host::request_save(name)
-    }
-    fn extension(&self, which: i32) -> String {
-        super::sim_host::extension(which).to_string()
     }
     fn set_run(&self, run: bool) {
         #[cfg(not(test))]
@@ -368,8 +383,8 @@ impl Game for CppGame {
     fn rules_problems(&self) -> Vec<String> {
         super::sim_host::rules_problems()
     }
-    fn engine_choice(&self, name: &str) -> i32 {
-        crate::cp_engine::choice_by_name(name.as_bytes()) as i32
+    fn engine_choice(&self, name: &str) -> Option<ComputerEngine> {
+        crate::cp_engine::choice_by_name(name.as_bytes())
     }
     fn engine_ids(&self) -> Vec<String> {
         super::sim_host::engine_ids()

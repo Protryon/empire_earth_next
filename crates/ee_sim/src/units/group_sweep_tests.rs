@@ -40,13 +40,13 @@ fn an_empty_player_runs_three_selections_from_the_centre() {
     // no path point: the fourth selection is left out
     assert!(cases.iter().all(|(c, u)| c.selection < 3 && u.is_empty()));
     let first = &cases[0].0;
-    assert_eq!((first.body, first.x, first.y), (SWEEP_ATTACK_GROUND, 4.5, 4.5));
+    assert_eq!((first.body, first.x, first.y), (SweepBody::AttackGround, 4.5, 4.5));
     // the hack cases close each selection: the player's id as the target, the four points
     let last = &cases.last().unwrap().0;
-    assert_eq!((last.body, last.target, last.class, last.x), (SWEEP_HACK_A_NEW_UNIT, 3, 0x7fff, 8.5));
+    assert_eq!((last.body, last.target, last.class, last.x), (SweepBody::HackANewUnit, 3, 0x7fff, 8.5));
     // Build Unit: only the technology with no node (four cases: plain and queued, the first point and the centre
     // for the first technology only)
-    let build: Vec<_> = cases.iter().filter(|(c, u)| c.body == SWEEP_BUILD_UNIT && u.is_empty()).collect();
+    let build: Vec<_> = cases.iter().filter(|(c, u)| c.body == SweepBody::BuildUnit && u.is_empty()).collect();
     assert_eq!(build.len(), 3 * 2);
     assert!(build.iter().all(|(c, _)| c.technology == TechnologyId::new(0x7e00)));
 }
@@ -71,12 +71,12 @@ fn the_first_unit_on_the_map_gives_the_first_point() {
     assert_eq!((rev.0.x, rev.0.y), (10.5, 10.5));
     // Patrol: -1, its first unit, the next player's, its path point, no unit
     let patrol: Vec<i32> =
-        cases.iter().filter(|(c, _)| c.selection == 0 && c.body == SWEEP_PATROL).map(|(c, _)| c.target).collect();
+        cases.iter().filter(|(c, _)| c.selection == 0 && c.body == SweepBody::Patrol).map(|(c, _)| c.target).collect();
     assert_eq!(patrol, vec![-1, 0x101, 0x201, 0x102, SWEEP_NO_UNIT]);
     // Repair skips the path point; Attack Unit converts only its first target and adds the resource
     let attack: Vec<(i32, bool, bool)> = cases
         .iter()
-        .filter(|(c, _)| c.selection == 0 && c.body == SWEEP_ATTACK_UNIT)
+        .filter(|(c, _)| c.selection == 0 && c.body == SweepBody::AttackUnit)
         .map(|(c, _)| (c.target, c.queued, c.convert))
         .collect();
     assert_eq!(
@@ -90,12 +90,12 @@ fn the_first_unit_on_the_map_gives_the_first_point() {
         ]
     );
     // Unload's points are whole
-    let unload = cases.iter().find(|(c, _)| c.body == SWEEP_UNLOAD_TRANSPORT).unwrap();
+    let unload = cases.iter().find(|(c, _)| c.body == SweepBody::UnloadTransport).unwrap();
     assert_eq!((unload.0.x, unload.0.y), (2.0, 3.0));
     // Hack A New Unit: no class, the first unit's, the resource's, past the table
     let hack: Vec<i32> = cases
         .iter()
-        .filter(|(c, _)| c.selection == 0 && c.body == SWEEP_HACK_A_NEW_UNIT && c.x == 0.5)
+        .filter(|(c, _)| c.selection == 0 && c.body == SweepBody::HackANewUnit && c.x == 0.5)
         .map(|(c, _)| c.class)
         .collect();
     assert_eq!(hack, vec![-1, 7, 0x10, 0x7fff]);
@@ -111,7 +111,7 @@ fn rally_goals_run_from_the_buildings_found() {
     let cases = collect(&p, &w, |_, _| true);
     let rally: Vec<(i32, i32, bool)> = cases
         .iter()
-        .filter(|(c, _)| c.selection == 0 && c.body == SWEEP_SET_RALLY_GOAL)
+        .filter(|(c, _)| c.selection == 0 && c.body == SweepBody::SetRallyGoal)
         .map(|(c, _)| (c.caster, c.target, c.queued))
         .collect();
     // buildings: its first unit, its airport (the same), its land building; targets: -1, targets[2] (here the id
@@ -126,7 +126,7 @@ fn rally_goals_run_from_the_buildings_found() {
 #[test]
 fn a_record_holds_its_bodys_fields() {
     let c = SweepCase {
-        body: SWEEP_PATH_TO,
+        body: SweepBody::PathTo,
         selection: 2,
         x: 1.5,
         y: 2.5,
@@ -141,8 +141,12 @@ fn a_record_holds_its_bodys_fields() {
         words,
         vec![8, 4, 2, 1.5f32.to_bits(), 2.5f32.to_bits(), u32::MAX, 0xf, 0.75f32.to_bits(), 2, 7, 8, 3, 1, 2, 3, 0]
     );
-    let b =
-        SweepCase { body: SWEEP_BUILD_UNIT, technology: TechnologyId::new(5), queued: true, ..SweepCase::default() };
+    let b = SweepCase {
+        body: SweepBody::BuildUnit,
+        technology: TechnologyId::new(5),
+        queued: true,
+        ..SweepCase::default()
+    };
     let r = record(&b, 0, &[], &[], 1);
     assert_eq!(&r[24..28], &(5u32 | 0x8000_0000).to_le_bytes());
     assert_eq!(r.len(), 4 * 10);
@@ -167,7 +171,7 @@ fn patrol_uses_the_cases_selection_and_records_its_town_lookup() {
     let sim_world = &mut crate::World::new();
     use crate::units::host::tests::MockHost;
 
-    let case = SweepCase { body: SWEEP_PATROL, target: -1, ..SweepCase::default() };
+    let case = SweepCase { body: SweepBody::Patrol, target: -1, ..SweepCase::default() };
     let mut dry = DryHost::new(MockHost::default(), &[42], &());
     run_body(&case, None, &mut dry, sim_world);
     // TOWN_POINT, unit, no point, EE_UNIT_ID_NONE
@@ -210,7 +214,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
             if count == 0 {
                 assert_eq!(index, 1);
                 assert_eq!(player, f.player_key);
-                assert_eq!(case.body, SWEEP_ATTACK_GROUND);
+                assert_eq!(case.body, SweepBody::AttackGround);
                 assert_eq!(units, [0x0100_0002]);
                 crate::world::game_hooks::with_world(|w| assert!(w.player_by_handle(player).is_some()));
             }

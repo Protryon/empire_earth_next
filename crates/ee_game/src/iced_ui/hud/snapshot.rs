@@ -37,7 +37,7 @@ pub struct StatusBarDetail {
     pub enabled: bool,
 }
 
-/// One slot in the selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
+/// One slot in the selected-units icon bar (`Control::UnitIcons` = 222).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveUnitIcon {
     pub button_id: i32,
@@ -47,7 +47,7 @@ pub struct LiveUnitIcon {
     pub number: Option<i32>,
 }
 
-/// Live snapshot of the selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
+/// Live snapshot of the selected-units icon bar (`Control::UnitIcons` = 222).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitIconBarSnapshot {
     pub icon_w: f32,
@@ -59,7 +59,7 @@ pub struct UnitIconBarSnapshot {
 /// Live state of one visible form 11 background.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveBackground {
-    pub id: u32,
+    pub id: Background,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
     /// How many of its tiles lie side by side, in one row, in place of its definition's. (A second row, which the
@@ -70,7 +70,7 @@ pub struct LiveBackground {
 /// Live state of one visible form 11 control.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveControl {
-    pub index: u32,
+    pub control: Control,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
     pub text: String,
@@ -81,7 +81,7 @@ pub struct LiveControl {
     pub number: Option<i32>,
     pub button_icon_id: Option<i32>,
     /// Behavior/formation button owning the normal and pressed sprites, even with its menu hidden.
-    pub sprite_source: Option<u32>,
+    pub sprite_source: Option<Control>,
     pub blink_start: Option<u64>,
     pub attr_icons: (Option<usize>, Option<usize>),
     /// Show the upgrade tint independently of input so a queued upgrade can still be cancelled.
@@ -98,7 +98,7 @@ pub struct PortraitFace {
     pub progress: PortraitProgress,
 }
 
-/// Active training/research (green) and unit-improvement (yellow) progress bars on the HUD portrait (`CTL_PORTRAIT`).
+/// Active training/research (green) and unit-improvement (yellow) progress bars on the HUD portrait (`Control::PORTRAIT`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PortraitProgress {
     pub training: Option<f32>,
@@ -114,7 +114,7 @@ pub struct Snapshot {
     pub unit_icon_bar: UnitIconBarSnapshot,
     pub portrait_progress: PortraitProgress,
     pub dialog: DialogFrame,
-    pub chat: [Option<ChatLine>; CTL_CHAT_LINE_COUNT],
+    pub chat: [Option<ChatLine>; Control::CHAT_LINES as usize],
     pub portrait_help: [String; 2],
     /// The areas of the screens open over the HUD ([`HudHost::covering_rects`]).
     pub text_clip_rects: Vec<[f32; 4]>,
@@ -132,9 +132,7 @@ impl ControlDef {
     pub(crate) fn layout_pixels(&self, size: (f32, f32)) -> [f32; 4] {
         let mut rect = layout_pixels(self.rect_frac, size);
         // The status box constructs these from the rounded rectangle's width and height.
-        if self.role == ControlRole::StatusBar
-            || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&self.index)
-        {
+        if self.role == ControlRole::StatusBar || self.control.is_icon() {
             rect[2] -= 1.0;
             rect[3] -= 1.0;
         }
@@ -185,12 +183,12 @@ impl Snapshot {
             }
 
             let text = match ctl.role {
-                ControlRole::Label | ControlRole::Button => host.label_text(ctl.index),
+                ControlRole::Label | ControlRole::Button => host.label_text(ctl.control),
                 _ => String::new(),
             };
             let face = match ctl.role {
-                ControlRole::Button => host.command_face(ctl.index),
-                ControlRole::Bitmap if ctl.index == CTL_DIALOG_PORTRAIT => host.command_face(ctl.index),
+                ControlRole::Button => host.command_face(ctl.control),
+                ControlRole::Bitmap if ctl.control == Control::DialogPortrait => host.command_face(ctl.control),
                 ControlRole::Portrait => {
                     let portrait = host.portrait((rect_frac[2] - rect_frac[0]) * fw);
                     portrait_progress = portrait.progress;
@@ -199,23 +197,21 @@ impl Snapshot {
                 _ => CommandFace::default(),
             };
             let CommandFace { icon_id: button_icon_id, disabled, queue_count, .. } = face;
-            let attr_icons = if ctl.role == ControlRole::Button
-                && (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&ctl.index)
-            {
-                host.attr_icon_indices(ctl.index)
+            let attr_icons = if ctl.role == ControlRole::Button && ctl.control.is_icon() {
+                host.attr_icon_indices(ctl.control)
             } else {
                 (None, None)
             };
             let (status, status_detail) = if ctl.role == ControlRole::StatusBar {
-                let detail = host.status_bar_detail(ctl.index);
-                let values = detail.as_ref().map(|d| (d.cur, d.max)).or_else(|| host.status_bar(ctl.index));
+                let detail = host.status_bar_detail(ctl.control);
+                let values = detail.as_ref().map(|d| (d.cur, d.max)).or_else(|| host.status_bar(ctl.control));
                 (values, detail)
             } else {
                 (None, None)
             };
             let upgrade_available = (attr_icons.0.is_some() || status_detail.as_ref().is_some_and(|bar| bar.enabled))
-                && host.upgrade_available(ctl.index, sim_world);
-            let help_id = match host.control_help_id(ctl.index) {
+                && host.upgrade_available(ctl.control, sim_world);
+            let help_id = match host.control_help_id(ctl.control) {
                 0 => ctl.help_id,
                 id => id,
             };
@@ -228,16 +224,16 @@ impl Snapshot {
             });
 
             controls.push(LiveControl {
-                index: ctl.index,
+                control: ctl.control,
                 rect_frac,
                 text,
-                player_color: host.player_color(ctl.index),
+                player_color: host.player_color(ctl.control),
                 disabled,
                 queue_count,
                 number: face.shown_number(),
                 button_icon_id,
-                sprite_source: host.command_sprite(ctl.index),
-                blink_start: host.blink_start(ctl.index),
+                sprite_source: host.command_sprite(ctl.control),
+                blink_start: host.blink_start(ctl.control),
                 attr_icons,
                 upgrade_available,
                 status,
@@ -253,7 +249,7 @@ impl Snapshot {
             unit_icon_bar,
             portrait_progress,
             dialog: host.dialog(),
-            chat: std::array::from_fn(|i| host.chat_line(CTL_CHAT_LINE_FIRST + i as u32)),
+            chat: std::array::from_fn(|i| host.chat_line(Control::ChatLine(i as u32))),
             portrait_help: host.portrait_help(),
             text_clip_rects: host.covering_rects(),
         }

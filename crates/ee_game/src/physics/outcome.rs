@@ -2,24 +2,18 @@
 
 use super::*;
 
-/// The campaign texts as bytes: the campaign progress's user (`gCampaignUser`, "default"), the game's campaign (1) or
-/// scenario (2) name.
-fn campaign_text(which: i64, sim_world: &ee_sim::World) -> Vec<u8> {
-    match which {
-        0 => b"default".to_vec(),
-        1 => sim_world.game_options.campaign_name.bytes_vec(),
-        _ => sim_world.game_options.scenario_name.bytes_vec(),
-    }
-}
-
-/// EndGame's won campaign scenario: the user's progress loaded, the scenario saved as completed.
+/// EndGame's won campaign scenario: the player's progress loaded, the scenario saved as completed.
+#[cfg(not(test))]
 fn campaign_win(sim_world: &mut ee_sim::World) {
-    let (user, campaign, scenario) =
-        (campaign_text(0, sim_world), campaign_text(1, sim_world), campaign_text(2, sim_world));
-    let checksum = sim_world.game_options.fields.campaign_checksum;
-    let mut progress = crate::campaign::EeCampaignProgress::default();
-    if progress.load(&user, &campaign, checksum, true, sim_world) == 0 {
-        progress.save_completed_scenario(&user, &campaign, &scenario, checksum, sim_world);
+    let options = &sim_world.game_options;
+    let (campaign, scenario) = (options.campaign_name.bytes_vec(), options.scenario_name.bytes_vec());
+    let checksum = options.fields.campaign_checksum;
+    let mut progress = crate::campaign::CampaignProgress::default();
+    if progress.load(&campaign, checksum, true).is_ok() {
+        let player = crate::gamecpp::map::local(sim_world);
+        let civ_points = crate::civilization::profile::points(player, sim_world).0 as i32;
+        let save = |name: &[u8]| crate::civilization::civ_whole_ffi::save_player_civilization(name, sim_world);
+        progress.save_completed_scenario(&campaign, &scenario, checksum, civ_points, save).ok();
     }
 }
 
@@ -48,6 +42,7 @@ pub(super) fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, 
 
 fn show_local_result(frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
     if sim_world.game_options.is_campaign() && frame.current_result(sim_world) == 1 {
+        #[cfg(not(test))]
         campaign_win(sim_world);
     }
     if frame.current_result(sim_world) != 0 {

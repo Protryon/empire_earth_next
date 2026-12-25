@@ -34,17 +34,32 @@ use ee_sim::scenario::store::{ScenarioElement, ScenarioLists};
 
 // ---- the form's first rows
 
-// The indexes and ids of the form's controls are keys: of `dbuicontrols`, which places and names them, and of the
-// scripted editor's commands.
-pub(crate) const MINIMAP_INDEX: u32 = 0;
-pub(crate) const MINIMAP_ID: u32 = 8;
-pub(crate) const PLAYER_INDEX: u32 = 1;
-pub(crate) const PLAYER_ID: u32 = 0x149;
-/// Script row and ID of the status text that used to be a label.
-pub(crate) const STATUS_INDEX: u32 = 2;
-pub(crate) const STATUS_ID: u32 = 9;
-pub(crate) const HELP_INDEX: u32 = 3;
-pub(crate) const HELP_ID: u32 = 0x10;
+/// The form's first rows, in the order EE-SIM's editor scripts count them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FirstRow {
+    MiniMap,
+    Player,
+    Status,
+    Help,
+}
+
+impl FirstRow {
+    pub(crate) const ALL: [Self; 4] = [Self::MiniMap, Self::Player, Self::Status, Self::Help];
+
+    pub(crate) fn at(index: u32) -> Option<Self> {
+        Self::ALL.get(index as usize).copied()
+    }
+
+    /// The row's id in EE-SIM's editor scripts.
+    pub(crate) fn id(self) -> u32 {
+        match self {
+            Self::MiniMap => 8,
+            Self::Player => 0x149,
+            Self::Status => 9,
+            Self::Help => 0x10,
+        }
+    }
+}
 
 mod hover;
 mod model;
@@ -164,9 +179,22 @@ pub const EDITOR_TABS: [EditorTab; 7] = [
     tab(EditorPage::Instructions, 0x2143, [128.0, 82.0], [160.0, 82.0], 7, true, false),
 ];
 
-/// One tool bar button (0x4c47b0): its id, its location, the normal and pressed corners, its help string.
+/// What a button of the editor's tool bar does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarAction {
+    HomeCamera,
+    QuickLoad,
+    QuickSave,
+    Load,
+    Save,
+    Test,
+    MenuExit,
+}
+
+/// One tool bar button (0x4c47b0): what it does, its id in EE-SIM's editor scripts, its location, the normal and pressed corners, its help string.
 #[derive(Clone, Copy, Debug)]
 pub struct ToolbarButton {
+    pub action: ToolbarAction,
     pub id: u32,
     pub x: u32,
     pub y: u32,
@@ -175,26 +203,22 @@ pub struct ToolbarButton {
     pub help: u32,
 }
 
-const fn tool(id: u32, x: u32, normal: [u32; 2], pressed: [u32; 2], help: u32) -> ToolbarButton {
-    ToolbarButton { id, x, y: 0x2e0, normal, pressed, help }
+const fn tool(action: ToolbarAction, id: u32, x: u32, normal: [u32; 2], pressed: [u32; 2], help: u32) -> ToolbarButton {
+    ToolbarButton { action, id, x, y: 0x2e0, normal, pressed, help }
 }
 
-/// `sToolbarButtons`: quick load, quick save, save, load, test, exit.
+/// The tool bar's buttons from left to right.
 pub const TOOLBAR_BUTTONS: [ToolbarButton; 6] = [
-    tool(0xc, 0x287, [0x80, 0x72], [0xa0, 0x72], 0x2140),
-    tool(0xd, 0x2aa, [0x00, 0xc4], [0x20, 0xc4], 0x2141),
-    tool(0xb, 0x2cd, [0x40, 0x72], [0x60, 0x72], 0x1b59),
-    tool(0xa, 0x2f0, [0x00, 0x72], [0x20, 0x72], 0x1b58),
-    tool(0xe, 0x313, [0x40, 0xc4], [0x60, 0xc4], 0x2142),
-    tool(0xf, 0x336, [0x80, 0xc4], [0xa0, 0xc4], 0x213f),
+    tool(ToolbarAction::QuickLoad, 0xc, 0x287, [0x80, 0x72], [0xa0, 0x72], 0x2140),
+    tool(ToolbarAction::QuickSave, 0xd, 0x2aa, [0x00, 0xc4], [0x20, 0xc4], 0x2141),
+    tool(ToolbarAction::Save, 0xb, 0x2cd, [0x40, 0x72], [0x60, 0x72], 0x1b59),
+    tool(ToolbarAction::Load, 0xa, 0x2f0, [0x00, 0x72], [0x20, 0x72], 0x1b58),
+    tool(ToolbarAction::Test, 0xe, 0x313, [0x40, 0xc4], [0x60, 0xc4], 0x2142),
+    tool(ToolbarAction::MenuExit, 0xf, 0x336, [0x80, 0xc4], [0xa0, 0xc4], 0x213f),
 ];
 
-pub(crate) const TOOLBAR_QUICK_LOAD: u32 = 12;
-pub(crate) const TOOLBAR_QUICK_SAVE: u32 = 13;
-pub(crate) const TOOLBAR_ROWS: u32 = EDITOR_TABS.len() as u32 + TOOLBAR_BUTTONS.len() as u32 + 2;
+/// The left edge of the civilization builder's button.
 pub(crate) const CIV_LEFT: u32 = 307;
-pub(crate) const TAB_BASE: u32 = 220;
-pub(crate) const HIDE_UI: u32 = 0x12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolbarRow {
@@ -205,6 +229,9 @@ pub(crate) enum ToolbarRow {
 }
 
 impl ToolbarRow {
+    /// The tabs, the civilization builder, the tool bar's buttons and the box that hides the panels.
+    pub(crate) const COUNT: u32 = EDITOR_TABS.len() as u32 + TOOLBAR_BUTTONS.len() as u32 + 2;
+
     pub(crate) fn at(start: u32, index: u32) -> Option<Self> {
         let offset = index.checked_sub(start)? as usize;
         let tabs = EDITOR_TABS.len();
@@ -219,12 +246,13 @@ impl ToolbarRow {
         })
     }
 
+    /// The row's id in EE-SIM's editor scripts.
     pub(crate) fn id(self) -> u32 {
         match self {
-            Self::Tab(page) => TAB_BASE + page as u32,
-            Self::CivBuilder => CIV_BUILDER_ID,
+            Self::Tab(page) => 220 + page as u32,
+            Self::CivBuilder => 17,
             Self::Button(i) => TOOLBAR_BUTTONS[i].id,
-            Self::HideUi => HIDE_UI,
+            Self::HideUi => 18,
         }
     }
 
@@ -254,8 +282,6 @@ pub(crate) fn editor_width() -> f32 {
     width.max(1024.0)
 }
 
-/// The civilization builder's button's id and help string, its normal and pressed sources.
-pub(crate) const CIV_BUILDER_ID: u32 = 17;
 /// Numbered groups from the shared toolbar (0) through the trigger tab (14).
 pub(crate) const EDITOR_GROUP_COUNT: u32 = 15;
 
@@ -310,8 +336,8 @@ pub(crate) trait EditorFormHost: TabHost {
     fn step_grid(&mut self, back: bool);
     fn mouse(&mut self) -> [f32; 2];
 
-    /// The scenario's triggers saved to ScenarioTriggers.scn; the open's result (0: saved).
-    fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> i32;
+    /// The scenario's triggers saved to ScenarioTriggers.scn: false when the file cannot be opened.
+    fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> bool;
     fn mark(&mut self, form: &EditorForm, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World);
     fn preview_placement(
         &mut self,
@@ -482,7 +508,7 @@ impl EditorForm {
         self.set_load_thread(None);
 
         // The first four logical rows belong to the minimap, player, status and help.
-        let mut index = HELP_INDEX + 1;
+        let mut index = FirstRow::ALL.len() as u32;
         self.create_panels(h, &mut index, sim_world);
         {
             let mut state = self.model();
@@ -907,14 +933,14 @@ impl EditorForm {
     // ---- the trigger-only save (Ctrl+S)
 
     /// The scenario's triggers saved to ScenarioTriggers.scn and, if it opened, ScenarioTriggers.txt written with
-    /// the report ([`trigger_report`]); the open's result.
-    pub(crate) fn save_triggers<H: EditorFormHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
-        let result = h.save_triggers(sim_world);
-        if result == 0 {
+    /// the report ([`trigger_report`]). Whether it opened.
+    pub(crate) fn save_triggers<H: EditorFormHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+        let saved = h.save_triggers(sim_world);
+        if saved {
             let text = trigger_report(&ScenarioLists::current(sim_world));
             h.write_trigger_report(&text);
         }
-        result
+        saved
     }
 }
 

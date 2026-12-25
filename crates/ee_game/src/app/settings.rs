@@ -658,20 +658,14 @@ pub fn read(cfg: &mut dyn Config, rec: &mut Records, defaults: &Records, game_op
     }
 }
 
-/// `EEWriteSettings`: every row written; the first failure (`kErrorNotFound`), else 0.
-pub fn write(cfg: &mut dyn Config, rec: &Records, game_options: bool) -> i32 {
-    let mut result = 0;
+/// `EEWriteSettings`: every row written, those after one that fails too. Whether all were.
+pub fn write(cfg: &mut dyn Config, rec: &Records, game_options: bool) -> bool {
+    let mut all = true;
     for r in rows(game_options) {
-        let ok = write_row(cfg, rec, &r);
-        if result == 0 && !ok {
-            result = EE_APP_SETTINGS_ERROR_NOT_FOUND;
-        }
+        all &= write_row(cfg, rec, &r);
     }
-    result
+    all
 }
-
-/// `kErrorNotFound`: UConfig's failed read or write.
-pub const EE_APP_SETTINGS_ERROR_NOT_FOUND: i32 = 3;
 
 /// The last game options' defaults, used until a player's preferences have been saved.
 pub fn last_options_default(o: &mut EeAppOptionsFields, epochs: i32) {

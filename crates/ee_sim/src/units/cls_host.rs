@@ -9,6 +9,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, ClassId, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
+use crate::world::unit_fields::TurnOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -301,8 +302,8 @@ impl air::HeightMap for super::uu_cases::View<'_> {
         use super::uu::PlacementReader;
         (self.transform(unit), self.capture())
     }
-    fn physics_order(&mut self, unit: Option<UnitHandle>) -> u32 {
-        rec::unit_in(self.0, unit).map_or(0, |u| u.complex.current_physics_order)
+    fn physics_order(&mut self, unit: Option<UnitHandle>) -> TurnOrder {
+        rec::unit_in(self.0, unit).map_or(TurnOrder::Left, |u| u.complex.current_physics_order)
     }
     fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32) {
         air::turn_speeds_in(self.0, rec::unit_in(self.0, unit))
@@ -464,7 +465,7 @@ pub fn class_next_flight_state(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     sim_world: &crate::World,
-) -> u32 {
+) -> TurnOrder {
     air::next_flight_state(&mut ClsGame::new(owner), unit, sim_world)
 }
 

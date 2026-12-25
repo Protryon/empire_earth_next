@@ -272,7 +272,7 @@ The `EE_*` constants went from 885 to 821 (`7b5928825a` to this round).
 
 December 23, on `rust-ops2-codes`.
 
-- The pointer's shapes, the HUD's modes and bars and the main form's controls (`HudControl`) have names. The control numbers of forms that no longer exist are gone.
+- The pointer's shapes, the HUD's modes and bars and the main form's controls (`iced_ui::hud::Control`) have names. The control numbers of forms that no longer exist are gone.
 - The unit hack is removed in a commit of its own, the last of the branch, so that it can be left out. The commit says why it could never place a unit.
 - `ee_game` has 1,382 lines with `const EE_` instead of 1,414 (`2f7977d870` to this round, unit hack removed).
 
@@ -772,6 +772,23 @@ December 24, on `rust-sim-rmap-kinds`.
 - `UseMapGenerator` and `StringTableID` had a token that the reader skipped. `script_generator` reads them; the reader now passes them by like any unknown word.
 - `rmap_ids.rs` is gone: but for two of its bits, nothing used it.
 - A test laid out an object of kind 9 to see it skipped. The type cannot hold one, so that line is gone.
+
+## The notes of a unit's update, the dry orders, and the way a plane turns
+
+December 25, on `rust-sim-ops`.
+
+| Was | Now |
+| --- | --- |
+| An operation of a unit's update in the state digest: a bare number where it is noted, and a list of the same numbers in `update.rs`'s tests | `UpdateNote`, `StoreNote` (`units/notes.rs`); `Notes::action` takes an `ActionNote` |
+| The 95 events that the dry host logs, and the numbers of a goal's constructor (`units/dry.rs`) | `DryEvent`, `DryConstructor` |
+| The 22 group commands of the sweep (`units/group_sweep.rs`) | `SweepBody` |
+| `current_physics_order`, a `u32` with 0, 1 or 5 | `TurnOrder` (`world/unit_fields.rs`): left, right, ahead |
+
+- The digests, the USGC record and a save keep their numbers.
+- A unit with another turn than these three does not load.
+- `ui_host/screen_numbers.rs` and `commands/game_actions_numbers.rs` stay: only tests use them, and they are the format
+  of the golden files.
+- `current_physics_action` is still a number.
 
 ## Thirtieth round: the types of the messages
 

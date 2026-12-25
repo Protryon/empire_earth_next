@@ -190,7 +190,7 @@ impl CampaignView for Driver {
     fn scenarios(&mut self, _: &mut World) -> Vec<Vec<u8>> {
         self.scenarios.clone()
     }
-    fn completed(&mut self, _: &mut World) -> Vec<Vec<u8>> {
+    fn completed(&mut self) -> Vec<Vec<u8>> {
         let campaign = self.campaign.clone();
         self.bytes(&[
             b"progress 'default' '",
@@ -303,10 +303,10 @@ impl CampaignHost for Driver {
     fn set_scenario_name(&mut self, name: &[u8]) {
         self.scenario_name = name.to_vec();
     }
-    fn campaign_extension(&mut self, _: &mut World) -> Vec<u8> {
+    fn campaign_extension(&mut self) -> Vec<u8> {
         b".ssa".to_vec()
     }
-    fn built_in(&mut self, name: &[u8], _: &mut World) -> Option<u32> {
+    fn built_in(&mut self, name: &[u8]) -> Option<u32> {
         match name {
             b"AOCRoman" => Some(1),
             b"Scenario 1" => Some(2),
@@ -315,7 +315,7 @@ impl CampaignHost for Driver {
             _ => None,
         }
     }
-    fn load_campaign(&mut self, name: &[u8], _: &mut World) -> Result<(), Vec<u8>> {
+    fn load_campaign(&mut self, name: &[u8]) -> Result<(), Vec<u8>> {
         let file = cat(&[b"Campaigns\\", name, b".ssa"]);
         self.bytes(&[b"load '", &file, format!("' 0 -> {}", self.loads as u8).as_bytes()]);
         if self.loads {
@@ -324,11 +324,11 @@ impl CampaignHost for Driver {
             Err(cat(&[b"error ", &file]))
         }
     }
-    fn update_checksum(&mut self, _: &mut World) {
+    fn update_checksum(&mut self) {
         self.checksum = hash(self.salt, &self.campaign) % 3 + 2;
         self.line(&format!("updatechecksum {}", self.checksum));
     }
-    fn checksum(&mut self, _: &World) -> u32 {
+    fn checksum(&mut self) -> u32 {
         self.checksum
     }
     fn add_archive(&mut self, valid: bool, file: &[u8]) -> bool {
@@ -362,7 +362,7 @@ impl CampaignHost for Driver {
             self.live -= 1;
             return false;
         }
-        self.update_checksum(world);
+        self.update_checksum();
         if self.file.take().is_some() {
             self.live -= 1;
         }

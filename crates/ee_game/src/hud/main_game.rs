@@ -4,7 +4,7 @@
 use crate::hud::command_panel::Command;
 use crate::hud::main_form::{ClockMode, ControlGroup, HotKeyMode, MainPanel};
 use crate::hud::main_group::Behavior;
-use crate::iced_ui::hud;
+use crate::iced_ui::hud::Control;
 use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
 use ee_base::string_ids;
@@ -238,25 +238,24 @@ pub trait MainGameHost {
     fn selected_command(&mut self, index: u32, world: &mut ee_sim::World) -> u32;
     fn close_behaviors(&mut self);
     /// Gives the command button at `slot` the look of the menu button `source`.
-    fn copy_button_look(&mut self, slot: u32, source: u32);
+    fn copy_button_look(&mut self, slot: Control, source: Control);
 
     fn switch_screen(&mut self, screen: ScreenId);
     /// Whether the scenario's message is shown, or a cinematic runs.
     fn dialog_shown(&mut self, world: &ee_sim::World) -> bool;
-    fn show_dialog(&mut self, world: &mut ee_sim::World) -> i32;
-    fn open_civ_builder(&mut self) -> i32;
+    fn show_dialog(&mut self, world: &mut ee_sim::World);
+    fn open_civ_builder(&mut self);
     fn chat_log(&mut self, text: &[u8]);
 
-    /// The input's result.
-    fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World) -> i32;
+    fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World);
     fn set_formation(&mut self, formation: i32, world: &mut ee_sim::World);
     fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World);
     fn post_user_pause(&mut self);
-    fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32;
+    fn enter_editor(&mut self, world: &mut ee_sim::World);
     fn quick_save(&mut self, world: &mut ee_sim::World);
     /// Loads that save; the text is shown when its file is missing.
     fn quick_load(&mut self, save: QuickSave, not_found: &[u8]);
-    fn dump_media(&mut self, replace: bool, leaks: bool, world: &mut ee_sim::World) -> i32;
+    fn dump_media(&mut self, replace: bool, leaks: bool, world: &mut ee_sim::World);
 
     fn set_hidden_mode(&mut self, mode: HiddenUnits, world: &mut ee_sim::World);
     fn mark_hidden_moved(&mut self, world: &mut ee_sim::World);
@@ -318,7 +317,7 @@ fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: Behavior, sim_wo
     let Some(i) = commands.iter().position(|&c| Command::from_button(c) == Command::Behaviors) else {
         return;
     };
-    h.copy_button_look(hud::CTL_ACTION_FIRST + i as u32, behavior.button());
+    h.copy_button_look(Control::Action(i as u32), behavior.button());
 }
 
 /// `EEUIEFormationChange`: the formation set and posted, the menu closed, the chosen formation's bitmaps on the
@@ -328,7 +327,7 @@ fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: u32, sim_wor
     let commands = selected_commands(h, sim_world);
     h.set_formation(formation as i32, sim_world);
     if let Some(i) = commands.iter().position(|&c| Command::from_button(c) == Command::Formations) {
-        h.copy_button_look(hud::CTL_ACTION_FIRST + i as u32, hud::CTL_FORMATION_FIRST + formation);
+        h.copy_button_look(Control::Action(i as u32), Control::Formation(formation));
     }
 }
 
@@ -362,9 +361,8 @@ fn load_and_save<H: MainGameHost + ?Sized>(h: &mut H, load: Option<QuickSave>, s
     }
 }
 
-/// Runs one of the main game form's events: its `ProcessEvent` result.
-pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_world: &mut ee_sim::World) -> i32 {
-    let mut result: i32 = 0;
+/// Runs one of the main game form's events.
+pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_world: &mut ee_sim::World) {
     match event {
         MainGameEvent::CancelMode => {
             if h.ui_state() != MouseMode::Gate {
@@ -378,13 +376,13 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
             h.show_cancel(false);
             h.refresh_group();
         }
-        MainGameEvent::DumpMedia { replace, leaks } => result = h.dump_media(replace, leaks, sim_world),
-        MainGameEvent::ScenarioDialog => result = h.show_dialog(sim_world),
+        MainGameEvent::DumpMedia { replace, leaks } => h.dump_media(replace, leaks, sim_world),
+        MainGameEvent::ScenarioDialog => h.show_dialog(sim_world),
         MainGameEvent::Statistics => {
             h.set_main_panel(MainPanel::Statistics);
             h.set_entity_group(ControlGroup::Statistics, sim_world);
         }
-        MainGameEvent::CivBuilder => result = h.open_civ_builder(),
+        MainGameEvent::CivBuilder => h.open_civ_builder(),
         MainGameEvent::Chat | MainGameEvent::Diplomacy => {
             if h.has_player(sim_world) {
                 let screen = if event == MainGameEvent::Chat { ScreenId::ChatInput } else { ScreenId::Diplomacy };
@@ -404,7 +402,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
                 && !h.is_multiplayer(sim_world)
                 && (h.in_editor() || h.hot_key_mode(sim_world) != HotKeyMode::First)
             {
-                result = h.enter_editor(sim_world);
+                h.enter_editor(sim_world);
             }
         }
         MainGameEvent::QuickSave => load_and_save(h, None, sim_world),
@@ -419,7 +417,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
                 h.clear_ghosts(sim_world);
                 reset_mode(h, sim_world);
             } else if h.dialog_shown(sim_world) {
-                result = h.show_dialog(sim_world);
+                h.show_dialog(sim_world);
             } else {
                 // divergence (the original's): Escape with no mode and no message opens the in-game menu
                 h.switch_screen(ScreenId::PauseMenu);
@@ -434,11 +432,11 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
             h.set_clock_mode(next);
         }
         MainGameEvent::Kill { all } => {
-            result = h.send(MainGameMessage::KillUnits { all }, sim_world);
+            h.send(MainGameMessage::KillUnits { all }, sim_world);
         }
         MainGameEvent::Attack { allies } => {
             if !h.is_multiplayer(sim_world) {
-                result = h.send(MainGameMessage::AttackPlayers { allies }, sim_world);
+                h.send(MainGameMessage::AttackPlayers { allies }, sim_world);
             }
         }
         MainGameEvent::ToggleHidden => {
@@ -475,7 +473,6 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         }
         MainGameEvent::Formation(formation) => formation_change(h, formation, sim_world),
     }
-    result
 }
 
 #[cfg(test)]
@@ -528,7 +525,7 @@ mod tests {
         dispatch(&mut selection, MainGameEvent::Formation(7), &mut ee_sim::World::new());
         let mut expected: Vec<_> = (0..9).map(|i| (EE_SCREENS_GAME_MG_SELECTED_COMMAND, i, 0)).collect();
         expected.push((EE_SCREENS_GAME_MG_SET_FORMATION, 7, 0));
-        expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, hud::CTL_ACTION_FIRST + 2, hud::CTL_FORMATION_FIRST + 7));
+        expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, Control::Action(2).number(), Control::Formation(7).number()));
         assert_eq!(selection.0, expected);
         assert_eq!(selected_command_record(2, FORMATIONS), "C selected_command 2 -> 30");
     }

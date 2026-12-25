@@ -389,7 +389,7 @@ pub fn capture_contagion_save(
     if !db.recording.active() {
         return;
     }
-    let minor = super::global_objects::kSaveGameMinorVersion;
+    let minor = super::global_objects::SAVE_MINOR_VERSION;
     let (m, casts) = (sim_world.contagions.archive(sim_world.units()), sim_world.active_casts.active_handles());
     let mut io = super::calamity_io::GameContagion;
     let mut r = Record::default();

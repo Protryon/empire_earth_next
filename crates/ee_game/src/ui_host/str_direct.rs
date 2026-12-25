@@ -59,66 +59,40 @@ pub(crate) fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
 
 // ---- EEScreens.cpp's
 
-/// `EEShimOut(out, gScenarioExtension)`.
-pub(crate) fn cem_scenario_extension(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gScenarioExtension);
-}
-/// `EEShimOut(out, gCampaignExtension)`.
-pub(crate) fn cem_campaign_extension(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gCampaignExtension);
-}
-/// `EEShimOut(out, gU52A280)`.
 pub(crate) fn scenario_prefix(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gU52A280);
+    o.0.extend_from_slice(gobj::CAMPAIGN_FILE_PREFIX);
 }
-/// `EEShimOut(out, gScenarioExtension)`.
 pub(crate) fn scenario_extension(o: EeScreensShimOut) {
-    cem_scenario_extension(o);
+    o.0.extend_from_slice(gobj::SCENARIO_EXTENSION);
 }
-/// `EEShimOut(out, gCampaignExtension)`.
 pub(crate) fn campaign_extension(o: EeScreensShimOut) {
-    cem_campaign_extension(o);
+    o.0.extend_from_slice(gobj::CAMPAIGN_EXTENSION);
 }
-/// `EEShimOut(out, gSavedGameExtension)`.
 pub(crate) fn saved_game_extension(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gSavedGameExtension);
+    o.0.extend_from_slice(gobj::SAVED_GAME_EXTENSION);
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {
     o.0.extend(gobj::settings_text(|texts| &texts.player_name));
 }
-/// `EEShimOut(out, UWideString(gCampaignAOCRoman))`.
+/// `EEShimOut(out, UWideString(CAMPAIGN_ROMAN))`.
 pub(crate) fn gt_campaign_roman(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gCampaignAOCRoman);
+    o.0.extend_from_slice(gobj::CAMPAIGN_ROMAN);
 }
-/// `EEShimOut(out, UWideString(gCampaignAOCPacific))`.
+/// `EEShimOut(out, UWideString(CAMPAIGN_PACIFIC))`.
 pub(crate) fn gt_campaign_pacific(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gCampaignAOCPacific);
+    o.0.extend_from_slice(gobj::CAMPAIGN_PACIFIC);
 }
-/// `EEShimOut(out, UWideString(gCampaignAOCAsian))`.
+/// `EEShimOut(out, UWideString(CAMPAIGN_ASIAN))`.
 pub(crate) fn gt_campaign_asian(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gCampaignAOCAsian);
+    o.0.extend_from_slice(gobj::CAMPAIGN_ASIAN);
 }
-/// `EEShimOut(out, UWideString(gCampaignEELearning))`.
+/// `EEShimOut(out, UWideString(CAMPAIGN_LEARNING))`.
 pub(crate) fn gt_campaign_learning(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gCampaignEELearning);
+    o.0.extend_from_slice(gobj::CAMPAIGN_LEARNING);
 }
-/// `EEShimOut(out, UWideString(gSavedGameExtension))`.
-pub(crate) fn gt_saved_game_extension(o: EeScreensShimOut) {
-    saved_game_extension(o);
-}
-/// `EEShimOut(out, UWideString(gScenarioExtension))`.
-pub(crate) fn gt_scenario_extension(o: EeScreensShimOut) {
-    scenario_extension(o);
-}
-/// `EEShimOut(out, UWideString(gCampaignExtension))`.
-pub(crate) fn gt_campaign_extension(o: EeScreensShimOut) {
-    campaign_extension(o);
-}
-/// `EEShimOut(out, UWideString(gU530BC8))`.
-pub(crate) fn gt_u530bc8(o: EeScreensShimOut) {
-    o.0.extend_from_slice(gobj::gU530BC8);
-}
+/// Whom the game is registered to: nobody.
+pub(crate) fn registered_name(_: EeScreensShimOut) {}
 /// `EEShimOut(out, UWideString(gLoadSavedGameName))`.
 pub(crate) fn gt_load_saved_game_name(o: EeScreensShimOut) {
     o.0.extend(gobj::settings_text(|texts| &texts.last_game_file));
@@ -130,10 +104,10 @@ pub(crate) fn gt_load_scenario_name(o: EeScreensShimOut) {
 /// Archive names always use backslashes, including on Unix.
 pub(crate) fn campaign_file_name(name: &[u8]) -> Vec<u8> {
     let name = until_nul(name);
-    let mut file = Vec::with_capacity(b"Campaigns\\".len() + name.len() + gobj::gCampaignExtension.len());
+    let mut file = Vec::with_capacity(b"Campaigns\\".len() + name.len() + gobj::CAMPAIGN_EXTENSION.len());
     file.extend_from_slice(b"Campaigns\\");
     file.extend_from_slice(name);
-    file.extend_from_slice(gobj::gCampaignExtension);
+    file.extend_from_slice(gobj::CAMPAIGN_EXTENSION);
     file
 }
 
@@ -187,8 +161,8 @@ pub(crate) fn folder_path(folder: Directory) -> FsPath {
 /// The names in the folder with its files' extension, each once and in order.
 pub(crate) fn files_in(folder: Directory) -> Vec<Vec<u8>> {
     let extension = match folder {
-        Directory::Campaigns => gobj::gCampaignExtension,
-        Directory::Scenarios => gobj::gScenarioExtension,
+        Directory::Campaigns => gobj::CAMPAIGN_EXTENSION,
+        Directory::Scenarios => gobj::SCENARIO_EXTENSION,
     };
     files_with_extension(&folder_path(folder), extension)
 }

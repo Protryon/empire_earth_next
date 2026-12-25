@@ -21,7 +21,6 @@ use ee_data::era::Era;
 
 use ee_sim::ids::UnitHandleKey;
 
-use ee_base::fs::ResultCode as _;
 use ee_sim::ids::SoundObjectHandle;
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
@@ -162,17 +161,17 @@ impl AmbientHost for AmbientIoHost<'_> {
 }
 
 /// The sound records of `file`, each in its slot (a slot can be unused; a negative one is left out) -> the last read's
-/// status.
-fn read_records(file: &mut GameFile) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
-    let mut count: u32 = 0;
+/// result.
+fn read_records(file: &mut GameFile) -> (ee_base::fs::Result<()>, Vec<Option<EeAppAmbientRecord>>) {
     let mut record = [0u8; RECORD_SIZE];
     let mut records = Vec::new();
     let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
-    let mut result = file.read_u32().store_in(&mut count) as i64;
-    if result == 0 {
+    let count = file.read_u32();
+    let mut result = count.map(drop);
+    if let Ok(count) = count {
         records.resize(count as usize, None);
         for _ in 0..count {
-            result = file.read_bytes(&mut record).code() as i64;
+            result = file.read_bytes(&mut record).map(drop);
             let slot = i32_at(&record, RECORD_INDEX);
             if let Some(slot) = usize::try_from(slot).ok().and_then(|slot| records.get_mut(slot)) {
                 *slot = Some(record_of(&record));
@@ -180,14 +179,14 @@ fn read_records(file: &mut GameFile) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
         }
     }
     let _ = file.as_file_mut().close();
-    (result as i32, records)
+    (result, records)
 }
 
-/// Reads the sounds' records and publishes them for the next graphics worker -> the last read's status.
-pub(crate) fn load_records(file: &mut GameFile) -> i32 {
-    let (status, records) = read_records(file);
+/// Reads the sounds' records and publishes them for the next graphics worker -> the last read's result.
+pub(crate) fn load_records(file: &mut GameFile) -> ee_base::fs::Result<()> {
+    let (read, records) = read_records(file);
     super::database::set_ambient(records);
-    status
+    read
 }
 
 /// What the analyzer counts of a visible unit's class: citizens, farms, goats, eagles.

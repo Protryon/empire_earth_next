@@ -64,17 +64,16 @@ impl SettingsSession {
     }
 }
 
-/// One of the settings form's events (`EEScreenEvent::ProcessEvent`): its result. The form
+/// One of the settings form's events (`EEScreenEvent::ProcessEvent`). The form
 /// is model-backed: the event runs on the formless host (the model's controls), then the trigger events its
 /// controls fired, each with its control as the event's entity.
-pub(crate) fn dispatch(event: SettingsEvent, sim_world: &mut ee_sim::World) -> i32 {
+pub(crate) fn dispatch(event: SettingsEvent, sim_world: &mut ee_sim::World) {
     let mut host = SettingsSession::new();
-    let result = SETTINGS.with(|state| crate::menu::settings_form::dispatch(&mut host, state, event, sim_world));
+    SETTINGS.with(|state| crate::menu::settings_form::dispatch(&mut host, state, event, sim_world));
     run_fired(&mut host, sim_world);
     if event == SettingsEvent::RestoreYes {
         crate::iced_ui::settings::defaults_restored(&mut host, is_in_game(), sim_world);
     }
-    result
 }
 
 /// The events the model's controls fired (queued as the manager queued them), each run with its control as the
@@ -344,8 +343,8 @@ impl SettingsActions for SettingsSession {
     fn pause(&mut self) {
         game_calls::pause(&mut Ffi)
     }
-    fn save_preferences(&mut self) -> i32 {
-        game_calls::save_preferences(&mut Ffi) as i32
+    fn save_preferences(&mut self) {
+        game_calls::save_preferences(&mut Ffi);
     }
     fn srand_time(&mut self) {
         game_calls::srand_time(&mut Ffi)

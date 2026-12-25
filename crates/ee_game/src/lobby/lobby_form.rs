@@ -20,6 +20,7 @@ use crate::lobby::setup::{Choice, Command};
 use crate::lobby::setup_model::{ControlChange, Fire};
 use crate::menu::menu_event::screen_events;
 use ee_base::string_ids;
+use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::app::options::GameOptions;
 use ee_sim::ids::LobbySeat;
 use std::cell::RefCell;
@@ -217,7 +218,7 @@ pub struct EeScreensLobbyPlayerRecord {
     pub is_local: bool,
     pub is_ready: bool,
     pub b36: bool,
-    pub engine: u32,
+    pub engine: ComputerEngine,
 }
 
 /// The lobby options' (`EEGameOptions`) values the lobby reads, but the map type.
@@ -362,7 +363,7 @@ pub struct LoadScreen<'a> {
 /// UTF-8 bytes.
 pub trait SetupValues {
     /// Saved AI choices in display order, including Classic and Random.
-    fn engine_choices(&self) -> &'static [u32] {
+    fn engine_choices(&self) -> &'static [ComputerEngine] {
         &crate::cp_engine::engine_menu().choices
     }
     fn epoch_titles(&self, sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles;
@@ -370,7 +371,7 @@ pub trait SetupValues {
     /// A resource string.
     fn string(&mut self, id: u32) -> Vec<u8>;
     /// Classic, Random or an AI's name.
-    fn engine_name(&mut self, choice: u32) -> Vec<u8>;
+    fn engine_name(&mut self, choice: ComputerEngine) -> Vec<u8>;
     /// The name shown for a line of the map types.
     fn generator_display(&mut self, line: u32) -> Vec<u8>;
     /// The line of the options' map type.

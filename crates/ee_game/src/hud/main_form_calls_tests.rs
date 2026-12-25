@@ -267,12 +267,12 @@ fn the_rest_of_the_form() {
         ("mf_scroll(form)", calls(|h, world| h.scroll_at_edges(world))),
         ("mf_population()", calls(|h, world| h.population(world))),
         (
-            "mf_lag_color(form, 252, PlayerId(2))",
-            calls(|h, world| h.color_lag_icon(HudControl::LagIcon(0), PlayerId::new(2).unwrap(), world)),
+            "mf_lag_color(form, LagIcon(0), PlayerId(2))",
+            calls(|h, world| h.color_lag_icon(Control::LagIcon(0), PlayerId::new(2).unwrap(), world)),
         ),
         (
-            "mf_label_player_color(form, 14, PlayerHandle(2))",
-            calls(|h, world| h.color_label(HudControl::WonderCountdown(0), player(2), world)),
+            "mf_label_player_color(form, WonderCountdown(0), PlayerHandle(2))",
+            calls(|h, world| h.color_label(Control::WonderCountdown(0), player(2), world)),
         ),
         ("mf_play_sound(kSoundButton1)", calls(|h, _| h.play_sound(EESoundID::kSoundButton1))),
         (

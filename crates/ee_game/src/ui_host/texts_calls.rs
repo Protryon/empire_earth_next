@@ -4,16 +4,14 @@
 use crate::menu::campaign_model::Directory;
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out};
+use ee_base::string_ids;
 use ee_base::ustring::until_nul;
+use ee_sim::ai::seat::ComputerEngine;
 
 /// The loading screen's encrypted title and copyright lines.
 const TT_TITLE: &[u8] = b"B7B2265DB7B2265D2C11B5F7AC114576B5A95DCC84F90596C4116DB6D6B115C626B327BEB7B274D5";
 const TT_COPYRIGHT: &[u8] =
     b"B7B227FDB7B227FD1CC12D1714F15D2EFC610D9EB419BD94242B2506FCD147BEA49B253E24C9BD96AC19859696B327BEB7B25FB5";
-/// The engine choices (`ee/EECPEngine.h`) and the lobby's string of the first ("Classic", then "Random").
-const TT_ENGINE_CLASSIC: u32 = 0;
-const TT_ENGINE_RANDOM: u32 = 1;
-const TT_ENGINE_CLASSIC_STRING: u32 = 33170;
 
 /// A decrypted line (`UEDecryptUString` into a `UString`: up to its first 0).
 pub(crate) fn decrypted(text: &[u8]) -> Vec<u8> {
@@ -46,8 +44,8 @@ pub(crate) fn campaign_scenarios<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
 }
 
 /// The scenarios of the current campaign the default user has completed, none when the progress does not load.
-pub(crate) fn completed_scenarios<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
-    names(out_text(|o| c.tt_cs_completed(o, sim_world)))
+pub(crate) fn completed_scenarios<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
+    names(out_text(|o| c.tt_cs_completed(o)))
 }
 
 /// The campaign's progress line.
@@ -90,12 +88,12 @@ pub(crate) fn generator_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8> 
 }
 
 /// An engine choice: the strings Classic and Random, or an AI's manifest name.
-pub(crate) fn engine_name<C: Cpp + ?Sized>(c: &mut C, engine: u32) -> Vec<u8> {
-    let ai = if engine == TT_ENGINE_CLASSIC { None } else { c.tt_engine_ai(engine.into()) };
+pub(crate) fn engine_name<C: Cpp + ?Sized>(c: &mut C, engine: ComputerEngine) -> Vec<u8> {
+    let ai = if engine == ComputerEngine::Classic { None } else { c.tt_engine_ai(engine) };
     if let Some(ai) = ai {
         out_text(|o| c.tt_engine_ai_name(ai, o))
     } else {
-        string(TT_ENGINE_CLASSIC_STRING + u32::from(engine == TT_ENGINE_RANDOM))
+        string(if engine == ComputerEngine::Random { string_ids::IDS_AI_RANDOM } else { string_ids::IDS_AI_CLASSIC })
     }
 }
 
@@ -142,8 +140,8 @@ mod tests {
         let mut f = Fake::default();
         // (an empty name keeps its place)
         f.text("tt_cs_completed", b"First\0\0");
-        assert_eq!(completed_scenarios(&mut f, sim_world), [b"First".to_vec(), Vec::new()]);
-        assert!(completed_scenarios(&mut f, sim_world).is_empty());
+        assert_eq!(completed_scenarios(&mut f), [b"First".to_vec(), Vec::new()]);
+        assert!(completed_scenarios(&mut f).is_empty());
         let mut f = Fake::default();
         f.text("tt_cs_scenarios", b"a\0bc\0").text("tt_cs_progress", b"2 of 5");
         assert_eq!(campaign_scenarios(&mut f), [b"a".to_vec(), b"bc".to_vec()]);
@@ -154,12 +152,12 @@ mod tests {
     #[test]
     fn an_engine_is_its_ai_name_or_the_classic_and_random_strings() {
         let mut f = Fake::default();
-        assert_eq!(engine_name(&mut f, 0), string(TT_ENGINE_CLASSIC_STRING));
+        assert_eq!(engine_name(&mut f, ComputerEngine::Classic), string(string_ids::IDS_AI_CLASSIC));
         assert!(f.log.is_empty());
-        assert_eq!(engine_name(&mut f, 1), string(TT_ENGINE_CLASSIC_STRING + 1));
+        assert_eq!(engine_name(&mut f, ComputerEngine::Random), string(string_ids::IDS_AI_RANDOM));
         f.answer("tt_engine_ai", &[0x20]).text("tt_engine_ai_name", b"Bob");
-        assert_eq!(engine_name(&mut f, 3), b"Bob");
-        assert!(f.calls().contains("tt_engine_ai(3)"));
+        assert_eq!(engine_name(&mut f, ComputerEngine::Listed(1)), b"Bob");
+        assert!(f.calls().contains("tt_engine_ai(Listed(1))"));
     }
 
     #[test]

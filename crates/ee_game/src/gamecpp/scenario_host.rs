@@ -331,7 +331,7 @@ pub(crate) fn apply_pending(
 /// A campaign's sounds have a prefix.
 fn sound_prefix(options: &ee_sim::app::options::GameOptions) -> Vec<u8> {
     if options.is_campaign() {
-        gobj::gU52A280.to_vec()
+        gobj::CAMPAIGN_FILE_PREFIX.to_vec()
     } else {
         Vec::new()
     }

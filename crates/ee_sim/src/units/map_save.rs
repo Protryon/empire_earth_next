@@ -17,7 +17,7 @@ pub trait MapIo: SaveIo {
     fn apply(&mut self, change: MapChange, sim_world: &mut crate::World);
     fn create_map(&mut self, grid: GridHeader, sim_world: &mut crate::World);
     fn load_tile(&mut self, at: [i32; 2], present: bool, sim_world: &mut crate::World);
-    fn save_tile(&mut self, at: [i32; 2], sim_world: &crate::World) -> i32;
+    fn save_tile(&mut self, at: [i32; 2], sim_world: &crate::World) -> ee_base::fs::Result<()>;
     fn load_mesh(&mut self, _sim_world: &mut crate::World) -> ee_base::fs::Result<()>;
     fn save_mesh(&mut self, _sim_world: &crate::World) -> ee_base::fs::Result<()>;
     fn choose_default(&mut self, base_loaded: bool, _sim_world: &mut crate::World);
@@ -202,18 +202,13 @@ fn rts_save(h: &mut impl MapIo, sim_world: &crate::World) -> i32 {
         return result;
     }
     let size = h.records(sim_world).size;
-    'rows: for y in 0..size {
-        for x in 0..size {
-            result = h.save_tile([x, y], sim_world);
-            if result != OK {
-                break 'rows;
-            }
-        }
-    }
-    if result == OK {
-        result = h.save_mesh(sim_world).err().map_or(OK, ee_base::fs::Error::code);
-    }
-    result
+    // the tiles' and the mesh's results join the stream's status numbers
+    (0..size)
+        .flat_map(|y| (0..size).map(move |x| [x, y]))
+        .try_for_each(|at| h.save_tile(at, sim_world))
+        .and_then(|()| h.save_mesh(sim_world))
+        .err()
+        .map_or(OK, ee_base::fs::Error::code)
 }
 
 /// `EEMap::Load`: the base's part and the base terrain (an unknown one becomes the default), every valid tile
@@ -353,14 +348,14 @@ mod tests {
         fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, _sim_world: &mut crate::World) {
             self.tiles.insert((x, y), present);
         }
-        fn save_tile(&mut self, [x, y]: [i32; 2], _sim_world: &crate::World) -> i32 {
+        fn save_tile(&mut self, [x, y]: [i32; 2], _sim_world: &crate::World) -> ee_base::fs::Result<()> {
             if self.fail_tile == Some((x, y)) {
-                return 3;
+                return ee_base::fs::Error::check(3);
             }
             if self.valid_tile([x, y], _sim_world) {
                 self.words.push(i64::from(x) * 100 + i64::from(y));
             }
-            0
+            Ok(())
         }
         fn load_mesh(&mut self, _sim_world: &mut crate::World) -> ee_base::fs::Result<()> {
             self.log.push(Event::LoadMesh);

@@ -46,8 +46,11 @@ fn a_behavior_is_the_first_one_that_matches() {
 fn a_timer_reads_minutes_and_seconds() {
     let mut f = Fake::default();
     f.out("mg_minutes_seconds", 3).out("mg_minutes_seconds", 7);
-    show_timer(&mut f, 208, 1000, &ee_sim::World::new());
-    assert_eq!(f.calls(), "mg_minutes_seconds(1000, out, out)\nmg_show(208)\nmg_timer_text(208, \"3:07\")");
+    show_timer(&mut f, Control::Rally(RallyTimer::Fighter), 1000, &ee_sim::World::new());
+    assert_eq!(
+        f.calls(),
+        "mg_minutes_seconds(1000, out, out)\nmg_show(Rally(Fighter))\nmg_timer_text(Rally(Fighter), \"3:07\")"
+    );
 }
 
 #[test]
@@ -56,16 +59,16 @@ fn the_hot_keys() {
     let mut f = Fake::default();
     f.answer("mg_hot_key_copy", &[50]).answer("screen_event_new", &[61, 62]);
     let key = crate::input::hotkeyobj::HotKey::from_issued(std::num::NonZeroUsize::new(40).unwrap());
-    hot_key(&mut f, panel_key(), key, 30, HotKeyStep::AddShifted);
+    hot_key(&mut f, panel_key(), key, Control::Action(2), HotKeyStep::AddShifted);
     assert_eq!(
         f.calls(),
-        "mg_hot_key_copy(PanelKey(128), HotKey(40))\nmg_hot_key_shift(HotKey(50))\nscreen_event_new(Command { button: 30, pressed: true })\n\
-         mg_hot_key_pressed_event(HotKey(50), Some(Numbered(61)))\nscreen_event_new(Command { button: 30, pressed: false })\n\
+        "mg_hot_key_copy(PanelKey(128), HotKey(40))\nmg_hot_key_shift(HotKey(50))\nscreen_event_new(Command { button: Action(2), pressed: true })\n\
+         mg_hot_key_pressed_event(HotKey(50), Some(Numbered(61)))\nscreen_event_new(Command { button: Action(2), pressed: false })\n\
          mg_hot_key_unpressed_event(HotKey(50), Some(Numbered(62)))\nmg_add_hot_key(PanelKey(128), HotKey(50))\nmg_hot_key_delete(HotKey(50))"
     );
     let mut f = Fake::default();
-    hot_key_event(&mut f, 30, true, sim_world);
-    hot_key_event(&mut f, 30, false, sim_world);
+    hot_key_event(&mut f, Control::Action(2), true, sim_world);
+    hot_key_event(&mut f, Control::Action(2), false, sim_world);
     assert_eq!(f.calls(), "mg_saved_groups_reset()");
 }
 

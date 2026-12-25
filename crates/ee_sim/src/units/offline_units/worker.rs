@@ -4,6 +4,7 @@
 use crate::ids::ClassId;
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitGoalKind;
+use crate::world::unit_fields::TurnOrder;
 use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
@@ -35,7 +36,7 @@ pub(super) struct Worker {
     command: Option<(EEUnitActionID, u64)>,
     rot_time: i32,
     action: u32,
-    order: u32,
+    order: TurnOrder,
     velocity: f32,
     rotation: GeOrientation,
     angular_velocity: GeOrientation,
@@ -614,7 +615,7 @@ impl Worker {
             f.write_u16(c.state)?;
         }
         f.write_u32(self.action)?;
-        f.write_u32(self.order)?;
+        f.write_u32(self.order.raw())?;
         f.write_f32(self.velocity)?;
         orientation_save(&self.rotation, f)?;
         orientation_save(&self.angular_velocity, f)?;
@@ -734,7 +735,7 @@ impl Worker {
             command,
             rot_time: 0,
             action: f.read_u32()?,
-            order: f.read_u32()?,
+            order: TurnOrder::from_raw(f.read_u32()?).ok_or(Error::Failed)?,
             velocity: f.read_f32()?,
             rotation: orientation_load(f)?,
             angular_velocity: orientation_load(f)?,

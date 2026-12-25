@@ -509,10 +509,9 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             let _ = enter_data_root();
             let (volume, directory) = ee_base::fs::spec::current_startup_paths();
             ee_base::ustring::set_startup_paths(volume, directory);
-            let loaded = world.command(|sim_world| {
+            world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)
             });
-            crate::gamecpp::gameops_direct::verify(ee_base::fs::Error::check(loaded).is_ok(), 3637);
             if sim {
                 sim_preferences();
             }

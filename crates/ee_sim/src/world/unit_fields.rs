@@ -13,6 +13,33 @@ use crate::ids::{
 };
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them).
+/// Which way a plane, a spaceship or a sea animal turns while it moves, with its number in a save.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TurnOrder {
+    /// Circle to the left.
+    #[default]
+    Left = 0,
+    /// Circle to the right.
+    Right = 1,
+    /// Toward the next point.
+    Ahead = 5,
+}
+
+impl TurnOrder {
+    pub const fn raw(self) -> u32 {
+        self as u32
+    }
+
+    pub const fn from_raw(raw: u32) -> Option<Self> {
+        Some(match raw {
+            0 => Self::Left,
+            1 => Self::Right,
+            5 => Self::Ahead,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsRtsUnitFields {
     /// +0x08 the unit whose link in the world's tile chain this is, its own (`None`: not a valid target; the unit
@@ -107,7 +134,7 @@ pub struct EeUnitsComplexUnitFields {
     pub current_research: Option<TechnologyId>,
     pub animation: u32,
     pub current_physics_action: u32,
-    pub current_physics_order: u32,
+    pub current_physics_order: TurnOrder,
     pub facing: u32,
     pub gate_direction: u32,
     pub num_builders: i32,

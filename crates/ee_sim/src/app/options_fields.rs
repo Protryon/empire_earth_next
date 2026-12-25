@@ -18,8 +18,8 @@ pub struct EeAppOptionsPlayerFields {
     pub is_local: bool,
     pub is_ready: bool,
     pub b36: bool,
-    /// a computer slot's engine choice (ee/EECPEngine.h: 0 classic, 1 random, 2 + k the manifest's entry k)
-    pub engine: u32,
+    /// a computer slot's engine choice
+    pub engine: crate::ai::seat::ComputerEngine,
     /// port: a computer slot's own difficulty (an index into gameoptions.yaml `difficulties`, as
     /// `EEGameOptions::mDifficulty`), None the game's. The lobby's choice for the game's start (EEMFullPlayerInformation
     /// carries it); not saved: a saved game's computer players keep their own (`EEComputerPlayer::mDifficulty`)
@@ -84,7 +84,7 @@ impl EeAppOptionsPlayerFields {
             is_local: false,
             is_ready: false,
             b36: true,
-            engine: 0,
+            engine: crate::ai::seat::ComputerEngine::Classic,
             computer_difficulty: None,
         }
     }

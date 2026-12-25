@@ -54,7 +54,7 @@ impl CampaignModelHost for Fake {
     fn delete(&mut self, _: &[u8]) -> bool {
         true
     }
-    fn load(&mut self, _: &[u8], _: &mut ee_sim::World) -> (bool, Vec<u8>) {
+    fn load(&mut self, _: &[u8]) -> (bool, Vec<u8>) {
         unreachable!()
     }
     fn save(&mut self, _: &mut ee_sim::World) -> (bool, Vec<u8>) {
@@ -72,7 +72,7 @@ impl CampaignModelHost for Fake {
     fn extension(&mut self, _: Directory) -> Vec<u8> {
         unreachable!()
     }
-    fn built_in(&mut self, _: &[u8], _: &mut ee_sim::World) -> bool {
+    fn built_in(&mut self, _: &[u8]) -> bool {
         unreachable!()
     }
     fn check(&mut self, _: bool, _: &[u8]) -> bool {
@@ -175,7 +175,7 @@ fn replays_the_golden() {
         fn delete(&mut self, name: &[u8]) -> bool {
             self.expect_call(6, 0, name) != 0
         }
-        fn load(&mut self, name: &[u8], _: &mut ee_sim::World) -> (bool, Vec<u8>) {
+        fn load(&mut self, name: &[u8]) -> (bool, Vec<u8>) {
             (self.expect_call(3, 0, name) != 0, self.expect_text(2, 0))
         }
         fn save(&mut self, _: &mut ee_sim::World) -> (bool, Vec<u8>) {
@@ -195,7 +195,7 @@ fn replays_the_golden() {
         fn extension(&mut self, dir: Directory) -> Vec<u8> {
             self.expect_text(5, dir as u32)
         }
-        fn built_in(&mut self, name: &[u8], _: &mut ee_sim::World) -> bool {
+        fn built_in(&mut self, name: &[u8]) -> bool {
             self.expect_call(9, 0, name) != 0
         }
         fn check(&mut self, quiet: bool, name: &[u8]) -> bool {
@@ -239,7 +239,7 @@ fn replays_the_golden() {
         } else {
             match (kind, which) {
                 (0, 802) => {
-                    model.reset(&mut replay, sim_world);
+                    model.reset(&mut replay);
                     0u32
                 }
                 (0, 803) => model.new_campaign(&mut replay) as u32,
@@ -255,7 +255,7 @@ fn replays_the_golden() {
                 (2, 774) => model.remove_scenario(&mut replay, &text) as u32,
                 (2, 775) => model.move_scenario(&mut replay, &text, arg as i32) as u32,
                 (2, 776) => model.delete(&mut replay, &text) as u32,
-                (2, 777) => model.load(&mut replay, &text, sim_world) as u32,
+                (2, 777) => model.load(&mut replay, &text) as u32,
                 _ => panic!("unexpected fixture {l:?}"),
             }
             .to_string()

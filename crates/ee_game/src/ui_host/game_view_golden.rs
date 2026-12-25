@@ -354,7 +354,7 @@ impl Sample {
             0x79 => current_player_name(&mut self.nth((3, CURRENT), 0, "gt_player_name_of"), world),
             0x7b => player_name(&mut self.nth((3, a), 0, "gt_player_name_of"), player(a), world),
             0x7c => civilization_name(&mut self.nth((3, a), 1, "gt_player_civilization"), player(a), world),
-            0x94 => registered_name(&mut settings(13, "gt_u530bc8")),
+            0x94 => registered_name(&mut settings(13, "gt_registered_name")),
             0x95 => slot_name(&mut self.slot(a), seat(a), world),
             _ => return None,
         })
