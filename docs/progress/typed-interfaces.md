@@ -71,7 +71,8 @@ Final checks on `bd0e0a148b` on December 19, 2026
 A `PaintRect` includes both end tiles. Painting starts on the highest row, proceeds left to
 right and then descends. A `CliffBounds` scan visits a column at a time and stops before the
 top and right edges. The editor expands the paint area by the existing margin when it requests
-a cliff scan. A negative corner remains signed until the scan clips it to the map.
+a cliff scan. Cliff scans keep the original unsigned comparison. A negative
+start with a positive end gives an empty range on that axis.
 
 The editor, random map adapter and simulation share these types. Terrain changes take a
 `TilePoint` and vertex color changes take a `ColorSetId`. The capture still writes the same
