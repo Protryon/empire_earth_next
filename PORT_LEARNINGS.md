@@ -49245,3 +49245,16 @@ A single run says little about a race. Thirty rounds of the same few steps in on
 - **How it was found:** the live editor run, once it looked at whether a unit moves and not only at its goal. The same
   scenario made by the editor's script and played as a game had been right, because nothing was loaded before it.
 - **Where else:** whatever waits for "the first tick" must say what happens when none comes.
+
+## EE-SIM turned on the spot for an hour after loading a map from the editor (branch rust-sim-civ-choice-stop, 2026-12-24)
+
+- **Symptom:** a game loaded with `--load-save` ran to 300 s of game time and then stood there at full processor load,
+  until the run's limit of one hour.
+- **Cause:** the local player of a map saved in the scenario editor has no civilization yet. After five minutes the choice
+  opens and pauses the game, as it should. EE-SIM has nobody to choose. In a new game its driver marks the human's
+  civilization as chosen (`prepare_human`); a loaded game keeps what the save says.
+- **Fix:** the driver looks once a second whether the choice or the builder is open over the running game, and ends the
+  run with the outcome `waits-for-player` and exit code 3.
+- **Read the game's log first.** `--checksum-trace` is written through a buffer: its last line was 40 s of game time
+  behind the place where the game really stood. Three stacks from different places of the main loop mean a paused game,
+  not an endless loop.
