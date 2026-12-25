@@ -25,15 +25,31 @@ pub fn water_texture_indices(texture_count: i32) -> Vec<Vec<u32>> {
     grid
 }
 
-/// `UpdateWaterAnimation`'s step at clock `now`: the whole periods elapsed since `last` advance the frame (modulo the
-/// frame count) and the last time; `None` before a period has passed.
-pub fn water_animation_step(now: u32, last: u32, period: u32, frame: u32, frame_count: u32) -> Option<(u32, u32)> {
-    let elapsed = now.wrapping_sub(last);
-    if elapsed < period {
-        return None;
+/// The period and frame are local to each map. Only the time of the last
+/// step lives in the shared scene clock.
+#[derive(Debug)]
+pub(super) struct WaterAnimation {
+    pub period: u32,
+    pub frame: u32,
+}
+
+impl WaterAnimation {
+    /// Keep the fraction of a period for the next update, even across
+    /// clock wrap. A missing set or a zero period leaves both clocks alone.
+    pub fn advance(&mut self, clock: &mut super::terrain_state::WaterClock, now: u32, frames: u32) -> Option<u32> {
+        use super::terrain_state::WaterClock;
+        let (last, from) = match *clock {
+            WaterClock::At(last) => (last, self.frame),
+            WaterClock::Restarted => (0, 0),
+        };
+        let steps = now.wrapping_sub(last).checked_div(self.period)?;
+        if steps == 0 {
+            return None;
+        }
+        self.frame = from.wrapping_add(steps).checked_rem(frames)?;
+        *clock = WaterClock::At(last.wrapping_add(steps * self.period));
+        Some(self.frame)
     }
-    let frames = elapsed / period;
-    Some((frame.wrapping_add(frames) % frame_count, last.wrapping_add(period.wrapping_mul(frames))))
 }
 
 #[cfg(test)]
@@ -55,9 +71,20 @@ mod tests {
 
     #[test]
     fn the_water_animation_advances_by_whole_periods() {
-        assert_eq!(water_animation_step(100, 50, 80, 0, 4), None);
-        assert_eq!(water_animation_step(130, 50, 80, 0, 4), Some((1, 130)));
-        assert_eq!(water_animation_step(300, 50, 80, 3, 4), Some((2, 290))); // 3 periods: frame (3 + 3) % 4
-        assert_eq!(water_animation_step(10, 0xffff_fff0, 80, 0, 4), None); // the clock wrapped: 26 elapsed
+        use super::super::terrain_state::WaterClock;
+        let mut state = WaterAnimation { period: 80, frame: 0 };
+        let mut clock = WaterClock::At(50);
+        assert_eq!(state.advance(&mut clock, 100, 4), None);
+        assert_eq!(clock, WaterClock::At(50));
+        assert_eq!(state.advance(&mut clock, 130, 4), Some(1));
+        assert_eq!(clock, WaterClock::At(130));
+        state.frame = 3;
+        clock = WaterClock::At(50);
+        assert_eq!(state.advance(&mut clock, 300, 4), Some(2));
+        assert_eq!(clock, WaterClock::At(290));
+        clock = WaterClock::At(0xffff_fff0);
+        assert_eq!(state.advance(&mut clock, 10, 4), None);
+        assert_eq!(state.advance(&mut clock, 65, 4), Some(3));
+        assert_eq!(clock, WaterClock::At(64));
     }
 }

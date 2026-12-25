@@ -72,7 +72,7 @@ fn media_rows_fill_mirrored_columns_and_clear_missing_slots() {
 #[test]
 fn a_new_state_has_the_default_water_and_its_registered_sets() {
     let mut r = TerrainRender::new();
-    assert_eq!(r.water_animation_period, 80);
+    assert_eq!(r.water_timing.period, 80);
     assert_eq!(r.water_color(), [1.0; 3]);
     assert_eq!(r.register_texture_set(Some(texture_set(1, 1))), TextureSetId(0));
     assert_eq!(r.register_texture_set(None), TextureSetId(1));
@@ -166,13 +166,40 @@ fn the_water_animation_steps_by_whole_periods() {
     r.water_materials = vec![None; 2];
     let mut clock = WaterClock::At(1000);
     r.update_water_animation(&mut clock, 1099);
-    assert_eq!(r.water_animation_frame, 0, "not a whole period yet");
+    assert_eq!(r.water_timing.frame, 0, "not a whole period yet");
     r.update_water_animation(&mut clock, 1350);
-    assert_eq!(r.water_animation_frame, 1, "three periods over two frames");
+    assert_eq!(r.water_timing.frame, 1, "three periods over two frames");
     assert_eq!(clock, WaterClock::At(1300));
     // each material shows frame (frame + i) % 2 of the set's row 1 (its slot: row 1 % height 1)
     assert_eq!(r.water_textures(), [tex(110), tex(100)]);
     assert_eq!(r.water_animation, [tex(110), tex(100)]);
+}
+
+#[test]
+fn empty_or_paused_water_preserves_the_frame_and_the_shared_clock() {
+    let (mut r, mut terrain) = render(2, 2);
+    terrain.register_color_set(&[1]);
+    let mut clock = WaterClock::At(1000);
+    let missing = r.register_texture_set(None);
+    r.set_global_water_state(&mut terrain, missing, 0, 80, 1.0);
+    r.water_timing.frame = 1;
+    r.update_water_animation(&mut clock, 1500);
+    assert_eq!(clock, WaterClock::At(1000));
+    assert_eq!(r.water_timing.frame, 1);
+    assert!(r.water_animation.is_empty());
+
+    let set = r.register_texture_set(Some(texture_set(2, 1)));
+    r.set_global_water_state(&mut terrain, set, 0, 0, 1.0);
+    clock = WaterClock::Restarted;
+    let before = r.water_animation.clone();
+    r.update_water_animation(&mut clock, 1500);
+    assert_eq!(clock, WaterClock::Restarted);
+    assert_eq!(r.water_timing.frame, 1);
+    assert_eq!(r.water_animation, before);
+    r.set_global_water_state(&mut terrain, set, 0, 100, 1.0);
+    r.update_water_animation(&mut clock, 1550);
+    assert_eq!(clock, WaterClock::At(1500));
+    assert_eq!(r.water_timing.frame, 1);
 }
 
 #[test]
@@ -185,11 +212,11 @@ fn a_restarted_water_animation_runs_from_time_and_frame_zero() {
     // a history: the shared clock at 1050 and this map's frame at 1
     let mut scene = crate::renderer::scene_state::SceneView::default();
     scene.terrain_water = WaterClock::At(1050);
-    r.water_animation_frame = 1;
+    r.water_timing.frame = 1;
     scene.restart_terrain_water();
     r.update_water_animation(&mut scene.terrain_water, 1350);
     // 13 periods from 0 over two frames, whatever came before
-    assert_eq!(r.water_animation_frame, 1);
+    assert_eq!(r.water_timing.frame, 1);
     assert_eq!(scene.terrain_water, WaterClock::At(1300));
 }
 
