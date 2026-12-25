@@ -2,9 +2,43 @@
 //! spending, the profile, the losses' incidents and the time of the next sim hash line. The game plays the same
 //! whatever is here. `next_trace` makes the lines.
 
+use super::next_state::{isqrt, near};
 use crate::game_ids::ResourceType;
-use crate::ids::PlayerId;
+use crate::ids::{ClassId, PlayerId};
 use std::collections::BTreeMap;
+
+pub(super) const RAID_RADIUS: i32 = 10;
+
+/// Positions are physical presence, independent of the soldier's assigned mission.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Defenders {
+    pub(super) nearby: i32,
+    closest: Option<(i64, u32, ClassId)>,
+}
+
+impl Defenders {
+    pub(super) fn include(&mut self, squared: i64, id: u32, class: ClassId) {
+        if squared <= i64::from(RAID_RADIUS).pow(2) {
+            self.nearby += 1;
+        }
+        // Resolve ties before rounding to whole tiles and without relying on list order.
+        let key = (squared, id, class);
+        if self.closest.is_none_or(|old| key < old) {
+            self.closest = Some(key);
+        }
+    }
+
+    pub(super) fn distance(self) -> i32 {
+        self.closest.map_or(-1, |(d, ..)| isqrt(d))
+    }
+
+    pub(super) fn label(self, name: impl FnOnce(ClassId) -> String) -> String {
+        match self.closest {
+            Some((d, id, class)) => format!("{}:{}:{id}", isqrt(d), name(class)),
+            None => "-1:-:0".to_owned(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct LossHit {
@@ -30,7 +64,19 @@ pub(super) struct Incident {
     pub(super) guard0: i32,
     pub(super) own0: i32,
     pub(super) tower0: i32,
-    pub(super) guard_at: i32,
+    pub(super) guard_at: Option<i32>,
+}
+
+impl Incident {
+    pub(super) fn waiting(&self, now: i32) -> bool {
+        self.guard_at.is_none() && now - self.last <= 30_000
+    }
+
+    pub(super) fn observe(&mut self, now: i32, soldiers: &[[i32; 2]]) {
+        if self.waiting(now) && soldiers.iter().any(|&[x, y]| near(x, y, self.x, self.y, RAID_RADIUS)) {
+            self.guard_at = Some(now);
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -192,6 +238,36 @@ pub(crate) fn trace_spend(world: &crate::World, player: PlayerId, bought: Purcha
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nearest_soldier_keeps_identity_and_counts_only_exact_coverage() {
+        let mut defense = Defenders::default();
+        assert_eq!(defense.distance(), -1);
+        assert_eq!(defense.label(|_| unreachable!()), "-1:-:0");
+        defense.include(101, 1, ClassId::new(11));
+        assert_eq!((defense.nearby, defense.distance()), (0, 10));
+        defense.include(100, 9, ClassId::new(12));
+        defense.include(100, 7, ClassId::new(13));
+        defense.include(100, 8, ClassId::new(14));
+        assert_eq!(defense.nearby, 3);
+        assert_eq!(defense.label(|class| class.raw().to_string()), "10:13:7");
+    }
+
+    #[test]
+    fn first_observed_help_uses_original_site_and_active_window() {
+        let mut incident = Incident { start: 100, last: 800, x: 50, y: 20, ..Incident::default() };
+        incident.observe(1200, &[[60, 21], [61, 20]]);
+        assert_eq!(incident.guard_at, None);
+        let mut expired = incident;
+        expired.observe(30801, &[[50, 20]]);
+        assert_eq!(expired.guard_at, None);
+        incident.observe(2000, &[[70, 0], [56, 28]]);
+        incident.observe(3000, &[[50, 20]]);
+        assert_eq!(incident.guard_at, Some(2000));
+        let mut present = Incident { guard_at: Some(100), ..incident };
+        present.observe(1100, &[[50, 20]]);
+        assert_eq!(present.guard_at, Some(present.start));
+    }
 
     #[test]
     fn new_game_clears_the_per_game_statics() {
