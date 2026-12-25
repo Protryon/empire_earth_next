@@ -294,66 +294,40 @@ impl EditorSubscreensScreen {
 
             // Diplomacy grid headers: columns 2..=player_count, rows 1..player_count (23 x 23 and the names 125 x 23
             // as the toolkit draws them: its rectangles hold their last pixel)
-            let count = opt.player_count.clamp(2, 16);
-            for c in 0..(count - 1) {
-                let x = (c + 1) as f32 * 25.0 + 274.0;
-                let num_s = format!("{}", c + 2);
-                let rect = Rectangle { x: 0.0, y: 0.0, width: 23.0 * sx, height: 23.0 * sy };
+            use crate::editor::editor_players::DiplomacyGrid;
+            let count = opt.player_count.clamp(2, 16) as u32;
+            let side = DiplomacyGrid::SIDE as f32;
+            let heading = |player: u32| {
+                let number = player.to_string();
+                let rect = Rectangle { x: 0.0, y: 0.0, width: side * sx, height: side * sy };
                 let inner: Element<'a, Message, R> = if let Some(placed) =
-                    text_layout.label(num_s.as_str(), rect, large_font, 0.0, Align::Center, false, gold)
+                    text_layout.label(number.as_str(), rect, large_font, 0.0, Align::Center, false, gold)
                 {
                     placed.width(Length::Fill).height(Length::Fill).into()
                 } else {
-                    text(num_s).font(font).size(text_sz).color(gold).into()
+                    text(number).font(font).size(text_sz).color(gold).into()
                 };
-                layers.push(place(
-                    x,
-                    100.0,
-                    23.0,
-                    23.0,
-                    container(inner)
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .align_x(alignment::Horizontal::Center)
-                        .align_y(alignment::Vertical::Center)
-                        .style(move |_| container::Style {
-                            background: Some(Background::Color(dark_bg)),
-                            border: Border::default(),
-                            ..container::Style::default()
-                        })
-                        .into(),
-                ));
+                container(inner)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(alignment::Horizontal::Center)
+                    .align_y(alignment::Vertical::Center)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
+                        ..container::Style::default()
+                    })
+                    .into()
+            };
+            for player in 2..=count {
+                let x = DiplomacyGrid::column_x(player) as f32;
+                layers.push(place(x, DiplomacyGrid::COLUMN_LABEL_Y as f32, side, side, heading(player)));
             }
-            for i in 0..(count - 1) {
-                let y = i as f32 * 25.0 + 125.0;
-                let num_s = format!("{}", i + 1);
-                let rect = Rectangle { x: 0.0, y: 0.0, width: 23.0 * sx, height: 23.0 * sy };
-                let inner: Element<'a, Message, R> = if let Some(placed) =
-                    text_layout.label(num_s.as_str(), rect, large_font, 0.0, Align::Center, false, gold)
-                {
-                    placed.width(Length::Fill).height(Length::Fill).into()
-                } else {
-                    text(num_s).font(font).size(text_sz).color(gold).into()
-                };
-                layers.push(place(
-                    249.0,
-                    y,
-                    23.0,
-                    23.0,
-                    container(inner)
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .align_x(alignment::Horizontal::Center)
-                        .align_y(alignment::Vertical::Center)
-                        .style(move |_| container::Style {
-                            background: Some(Background::Color(dark_bg)),
-                            border: Border::default(),
-                            ..container::Style::default()
-                        })
-                        .into(),
-                ));
-                let pname = opt.player_names.get(i).map(String::as_str).unwrap_or("");
-                layers.push(place(7.0, y, 125.0, 23.0, dark_label(pname, 125.0, 23.0)));
+            for player in 1..count {
+                let y = DiplomacyGrid::row_y(player) as f32;
+                layers.push(place(DiplomacyGrid::ROW_LABEL_X as f32, y, side, side, heading(player)));
+                let pname = opt.player_names.get(player as usize - 1).map(String::as_str).unwrap_or("");
+                layers.push(place(7.0, y, 125.0, side, dark_label(pname, 125.0, side)));
             }
 
             // the grid's buttons (`EESEUIBDiplomacy`): the allies or enemies sprite, a click toggles the pair
@@ -371,7 +345,7 @@ impl EditorSubscreensScreen {
                 };
                 let label = if cell.allies { "allies" } else { "enemies" };
                 let el = clickable("esub_players_diplomacy_cell", label, picture, Message::ToggleDiplomacy(cell.pair));
-                layers.push(place(x as f32, y as f32, 23.0, 23.0, el));
+                layers.push(place(x as f32, y as f32, side, side, el));
             }
 
             // Right column: Game Options (`editor_players.rs:790-845`: `gU531934` = Tahoma 12)

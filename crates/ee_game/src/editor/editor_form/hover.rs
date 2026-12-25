@@ -61,7 +61,7 @@ impl EditorModel {
         self.help.pointer = [x, y];
         let previous = self.diplomacy.hovered;
         self.diplomacy.hovered = if self.current_tab == EditorPage::Players && self.player_page == PlayerPage::Options {
-            DiplomacyGrid::hit(x, y, self.player_counts.count())
+            DiplomacyGrid::hit(self.help.pointer, self.player_counts.count())
         } else {
             None
         };
