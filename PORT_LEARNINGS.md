@@ -49388,3 +49388,13 @@ early on both machines. The sound query measured a playing instance. During load
 Use the host's decoded frame count and sample rate. Check both the tick trace and a lower bound on the end
 time with a known recording. The LAN driver builds seven seconds of silence on the host alone and plays the
 last of 130 effects, so the test also catches a lost final packet. See [the dialogue tests](docs/progress/shared-messages.md).
+
+## A save version also applies to each editor chunk (25 December 2026)
+
+The shared dialogue clock needs save version 0.304. Writing that number on every file also changed
+the editor replay, which checks the bytes of individual chunks. Choose the version from the presence
+of the shared manager, once per save. Give every chunk the version written in the header. An idle
+manager can still have the host's timing table for a later line.
+
+The ordinary editor replay then matched all 9,358 lines. The two LAN clients resumed a shared queue
+with a private line playing and a public one waiting. All 2,077 checksums after the load matched.
