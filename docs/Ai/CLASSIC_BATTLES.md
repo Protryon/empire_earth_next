@@ -78,7 +78,7 @@ of the overall win rate.
   how quickly the eight and ten gun formations lost their guns.
 * At [840 resources per side](results/classic_battle_field.csv) each
   Phalanx formation won all eight starts against each type of cavalry.
-  Javelins beat Phalanxes in eight of eight and Bowmen in seven of eight.
+  Javelins beat Phalanxes in eight of eight. Bowmen beat Phalanxes in seven of eight.
   These are small screens. The family percentage comes from the
   defender's family and the attacker's ammunition. The counter weight
   sums the AI's ranked preferences. Neither measure includes the full
@@ -97,7 +97,10 @@ of the overall win rate.
   destroyed 120 of 120 guns, lost 86 of 168 riders and held the
   defense in 24 of 24 fights. The standard response destroyed 84,
   lost 166 riders and held 14 times. These maneuvers are experiments.
-  The test has yet to charge for a false alarm against a column with no guns.
+  These fights all had visible or approaching siege weapons.
+
+See [which escorts kept their guns alive](CLASSIC_BATTLE_COUNTERS.md)
+for a wider field test, smaller mounted detachments and surprise matchups.
 
 ## Run and replay
 

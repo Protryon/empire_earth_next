@@ -29,6 +29,7 @@ to its own [result tables](results/).
 * [Follow infantry out of tower fire and measure what happens to the siege gun](CLASSIC_ESCORT_COVER.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
+* [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).
 * [Price the first Catapult range upgrade and follow the gun that paid](CLASSIC_CATAPULT_RANGE.md).
