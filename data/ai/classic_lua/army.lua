@@ -819,9 +819,39 @@ function M.favorite_space_ok(name)
         and ak ~= KIND_ANTI_SUB_HELICOPTER and ak ~= KIND_MECH_ZEUS
 end
 
+-- FillRequest serves older groups first. The step's cached pool can still include troops just taken into
+-- a group, and a held defender need not have come from the pool. Reserve actual members by id and open
+-- requests by class. A positive balance is the number left for the free-unit preference.
+local function counter_stock(memory, list, held, slots)
+    local used, stock = {}, {}
+    for _, g in ipairs(G.all(army(memory))) do
+        if g.role ~= "pool" then
+            for _, id in ipairs(g.units) do
+                used[id] = true
+            end
+        end
+        for _, sl in ipairs(g.slots or {}) do
+            stock[sl.c] = (stock[sl.c] or 0) - 1
+        end
+    end
+    for _, c in ipairs(held) do
+        used[c.id] = true
+    end
+    for _, name in ipairs(slots) do
+        stock[name] = (stock[name] or 0) - 1
+    end
+    for _, u in ipairs(list) do
+        if not used[u.id] then
+            used[u.id] = true
+            stock[u.type] = (stock[u.type] or 0) + 1
+        end
+    end
+    return stock
+end
+
 -- AllocateCounterUnits for one domain: the classes whose family counters the target's types (weights 3/2/1), up to
 -- `maximum` classes, each in the choices its weight's times; ceil(n x the RPS factor) picks. -> the slots, n left
-local function counter_slots(memory, byKind, weights, list, n, maximum, siege_limit)
+local function counter_slots(memory, byKind, weights, stock, n, maximum, siege_limit)
     local b = memory.t.behavior
     local pool = {}
     for _, ak in ipairs(ai.keys(byKind)) do
@@ -865,13 +895,10 @@ local function counter_slots(memory, byKind, weights, list, n, maximum, siege_li
             else
                 -- TakeUnitClass(the first choice): a free unit of it when there is one
                 local first = choices[1]
-                for _, u in ipairs(list) do
-                    if u.type == first then
-                        name = first
-                        break
-                    end
-                end
-                if name == nil then
+                if (stock[first] or 0) > 0 then
+                    name = first
+                    stock[first] = stock[first] - 1
+                else
                     name = choices[ai.random(1, #choices)]
                 end
             end
@@ -1265,23 +1292,24 @@ local function select_units(view, memory, kind, target, naval, domain)
             end
         end
         if #ai.keys(weights) > 0 then
+            local stock = counter_stock(memory, list, held, slots)
             if numAir > 0 then
                 local got
-                got, numAir = counter_slots(memory, airKind, weights, list, numAir, ai.random(3, 5), nil)
+                got, numAir = counter_slots(memory, airKind, weights, stock, numAir, ai.random(3, 5), nil)
                 for _, name in ipairs(got) do
                     slots[#slots + 1] = name
                 end
             end
             if numSea > 0 then
                 local got
-                got, numSea = counter_slots(memory, seaKind, weights, list, numSea, ai.random(3, 5), nil)
+                got, numSea = counter_slots(memory, seaKind, weights, stock, numSea, ai.random(3, 5), nil)
                 for _, name in ipairs(got) do
                     slots[#slots + 1] = name
                 end
             end
             if numLand > 0 then
                 local got
-                got, numLand = counter_slots(memory, byKind, weights, list, numLand, ai.random(2, 6),
+                got, numLand = counter_slots(memory, byKind, weights, stock, numLand, ai.random(2, 6),
                     (b.siege_weapon_percentage_k * numLand + 999) // 1000)
                 for _, name in ipairs(got) do
                     slots[#slots + 1] = name
@@ -1366,15 +1394,16 @@ function M.select_naval(view, memory, kind, f, strength, list, count, domain)
         end
     end
     if #ai.keys(weights) > 0 then
+        local stock = counter_stock(memory, list, {}, slots)
         local got
         if numSea > 0 then
-            got, numSea = counter_slots(memory, seaKind, weights, list, numSea, ai.random(3, 5), nil)
+            got, numSea = counter_slots(memory, seaKind, weights, stock, numSea, ai.random(3, 5), nil)
             for _, name in ipairs(got) do
                 slots[#slots + 1] = name
             end
         end
         if numLand > 0 then
-            got, numLand = counter_slots(memory, byKind, weights, list, numLand, ai.random(2, 6),
+            got, numLand = counter_slots(memory, byKind, weights, stock, numLand, ai.random(2, 6),
                 (b.siege_weapon_percentage_k * numLand + 999) // 1000)
             for _, name in ipairs(got) do
                 slots[#slots + 1] = name
@@ -1617,9 +1646,10 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
                     ncarrier = ncarrier + 1
                 end
             end
-            print(string.format("classic_lua army.%s id=%d kind=%d mission=%d target=%d size=%d held=%d slots=%d str=%d sea=%d air=%d airslots=%d carriers=%d%s",
-                why, g.id, kind, mission, target or 0, sel.count, #part.ids, #g.slots, sel.strength, sel.sea_k,
-                sel.air_k or 0, nair, ncarrier, g.sub and " sub" or (g.spaceship and " spaceship" or (g.sea and " navy"
+            -- 'size' belongs to this subgroup. The original goal may span several groups or go unfilled.
+            print(string.format("classic_lua army.%s id=%d kind=%d mission=%d target=%d size=%d held=%d slots=%d str=%d sea=%d air=%d airslots=%d goal=%d carriers=%d%s",
+                why, g.id, kind, mission, target or 0, #g.units + #g.slots, #g.units, #g.slots, sel.strength, sel.sea_k,
+                sel.air_k or 0, nair, sel.count, ncarrier, g.sub and " sub" or (g.spaceship and " spaceship" or (g.sea and " navy"
                 or (g.space and " space" or (g.air and " air" or ""))))))
             first = first or g
         end
