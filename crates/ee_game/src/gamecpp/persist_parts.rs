@@ -108,7 +108,9 @@ pub(super) fn load_players(
         }
     };
     for index in 0..count {
-        let loaded = load_player(destination, index, file, major, minor, sim_world);
+        // (`load_counts` takes no more players than there are seats)
+        let place = PlayerId::from_index(index as usize).ok_or(Error::Failed)?;
+        let loaded = load_player(destination, place, file, major, minor, sim_world);
         chunk.publish(Some(loaded), index + 1 == count, sim_world)?;
     }
     let fit = player_units::loaded_numbers_fit(sim_world, &chunk.players)
@@ -184,7 +186,7 @@ impl PlayerChunk {
 /// an error.
 fn load_player(
     destination: super::persistent::LoadDestination<'_>,
-    place: u32,
+    place: PlayerId,
     file: &mut GameFile,
     major: u32,
     minor: u32,
@@ -200,7 +202,7 @@ fn load_player(
     };
     let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source: destination.source };
     Error::check(super::player_archive::load_player(owner, player, archive, sim_world))?;
-    if super::records::player_rts(player, sim_world).player_id != place {
+    if super::records::player_rts(player, sim_world).player_id != u32::from(place.raw()) {
         return Err(Error::Failed);
     }
     if kind != 1 {
