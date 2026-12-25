@@ -170,36 +170,36 @@ impl ActionHost for Host<'_> {
     fn map_size(&self, world: &World) -> u32 {
         crate::ui_runtime::uit_direct::map_extent(world).size as u32
     }
-    fn valid_point(&self, x: u32, y: u32, world: &World) -> bool {
+    fn valid_point(&self, [x, y]: [u32; 2], world: &World) -> bool {
         terrain_in(world).is_valid_point(x, y)
     }
-    fn valid_tile(&self, x: u32, y: u32, world: &World) -> bool {
+    fn valid_tile(&self, [x, y]: [u32; 2], world: &World) -> bool {
         terrain_in(world).is_valid_tile(x, y)
     }
-    fn height(&self, x: u32, y: u32, world: &World) -> f32 {
+    fn height(&self, [x, y]: [u32; 2], world: &World) -> f32 {
         terrain_in(world).z(x, y)
     }
-    fn set_height(&mut self, x: u32, y: u32, z: f32, world: &mut World) {
+    fn set_height(&mut self, [x, y]: [u32; 2], z: f32, world: &mut World) {
         terrain_mut_in(world).set_z(x, y, z);
     }
-    fn compute_normal(&mut self, x: u32, y: u32, world: &mut World) {
+    fn compute_normal(&mut self, [x, y]: [u32; 2], world: &mut World) {
         terrain_mut_in(world).compute_vertex_normal(x, y);
     }
-    fn set_tile(&mut self, x: u32, y: u32, water: bool, z: f32, world: &mut World) {
+    fn set_tile(&mut self, [x, y]: [u32; 2], water: bool, z: f32, world: &mut World) {
         terrain_mut_in(world).set_is_water(x, y, water);
         let map = map_in(world);
         if let Some(tile) = world.map_by_handle_mut(map).and_then(|map| map.tile_mut(x.into(), y.into())) {
             tile.set_height(z);
         }
     }
-    fn compute_shorelines(&mut self, x: u32, y: u32, world: &mut World) {
+    fn compute_shorelines(&mut self, [x, y]: [u32; 2], world: &mut World) {
         terrain_mut_in(world).compute_shorelines(x, y);
     }
-    fn paint_tile(&mut self, x: u32, y: u32, terrain: i32, world: &mut World) {
-        let tile = [x, y].map(|v| v as i32);
+    fn paint_tile(&mut self, at: [u32; 2], terrain: i32, world: &mut World) {
+        let tile = at.map(|v| v as i32);
         crate::gamecpp::map_more::paint(self.live_world(), installed(world), tile, terrain, world);
     }
-    fn set_water_color(&mut self, x: u32, y: u32, world: &mut World) {
+    fn set_water_color(&mut self, [x, y]: [u32; 2], world: &mut World) {
         terrain_mut_in(world).set_water_color_set(x, y);
     }
     fn update_cliffs(&mut self, size: u32, world: &mut World) {

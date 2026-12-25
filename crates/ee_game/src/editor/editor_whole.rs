@@ -108,16 +108,16 @@ pub trait ActionHost: PlacementHost {
     fn resume(&mut self, world: &mut World);
 
     fn map_size(&self, world: &World) -> u32;
-    fn valid_point(&self, x: u32, y: u32, world: &World) -> bool;
-    fn valid_tile(&self, x: u32, y: u32, world: &World) -> bool;
-    fn height(&self, x: u32, y: u32, world: &World) -> f32;
-    fn set_height(&mut self, x: u32, y: u32, z: f32, world: &mut World);
-    fn compute_normal(&mut self, x: u32, y: u32, world: &mut World);
+    fn valid_point(&self, point: [u32; 2], world: &World) -> bool;
+    fn valid_tile(&self, tile: [u32; 2], world: &World) -> bool;
+    fn height(&self, point: [u32; 2], world: &World) -> f32;
+    fn set_height(&mut self, point: [u32; 2], z: f32, world: &mut World);
+    fn compute_normal(&mut self, point: [u32; 2], world: &mut World);
     /// Set the tile's height, with water on it or without.
-    fn set_tile(&mut self, x: u32, y: u32, water: bool, z: f32, world: &mut World);
-    fn compute_shorelines(&mut self, x: u32, y: u32, world: &mut World);
-    fn paint_tile(&mut self, x: u32, y: u32, terrain: i32, world: &mut World);
-    fn set_water_color(&mut self, x: u32, y: u32, world: &mut World);
+    fn set_tile(&mut self, tile: [u32; 2], water: bool, z: f32, world: &mut World);
+    fn compute_shorelines(&mut self, tile: [u32; 2], world: &mut World);
+    fn paint_tile(&mut self, tile: [u32; 2], terrain: i32, world: &mut World);
+    fn set_water_color(&mut self, point: [u32; 2], world: &mut World);
     /// Update the cliffs of a map of `size` tiles.
     fn update_cliffs(&mut self, size: u32, world: &mut World);
 
@@ -507,7 +507,7 @@ fn blank_map<H: ActionHost + ?Sized>(h: &mut H, width: u32, height: &mut u32, te
 }
 
 /// The file's height at the map's point (x, y): the point through the transformation, rounded, clamped to the file.
-fn file_point(t: &GeTransformation, x: u32, y: u32, file: &SewElevation) -> usize {
+fn file_point(t: &GeTransformation, [x, y]: [u32; 2], file: &SewElevation) -> usize {
     let (px, py) = (x as f32, y as f32);
     let m = &t.m;
     let wx = py * m[0][1] + px * m[0][0] + m[0][3];
@@ -549,70 +549,67 @@ pub fn create_map<H: ActionHost + ?Sized>(h: &mut H, width: u32, height: &mut u3
     // (float)-depth: the integer negated (no -0.0)
     let water_depth = file.water_depth.wrapping_neg() as f32;
     let land_height = file.land_height as f32;
-    for x in 0..size {
-        for y in 0..size {
-            if !h.valid_point(x, y, world) {
-                continue;
-            }
-            let mut z = file.data[file_point(&t, x, y, &file)] as f32;
-            if z < 0.0 {
-                z = max_macro(z * water_scale, water_depth);
-            } else {
-                z = min_macro(z * land_scale, land_height);
-            }
-            if z < 0.0 && z > -0.1 {
-                z = 0.0;
-            }
-            h.set_height(x, y, z, world);
+    // Walk columns first on every pass. Normals need all heights and
+    // shorelines need the water flag of each surrounding tile.
+    let coordinates = || (0..size).flat_map(|x| (0..size).map(move |y| [x, y]));
+    for point in coordinates() {
+        if !h.valid_point(point, world) {
+            continue;
+        }
+        let mut z = file.data[file_point(&t, point, &file)] as f32;
+        if z < 0.0 {
+            z = max_macro(z * water_scale, water_depth);
+        } else {
+            z = min_macro(z * land_scale, land_height);
+        }
+        if z < 0.0 && z > -0.1 {
+            z = 0.0;
+        }
+        h.set_height(point, z, world);
+    }
+    for at @ [x, y] in coordinates() {
+        if !h.valid_point(at, world) {
+            continue;
+        }
+        h.compute_normal(at, world);
+        if !h.valid_tile(at, world) {
+            continue;
+        }
+        let mut least = min_macro(h.height(at, world), h.height([x + 1, y], world));
+        least = min_macro(least, h.height([x, y + 1], world));
+        least = min_macro(least, h.height([x + 1, y + 1], world));
+        h.set_tile(at, least < 0.0, least, world);
+    }
+    for tile in coordinates() {
+        if h.valid_tile(tile, world) {
+            h.compute_shorelines(tile, world);
         }
     }
-    for x in 0..size {
-        for y in 0..size {
-            if !h.valid_point(x, y, world) {
-                continue;
-            }
-            h.compute_normal(x, y, world);
-            if !h.valid_tile(x, y, world) {
-                continue;
-            }
-            let mut least = min_macro(h.height(x, y, world), h.height(x + 1, y, world));
-            least = min_macro(least, h.height(x, y + 1, world));
-            least = min_macro(least, h.height(x + 1, y + 1, world));
-            h.set_tile(x, y, least < 0.0, least, world);
-        }
-    }
-    for x in 0..size {
-        for y in 0..size {
-            if h.valid_tile(x, y, world) {
-                h.compute_shorelines(x, y, world);
-            }
-        }
-    }
-    // the neighbours in the original's order (x - 1 at 0 wraps: no point there)
+    // The neighbours in the original order. At the edge, subtraction wraps
+    // and the point check rejects the result.
     const AROUND: [(i32, i32); 8] = [(-1, 1), (0, 1), (1, 1), (-1, 0), (1, 0), (-1, -1), (0, -1), (1, -1)];
-    for x in 0..size {
-        for y in 0..size {
-            if !h.valid_point(x, y, world) {
-                continue;
+    const UNDERWATER_TERRAIN: i32 = 0x1f;
+    for at @ [x, y] in coordinates() {
+        if !h.valid_point(at, world) {
+            continue;
+        }
+        let depth = h.height(at, world);
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        if !(depth < 0.0) {
+            continue;
+        }
+        if h.valid_tile(at, world) {
+            h.paint_tile(at, UNDERWATER_TERRAIN, world);
+        }
+        let mut highest = 0.0f32;
+        for (dx, dy) in AROUND {
+            let neighbour = [x.wrapping_add_signed(dx), y.wrapping_add_signed(dy)];
+            if h.valid_point(neighbour, world) {
+                highest = max_macro(highest, h.height(neighbour, world));
             }
-            let depth = h.height(x, y, world);
-            #[allow(clippy::neg_cmp_op_on_partial_ord)]
-            if !(depth < 0.0) {
-                continue;
-            }
-            if h.valid_tile(x, y, world) {
-                h.paint_tile(x, y, 0x1f, world);
-            }
-            let mut highest = 0.0f32;
-            for (dx, dy) in AROUND {
-                let (nx, ny) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
-                if h.valid_point(nx, ny, world) {
-                    highest = max_macro(highest, h.height(nx, ny, world));
-                }
-            }
-            if -depth > highest {
-                h.set_water_color(x, y, world);
-            }
+        }
+        if -depth > highest {
+            h.set_water_color(at, world);
         }
     }
     h.update_cliffs(h.map_size(world), world);
@@ -828,31 +825,31 @@ mod tests {
         fn map_size(&self, _: &World) -> u32 {
             self.size
         }
-        fn valid_point(&self, x: u32, y: u32, _: &World) -> bool {
+        fn valid_point(&self, [x, y]: [u32; 2], _: &World) -> bool {
             x < self.size && y < self.size
         }
-        fn valid_tile(&self, x: u32, y: u32, _: &World) -> bool {
+        fn valid_tile(&self, [x, y]: [u32; 2], _: &World) -> bool {
             x < self.size - 1 && y < self.size - 1
         }
-        fn height(&self, x: u32, y: u32, _: &World) -> f32 {
+        fn height(&self, [x, y]: [u32; 2], _: &World) -> f32 {
             self.z[(x * self.size + y) as usize]
         }
-        fn set_height(&mut self, x: u32, y: u32, z: f32, _: &mut World) {
+        fn set_height(&mut self, [x, y]: [u32; 2], z: f32, _: &mut World) {
             self.z[(x * self.size + y) as usize] = z;
         }
-        fn compute_normal(&mut self, x: u32, y: u32, _: &mut World) {
+        fn compute_normal(&mut self, [x, y]: [u32; 2], _: &mut World) {
             self.note(format!("normal: {x} {y}"));
         }
-        fn set_tile(&mut self, x: u32, y: u32, water: bool, z: f32, _: &mut World) {
+        fn set_tile(&mut self, [x, y]: [u32; 2], water: bool, z: f32, _: &mut World) {
             self.note(format!("tile: {x} {y} water {water} {z}"));
         }
-        fn compute_shorelines(&mut self, x: u32, y: u32, _: &mut World) {
+        fn compute_shorelines(&mut self, [x, y]: [u32; 2], _: &mut World) {
             self.note(format!("shorelines: {x} {y}"));
         }
-        fn paint_tile(&mut self, x: u32, y: u32, terrain: i32, _: &mut World) {
+        fn paint_tile(&mut self, [x, y]: [u32; 2], terrain: i32, _: &mut World) {
             self.note(format!("paint tile: {x} {y} terrain {terrain}"));
         }
-        fn set_water_color(&mut self, x: u32, y: u32, _: &mut World) {
+        fn set_water_color(&mut self, [x, y]: [u32; 2], _: &mut World) {
             self.note(format!("water color: {x} {y}"));
         }
         fn update_cliffs(&mut self, size: u32, _: &mut World) {
@@ -1132,17 +1129,27 @@ mod tests {
             assert!(!(*z < 0.0 && *z > -0.1));
         }
         assert_eq!(h.log.last().unwrap(), "cliffs: 4");
+        let mut shores = Vec::new();
+        let mut painted = Vec::new();
         // each tile lies at its lowest corner, water below the sea
         for x in 0..3 {
             for y in 0..3 {
-                let corners = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| h.height(x + dx, y + dy, world));
+                let corners = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| h.height([x + dx, y + dy], world));
                 let least = corners.into_iter().fold(f32::INFINITY, f32::min);
                 let line = format!("tile: {x} {y} water {} {least}", least < 0.0);
                 assert!(h.log.contains(&line), "{line}");
+                shores.push(format!("shorelines: {x} {y}"));
+                if h.height([x, y], world) < 0.0 {
+                    painted.push(format!("paint tile: {x} {y} terrain 31"));
+                }
             }
         }
-        // the water tiles painted and coloured
-        assert!(!h.steps().contains(&"paint tile") || h.z.iter().any(|z| *z < 0.0));
+        // No edge point outside the tile grid receives paint. Finish the
+        // entire shoreline pass before painting even the first wet tile.
+        let edits =
+            h.log.iter().filter(|s| s.starts_with("shorelines:") || s.starts_with("paint tile:")).collect::<Vec<_>>();
+        assert!(!painted.is_empty());
+        assert_eq!(edits, shores.iter().chain(&painted).collect::<Vec<_>>());
     }
 
     #[test]
@@ -1165,9 +1172,9 @@ mod tests {
         t.m[0][3] += -cx;
         t.m[1][3] += -cy;
         t.scale((64.0f32 - 1.0) / (40.0f32 * core::f32::consts::SQRT_2), 1.0, 1.0);
-        assert_eq!(file_point(&t, 0, 30, &file), 0);
+        assert_eq!(file_point(&t, [0, 30], &file), 0);
         // far points clamp to the file's last row and column
-        assert!(file_point(&t, 1000, 1000, &file) < 64 * 48);
+        assert!(file_point(&t, [1000, 1000], &file) < 64 * 48);
     }
 
     #[test]
