@@ -29,7 +29,6 @@
     clippy::assign_op_pattern,
     clippy::manual_clamp,
     clippy::approx_constant,
-    clippy::too_many_arguments,
     clippy::collapsible_if,
     clippy::collapsible_else_if,
     clippy::needless_late_init,
@@ -170,14 +169,11 @@ pub trait PmHost {
         let motion = self.motion(obj, sim_world);
         let leg = self.waypoint_leg(obj, sim_world);
         let mut i = EeUnitsSpeedIn {
-            speed: motion.speed,
-            max_speed: motion.linear.max,
-            accel: motion.linear.accel,
             inverse_accel: motion.linear.inverse_accel,
             yaw_rate: motion.angular_velocity.yaw,
             slope_penalty: if helicopter { 0. } else { motion.slope_penalty },
             waypoints: leg.map_or(0, |l| l.count),
-            ..Default::default()
+            ..motion.acceleration_input()
         };
         if let Some(leg) = leg.filter(|l| l.count >= 2) {
             i.path_length = leg.remaining;
