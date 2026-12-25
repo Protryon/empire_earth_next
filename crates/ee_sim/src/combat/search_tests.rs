@@ -4,6 +4,7 @@ use crate::ids::ClassId;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::combat::pursuer::pursuer_of;
+use crate::combat::regions::TileRect;
 use crate::combat::search::*;
 use crate::combat::walks::TargetCheck;
 use crate::ids::UnitHandle;
@@ -92,13 +93,13 @@ impl crate::combat::pursuer::Pursuit for World {
 }
 
 impl SearchHost for World {
-    fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
+    fn regions(&mut self, TileRect { left, top, right, bottom }: TileRect) -> (i32, i32, i32, i32) {
         (left.div_euclid(4), top.div_euclid(4), right.div_euclid(4), bottom.div_euclid(4))
     }
-    fn region_len(&mut self, x: i32, y: i32) -> i32 {
+    fn region_len(&mut self, (x, y): Region) -> i32 {
         self.regions.get(&(x, y)).map_or(-1, |r| r.len() as i32)
     }
-    fn region_unit(&mut self, x: i32, y: i32, index: i32) -> Option<UnitHandle> {
+    fn region_unit(&mut self, (x, y): Region, index: i32) -> Option<UnitHandle> {
         self.regions[&(x, y)][index as usize]
     }
     fn unit_tile(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> (i32, i32) {

@@ -157,7 +157,7 @@ pub fn units_in_rectangle(
     mut keep: impl FnMut(UnitHandle) -> bool,
     out: &mut Vec<UnitHandle>,
 ) -> i32 {
-    let (left, top, right, bottom) = regions.rect(rect.0, rect.1, rect.2, rect.3);
+    let (left, top, right, bottom) = regions.rect([rect.0, rect.1, rect.2, rect.3].into());
     let mut multiple = false;
     for x in left..=right {
         for y in top..=bottom {
