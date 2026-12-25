@@ -10,6 +10,7 @@ use super::{
 };
 use crate::combat::cg_query::CaptureScope;
 use crate::ids::UnitHandle;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Link, LinkedUnit};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
@@ -232,7 +233,7 @@ pub fn clear_holder<H: CuHost + ?Sized>(h: &mut H, unit: impl Into<Option<UnitHa
 pub fn has_effect<H: CuHost + ?Sized>(
     h: &mut H,
     unit: impl Into<Option<UnitHandle>>,
-    kind: i64,
+    kind: EEAreaEffectKind,
     sim_world: &mut crate::World,
 ) -> bool {
     crate::units::cu_world::get_effect(h, unit.into(), kind, sim_world).is_some()
@@ -355,7 +356,7 @@ mod tests {
         fn affecting_graphic(
             &mut self,
             _unit: Option<crate::ids::UnitHandle>,
-            kind: i64,
+            kind: EEAreaEffectKind,
             _sim_world: &mut crate::World,
         ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
             crate::units::cu_world::matching_graphic(
@@ -363,7 +364,7 @@ mod tests {
                 kind,
                 |effect| {
                     self.templates.push(effect.raw());
-                    (5, None)
+                    (Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings), None)
                 },
             )
         }
@@ -484,7 +485,8 @@ mod tests {
         clear_holder(&mut r, h(1), sim_world);
         assert_eq!(ops(&r), [Trace::Linked(LinkedUnit::Holder), Trace::Link(Link::Holder)]);
         let mut r = Rec::default();
-        assert!(has_effect(&mut r, h(1), 5, sim_world) && !has_effect(&mut r, h(1), 6, sim_world));
+        assert!(has_effect(&mut r, h(1), EEAreaEffectKind::kAreaEffectMoraleFromBuildings, sim_world));
+        assert!(!has_effect(&mut r, h(1), EEAreaEffectKind::kAreaEffectMoraleFromMilitaryHeroes, sim_world));
         assert_eq!(r.templates, [1, 1, 2]);
     }
 

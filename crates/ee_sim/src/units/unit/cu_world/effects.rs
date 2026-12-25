@@ -1,6 +1,7 @@
 //! The effects around a unit.
 
 use super::*;
+use crate::tech_consts::EEAreaEffectKind;
 
 /// One live marching or square icon may consume one pending retirement.
 /// The effect list determines their order, independently of drawing.
@@ -187,7 +188,7 @@ pub(super) fn collection<H: CuHost + ?Sized>(
 pub(in crate::units) fn get_effect<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    kind: i64,
+    kind: EEAreaEffectKind,
     sim_world: &mut crate::World,
 ) -> Option<Option<GraphicEffectId>> {
     h.affecting_graphic(unit, kind, sim_world)
@@ -195,12 +196,12 @@ pub(in crate::units) fn get_effect<H: CuHost + ?Sized>(
 
 pub(crate) fn matching_graphic(
     links: impl IntoIterator<Item = crate::ids::AreaEffectHandle>,
-    kind: i64,
-    mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<GraphicEffectId>),
+    kind: EEAreaEffectKind,
+    mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (Option<EEAreaEffectKind>, Option<GraphicEffectId>),
 ) -> Option<Option<GraphicEffectId>> {
     for effect in links {
         let (effect_kind, graphic) = template(effect);
-        if i64::from(effect_kind) == kind {
+        if effect_kind == Some(kind) {
             return Some(graphic);
         }
     }
@@ -216,12 +217,7 @@ pub fn immunity_graphic(
 }
 
 pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<Option<GraphicEffectId>> {
-    use crate::tech_consts::EEAreaEffectKind;
-    graphic_in(
-        world,
-        u,
-        super::super::cu_records::AffectingGraphic(EEAreaEffectKind::kAreaEffectCalamityImmunity as i64),
-    )
+    graphic_in(world, u, super::super::cu_records::AffectingGraphic(EEAreaEffectKind::kAreaEffectCalamityImmunity))
 }
 
 pub(in crate::units) fn graphic_in(
@@ -230,7 +226,6 @@ pub(in crate::units) fn graphic_in(
     query: super::super::cu_records::AffectingGraphic,
 ) -> Option<Option<GraphicEffectId>> {
     matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), query.0, |effect| {
-        let (kind, graphic) = world.area_effects.affecting_template(effect);
-        (crate::tech::area_effect::kind_number(kind), graphic)
+        world.area_effects.affecting_template(effect)
     })
 }

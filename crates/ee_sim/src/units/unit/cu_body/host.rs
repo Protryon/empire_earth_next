@@ -742,7 +742,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn affecting_graphic(
         &mut self,
         unit: Option<UnitHandle>,
-        kind: i64,
+        kind: crate::tech_consts::EEAreaEffectKind,
         sim_world: &mut crate::World,
     ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         self.read_record(unit, crate::units::cu_records::AffectingGraphic(kind), sim_world)
@@ -752,7 +752,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn affecting_graphic(
         &mut self,
         _unit: Option<UnitHandle>,
-        _kind: i64,
+        _kind: crate::tech_consts::EEAreaEffectKind,
         _sim_world: &mut crate::World,
     ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         None

@@ -250,7 +250,7 @@ impl RecordQuery for ShootsOverWalls {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::units) struct AffectingGraphic(pub i64);
+pub(in crate::units) struct AffectingGraphic(pub crate::tech_consts::EEAreaEffectKind);
 
 #[cfg(not(test))]
 impl RecordQuery for AffectingGraphic {
