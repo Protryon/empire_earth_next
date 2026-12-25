@@ -223,12 +223,6 @@ pub(crate) mod tests {
         fn resolve_ipv4(&self, _: &[u8]) -> Vec<Ipv4Addr> {
             Vec::new()
         }
-        fn reverse_lookup(&self, _: Ipv4Addr) -> Option<Vec<u8>> {
-            None
-        }
-        fn parse_ipv4(&self, _: &[u8]) -> Option<Ipv4Addr> {
-            None
-        }
         fn adapters(&self, _: u32) -> Vec<Adapter> {
             Vec::new()
         }

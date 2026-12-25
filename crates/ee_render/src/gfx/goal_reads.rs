@@ -8,7 +8,7 @@ use ee_sim::world::{Unit, WorldView};
 use ee_sim::World;
 
 use crate::gfx::effect_world::outer_part;
-use crate::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit, GoalKind, GoalSegment};
+use crate::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit, GoalKind, GoalSegment, StepTarget};
 
 fn position(t: &GeTransformation) -> Ge3DPoint {
     Ge3DPoint { x: t.x(), y: t.y(), z: t.z() }
@@ -99,8 +99,7 @@ fn goal_step(world: &World, unit: &Unit, segment: GoalSegment) -> Option<EeGfxGo
     };
     step.to = location(segment.goal)?;
     if matches!(step.kind, GoalKind::LoadGarrison | GoalKind::AttackUnit) {
-        step.has_target = true;
-        step.target = goal_calls::visual_target_in(world, goal);
+        step.target = StepTarget::Unit(goal_calls::visual_target_in(world, goal));
     }
     step.from = match segment.previous {
         Some(index) if queue.goal(index as usize) != Some(None) => location(index)?,
@@ -110,7 +109,7 @@ fn goal_step(world: &World, unit: &Unit, segment: GoalSegment) -> Option<EeGfxGo
         }
     };
     if let Some(target) = segment.target(&step) {
-        step.target = Some(goal_target(world, target, &mut step.to)?);
+        step.target = StepTarget::Unit(Some(goal_target(world, target, &mut step.to)?));
     }
     Some(step)
 }

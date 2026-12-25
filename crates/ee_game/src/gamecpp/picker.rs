@@ -4,6 +4,7 @@
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_data::unit_roles::Role;
+use ee_render::frame::fill::HiddenUnits;
 use ee_render::view::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::view::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
@@ -20,7 +21,7 @@ pub struct UnitPicker {
     /// The models this frame's entries name, bound at the first admitted entry.
     models: Weak<ModelCatalog>,
     count: u32,
-    show_hidden: i32,
+    hidden_units: HiddenUnits,
     orthographic: bool,
 }
 
@@ -40,7 +41,7 @@ impl Default for UnitPicker {
             entries: vec![empty; 0x600].into_boxed_slice(),
             models: Weak::new(),
             count: 0,
-            show_hidden: 0,
+            hidden_units: HiddenUnits::Opaque,
             orthographic: false,
         }
     }
@@ -85,7 +86,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
     k.models = Weak::new();
     k.viewport = owner.camera.frame.snapshot();
     k.orthographic = owner.camera.orthographic();
-    k.show_hidden = super::global_objects::with_settings(|p| p.l5bc);
+    k.hidden_units = super::global_objects::with_settings(|p| p.hidden_units);
 }
 
 /// EEUnitPicker::AddUnit: a unit at a transformation when there is room and it is big enough on screen (ee_gfx
@@ -332,7 +333,7 @@ fn find_unit(
     let view = EeGfxPickView {
         viewport: k.viewport,
         orthographic: k.orthographic,
-        show_hidden: k.show_hidden != 0,
+        show_hidden: k.hidden_units != HiddenUnits::Opaque,
         free_camera: owner.camera.free(),
         window_width: super::global_objects::with_settings(|p| p.game_window_width),
     };

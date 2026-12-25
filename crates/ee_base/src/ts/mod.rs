@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub use sync::{Event, INFINITE};
-pub use thread::{MessageThread, Posted, ThreadPriority, MESSAGE_QUIT, MESSAGE_USER};
+pub use thread::{set_priority, MessageThread, Posted, ThreadPriority, MESSAGE_QUIT, MESSAGE_USER};
 
 /// Why a thread operation failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

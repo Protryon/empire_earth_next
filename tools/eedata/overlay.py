@@ -16,7 +16,7 @@ STRUCT_SOURCES = {
     'EEDamageTableRecord': 'crates/ee_data/src/tables.rs',
     'EETerrainTypeRecord': 'crates/ee_data/src/tables.rs',
     'EEButtonRecord': 'crates/ee_data/src/tables.rs',
-    'EETechTreeRecord': 'crates/ee_sim/src/tech/nodes.rs',
+    'EETechTreeRecord': 'crates/ee_sim/src/tech/nodes/records.rs',
     'EEEventEffect': 'crates/ee_sim/src/scenario/event.rs',
     'EEAnimalRecord': 'crates/ee_data/src/tables.rs',
     'EEColorTableRecord': 'crates/ee_data/src/tables.rs',

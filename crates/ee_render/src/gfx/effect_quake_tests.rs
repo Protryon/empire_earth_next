@@ -61,7 +61,7 @@ fn call(op: EffectOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster
 
 /// What the simulation keeps of a crack: all but the queue's model.
 fn simulated(r: &EeGfxEffectRecord) -> EeGfxEffectQuake {
-    EeGfxEffectQuake { model: EeGfxModel::NULL, ..*own!(r, Quake) }
+    EeGfxEffectQuake { model: EeGfxModel::None, ..*own!(r, Quake) }
 }
 
 /// A crack 2.5 long along y from (10, 20), set up.
@@ -107,7 +107,7 @@ fn the_crack_is_built_once_its_texture_can_be_read() {
     h.loading = true;
     h.calls.clear();
     assert_eq!(call(EffectOp::Queue, &mut r, &mut h, &mut x), Err(Stop::Unseen));
-    assert!(own!(r, Quake).model.is_null() && x.calls.is_empty() && h.calls.is_empty());
+    assert!(own!(r, Quake).model.is_none() && x.calls.is_empty() && h.calls.is_empty());
     h.loading = false;
     for _ in 0..2 {
         assert_eq!(call(EffectOp::Queue, &mut r, &mut h, &mut x), Ok(()));
@@ -181,7 +181,7 @@ fn a_saved_crack_loads_and_rebuilds() {
     assert_eq!(call(EffectOp::Repair, &mut l, &mut h, &mut x), Ok(()));
     assert_eq!(own!(l, Quake).speed, own!(r, Quake).speed);
     assert_eq!(call(EffectOp::Queue, &mut l, &mut h, &mut x), Ok(()));
-    assert!(!own!(l, Quake).model.is_null());
+    assert!(!own!(l, Quake).model.is_none());
 }
 
 #[test]

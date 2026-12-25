@@ -17,7 +17,7 @@ pub struct Host {
     pub base: Option<Stop>,
     pub media: Option<Error>,
     pub location: GeTransformation,
-    pub unit: EeGfxIconUnit,
+    pub unit: Option<EeGfxIconUnit>,
     /// the points under an area effect
     pub covered: Vec<(f32, f32)>,
     pub set_up: EeGfxGlowSetUp,
@@ -51,7 +51,7 @@ impl PlaceHost for Host {
 }
 
 impl MarchingIconsHost for Host {
-    fn icon_unit(&mut self) -> EeGfxIconUnit {
+    fn icon_unit(&mut self) -> Option<EeGfxIconUnit> {
         self.unit
     }
     fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool {

@@ -1,10 +1,9 @@
-//! The game's message threads: a `std::thread` with its queue of posted messages (the old `TSThread`) and its
-//! scheduling priority.
+//! The game's message threads: a `std::thread` with its queue of posted messages (the old `TSThread`); and the
+//! scheduling priority that a thread gives itself.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::thread::{JoinHandle, ThreadId};
+use std::thread::ThreadId;
 use std::time::Duration;
 
 use super::Error;
@@ -23,16 +22,6 @@ pub enum ThreadPriority {
 }
 
 impl ThreadPriority {
-    const ALL: [ThreadPriority; 7] = [
-        ThreadPriority::Idle,
-        ThreadPriority::Lowest,
-        ThreadPriority::BelowNormal,
-        ThreadPriority::Normal,
-        ThreadPriority::AboveNormal,
-        ThreadPriority::Highest,
-        ThreadPriority::TimeCritical,
-    ];
-
     /// The level on Win32's scale (`THREAD_PRIORITY_*`: -15, -2, -1, 0, 1, 2, 15).
     pub const fn level(self) -> i32 {
         match self {
@@ -45,14 +34,13 @@ impl ThreadPriority {
             ThreadPriority::TimeCritical => 15,
         }
     }
+}
 
-    fn index(self) -> u8 {
-        self as u8
-    }
-
-    fn of_index(index: u8) -> Self {
-        Self::ALL[usize::from(index)]
-    }
+/// Gives the calling thread a scheduling priority, as far as the system lets an unprivileged process: on Windows, the
+/// thread's priority; on Linux, a nice value (raising one may be refused); on macOS, a QoS class. A thread starts with
+/// [`ThreadPriority::Normal`], and only it can change its own.
+pub fn set_priority(priority: ThreadPriority) {
+    os::apply_current(priority);
 }
 
 /// The quit message (Win32's `WM_QUIT`).
@@ -72,15 +60,6 @@ pub struct Posted {
     pub second: usize,
 }
 
-/// What a priority change needs to reach another thread.
-#[derive(Default)]
-struct Native {
-    join: Option<JoinHandle<()>>,
-    /// The kernel's thread id, once the thread runs (Linux).
-    #[cfg(target_os = "linux")]
-    tid: Option<rustix::thread::Pid>,
-}
-
 /// What waits for a thread.
 #[derive(Default)]
 struct Queue {
@@ -89,7 +68,7 @@ struct Queue {
     ids: VecDeque<u32>,
 }
 
-/// A thread of the game: the messages that wait for it, its name and priority.
+/// A thread of the game: the messages that wait for it, and its name.
 pub struct MessageThread {
     queue: Mutex<Queue>,
     /// signalled by every post
@@ -97,21 +76,12 @@ pub struct MessageThread {
     /// What the system, a debugger and a crash report call it.
     name: String,
     id: OnceLock<ThreadId>,
-    priority: AtomicU8,
-    native: Mutex<Native>,
 }
 
 impl MessageThread {
     /// The messages of a thread called `name` that runs already, or that is not started yet.
     pub fn new(name: &str) -> Self {
-        MessageThread {
-            queue: Mutex::default(),
-            arrived: Condvar::new(),
-            name: name.to_owned(),
-            id: OnceLock::new(),
-            priority: AtomicU8::new(ThreadPriority::Normal.index()),
-            native: Mutex::default(),
-        }
+        MessageThread { queue: Mutex::default(), arrived: Condvar::new(), name: name.to_owned(), id: OnceLock::new() }
     }
 
     /// Starts `body` on a new thread called `name` (`stack` bytes, 0 for the default). Linux shows the name's first 15
@@ -189,45 +159,6 @@ impl MessageThread {
         &self.name
     }
 
-    pub fn priority(&self) -> ThreadPriority {
-        ThreadPriority::of_index(self.priority.load(Relaxed))
-    }
-
-    /// Sets the scheduling priority, as far as the system lets an unprivileged
-    /// process: on Windows, the thread's priority; on Linux, a nice value (raising one may be refused); on macOS,
-    /// a QoS class, which only the thread itself can set (applied now when it is the calling thread, else at its
-    /// start).
-    pub fn set_priority(&self, value: ThreadPriority) {
-        self.priority.store(value.index(), Relaxed);
-        if self.is_current() {
-            os::apply_current(value);
-            return;
-        }
-        let native = lock(&self.native);
-        #[cfg(target_os = "linux")]
-        if let Some(tid) = native.tid {
-            os::apply_tid(tid, value);
-        }
-        #[cfg(windows)]
-        if let Some(join) = &native.join {
-            os::apply_join(join, value);
-        }
-        drop(native);
-    }
-
-    /// The start of a spawned thread, on it: its id known, its priority applied.
-    fn started(&self) {
-        let _ = self.id.set(std::thread::current().id());
-        #[cfg(target_os = "linux")]
-        {
-            lock(&self.native).tid = Some(rustix::thread::gettid());
-        }
-        let value = self.priority();
-        if value != ThreadPriority::Normal {
-            os::apply_current(value);
-        }
-    }
-
     /// Starts `body` on this object's thread.
     fn start(self: &Arc<Self>, stack: u32, body: Box<dyn FnOnce() + Send + 'static>) -> Result<(), Error> {
         let mut builder = std::thread::Builder::new().name(self.name.clone());
@@ -237,13 +168,12 @@ impl MessageThread {
         let child = Arc::clone(self);
         let join = builder
             .spawn(move || {
-                child.started();
+                let _ = child.id.set(std::thread::current().id());
                 drop(child);
                 os::with_com(body);
             })
             .map_err(|e| Error::Spawn(e.kind()))?;
         let _ = self.id.set(join.thread().id());
-        lock(&self.native).join = Some(join);
         Ok(())
     }
 }
@@ -251,7 +181,7 @@ impl MessageThread {
 #[cfg(target_os = "linux")]
 mod os {
     use super::ThreadPriority;
-    use rustix::thread::{gettid, Pid};
+    use rustix::thread::gettid;
 
     /// The nice value for a priority.
     pub fn nice_of(priority: ThreadPriority) -> i32 {
@@ -262,14 +192,9 @@ mod os {
         }
     }
 
-    pub fn apply_tid(tid: Pid, priority: ThreadPriority) {
-        // A per-thread nice value: lowering always works, raising above the start value needs privileges (ignored).
-        // A thread that has ended makes it fail harmlessly.
-        let _ = rustix::process::setpriority_process(Some(tid), nice_of(priority));
-    }
-
     pub fn apply_current(priority: ThreadPriority) {
-        apply_tid(gettid(), priority);
+        // A per-thread nice value: lowering always works, raising above the start value needs privileges (ignored).
+        let _ = rustix::process::setpriority_process(Some(gettid()), nice_of(priority));
     }
 
     pub fn with_com(body: Box<dyn FnOnce() + Send>) {
@@ -303,8 +228,6 @@ mod os {
 #[cfg(windows)]
 mod os {
     use super::ThreadPriority;
-    use std::os::windows::io::AsRawHandle;
-    use std::thread::JoinHandle;
     use windows_sys::Win32::System::Com::{CoInitialize, CoUninitialize};
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
 
@@ -312,13 +235,6 @@ mod os {
         // SAFETY: the calling thread's pseudo-handle.
         unsafe {
             SetThreadPriority(GetCurrentThread(), priority.level());
-        }
-    }
-
-    pub fn apply_join(join: &JoinHandle<()>, priority: ThreadPriority) {
-        // SAFETY: the handle of a thread that the borrowed JoinHandle keeps open.
-        unsafe {
-            SetThreadPriority(join.as_raw_handle(), priority.level());
         }
     }
 
@@ -408,15 +324,18 @@ mod tests {
         assert!(got.recv().is_err(), "the thread ended");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
-    fn a_priority_is_kept() {
-        // a thread not started yet: the value is only kept (applied at its start)
-        let t = MessageThread::new("test");
-        assert_eq!(t.priority(), ThreadPriority::Normal);
-        t.set_priority(ThreadPriority::BelowNormal);
-        assert_eq!(t.priority(), ThreadPriority::BelowNormal);
-        t.set_priority(ThreadPriority::TimeCritical);
-        assert_eq!(t.priority(), ThreadPriority::TimeCritical);
+    fn a_thread_gives_itself_a_priority_and_no_other_thread() {
+        let nice = || rustix::process::getpriority_process(Some(rustix::thread::gettid())).unwrap();
+        let before = nice();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                set_priority(ThreadPriority::Lowest);
+                assert_eq!(nice(), before.max(4));
+            });
+        });
+        assert_eq!(nice(), before);
     }
 
     #[cfg(target_os = "linux")]

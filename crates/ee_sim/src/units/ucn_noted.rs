@@ -13,6 +13,7 @@ use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::ucbd_note::Note;
 use crate::world::game_hooks::GameWorld;
+use crate::world::unit_fields::TurnOrder;
 
 /// UCBD wire IDs. Preserve these discriminants across capture versions.
 #[repr(u32)]
@@ -499,7 +500,7 @@ pub(super) fn next_flight_state(
     owner: &dyn GameWorld,
     UnitQueries { class, unit }: UnitQueries,
     sim_world: &crate::World,
-) -> u32 {
+) -> TurnOrder {
     let mut n = begin(
         owner,
         CaptureTag::GetNextFlightState,
@@ -509,7 +510,7 @@ pub(super) fn next_flight_state(
         sim_world,
     );
     let r = crate::units::cls_host::class_next_flight_state(owner, unit, sim_world);
-    n.i(i64::from(r));
+    n.i(i64::from(r.raw()));
     n.commit(sim_world);
     r
 }

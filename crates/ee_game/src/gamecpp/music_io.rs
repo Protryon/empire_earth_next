@@ -267,11 +267,7 @@ pub(crate) struct Manager {
 }
 
 impl Manager {
-    fn spawn(
-        owner: &'static crate::sim_world::WorldCell,
-        conductor: Option<ConductorId>,
-        priority: ee_base::ts::ThreadPriority,
-    ) -> Self {
+    fn spawn(owner: &'static crate::sim_world::WorldCell, conductor: Option<ConductorId>) -> Self {
         let (signals, requests) = Signals::new();
         let seed = ee_base::time::current_time();
         let host = MusicHost::new(owner, (Arc::clone(&signals), requests), conductor, seed);
@@ -281,8 +277,7 @@ impl Manager {
             133,
             b"TSScheduler::CreateThread(this->mThread, EEMusicManager::MusicManagerMain, (void*)this) == keseOK",
         );
-        if let Some(thread) = &thread {
-            thread.set_priority(priority);
+        if thread.is_some() {
             signals.created.wait();
         }
         if let Some(c) = conductor {
@@ -321,7 +316,7 @@ fn run(mut host: MusicHost) {
 
 /// Starts the music's thread. `owner.music` reaches it from now on, also after its end, when a request is harmless.
 pub(crate) fn create(owner: &'static crate::sim_world::WorldCell) -> Manager {
-    let manager = Manager::spawn(owner, active_conductor(), ee_base::ts::ThreadPriority::Normal);
+    let manager = Manager::spawn(owner, active_conductor());
     let first = owner.music.0.set(Arc::clone(&manager.signals)).is_ok();
     debug_assert!(first, "one music thread a program");
     manager
@@ -393,7 +388,7 @@ mod tests {
 
     #[test]
     fn music_thread_exits_before_the_last_signal_owner_releases_events() {
-        let worker = Manager::spawn(crate::sim_world::cell(), None, ee_base::ts::ThreadPriority::Normal);
+        let worker = Manager::spawn(crate::sim_world::cell(), None);
         let sender = Arc::clone(&worker.signals);
         let thread = Arc::clone(worker.thread.as_ref().unwrap());
         drop(worker);

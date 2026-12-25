@@ -73,7 +73,6 @@ fn facts() -> EeGfxGraphicFacts {
         tick_time: 250.0,
         has_unit: true,
         unit_hit_points: 10,
-        has_object: true,
         alpha_ref: 0.5,
         ..Default::default()
     }
@@ -167,7 +166,7 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
     let want: Vec<String> = [
         "alpharef 0.5".to_string(),
         "zbuffer 3".into(),
-        "blend 4 5".into(),
+        "blend SrcAlpha InvSrcAlpha".into(),
         "shading 0".into(),
         "lighting Unit".into(),
         "texture".into(),
@@ -184,7 +183,7 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
         "draw 1".into(),
         "alpharef 0.5".into(),
         "zbuffer 2".into(),
-        "blend 1 1".into(),
+        "blend One One".into(),
         "shading 0".into(),
         "lighting White".into(),
         "fogfactor 1 2 3 1".into(),

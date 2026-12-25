@@ -63,22 +63,21 @@ pub fn tracer<H: TracerHost>(
     h: &mut H,
 ) -> OpResult {
     match op {
-        // both constructors (0xfc3c5 on a unit, 0xfc49d at a point): the C++ set the target point and the weapon tag
-        // point
+        // the target point and the weapon's tag point are in the record already
         EffectOp::Start(EffectStart::OnUnit(_)) => {
             r.own.tracer.restart();
             r.own.draw.age = 0.0;
             aim(r, g, h);
             Ok(())
         }
-        // 0xfca62: the media, timed unless flag 1, the width from param 4, the radius from the size
+        // the media, timed unless flag 1, the width from param 4, the radius from the size
         EffectOp::SetUp => {
             let media = h.load_media();
             r.own.tracer.set_up(g.flag1, g.param4);
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        // 0xfc9d7: the draw copies, the water's queue
+        // the draw copies, the water's queue
         EffectOp::Queue => {
             h.base_queue(r.base)?;
             let b = r.own.tracer;
@@ -86,7 +85,7 @@ pub fn tracer<H: TracerHost>(
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }
-        // 0xfd140: aimed again, then `Tracer::step`'s events
+        // aimed again, then `Tracer::step`'s events
         EffectOp::Step => {
             let has_target = aim(r, g, h);
             let tick = TracerTick {
@@ -116,7 +115,7 @@ pub fn tracer<H: TracerHost>(
     }
 }
 
-/// `Load` (0xfcf21) and `Save` (0xfd04e) after `EEEffect3D`'s (`base`): the load ignores the base's result and stops at
+/// `Load` and `Save` after `EEEffect3D`'s (`base`): the load ignores the base's result and stops at
 /// the media's error (the weapon tag point then 0); the read target id goes to the host. The save stops at the base's
 /// error.
 pub fn tracer_file<H: TracerHost, F: FileIo>(
@@ -170,7 +169,7 @@ pub fn save_tracer<F: FileIo>(r: &EffectOf<'_, TracerState>, f: &mut F, target: 
     f.write_i32(b.weapon_tag_point)
 }
 
-/// The beam model stretched from the weapon towards the target (0xfca9b).
+/// The beam model stretched from the weapon towards the target.
 pub(crate) fn draw(r: Shown<'_, TracerState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.model();
     x.look(if g.flag2 { Look::ADDED } else { Look { lighting: EeGfxLighting::White, ..Look::BLENDED } }, g);

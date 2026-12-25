@@ -68,7 +68,6 @@ fn facts() -> EeGfxGraphicFacts {
         time2: 300,
         duration: 2000,
         start_size: 0.5,
-        has_object: true,
         alpha_ref: 0.25,
         ..Default::default()
     }
@@ -122,7 +121,7 @@ fn it_rises_holds_and_sinks() {
     for _ in 0..20 {
         results.push(run(EffectOp::Step, &mut r, &mut h, &mut x));
     }
-    // risen after 4 ticks (1000 ms), then time left 3000 - 250 a tick; sinking below 1000; 7 below 0
+    // risen after 4 ticks (1000 ms), then time left 3000 - 250 a tick; sinking below 1000; ends below 0
     assert_eq!(results.iter().position(|&v| v == Err(Stop::Ended)), Some(16));
     assert_eq!((own!(r, Volcano).time_left, own!(r, Volcano).growth), (-1000, -1.0));
     let mut s = made();
@@ -143,7 +142,7 @@ fn the_queue_stores_the_mesh_once_its_texture_can_be_read_and_again_after_a_repa
     let _ = run(EffectOp::SetUp, &mut r, &mut h, &mut x);
     h.calls.clear();
     assert_eq!(run(EffectOp::Queue, &mut r, &mut h, &mut x), Err(Stop::Unseen));
-    assert!(h.calls.is_empty() && x.calls.is_empty() && own!(r, Volcano).model.is_null());
+    assert!(h.calls.is_empty() && x.calls.is_empty() && own!(r, Volcano).model.is_none());
     h.loading = false;
     for _ in 0..2 {
         assert_eq!(run(EffectOp::Queue, &mut r, &mut h, &mut x), Ok(()));
@@ -197,7 +196,15 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     drawn_effect(&mut x, &r, &facts(), &TestPictures::default());
     assert_eq!(
         x.calls,
-        ["depth 0 1", "alpharef 0.25", "zbuffer 3", "blend 4 5", "shading 1", "lighting Terrain", "draw 1"]
+        [
+            "depth 0 1",
+            "alpharef 0.25",
+            "zbuffer 3",
+            "blend SrcAlpha InvSrcAlpha",
+            "shading 1",
+            "lighting Terrain",
+            "draw 1"
+        ]
     );
 }
 

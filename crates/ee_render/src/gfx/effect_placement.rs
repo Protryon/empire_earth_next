@@ -1,10 +1,9 @@
-//! The battlefield decals' placement (`EEE2DBattlefieldAmbient.cpp`'s helpers, 0xde374..0xde6e9): a unit's shell
-//! holes around a point (`EEPlaceImpactDecal`: an airplane's crash, a shot's impact) and its blood stain or track under
-//! it (`EEPlaceTrackDecal`), each a placed effect of the graphic effect or one of its linked variants, rolled by its
-//! chance; the first shell hole renews a decal already on the spot unless its scatter roll moves it.
+//! Where a battlefield decal goes: a unit's shell holes around a point (an airplane's crash, a shot's impact) and its
+//! blood stain or track under it, each a placed effect of the graphic effect or one of its linked variants, rolled by
+//! its chance. The first shell hole renews a decal already on the spot unless its scatter roll moves it.
 //!
-//! Simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random numbers
-//! are drawn in the original's order and count; the same f32 operations in order.
+//! This is simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random
+//! numbers are drawn in a fixed order and count, and the f32 operations keep their order.
 
 use crate::gfx::effect_obj::{with_record, EffectId};
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
@@ -85,7 +84,7 @@ impl DecalHost for &EeGfxDecalHost<'_> {
     }
 }
 
-/// `AmbientPickVariant` (0xde6a1): the effect or one of its up to three linked variants, each equally likely (no
+/// `AmbientPickVariant`: the effect or one of its up to three linked variants, each equally likely (no
 /// draw without a linked effect).
 fn pick_variant<H: DecalHost>(h: &mut H, effect: GraphicEffectId) -> Option<GraphicEffectId> {
     let e = h.effect(Some(effect));
@@ -124,7 +123,7 @@ fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool
     true
 }
 
-/// `AmbientFindNear` (0xde5ca): the first battlefield decal (kind 0x32) of type `kind` within 0.05 of `at` in the
+/// `AmbientFindNear`: the first battlefield decal (kind 0x32) of type `kind` within 0.05 of `at` in the
 /// manager's list (compared in double, as the original's literals were).
 fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_sim::World) -> Option<EffectId> {
     let near = |d: &EeGfxEffectRecord| {
@@ -145,7 +144,7 @@ fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_
     None
 }
 
-/// `EEPlaceImpactDecal` (0xde374) after its tests (ambient effects on, the class's shell hole effect `effect`): up to
+/// `EEPlaceImpactDecal` after its tests (ambient effects on, the class's shell hole effect `effect`): up to
 /// `count` decals around `location`, raised 0.005, each a picked variant that passed its roll (a failed roll
 /// stops); the first renews a type-0 decal on the spot (its age 0) unless its scatter roll moved it, the others spread
 /// over `spread` at the map's height.
@@ -175,7 +174,7 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DP
     }
 }
 
-/// `EEPlaceTrackDecal` (0xde4a9) after its tests (ambient effects and blood on, the class's blood stain effect
+/// `EEPlaceTrackDecal` after its tests (ambient effects and blood on, the class's blood stain effect
 /// `effect`): a picked variant that passed its roll at `position`, moved forward along the heading (`[m00, m10]`: the
 /// unit's location's first column) for a giraffe (0.4) or a horse (0.3, turned back an eighth), raised 0.005.
 pub fn track<H: DecalHost>(

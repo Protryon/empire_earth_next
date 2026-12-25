@@ -262,9 +262,7 @@ impl ServerHost for Replay {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
         recorded::wait_any(self.num(format!("s0 {} {}", list.join(","), recorded::timeout(timeout))))
     }
-    fn thread_priority(&self, t: &usize) {
-        self.num(format!("s1 t{t}"));
-    }
+    fn time_critical(&self) {}
     fn sleep(&self, ms: u32) {
         self.num(format!("s2 {ms}"));
     }

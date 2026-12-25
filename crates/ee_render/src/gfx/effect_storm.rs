@@ -78,7 +78,7 @@ impl Default for EeGfxEffectStorm {
             count: 0,
             loaded: 0,
             rumble_delay: 0.0,
-            model: crate::gfx::raster::EeGfxModel::NULL,
+            model: crate::gfx::raster::EeGfxModel::None,
             sounds: [0; 3],
             draws: None,
         }
@@ -233,16 +233,23 @@ pub fn add_drop<H: StormHost>(
     l.drops.push(EeGfxStormDrop { position: Ge3DPoint { x, y, z: r.own.spawn_height }, ground_z, angle, water, drift });
 }
 
+/// Which of the rain's two thunders rolls: its place in the storm's `sounds`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Thunder {
+    First = 1,
+    Second = 2,
+}
+
 /// The rain's thunder timer (`StartSounds`' part): the delay counts down by the tick; when it runs out, the next
-/// is 5 to 14 s away. 0: no thunder; 1 or 2: the graphic effect's rumble sound 1 or 2 plays.
-pub fn rain_rumble(rng: &EffectRandom, r: &mut EffectOf<'_, EeGfxEffectStorm>, tick_time: f32) -> i32 {
+/// is 5 to 14 s away.
+pub fn rain_rumble(rng: &EffectRandom, r: &mut EffectOf<'_, EeGfxEffectStorm>, tick_time: f32) -> Option<Thunder> {
     r.own.rumble_delay -= tick_time;
     if r.own.rumble_delay > 0.0 {
-        return 0;
+        return None;
     }
-    let which = if rng.random_long(0, 10) > 4 { 1 } else { 2 };
+    let which = if rng.random_long(0, 10) > 4 { Thunder::First } else { Thunder::Second };
     r.own.rumble_delay = um::floor(rng.random_float(0.0, 1.0) * RAIN_RUMBLE_DELAY).wrapping_add(5000) as f32;
-    which
+    Some(which)
 }
 
 /// `UpdateDrops` / `UpdateFlakes`: new drops towards a count that ramps up (6.5 s for rain, 0.5 s for snow), then
@@ -321,7 +328,7 @@ fn update_drops<H: RainHost>(
     }
 }
 
-/// `Step` (after the rain's sounds): the drops, the storm's age; 7 once its duration has passed unless sustained
+/// `Step` (after the rain's sounds): the drops, the storm's age; ends once its duration has passed unless sustained
 /// (the snow also waits for its last flake).
 pub fn storm_step<H: RainHost>(
     rng: &EffectRandom,
@@ -432,8 +439,7 @@ impl ArchivedStorm {
         let mut base = EffectBase::new(kind);
         base.handle = self.handle;
         let [x, y] = self.center;
-        base.tile_x = x;
-        base.tile_y = y;
+        base.region = Some((x, y));
         base.transformation.m[0][3] = x as f32;
         base.transformation.m[1][3] = y as f32;
         base.bounding_radius = self.radius;
@@ -690,10 +696,10 @@ mod tests {
         rain_new(&rng, of!(r, Storm));
         assert_eq!(own!(r, Storm).rumble_delay, g.generate_range(0.0, 0.25) * RAIN_RUMBLE_DELAY);
         own_mut!(r, Storm).rumble_delay = 150.0;
-        assert_eq!(rain_rumble(&rng, of!(r, Storm), 100.0), 0);
+        assert_eq!(rain_rumble(&rng, of!(r, Storm), 100.0), None);
         assert_eq!(own!(r, Storm).rumble_delay, 50.0);
         let which = rain_rumble(&rng, of!(r, Storm), 100.0);
-        assert_eq!(which, if long(&mut g, 0, 10) > 4 { 1 } else { 2 });
+        assert_eq!(which, Some(if long(&mut g, 0, 10) > 4 { Thunder::First } else { Thunder::Second }));
         let next = (um::floor(g.generate_range(0.0, 1.0) * RAIN_RUMBLE_DELAY) + 5000) as f32;
         assert_eq!(own!(r, Storm).rumble_delay, next);
         assert_eq!(rng.random_seed(), g.seed);

@@ -1,10 +1,8 @@
-//! The water splash (kind 0x1b) and the screen flash (kind 0x46) whole in Rust (`EEE3DWaterSplash`,
-//! `EEE3DScreenFlash`, deleted): two effects on the aged record (`aged.age` 0..1 over the duration, `aged_step`;
-//! `load_aged`/`save_aged`). The splash is placed at a point and drawn after the water growing from its start size,
-//! eased, flattening with age and fading over its last tenth; the flash sits at its unit's position (from `SetUp`) and
-//! is drawn after the water as the standing plane facing the camera, additively in front of everything (the viewport's
-//! depth range 0..0), dimmed by the fog and the square of its age. `EEE3DRust` holds the graphic object and answers the
-//! world (`effect_live.rs`); the draws go through the rasterizer table (`raster.rs`).
+//! The water splash (kind 0x1b) and the screen flash (kind 0x46): two effects whose state is their age, 0 to 1 over the
+//! duration. The splash is placed at a point and drawn after the water growing from its start size, eased, flattening
+//! with age and fading over its last tenth. The flash sits at its unit's position and is drawn after the water as the
+//! standing plane facing the camera, additively in front of everything (the viewport's depth range 0 to 0), dimmed by
+//! the fog and the square of its age.
 
 use crate::gestate::CompareFunction;
 use crate::gfx::draw_list::DrawList;

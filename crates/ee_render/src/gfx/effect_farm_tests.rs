@@ -45,7 +45,7 @@ impl Default for Host {
             farm: None,
             installed: None,
             session: ee_sim::world::game_hooks::SharedWorld::default().effect_resources().clone(),
-            unit: EeGfxFarmUnit { tile: Some([10, 20]), tile_size: 2, built: false, cloaked: 0 },
+            unit: EeGfxFarmUnit { tile: Some([10, 20]), tile_size: 2, built: false, variant: 0 },
             drop_site: None,
             doppelganger: None,
             loops: false,
@@ -92,7 +92,7 @@ impl FarmHost for Host {
         self.drop_site
     }
     fn farm_set_variant(&mut self, variant: i32) {
-        self.unit.cloaked = variant;
+        self.unit.variant = variant;
     }
     fn farm_loops(&mut self, _index: u32) -> bool {
         self.loops
@@ -174,7 +174,7 @@ fn the_field_covers_the_units_tiles() {
     assert!(a.rebuild);
     // The field has no crops yet.
     assert_eq!(x.made, [a.ground]);
-    assert!(a.crops.is_null());
+    assert!(a.crops.is_none());
     assert_eq!(x.model(a.ground).name, "graphics farm ground model");
     assert_eq!(x.model(a.ground).points.len(), 9);
     assert_eq!(x.model(a.ground).triangles.len(), 8);
@@ -213,13 +213,13 @@ fn the_variant_comes_from_the_first_drop_site() {
     let _ = call(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &mut h, &mut x);
     let _ = call(EffectOp::SetUp, &mut r, &mut h, &mut x);
     // (6 >> 1) & 3 = 3, (2 >> 1) & 3 = 1: variant 0, the ground texture 0
-    assert_eq!(h.unit.cloaked, 0);
+    assert_eq!(h.unit.variant, 0);
     h.drop_site = Some((2, 4));
     let _ = call(EffectOp::SetUp, &mut r, &mut h, &mut x);
     // [1][2] = 0; [(4>>1)&3 = 2]: TILE_VARIANT[1][2] = 0
     h.drop_site = Some((0, 2));
     let _ = call(EffectOp::SetUp, &mut r, &mut h, &mut x);
-    assert_eq!(h.unit.cloaked, 1);
+    assert_eq!(h.unit.variant, 1);
     shown(&mut r, &mut h, &mut x);
     assert!(h.calls.contains(&"texture 10".to_string()));
 }
@@ -302,24 +302,24 @@ fn a_saved_farm_loads_and_repairs() {
     assert_eq!(call(EffectOp::Repair, &mut l, &mut h, &mut x), Ok(()));
     assert!(!own!(l, Farm).rebuild && own!(l, Farm).has_crops);
     shown(&mut l, &mut h, &mut x);
-    assert!(!own!(l, Farm).ground.is_null() && !own!(l, Farm).crops.is_null());
+    assert!(!own!(l, Farm).ground.is_none() && !own!(l, Farm).crops.is_none());
 }
 
 #[test]
 fn repair_keeps_the_saved_crop_when_the_nearest_drop_site_changed() {
     let (mut r, mut h, mut x) = made();
     h.unit.built = true;
-    h.unit.cloaked = 4;
+    h.unit.variant = 4;
     h.drop_site = Some((0, 4)); // A new field would choose 2 and crop frame 8 here.
     h.calls.clear();
     assert_eq!(call(EffectOp::Repair, &mut r, &mut h, &mut x), Ok(()));
-    assert_eq!(h.unit.cloaked, 4);
+    assert_eq!(h.unit.variant, 4);
     shown(&mut r, &mut h, &mut x);
     assert!(h.calls.iter().any(|call| call == "texture 1"));
     assert!(h.calls.iter().any(|call| call == "texture 9"));
-    h.unit.cloaked = -1;
+    h.unit.variant = -1;
     assert_eq!(call(EffectOp::Repair, &mut r, &mut h, &mut x), Ok(()));
-    assert_eq!(h.unit.cloaked, 2);
+    assert_eq!(h.unit.variant, 2);
 }
 
 #[test]
@@ -496,7 +496,7 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
             assert_eq!(own!(r, Farm).preview, Some((14, 20, true)));
             assert_eq!(saved(&mut r, &mut h), before);
             assert_eq!(r.base.transformation, original);
-            assert_eq!(h.unit.cloaked, 0);
+            assert_eq!(h.unit.variant, 0);
         }
         assert!(h.calls.iter().all(|call| call == "queue Ground"));
         h.calls.clear();
@@ -504,7 +504,7 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
         assert_ne!(r.base.transformation, original);
         assert_eq!(own!(r, Farm).area.left, 14.0);
         assert_eq!(own!(r, Farm).preview, None);
-        assert_eq!(h.unit.cloaked, 1);
+        assert_eq!(h.unit.variant, 1);
         assert!(h.calls.iter().all(|call| call != "media"));
         (saved(&mut r, &mut h), own!(r, Farm).sway, h.calls)
     }

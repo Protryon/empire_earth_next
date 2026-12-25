@@ -1,7 +1,7 @@
-//! The earthquake's crack (`src/Empire Earth/Graphics Thread/EEE3DEarthquake.cpp`): the strip's triangles (eight per
-//! segment over five vertices across), its texture rows as `BuildModel` lays them, `Queue`'s rows (each segment's
-//! front and texture row as the crack grows) and the hold time a crack stopped over space keeps. The effect step samples
-//! the center tile of each distinct row. The render queue uses the same rows to build the visible strip.
+//! The earthquake's crack: the strip's triangles (eight per segment over five vertices across), its texture rows as
+//! they are first laid, the queue's rows (each segment's front and texture row as the crack grows) and the hold time a
+//! crack stopped over space keeps. The effect step samples the center tile of each distinct row. The render queue uses
+//! the same rows to build the visible strip.
 
 /// The texture's u across the five vertices of a row.
 pub const EE_GFX_QUAKE_ROW_U: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];

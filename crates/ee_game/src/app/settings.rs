@@ -8,6 +8,7 @@
 
 use crate::app::game_options::EeAppOptionsFields;
 use ee_base::ustring::until_nul;
+use ee_render::frame::fill::HiddenUnits;
 use std::os::raw::c_char;
 
 /// `EEGameSettings`' plain members (without the game options and the strings), in the class's order.
@@ -56,7 +57,8 @@ pub struct EeAppSettingsFields {
     pub auto_save_in_milliseconds: u32,
     pub last_open_post_game_stats_page: i32,
     pub l5b8: i32,
-    pub l5bc: i32,
+    /// how buildings that hide units are drawn
+    pub hidden_units: HiddenUnits,
     pub b5c0: bool,
     /// `gZoomEnabled`
     pub zoom_enabled: bool,
@@ -164,7 +166,7 @@ impl Default for EeAppSettingsFields {
             auto_save_in_milliseconds: 600000,
             last_open_post_game_stats_page: 1,
             l5b8: 0,
-            l5bc: 1,
+            hidden_units: HiddenUnits::Normal,
             b5c0: true,
             zoom_enabled: true,
             b5c2: true,
@@ -707,7 +709,7 @@ pub fn after_load(s: &mut EeAppSettingsFields, d: &EeAppSettingsFields, korean: 
     s.enable_animal_herds = d.enable_animal_herds;
     s.use_area_effect_overlays = d.use_area_effect_overlays;
     s.screen_mode = d.screen_mode;
-    s.l5bc = d.l5bc;
+    s.hidden_units = d.hidden_units;
     s.l5b8 = 0;
     s.show_auto_waypoints = false;
     s.b5c0 = true;

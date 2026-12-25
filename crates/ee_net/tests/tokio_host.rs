@@ -24,6 +24,16 @@ fn loopback_addr(port: u16) -> SocketAddrV4 {
 }
 
 #[test]
+fn an_address_needs_no_name_and_may_stand_among_spaces() {
+    let rt = NetRuntime::new().expect("NetRuntime::new");
+    let host = TokioHost::new(rt.net_handle());
+    // 192.0.2.0/24 is for documentation: no machine has it, so it has no name
+    assert_eq!(host.resolve_ipv4(b" 192.0.2.7\t"), [Ipv4Addr::new(192, 0, 2, 7)]);
+    assert_eq!(host.resolve_ipv4(b"127.0.0.1"), [Ipv4Addr::LOCALHOST]);
+    assert!(host.resolve_ipv4(b"").is_empty());
+}
+
+#[test]
 fn udp_datagram_exchange_and_readiness_event_rearm() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
     let host = TokioHost::new(rt.net_handle());

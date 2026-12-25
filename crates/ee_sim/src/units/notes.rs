@@ -8,6 +8,8 @@
 mod stream;
 pub(super) use stream::{Call, CallNotes, Output};
 
+use super::actions::ActionNote;
+
 /// `kUnitStateUpdate`
 const NOTE_KIND_UPDATE: u32 = 12;
 /// `kUnitStateActionChanged`
@@ -15,6 +17,60 @@ const NOTE_KIND_ACTION_CHANGED: u32 = 13;
 
 const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// The operations of a unit's update ([`Notes::update`]) with their numbers in the digest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UpdateNote {
+    LastHitPoints = 20,
+    PhysicsStep = 21,
+    Turrets = 22,
+    Wheels = 23,
+    Orbitals = 24,
+    Effects = 25,
+    ReloadTimer = 26,
+    TargetSearchTimer = 27,
+    CamouflageTimer = 28,
+    Animate = 29,
+    RefreshSound = 30,
+    RegeneratePower = 31,
+    FanaticismColor = 32,
+    FireOnAttackFrame = 33,
+    Rotting = 34,
+    HealSearchTimer = 35,
+    GoalWork = 36,
+    Regenerate = 37,
+    Done = 38,
+    Animal = 39,
+    ResourceUnit = 40,
+    ContinueProduction = 41,
+    UpdateCitizen = 42,
+    UpdateConversion = 43,
+    ClearConversionStart = 44,
+    ReleaseConversionEffect = 45,
+    HideConversionEffects = 46,
+    ResourcesRotting = 47,
+    SetFlightTime = 48,
+    NextFlightState = 49,
+    SetPhysicsOrder = 50,
+    GoalQueues = 51,
+    OpacityChain = 52,
+    UpdateBuilding = 53,
+    UpdateArmed = 54,
+    AddResource = 55,
+    SavedGroupsReset = 56,
+    SetGrazeTime = 57,
+    SetOpenFraction = 58,
+    SetWorkTimer = 59,
+    DepleteMine = 60,
+    SetPartsRotting = 61,
+}
+
+/// What a write to a unit notes, if a recording runs: the operation and its two words.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum StoreNote {
+    Update(UpdateNote, i64, i64),
+    Action(ActionNote, i64, i64),
+}
 
 /// The digests and the gathered operations.
 #[derive(Debug)]
@@ -71,7 +127,7 @@ impl Notes {
         self.state_calls += 1;
     }
     /// `EEUnitUpdateNote`: an update host operation of the unit stepping now.
-    pub fn update(&mut self, op: i32, a: i64, b: i64) {
+    pub fn update(&mut self, op: UpdateNote, a: i64, b: i64) {
         self.update.extend_from_slice(&[op as u32, a as u32, b as u32]);
     }
     /// `EEUnitUpdateCommit`: the stepped unit's operations as one state call (kind 12).
@@ -83,7 +139,7 @@ impl Notes {
         self.state(NOTE_KIND_UPDATE, id, &words);
     }
     /// `EEUnitActionNote`: an `ActionChanged` host operation.
-    pub fn action(&mut self, op: i32, a: i64, b: i64) {
+    pub fn action(&mut self, op: ActionNote, a: i64, b: i64) {
         self.action.extend_from_slice(&[op as u32, a as u32, b as u32]);
     }
     /// `EEUnitActionScope`'s constructor: the outermost call names the unit.
@@ -245,15 +301,15 @@ mod tests {
     fn the_outermost_action_scope_notes_once() {
         let mut n = Notes::default();
         n.action_begin(5);
-        n.action(1, 2, 3);
+        n.action(ActionNote::HerdUnitHit, 2, 3);
         n.action_begin(6);
-        n.action(4, -1, 0);
+        n.action(ActionNote::ContactFollow, -1, 0);
         n.action_end();
         assert_eq!(n.state_calls, 0);
         n.action_end();
         assert_eq!(n.state_calls, 1);
         let mut m = Notes::default();
-        m.state(NOTE_KIND_ACTION_CHANGED, 5, &[1, 2, 3, 4, u32::MAX, 0]);
+        m.state(NOTE_KIND_ACTION_CHANGED, 5, &[202, 2, 3, 204, u32::MAX, 0]);
         assert_eq!(n.state, m.state);
         // an empty scope notes nothing
         n.action_begin(7);
@@ -266,10 +322,10 @@ mod tests {
         let mut n = Notes::default();
         n.update_commit(1);
         assert_eq!(n.state_calls, 0);
-        n.update(12, 5, 6);
+        n.update(UpdateNote::Regenerate, 5, 6);
         n.update_commit(2);
         let mut m = Notes::default();
-        m.state(NOTE_KIND_UPDATE, 2, &[12, 5, 6]);
+        m.state(NOTE_KIND_UPDATE, 2, &[37, 5, 6]);
         assert_eq!((n.state, n.state_calls), (m.state, 1));
     }
 }

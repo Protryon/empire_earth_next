@@ -67,15 +67,3 @@ impl TerrainViews {
         self.0.read().contains_key(&map)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn states_are_the_headers() {
-        use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-        assert_eq!((ZBufferMode::Disabled as u32, ZBufferMode::TestOnly as u32), (0, 2));
-        assert_eq!(CompareFunction::LessEqual as u32, 2);
-        assert_eq!(CullMode::None as u32, 0);
-        assert_eq!((BlendFactor::SrcAlpha as u32, BlendFactor::InvSrcAlpha as u32), (4, 5));
-    }
-}

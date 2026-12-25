@@ -950,7 +950,7 @@ pub fn built_in_campaign(name: &[u8]) -> u32 {
 /// catalog is fixed for the process, so there is nothing to keep.
 fn built_in_checksum(string: u16) -> u32 {
     ee_base::util::strings::resource_string(string)
-        .map_or(1, |text| crate::gamecpp::startup::startup_strtoul(text.as_bytes()) as u32)
+        .map_or(1, |text| crate::gamecpp::startup::startup_strtoul(text.as_bytes()))
 }
 
 #[cfg(test)]

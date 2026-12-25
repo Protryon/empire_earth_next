@@ -97,12 +97,8 @@ pub trait Host: Send + Sync + 'static {
     fn select_event(&self, socket: Sock, event: &Event) -> SocketResult;
     /// This machine's name.
     fn host_name(&self) -> Option<Vec<u8>>;
-    /// A host name's IPv4 addresses (the text up to a NUL); empty when it has none.
+    /// The IPv4 addresses of a host name, or the dotted address that the text is; empty when it has none.
     fn resolve_ipv4(&self, name: &[u8]) -> Vec<Ipv4Addr>;
-    /// The name of an address; None when it has none.
-    fn reverse_lookup(&self, address: Ipv4Addr) -> Option<Vec<u8>>;
-    /// A dotted address (`inet_addr`); None when the text is not one.
-    fn parse_ipv4(&self, text: &[u8]) -> Option<Ipv4Addr>;
     fn adapters(&self, max: u32) -> Vec<Adapter>;
     fn time_ms(&self) -> u32;
     fn port_offset(&self) -> i32;
@@ -149,12 +145,6 @@ impl<H: Host + ?Sized> Host for Box<H> {
     }
     fn resolve_ipv4(&self, name: &[u8]) -> Vec<Ipv4Addr> {
         (**self).resolve_ipv4(name)
-    }
-    fn reverse_lookup(&self, address: Ipv4Addr) -> Option<Vec<u8>> {
-        (**self).reverse_lookup(address)
-    }
-    fn parse_ipv4(&self, text: &[u8]) -> Option<Ipv4Addr> {
-        (**self).parse_ipv4(text)
     }
     fn adapters(&self, max: u32) -> Vec<Adapter> {
         (**self).adapters(max)

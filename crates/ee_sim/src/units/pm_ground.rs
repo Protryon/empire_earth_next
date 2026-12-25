@@ -16,6 +16,7 @@
 )]
 
 use crate::unit_ids::EEUnitCategory;
+use crate::world::unit_fields::TurnOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
 use ee_data::known;
@@ -784,11 +785,11 @@ pub(crate) fn circling_turn(
     let stats = c.h.stats(u.obj, sim_world);
     let (accel, max) = (stats.angular_acceleration, stats.max_angular_velocity);
     let (state, rate) = read_cx(c, u, |cx| (cx.current_physics_order, cx.angular_velocity.yaw), sim_world);
-    if state == 5 {
+    if state == TurnOrder::Ahead {
         return turn_toward_base(c, u, from, to, facing, sim_world);
     }
     let current = heading(&c.h.location(u.obj, sim_world));
-    let new = if state == 0 {
+    let new = if state == TurnOrder::Left {
         let mut new = rate - accel * step;
         if new < -max {
             new = -max;

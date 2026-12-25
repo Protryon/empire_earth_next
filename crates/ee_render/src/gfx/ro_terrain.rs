@@ -1,8 +1,5 @@
-//! The terrain's render object (`src/Empire Earth/Graphics Thread/EEROTerrain.cpp`, vtable 0x441b7c): its media
-//! (`CreateSkyModel` 0x512e7f with `CreateStarModels` 0x5126ce and `CreateCloudModel` 0x512bc4; `ReleaseSkyModels`
-//! 0x5138d2: the sky's and the area effects' textures), the frame's fog and cloud offset (`FrameStarting` 0x512638's
-//! `UpdateSkyColors` 0x513ebd and `UpdateCloudLayer` 0x51396f) and the sky's meshes. The sky, the terrain, its
-//! highlights, grid and lines are drawn by the renderer's sky and terrain passes.
+//! The sky's media (the dome's, the stars' and the clouds' textures), the frame's fog and cloud offset and the sky's
+//! meshes. The sky, the terrain, its highlights, grid and lines are drawn by the renderer's sky and terrain passes.
 //!
 //! Drawn only (the renderer's thread).
 
@@ -18,18 +15,18 @@ use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, Sk
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::{TextureId, TextureStage};
 
-/// `kHighlightOpacity` (0x441418): the editor brush's highlight.
+/// `kHighlightOpacity`: the editor brush's highlight.
 pub const HIGHLIGHT_OPACITY: f32 = 0.5;
-/// `kEEROTerrainStarU` (0x441428): the star texture's repeat.
+/// `kEEROTerrainStarU`: the star texture's repeat.
 const STAR_U: f32 = 6.0;
-/// `kSkyRearClipping` (0x441b94): the sky's rear clipping distance.
+/// `kSkyRearClipping`: the sky's rear clipping distance.
 const SKY_REAR_CLIPPING: f32 = 20000.0;
 
-/// The cloud layer's ten triangles (0x44142c).
+/// The cloud layer's ten triangles.
 const CLOUD_INDICES: [u32; 30] =
     [0, 1, 4, 4, 1, 5, 2, 0, 6, 6, 0, 4, 3, 2, 7, 7, 2, 6, 1, 3, 5, 5, 3, 7, 4, 5, 6, 6, 5, 7];
 
-/// The sky dome's 36 triangles (0x441524).
+/// The sky dome's 36 triangles.
 const SKY_INDICES: [u32; 108] = [
     0, 1, 5, 0, 5, 4, 4, 5, 9, 4, 9, 8, 8, 9, 13, 8, 13, 12, 12, 13, 17, 12, 17, 16, 1, 2, 6, 1, 6, 5, 5, 6, 10, 5, 10,
     9, 9, 10, 14, 9, 14, 13, 13, 14, 18, 13, 18, 17, 2, 3, 7, 2, 7, 6, 6, 7, 11, 6, 11, 10, 10, 11, 15, 10, 15, 14, 14,
@@ -41,7 +38,7 @@ const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
     EeGfxColor { red, green, blue }
 }
 
-/// The sky colours: 17 times of day by 4 bands (0x4416d4; `gSkyColors` 0x5290b0 was its copy).
+/// The sky colours: 17 times of day by 4 bands.
 pub(crate) const SKY_COLORS: [EeGfxColor; 68] = {
     let dawn = c(0.773, 0.255, 0.051);
     let day = c(0.698, 0.894, 0.984);

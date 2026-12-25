@@ -82,8 +82,8 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn wait_any_real(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny {
         self.wait_any(events, timeout)
     }
-    /// `SetPriority(TimeCritical)`
-    fn thread_priority(&self, t: &Self::Thread);
+    /// The calling thread runs at time-critical priority.
+    fn time_critical(&self);
 
     /// `Connect(name, host, address, 2, event, out, timeout)`
     fn connect(&self, name: &[u8], event: &Self::Event, timeout: u32) -> Result<Self::Connection, ProtocolError>;
@@ -341,7 +341,10 @@ impl<H: ClientHost> Client<H> {
         let body = |run: fn(&Self), waited_for: fn(&Events<H::Event>) -> Vec<&H::Event>| {
             let (me, lost) = (Arc::clone(self), Arc::clone(self));
             thread_body(
-                move || run(&me),
+                move || {
+                    me.host.time_critical();
+                    run(&me);
+                },
                 move || waited_for(&lost.events).into_iter().for_each(|e| lost.host.event_set(e)),
             )
         };
@@ -354,8 +357,6 @@ impl<H: ClientHost> Client<H> {
         let t = self.host.thread_new(THREAD_CL_RECEIVE, "CommRecv", receive);
         self.verify(t.is_some(), 1246);
         self.receive_thread.put(t);
-        self.main_thread.with(|t| self.host.thread_priority(t));
-        self.receive_thread.with(|t| self.host.thread_priority(t));
         self.host.event_wait(&self.events.main_started, None);
         self.host.event_wait(&self.events.receive_started, None);
     }

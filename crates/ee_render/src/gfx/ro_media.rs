@@ -27,9 +27,9 @@ pub struct SceneMedia {
     pub(crate) shadow_model: Option<BuiltModelId>,
 }
 
-/// A kept model as the draws name it (none: `EeGfxModel::NULL`).
+/// A kept model as the draws name it (none: `EeGfxModel::None`).
 pub(crate) fn model(kept: Option<BuiltModelId>) -> EeGfxModel {
-    kept.map_or(EeGfxModel::NULL, EeGfxModel::Built)
+    kept.map_or(EeGfxModel::None, EeGfxModel::Built)
 }
 
 /// A model to keep (a built one; any other keeps none).

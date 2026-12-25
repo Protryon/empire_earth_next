@@ -5,6 +5,7 @@ use crate::ids::ClassId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::world::unit_fields::TurnOrder;
 use ee_data::known;
 
 #[cfg(not(test))]
@@ -655,7 +656,7 @@ impl ActionReads<'_> {
     /// a random side to circle (`gPhysics->GetRandom() < 0.5f`: order 0, else 1)
     fn random_side(&mut self, sim_world: &mut crate::World) -> bool {
         let Some(draw) = self.random(sim_world) else { return false };
-        self.set_physics_order(if draw < 0.5 { 0 } else { 1 }, sim_world);
+        self.set_physics_order(super::cls_carrier::CircleSide::from_draw(draw).turn(), sim_world);
         true
     }
     /// a goal other than exploring dropped (`ClearGoals(0)`)
@@ -884,7 +885,7 @@ fn air_animal(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
             u.reset_flight_motion(sim_world);
         }
         EEUnitActionID::kActionTakeoff => {
-            u.set_physics_order(5, sim_world);
+            u.set_physics_order(TurnOrder::Ahead, sim_world);
             u.return_to_airport(sim_world);
             u.replenish_flight(sim_world);
         }
@@ -961,7 +962,7 @@ fn landable(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
             u.secondary_target(sim_world);
         }
         EEUnitActionID::kActionTakeoff => {
-            u.set_physics_order(5, sim_world);
+            u.set_physics_order(TurnOrder::Ahead, sim_world);
             u.takeoff(sim_world);
         }
         EEUnitActionID::kActionRequestLanding => {
@@ -990,7 +991,7 @@ fn landable(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
                     u.bomber_ground_goal(sim_world);
                 }
             }
-            u.set_physics_order(5, sim_world);
+            u.set_physics_order(TurnOrder::Ahead, sim_world);
             base(u, sim_world);
         }
         EEUnitActionID::kActionRunFromAttacker => {
@@ -1044,7 +1045,7 @@ fn airplane(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         }
         EEUnitActionID::kActionCircleAirtrafficController => {
             u.set_physics_action(0, sim_world);
-            u.set_physics_order(0, sim_world);
+            u.set_physics_order(TurnOrder::Left, sim_world);
             u.arrived_cleared(sim_world);
         }
         EEUnitActionID::kActionSendParatrooperPlaneOffMap => {
