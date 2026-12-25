@@ -1,5 +1,6 @@
 use super::*;
 use crate::astar::machine::test_step;
+use crate::astar::search_note::NoteKind;
 use crate::game_ids::TerrainType;
 use crate::ids::ClassId;
 use crate::unit_ids::EEUnitActionID;
@@ -207,11 +208,17 @@ fn the_step_blockers_at_sea_and_in_space() {
 fn a_quiet_view_notes_nothing_a_loud_one_notes_its_answer() {
     let mut quiet = EeAStarWorldView { map: None, quiet: true, ..Default::default() };
     let mut loud = EeAStarWorldView { map: None, quiet: false, ..Default::default() };
-    assert_eq!(note(&mut quiet, Question::Terrain, 1, 2, 5, 0, 0), 5);
-    assert_eq!(note(&mut loud, Question::FirstBlocker, 3, 4, 1, 9, 2), 1);
+    quiet.record(Answer::Terrain([1, 2], TerrainType::new(5)));
+    let blocker = EeAStarBlocker {
+        unit_id: Some(SavedUnitId::new(9)),
+        player_id: PlayerId::new(2).unwrap(),
+        is_gate: true,
+        is_wall: false,
+    };
+    loud.record(Answer::FirstBlocker([3, 4], Some(blocker)));
     assert!(quiet.notes.take().is_empty());
     let notes = loud.notes.take();
-    assert_eq!(notes, vec![(NoteKind::View, [Question::FirstBlocker as i32, 3, 4, 9, 2], 1)]);
+    assert_eq!(notes, vec![(NoteKind::View, [18, 3, 4, 9, 2], 1), (NoteKind::View, [18, 3, 4, 0, 0], 1)]);
 }
 
 #[test]
@@ -255,9 +262,9 @@ fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
     assert_eq!(
         search.notes.take(),
         vec![
-            (NoteKind::View, [Question::CanEnter as i32, 3, 4, 1, 0], 0),
-            (NoteKind::View, [Question::ModifierCost as i32, 3, 4, 2, 3], 14),
-            (NoteKind::View, [Question::ModifierCost as i32, 3, 4, 1, 2], 14),
+            (NoteKind::View, [32, 3, 4, 1, 0], 0),
+            (NoteKind::View, [33, 3, 4, 2, 3], 14),
+            (NoteKind::View, [33, 3, 4, 1, 2], 14),
         ]
     );
 }
@@ -298,4 +305,32 @@ fn a_blocking_unit_without_a_saved_number_keeps_its_player() {
     assert!(tile.blocks_area());
     assert_eq!(blocker.unit_id, None);
     assert_eq!(blocker.player_id.raw(), 16);
+}
+
+#[test]
+fn search_records_distinguish_missing_walkers_from_missing_blockers_and_keep_both_area_rows() {
+    let mut view = EeAStarWorldView { quiet: false, ..Default::default() };
+    let info =
+        EeAStarPathAreaInfo { found: true, id: 15, continent_id: 8, kind: Some(crate::astar::kinds::TileKind::Forest) };
+    view.record(Answer::PathAreaAt([-3, 2], info));
+    view.record(Answer::PathArea(23, info));
+    view.record(Answer::FirstBlocker([-3, 2], None));
+    view.record(Answer::FormationRank(None, 4));
+    view.record(Answer::RankProbe([-3, 2], Some(SavedUnitId::new(0xff00_0002)), 8, true));
+    view.record(Answer::ChokeTile(33, Some(0)));
+    view.record(Answer::ChokeTile(33, None));
+    assert_eq!(
+        view.notes.take(),
+        vec![
+            (NoteKind::View, [11, -3, 2, 15, 8], 1),
+            (NoteKind::View, [11, -3, 2, 0, 0], 4),
+            (NoteKind::View, [12, 23, 0, 8, 4], 15),
+            (NoteKind::View, [18, -3, 2, -1, 0], 0),
+            (NoteKind::View, [18, -3, 2, 0, 0], 0),
+            (NoteKind::View, [29, 0, 0, 0, 0], 4),
+            (NoteKind::View, [31, -3, 2, -16777214, 8], 1),
+            (NoteKind::View, [14, 33, 0, 0, 0], 1),
+            (NoteKind::View, [14, 33, 0, 0, 0], 0),
+        ]
+    );
 }
