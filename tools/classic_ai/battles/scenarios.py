@@ -147,9 +147,9 @@ class Battle:
             raise ValueError("starting epoch does not support these troops")
         if self.defense.count(BARRACKS) > 1 or not set(self.defense)-{*WALLS, BARRACKS}:
             raise ValueError("expected an armed defense and at most one rear objective")
-        if self.order not in ("classic", "rush", "pilot") or self.response not in ("classic", "defend", "hunt", "trial", *WINGS):
+        if self.order not in ("classic", "rush", "pilot", "groups") or self.response not in ("classic", "defend", "hunt", "trial", *WINGS):
             raise ValueError("unsupported orders")
-        if self.order == "pilot" and self.response == "trial":
+        if self.order in ("pilot", "groups") and self.response == "trial":
             raise ValueError("change only one controller per test")
         if sum(u in TOWERS for u in self.defense) > 3 or sum(u in WALLS for u in self.defense) > 11:
             raise ValueError("fort too large")

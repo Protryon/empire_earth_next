@@ -155,10 +155,10 @@ def schedule(args):
                 if case.response != "hunt":
                     continue
                 pair.append(replace(case, response="trial"))
-            elif args.trial_siege:
+            elif args.trial_siege or args.trial_groups:
                 if case.order != "classic":
                     continue
-                pair.append(replace(case, order="pilot"))
+                pair.append(replace(case, order="pilot" if args.trial_siege else "groups"))
             for b in pair:
                 games.append(b)
                 if args.both_seats:
@@ -169,18 +169,21 @@ def schedule(args):
 def play(args):
     games = schedule(args)
     if not games:
-        raise ValueError("empty schedule, expected a hunt response for militia or a classic order for siege")
+        raise ValueError("empty schedule, expected a hunt response for militia or a classic order for siege or groups")
     if any(b.response == "trial" for b in games) != bool(args.trial_militia):
         raise ValueError("a trial case requires its private militia module")
     if any(b.order == "pilot" for b in games) != bool(args.trial_siege):
         raise ValueError("a pilot order requires its private siege module")
+    if any(b.order == "groups" for b in games) != bool(args.trial_groups):
+        raise ValueError("a groups order requires its private groups module")
     args.out = args.out.resolve()
     args.out.mkdir(parents=True)
     dump(args.out / "cases.json", [b.record() for b in games])
     jobs = min(args.jobs, len(games))
     # Freeze the controller for the entire suite, including later batches.
     args.controller = {name: (HERE / name).read_bytes() for name in ("engagement.lua", "wings.lua")}
-    for name, path in (("trial_militia.lua", args.trial_militia), ("trial_siege.lua", args.trial_siege)):
+    for name, path in (("trial_militia.lua", args.trial_militia), ("trial_siege.lua", args.trial_siege),
+                       ("trial_groups.lua", args.trial_groups)):
         if path:
             args.controller[name] = path.read_bytes()
             (args.out / name).write_bytes(args.controller[name])
@@ -217,6 +220,7 @@ def main():
     custom = p.add_mutually_exclusive_group()
     custom.add_argument("--trial-militia", type=Path, help="compare a trusted local militia.lua with Classic's hunt response")
     custom.add_argument("--trial-siege", type=Path, help="compare a trusted local siege.lua with Classic's attack orders")
+    custom.add_argument("--trial-groups", type=Path, help="use a trusted local groups.lua for the attacking group only")
     p.add_argument("--exe", type=Path, default=sim.DEFAULT_EXE)
     p.add_argument("--data", default="build/data-root")
     p.add_argument("--jobs", type=int, default=1)

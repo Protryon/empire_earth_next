@@ -101,16 +101,21 @@ local function enlist(m)
 end
 
 local function group(view, m, policy)
+    local orders = policy == "groups" and require("trial_groups") or G
+    local attack = policy == "classic" or policy == "rush" or policy == "pilot" or policy == "groups"
     if not m.group then
-        local hold = policy ~= "classic" and policy ~= "rush" and policy ~= "pilot"
-        local g = G.create(m.army, {role="army", task=hold and "defend" or "attack",
+        local hold = not attack
+        local g = orders.create(m.army, {role="army", task=hold and "defend" or "attack",
             x=hold and m.hx or m.gx, y=hold and m.hy or m.gy, radius=10, target=3-m.me,
             home_x=m.hx, home_y=m.hy})
         g.mission, g.phase, g.state = hold and 1 or 2, "task", "moving"
-        G.add(m.army, g, m.ids)
+        orders.add(m.army, g, m.ids)
         m.group = g.id
     end
+    -- The stock siege helpers import lib.groups. Keep their reservations
+    -- visible to the attacking controller during the same command pass.
     G.committed = {}
+    orders.committed = G.committed
     if policy == "hunt" or policy == "trial" then
         -- Use Classic's real anti-siege orders at the outpost. This
         -- fixture has no reinforcements, so offer no recruitment options.
@@ -121,12 +126,12 @@ local function group(view, m, policy)
         for _, id in ipairs(ai.keys(fighting)) do
             if view.time < fighting[id] then G.committed[id] = true end
         end
-    elseif policy ~= "classic" and policy ~= "rush" and policy ~= "pilot" and policy ~= "defend" then
+    elseif not attack and policy ~= "defend" then
         R.begin_step(view)
         require("wings").step(view, m, policy, G.committed)
     end
     local siege = policy == "pilot" and require("trial_siege") or S
-    G.step(view, m.army, 0, true, policy ~= "rush" and siege)
+    orders.step(view, m.army, 0, true, policy ~= "rush" and siege)
 end
 
 function M.step(view, m)

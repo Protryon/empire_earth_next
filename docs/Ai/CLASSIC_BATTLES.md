@@ -133,7 +133,10 @@ python3 -IB "$b"/report.py "$out/fuzz" --orders rush classic --metrics clear gun
 `cases.json` is the complete input. Edit a copy to reduce a failing
 case and pass it to `--replay`. `--trial-siege FILE` pairs Classic
 with a trusted local replacement for `siege.lua` on the attacking
-side. `--trial-militia FILE` does the same for `militia.lua` on the
+side. Use `--trial-groups FILE` to try a change in the attacking
+`lib/groups.lua` with the regular siege controller and its reservations.
+Compare that pair with `--orders classic groups`. Each run changes one
+controller. `--trial-militia FILE` does the same for `militia.lua` on the
 defending side in a suite with a `hunt` response. The runner records
 the module bytes. Supply the module again when replaying a trial.
 Keep the original executable, AI checkout and data for a literal

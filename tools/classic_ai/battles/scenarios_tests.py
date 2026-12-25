@@ -136,9 +136,11 @@ class Tables(unittest.TestCase):
 
     def test_trials_produce_pairs_in_both_seats_and_leave_the_other_controller_alone(self):
         for module, suite, axis, orders in (("militia", "relief", "response", ("hunt", "trial")),
-                                             ("siege", "breach", "order", ("classic", "pilot"))):
+                                             ("siege", "breach", "order", ("classic", "pilot")),
+                                             ("groups", "breach", "order", ("classic", "groups"))):
             args = SimpleNamespace(replay=None, seeds=[1843], suite=suite, draws=1, both_seats=True,
-                                   trial_militia=module=="militia", trial_siege=module=="siege")
+                                   trial_militia=module=="militia", trial_siege=module=="siege",
+                                   trial_groups=module=="groups")
             games = run.schedule(args)
             self.assertTrue(games)
             for i in range(0, len(games), 4):
@@ -148,6 +150,10 @@ class Tables(unittest.TestCase):
                 self.assertEqual(c, replace(a, **{axis:orders[1]}))
                 self.assertEqual(d, replace(c, seat=2))
                 self.assertEqual(tuple(c.slots()), tuple(a.slots()))
+
+    def test_keep_attacking_group_and_defensive_militia_trials_separate(self):
+        with self.assertRaisesRegex(ValueError, "one controller"):
+            s.Battle("two", 1, (s.PIKE,), (s.HORSE,), order="groups", response="trial")
 
     def test_damage_is_the_target_family_column_for_the_attackers_ammunition(self):
         self.assertEqual(s.matchup(s.PIKE, s.HORSE)["family_pct"], 140)

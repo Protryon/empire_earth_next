@@ -1,0 +1,11 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -1004,7 +1004,7 @@
+             if h and h.task == g.task and M.committed[u.id] and h.waiting[u.id] and g.aims[h.gun] then
+                 M.committed[h.gun] = true
+             end
+-            if g.aims[u.id] == nil then
++            if g.aims[u.id] == nil and not M.committed[u.id] then
+                 others = true
+             end
+         end

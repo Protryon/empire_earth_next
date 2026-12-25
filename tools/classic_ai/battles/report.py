@@ -29,7 +29,7 @@ def read(roots):
         for key in ("exe", "overlay", "seconds", "arena"):
             if settings.setdefault(key, meta[key]) != meta[key]:
                 raise ValueError(f"different {key} across runs")
-        for name in ("economy.civ", "engagement.lua", "wings.lua", "trial_militia.lua", "trial_siege.lua"):
+        for name in ("economy.civ", "engagement.lua", "wings.lua", "trial_militia.lua", "trial_siege.lua", "trial_groups.lua"):
             digest = meta["harness"].get(name)
             if settings.setdefault(name, digest) != digest:
                 raise ValueError(f"different {name} across runs")
