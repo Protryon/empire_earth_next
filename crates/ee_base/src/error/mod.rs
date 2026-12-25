@@ -147,8 +147,8 @@ pub fn verify_report(file: &[u8], line: u32, expression: &[u8]) -> Option<Vec<u8
     Some(text)
 }
 
-/// `ESVerify`: reports a failed verification on stderr, breaks into the debugger and aborts the process; a failure
-/// while one is being reported is ignored (returns).
+/// `ESVerify`: reports a failed verification on stderr and aborts the process, where a debugger stops too; a
+/// failure while one is being reported is ignored (returns).
 pub fn verify_bytes(file: &[u8], line: u32, expression: &[u8]) {
     let Some(report) = verify_report(file, line, expression) else { return };
     use std::io::Write;
@@ -156,24 +156,12 @@ pub fn verify_bytes(file: &[u8], line: u32, expression: &[u8]) {
     let _ = err.write_all(&report);
     let _ = err.write_all(b"\n");
     let _ = err.flush();
-    breakpoint();
     std::process::abort();
 }
 
 /// Safe `&str` wrapper around [`verify_bytes`].
 pub fn verify(file: &str, line: u32, expression: &str) {
     verify_bytes(file.as_bytes(), line, expression.as_bytes());
-}
-
-/// The original's `__debugbreak` (`int3`): a debugger stops here; without one the process ends.
-fn breakpoint() {
-    // SAFETY: a breakpoint trap; no memory or register is touched.
-    unsafe {
-        #[cfg(target_arch = "x86_64")]
-        std::arch::asm!("int3");
-        #[cfg(target_arch = "aarch64")]
-        std::arch::asm!("brk #0xf000");
-    }
 }
 
 #[cfg(test)]

@@ -284,11 +284,9 @@ impl<H: Host> Tcp<H> {
         let _ = self.host.select_event(socket, event);
     }
 
-    /// The first address of a machine's name, else (a dotted address whose machine has a name) that address:
-    /// gethostbyname, else inet_addr + gethostbyaddr.
+    /// The first address of a machine's name, or the dotted address that it is.
     fn resolve_address(&self, name: &[u8]) -> Option<Ipv4Addr> {
-        let named = self.host.resolve_ipv4(name).first().copied();
-        named.or_else(|| self.host.parse_ipv4(name).filter(|&parsed| self.host.reverse_lookup(parsed).is_some()))
+        self.host.resolve_ipv4(name).first().copied()
     }
 
     /// The index of an adapter's IP in the local host's address list (0 when not found).
@@ -437,14 +435,7 @@ impl<H: Host> Tcp<H> {
     pub fn send_single(&self, host_name: &[u8], port: u16, data: &[u8]) -> Status {
         let Ok(socket) = self.host.open() else { return Ok(()) };
         let mut result = Ok(());
-        let mut addresses = self.local_addresses(host_name);
-        if addresses.is_empty() {
-            if let Some(parsed) = self.host.parse_ipv4(host_name) {
-                if self.host.reverse_lookup(parsed).is_some() {
-                    addresses.push(parsed);
-                }
-            }
-        }
+        let addresses = self.local_addresses(host_name);
         let mut to = ANY;
         if !addresses.is_empty() {
             // the index comes from the local host's list; an address the remote list lacks is 0

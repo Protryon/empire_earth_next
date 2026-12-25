@@ -12,7 +12,9 @@
 //! function reads and waits in real time.
 
 use crate::plat_core::sim_clock;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::convert::Infallible;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// `DateTime`: local date and time fields.
@@ -153,20 +155,8 @@ pub fn local_time() -> DateTime {
 
 // ---- system timers
 
-#[derive(Debug)]
-struct TimerShared {
-    running: Mutex<bool>,
-    wake: Condvar,
-}
-
-impl TimerShared {
-    fn lock(&self) -> MutexGuard<'_, bool> {
-        self.running.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// The waits of a timer longer than this are made on a condition variable (woken by a stop) up to this much before
-/// the deadline, the rest by a precise sleep: a condition variable's timeout on Windows is in whole milliseconds at
+/// The waits of a timer longer than this are made on a channel (woken by the timer's end) up to this much before
+/// the deadline, the rest by a precise sleep: a wait's timeout on Windows is in whole milliseconds at
 /// the scheduler's resolution (15.6 ms without [`begin_period`]), and a scaled timer's period may be well under a
 /// millisecond.
 const PRECISE_SLEEP: Duration = Duration::from_millis(16);
@@ -188,68 +178,48 @@ fn real_interval(interval: Duration) -> Duration {
     sim_clock::scale().map_or(interval, |scale| scale.real_duration(interval))
 }
 
-/// A system timer: runs its action periodically, keeping its phase, on a thread of its own until stopped or dropped.
-/// An action in progress when the timer is stopped runs to its end; none starts after [`SystemTimer::stop`] returns.
+/// A system timer: runs its action periodically, keeping its phase, on a thread of its own until it is dropped. An
+/// action in progress then runs to its end.
 #[derive(Debug)]
 pub struct SystemTimer {
-    shared: Arc<TimerShared>,
+    /// Nothing is ever sent: the thread ends when this goes.
+    _running: Sender<Infallible>,
 }
 
 impl SystemTimer {
     /// Starts a timer that first fires `interval` from now (at least 1 ms; of the harness clock when a factor is
     /// set) -> the error of the thread's creation.
     pub fn start(interval: Duration, action: impl FnMut() + Send + 'static) -> std::io::Result<SystemTimer> {
-        let shared = Arc::new(TimerShared { running: Mutex::new(true), wake: Condvar::new() });
+        let (running, ended) = std::sync::mpsc::channel();
         let period = real_interval(interval);
         let deadline = Instant::now() + period;
-        let theirs = Arc::clone(&shared);
-        std::thread::Builder::new().name("timer".into()).spawn(move || run(&theirs, deadline, period, action))?;
-        Ok(SystemTimer { shared })
-    }
-
-    /// Stops the timer -> false when it was stopped before.
-    pub fn stop(&self) -> bool {
-        let was = std::mem::replace(&mut *self.shared.lock(), false);
-        self.shared.wake.notify_all();
-        was
-    }
-
-    /// The timer will fire again.
-    pub fn is_running(&self) -> bool {
-        *self.shared.lock()
+        std::thread::Builder::new().name("timer".into()).spawn(move || run(&ended, deadline, period, action))?;
+        Ok(SystemTimer { _running: running })
     }
 }
 
-impl Drop for SystemTimer {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-/// Waits until `deadline` -> false when the timer stopped meanwhile.
-fn wait_until(shared: &TimerShared, deadline: Instant) -> bool {
-    let mut running = shared.lock();
+/// Waits until `deadline` -> false when the timer has ended meanwhile.
+fn wait_until(ended: &Receiver<Infallible>, deadline: Instant) -> bool {
     loop {
-        if !*running {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left > PRECISE_SLEEP {
+            if ended.recv_timeout(left - PRECISE_SLEEP) == Err(RecvTimeoutError::Disconnected) {
+                return false;
+            }
+            continue;
+        }
+        if ended.try_recv() == Err(TryRecvError::Disconnected) {
             return false;
         }
-        let now = Instant::now();
-        if now >= deadline {
+        if left.is_zero() {
             return true;
         }
-        let left = deadline - now;
-        if left > PRECISE_SLEEP {
-            running = shared.wake.wait_timeout(running, left - PRECISE_SLEEP).unwrap_or_else(PoisonError::into_inner).0;
-        } else {
-            drop(running);
-            std::thread::sleep(left);
-            running = shared.lock();
-        }
+        std::thread::sleep(left);
     }
 }
 
-fn run(shared: &TimerShared, mut deadline: Instant, period: Duration, mut action: impl FnMut()) {
-    while wait_until(shared, deadline) {
+fn run(ended: &Receiver<Infallible>, mut deadline: Instant, period: Duration, mut action: impl FnMut()) {
+    while wait_until(ended, deadline) {
         action();
         deadline = next_due(deadline, period, Instant::now());
     }
@@ -260,6 +230,7 @@ mod tests {
     use super::*;
     use crate::ts::Event;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
 
     #[test]
     fn periodic_due_times_keep_their_phase_without_catch_ups() {
@@ -350,14 +321,13 @@ mod tests {
             let start = Instant::now(); // before the timer's start, as the periodic callback test's
             let timer = SystemTimer::start(Duration::from_millis(25), tick).unwrap();
             wait_until_true(20_000, || ticks.load(Ordering::SeqCst) >= 40);
-            assert!(timer.stop());
+            drop(timer);
             let real = real_ms(start);
             let count = ticks.load(Ordering::SeqCst);
             assert!(count >= 40, "{count} ticks in {real} real ms");
             assert!(u128::from(count) <= real * 2 + 20, "{count} ticks in {real} real ms: faster than the factor");
             std::thread::sleep(Duration::from_millis(30));
             assert!(ticks.load(Ordering::SeqCst) - count <= 1, "stopped");
-            assert!(!timer.stop());
         });
     }
 
@@ -400,24 +370,22 @@ mod tests {
     }
 
     #[test]
-    fn periodic_callback_timers_tick_until_stopped() {
+    fn periodic_callback_timers_tick_until_dropped() {
         let _guard = crate::plat_core::test_globals();
         let (ticks, tick) = counter();
         // the real time from before the timer's start: this thread may lose the CPU for many periods between the
         // start's return and its next statement, and those ticks counted against a later start ("45 ticks in 120 ms")
         let start = Instant::now();
         let timer = SystemTimer::start(Duration::from_millis(10), tick).unwrap();
-        assert!(timer.is_running());
         wait_until_true(20_000, || ticks.load(Ordering::SeqCst) >= 5);
         sleep(100); // keeps ticking (about 10 more periods)
-        assert!(timer.stop());
+        drop(timer);
         let real = real_ms(start);
         let count = ticks.load(Ordering::SeqCst);
         // at least the 5 waited for, at most one a period of 10 ms (the start's tick and slack: 2x + 5)
         assert!(count >= 5 && u128::from(count) <= real / 5 + 5, "{count} ticks in {real} ms");
         sleep(60);
         assert!(ticks.load(Ordering::SeqCst) - count <= 1, "stopped (one may have been in flight)");
-        assert!(!timer.stop(), "not a running timer any more");
     }
 
     #[test]
@@ -429,12 +397,13 @@ mod tests {
     }
 
     #[test]
-    fn a_long_timer_stops_at_once() {
-        // the timer's thread waits on the condition variable and ends with the stop, long before its deadline
+    fn a_long_timer_ends_at_once() {
+        // the timer's thread waits on the channel and ends with the timer, long before its deadline
         let (ticks, tick) = counter();
         let timer = SystemTimer::start(Duration::from_secs(3600), tick).unwrap();
-        assert!(timer.stop());
-        assert!(!timer.is_running());
+        assert_eq!(Arc::strong_count(&ticks), 2, "the timer's thread has the action");
+        drop(timer);
+        wait_until_true(20_000, || Arc::strong_count(&ticks) == 1);
         assert_eq!(ticks.load(Ordering::SeqCst), 0);
     }
 

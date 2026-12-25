@@ -127,8 +127,8 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn wait_any_real(&self, events: &[&Self::Event], timeout: Option<Duration>) -> WaitAny {
         self.wait_any(events, timeout)
     }
-    /// `SetPriority(TimeCritical)`
-    fn thread_priority(&self, t: &Self::Thread);
+    /// The calling thread runs at time-critical priority.
+    fn time_critical(&self);
     /// `PlatSleep(ms)`
     fn sleep(&self, ms: u32);
     /// `SIM_MODE` (TEST ONLY: the headless simulation's physics thread sends the ticks)
@@ -1272,7 +1272,10 @@ impl<H: ServerHost> Server<H> {
         let body = |run: fn(&Self), waited_for: fn(&Events<H::Event>) -> [&H::Event; 2]| {
             let (me, lost) = (Arc::clone(self), Arc::clone(self));
             thread_body(
-                move || run(&me),
+                move || {
+                    me.host.time_critical();
+                    run(&me);
+                },
                 move || waited_for(&lost.events).into_iter().for_each(|e| lost.host.event_set(e)),
             )
         };
@@ -1286,8 +1289,6 @@ impl<H: ServerHost> Server<H> {
             self.verify(t.is_some(), line);
             slot.put(t);
         }
-        self.main_thread.with(|t| self.host.thread_priority(t));
-        self.send_thread.with(|t| self.host.thread_priority(t));
         self.host.event_wait(&self.events.main_started, None);
         self.host.event_wait(&self.events.send_started, None);
     }
