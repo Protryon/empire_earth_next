@@ -5,9 +5,6 @@
 //! Golden: `tests/util/util_golden.cpp` (deleted) traced the original units (`golden_util.txt`, replayed by
 //! `golden.rs`).
 
-// `c_long`/`c_ulong` are the build's `long`: 32 bits on Windows, 64 on LP64, so their casts are needed on one of them
-#![allow(clippy::unnecessary_cast)]
-
 pub mod fp;
 pub mod fractal;
 #[cfg(test)]
