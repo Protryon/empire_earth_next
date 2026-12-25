@@ -1,6 +1,5 @@
 //! Live settings controls and engine actions for the iced settings screen.
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use crate::iced_ui::with_settings;
@@ -37,14 +36,9 @@ macro_rules! settings_fields {
     };
 }
 
-thread_local! {
-    /// The form's state (the UI thread's; borrowed only around its own reads and writes).
-    static SETTINGS: RefCell<SettingsForm> = const { RefCell::new(SettingsForm::new()) };
-}
-
 /// Whether the settings form was opened from an active game (`SettingsForm::in_game`).
 pub(crate) fn is_in_game() -> bool {
-    SETTINGS.with_borrow(|state| state.in_game)
+    with_settings(|m| m.form.in_game)
 }
 
 /// Keep the catalog of the manager that started dispatch through any
@@ -69,7 +63,7 @@ impl SettingsSession {
 /// controls fired, each with its control as the event's entity.
 pub(crate) fn dispatch(event: SettingsEvent, sim_world: &mut ee_sim::World) {
     let mut host = SettingsSession::new();
-    SETTINGS.with(|state| crate::menu::settings_form::dispatch(&mut host, state, event, sim_world));
+    crate::menu::settings_form::dispatch(&mut host, event, sim_world);
     run_fired(&mut host, sim_world);
     if event == SettingsEvent::RestoreYes {
         crate::iced_ui::settings::defaults_restored(&mut host, is_in_game(), sim_world);
@@ -82,7 +76,7 @@ fn run_fired(host: &mut SettingsSession, sim_world: &mut ee_sim::World) {
     for _ in 0..FIRED_LIMIT {
         let Some((event, control)) = with_settings(|m| m.fired.pop_front()) else { break };
         let outer = with_settings(|m| m.entity.replace(control));
-        SETTINGS.with(|state| crate::menu::settings_form::dispatch(host, state, event, sim_world));
+        crate::menu::settings_form::dispatch(host, event, sim_world);
         with_settings(|m| m.entity = outer);
     }
 }
@@ -186,7 +180,7 @@ impl SettingsHost for SettingsSession {
     }
     fn output_devices(&mut self, _sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
         // port_show_audio fills the combo once. A later system query can have a different device order.
-        SETTINGS.with_borrow(|state| state.output_devices.clone())
+        self.with_form(|form| form.output_devices.clone())
     }
     fn combo_data(&mut self, control: SettingsId, line: u32) -> Vec<u8> {
         self.list_data(control, line)
@@ -282,6 +276,10 @@ impl SettingsHost for SettingsSession {
 }
 
 impl SettingsActions for SettingsSession {
+    fn with_form<R>(&mut self, f: impl FnOnce(&mut SettingsForm) -> R) -> R {
+        with_settings(|m| f(&mut m.form))
+    }
+
     fn rasterizer_name(&mut self, index: u32) -> Vec<u8> {
         game_texts::rasterizer_name(&mut Ffi, index)
     }
