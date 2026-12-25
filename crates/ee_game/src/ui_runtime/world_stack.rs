@@ -199,6 +199,10 @@ mod tests {
     use super::*;
     use crate::iced_ui::ScreenId;
 
+    // World forms belong to the test thread, but the iced mailbox shares one menu stack.
+    // Keep each navigation sequence together, including the final pop.
+    static MENU_STACK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn on_stack(form: Option<FormKey>) -> bool {
         stacked_forms().iter().any(|f| Some(f.key()) == form)
     }
@@ -256,6 +260,7 @@ mod tests {
     #[test]
     fn the_loading_screen_replaces_the_world_form_and_the_screens_over_it() {
         use crate::iced_ui::{current_form_is, nav_pop, nav_push};
+        let _guard = MENU_STACK.lock().unwrap();
         let sim_world = &mut ee_sim::World::new();
         let game = world_form::register(ScreenId::Hud);
         push(Some(game), sim_world);
@@ -273,6 +278,7 @@ mod tests {
     #[test]
     fn a_mods_form_goes_with_the_menu_under_it() {
         use crate::iced_ui::{close_top, nav_pop, nav_pop_mod_forms, nav_push, nav_top, navigate, ScreenId};
+        let _guard = MENU_STACK.lock().unwrap();
         let sim_world = &mut ee_sim::World::new();
         for screen in [ScreenId::GameTools, ScreenId::ModForm] {
             assert!(nav_push(screen, sim_world));
