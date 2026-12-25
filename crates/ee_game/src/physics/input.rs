@@ -91,14 +91,7 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                         }
                     }
                     Step::Log(framing) => {
-                        physics_log(
-                            &shared.log,
-                            frame,
-                            &input,
-                            game_time,
-                            u8::from(framing == Framing::Selection),
-                            sim_world,
-                        );
+                        physics_log(&shared.log, frame, &input, game_time, framing, sim_world);
                     }
                     Step::Execute(Framing::Command) if !nemsg::is_game(&input) => {
                         nemsg::execute(frame.owner, &input, &shared, sim_world);

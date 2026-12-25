@@ -5,8 +5,8 @@
 //! record (its members by wire index, ee_netmsg records.rs) and the units through the world views; it changes
 //! nothing. Names come from the player's own database. Only the completed line goes to the game.
 
-use crate::ids::ClassId;
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, PlayerId, SavedUnitId, TechnologyId};
+use crate::netmsg::batch::Framing;
 use std::collections::BTreeMap;
 
 use crate::message_ids::{GameMessageKind as Kind, MessageKind};
@@ -14,7 +14,7 @@ use crate::netmsg::records::record_member;
 use crate::world::{PlayerView, UnitView};
 
 /// The member reads the log makes: a record's bytes by wire index.
-pub trait OrderRecord {
+trait OrderRecord {
     fn bytes(&self, index: u32, size: usize) -> Option<&[u8]>;
     fn i32(&self, index: u32) -> i32 {
         self.bytes(index, 4).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -34,9 +34,9 @@ pub trait OrderRecord {
 }
 
 /// An `EEMRecord`'s `mRecord` of message type `kind`.
-pub struct Wire<'a> {
-    pub kind: Kind,
-    pub record: &'a [u8],
+struct Wire<'a> {
+    kind: Kind,
+    record: &'a [u8],
 }
 
 impl OrderRecord for Wire<'_> {
@@ -47,43 +47,53 @@ impl OrderRecord for Wire<'_> {
     }
 }
 
-/// What the log reads of the world.
-pub trait OrderWorld {
-    /// the class name of unit type `t` (`EECPNextClassName`)
-    fn class_name(&mut self, t: i64) -> String;
-    /// the technology's name (`EECPNextTechName`)
-    fn tech_name(&mut self, tech: TechnologyId) -> String;
-    /// unit `id`'s class type, owner id (0 none) and tile, when `gWorld.GetUnit(id)` has a unit with a class
-    fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)>;
-    /// the player's technology `tech`: Some(its class) when it makes a unit
-    fn makes_unit(&mut self, tech: TechnologyId) -> Option<i64>;
-    /// the group's units: (class type, id) for each, None where the unit or its class is missing
-    fn group_units(&mut self) -> Vec<Option<(i64, u64)>>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Target {
+    class: ClassId,
+    owner: Option<PlayerId>,
+    tile: (i64, i64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GroupUnit {
+    class: ClassId,
+    id: SavedUnitId,
+}
+
+/// Read the player's own names and active group at the point the message executes.
+trait OrderWorld {
+    fn class_name(&self, class: Option<ClassId>) -> String;
+    fn tech_name(&self, tech: TechnologyId) -> String;
+    fn target(&self, id: SavedUnitId) -> Option<Target>;
+    /// Training with no class still logs the missing class name.
+    fn trained_unit_name(&self, tech: TechnologyId) -> Option<String>;
+    /// Missing members keep their places in the count and the first 24 ids.
+    fn group_units(&self) -> Vec<Option<GroupUnit>>;
 }
 
 fn at(line: &mut String, x: f32, y: f32) {
     line.push_str(&format!(" at={},{}", x as i64, y as i64));
 }
 
-fn target(line: &mut String, w: &mut dyn OrderWorld, id: i32) {
-    let id = i64::from(id);
-    let t = if id > 0 { w.target(id) } else { None };
-    match t {
-        Some((class, player, x, y)) => {
-            let name = w.class_name(class);
+fn target(line: &mut String, w: &dyn OrderWorld, id: i32) {
+    let resolved = if id > 0 { w.target(SavedUnitId::new(id as u32)) } else { None };
+    match resolved {
+        Some(Target { class, owner, tile: (x, y) }) => {
+            let name = w.class_name(Some(class));
+            let player = owner.map_or(0, PlayerId::raw);
             line.push_str(&format!(" target={id}:{name}:p{player}@{x},{y}"));
         }
         None => line.push_str(&format!(" target={id}:-")),
     }
 }
 
-fn tech(line: &mut String, w: &mut dyn OrderWorld, tech: TechnologyId, verb: &mut &'static str) {
-    if let Some(class) = w.makes_unit(tech) {
+fn tech(line: &mut String, w: &dyn OrderWorld, tech: TechnologyId, verb: &mut &'static str) {
+    if let Some(name) = w.trained_unit_name(tech) {
         if *verb == "research" {
             *verb = "train";
         }
         line.push_str(" class=");
-        line.push_str(&w.class_name(class));
+        line.push_str(&name);
     } else {
         line.push_str(" tech=");
         line.push_str(&w.tech_name(tech));
@@ -91,18 +101,18 @@ fn tech(line: &mut String, w: &mut dyn OrderWorld, tech: TechnologyId, verb: &mu
 }
 
 /// `EEPhysicsLogUnits`: " units=<n> classes=<name>:<count>,... ids=<id>,..." (the first 24 ids, then ",...").
-pub fn units(w: &mut dyn OrderWorld) -> String {
+fn units(w: &dyn OrderWorld) -> String {
     let all = w.group_units();
     let mut classes: BTreeMap<Vec<u8>, i64> = BTreeMap::new();
     let mut ids = String::new();
     for (i, u) in all.iter().enumerate() {
-        let Some((class, id)) = *u else { continue };
-        *classes.entry(w.class_name(class).into_bytes()).or_insert(0) += 1;
+        let Some(GroupUnit { class, id }) = *u else { continue };
+        *classes.entry(w.class_name(Some(class)).into_bytes()).or_insert(0) += 1;
         if i < 24 {
             if !ids.is_empty() {
                 ids.push(',');
             }
-            ids.push_str(&id.to_string());
+            ids.push_str(&id.raw().to_string());
         } else if i == 24 {
             ids.push_str(",...");
         }
@@ -120,7 +130,7 @@ pub fn units(w: &mut dyn OrderWorld) -> String {
 }
 
 /// `EEPhysicsLogOrder`'s line for a message of type `kind` (None: not an order the log names).
-pub fn order_line(kind: Kind, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64, player: u64) -> Option<String> {
+fn order_line(kind: Kind, m: &dyn OrderRecord, w: &dyn OrderWorld, time: u32, player: PlayerId) -> Option<String> {
     let mut verb: &'static str;
     let mut rest = String::new();
     let mut group = true; // the order is for the player's active group
@@ -275,7 +285,7 @@ pub fn order_line(kind: Kind, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time:
         Kind::CastCalamity => verb = "calamity",
         _ => return None,
     }
-    let mut line = format!("EE-GAME {time} p{player} order verb={verb}");
+    let mut line = format!("EE-GAME {time} p{} order verb={verb}", player.raw());
     if group {
         line.push_str(&units(w));
     }
@@ -286,18 +296,16 @@ pub fn order_line(kind: Kind, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time:
 
 /// `EEPhysicsLogSelection`'s line, when player `id`'s selection changed since its last one.
 /// Read the unit list before borrowing history, since class lookups may access the world.
-fn select_line(last: &mut Vec<String>, id: u64, units: &str, time: u64) -> Option<String> {
-    if id >= 64 {
+fn select_line(last: &mut Vec<String>, id: PlayerId, units: &str, time: u32) -> Option<String> {
+    if last.len() < PlayerId::MAX_SLOTS {
+        last.resize_with(PlayerId::MAX_SLOTS, String::new);
+    }
+    let previous = &mut last[id.index()];
+    if previous == units {
         return None;
     }
-    if last.len() < 64 {
-        last.resize(64, String::new());
-    }
-    if last[id as usize] == units {
-        return None;
-    }
-    units.clone_into(&mut last[id as usize]);
-    Some(format!("EE-GAME {time} p{id} select{units}\n"))
+    units.clone_into(previous);
+    Some(format!("EE-GAME {time} p{} select{units}\n", id.raw()))
 }
 
 // ------------------------------------------------------------------------------------------------ the game's world
@@ -320,25 +328,26 @@ fn log_names_observe_the_original_byte_limit() {
 }
 
 impl OrderWorld for Game<'_> {
-    fn class_name(&mut self, t: i64) -> String {
-        log_name(&crate::ai::names_db::class_name(self.player.player().ai_session(), t))
+    fn class_name(&self, class: Option<ClassId>) -> String {
+        log_name(&crate::ai::names_db::class_name(self.player.player().ai_session(), ClassId::to_record(class).into()))
     }
-    fn tech_name(&mut self, tech: TechnologyId) -> String {
+    fn tech_name(&self, tech: TechnologyId) -> String {
         log_name(&crate::ai::names_db::tech_name(self.player.player().ai_session(), tech.raw().into()))
     }
-    fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)> {
-        let (key, _) =
-            crate::world::unit::UnitKey::from(crate::ids::SavedUnitId::new(id as u32)).resolve(self.world)?;
-        let u = UnitView::from_world_id(self.world, key)?;
-        let c = u.class_in(self.world)?;
-        let (x, y) = u.tile_or_far();
-        Some((c.unit_type().raw() as i64, u.player_in(self.world).map_or(0, |p| u64::from(p.id())), x, y))
+    fn target(&self, id: SavedUnitId) -> Option<Target> {
+        let (key, _) = crate::world::unit::UnitKey::from(id).resolve(self.world)?;
+        let unit = UnitView::from_world_id(self.world, key)?;
+        Some(Target {
+            class: unit.class_in(self.world)?.unit_type(),
+            owner: unit.player_in(self.world).map(|player| player.player_id()),
+            tile: unit.tile_or_far(),
+        })
     }
-    fn makes_unit(&mut self, tech: TechnologyId) -> Option<i64> {
+    fn trained_unit_name(&self, tech: TechnologyId) -> Option<String> {
         let data = self.player.tech_tree_in(self.world)?.node(tech)?.data()?;
-        data.makes_unit.then_some(ClassId::to_record(data.unit_class).into())
+        data.makes_unit.then(|| self.class_name(data.unit_class))
     }
-    fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
+    fn group_units(&self) -> Vec<Option<GroupUnit>> {
         let Some(g) = self.player.active_group_id().and_then(|id| self.world.groups().get(id)) else {
             return Vec::new();
         };
@@ -346,7 +355,7 @@ impl OrderWorld for Game<'_> {
             .iter()
             .map(|&handle| {
                 let u = UnitView::from_world_handle(self.world, handle)?;
-                Some((u.class_in(self.world)?.unit_type().raw() as i64, u64::from(u.id())))
+                Some(GroupUnit { class: u.class_in(self.world)?.unit_type(), id: SavedUnitId::new(u.id()) })
             })
             .collect()
     }
@@ -355,7 +364,7 @@ impl OrderWorld for Game<'_> {
 /// The line for one order, or a selection still to be compared with the player's last one.
 pub enum LogEntry {
     Order(String),
-    Selection { player: u64, units: String, time: u64 },
+    Selection { player: PlayerId, units: String, time: u32 },
 }
 
 impl LogEntry {
@@ -367,28 +376,27 @@ impl LogEntry {
     }
 }
 
-/// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
-/// for a human `player`'s message of type `kind` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
-/// The physics frame supplies the player selected by the message's originating
-/// slot. Resolve its group at the point of logging (after a selection executes).
+/// Record a human order or selection in the game log. The originating network slot
+/// picks the player. A selection reads the active group after the message executes.
 pub fn order_log(
     world: &crate::World,
     player: PlayerView<'_>,
     kind: MessageKind,
     bytes: &[u8],
     time: u32,
-    select: u8,
+    framing: Framing,
 ) -> Option<LogEntry> {
     if !player.player().is_human() {
         return None;
     }
-    let mut w = Game { world, player };
-    let id = u64::from(player.id());
-    if select != 0 {
-        Some(LogEntry::Selection { player: id, units: units(&mut w), time: u64::from(time) })
-    } else {
-        let MessageKind::Game(kind) = kind else { return None };
-        order_line(kind, &Wire { kind, record: bytes }, &mut w, u64::from(time), id).map(LogEntry::Order)
+    let w = Game { world, player };
+    let id = player.player_id();
+    match framing {
+        Framing::Selection => Some(LogEntry::Selection { player: id, units: units(&w), time }),
+        Framing::Command | Framing::Raw => {
+            let MessageKind::Game(kind) = kind else { return None };
+            order_line(kind, &Wire { kind, record: bytes }, &w, time, id).map(LogEntry::Order)
+        }
     }
 }
 

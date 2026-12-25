@@ -883,6 +883,16 @@ Further work
   `units/uck_dispatch.rs`, `uc_*`, `ucb_release.rs` and `ucg_sea.rs` still take an `i32` or `i64`.
 - The path tables' owners (`astar/`).
 
+### Recording orders (batch 46)
+
+The physics loop passes the sender's `PlayerId` and the batch's `Framing` to the log. A selection
+updates that player's last group. A command looks up its target through the saved unit number
+(`SavedUnitId`), which can outlive the unit in play. Class names use `ClassId`.
+
+The log still shows the original number when a target is gone. A missing group member still
+occupies one of the first 24 slots. The 22 order and batch tests cover those cases, selections
+through player 16, and the distinction between commands and selections.
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
