@@ -97,7 +97,7 @@ pub(crate) enum FileList {
 }
 
 /// The save form's name edit box.
-pub(super) const NAME_BOX: u32 = 5;
+pub(crate) const NAME_BOX: u32 = 5;
 
 crate::menu::menu_event::screen_events! {
     /// The events of the forms' controls, by their `dbuicontrolevents` numbers.

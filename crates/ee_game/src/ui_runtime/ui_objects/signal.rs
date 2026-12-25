@@ -76,7 +76,7 @@ pub(crate) enum UiSignal {
         active: bool,
     },
     PlayerLoadPercent {
-        player: i32,
+        player: u32,
         percent: u32,
     },
     CivilizationBuilder(BuilderRequest),

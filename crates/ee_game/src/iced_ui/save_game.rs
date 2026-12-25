@@ -10,10 +10,9 @@ use iced_core::{alignment, Border, Color, Length, Rectangle, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::menu::save_load::{FileKind, SaveLoadEvent};
+use crate::menu::save_load::{FileKind, FileList, SaveLoadEvent, NAME_BOX};
 
-pub const CONTROL_FILE_LIST: u32 = 4;
-pub const CONTROL_SAVE_NAME: u32 = 5;
+const FILE_LIST: u32 = FileList::Files as u32;
 /// The Delete, Save and Cancel buttons' controls and their control events (`dbuicontrolevents`).
 const BUTTONS: [(u32, u32); 3] = [(7, 12), (8, 14), (9, 16)];
 
@@ -27,9 +26,9 @@ pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option
 /// Apply a save row click before a possible Save in the same batch. A queued name change
 /// would overwrite any edit made before the UI manager next drained its trigger queue.
 pub(super) fn select_file(model: &mut super::nav::Model, line: u32) {
-    if line < model.list_count(CONTROL_FILE_LIST) {
-        model.list_select(CONTROL_FILE_LIST, line, false);
-        model.set_edit_text(CONTROL_SAVE_NAME, &model.list_line(CONTROL_FILE_LIST, line));
+    if line < model.list_count(FILE_LIST) {
+        model.list_select(FILE_LIST, line, false);
+        model.set_edit_text(NAME_BOX, &model.list_line(FILE_LIST, line));
     }
 }
 
@@ -102,8 +101,8 @@ impl Snapshot {
     }
 
     pub(super) fn read_model(&mut self, model: &super::nav::Model) {
-        self.file_name = String::from_utf8_lossy(&model.edit_text(CONTROL_SAVE_NAME)).into_owned();
-        (self.files, self.selected) = model.file_list(CONTROL_FILE_LIST);
+        self.file_name = String::from_utf8_lossy(&model.edit_text(NAME_BOX)).into_owned();
+        (self.files, self.selected) = model.file_list(FILE_LIST);
     }
 }
 
@@ -192,7 +191,7 @@ impl SaveGameDialog {
         match message {
             Message::NameChanged(text) => {
                 self.snapshot.file_name = text.clone();
-                vec![Action::SetEditText { control: CONTROL_SAVE_NAME, text }]
+                vec![Action::SetEditText { control: NAME_BOX, text }]
             }
             Message::SelectFile(idx) => {
                 let Some(name) = self.snapshot.files.get(idx).cloned() else {
@@ -201,11 +200,8 @@ impl SaveGameDialog {
                 let already_selected = self.snapshot.selected == Some(idx);
                 self.snapshot.selected = Some(idx);
                 self.snapshot.file_name = name;
-                let mut actions = vec![Action::SelectLine {
-                    screen: ScreenId::SaveGame,
-                    control: CONTROL_FILE_LIST,
-                    line: idx as u32,
-                }];
+                let mut actions =
+                    vec![Action::SelectLine { screen: ScreenId::SaveGame, control: FILE_LIST, line: idx as u32 }];
                 if already_selected {
                     actions.push(Action::Event(self.save_event()));
                 }

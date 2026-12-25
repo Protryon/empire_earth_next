@@ -176,8 +176,8 @@ impl<R: RecordHost> MessageHost for R {
     fn activate_game_screen(&mut self, _: &mut World) {
         self.ask(Op::ScreenActive, &[]);
     }
-    fn set_bar(&mut self, screen: ScreenId, bar: u32, value: i32) {
-        self.ask(Op::StatusValueId, &[screen.number().into(), bar.into(), value.into()]);
+    fn set_bar(&mut self, bar: Control, value: i32) {
+        self.ask(Op::StatusValueId, &[ScreenId::Splash.number().into(), bar.number().into(), value.into()]);
     }
     fn show_loading_text(&mut self, text: u32) {
         self.ask(Op::LoadingText, &[text.into()]);
@@ -455,7 +455,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x437 => UiSignal::Lobby(LobbyUpdate::Options),
         0x438 => UiSignal::Lobby(LobbyUpdate::Form),
         0x442 => UiSignal::LagStatus { lag: p1 as u16, active: p2 as u32 != 0 },
-        0x443 => UiSignal::PlayerLoadPercent { player: p1 as i32, percent: p2 as u32 },
+        0x443 => UiSignal::PlayerLoadPercent { player: p1 as u32, percent: p2 as u32 },
         _ => return None,
     })
 }
@@ -497,7 +497,7 @@ fn still_posted(message: u32, recorded: &[[i64; 5]]) -> bool {
 /// The lag's bar as wide as the lag: its poster has 16 bits, and an on or off for the value.
 fn lag_as_posted(recorded: &mut [[i64; 5]]) {
     for op in recorded.iter_mut().filter(|op| op[0] == Op::StatusValueId as i64) {
-        let splash = i64::from(SPLASH_PLAYER_STATUS);
+        let splash = i64::from(Control::PlayerBar(0).number());
         op[2] = i64::from((op[2] - splash) as u16) + splash;
         op[3] = i64::from(op[3] as u32 != 0);
     }

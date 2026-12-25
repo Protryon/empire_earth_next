@@ -433,7 +433,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // its activation (a save may be handed on again)
         ScreenId::SaveGame => {
             super::super::with_nav_model(ScreenId::SaveGame, |m| {
-                m.set_selection_event(save_game::CONTROL_FILE_LIST, SaveLoadEvent::ShowSelected)
+                m.set_selection_event(crate::menu::save_load::FileList::Files as u32, SaveLoadEvent::ShowSelected)
             });
             run_save_load_event(SaveLoadEvent::Activate, sim_world);
         }

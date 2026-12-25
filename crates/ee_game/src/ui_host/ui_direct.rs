@@ -7,9 +7,6 @@
 
 use crate::hud::hud_direct::resource_string;
 
-/// `kFormSplash`, its `kSplashLoadLabel` (ee/EEUIManager.h).
-const SPLASH_LOAD_LABEL: u32 = 3;
-
 /// `ShowEpochName` (0x2769da): the local player's epoch name in the main game form's title label.
 pub(crate) fn show_epoch_name(sim_world: &ee_sim::World) {
     let id = ee_sim::world::WorldView::from_world(sim_world).and_then(|world| {
@@ -32,7 +29,7 @@ pub(crate) fn show_loading_text(text: u32) {
     {
         let text = resource_string(text.into()).unwrap_or(b"");
         crate::iced_ui::with_nav_model(crate::iced_ui::ScreenId::Splash, |model| {
-            model.set_label(SPLASH_LOAD_LABEL, text)
+            model.set_label(crate::menu::splash::Control::LoadLabel.number(), text)
         });
     }
 }
