@@ -62,7 +62,7 @@ fn hud_flare_hits_the_clicked_tile_at_every_window_size() {
         else {
             panic!("no camera move")
         };
-        let matrix = MM_ENTRIES.map(|(row, column)| inverse.m[row as usize][column as usize]);
+        let matrix = entries(&inverse);
         assert_eq!(flare_tile(&matrix, [point.x, point.y]), (35, 185), "{width} x {height}");
     }
 }
