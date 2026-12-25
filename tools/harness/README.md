@@ -170,6 +170,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   both ends' game logs must hold the same orders, all the joiner's.
   `--mod-map`: the host chooses a random map and a map size (240 tiles) of a mod that the run stages; both machines
   must have a map of that size.
+- `--check-citizens` adds two computers and sets the host, joiner and first computer to 12, 7 and 8 citizens.
+  The other computer keeps 5. Both logs must show those four counts in the first second of play.
+  This also enables `--checksums 1` by default.
 - `--ai-players N`: the host adds N computers through the staging room's slot lists. `--time-factor F` runs both ends
   F x real time, `--max-game-seconds S` plays to that game time.
 - `--checksums`: both ends write the simulation's checksums after every physics tick (`EE_TEST_CHECKSUMS=<file>`, taken
