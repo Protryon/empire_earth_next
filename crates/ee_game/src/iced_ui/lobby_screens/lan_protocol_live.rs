@@ -137,7 +137,7 @@ pub(in super::super) fn watch_page() {
     if !started() || active() || super::lobby_launch::busy() {
         return;
     }
-    if !(shell::is_shown() && shell::is_open()) {
+    if !shell::is_shown() {
         return;
     }
     with(|l| {

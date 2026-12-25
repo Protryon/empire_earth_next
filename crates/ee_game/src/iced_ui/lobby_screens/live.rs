@@ -71,7 +71,7 @@ pub fn drive_lobby(
 
 /// The screens iced shows while the lobby is shown (see [`super::choose_stack`]).
 pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
-    if !(shell::is_open() && shell::is_shown()) {
+    if !shell::is_shown() {
         return None;
     }
     let own_dialog = shell::has_dialog();
