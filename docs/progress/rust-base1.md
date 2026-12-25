@@ -571,3 +571,15 @@ physics worker each accept their own messages. Removing a request returns `None`
 empty. A producer may post between publication and startup. The worker keeps those requests in order,
 including a barrier or a request to quit. Dispatch runs outside the queue lock so an event handler can
 post a follow-up request.
+
+## Save errors (batch 38)
+
+[`SaveIo`](../../crates/ee_sim/src/units/save_prim.rs) returns `fs::Result<()>` for a field and a
+typed result for a byte count. The sections that use it propagate the file error directly. Older game
+interfaces still convert a result to the numeric status at the boundary. A malformed record and a failed
+file operation keep their distinct errors.
+
+A read into an existing field can change only the first few bytes. It must leave the rest of that field
+alone. Use `read_word` only when the whole value will be discarded on error. Tests cover a partial
+level, a group member or destination in progress, the three reads of a rule header, and the map sections
+that finish writing after the first error. The order and widths of the fields on disk are unchanged.
