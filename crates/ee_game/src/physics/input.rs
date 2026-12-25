@@ -69,7 +69,7 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                 sys::check_store(frame.owner, u64::from(nemsg::message_type(&input).byte()), None, sim_world);
             }
             if let Some(hook) = frame.owner.message_hook() {
-                hook(frame.owner, &input, 0, sim_world);
+                hook(frame.owner, &input, crate::sim_world::MessagePhase::Before, sim_world);
             }
             let kind = nemsg::message_type(&input);
             if let Some(capture) = &mut capture {
@@ -102,7 +102,7 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                 }
             }
             if let Some(hook) = frame.owner.message_hook() {
-                hook(frame.owner, &input, 1, sim_world);
+                hook(frame.owner, &input, crate::sim_world::MessagePhase::After, sim_world);
             }
         }
         if let Some(capture) = capture {

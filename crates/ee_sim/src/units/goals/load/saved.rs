@@ -168,8 +168,7 @@ pub fn save(goal: GoalId, host: &mut dyn LoadHost, sim_world: &crate::World) -> 
 pub fn load(
     goal: GoalId,
     kind: EEUnitGoalKind,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     host: &mut dyn LoadHost,
     sim_world: &mut crate::World,
 ) -> i32 {
@@ -199,7 +198,7 @@ pub fn load(
         }
     }
     let mut l = state_or(host, goal, kind, sim_world);
-    if major == 0 && minor < VERSION_TWO_TILES {
+    if version < SaveVersion::minor(VERSION_TWO_TILES) {
         if result == 0 {
             let mut point = [0.0f32; 2];
             result = load_point(&mut point, host);

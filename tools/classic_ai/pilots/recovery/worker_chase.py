@@ -14,11 +14,20 @@ orders = metal_crews.worker_orders
 def commands(lines, seat, end):
     """Only admit verifiable groups. Keep the time limit exclusive."""
     parts = []
-    for ms, verb, body in metal_crews.events(lines, seat, sys.maxsize):
+    for line in lines:
+        event = orders.EVENT.match(line)
+        if not event:
+            continue
+        ms = int(event[1])
+        # The final sample can fall between the two players' updates.
+        # Either player's timestamp establishes the simulation clock.
         if ms >= end:
             if parts:
                 raise ValueError("missing group receipt")
             return
+        if int(event[2]) != seat:
+            continue
+        verb, body = event[4], event[5].partition(" | ")[0]
         if verb not in ("next.members", "next.cmd", "next.print", "next.death", "hit", "deposit"):
             continue
         data = orders.game_log.kv(body)

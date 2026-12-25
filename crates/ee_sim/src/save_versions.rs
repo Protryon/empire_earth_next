@@ -9,9 +9,6 @@ pub enum LoadSource {
     Scenario,
 }
 
-/// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 304);
-
 /// The two unsigned words in a save header, ordered by major and then minor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SaveVersion {
@@ -20,8 +17,12 @@ pub struct SaveVersion {
 }
 
 impl SaveVersion {
-    /// The default for newly created files. Readers always use the header.
-    pub const CURRENT: Self = Self::new(CURRENT.0, CURRENT.1);
+    /// File version written by both the game and scenario capture serializers.
+    /// The original wrote 0.250 (.rdata 0x4420ac/0x4420b0). The port added
+    /// the engine for each computer slot in 0.251, its state and script memory
+    /// in 0.252, and its AI identifier and revised lobby choices in 0.253.
+    /// See [`SaveFeature`] for changes from 0.254 onward.
+    pub const CURRENT: Self = Self::minor(304);
 
     pub const fn new(major: u32, minor: u32) -> SaveVersion {
         SaveVersion { major, minor }
@@ -31,15 +32,7 @@ impl SaveVersion {
     pub const fn minor(minor: u32) -> SaveVersion {
         SaveVersion { major: 0, minor }
     }
-}
 
-impl From<(u32, u32)> for SaveVersion {
-    fn from((major, minor): (u32, u32)) -> Self {
-        Self::new(major, minor)
-    }
-}
-
-impl SaveVersion {
     pub fn has(self, feature: SaveFeature) -> bool {
         self >= feature.introduced()
     }
@@ -124,10 +117,11 @@ pub enum SaveFeature {
     UnitsLuaState,
     /// From 0.282 a save holds each player's tech nodes that are not allowed (EETechTreeNode::mIsAllowed false: a
     /// one-off technology queued or researched; EEPWorldHelper.cpp EESaveTechAllowed, after the graph searches): a load
-    /// allowed every node again, and a researched one-off technology could be researched a second time. Also from 0.282
-    /// each location goal holds its group path state (ee_units location.rs GROUP_PATH_STATE_MINOR; the original never
-    /// saved it)
+    /// allowed every node again, and a researched one-off technology could be researched a second time.
     TechAllowed,
+    /// A location goal waiting on its group path must keep waiting. Resetting
+    /// this field made it request an individual route after loading.
+    GroupPathState,
     /// From 0.283 a save holds every map tile's terrain type (EEPWorldHelper.cpp EESaveTileTypes, after the tech
     /// flags). EEMap::Load re-types each tile from the terrain table of its mesh vertex's texture, which is not the type the
     /// random map's painting gave it (a painted vertex types the four tiles around it): a loaded map had about 1,000 tiles
@@ -209,7 +203,7 @@ impl SaveFeature {
             Self::GraphSearches => 278,
             Self::ActiveGroups => 279,
             Self::UnitsLuaState => 280,
-            Self::TechAllowed => 282,
+            Self::TechAllowed | Self::GroupPathState => 282,
             Self::TileTypes => 283,
             Self::GoalPathAttempts => 284,
             Self::GhostScale => 285,
@@ -265,6 +259,7 @@ mod tests {
             (ActiveGroups, 279),
             (UnitsLuaState, 280),
             (TechAllowed, 282),
+            (GroupPathState, 282),
             (TileTypes, 283),
             (GoalPathAttempts, 284),
             (GhostScale, 285),
@@ -299,7 +294,7 @@ mod tests {
     fn features_can_share_a_version_and_major_takes_precedence() {
         use SaveFeature::{HealGoals, SharedMessages, UnitRoll};
         assert_eq!(HealGoals.introduced(), UnitRoll.introduced());
-        assert!(SaveVersion::from(CURRENT).has(SharedMessages));
+        assert!(SaveVersion::CURRENT.has(SharedMessages));
         assert!(SaveVersion::new(1, 0) > SaveVersion::minor(u32::MAX));
     }
 }

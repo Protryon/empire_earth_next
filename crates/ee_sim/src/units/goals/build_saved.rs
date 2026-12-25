@@ -113,7 +113,7 @@ fn load_point(p: &mut [f32; 3], host: &mut dyn BuildHost) -> i32 {
 
 /// `Save`'s part after the base goal's: the building's id (-1 once gone), the flags, the first tick's amount, the
 /// repair flag and, from 0.254, the site and its centre; the first failing status.
-pub fn save(goal: GoalId, major: u32, minor: u32, host: &mut dyn BuildHost, sim_world: &crate::World) -> i32 {
+pub fn save(goal: GoalId, version: SaveVersion, host: &mut dyn BuildHost, sim_world: &crate::World) -> i32 {
     let b = state(host, goal, sim_world);
     let id = match b.target {
         Held::Object(t) => host.unit_id(t, sim_world),
@@ -135,7 +135,7 @@ pub fn save(goal: GoalId, major: u32, minor: u32, host: &mut dyn BuildHost, sim_
     if result == 0 {
         result = host.write_bool(b.repair);
     }
-    if result == 0 && save_has_live_state(major, minor) {
+    if result == 0 && version.has(SaveFeature::LiveState) {
         result = save_point(b.location, host);
         if result == 0 {
             result = save_point(b.center, host);
@@ -145,14 +145,14 @@ pub fn save(goal: GoalId, major: u32, minor: u32, host: &mut dyn BuildHost, sim_
 }
 
 /// `Load`'s part after the base goal's (the building's id resolved by `repair`).
-pub fn load(goal: GoalId, major: u32, minor: u32, host: &mut dyn BuildHost, sim_world: &mut crate::World) -> i32 {
-    load_state(state(host, goal, sim_world), goal, (major, minor), host, sim_world)
+pub fn load(goal: GoalId, version: SaveVersion, host: &mut dyn BuildHost, sim_world: &mut crate::World) -> i32 {
+    load_state(state(host, goal, sim_world), goal, version, host, sim_world)
 }
 
 pub(in crate::units) fn load_state(
     mut b: Build,
     goal: GoalId,
-    (major, minor): (u32, u32),
+    version: SaveVersion,
     host: &mut dyn BuildHost,
     sim_world: &mut crate::World,
 ) -> i32 {
@@ -172,7 +172,7 @@ pub(in crate::units) fn load_state(
         if result == 0 {
             result = host.read_bool(&mut b.repair);
         }
-        if result == 0 && save_has_live_state(major, minor) {
+        if result == 0 && version.has(SaveFeature::LiveState) {
             result = load_point(&mut b.location, host);
             if result == 0 {
                 result = load_point(&mut b.center, host);
@@ -185,6 +185,6 @@ pub(in crate::units) fn load_state(
 
 /// `RepairPointers`: the building from its id (referenced) and its player, class, technology, node, size and (before
 /// 0.254) site; 3 when the building or its technology is missing. Saves up to 0.76 clear the builder-counted flag.
-pub fn repair(goal: GoalId, major: u32, minor: u32, host: &mut dyn BuildHost, sim_world: &mut crate::World) -> i32 {
-    host.restore_build(goal, (major, minor), sim_world)
+pub fn repair(goal: GoalId, version: SaveVersion, host: &mut dyn BuildHost, sim_world: &mut crate::World) -> i32 {
+    host.restore_build(goal, version, sim_world)
 }

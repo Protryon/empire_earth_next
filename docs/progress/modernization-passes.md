@@ -3,8 +3,8 @@
 Surveyed on 2026-12-21 at `5ddfb5eebf`. The counts are text matches and approximate. They show where a pattern
 lives, not how many defects there are.
 
-`ee_sim`, `ee_game`, `ee_render`, `ee_net`, `ee_audio` and `ee_data` have no unsafe blocks. The 62 that remain are in
-`ee_base` (38), `ee_game_platform` (19) and `ee_lua` (5, accepted). The larger remaining problem is identity:
+`ee_sim`, `ee_game`, `ee_render`, `ee_net`, `ee_audio` and `ee_data` have no unsafe blocks. At the first survey, 62 were in
+`ee_base` (38), `ee_game_platform` (19) and `ee_lua` (5, accepted). The larger problem was identity, with
 addresses and ids passed around as plain integers.
 
 ## Wave 1 (started 2026-12-21, each branch from `5ddfb5eebf`)
@@ -230,3 +230,133 @@ replay, eight live exercises and 27 render views also passed.
 The Stone defender analysis at `99c7cc8ad2` changed only documentation and the Classic
 research tools. The 46 tests in its six changed suites passed, as did workspace Clippy after
 the merge. The engine and the scripts loaded by the game were unchanged.
+
+## Batches 70 through 77
+
+- The [unit folders](sim-split.md#folders-inside-units) group 547 files across 13 subjects.
+  All 546 modules kept their Rust paths and test configuration. Mapping file names back gave
+  the same 635 simulation owner calls, 33 global declarations and 617 handle constructors
+  (17 in production, 600 in tests). The move alone left all 13 survey rows unchanged.
+- The [combat and placement searches](typed-interfaces.md#combat-lines-and-search-bounds-batches-7173)
+  share inclusive bounds and retain their three ways of rounding. The [path search](rust-paths1.md#storing-a-tile-and-restoring-the-goal-batches-74-and-75)
+  keeps both coordinates of each node and the destination together.
+- [Diplomacy and influence](typed-handles.md#diplomacy-and-influence-batches-76-and-77)
+  check the player's slot against the table being read or written. A malformed player number
+  cannot select another player's stance or change the total influence.
+
+At `6cb13b2a94`, functions with at least three plain integer parameters fell from 357 at the
+handoff to 221. The [workspace survey](../idiomatic.md#comparing-modernization-passes) also
+found 166 numeric dispatch matches, down from 175. Global locks stayed at 65 and explicit
+unsafe blocks stayed at 40.
+
+The Linux gate passed 10,705 Rust tests with 10 ignored. Both game profiles linked and Clippy
+passed on Linux and for the Windows and macOS targets. The integrated build matched batch 69
+on 18,516 ticks, 30,508 AI trace lines and both late games (2,744 ticks). The editor matched
+all 9,358 lines. All 28 scenario cases, 32 save continuations, the sea and space crossings, the
+run without weather, eight live exercises and 27 core render views passed.
+
+The four simulation recordings matched their Rust comparisons on 2,578 digests.
+The older C++ comparisons still differed. Repeating the build, Rust gate, two replay comparisons,
+scenario and editor runs, live exercises and core render checks with the university timing change
+at `5fcd0c5805` gave the same totals.
+
+With the later Classic defender change at `1b44254261` on both sides, the six games
+matched on 18,516 ticks and 30,508 AI lines. The two late games, editor replay, scenario
+suite, eight live exercises, 27 core render views and Linux gate passed again. The reserve
+checks ran with Lua 5.5.1 and all 17 Python tests for the new analysis tools passed.
+
+## Batches 78 through 89
+
+The [log changes](rust-base1.md#redirecting-the-game-logs-batches-78-and-79) keep Unicode
+paths and close a Windows file handle if installing it as standard error fails. The
+[lobby services](rust-game1.md#starting-the-lobby-services-batch-80) share an owner with the
+launch state. The [AI changes](typed-interfaces.md#strategy-scans-and-lua-routes-batches-81-through-89)
+preserve distance rounding and route order. A Lua query for a drop site at extreme
+coordinates now terminates.
+
+At `f7e0a18408`, the survey counted 205 functions with at least three plain integer
+parameters, down from 221 at batch 77. It counted 23 thread locals, down from 25.
+The Linux gate passed 10,722 Rust tests with 10 ignored. Both profiles linked and
+Clippy passed for Linux, Windows and macOS.
+
+- The six comparison games matched batch 77 on 18,516 ticks and 30,508 AI decisions.
+  Both late games matched on 2,744 ticks. All 28 scenario cases, 9,358 lines of the
+  editor replay, 32 save continuations, sea and space crossings and the weatherless
+  save passed. Four recordings matched their Rust comparisons on 2,578 digests.
+  The older C++ recordings still differ.
+- The 19 Lua binding traces matched byte for byte, including 24,266,552 event lines
+  and 19 script headers. Eight additional pairs matched on 16,121 ticks, 34,803 AI
+  lines and 244 player samples. One pair also reproduced a prior fault on both builds.
+  With calamities and seed 4, Age of AI raised a division by zero in `core_spot`
+  at 320,062 game milliseconds. These batches leave the AI scripts unchanged.
+- Eight live exercises, 27 core render views, both LAN games and all 25 lobby
+  captures passed. Both Internet clients received the same 254,701-byte save
+  and resumed play. The Internet exercise passed all 18 stages.
+
+With the later Classic defender scripts on both sides the six comparisons matched
+on 18,516 ticks and 30,508 AI lines. The Linux gate, late games, editor replay,
+scenarios, eight live checks and 27 core render views passed again.
+
+## Batches 90 through 102
+
+Each game now owns its [test orders and mouse input](rust-game1.md#test-orders-and-mouse-input-batches-90-through-95).
+A slow reply cannot acknowledge a later click. The [shortcut and placement changes](rust-game1.md#shortcuts-placement-and-the-window-batches-96-through-99)
+keep key modifiers and signed coordinates with their commands. The [strategy changes](typed-interfaces.md#threat-maps-and-command-traces-batches-100-through-102)
+remove a copy of enemy memories on every threat scan. The [survey](../idiomatic.md)
+counted 192 functions with three or more plain integer arguments and 151 places
+that dispatch on a number, down from 205 and 166 at batch 89.
+
+At `74734d2156`, both game profiles built. Clippy passed for Linux, Windows and macOS.
+The Linux gate passed 10,742 tests with 10 ignored.
+
+- Six games matched batch 89 for 18,516 ticks and 30,508 AI decisions. Two late
+  games matched for 2,744 ticks. All 19 AI binding traces matched for 24,266,552
+  events, excluding the per-machine folder lines.
+- Across six settings, each executable resumed the other's saves from 1,000 and
+  1,900 seconds. All 24 continuations matched to the end, a total of 34,284 ticks.
+  Both builds recorded the same input bytes in each of 18,516 advancing batches
+  and the same 12 save markers. The counts of empty, zero-tick batches differed.
+- All 28 scenarios, 9,358 editor replay lines and eight live cases passed.
+  The two password LAN games matched all 25 lobby images on a repeat. The first
+  run caught a blinking caret in 15 pixels on the joiner's server list. The
+  Internet game passed all 18 stages, including loading the same 258,710-byte
+  save at both clients.
+- Of the 27 core views, 26 matched exactly. The later volcano view differed by
+  at most two channel levels and passed the crater comparison. The other ten
+  extended views matched, as did the five images in the repaired drag scene
+  reached via Cancel on the comparison build. The reference images stayed fixed.
+
+After the Classic AI hiring change in `87db31cee9`, the comparison used the
+same new scripts with both batch 77 and the combined executable (`a72b8dc56b`).
+The six games matched for 18,516 ticks and 30,508 decisions. Both late games matched
+for 2,744 ticks. The 36 script checks, both builds, the Rust gate, all scenarios,
+the editor, eight live cases and the 27 core views passed again.
+
+The barracks recovery change at `7b5abf2f4d` changed the scripts again. With the
+same updated data, both builds agreed on all 18,516 ticks, 30,508 decisions
+and 2,744 late ticks. All 28 scenarios and the editor replay passed again, as did
+the trainer, queue and hiring checks and 47 Python tests.
+
+## Batches 103 through 125
+
+[One header version](rust-saves1.md#one-version-per-archive-batches-103-through-125)
+now selects the layout at each level of the save. The game still writes 0.304.
+The [survey](../idiomatic.md) found 186 functions with three or more plain
+integer arguments, down from 192. Numeric dispatch stayed at 151.
+
+At `42dd729b3c`, both profiles built, Clippy passed on Linux and for the Windows and
+macOS targets, and the Linux gate passed 10,760 tests with 10 ignored.
+
+- Six games matched batch 102 for 18,516 ticks and 30,508 AI decisions.
+  Two late games matched for 2,744 ticks. All 19 AI binding logs agreed on
+  24,317,732 events. The editor replay matched all 9,358 lines and all
+  28 scenarios passed.
+- Both builds resumed the other's saves from 1,000 and 1,900 seconds in six
+  settings. All 24 continuations matched through the last tick, 34,284 ticks
+  in total. The input tapes agreed on all 18,516 advancing batches and all
+  12 save markers after excluding empty, zero-tick polls.
+- Eight live cases passed. The password LAN games agreed for 1,008 and 1,000
+  ticks respectively and all 25 lobby images matched. The Internet test passed all 18 stages.
+  Both clients received the same 254,928-byte save.
+- Of 27 steady views, 26 matched exactly. The later volcano scene passed its
+  crater comparison with a maximum difference of two channel levels.

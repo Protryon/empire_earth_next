@@ -12,6 +12,7 @@
 //! a record (reached by address and read afresh around every call) over a call of its own (its placement held by the
 //! host).
 
+use crate::commands::game_actions_host::PointedTile;
 use crate::rts::mouse::PointerShape;
 use ee_sim::ids::FamilyId;
 
@@ -119,7 +120,7 @@ pub(crate) trait MouseHost: FormHost {
     /// `EEPointUnitOrTile(at, tile, point, true)`: found, the point (from (0, 0, 0)). The tile is held.
     fn point(&mut self, at: [f32; 2], world: &mut World) -> (bool, [f32; 3]);
     /// `EEPointUnitOrTileXY(at, ...)`: found, the tile (from (-10000, -10000)).
-    fn point_tile(&mut self, at: [f32; 2], world: &mut World) -> (bool, [i64; 2]);
+    fn point_tile(&mut self, at: [f32; 2], world: &mut World) -> PointedTile;
     /// The held tile's `IsSeenBy(the current player)`.
     fn tile_seen(&mut self, world: &mut World) -> bool;
 
@@ -135,7 +136,7 @@ pub(crate) trait MouseHost: FormHost {
     fn picked_family(&mut self, world: &mut World) -> FamilyId;
     fn picked_can_be_attacked(&mut self, world: &mut World) -> bool;
     fn picked_is_wall(&mut self, world: &mut World) -> bool;
-    fn picked_position(&mut self, world: &mut World) -> [i64; 2];
+    fn picked_position(&mut self, world: &mut World) -> [i32; 2];
     fn picked_has_complex(&mut self, world: &mut World) -> bool;
     /// Its complex unit's `is_built`.
     fn picked_built(&mut self, world: &mut World) -> bool;
@@ -176,18 +177,18 @@ pub(crate) trait MouseHost: FormHost {
     /// Load the first unit's complex unit into the picked unit.
     fn send_load_garrison(&mut self, world: &mut World);
     /// Unload the first unit at the tile.
-    fn send_unload(&mut self, tile: [i64; 2], world: &mut World);
+    fn send_unload(&mut self, tile: [i32; 2], world: &mut World);
     /// Heal the picked unit's complex unit.
     fn send_heal(&mut self, world: &mut World);
     /// Attack (convert) it.
     fn send_convert(&mut self, queued: bool, world: &mut World);
     /// The first unit's rally goal at `at` on the unit `target` (-1 none).
     fn send_rally(&mut self, at: [f32; 2], target: i32, queued: bool, world: &mut World);
-    fn send_flare(&mut self, tile: [i64; 2]);
+    fn send_flare(&mut self, tile: [i32; 2]);
     /// `EEOrderAtCursor(at, unit)`: the order's marker.
     fn show_order(&mut self, at: [f32; 2], target: OrderTarget, world: &mut World);
     /// The current player's `mEvents.AddEvent(tile, 2, player, message, false)`.
-    fn add_event(&mut self, tile: [i64; 2], message: u32, world: &mut World);
+    fn add_event(&mut self, tile: [i32; 2], message: u32, world: &mut World);
 
     // ---- the ghosts, the building and the calamity
 
@@ -197,7 +198,7 @@ pub(crate) trait MouseHost: FormHost {
     fn ghost_count(&mut self, world: &mut World) -> u32;
     fn ghost_can_place(&mut self, ghost: u32, world: &mut World) -> bool;
     fn ghost_is_farm(&mut self, ghost: u32, world: &mut World) -> bool;
-    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i64; 2];
+    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i32; 2];
     /// `mBuild->mIsQueued = queued`, then `mBuild->Build(at)`.
     fn build(&mut self, queued: bool, at: [f32; 2], world: &mut World);
     /// `mCalamity->Check(at)`: 0 it can be cast, 1 and 2 why not.
@@ -641,7 +642,7 @@ impl Modes {
             if !blocked {
                 let shift = h.shift();
                 let [x, y] = h.ghost_tile(0, world);
-                h.build(shift > 0, [x as i32 as f32, y as i32 as f32], world);
+                h.build(shift > 0, [x as f32, y as f32], world);
                 if shift == 0 {
                     h.clear_ghosts(world);
                     h.switch_ui_state(MouseMode::Normal, world);
@@ -660,8 +661,7 @@ impl Modes {
         if h.mode_captured() || !h.buttons().any_pressed() {
             return;
         }
-        let (found, tile) = h.point_tile(self.at, world);
-        if found {
+        if let Some(tile) = h.point_tile(self.at, world).direct() {
             h.show_order(self.at, OrderTarget::Ground, world);
             h.send_flare(tile);
         }
@@ -669,12 +669,11 @@ impl Modes {
     }
 
     /// The press tests of the garrison and unload modes: not captured, in the rasterizer's view, a press, a tile.
-    fn pressed_tile(&self, h: &mut impl MouseHost, world: &mut World) -> Option<[i64; 2]> {
+    fn pressed_tile(&self, h: &mut impl MouseHost, world: &mut World) -> Option<[i32; 2]> {
         if h.mode_captured() || !h.in_screen_view(self.at) || !h.buttons().any_pressed() {
             return None;
         }
-        let (found, tile) = h.point_tile(self.at, world);
-        found.then_some(tile)
+        h.point_tile(self.at, world).direct()
     }
 
     /// `EEModeGarrison` (0x2704c9): garrisons the first selected unit into the clicked building of its player with
@@ -957,8 +956,8 @@ impl Modes {
 }
 
 /// A tile's centre (`theTile.GetX() + 0.5f` of the tile's long).
-fn centre(tile: [i64; 2]) -> Ge2DPoint {
-    Ge2DPoint { x: tile[0] as i32 as f32 + 0.5, y: tile[1] as i32 as f32 + 0.5 }
+fn centre(tile: [i32; 2]) -> Ge2DPoint {
+    Ge2DPoint { x: tile[0] as f32 + 0.5, y: tile[1] as f32 + 0.5 }
 }
 
 /// `EEUIBuildWall::Update` (0x2564df): a left release in the view fixes the start (then builds each segment and
@@ -969,7 +968,7 @@ pub(crate) fn wall_update(
     at: [f32; 2],
     world: &mut World,
 ) {
-    let (_, tile) = h.point_tile(at, world);
+    let tile = h.point_tile(at, world).at;
     let b = h.buttons();
     if b.left.down() {
         return;
@@ -999,12 +998,12 @@ pub(crate) fn wall_update(
             }
             return;
         }
-        let (tx, ty) = (tile[0] as i32 as f32, tile[1] as i32 as f32);
+        let (tx, ty) = (tile[0] as f32, tile[1] as f32);
         let (start, end) = wall.get(|w| (w.start, w.end));
         let off = |p: Ge2DPoint| floor(p.x) as f32 != tx || floor(p.y) as f32 != ty;
         if off(start) && off(end) {
             if wall.get(|w| w.state) == 0 {
-                h.preview_wall(&[[tile[0] as i32, tile[1] as i32]], world);
+                h.preview_wall(&[tile], world);
             }
             if wall.get(|w| w.state) == 1 {
                 wall.set(|w| w.end = centre(tile));
@@ -1026,7 +1025,7 @@ pub(crate) fn gate_update(
     world: &mut World,
 ) {
     let picked = h.pick(at, world);
-    let tile = if picked && h.picked_is_wall(world) { h.picked_position(world) } else { h.point_tile(at, world).1 };
+    let tile = if picked && h.picked_is_wall(world) { h.picked_position(world) } else { h.point_tile(at, world).at };
     if picked {
         h.release_picked(world);
     }
@@ -1038,10 +1037,10 @@ pub(crate) fn gate_update(
     if b.left.released {
         if let Some(direction) = h.find_gate_wall(tile, direction, world) {
             gate.set(|g| {
-                g.tile_x = tile[0] as i32;
-                g.tile_y = tile[1] as i32;
+                g.tile_x = tile[0];
+                g.tile_y = tile[1];
             });
-            h.build_gate([tile[0] as i32 as f32, tile[1] as i32 as f32], direction, world);
+            h.build_gate(tile.map(|value| value as f32), direction, world);
         }
         h.clear_gate_ghosts(world);
         h.cancel_placement(world);
@@ -1049,7 +1048,7 @@ pub(crate) fn gate_update(
         if b.right.released {
             h.clear_gate_ghosts(world);
             h.cancel_placement(world);
-        } else if gate.get(|g| tile[0] as i32 == g.tile_x && tile[1] as i32 == g.tile_y) {
+        } else if gate.get(|g| tile[0] == g.tile_x && tile[1] == g.tile_y) {
             // (the original stores the same tile back)
         } else if let Some(direction) = h.find_gate_wall(tile, direction, world) {
             let direction = h.preview_gate(at, direction, world);

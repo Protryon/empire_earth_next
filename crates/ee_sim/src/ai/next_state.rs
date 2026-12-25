@@ -261,27 +261,10 @@ pub(super) fn near(from: Tile, to: Tile, range: i32) -> bool {
     distance_squared(from, to) <= (range as i64) * (range as i64)
 }
 
-/// The integer square root (`EECPNextSqrt`, `EECPNextRoot`: no float in the view).
+/// The strategy view takes the floor of the nonnegative distance,
+/// then stores it in a signed word even for an out-of-map coordinate.
 pub fn isqrt(v: i64) -> i32 {
-    if v <= 0 {
-        return 0;
-    }
-    let mut value = v as u64;
-    let mut root = 0u64;
-    let mut bit = 1u64 << 62;
-    while bit > value {
-        bit >>= 2;
-    }
-    while bit != 0 {
-        if value >= root + bit {
-            value -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    root as i32
+    v.max(0).isqrt() as i32
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -896,6 +879,16 @@ mod tests {
         assert!(near([0, 0], [60_000, 80_000], 100_000));
         assert!(!near([0, 0], [60_000, 80_000], 99_999));
         assert_eq!(distance_squared([i32::MIN; 2], [0; 2]), i64::MIN);
+    }
+
+    #[test]
+    fn distance_roots_narrow_only_after_the_wide_calculation() {
+        let edge = 1_i64 << 62;
+        assert_eq!(isqrt(i64::MIN), 0);
+        assert_eq!(isqrt(edge - 1), i32::MAX);
+        assert_eq!(isqrt(edge), i32::MIN);
+        assert_eq!(isqrt(i64::MAX), 3_037_000_499_u32 as i32);
+        assert_eq!(isqrt(distance_squared([i32::MIN; 2], [0; 2])), 0);
     }
 
     #[test]

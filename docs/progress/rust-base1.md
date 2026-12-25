@@ -625,3 +625,19 @@ This count includes scopes covering multiple functions.
   or `None` when the caller must use the origin.
 - The renderer reads the player and yaw from the frame. A message builds its camera move before dispatch.
   A test pins the turn angle to the same floating-point bits.
+
+## Redirecting the game logs (batches 78 and 79)
+
+There are two owners on Windows. `ee_base` installs the process handle for the game log.
+`ee_game_platform` redirects descriptor 2 in the C runtime while EE-SIM plays each game in
+a batch. Changing one does not redirect the other.
+
+In the first case the file lends its handle to `SetStdHandle`. On error the file closes.
+On success the process keeps the handle until it exits. A Windows test rejects an exclusive
+handle and checks that the file is free again. A child process also checks the bytes written
+to a log with a non-ASCII name, without redirecting the test runner.
+
+EE-SIM keeps the saved descriptor for the end of the batch game. Paths on Windows go
+through the wide file API. The fixture and driver now choose standard output or standard
+error by name. The child test checks both redirection and restoration. The platform changes
+passed Clippy on Linux and for Windows and macOS. The rejection test requires Windows.

@@ -105,30 +105,16 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
 }
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
-pub(super) fn trace_cmd(
-    g: &CommandSeat<'_>,
-    s: StateRef,
-    verb: &str,
-    refusal: Option<Refusal>,
-    count: i32,
-    a: i32,
-    b: i32,
-) {
+pub(super) fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, trace: CommandTrace<'_>) {
     if !s.read(|w, _| g.me.view(w).is_some_and(|p| crate::ai::personality::trace_on(p.player().ai_session()))) {
         return;
     }
     let (hash, first, now, members) = s.read(|world, st| {
-        let mut hash: u32 = 2166136261;
-        for &id in &st.ids2 {
-            hash = (hash ^ id as u32).wrapping_mul(16777619);
-        }
+        let hash = CommandTrace::selection_hash(&st.ids2);
         let now = if g.t.header().is_none() { world.saved_physics().game_time as u32 } else { 0 };
         // A receipt alone identifies only the first worker. Capture the
         // admitted group (which can be smaller than the Lua request).
-        let group = refusal.is_none()
-            && count > 1
-            && count as usize == st.ids2.len()
-            && matches!(verb, "move" | "attack" | "stop" | "gather" | "build" | "repair" | "wall" | "garrison")
+        let group = trace.can_list_workers(&st.ids2)
             && st.ids2.iter().any(|&id| {
                 g.own_in(world, st, id)
                     .and_then(|u| u.class_in(world))
@@ -136,13 +122,7 @@ pub(super) fn trace_cmd(
             });
         (hash, st.ids2.first().copied().unwrap_or(0), now, group.then(|| st.ids2.clone()))
     });
-    let text = format!(
-        "{verb} n={count} a={a} b={b} ids={:08x} first={} result={} reason={}",
-        hash as u64 & 0xffff_ffff,
-        first,
-        if refusal.is_none() { "ok" } else { "refused" },
-        units_lua::reason_name(refusal).to_string_lossy()
-    );
+    let text = trace.receipt(hash, first);
     let sample = || {
         s.read(|w, _| {
             super::super::trace_line::TraceSample::from_player(
@@ -154,7 +134,7 @@ pub(super) fn trace_cmd(
     };
     if let Some(ids) = members {
         for list in super::super::trace_line::member_lists(&ids) {
-            let part = format!("{verb} ids={hash:08x} units={list}");
+            let part = format!("{} ids={hash:08x} units={list}", trace.verb);
             sample().write(Some("next"), b"next.members", part.as_bytes());
         }
     }
@@ -178,7 +158,7 @@ pub(super) fn begin<'a>(
     let (s, count) = StateRef::with_ids(l, g.me_handle);
     l.charge(COST_COMMAND + count as i64 * COST_ORDERED);
     if let Err(reason) = admit(g, s, inside, test) {
-        trace_cmd(g, s, verb, Some(reason), 0, 0, 0);
+        trace_cmd(g, s, CommandTrace::refused(verb, reason, [0, 0]));
         return Err(refuse(l, reason));
     }
     Ok(s)
@@ -204,9 +184,9 @@ pub(super) fn ids_len(s: StateRef) -> i32 {
 }
 
 /// The usual end: the trace line, then ok with the units' count
-pub(super) fn done(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, verb: &str, a: i32, b: i32) -> i32 {
+pub(super) fn done(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, verb: &str, args: [i32; 2]) -> i32 {
     let n = ids_len(s);
-    trace_cmd(g, s, verb, None, n, a, b);
+    trace_cmd(g, s, CommandTrace::accepted(verb, n, args));
     accept(l, n)
 }
 

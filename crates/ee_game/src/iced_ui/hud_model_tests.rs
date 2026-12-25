@@ -422,14 +422,14 @@ fn fixture_orders_require_a_bound_command_and_a_visible_widget() {
         label: String::new(),
         bounds: iced_core::Rectangle { x: 120.0, y: 60.0, width: 40.0, height: 30.0 },
     }];
-    assert_eq!(hud.fixture_command_center(18, &probes), None);
+    assert_eq!(hud.fixture_command_center(Command::Patrol, &probes), None);
     hud.bind_command(Control::Action(0), CommandTarget::Command(Command::from_button(18)));
-    assert_eq!(hud.fixture_command_center(18, &probes), None);
+    assert_eq!(hud.fixture_command_center(Command::Patrol, &probes), None);
     hud.bind_command(Control::Action(1), CommandTarget::Command(Command::from_button(18)));
-    assert_eq!(hud.fixture_command_center(18, &probes), Some((140.0, 75.0)));
-    assert_eq!(hud.fixture_command_center(6, &probes), None);
+    assert_eq!(hud.fixture_command_center(Command::Patrol, &probes), Some((140.0, 75.0)));
+    assert_eq!(hud.fixture_command_center(Command::AttackGround, &probes), None);
     hud.clear_commands();
-    assert_eq!(hud.fixture_command_center(18, &probes), None);
+    assert_eq!(hud.fixture_command_center(Command::Patrol, &probes), None);
 }
 
 #[test]

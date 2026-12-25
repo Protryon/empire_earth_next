@@ -1,5 +1,6 @@
 //! Standalone clock sections resume the same draws and timed work without
 //! a published physics worker or a second rate configuration.
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::units::physics_tick::PhysicsTick;
 use ee_sim::{world::restore::Restorable, World};
 use std::rc::Rc;
@@ -347,16 +348,16 @@ fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
         bytes.extend(v.to_le_bytes());
     }
     for cut in 0..bytes.len() {
-        assert!(world.restore_native_clock(&bytes[..cut], 2.5).is_err());
+        assert!(world.restore_native_clock(&bytes[..cut], 2.5, SaveVersion::minor(250)).is_err());
     }
-    assert!(world.restore_native_clock(&bytes, 0.).is_err());
+    assert!(world.restore_native_clock(&bytes, 0., SaveVersion::minor(250)).is_err());
     for (index, value) in [(8, 2), (108, 2)] {
         let mut bad = bytes.clone();
         bad[index] = value;
-        assert!(world.restore_native_clock(&bad, 2.5).is_err());
+        assert!(world.restore_native_clock(&bad, 2.5, SaveVersion::minor(250)).is_err());
     }
     assert_eq!(world.checkpoint_clock().unwrap(), before);
-    assert_eq!(world.restore_native_clock(&bytes, 2.5).unwrap(), counters);
+    assert_eq!(world.restore_native_clock(&bytes, 2.5, SaveVersion::minor(250)).unwrap(), counters);
     let saved = world.saved_physics();
     assert_eq!((saved.current_tick, saved.num_ticks_done, saved.ticks_to_process), (33, 32, 1));
     assert_eq!((saved.tick_time_ms, saved.game_time, saved.shift_mode_clock), (62, 2000, 14.));

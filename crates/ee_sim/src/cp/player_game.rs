@@ -1758,7 +1758,7 @@ impl PlayerMutation for RestoreRoster {
             .collect();
         crate::units::player_lists::append_stranded(world, self.player, stranded);
         let p = world.player_by_handle_mut(self.player).expect("registered player");
-        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version.major, self.version.minor);
+        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version);
     }
 }
 
@@ -1842,15 +1842,10 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>, sim_world: 
     pass.result
 }
 
-pub(crate) fn restore_managers(
-    cp: &Cp<'_>,
-    (major, minor): (u32, u32),
-    result: i32,
-    sim_world: &mut crate::World,
-) -> i32 {
+pub(crate) fn restore_managers(cp: &Cp<'_>, version: SaveVersion, result: i32, sim_world: &mut crate::World) -> i32 {
     let s = cp.scope(EventCall::RestoreManagers, sim_world);
-    s.i(major as i64).i(minor as i64).i(result as i64);
-    let roster = RestoreRoster::new(&cp.ctx, SaveVersion::new(major, minor), ManagerLinks::Live);
+    s.i(version.major as i64).i(version.minor as i64).i(result as i64);
+    let roster = RestoreRoster::new(&cp.ctx, version, ManagerLinks::Live);
     let r = choose_favorites(cp, Some((result, roster)), sim_world);
     s.i(r as i64);
     s.finish_event(sim_world);
@@ -1953,8 +1948,7 @@ impl<'a> ComputerArchive<'a> {
     pub fn save(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
         let Self { cp, player } = self;
         let owner = cp.owner;
-        let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
-        let version = SaveVersion::new(major, minor);
+        let crate::units::player_save::SaveFile { version, file, .. } = archive;
         let (now, snapshot, placement) = file_snapshot(owner, player, sim_world);
         let mut c = SaveCtx { owner, cp, placement, open: file.is_open(), version };
         let mut sf = SaveFile::new(file);
@@ -1966,8 +1960,7 @@ impl<'a> ComputerArchive<'a> {
     pub fn load(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
         let Self { cp, player } = self;
         let owner = cp.owner;
-        let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
-        let version = SaveVersion::new(major, minor);
+        let crate::units::player_save::SaveFile { version, file, .. } = archive;
         let mut loaded = EeCpLoaded::default();
         let open = file.is_open();
         let mut sf = SaveFile::new(file);

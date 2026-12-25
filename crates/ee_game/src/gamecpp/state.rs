@@ -81,8 +81,7 @@ pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
     staged.calamity_helper = None;
     staged.local_player = 0;
     staged.random_seed = 0;
-    staged.major_version = 0;
-    staged.minor_version = 0;
+    staged.set_save_version(ee_sim::save_versions::SaveVersion::default());
     staged.time_of_day = 0.35;
     staged.num_players_made = 3;
     staged.c4fa = 0;

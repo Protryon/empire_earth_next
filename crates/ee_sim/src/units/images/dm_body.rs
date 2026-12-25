@@ -5,6 +5,7 @@
 
 use crate::ids::{ClassId, FamilyId};
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 
@@ -101,7 +102,7 @@ struct ImageSource {
 pub fn load_tile(
     world: &mut crate::World,
     file: &mut ee_base::fs::GameFile,
-    version: (u32, u32),
+    version: SaveVersion,
     tile: TileHandle,
     count: u32,
 ) {
@@ -118,22 +119,21 @@ pub fn load_tile(
 fn load(
     world: &mut crate::World,
     file: &mut impl ee_base::fs::field_io::FieldIo,
-    version: (u32, u32),
+    version: SaveVersion,
     tile: TileHandle,
 ) -> ee_base::fs::Result<Option<DoppelgangerId>> {
     use super::dop_records::{queue_loaded_image, NewImage, RecordUpdate};
-    let (major, minor) = version;
-    if major == 0 && minor < 0xbd {
+    if version < SaveVersion::minor(189) {
         // The legacy record's fields are read past and dropped.
         file.read_u32()?;
         for _ in 0..3 {
             file.read_i32()?;
         }
         file.read_u32()?;
-        if minor <= 0x64 {
+        if version <= SaveVersion::minor(100) {
             file.read_u8()?;
         }
-        if minor >= 0x27 {
+        if version >= SaveVersion::minor(39) {
             file.read_u32()?;
             file.read_u32()?;
         }

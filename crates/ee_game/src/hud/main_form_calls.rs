@@ -1,6 +1,7 @@
 //! The main game form's live host ([`FormHost`], [`StatusHost`], [`MouseHost`]) over the form's call record and the
 //! one-statement shims of [`Cpp`] (`game_cpp.rs`).
 
+use crate::commands::game_actions_host::PointedTile;
 use crate::hud::hud_direct::FormCallHead;
 use crate::hud::hud_sends;
 use crate::hud::hud_views::{self, Targets};
@@ -288,19 +289,15 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
             Picked::Unit
         }
     }
-    fn picked_tile(&mut self, world: &mut World) -> [i64; 2] {
-        [self.c.mf_picked_tile_x(self.rec, world), self.c.mf_picked_tile_y(self.rec, world)]
+    fn picked_tile(&mut self, world: &mut World) -> [i32; 2] {
+        self.c.mf_picked_tile(self.rec, world)
     }
     fn release_picked(&mut self, world: &mut World) {
         self.c.mf_picked_dereference(self.rec, world);
         self.c.mf_picked_clear(self.rec);
     }
-    fn mouse_tile(&mut self, world: &mut World) -> [i64; 2] {
-        let (mut x, mut y) = (0, 0);
-        if let Some(owner) = self.rec.owner {
-            self.c.mouse_tile(OutL::of(&mut x), OutL::of(&mut y), world, owner);
-        }
-        [x.into(), y.into()]
+    fn mouse_tile(&mut self, world: &mut World) -> [i32; 2] {
+        self.rec.owner.map_or([0, 0], |owner| self.c.mouse_tile(world, owner))
     }
     fn gate_direction(&mut self) -> i64 {
         self.c.mf_gate_direction(self.rec)
@@ -308,12 +305,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_gate_direction(&mut self, direction: i64) {
         self.c.mf_set_gate_direction(self.rec, direction);
     }
-    fn find_gate_wall(&mut self, tile: [i64; 2], direction: i64, world: &mut World) -> Option<i64> {
-        let mut direction = direction as i32;
-        let owner = self.rec.owner.expect("main form session");
-        self.c
-            .mf_find_gate_wall(tile.map(|t| t as i32), OutL::of(&mut direction), world, owner)
-            .then_some(direction.into())
+    fn find_gate_wall(&mut self, tile: [i32; 2], _: i64, world: &mut World) -> Option<i64> {
+        self.c.mf_find_gate_wall(tile, world, self.rec.owner.expect("main form session"))
     }
     fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64 {
         if !self.has_session() {
@@ -513,9 +506,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn add_hot_key(&mut self, key: &FormHotKey) {
         let events = key.events.map(|event| event.map(|event| self.c.screen_event_new(event)));
-        let [m1, m2] = key.modifiers.map(|modifier| modifier.unwrap_or(KeyCode::NoKey) as u32);
-        // (every one of the form's own keys is in the first group)
-        self.c.mf_add_hot_key(self.rec, key.key as u32, m1, m2, KeyCode::NoKey as u32, events, 0, key.always);
+        let chord = crate::input::hud_shortcuts::Chord::new(key.key, key.modifiers);
+        self.c.mf_add_hot_key(self.rec, chord, events, key.always);
     }
     #[cfg_attr(test, allow(unused_variables))]
     fn enable_hot_keys(&mut self, group: usize, enabled: bool) {
@@ -748,10 +740,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         let (found, point) = self.c.md_point(self.rec, x, y, world);
         (found, [point.x, point.y, point.z])
     }
-    fn point_tile(&mut self, [x, y]: [f32; 2], world: &mut World) -> (bool, [i64; 2]) {
-        let (mut tile_x, mut tile_y) = (-10000, -10000);
-        let found = self.c.md_point_xy(self.rec, x, y, OutL::of(&mut tile_x), OutL::of(&mut tile_y), world);
-        (found, [tile_x.into(), tile_y.into()])
+    fn point_tile(&mut self, [x, y]: [f32; 2], world: &mut World) -> PointedTile {
+        self.c.md_point_xy(self.rec, x, y, world)
     }
     fn tile_seen(&mut self, world: &mut World) -> bool {
         self.c.md_tile_seen(self.rec, world)
@@ -779,7 +769,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn picked_is_wall(&mut self, world: &mut World) -> bool {
         self.targets(world).picked_is_wall()
     }
-    fn picked_position(&mut self, world: &mut World) -> [i64; 2] {
+    fn picked_position(&mut self, world: &mut World) -> [i32; 2] {
         self.targets(world).picked_tile()
     }
     fn picked_has_complex(&mut self, world: &mut World) -> bool {
@@ -847,8 +837,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn send_load_garrison(&mut self, world: &mut World) {
         self.c.md_send_load_garrison(self.rec, world);
     }
-    fn send_unload(&mut self, [x, y]: [i64; 2], world: &mut World) {
-        self.c.md_send_unload(self.rec, x, y, world);
+    fn send_unload(&mut self, tile: [i32; 2], world: &mut World) {
+        self.c.md_send_unload(self.rec, tile, world);
     }
     fn send_heal(&mut self, world: &mut World) {
         self.c.md_send_heal(self.rec, world);
@@ -859,7 +849,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn send_rally(&mut self, [x, y]: [f32; 2], target: i32, queued: bool, world: &mut World) {
         self.c.md_send_rally(self.rec, x, y, target.into(), queued.into(), world);
     }
-    fn send_flare(&mut self, tile: [i64; 2]) {
+    fn send_flare(&mut self, tile: [i32; 2]) {
         self.c.hud_send(&hud_sends::flare(tile));
     }
     fn show_order(&mut self, [x, y]: [f32; 2], target: OrderTarget, world: &mut World) {
@@ -871,8 +861,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             OrderTarget::Ground | OrderTarget::PickedComplex => self.c.md_order_at_none(x, y, world),
         }
     }
-    fn add_event(&mut self, [x, y]: [i64; 2], message: u32, world: &mut World) {
-        self.c.player_add_event(x, y, message as i32, world);
+    fn add_event(&mut self, tile: [i32; 2], message: u32, world: &mut World) {
+        self.c.player_add_event(tile, message, world);
     }
 
     // ---- the ghosts, the building and the calamity
@@ -891,8 +881,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn ghost_is_farm(&mut self, ghost: u32, world: &mut World) -> bool {
         self.c.ghost_is_farm(self.rec, ghost, world)
     }
-    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i64; 2] {
-        [self.c.ghost_tile_x(self.rec, ghost, world), self.c.ghost_tile_y(self.rec, ghost, world)]
+    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i32; 2] {
+        self.c.ghost_tile(self.rec, ghost, world)
     }
     fn build(&mut self, queued: bool, [x, y]: [f32; 2], world: &mut World) {
         self.c.build_set_queued(self.rec, queued);

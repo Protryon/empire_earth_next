@@ -30,9 +30,6 @@ use ee_sim::world::effect_store::{self, EffectEntry, EffectStore};
 pub(crate) const fn tag(t: &[u8; 4]) -> u32 {
     t[0] as u32 | (t[1] as u32) << 8 | (t[2] as u32) << 16 | (t[3] as u32) << 24
 }
-/// The version a game is saved in.
-pub(crate) const SAVED_NOW: SaveVersion =
-    SaveVersion::new(ee_sim::save_versions::CURRENT.0, ee_sim::save_versions::CURRENT.1);
 pub(crate) const EFMU: u32 = tag(b"EFMU");
 pub(crate) const EFST: u32 = tag(b"EFST");
 
@@ -718,7 +715,7 @@ impl EffectManager {
             let _ = file.write_bool(local_to.is_some());
             let _ = file.write_bool(saved);
             if saved {
-                let _ = self.effect(e).save(token, &mut file, SAVED_NOW, sim_world);
+                let _ = self.effect(e).save(token, &mut file, SaveVersion::CURRENT, sim_world);
             }
             count += 1;
         }

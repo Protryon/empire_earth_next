@@ -32,6 +32,9 @@ to its own [result tables](results/).
 * [Compare the playtest economies and trace repeated worker retreats](CLASSIC_GAME_5.md).
 * [Follow the university budget from Copper to Bronze in the player seat](CLASSIC_BRONZE_MATERIALS.md).
 * [Trace replacement spearmen and the citizens they defended in Stone](CLASSIC_STONE_DEFENDERS.md).
+* [Keep replacing land troops when a lone miner cannot fund the next age](CLASSIC_MINE_RESERVES.md).
+* [Choose a safer idle center for new citizens and follow their first deliveries](CLASSIC_HIRING_CENTERS.md).
+* [Replace a lost barracks and follow the first new spearmen into combat](CLASSIC_BARRACKS_RECOVERY.md).
 * [Test short mine dodges and measure the time a raider spends chasing one worker](CLASSIC_MINER_DEFENSE.md).
 * [Check whether a miner can buy time under a tower without stopping the crew](CLASSIC_TOWER_DODGE.md).
 * [Check how long workers wait for help and identify the nearest soldier](CLASSIC_RAID_SUPPORT.md).

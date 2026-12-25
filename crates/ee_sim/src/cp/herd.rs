@@ -129,7 +129,7 @@ pub struct EeHerdFields {
 impl EeHerdFields {
     /// Restore saved IDs without requiring the player, its units or an AI
     /// driver. RepairPointers binds these links once all seats exist.
-    pub(crate) fn load_saved(&mut self, major: u32, minor: u32, file: &mut SaveFile) -> i32 {
+    pub(crate) fn load_saved(&mut self, version: SaveVersion, file: &mut SaveFile) -> i32 {
         let (mut r, v) = file.read_ulong(0);
         self.animal = u64::from(v);
         if r == 0 {
@@ -254,7 +254,7 @@ impl EeHerdFields {
         rdu!(chase_time);
         rdu!(lc8);
         // port (0.254): the area's tiles (RepairPointers)
-        if r == 0 && SaveVersion::new(major, minor).has(SaveFeature::LiveState) {
+        if r == 0 && version.has(SaveFeature::LiveState) {
             let (r2, n) = file.read_ulong(0);
             r = r2;
             let mut tiles = Vec::new();
@@ -1083,12 +1083,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `Load`: the herd from a saved game (ids for its animal, player, leader, target and units until
     /// RepairPointers); the first read error.
-    pub fn load(&mut self, major: u32, minor: u32, file: &mut SaveFile) -> i32 {
-        self.f().load_saved(major, minor, file)
+    pub fn load(&mut self, version: SaveVersion, file: &mut SaveFile) -> i32 {
+        self.f().load_saved(version, file)
     }
 
     /// Restore the leader and the territory after the roster.
-    pub fn finish_repair(&mut self, major: u32, minor: u32, sim_world: &mut crate::World) -> i32 {
+    pub fn finish_repair(&mut self, version: SaveVersion, sim_world: &mut crate::World) -> i32 {
         let animal = self.f().animal;
         if animal != 0 {
             let leader = self.f().leader;
@@ -1097,10 +1097,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             }
         }
         let bounds = self.h.area_create(
-            HerdTerritory::Restore {
-                fields: self.f,
-                keep_continent: SaveVersion::new(major, minor).has(SaveFeature::ContinentRegions),
-            },
+            HerdTerritory::Restore { fields: self.f, keep_continent: version.has(SaveFeature::ContinentRegions) },
             sim_world,
         );
         self.finish_area(bounds, sim_world);

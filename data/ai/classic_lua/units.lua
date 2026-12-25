@@ -429,6 +429,26 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
     if memory.t.personality.claim_needed then
         local rm = R.state(memory)
+        -- A lone miner under attack cannot finance the advance by itself.
+        -- Keep the army rebuilding even if that worker resumed gathering.
+        if n == 1 and view.era >= ERA.bronze and class and not citizen and M.hire_for_jobs(memory)
+                and view.army_count < 16 and view.threat_strength > view.army_strength
+                and R.class_of(class).category == "soldier" and R.class_of(class).domain == "land"
+                and require("classic_lua.army").favorite_land_ok(class) then
+            for _, kind in ipairs({"iron", "gold"}) do
+                if #rm.lists[kind] == 1
+                        and (reserved[kind] or 0) > view.stock[kind] + 3 * (view.income[kind] or 0)
+                        and draws_on(view.stock, cost, n, reserved, share)
+                        and view.army_count + M.military_in_production_now(view) + n <= 16 then
+                    R.memo("metal_guard", function()
+                        print(string.format("classic_lua defense.thin metal=%s army=%d class=%s n=%d",
+                            kind, view.army_count, class, n))
+                        return true
+                    end)
+                    return true
+                end
+            end
+        end
         -- If the iron crew leaves while saving for Copper, keep paying
         -- for immediate defenders and workers. Only use the surplus to
         -- prepay a line of recruits. Spearmen need both food and iron.
@@ -654,6 +674,26 @@ local function start_production(view, memory, q, count, idle_only)
         return a.id < b.id
     end)
     if idle_only and units[1].queue ~= 0 then return 0 end
+    -- For a partial round of hires among idle centers, avoid sending
+    -- citizens out beside visible enemies. Keep the same number of hires.
+    if q.class == C.citizen and view.era >= ERA.bronze and M.hire_for_jobs(memory)
+        and count < #units and units[count+1].queue == 0 then
+        local function exposed(u)
+            local half = (R.class_of(u.type).size or 0) // 2
+            return #ai.seen{enemy=true, armed=true, near={u.x+half,u.y+half,8}, limit=1} > 0
+        end
+        local j = count + 1
+        for i = count, 1, -1 do
+            if exposed(units[i]) then
+                while j <= #units and units[j].queue == 0 and exposed(units[j]) do
+                    j = j + 1
+                end
+                if j > #units or units[j].queue ~= 0 then break end
+                units[i], units[j] = units[j], units[i]
+                j = j + 1
+            end
+        end
+    end
     local made, j = 0, 1
     for _ = 1, count do
         local code = ai.train(units[j].id, q.class, 1)
@@ -937,6 +977,22 @@ local function standing(view, memory, um, room, workers)
     end
 end
 
+-- A soldier request can outlive its barracks. A pagoda can train
+-- some of the same units, so check all producers before rebuilding.
+local function restore_barracks(view, memory, t)
+    local needed = false
+    for _, producer in ipairs(t.producers or {}) do
+        if M.count(producer) > 0 then return end
+        if producer == C.barracks then needed = true end
+    end
+    if not needed then return end
+    local tech = M.class_tech(view, C.barracks)
+    if tech and tech.available and not tech.obsolete and tech.epoch <= view.epoch then
+        -- The normal queue accounts for existing orders and foundations.
+        require("classic_lua.build").queue(view, memory, C.barracks, false, false)
+    end
+end
+
 -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
 -- requests of each epoch to the current one while there is room
 function M.update(view, memory)
@@ -998,6 +1054,9 @@ function M.update(view, memory)
             elseif hold then
                 k = k + 1
             else
+                if view.era >= ERA.copper and M.hire_for_jobs(memory) then
+                    restore_barracks(view, memory, t)
+                end
                 local cost = M.cost(q.class)
                 local all = room >= q.n * size
                 if not all then

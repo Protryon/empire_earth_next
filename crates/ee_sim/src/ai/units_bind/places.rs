@@ -42,11 +42,11 @@ pub(super) fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return refuse(l, Refusal::BadArgument);
     };
     let Some(affordable) = affordable else {
-        trace_cmd(&g, s, "wall", Some(Refusal::NotInEpoch), 0, unit_type, 0);
+        trace_cmd(&g, s, CommandTrace::refused("wall", Refusal::NotInEpoch, [unit_type, 0]));
         return refuse(l, Refusal::NotInEpoch);
     };
     if !affordable {
-        trace_cmd(&g, s, "wall", Some(Refusal::CannotAfford), 0, unit_type, x1);
+        trace_cmd(&g, s, CommandTrace::refused("wall", Refusal::CannotAfford, [unit_type, x1]));
         return refuse(l, Refusal::CannotAfford);
     }
     let me_id = g.me.player_id().raw() as i64;
@@ -61,7 +61,7 @@ pub(super) fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         ],
     );
     run(&g, s, &m, true);
-    done(l, &g, s, "wall", unit_type, x1 * 10000 + y1)
+    done(l, &g, s, "wall", [unit_type, x1 * 10000 + y1])
 }
 
 // ---------------------------------------------------------------------------------------------------------------

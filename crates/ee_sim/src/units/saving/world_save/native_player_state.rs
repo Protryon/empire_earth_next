@@ -227,7 +227,7 @@ impl NativePlayerState {
         let mut herds = Vec::new();
         for _ in 0..file.number()? {
             let mut herd = EeHerdFields::default();
-            if herd.load_saved(version.major, version.minor, &mut SaveFile::new(&mut file)) != 0 {
+            if herd.load_saved(version, &mut SaveFile::new(&mut file)) != 0 {
                 return Err("invalid saved herd");
             }
             herds.push(herd);
@@ -432,7 +432,7 @@ mod tests {
         let mut herd = EeHerdFields::default();
         let mut bytes = vec![0; 32 + 2 + 4 + 1 + 36 + 2 + 4 + 16];
         bytes.extend(u32::MAX.to_le_bytes());
-        assert_ne!(herd.load_saved(0, 285, &mut SaveFile::new(&mut NativeFields(&bytes))), 0);
+        assert_ne!(herd.load_saved(SaveVersion::minor(285), &mut SaveFile::new(&mut NativeFields(&bytes))), 0);
         assert!(herd.lists.units.is_empty());
     }
 }

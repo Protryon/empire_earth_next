@@ -224,8 +224,15 @@ impl std::ops::Deref for Locked {
 /// TEST ONLY: run with the World after each physics tick ([`WorldCell::set_tick_hook`]).
 pub(crate) type TickHook = dyn Fn(&WorldCell, &mut World) + Send + Sync;
 
-/// TEST ONLY: runs before (0) and after (1) each input of a tick ([`WorldCell::set_message_hook`]).
-pub(crate) type MessageHook = fn(&WorldCell, &crate::lle::nemsg::NetMessage, i32, &mut World);
+/// TEST ONLY. The fixture samples the selected group around each input.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MessagePhase {
+    Before,
+    After,
+}
+
+/// Runs around each input of a tick ([`WorldCell::set_message_hook`]).
+pub(crate) type MessageHook = fn(&WorldCell, &crate::lle::nemsg::NetMessage, MessagePhase, &mut World);
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
@@ -263,6 +270,7 @@ pub struct WorldCell {
     tick_hook: OnceLock<Box<TickHook>>,
     /// TEST ONLY: what the UI fixture does around every input. Empty in a normal game.
     message_hook: OnceLock<MessageHook>,
+    pub(crate) fixture: crate::fixture::Session,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     // Likewise.
@@ -410,6 +418,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             message_hook: OnceLock::new(),
+            fixture: Default::default(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),
@@ -452,6 +461,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             message_hook: OnceLock::new(),
+            fixture: Default::default(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),

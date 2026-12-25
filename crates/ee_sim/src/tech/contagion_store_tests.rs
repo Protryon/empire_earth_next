@@ -371,7 +371,7 @@ fn archives_keep_order_duplicates_and_null_ids_after_the_live_arena_changes() {
         archive.save(
             &mut io,
             GameFile::of_temp(&mut TempSpec::new()),
-            true,
+            SaveVersion::minor(273),
             &[CastHandle::fixture(3), CastHandle::fixture(9)]
         ),
         0
@@ -425,7 +425,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
         arena.inspect(|world| m.archive(world.units())).save(
             &mut w.io,
             GameFile::of_temp(&mut TempSpec::new()),
-            true,
+            SaveVersion::minor(273),
             &[CastHandle::fixture(30), CastHandle::fixture(40)]
         ),
         0
@@ -439,9 +439,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
         arena.update(|sim_world| loaded.load(
             &mut w,
             GameFile::of_temp(&mut TempSpec::new()),
-            0,
-            0x111,
-            true,
+            SaveVersion::minor(273),
             sim_world
         )),
         0
@@ -480,7 +478,7 @@ fn a_save_fails_on_a_calamity_that_is_not_active() {
         arena.inspect(|world| m.archive(world.units())).save(
             &mut w.io,
             GameFile::of_temp(&mut TempSpec::new()),
-            false,
+            SaveVersion::minor(272),
             &[]
         ),
         9
@@ -496,7 +494,7 @@ fn an_old_helper_has_no_update_timer() {
     arena.inspect(|world| h.archive(world.units())).save(&mut w.io, GameFile::of_temp(&mut TempSpec::new()));
     let mut old = EeContagionHelper::default();
     w.io.at = 0;
-    assert_eq!(old.load(&mut w, GameFile::of_temp(&mut TempSpec::new()), 0, 0xe6,), 0);
+    assert_eq!(old.load(&mut w, GameFile::of_temp(&mut TempSpec::new()), SaveVersion::minor(230)), 0);
     assert_eq!(
         old.fields,
         EeContagionHelperFields { helper_id: 5, time_since_last_spread: 1.0, time_since_last_update: 0.0 }

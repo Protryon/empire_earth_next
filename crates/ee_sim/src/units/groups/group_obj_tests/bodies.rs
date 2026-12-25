@@ -1,6 +1,7 @@
 //! The player's lists and what they tell the groups.
 
 use super::*;
+use crate::save_versions::SaveVersion;
 
 // ---- the player's bodies (player_body.rs) over the same world
 
@@ -80,8 +81,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: PlayerHandle, owned: bool, _sim_world: &mut crate::World) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn herd_repair(&mut self, herd: HerdHandle, version: (u32, u32), _sim_world: &mut crate::World) {
-        self.log.push(format!("body herd_repair {:#x} {} {}", herd.raw(), version.0 as i32, version.1 as i32));
+    fn herd_repair(&mut self, herd: HerdHandle, version: SaveVersion, _sim_world: &mut crate::World) {
+        self.log.push(format!("body herd_repair {:#x} {} {}", herd.raw(), version.major as i32, version.minor as i32));
     }
     fn register_herds(&mut self, _player: PlayerHandle, _sim_world: &mut crate::World) {
         self.log.push("body register_herds 0x0 0 0".to_owned());
@@ -89,10 +90,10 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn repair_events_and_selection(
         &mut self,
         player: PlayerHandle,
-        version: (u32, u32),
+        version: SaveVersion,
         sim_world: &mut crate::World,
     ) -> i32 {
-        self.log.push(format!("body events_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
+        self.log.push(format!("body events_repair 0x0 {} {}", version.major as i32, version.minor as i32));
         let result = self.answer("events_repair") as i32;
         self.log.push("body requeue 0x0 0 0".to_owned());
         copy_player_selection(self, player, sim_world);
@@ -192,7 +193,7 @@ impl crate::units::player_body::RepairRecords for World {
         &mut self,
         _: PlayerHandle,
         _: Option<UnitHandle>,
-        _: (u32, u32),
+        _: SaveVersion,
     ) -> Option<crate::units::dop_repair::PendingRepair> {
         None
     }
@@ -453,7 +454,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.body_answers.insert("town_patrol", [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
     w.body_answers.insert("make_saved_towns", [1].into());
-    let mut repair = begin_repair(PLAYER, (0, 0x100));
+    let mut repair = begin_repair(PLAYER, SaveVersion::minor(0x100));
     assert!(matches!(w.arena.clone().edit(|sim_world| w.repair_links(&mut repair, sim_world)), RepairCallback::Groups));
     w.arena.clone().edit(|sim_world| set_saved_group_in(&w, active, HotKeyLink::Slot(2), sim_world));
     assert_eq!(w.arena.clone().edit(|sim_world| repair.repair_groups(&mut w, sim_world)), 7);
@@ -481,7 +482,7 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     w.body_answers.insert("atc_repair", [0, 0, 0, 3].into());
     w.body_answers.insert("civ_points", [1].into());
     w.body_answers.insert("make_saved_towns", [1].into());
-    let mut repair = begin_repair(PLAYER, (0, 0x100));
+    let mut repair = begin_repair(PLAYER, SaveVersion::minor(0x100));
     assert!(matches!(
         w.arena.clone().edit(|sim_world| w.repair_links(&mut repair, sim_world)),
         crate::units::player_body::RepairCallback::Blink

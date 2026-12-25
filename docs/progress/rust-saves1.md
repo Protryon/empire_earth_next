@@ -127,3 +127,30 @@ program that lacked the calamity, technology, micro step and later fixes.
 
 For a failure, run the one save again with `--dump-tick MS` at the tick that the report names, and compare the two dumps.
 `--world` dumps every field, for `cargo run -p xtask -- world-diff A B`.
+
+## One version per archive (batches 103 through 125)
+
+The file header supplies [`SaveVersion`](../../crates/ee_sim/src/save_versions.rs).
+Both writers use `SaveVersion::CURRENT` (0.304). A loader passes the version it
+read down to the individual records. `LoadSource` distinguishes the parts that
+depend on whether this is a saved match or a scenario.
+
+| Passes | Where the same header applies |
+|---|---|
+| 103 and 104 | The 42 feature boundaries, including two at 0.297, and the choice of computer player layout |
+| 105 and 106 | Scenario capture, objects, effects and the unit extensions for live and running games |
+| 107 through 111 | World, player, civilization, computer, herd and patrol records |
+| 112 through 115 | Combat, pathfinding and worker goals within each queue |
+| 116 through 120 | Simulation clock, game chunks, map tiles and remembered images |
+| 121 through 125 | Upgrades, calamities, projectiles, scenario loading, captures and fuzz seeds |
+
+The standalone reader also follows the game's boundaries for saved data rows,
+civilization replacements, AI scans and pending wall routes. A citizen's last
+resource may already have left the live roster. Look up that retained unit when
+checking the saved reference. Longer standalone continuations remain a separate
+check from running the game on the other build's save.
+
+All 172,536 comparisons against the previous feature tests agreed. The tests
+also check the cursor after a unit, a combat goal and an older memory record.
+The [integration results](modernization-passes.md#batches-103-through-125)
+cover both directions between builds.

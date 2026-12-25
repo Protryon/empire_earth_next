@@ -80,7 +80,7 @@ fn reads_and_writes_match_the_wire_format() {
     ] {
         let mut r = EeUnitsComplexDopFields::default();
         let mut f = BufferIo::reader(expected.clone());
-        assert_eq!(read_tail(&mut f, &mut r, major, minor), Ok(()));
+        assert_eq!(read_tail(&mut f, &mut r, SaveVersion::new(major, minor)), Ok(()));
         // the file's number stays a saved one until the image is repaired
         let angles = if parts { sample().parts } else { PartAngles::default() };
         let read =
@@ -102,7 +102,7 @@ fn partial_reads_and_writes_stop_at_the_first_failure() {
             is_foundation: true,
             ..Default::default()
         };
-        assert_eq!(read_tail(&mut f, &mut r, 0, 0xe6), Err(Error::EndOfFile));
+        assert_eq!(read_tail(&mut f, &mut r, SaveVersion::minor(230)), Err(Error::EndOfFile));
         assert_eq!(r.model, ImageLink::Saved(if n == 0 { 0 } else { 64 }));
         assert_eq!(r.frame, if n < 12 { 142 } else { 7 });
         assert!(r.is_foundation);

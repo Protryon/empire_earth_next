@@ -238,3 +238,20 @@ The [regression test](../../crates/ee_sim/src/units/saving/world_save/world_save
 exercises both the adjacent speeds and a class that should be omitted.
 It checks acceleration, angular acceleration and inverse speed after
 the deferred rules are applied.
+
+## Checking the recordings before scoring
+
+The [local Classic duel runner](../../tools/classic_ai/local_duel.py)
+checks both players' ordered `EE-AI` records against the independent
+simulation trace before scoring a new or reused match. It strips the
+trace prefix and line endings. Both players must appear. Profiling
+timings and simulation hashes have separate formats. Keep comparing
+ticks when checking a replay.
+
+This caught a write failure in a 150-minute match on seed 1956.
+The process completed and the final sample was present, but the game
+log diverged at player event 61,361. Rerunning with room for both
+files reproduced all 10,544 ticks and every trace line apart from
+profiling timings. Discard incomplete recordings and repeat the same
+inputs before comparing AI policies. Agreement only checks the events
+recorded in both streams.

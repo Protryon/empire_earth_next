@@ -1,0 +1,21 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -989,6 +989,18 @@
+ -- requests of each epoch to the current one while there is room
+ function M.update(view, memory)
+     local um = M.state(memory)
++    -- Losing a producer does not cancel untrained requests.
++    if view.era >= ERA.copper and M.hire_for_jobs(memory) then
++        if M.count(C.barracks) > 0 then
++            um.had_barracks = true
++        elseif um.had_barracks then
++            local B = require("classic_lua.build")
++            local t = M.class_tech(view, C.barracks)
++            if t and t.available and not t.obsolete and not B.is_queued(memory, C.barracks) then
++                B.queue(view, memory, C.barracks, false, true)
++            end
++        end
++    end
+     local inprod = in_production_count()
+     local room = view.population_cap - inprod - view.population
+     -- A ten-citizen request may outlive the jobs that prompted it.

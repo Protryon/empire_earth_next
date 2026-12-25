@@ -44,7 +44,7 @@ fn a_heal_goal_is_the_same_order_after_a_save() {
                     file.as_file_mut().set_position(0, 0, false).unwrap();
                     let (kind, call) = goal_obj::GoalCall::queue_entry(TEST_GOAL_OWNER, goal, action, &world);
                     assert_eq!(kind, Some(EEUnitGoalKind::kGoalHealUnit));
-                    assert_eq!(call.archive_in(TEST_GOAL_OWNER, file, (0, minor), &mut world), 0);
+                    assert_eq!(call.archive_in(TEST_GOAL_OWNER, file, SaveVersion::minor(minor), &mut world), 0);
                 }
                 let end = file.as_file().length().unwrap();
                 assert_eq!(file.position().unwrap() as u32, end, "the load reads what the save wrote");

@@ -630,7 +630,7 @@ pub fn load_goal_record(
 struct FileRecords<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     file: &'a mut ee_base::fs::GameFile,
-    version: (u32, u32),
+    version: crate::save_versions::SaveVersion,
 }
 
 impl GoalRecords for FileRecords<'_> {
@@ -672,7 +672,7 @@ pub fn load_queue_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     q: &mut EeUnitsGoalQueue,
     file: &mut ee_base::fs::GameFile,
-    version: (u32, u32),
+    version: crate::save_versions::SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     load(q, &mut FileRecords { owner, file, version }, &mut ScopedGoals(owner), sim_world)

@@ -402,7 +402,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         assert!(!sees_outside_alerts(&linked), "saved unit visibility carried into alert replay");
         check_power_research(&linked, source);
         let mut clock = World::new();
-        clock.restore_native_clock(&chunks.physics, header.speed).unwrap();
+        clock.restore_native_clock(&chunks.physics, header.speed, directory.version).unwrap();
         let now = clock.saved_physics().game_time as u32;
         for (state, _) in &linked.pending().players {
             let id = state.staged.player.player;
@@ -930,7 +930,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
     // Chunk 2 contains the initial match seed. The stream at save time
     // comes from the physics chunk, alongside the current tick and debt.
-    let counters = source.restore_native_clock(&physics, speed).unwrap();
+    let counters = source.restore_native_clock(&physics, speed, version).unwrap();
     assert_eq!(counters[7], source.saved_physics().current_tick);
     assert_eq!(source.gameplay_seed(), u32::from_le_bytes(physics[..4].try_into().unwrap()));
     let clock = source.checkpoint_clock().unwrap();

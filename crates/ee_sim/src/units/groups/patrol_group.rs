@@ -8,7 +8,6 @@ use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
-#[cfg(not(test))]
 use crate::save_versions::{SaveFeature, SaveVersion};
 #[cfg(not(test))]
 use ee_data::known;
@@ -35,8 +34,6 @@ pub trait PatrolGroupHost {
     fn unlink(&mut self, unit: UnitHandle, sim_world: &mut crate::World);
     /// the unit's `Kill(1, 0, 0)` (when `kill`), then its player's `KillUnit(unit, false)`
     fn kill_unit(&mut self, unit: UnitHandle, kill: bool, sim_world: &mut crate::World);
-    /// Whether this version stores the live patrol state.
-    fn live_state(&mut self, major: u32, minor: u32) -> bool;
     /// the file's typed calls (`unsigned long`, `bool`)
     fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()>;
     fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()>;
@@ -116,14 +113,14 @@ pub struct RestoredRoute {
 }
 
 impl RestoredRoute {
-    fn read(fields: GroupFields, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> Self {
+    fn read(fields: GroupFields, version: SaveVersion, host: &mut dyn PatrolGroupHost) -> Self {
         let mut route = Self { fields, ids: None, floor: 0, id_read: false, result: Ok(()) };
-        route.result = route.read_fields(major, minor, host);
+        route.result = route.read_fields(version, host);
         route
     }
 
     /// The fields in file order, each kept as it is read; the first failed read.
-    fn read_fields(&mut self, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> ee_base::fs::Result<()> {
+    fn read_fields(&mut self, version: SaveVersion, host: &mut dyn PatrolGroupHost) -> ee_base::fs::Result<()> {
         self.fields.id = host.read_u32()?;
         self.id_read = true;
         let count = host.read_u32()?;
@@ -132,7 +129,7 @@ impl RestoredRoute {
             ids.push(host.read_u32()?);
         }
         self.fields.is_loop = host.read_bool()?;
-        if host.live_state(major, minor) {
+        if version.has(SaveFeature::LiveState) {
             self.fields.is_town_patrol = host.read_bool()?;
             self.floor = host.read_u32()?;
         }
@@ -219,7 +216,7 @@ impl Repair {
 
 /// `Save` (0x160ce4): the id, the point unit ids, the loop flag; from save 0.254 the town flag and the id counter.
 /// The first write error.
-pub fn save(record: PatrolSave, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> ee_base::fs::Result<()> {
+pub fn save(record: PatrolSave, version: SaveVersion, host: &mut dyn PatrolGroupHost) -> ee_base::fs::Result<()> {
     let PatrolSave { fields: f, ids, next_id } = record;
     host.write_u32(f.id)?;
     host.write_u32(ids.len() as u32)?;
@@ -227,7 +224,7 @@ pub fn save(record: PatrolSave, major: u32, minor: u32, host: &mut dyn PatrolGro
         host.write_u32(id)?;
     }
     host.write_bool(f.is_loop)?;
-    if host.live_state(major, minor) {
+    if version.has(SaveFeature::LiveState) {
         host.write_bool(f.is_town_patrol)?;
         host.write_u32(next_id)?;
     }
@@ -697,9 +694,6 @@ impl PatrolGroupHost for Ffi<'_> {
             sim_world,
         );
     }
-    fn live_state(&mut self, major: u32, minor: u32) -> bool {
-        SaveVersion::new(major, minor).has(SaveFeature::LiveState)
-    }
     fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()> {
         ee_base::fs::FsWrite::write_u32(self.file(), value)
     }
@@ -1061,11 +1055,10 @@ pub(super) fn invalidate_point(
 #[cfg(not(test))]
 pub fn read_route(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut ee_base::fs::GameFile,
 ) -> RestoredRoute {
-    RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file: Some(file) })
+    RestoredRoute::read(GroupFields::default(), version, &mut Ffi { owner, file: Some(file) })
 }
 
 /// `Save(major, minor, file)`: the first write error
@@ -1073,11 +1066,10 @@ pub fn read_route(
 pub fn game_save(
     owner: &dyn crate::world::game_hooks::GameWorld,
     record: PatrolSave,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut ee_base::fs::GameFile,
 ) -> ee_base::fs::Result<()> {
-    save(record, major, minor, &mut Ffi { owner, file: Some(file) })
+    save(record, version, &mut Ffi { owner, file: Some(file) })
 }
 
 #[cfg(test)]

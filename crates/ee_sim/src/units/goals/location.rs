@@ -14,6 +14,7 @@
 //! and write nothing.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
@@ -440,10 +441,6 @@ fn load_point(p: &mut [f32; 3], host: &mut dyn LocationHost) -> i32 {
     0
 }
 
-/// The first save version holding the group path state (the original never saved it: a load had 0, so a goal
-/// waiting for its group path (1) asked an ordinary one, and the out-of-synch checksum differed).
-pub(crate) const GROUP_PATH_STATE_MINOR: u32 = 282;
-
 /// `Save`'s part after the base goal's: the location, forced-move flag, yaw, facing, auto-waypoint and group
 /// movement flags, then (new, 0.282) the group path state as a u32; the first failing status.
 pub fn save(goal: GoalId, host: &mut dyn LocationHost, sim_world: &crate::World) -> i32 {
@@ -473,23 +470,22 @@ pub fn save(goal: GoalId, host: &mut dyn LocationHost, sim_world: &crate::World)
 /// `Load`'s part after the base goal's: the location and the settings the save's version has (forced move from
 /// 0.15, yaw and facing from 0.26, auto waypoint from 0.135, group movement from 0.173, the group path state from
 /// 0.282); a field not read keeps its value; the first failing status.
-pub fn load(goal: GoalId, major: u32, minor: u32, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> i32 {
-    load_state(state(host, goal, sim_world), goal, (major, minor), host, sim_world)
+pub fn load(goal: GoalId, version: SaveVersion, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> i32 {
+    load_state(state(host, goal, sim_world), goal, version, host, sim_world)
 }
 
 pub(super) fn load_state(
     mut x: EeUnitsLocationGoal,
     goal: GoalId,
-    (major, minor): (u32, u32),
+    version: SaveVersion,
     host: &mut dyn LocationHost,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let old = major == 0;
     // the fields each version has, in the file's order
-    let forced = !(old && minor <= 14);
-    let facing = !(old && minor <= 25);
-    let auto = !(old && minor < 135);
-    let group = !(old && minor < 173);
+    let forced = version >= SaveVersion::minor(15);
+    let facing = version >= SaveVersion::minor(26);
+    let auto = version >= SaveVersion::minor(135);
+    let group = version >= SaveVersion::minor(173);
     let mut r = load_point(&mut x.location, host);
     if forced && r == 0 {
         r = host.read_bool(&mut x.forced_move);
@@ -506,7 +502,7 @@ pub(super) fn load_state(
     if group && r == 0 {
         r = host.read_bool(&mut x.group_movement);
     }
-    if !(old && minor < GROUP_PATH_STATE_MINOR) && r == 0 {
+    if version.has(SaveFeature::GroupPathState) && r == 0 {
         let mut state = u32::from(x.group_path_state);
         r = host.read_u32(&mut state);
         x.group_path_state = state as u8;
@@ -527,7 +523,7 @@ pub fn body(
     if let Some(read) = LocationRead::for_action(op) {
         return read.run(state(host, goal, sim_world), args, io, host, sim_world);
     }
-    let (major, minor) = args.version();
+    let version = args.version();
     match (op, args.unit()) {
         (GoalAction::NewLocation, _) => create_for(
             host,
@@ -550,7 +546,7 @@ pub fn body(
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
         (GoalAction::StartAction, _) => return EEUnitActionID::kActionPrepareToMove as i64,
         (GoalAction::Save, _) => return i64::from(save(goal, host, sim_world)),
-        (GoalAction::Load, _) => return i64::from(load(goal, major, minor, host, sim_world)),
+        (GoalAction::Load, _) => return i64::from(load(goal, version, host, sim_world)),
         // the base goal's: RepairPointers 0 (no pointers), Step, SetOwner, Abandon, AddCreatedUnit, Work,
         // PathTaken, ReplaceUnit do nothing (Suits and the path attempts are the dispatch's defaults)
         _ => {}

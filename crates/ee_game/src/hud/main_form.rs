@@ -300,16 +300,16 @@ pub(crate) trait FormHost {
     /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`, held by the host.
     fn pick_under_mouse(&mut self, world: &mut World) -> Picked;
     /// The picked unit's tile.
-    fn picked_tile(&mut self, world: &mut World) -> [i64; 2];
+    fn picked_tile(&mut self, world: &mut World) -> [i32; 2];
     /// The picked unit's `Dereference()`.
     fn release_picked(&mut self, world: &mut World);
     /// `EEPointUnitOrTileXY(gMouse->mPosition, ..., true)`'s tile.
-    fn mouse_tile(&mut self, world: &mut World) -> [i64; 2];
+    fn mouse_tile(&mut self, world: &mut World) -> [i32; 2];
     /// `mBuildGate.mDirection`.
     fn gate_direction(&mut self) -> i64;
     fn set_gate_direction(&mut self, direction: i64);
     /// `EEFindGateWall(tile, direction)`: the gate's direction on the wall there, `None` without one.
-    fn find_gate_wall(&mut self, tile: [i64; 2], direction: i64, world: &mut World) -> Option<i64>;
+    fn find_gate_wall(&mut self, tile: [i32; 2], direction: i64, world: &mut World) -> Option<i64>;
     /// `EEGhostUnit::CreateGate` of the gate mode's class and player, then `PreviewGate(mouse, direction)`: the
     /// direction it takes.
     fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64;
@@ -597,7 +597,7 @@ fn preview_gate(h: &mut impl FormHost, world: &mut World) {
 /// The wall mode's preview: the mouse's tile alone (state 0), or the tiles from the start to it (state 1).
 fn preview_wall(h: &mut impl FormHost, world: &mut World) {
     let tile = h.mouse_tile(world);
-    let mut end = Ge2DPoint::new(tile[0] as i32 as f32, tile[1] as i32 as f32);
+    let mut end = Ge2DPoint::new(tile[0] as f32, tile[1] as f32);
     if h.wall_state() == 0 {
         end = Ge2DPoint::new(end.x + 0.5, end.y + 0.5);
         h.preview_wall(&[[end.x as i32, end.y as i32]], world);

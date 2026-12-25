@@ -7,6 +7,7 @@ use super::herd_world::Game;
 use crate::astar::kinds::AreaType;
 use crate::astar::objects::{AreaEdit, HerdSnapshot};
 use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use crate::world::game_hooks::GameWorld;
 use ee_base::fs::GameFile;
 
@@ -160,19 +161,18 @@ pub enum HerdArchive {
 pub fn transfer(
     owner: &dyn GameWorld,
     snapshot: HerdArchive,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     stream: &mut GameFile,
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut file = SaveFile::new(stream);
     match snapshot {
-        HerdArchive::Save(record) => record.write(major, minor, &mut file),
+        HerdArchive::Save(record) => record.write(version, &mut file),
         HerdArchive::Load(snapshot) => snapshot.run(
             owner,
             |herd, fields, runtime, inputs, _world| {
                 let mut game = Game::for_herd(owner, herd, runtime, inputs);
-                Herd::new(&mut game, fields).load(major, minor, &mut file)
+                Herd::new(&mut game, fields).load(version, &mut file)
             },
             sim_world,
         ),
@@ -183,7 +183,7 @@ pub fn transfer(
 pub fn repair_pointers_in(
     owner: &dyn GameWorld,
     herd: HerdHandle,
-    (major, minor): (u32, u32),
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     AreaEdit::<EeHerdFields>::run_phase(
@@ -195,7 +195,7 @@ pub fn repair_pointers_in(
         },
         |fields, (runtime, inputs), sim_world| {
             let mut game = Game::for_herd(owner, Some(herd), runtime, inputs);
-            Herd::new(&mut game, fields).finish_repair(major, minor, sim_world)
+            Herd::new(&mut game, fields).finish_repair(version, sim_world)
         },
         sim_world,
     )

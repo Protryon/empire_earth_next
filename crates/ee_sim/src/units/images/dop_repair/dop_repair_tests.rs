@@ -341,7 +341,7 @@ fn roster_repair_prepares_one_complex_unit_then_follows_its_live_link() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.first_unit = Some(first);
     let player = world.register_unplaced_player(player);
-    let mut repair = begin_repair(player, (1, 2));
+    let mut repair = begin_repair(player, SaveVersion::new(1, 2));
     let RepairCallback::Unit(next) = repair.advance(&mut world) else { panic!("first complex unit") };
     assert_eq!(next.unit, saved_handle);
     assert_eq!((next.version.major, next.version.minor), (1, 2));
@@ -363,7 +363,7 @@ fn pointer_repair_leaves_an_explicitly_empty_command_alone() {
     unit.unit.unit_class = Some(crate::ids::ClassId::new(1));
     unit.pending_load_refs_mut().no_command = true;
     let (_, handle) = world.units_mut().insert(unit, true);
-    let repair = BeginRepair(crate::save_versions::CURRENT).apply(&mut world, handle).unwrap();
+    let repair = BeginRepair(SaveVersion::CURRENT).apply(&mut world, handle).unwrap();
     assert!(matches!(repair.phase, RepairPhase::Goals));
 }
 
@@ -376,7 +376,7 @@ fn idle_repair_checks_class_again_before_restoring_saved_links() {
     unit.unit.unit_class = Some(crate::ids::ClassId::new(1));
     unit.complex.current_research = Some(TechnologyId::new(12));
     let (id, handle) = world.units_mut().insert(unit, true);
-    let repair = BeginRepair((0, 123)).apply(&mut world, handle).unwrap();
+    let repair = BeginRepair(SaveVersion::minor(123)).apply(&mut world, handle).unwrap();
     assert!(matches!(repair.phase, RepairPhase::StartIdle));
     assert_eq!(world.units().get(id).unwrap().complex.current_research, Some(TechnologyId::new(12)));
     world.units_mut().get_mut(id).unwrap().unit.unit_class = None;

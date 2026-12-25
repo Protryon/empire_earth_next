@@ -24,6 +24,7 @@ use ee_base::math::{
 };
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::{CalamityHelperHandle, NetSlot, PlayerHandle, PlayerId};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 use ee_sim::wide_text::WideText;
@@ -338,7 +339,7 @@ fn repair_loaded_player(
 fn world_replace_player(
     owner: &crate::sim_world::WorldCell,
     index: u32,
-    (major, minor): (u32, u32),
+    version: SaveVersion,
     map: Option<ee_sim::ids::MapHandle>,
     sim_world: &mut ee_sim::World,
 ) {
@@ -350,12 +351,7 @@ fn world_replace_player(
     super::player_archive::save_base(
         owner,
         replaced,
-        ee_sim::units::player_save::SaveFile {
-            file,
-            major,
-            minor,
-            source: ee_sim::save_versions::LoadSource::SavedGame,
-        },
+        ee_sim::units::player_save::SaveFile { file, version, source: ee_sim::save_versions::LoadSource::SavedGame },
         sim_world,
     );
     super::mem_file_rewind(file);
@@ -365,12 +361,7 @@ fn world_replace_player(
     super::player_archive::load_base(
         owner,
         replacement,
-        ee_sim::units::player_save::SaveFile {
-            file,
-            major,
-            minor,
-            source: ee_sim::save_versions::LoadSource::SavedGame,
-        },
+        ee_sim::units::player_save::SaveFile { file, version, source: ee_sim::save_versions::LoadSource::SavedGame },
         sim_world,
     );
     let players: Vec<_> = (0..num_players(sim_world)).filter_map(|i| player(i, sim_world)).collect();
@@ -386,7 +377,7 @@ fn world_replace_player(
     #[cfg(not(test))]
     pending.apply_saved(owner, sim_world.world_record.loading_saved_game, sim_world);
     install_unit_models(owner, replacement, sim_world);
-    repair_loaded_player(owner, replacement, &mut pb::RosterRepair::individual((major, minor)), sim_world);
+    repair_loaded_player(owner, replacement, &mut pb::RosterRepair::individual(version), sim_world);
 }
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
@@ -832,7 +823,7 @@ pub(crate) fn start_game(
         let world = &mut *sim_world;
         world.mark_game_started(&session)
     });
-    if sim_world.staged_game.fields.major_version == 0 && sim_world.staged_game.fields.minor_version <= 0x98 {
+    if sim_world.staged_game.fields.save_version() <= SaveVersion::minor(0x98) {
         for i in 1..num_players(sim_world) {
             let pl = player(i, sim_world);
             let color = super::records::with_player(pl, |p| p.objects.color, sim_world);
@@ -871,11 +862,7 @@ pub(crate) fn start_game(
         set_player_count(owner, sim_world.staged_game.fields.num_players_made as u32, sim_world);
     }
     if sim_world.staged_game.fields.is_loaded_game == true {
-        world_notify_loaded(
-            sim_world.staged_game.fields.major_version as u32,
-            sim_world.staged_game.fields.minor_version,
-            sim_world,
-        );
+        world_notify_loaded(sim_world.staged_game.fields.save_version(), sim_world);
     }
     for i in 0..num_players(sim_world) {
         if let Some(player) = player(i, sim_world) {
@@ -937,8 +924,7 @@ pub(crate) fn apply_standing_traits(owner: &crate::sim_world::WorldCell, sim_wor
 
 fn world_create_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let loaded = sim_world.staged_game.fields.is_loaded_game;
-    let major = sim_world.staged_game.fields.major_version as i64;
-    let minor = sim_world.staged_game.fields.minor_version as i64;
+    let version = sim_world.staged_game.fields.save_version();
     let mut i: i64 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
         let player = super::state::player(i as usize, sim_world).expect("loaded player");
@@ -987,7 +973,6 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
         i += 1;
     }
     super::app_direct_ops::pl_add_pending_units(owner, player(0, sim_world), false, false, sim_world);
-    let version = (major as u32, minor as u32);
     if loaded {
         let players: Vec<_> = sim_world.staged_game.players.iter().flatten().copied().collect();
         let mut roster = {
@@ -1086,14 +1071,10 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
 }
 
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
-fn world_notify_loaded(major: u32, minor: u32, sim_world: &mut ee_sim::World) {
+fn world_notify_loaded(version: SaveVersion, sim_world: &mut ee_sim::World) {
     for i in 0..num_players(sim_world) {
         if let Some(player) = player(i, sim_world) {
-            ee_sim::units::player_rest::finish_units(
-                sim_world,
-                player,
-                ee_sim::save_versions::SaveVersion::new(major, minor),
-            );
+            ee_sim::units::player_rest::finish_units(sim_world, player, version);
         }
     }
 }

@@ -49434,3 +49434,48 @@ A running timer still restarts and its debt is cleared, even after a partial rea
 A record can also have a zero millisecond interval. The platform timer uses a minimum of one millisecond,
 but the worker divided elapsed time by the original zero to count missed ticks. The worker now applies the
 same minimum for that division. The value written back to the saved record stays unchanged.
+
+## A Windows log handle belongs to the process only after installation (2026-12-25)
+
+Giving up the file before `SetStdHandle` leaked its handle when installation failed.
+Pass a borrowed handle and transfer ownership only on success. An exclusive test file
+can be reopened after a rejected installation. The per-game redirect in EE-SIM also
+has to reach the C runtime's own standard error descriptor.
+
+## A Lua distance query could run forever (2026-12-25)
+
+With a granary centred at (9, 9), `ai.drop_site(29104, 99462, "food")` reaches a signed
+squared distance of 2,147,483,642 after wrapping. The old loop tried to square 46,341
+in a signed 32-bit word. It panicked with overflow checks and failed to finish when
+optimized. The binding now clamps negative values to zero and uses integer square
+root. It returns the same granary and 46,340 whole tiles. The comparison covered
+185,364 boundaries in both builds.
+
+The storage tests first lived under `next_game`, a module omitted from a test build.
+Running the tests in isolation worked but the workspace gate found that Cargo could
+never run them. Put the roster rules beside the game adapter and run
+`python3 -I tools/port/silent_tests.py` after moving a module with tests.
+
+## A fixture event has to reach the active form (2026-12-25)
+
+The extended world scene sent control 2817 to form 11 to cancel placement. Its
+log showed the right form, yet the next box selection stalled. The fixture thread
+could read the form number in the mailbox. It could not see the thread-local form
+that handles a world action. Clicking the actual Cancel button worked.
+
+Post HUD and editor actions to the UI outbox and check the screen before delivery.
+The original command then released the drag and all five frames matched the click
+run. When a drag stalls, check whether the preceding command changed the form
+before increasing the wait.
+
+## Check the next field when testing an older save (2026-12-25)
+
+The graph search block arrived in 0.278. Active groups sit before it in the
+file but only arrived in 0.279. Using the same check for both records shifts
+the cursor on a 0.278 save, even if a current game still loads. Put a known
+word after the record under test and read it back at each boundary.
+
+The computer player has two supported layouts separated by a gap. Read the
+older one for 0.229 through 0.250 and the Lua placement record from 0.281.
+Reject the gap before reading any fields. Several earlier fields test only
+the minor word, so keep that rule beside the relevant record.

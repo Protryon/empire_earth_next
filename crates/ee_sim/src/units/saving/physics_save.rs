@@ -5,6 +5,7 @@
 //! seed, speed and counters.
 
 use crate::netmsg::bodies::DaylightCommand;
+use crate::save_versions::SaveVersion;
 use crate::units::save_prim::SaveIo;
 use ee_base::fs;
 use std::sync::{
@@ -467,10 +468,10 @@ fn truncate_long(value: f32) -> i32 {
 /// timer follows. After the tick time its milliseconds are rounded (`UMFloatToLong`, as `UpdateTiming` does), after
 /// the game clock the game time is its truncation; the two averages go through one carried `unsigned long`. A record that
 /// no game can go on from is an error and leaves the members as they were.
-pub fn load(h: &mut impl PhysicsSave, r: &mut EeUnitsPhysicsSaved, major: u32, minor: u32) -> fs::Result<()> {
+pub fn load(h: &mut impl PhysicsSave, r: &mut EeUnitsPhysicsSaved, version: SaveVersion) -> fs::Result<()> {
     let before = *r;
     h.load_rts()?;
-    let old = major == 0 && minor <= 0xce;
+    let old = version <= SaveVersion::minor(206);
     // Old records clear the flag even when one of the following fields
     // fails to load. A failed base load, above, leaves it alone.
     if old {
@@ -509,7 +510,8 @@ pub fn load(h: &mut impl PhysicsSave, r: &mut EeUnitsPhysicsSaved, major: u32, m
     h.read_bool(&mut r.civ_timer_second_warning)?;
     if !old {
         h.read_bool(&mut r.game_over)?;
-        if minor >= 0xfa {
+        // Unlike the game-over flag, this test used only the minor word.
+        if version.minor >= 250 {
             h.read_bool(&mut r.resource_timer_pending)?;
         }
     }
@@ -647,7 +649,7 @@ mod tests {
         file.primitives = 0;
         file.fail_at = Some(3);
         assert_eq!(clock.deliver_daylight(Snap), Some(0.35));
-        assert_eq!(load(&mut file, &mut partial, 0, 0x110), Err(fs::Error::NoMoreFiles));
+        assert_eq!(load(&mut file, &mut partial, SaveVersion::minor(0x110)), Err(fs::Error::NoMoreFiles));
         assert!(!world.saved_physics().time_of_day_runs);
         // The short read keeps the flag sampled before I/O. Its install
         // supersedes a snap during transfer, but not a subsequent toggle.
@@ -899,7 +901,7 @@ mod tests {
         assert!(f.base_saved);
         assert_eq!(f.values.len(), 24);
         let mut back = EeUnitsPhysicsSaved { shift_mode_clock: 8.0, auto_save_clock: 3, ..Default::default() };
-        assert_eq!(load(&mut f, &mut back, 0, 0x110), Ok(()));
+        assert_eq!(load(&mut f, &mut back, SaveVersion::minor(0x110)), Ok(()));
         assert_eq!(f.at, 24);
         let mut want = saved;
         // the derived members; the unsaved ones keep their values
@@ -927,8 +929,32 @@ mod tests {
             assert_eq!(save(&mut f, &saved), Ok(()));
             let before = EeUnitsPhysicsSaved { current_tick: 7, ..Default::default() };
             let mut back = before;
-            assert_eq!(load(&mut f, &mut back, 0, 0x110), Err(fs::Error::Failed), "edit {n}");
+            assert_eq!(load(&mut f, &mut back, SaveVersion::minor(0x110)), Err(fs::Error::Failed), "edit {n}");
             assert_eq!(back, before);
+        }
+    }
+
+    #[test]
+    fn game_over_and_resource_timer_have_different_version_rules() {
+        let mut file = File::default();
+        save(&mut file, &sample()).unwrap();
+        assert_eq!(file.values.len(), 24);
+        for (version, size) in [
+            (SaveVersion::minor(206), 22),
+            (SaveVersion::minor(207), 23),
+            (SaveVersion::minor(249), 23),
+            (SaveVersion::minor(250), 24),
+            (SaveVersion::CURRENT, 24),
+            (SaveVersion::new(1, 0), 23),
+            (SaveVersion::new(1, 249), 23),
+            (SaveVersion::new(1, 250), 24),
+        ] {
+            let mut input = File { values: file.values.clone(), ..Default::default() };
+            let mut saved = EeUnitsPhysicsSaved::default();
+            load(&mut input, &mut saved, version).unwrap();
+            assert_eq!(input.at, size, "{version:?}");
+            assert_eq!(saved.game_over, size >= 23);
+            assert_eq!(saved.resource_timer_pending, size == 24);
         }
     }
 
@@ -939,19 +965,19 @@ mod tests {
         save(&mut f, &saved).unwrap();
         // before 0.250 (minor 0xfa) no resource timer: one value left
         let mut back = EeUnitsPhysicsSaved::default();
-        assert_eq!(load(&mut f, &mut back, 0, 0xf9), Ok(()));
+        assert_eq!(load(&mut f, &mut back, SaveVersion::minor(0xf9)), Ok(()));
         assert_eq!(f.at, 23);
         assert!(back.game_over && !back.resource_timer_pending);
         // up to 0.206 the game-over flag is not read and is cleared (here the next value is read as a bool anyway)
         let mut f2 = File { values: f.values[..22].to_vec(), ..Default::default() };
         let mut back = EeUnitsPhysicsSaved { game_over: true, ..Default::default() };
-        assert_eq!(load(&mut f2, &mut back, 0, 0xce), Ok(()));
+        assert_eq!(load(&mut f2, &mut back, SaveVersion::minor(0xce)), Ok(()));
         assert_eq!(f2.at, 22);
         assert!(!back.game_over);
         // a failed read stops the chain and is the result; the game-over flag still cleared in the old era
         let mut f3 = File { values: f.values.clone(), fail_at: Some(3), ..Default::default() };
         let mut back = EeUnitsPhysicsSaved { game_over: true, tick_seconds: 9.0, ..Default::default() };
-        assert_eq!(load(&mut f3, &mut back, 0, 0xce), Err(fs::Error::NoMoreFiles));
+        assert_eq!(load(&mut f3, &mut back, SaveVersion::minor(0xce)), Err(fs::Error::NoMoreFiles));
         assert_eq!((f3.primitives, back.f84, back.ticks_per_game_second, back.tick_seconds), (3, 0.25, 0.0, 9.0));
         assert!(!back.game_over);
         // a failed base load returns before anything
@@ -970,7 +996,7 @@ mod tests {
             }
         }
         let mut back = EeUnitsPhysicsSaved { game_over: true, ..Default::default() };
-        assert_eq!(load(&mut Fails, &mut back, 0, 0xce), Err(fs::Error::AlreadyOpen));
+        assert_eq!(load(&mut Fails, &mut back, SaveVersion::minor(0xce)), Err(fs::Error::AlreadyOpen));
         assert!(back.game_over);
         // a failed write: the rest are not written
         let mut f4 = File { fail_at: Some(2), ..Default::default() };

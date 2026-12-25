@@ -3,6 +3,7 @@ use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{AreaEffectId, CalamityClassHandle, CalamityId, ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
 use ee_sim::tech_consts::EEAreaEffectKind;
@@ -339,7 +340,7 @@ fn restore_cast(session: &Session, class: CalamityId, age: f32, flags: [bool; 2]
     if head.fields.has_target_unit {
         head.fields.target_unit_id = PART;
     }
-    let staged = session.store.inspect(|world| world.calamity_classes.stage_restore(head, (0, 30)));
+    let staged = session.store.inspect(|world| world.calamity_classes.stage_restore(head, SaveVersion::minor(30)));
     let mut repaired = session.store.update(|sim_world| RepairedCasts::repair(&session.store, vec![staged], sim_world));
     let original = repaired.handles()[0].expect("the cast goes on");
     session.store.update(|sim_world| repaired.install(&session.store, &db, sim_world));
@@ -380,7 +381,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
         head.fields.originating_unit_id = source;
         head.fields.has_target_unit = true;
         head.fields.target_unit_id = destination;
-        owner.inspect(|world| world.calamity_classes.stage_restore(head, (0, 30)))
+        owner.inspect(|world| world.calamity_classes.stage_restore(head, SaveVersion::minor(30)))
     };
     // The same bucket in another seat cannot satisfy a missing unit.
     let slots = vec![
@@ -938,7 +939,7 @@ fn restored_cloaking_rebuilds_only_missing_areas_and_never_renews_the_timer() {
                 head.fields.originating_unit_id = CASTER;
                 head.fields.player_number = 1;
                 head.links.class = class.handle;
-                rows.push(world.calamity_classes.stage_restore(head, (0, 30)));
+                rows.push(world.calamity_classes.stage_restore(head, SaveVersion::minor(30)));
             }
             let mut restored = RepairedCasts::repair(&session.store, rows, world);
             restored.install(&session.store, &session.store.shared().environment.calamities, world);

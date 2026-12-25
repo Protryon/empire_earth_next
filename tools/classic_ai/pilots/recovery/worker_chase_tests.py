@@ -70,6 +70,14 @@ class Defense(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate casualty"):
             c.follow(fight()[:11]+fight()[10:], 2, 100, 120)
 
+    def test_other_seat_can_establish_the_end_but_never_supply_a_receipt(self):
+        log = ["EE-AI 90 p2 - deposit unit=9 amount=15", "EE-AI 91 p1 - deposit unit=7 amount=14",
+               "EE-AI 100 p2 - deposit unit=9 amount=16"]
+        self.assertEqual([(t, v, ids) for t, v, _, ids in c.commands(log, 1, 100)], [(91, "deposit", [7])])
+        log.insert(1, "EE-AI 91 p1 next next.members stop ids=a76f352a units=7,8")
+        with self.assertRaisesRegex(ValueError, "missing group receipt"):
+            list(c.commands(log, 1, 100))
+
     def test_identify_stopped_workers_by_previous_attack(self):
         stop = [
             "EE-AI 240 p2 next next.members stop ids=a76f352a units=7,8",

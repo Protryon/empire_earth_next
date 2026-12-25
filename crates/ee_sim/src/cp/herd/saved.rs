@@ -29,11 +29,11 @@ impl SavedHerd {
         Self { fields, tiles: points.into_iter().map(|p| EeHerdPoint::new(p.x, p.y)).collect() }
     }
 
-    pub(crate) fn write(&self, major: u32, minor: u32, file: &mut SaveFile) -> i32 {
-        self.write_record(major, minor, file).err().unwrap_or(0)
+    pub(crate) fn write(&self, version: SaveVersion, file: &mut SaveFile) -> i32 {
+        self.write_record(version, file).err().unwrap_or(0)
     }
 
-    fn write_record(&self, major: u32, minor: u32, file: &mut SaveFile) -> Result<(), i32> {
+    fn write_record(&self, version: SaveVersion, file: &mut SaveFile) -> Result<(), i32> {
         fn check(status: i32) -> Result<(), i32> {
             if status == 0 {
                 Ok(())
@@ -68,7 +68,7 @@ impl SavedHerd {
         for word in [f.hunt_time, f.chase_time, f.lc8] {
             check(file.write_ulong(word))?;
         }
-        if SaveVersion::new(major, minor).has(SaveFeature::LiveState) {
+        if version.has(SaveFeature::LiveState) {
             check(file.write_ulong(self.tiles.len() as u32))?;
             for &tile in &self.tiles {
                 check(write_point(file, tile))?;

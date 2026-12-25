@@ -3863,7 +3863,9 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         let saved = player.objects.groups[2];
         world.groups_mut().get_mut(active).unwrap().saved_group = HotKeyLink::Slot(2);
         let store = WorldStore::new(world);
-        let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));
+        let mut roster = store.inspect(|w| {
+            ee_sim::units::player_body::RosterRepair::new(w, ee_sim::save_versions::SaveVersion::minor(260), &[handle])
+        });
         let mut load = LoadedPlayerRepair::new(&store, handle, &mut roster);
         let mut blinks = 0;
         loop {

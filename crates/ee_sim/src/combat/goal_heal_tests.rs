@@ -897,11 +897,11 @@ fn the_dump_without_a_target_and_the_load_kind() {
 
 fn save(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &crate::World) -> i32 {
     let snapshot = read_goal(h.session(), goal, patient_in, sim_world);
-    save_patient(h, snapshot, (0, 295))
+    save_patient(h, snapshot, SaveVersion::minor(295))
 }
 fn load(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &mut crate::World) -> i32 {
     let state = heal_of_for(h.session(), goal, sim_world);
-    load_patient(h, goal, state, (0, 295), sim_world)
+    load_patient(h, goal, state, SaveVersion::minor(295), sim_world)
 }
 fn destroy(h: &mut impl GoalHost, goal: Option<GoalId>, sim_world: &mut crate::World) {
     let state = heal_of_for(h.session(), goal, sim_world);

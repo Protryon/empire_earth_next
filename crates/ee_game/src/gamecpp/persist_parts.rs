@@ -4,9 +4,6 @@
 //! multiplayer state's (EEPMultiplayerHelper.cpp: the physics and the network's tick counters), the calamities'
 //! (EEPCalamityHelper.cpp: the active calamities and the contagions) and the checksum's (EEPChecksum.cpp).
 
-// the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
-#![allow(clippy::absurd_extreme_comparisons)]
-
 use ee_sim::save_versions::{SaveFeature, SaveVersion};
 use std::ffi::CStr;
 
@@ -96,8 +93,7 @@ fn read_block(file: &mut GameFile, limit: u32, zero_fails: bool, fill: u8) -> fs
 pub(super) fn load_players(
     destination: super::persistent::LoadDestination<'_>,
     chunk: &mut PlayerChunk,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
@@ -111,7 +107,7 @@ pub(super) fn load_players(
     for index in 0..count {
         // (`load_counts` takes no more players than there are seats)
         let place = PlayerId::from_index(index as usize).ok_or(Error::Failed)?;
-        let loaded = load_player(destination, place, file, major, minor, sim_world);
+        let loaded = load_player(destination, place, file, version, sim_world);
         chunk.publish(Some(loaded), index + 1 == count, sim_world)?;
     }
     let fit = player_units::loaded_numbers_fit(sim_world, &chunk.players)
@@ -189,8 +185,7 @@ fn load_player(
     destination: super::persistent::LoadDestination<'_>,
     place: PlayerId,
     file: &mut GameFile,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<StagedPlayer> {
     let owner = destination.owner;
@@ -201,7 +196,7 @@ fn load_player(
         1 => super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, None, sim_world),
         _ => return Err(Error::Failed),
     };
-    let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source: destination.source };
+    let archive = ee_sim::units::player_save::SaveFile { file, version, source: destination.source };
     Error::check(super::player_archive::load_player(owner, player, archive, sim_world))?;
     if super::records::player_id(player, sim_world) != place {
         return Err(Error::Failed);
@@ -212,11 +207,11 @@ fn load_player(
     let cp = ee_sim::ai::CpHandle::resolve(sim_world, player).ok_or(Error::Failed)?;
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
-    if major > 0 || minor >= 251 {
+    if version >= SaveVersion::minor(251) {
         let engine = file.read_u8()?;
         if engine == EECPEngineKind::kEECPEngineNext as u8 {
             let mut ai: Vec<u8> = b"boom".to_vec();
-            if major > 0 || minor >= 253 {
+            if version >= SaveVersion::minor(253) {
                 ai = read_block(file, 64, true, 0)?;
             }
             if ai != b"none" && crate::cp_engine::entry_by_id(&ai).is_none() {
@@ -232,21 +227,21 @@ fn load_player(
         }
     }
     // port: from 0.252 the next engine's state and its script's memory (0 for none)
-    if major > 0 || minor >= 252 {
+    if version >= SaveVersion::minor(252) {
         let bytes = read_block(file, PP_STATE_LIMIT, false, 0)?;
         if !bytes.is_empty() && !ee_sim::ai::next_game::next_load(owner, cp, &bytes, sim_world) {
             return Err(Error::Failed);
         }
     }
     // The optional per-unit Lua payload first appeared in 0.280.
-    let script = if SaveVersion::new(major, minor).has(SaveFeature::UnitsLuaState) {
+    let script = if version.has(SaveFeature::UnitsLuaState) {
         let bytes = read_block(file, PP_STATE_LIMIT, false, b' ')?;
         (!bytes.is_empty()).then_some((cp, bytes))
     } else {
         None
     };
     // port: from 0.286 the computer's own difficulty (0xff: none, the game's; ComputerDifficulty)
-    if SaveVersion::new(major, minor).has(SaveFeature::ComputerDifficulty) {
+    if version.has(SaveFeature::ComputerDifficulty) {
         let difficulty = file.read_u8()?;
         let own = (difficulty != PP_NO_DIFFICULTY).then_some(difficulty);
         ({
@@ -273,8 +268,7 @@ fn write_block(file: &mut GameFile, bytes: &[u8]) -> fs::Result<()> {
 /// players.
 pub(super) fn save_players(
     chunk: &PlayerChunk,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
@@ -291,7 +285,7 @@ pub(super) fn save_players(
         let kind = player_type(pl, sim_world);
         file.write_i32(kind)?;
         let source = ee_sim::save_versions::LoadSource::SavedGame;
-        let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source };
+        let archive = ee_sim::units::player_save::SaveFile { file, version, source };
         Error::check(super::player_archive::save_player(owner, pl, archive, sim_world))?;
         if kind != 1 {
             continue;
@@ -312,7 +306,7 @@ pub(super) fn save_players(
         ee_sim::ai::next_game::next_save(owner, cp, &mut bytes, sim_world);
         write_block(file, &bytes)?;
         // The per-unit state also retains the last scan from 0.292.
-        let bytes = if SaveVersion::new(major, minor).has(SaveFeature::DangerLayers) {
+        let bytes = if version.has(SaveFeature::DangerLayers) {
             ee_sim::ai::units_bind::checkpoint::save_player(owner, sim_world, cp).ok_or(Error::Failed)?
         } else {
             let mut bytes = Vec::new();
@@ -356,9 +350,8 @@ pub struct EeGameSaveHeaderFields {
     pub name: ByteText,
     /// "Load game description"
     pub description: ByteText,
-    pub major_version: u32,
-    /// (LoadHeader: major 0 with minor < 0xc5 is too old)
-    pub minor_version: u32,
+    /// The header selects the text encoding. Each chunk has its own version.
+    pub version: SaveVersion,
     pub player_names: ByteText,
     pub date: ByteText,
     pub l4e4: u32,
@@ -381,15 +374,11 @@ pub(crate) struct Header {
 impl Header {
     pub(crate) fn new(sim_world: &ee_sim::World) -> Self {
         let options = super::options::constructed(sim_world.tech().epoch_count());
-        let mut fields = EeGameSaveHeaderFields { minor_version: 1, num_players: 3, ..Default::default() };
+        let mut fields =
+            EeGameSaveHeaderFields { version: SaveVersion::minor(1), num_players: 3, ..Default::default() };
         fields.name.assign_bytes(b"Load game name");
         fields.description.assign_bytes(b"Load game description");
         Self { fields, media: EESMMediaStrings::new(), options }
-    }
-
-    /// The version the file was written with.
-    pub(crate) fn version(&self) -> (u32, u32) {
-        (self.fields.major_version, self.fields.minor_version)
     }
 
     pub(crate) fn options(&self) -> &GameOptions {
@@ -412,8 +401,7 @@ pub(crate) fn load_save_header(
     // The name and description precede the version and have always been auto-detected.
     memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
     load_header_fields(&mut header.fields, memory.file())?;
-    let (major, minor) = header.version();
-    if !SaveVersion::new(major, minor).has(SaveFeature::Utf8Text) {
+    if !header.fields.version.has(SaveFeature::Utf8Text) {
         memory.with_state(|s| s.set_text_decoding(TextDecoding::Windows1252));
     }
     // The save version governs all chunks, including preview scans. Their
@@ -429,9 +417,9 @@ pub(crate) fn load_save_header(
 fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs::Result<()> {
     f.name.load(file)?;
     f.description.load(file)?;
-    f.major_version = file.read_u32()?;
-    f.minor_version = file.read_u32()?;
-    if f.major_version <= 0 && f.minor_version < 0xc5 {
+    f.version.major = file.read_u32()?;
+    f.version.minor = file.read_u32()?;
+    if f.version < SaveVersion::minor(197) {
         return Err(Error::Failed);
     }
     Ok(())
@@ -449,12 +437,11 @@ fn media_io(strings: &EESMMediaStrings, file: &mut GameFile, save: bool) -> fs::
 
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
 fn load_body(header: &mut Header, file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
-    let version = header.version();
     let f = &mut header.fields;
     f.player_names.load(file)?;
     f.date.load(file)?;
     f.l4e4 = file.read_u32()?;
-    super::options::load(&mut header.options, version, file, sim_world.tech().epoch_count())?;
+    super::options::load(&mut header.options, f.version, file, sim_world.tech().epoch_count())?;
     f.num_players = file.read_u32()?;
     f.chunk_types.clear();
     for _ in 0..file.read_i32()? {
@@ -467,7 +454,7 @@ fn load_body(header: &mut Header, file: &mut GameFile, sim_world: &ee_sim::World
 
 fn load_rows(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs::Result<()> {
     f.rows = Default::default();
-    if !SaveVersion::new(f.major_version, f.minor_version).has(SaveFeature::Rows) {
+    if !f.version.has(SaveFeature::Rows) {
         return Ok(());
     }
     let mut text = Vec::new();
@@ -494,8 +481,8 @@ pub(super) fn save_header(header: &Header, file: &mut GameFile) -> fs::Result<()
     // the header part
     save_wide_text(file, &f.name)?;
     save_wide_text(file, &f.description)?;
-    file.write_u32(f.major_version)?;
-    file.write_u32(f.minor_version)?;
+    file.write_u32(f.version.major)?;
+    file.write_u32(f.version.minor)?;
     // the body
     save_wide_text(file, &f.player_names)?;
     save_wide_text(file, &f.date)?;
@@ -516,14 +503,13 @@ pub(super) fn save_header(header: &Header, file: &mut GameFile) -> fs::Result<()
 /// `EEPMultiplayerHelper::Load`: the physics state and the eight network tick counters; only the server's or client's
 /// physics tick restored from them; the first read error.
 pub(super) fn pmh_load(
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut GameFile,
     destination: super::persistent::LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
     let Some(physics) = destination.owner.try_physics() else { return Err(Error::Failed) };
-    let v = physics::load_multiplayer(physics.worker(), file, (major, minor), destination.session, sim_world)?;
+    let v = physics::load_multiplayer(physics.worker(), file, version, destination.session, sim_world)?;
     if super::net::present() {
         let comms = super::net::global();
         if comms.is_server() {
@@ -541,12 +527,11 @@ pub(super) fn pmh_load(
 /// versions up to 0.12); the first write error.
 pub(super) fn pmh_save(
     worker: Option<&physics::Physics>,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
-    if major <= 0 && minor <= 12 {
+    if version <= SaveVersion::minor(12) {
         return Ok(());
     }
     let mut v: [u32; 8] = [0; 8];
@@ -582,8 +567,7 @@ pub(super) fn pmh_save(
 pub fn pch_load(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     helper: &mut CalamityHelper,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
@@ -592,16 +576,14 @@ pub fn pch_load(
         let mut calamity = ee_sim::world::heads::CalamityHead::empty();
         // Load fills only the record. No address escapes the file operation.
         Error::check(super::calamity_io::load_or_save_calamity(&mut calamity, file, true, sim_world))?;
-        list.push(sim_world.calamity_classes.stage_restore(calamity, (major, minor)));
+        list.push(sim_world.calamity_classes.stage_restore(calamity, version));
     }
     helper.staged = Some(list);
     // the open file (EEContagionManager::Load)
     Error::check(helper.contagion_manager().load(
         &mut crate::gamecpp::calamity_io::contagion(owner),
         file,
-        major,
-        minor,
-        SaveVersion::new(major, minor).has(SaveFeature::ContagionCounter),
+        version,
         sim_world,
     ))?;
     // Each contagion has its own number. It spreads by the class of its calamity, which ends it by that number.
@@ -650,7 +632,7 @@ fn live(helper: CalamityHelperHandle, sim_world: &mut ee_sim::World) -> &mut Cal
 
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
 /// contagions.
-pub fn pch_save(major: u32, minor: u32, file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
+pub fn pch_save(version: SaveVersion, file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
     let owner = calamity_owner(sim_world).filter(|_| sim_world.calamity_classes.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
     if owner.is_none() {
@@ -663,12 +645,7 @@ pub fn pch_save(major: u32, minor: u32, file: &mut GameFile, sim_world: &ee_sim:
         (world.active_casts.active_handles(), world.contagions.archive(world.units()))
     };
     save_active_calamities(&list, file, sim_world);
-    Error::check(contagions.save(
-        &mut crate::gamecpp::calamity_io::GameContagion,
-        file,
-        SaveVersion::new(major, minor).has(SaveFeature::ContagionCounter),
-        &list,
-    ))
+    Error::check(contagions.save(&mut crate::gamecpp::calamity_io::GameContagion, file, version, &list))
 }
 
 /// The file writer obtains the current ID from the retained unit. A
@@ -769,6 +746,29 @@ mod tests {
     }
 
     #[test]
+    fn the_header_checks_both_words_before_reading_the_player_names() {
+        for (version, expected) in [
+            (SaveVersion::minor(196), Err(Error::Failed)),
+            (SaveVersion::minor(197), Ok(())),
+            (SaveVersion::new(1, 0), Ok(())),
+        ] {
+            let mut memory = super::super::persistent::MemFile::new(64, 1);
+            let file = memory.file();
+            for _ in 0..2 {
+                save_wide_text(file, b"").unwrap();
+            }
+            file.write_u32(version.major).unwrap();
+            file.write_u32(version.minor).unwrap();
+            file.write_u32(0x77665544).unwrap();
+            memory.with_state(|file| file.set_position(0, 0)).unwrap();
+            let mut fields = EeGameSaveHeaderFields::default();
+            assert_eq!(load_header_fields(&mut fields, memory.file()), expected);
+            assert_eq!(fields.version, version);
+            assert_eq!(memory.file().read_u32(), Ok(0x77665544));
+        }
+    }
+
+    #[test]
     fn header_version_changes_decoding_only_after_the_description_and_resets_on_failure() {
         let sim_world = &mut ee_sim::World::new();
         use ee_base::fs::{FsFile, TextDecoding};
@@ -802,7 +802,7 @@ mod tests {
         let b = Header::new(sim_world);
         assert_eq!(a.fields.name.bytes(), b"Load game name");
         assert_eq!(a.fields.num_players, 3);
-        assert_eq!(a.version(), (0, 1));
+        assert_eq!(a.fields.version, SaveVersion::minor(1));
         a.fields.name.assign_bytes(b"First");
         a.media.map_file.assign_str("intro");
         a.fields.chunk_types.push(77);
@@ -820,7 +820,8 @@ mod tests {
         let f = &mut header.fields;
         f.name.assign_bytes(b"Ch\xe9teau\0rest");
         f.description.assign_bytes(b"");
-        (f.major_version, f.minor_version, f.l4e4) = (0, 293, 9);
+        f.version = SaveVersion::minor(293);
+        f.l4e4 = 9;
         f.player_names.assign_bytes("Zo\u{eb} Al".as_bytes());
         f.date.assign_bytes(b"Sun\n");
         let mut memory = super::super::persistent::MemFile::new(64, 1);
@@ -896,7 +897,10 @@ mod tests {
             crate::gamecpp::mem_file_rewind(file);
             let source = ee_sim::save_versions::LoadSource::SavedGame;
             let destination = crate::gamecpp::persistent::LoadDestination { owner, session, source };
-            assert!(load_player(destination, PlayerId::GAIA, file, 0, 302, sim_world).is_err(), "{kind}");
+            assert!(
+                load_player(destination, PlayerId::GAIA, file, SaveVersion::minor(302), sim_world).is_err(),
+                "{kind}"
+            );
         }
     }
 
@@ -911,7 +915,7 @@ mod tests {
             assert_eq!(file.write_i32(count), Ok(()));
             crate::gamecpp::mem_file_rewind(file);
             let mut loaded = CalamityHelper::new(None);
-            assert!(pch_load(&owner, &mut loaded, 0, 302, file, sim_world).is_err());
+            assert!(pch_load(&owner, &mut loaded, SaveVersion::minor(302), file, sim_world).is_err());
             assert!(loaded.staged.is_none());
         }
     }
@@ -941,7 +945,10 @@ mod tests {
         let mut missing_with_caster = ee_sim::world::heads::CalamityHead::empty();
         missing_with_caster.fields.originating_unit_id = 123;
         let db = &sim_world.calamity_classes;
-        let staged = vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))];
+        let staged = vec![
+            db.stage_restore(missing, SaveVersion::minor(30)),
+            db.stage_restore(missing_with_caster, SaveVersion::minor(30)),
+        ];
         let mut loaded = CalamityHelper::new(None);
         loaded.staged = Some(staged);
         let helper = sim_world.calamity_helpers.insert(loaded);
@@ -973,7 +980,7 @@ mod tests {
             }
             crate::gamecpp::mem_file_rewind(file);
             let mut loaded = CalamityHelper::new(None);
-            assert_eq!(pch_load(&owner, &mut loaded, 0, 29, file, sim_world), Ok(()));
+            assert_eq!(pch_load(&owner, &mut loaded, SaveVersion::minor(29), file, sim_world), Ok(()));
             assert!(matches!(loaded.staged.as_deref(), Some([None])));
             assert!(loaded.contagion_manager().helper_mut(5).is_some());
             let helper = sim_world.calamity_helpers.insert(loaded);
@@ -1011,7 +1018,7 @@ mod tests {
                 }
                 crate::gamecpp::mem_file_rewind(file);
                 let mut loaded = CalamityHelper::new(None);
-                let result = pch_load(&owner, &mut loaded, 0, 302, file, sim_world);
+                let result = pch_load(&owner, &mut loaded, SaveVersion::minor(302), file, sim_world);
                 assert!(matches!(loaded.staged.as_deref(), Some([Some(_)])));
                 result
             })

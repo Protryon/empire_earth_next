@@ -231,7 +231,7 @@ impl CalamityCheckpoint {
             let order = stream.word(0)?;
             let mut fields = Default::default();
             let mut ids = Vec::new();
-            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, 0, 273) != 0 {
+            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, SaveVersion::minor(273)) != 0 {
                 return Err(Error::InvalidBytes);
             }
             if ids.contains(&u32::MAX) {
@@ -306,7 +306,7 @@ impl CalamityCheckpoint {
             let slot = stream.word(0)? as usize;
             let mut fields = Default::default();
             let mut ids = Vec::new();
-            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, version.major, version.minor) != 0 {
+            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, version) != 0 {
                 return Err(Error::InvalidBytes);
             }
             let Some(&order) = slots.get(slot) else {
