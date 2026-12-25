@@ -239,7 +239,7 @@ impl Server {
 
 use crate::{
     ids::PlayerId,
-    scenario::{round::OfflineRound, stream::manager_save_bytes},
+    scenario::{round::OfflineRound, shared_messages::SavedMessages, stream::manager_save_bytes},
     units::game_over::OfflineVictory,
     World,
 };
@@ -251,12 +251,15 @@ const ROUND_CINEMATIC: &[u8] = b"EERN\x03";
 // The game archive omits has_run. Only checkpoints between cancellation
 // (or partial trigger execution) and queue cleanup need this supplement.
 const ROUND_TIMERS: &[u8] = b"EERN\x04";
+// Only multiplayer rounds carry a clock and audience for the current line.
+const ROUND_SHARED: &[u8] = b"EERN\x05";
 
 pub(super) fn has_round_header(bytes: &[u8]) -> bool {
     bytes.starts_with(ROUND)
         || bytes.starts_with(ROUND_DIALOG)
         || bytes.starts_with(ROUND_CINEMATIC)
         || bytes.starts_with(ROUND_TIMERS)
+        || bytes.starts_with(ROUND_SHARED)
 }
 
 impl OfflineRound {
@@ -275,7 +278,10 @@ impl OfflineRound {
         let timing = state
             .speed_before_cinematic
             .map(|previous| (previous, state.fields.cinematic_start_time, state.fields.is_ending_cinematic));
-        let header = if state.timed.entries.iter().any(|entry| entry.has_run) {
+        let messages = SavedMessages::capture(world).checkpoint();
+        let header = if messages.is_some() {
+            ROUND_SHARED
+        } else if state.timed.entries.iter().any(|entry| entry.has_run) {
             ROUND_TIMERS
         } else if timing.is_some() {
             ROUND_CINEMATIC
@@ -285,7 +291,10 @@ impl OfflineRound {
             ROUND
         };
         let mut out = header.to_vec();
-        if header == ROUND_TIMERS {
+        if let Some(messages) = messages {
+            put_bytes(&mut out, &messages)?;
+        }
+        if header == ROUND_TIMERS || header == ROUND_SHARED {
             out.push(timing.is_some() as u8);
             let count = u32::try_from(state.timed.entries.len()).map_err(|_| "too many round timers")?;
             out.extend(count.to_le_bytes());
@@ -323,22 +332,27 @@ impl OfflineRound {
     /// complete header before allocating a new manager or any child entries.
     pub fn restore(world: &mut World, bytes: &[u8]) -> Result<Self, &'static str> {
         let mut timer_flags = None;
-        let (mut input, has_dialog, has_timing) = if let Some(body) = bytes.strip_prefix(ROUND_TIMERS) {
-            let mut input = Reader(body);
-            let [timing] = input.read()?;
-            let flags = input.bytes()?;
-            if timing > 1 || !flags.contains(&1) || flags.iter().any(|&flag| flag > 1) {
-                return Err("invalid round timer flags");
-            }
-            timer_flags = Some(flags);
-            (input, true, timing == 1)
-        } else if let Some(body) = bytes.strip_prefix(ROUND_CINEMATIC) {
-            (Reader(body), true, true)
-        } else if let Some(body) = bytes.strip_prefix(ROUND_DIALOG) {
-            (Reader(body), true, false)
-        } else {
-            (Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?), false, false)
-        };
+        let mut messages = None;
+        let (mut input, has_dialog, has_timing) =
+            if let Some(body) = bytes.strip_prefix(ROUND_TIMERS).or_else(|| bytes.strip_prefix(ROUND_SHARED)) {
+                let mut input = Reader(body);
+                if bytes.starts_with(ROUND_SHARED) {
+                    messages = Some(SavedMessages::from_checkpoint(input.bytes()?)?);
+                }
+                let [timing] = input.read()?;
+                let flags = input.bytes()?;
+                if timing > 1 || (messages.is_none() && !flags.contains(&1)) || flags.iter().any(|&flag| flag > 1) {
+                    return Err("invalid round timer flags");
+                }
+                timer_flags = Some(flags);
+                (input, true, timing == 1)
+            } else if let Some(body) = bytes.strip_prefix(ROUND_CINEMATIC) {
+                (Reader(body), true, true)
+            } else if let Some(body) = bytes.strip_prefix(ROUND_DIALOG) {
+                (Reader(body), true, false)
+            } else {
+                (Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?), false, false)
+            };
         let [enabled, cinematic, scenario, slot] = input.read()?;
         let local = if slot == u8::MAX {
             None
@@ -373,7 +387,7 @@ impl OfflineRound {
         {
             return Err("invalid round checkpoint");
         }
-        let manager = world.scenario_mut().restore_round_manager(payload, dialog, timer_flags)?;
+        let manager = world.scenario_mut().restore_round_manager(payload, dialog, timer_flags, messages)?;
         if let Some((previous, start, ending)) = timing {
             let state = world.scenario_mut().manager_mut(manager).expect("restored manager");
             state.speed_before_cinematic = Some(previous);

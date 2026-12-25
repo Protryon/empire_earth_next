@@ -296,7 +296,7 @@ mod tests {
     use super::*;
     use crate::net::message_io::tests::io;
     use crate::net::protocol::tests::unused_plugin;
-    use crate::net::server_handle::tests::sockets;
+    use crate::net::server_handle::tests::{published_port, sockets};
     use std::sync::Mutex;
 
     /// One typed call the client made on the game.
@@ -542,10 +542,10 @@ mod tests {
         const INPUT: u8 = 0x4d;
         const TOO_LONG: u8 = 4;
         let runtime = crate::runtime::NetRuntime::new().unwrap();
-        let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
-        let host = sockets(&runtime, port);
+        let host = sockets(&runtime, 0);
         host.get_status(); // (the cipher's key)
         let server = host.publish(&Arc::new(ee_base::ts::Event::new(false)), 0).unwrap();
+        let port = published_port(&host, &server);
         // the next packet, as the server's thread reads it
         let receive = || {
             let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);

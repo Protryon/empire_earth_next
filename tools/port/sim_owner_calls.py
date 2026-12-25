@@ -3,7 +3,8 @@
 Run python -I tools/port/sim_owner_calls.py [REV] from the repository root.
 Builds an isolated copy with temporary deprecation markers on those methods.
 Counts source locations for the current target, including uses as function items.
-Excludes imports and tests. By default only reports dyn GameWorld.inspect/update/prepare_update/draw_phase.
+Excludes imports and tests. Retired methods are listed only on revisions that still define them.
+World.prepare_update uses an existing borrow and is separate from the old GameWorld.prepare_update.
 --boundaries measures selected generic helpers and concrete stores separately.
 --all measures both sets in a single build. Its direct count excludes helpers.
 step.resolve reports already borrowed calls separately from step.for_owner.
@@ -64,7 +65,7 @@ BOUNDARIES = (
 
 # These declarations were deleted during the compiler trial. Probe older
 # revisions too. A partial deletion or changed visibility must still fail.
-RETIRED = {"tech.with_in", "tech.edit_in", "cp.select", "group.inspect", "group.update_world"}
+RETIRED = {"prepare_update", "store.commit_phase", "tech.with_in", "tech.edit_in", "cp.select", "group.inspect", "group.update_world"}
 
 
 def step_methods(source):
@@ -83,18 +84,21 @@ def instrument(root, probes):
         source = path.read_text(encoding="utf-8")
         if group == "step":
             methods = step_methods(source)
-        prefix, body, suffix = "", source, ""
         if header == "trait GroupHost {" and "trait GroupHost: super::group_host::GroupWorld {" in source:
             header = "trait GroupHost: super::group_host::GroupWorld {"
+        if header == "trait RecordUpdate<Target = u64>: Sized {" and "trait RecordUpdate<Target = UnitHandle>" in source:
+            header = "trait RecordUpdate<Target = UnitHandle>: Sized {"
+        # An inherent impl can be split, e.g. the fixture and production
+        # methods of dyn GameWorld. Match only those blocks, even when World
+        # or a store declares a method with the same name between them.
+        parts = ["", source]
         if header:
-            before, start, rest = source.partition(header)
-            body, end, after = rest.partition("\n}")
-            if not start or not end:
+            parts = re.split(rf"({re.escape(header)}.*?^}})", source, flags=re.M | re.S)
+            if len(parts) == 1:
                 raise ValueError(f"expected {header} in {path}")
-            prefix, suffix = before + start, end + after
         for method in methods:
             label = f"{group}.{method}" if group else method
-            if label in RETIRED and not re.search(rf"\bfn {method}\b", body):
+            if label in RETIRED and not any(re.search(rf"\bfn {method}\b", body) for body in parts[1::2]):
                 continue
             # Keep positions on the same lines as the original source.
             # Trait methods inherit visibility from their trait. Annotate
@@ -105,14 +109,17 @@ def instrument(root, probes):
                 visibility = rf"(?:{visibility})?"
             pattern = rf"(?m)^([ \t]*)({visibility}fn {method}\b)"
             marker = rf'\g<1>#[deprecated(note="ee-owner-{label}!")] \g<2>'
-            body, count = re.subn(pattern, marker, body)
+            count = 0
+            for i in range(1, len(parts), 2):
+                parts[i], found = re.subn(pattern, marker, parts[i])
+                count += found
             # Some host methods have separate production and test declarations.
             # Cargo checks only the production library in this probe.
             expected = 2 if label in ("class.map_records", "complex.write_record") else 1
             if count != expected:
                 raise ValueError(f"expected {expected} declarations of {label} in {path}, found {count}")
             labels.append(label)
-        path.write_text(prefix + body + suffix, encoding="utf-8")
+        path.write_text("".join(parts), encoding="utf-8")
     return labels
 
 
@@ -175,6 +182,38 @@ def without_imports(root, sites):
             yield site
 
 
+def probes_for(src, direct, boundaries):
+    """Select the definitions present in the requested revision, before marking any of them."""
+    hooks = (src / HOOKS).read_text(encoding="utf-8")
+    probes = []
+    if direct:
+        methods = DIRECT[-1] if "fn draw_phase" in hooks else DIRECT[-1][:-1]
+        probes.append((*DIRECT[:-1], methods))
+    if not boundaries:
+        return probes
+
+    for file, header, group, methods in BOUNDARIES:
+        if file in ("units/cu_body/host.rs", "units/uc_body/host.rs") and not (src / file).is_file():
+            file = file.removesuffix("/host.rs") + ".rs"
+        if group == "store" and "fn commit_at" in hooks and "fn commit_phase" not in hooks:
+            methods = tuple("commit_at" if m == "commit_phase" else m for m in methods)
+        if group == "clock":
+            clock = (src / file).read_text(encoding="utf-8")
+            if "fn saved(" not in clock and "fn saved_physics(" in clock:
+                header = "impl crate::World {"
+                methods = ("saved_physics", "published_physics", "standalone_daylight")
+        if group == "player" and header is None and (src / "units/player/queries.rs").is_file():
+            file = "units/player/queries.rs"
+        probes.append((file, header, group, methods))
+    if "fn prepare_update<R, F: FnOnce(&mut Self)" in hooks:
+        probes.append((HOOKS, "impl crate::World {", "world", ("prepare_update",)))
+    if (src / "units/cu_transition.rs").exists():
+        probes.append(("units/cu_transition.rs", "trait UnitTransition {", "transition", ("run",)))
+    if "fn charged_query" in (src / "ai/units_bind.rs").read_text(encoding="utf-8"):
+        probes.append(("ai/units_bind.rs", "impl<'a> StateRef<'a> {", "lua", ("charged_query",)))
+    return probes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", nargs="?", default="HEAD")
@@ -197,20 +236,7 @@ def main():
         with zipfile.ZipFile(archive) as files:
             files.extractall(root)
         src = root / "crates/ee_sim/src"
-        # Older snapshots predate the read-only exit from a prepared edit.
-        probes = () if args.boundaries else (DIRECT,)
-        if args.boundaries or args.all:
-            probes += BOUNDARIES
-        if "fn prepare_update" not in (src / HOOKS).read_text(encoding="utf-8"):
-            probes = [(*scope, tuple("commit_at" if m == "commit_phase" else m
-                                     for m in methods if m != "prepare_update"))
-                      for *scope, methods in probes]
-        if "fn draw_phase" not in (src / HOOKS).read_text(encoding="utf-8"):
-            probes = [(*scope, tuple(m for m in methods if m != "draw_phase")) for *scope, methods in probes]
-        if (args.boundaries or args.all) and (src / "units/cu_transition.rs").exists():
-            probes = [*probes, ("units/cu_transition.rs", "trait UnitTransition {", "transition", ("run",))]
-        if (args.boundaries or args.all) and "fn charged_query" in (src / "ai/units_bind.rs").read_text(encoding="utf-8"):
-            probes = [*probes, ("ai/units_bind.rs", "impl<'a> StateRef<'a> {", "lua", ("charged_query",))]
+        probes = probes_for(src, not args.boundaries, args.boundaries or args.all)
         labels = instrument(src, probes)
         marked = add_control(root / "crates/ee_sim/src", labels)
         env = dict(os.environ, EE_TOOLCHAIN=str(toolchain.resolve()), CARGO_TARGET_DIR=str(root / "target"))

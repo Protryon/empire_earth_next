@@ -584,13 +584,26 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         WorldCommand::AllLoaded => {
             // every human has loaded: the slots sent, the main screen shown everywhere
             // EEServer::SendPlayerSlotInfo: the session's member on the host's server
-            super::session_objs::send_slot_info(super::session_objs::current().expect("the host's session"), sim_world);
+            let server = super::session_objs::current().expect("the host's session");
+            super::session_objs::send_slot_info(server, sim_world);
+            let Some(voices) = super::session_objs::with_replies(server, |replies| std::mem::take(&mut replies.voices))
+            else {
+                return;
+            };
+            // The main-screen reply starts play. Queue the entire table before
+            // that request, even if several communications ticks are needed.
+            let net = super::net::global();
+            for order in super::mrecord::voice_orders(&voices) {
+                if net.local_input(order, None).is_err() {
+                    return;
+                }
+            }
             with_host_tail(|t| t.load_state = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::GameMessageKind::LoadMainScreen,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message, None).ok();
+            net.local_input(message, None).ok();
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);

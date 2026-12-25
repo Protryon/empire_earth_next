@@ -70,6 +70,40 @@ fn fixture(a: &dyn GameWorld) { a.update(3); }
                                  ("lib.rs", 15, 10, "update"), ("lib.rs", 16, 11, "prepare_update"),
                                  ("lib.rs", 17, 7, "draw_phase")])
 
+    def test_split_owner_impl_skips_the_borrowed_world_method_between_blocks(self):
+        source = """#[cfg(test)]
+impl dyn GameWorld + '_ {
+    pub fn inspect() {}
+    pub fn update() {}
+}
+impl crate::World {
+    pub(crate) fn prepare_update() {}
+}
+impl dyn GameWorld + '_ {
+    pub(crate) fn draw_phase() {}
+}
+"""
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            path = Path(folder) / "lib.rs"
+            path.write_text(source)
+            self.assertEqual(self.instrument(path), ["inspect", "update", "draw_phase"])
+            marked = path.read_text().splitlines()
+            self.assertEqual(len(marked), len(source.splitlines()))
+            self.assertEqual(marked[6], "    pub(crate) fn prepare_update() {}")
+            self.assertIn("ee-owner-draw_phase!", marked[9])
+            path.write_text(source + source)
+            with self.assertRaisesRegex(ValueError, "expected 1 declarations of inspect"):
+                self.instrument(path)
+
+    def test_direct_only_probe_needs_no_helper_sources(self):
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            root = Path(folder)
+            hooks = root / scan["HOOKS"]
+            hooks.parent.mkdir()
+            hooks.write_text("impl dyn GameWorld + '_ {\n    pub fn inspect() {}\n    pub fn update() {}\n}\n")
+            probes = scan["probes_for"](root, True, False)
+            self.assertEqual(scan["instrument"](root, probes), ["inspect", "update"])
+
     def test_physics_write_macro_counts_invocations(self):
         def diagnostic(line):
             caller = {"file_name": "air.rs", "line_start": line, "column_start": 8}

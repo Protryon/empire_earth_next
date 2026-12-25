@@ -208,6 +208,13 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
 - `--scenario FILE`: both play this scenario (`.scn`, two open players). With `--skip-cinematic [escape|f1]` it must open
   with a cinematic lasting over 20 s. The joiner's key must leave it running at both ends and the host's key must
   end it at both, even with an OK notice over the game. The default key is Escape.
+- `--dialogue host|joiner|everyone|voice|notice|resume` makes a two-seat scenario in the stage from the installed
+  Pacific campaign. It compares checksums at every tick by default. The first three exercise a cinematic waiting on
+  a line addressed to one or both players. The `voice` case puts a seven-second silent WAV on the host alone and
+  makes the last of 130 speech effects use it. Both players must wait for it. With `notice`, both see the OK box
+  before testing Escape (or `--skip-cinematic f1`). With `resume`, the host saves during a private message with a
+  broadcast still queued. Both players reload the shared save and must reach and finish the next cinematic. Use
+  normal speed for this test. The driver requests 13 seconds of play before the save and samples every five seconds.
 - `--lost-host leaves|exits`: three players, whose host leaves the running game after 15 s, by its window's close or by
   Exit game. Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
   without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are

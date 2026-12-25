@@ -1,5 +1,5 @@
 //! A modal message to the user, a line for a developer, and the system facts the engine asks about. Windows calls
-//! the Win32 functions (`MessageBoxA`, `OutputDebugStringA`...); POSIX has the installed handler, else
+//! the Win32 functions (`MessageBoxW`, `OutputDebugStringA`...); POSIX has the installed handler, else
 //! stderr, and the locale table below.
 
 use std::ffi::CStr;
@@ -71,6 +71,13 @@ fn single_instance_path(directory: Option<&[u8]>, name: &[u8], uid: u32) -> Vec<
     path
 }
 
+/// The game supplies UTF-8, including file names. Keep the same replacement
+/// characters as the desktop dialog on POSIX for malformed input.
+#[cfg(any(windows, test))]
+fn dialog_text(text: &CStr) -> Vec<u16> {
+    text.to_string_lossy().encode_utf16().chain([0]).collect()
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -78,7 +85,7 @@ mod imp {
     use std::io::Write;
     use windows_sys::Win32::Globalization::GetUserDefaultLangID;
     use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringA;
-    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxA;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
 
     pub fn language() -> u16 {
         // SAFETY: no arguments.
@@ -108,9 +115,11 @@ mod imp {
             // the headless simulation: no modal box (it would wait for ever)
             return;
         }
-        // SAFETY: two NUL-terminated strings, borrowed for the call
+        let title = dialog_text(title);
+        let text = dialog_text(text);
+        // SAFETY: the two NUL-terminated UTF-16 buffers live throughout the call.
         unsafe {
-            MessageBoxA(std::ptr::null_mut(), text.as_ptr().cast(), title.as_ptr().cast(), flags);
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), flags);
         }
     }
 
@@ -262,6 +271,16 @@ mod tests {
     }
 
     #[test]
+    fn a_windows_dialog_keeps_file_names_across_code_pages() {
+        let path = c"C:\\Łódź\\바다\\城🏰.ees";
+        let wide = dialog_text(path);
+        assert_eq!(wide.last(), Some(&0));
+        assert_eq!(String::from_utf16(&wide[..wide.len() - 1]).unwrap(), path.to_str().unwrap());
+        assert_eq!(dialog_text(c""), [0]);
+        assert_eq!(dialog_text(c"\xff!"), [0xfffd, 0x21, 0]);
+    }
+
+    #[test]
     fn language_ids_from_locale_names() {
         // golden from the C++ table
         assert_eq!(language_id(None), 0x409);
@@ -319,7 +338,7 @@ mod tests {
         fn simulation_mode_writes_no_message_box() {
             let _guard = crate::plat_core::test_globals();
             SIM_MODE.set(true);
-            // a real MessageBoxA would block the test run for ever; the simulation branch writes one line to stderr
+            // a real MessageBoxW would block the test run for ever; the simulation branch writes one line to stderr
             imp::show(c"title", c"text", 0x10);
             SIM_MODE.set(false);
         }

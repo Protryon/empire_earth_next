@@ -49362,9 +49362,57 @@ A single run says little about a race. Thirty rounds of the same few steps in on
 - **Where else:** whoever loads units with the numbers of living ones must first empty every list that knows units by
   number.
 
+## A saved cloak can outlive its unit timer (25 December 2026)
+
+In the calamity game on seed 3, a save at 2401 s diverged twice. First, pointer repair gave a path point (33554712)
+an idle command where the file recorded none. Comparing each unit on the first command tick showed an extra 5000 in
+its checksum. Preserving the empty command exposed the second difference, a change in the random stream on the next
+tick. The point and a citizen had both lost their generated cloak areas.
+
+Restore the areas from the surviving casts in file order, after the units' class effects. Looking at the unit's
+cloak timer misses a cast whose timer an action has cleared. Starting the cast from scratch would repeat its sounds,
+spread and timer changes. Test the first tick after loading as well as the rest of the game. The original 0.303 save
+then matched uninterrupted play for the remaining 342 ticks.
+
+A standalone restore can also supply an area that a normal save omits. Rebuilding every cloak then kept an
+extra reference to the caster after expiration. Count the existing areas for each caster, reserve one per live
+cast and fill only the gaps in the restored records. The test with two simultaneous casts starts with zero,
+one or both areas already present and checks both expirations and the final reference count.
+
+## A cinematic can agree on the wrong duration (25 December 2026)
+
+The old multiplayer trigger asked the local screen whether a line had ended. A host-only line produced different
+checksums at physics tick 244. A queue driven by the scenario clock fixed that, but a spoken line still ended
+early on both machines. The sound query measured a playing instance. During loading there is no such instance.
+
+Use the host's decoded frame count and sample rate. Check both the tick trace and a lower bound on the end
+time with a known recording. The LAN driver builds seven seconds of silence on the host alone and plays the
+last of 130 effects, so the test also catches a lost final packet. See [the dialogue tests](docs/progress/shared-messages.md).
+
+## A save version also applies to each editor chunk (25 December 2026)
+
+The shared dialogue clock needs save version 0.304. Writing that number on every file also changed
+the editor replay, which checks the bytes of individual chunks. Choose the version from the presence
+of the shared manager, once per save. Give every chunk the version written in the header. An idle
+manager can still have the host's timing table for a later line.
+
+The ordinary editor replay then matched all 9,358 lines. The two LAN clients resumed a shared queue
+with a private line playing and a public one waiting. All 2,077 checksums after the load matched.
+
 ## The controls exercise clicked a barracks button with the capitol selected (2026-12-25)
 
 The house cost wood and stone as expected. The second lasso then selected the capitol alone, as recorded
 by `boxselect` in `ui-state.txt`. All four citizens had still been selected before that lasso. The test
 now keeps them for both buildings and checks the selection before using either command. The hot key, the
 button, the ground clicks and the proof of each purchase are unchanged.
+
+## Keep the loopback server's port while testing (25 December 2026)
+
+A Windows CI run lost a connection test when another server took the UDP port between a probe and
+the real bind. The network tests now bind the server socket on port zero and read back its assigned
+port for the clients. The socket stays open for the whole test. The offset for port 33333 needs a
+separate spelling because the plug-in reserves -1 to request any port.
+
+The [loopback tests](crates/ee_net/src/net/server_handle.rs) include two simultaneous hosts and a
+busy game port. Four parallel test processes passed all four cases each on Linux. This only changes
+the test setup.

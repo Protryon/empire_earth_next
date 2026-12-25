@@ -1351,6 +1351,13 @@ fn manager_handles() {
     assert_eq!(m.play(sample_id(77), 1.0, 0.0, 1.0, false), None);
     assert_eq!(m.get_and_reference(instance_id(77)), None);
     assert_eq!(m.sample_id(instance_id(77)), None);
+    assert_eq!(m.file_duration_ms(b"file.wav"), None);
+    m.set_path(Some(Arc::new(find_file)));
+    // The fixture decodes 4017 frames at 22058 Hz for an eight-byte filename.
+    assert_eq!(m.file_duration_ms(b"file.wav"), Some(182));
+    assert_eq!(m.file_duration_ms(b"a3.wav"), None); // zero rate
+    assert!(w(|w| w.samples.is_empty()));
+    assert_eq!(m.available_channels(), Some(8));
     // Finish another load of the same sound while the first is looking up its file.
     m.set_path(Some(Arc::new(move |name| {
         m.set_path(Some(Arc::new(find_file)));

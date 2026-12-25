@@ -64,6 +64,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import fixture_driver
 import fixture_game
+import lan_dialogue
 from ai_game import GAME
 from fixture_driver import MAIN
 
@@ -1547,6 +1548,8 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
     if not kept.is_file() or kept.read_bytes() != own:
         raise RuntimeError(f'the joiner\'s own {shared.name} is not kept as {kept.name}')
     joiner.note(f'KEPT the joiner\'s own {shared.name} as {kept.name} ({len(own)} bytes)')
+    if a.dialogue == 'resume':
+        again['dialogue_ms'] = lan_dialogue.check_wait(ends, a.dialogue)
     play(a, ends, out, again, 'again')
 
 
@@ -2009,7 +2012,13 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.skip_cinematic:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
+        if a.dialogue == 'notice':
+            for g in ends:
+                g.wait(lambda s, g=g: fixture_game.modal_dialog_view(g.raw()) == 'modal_dialog:message',
+                       'the OK notice over the game')
         skip_cinematic(host, joiner, summary, a.skip_cinematic)
+    elif a.dialogue and a.dialogue != 'resume':
+        summary['dialogue_ms'] = lan_dialogue.check_wait(ends, a.dialogue)
     if a.joiner_orders:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
@@ -2083,6 +2092,11 @@ def exercise_lan(a, info=None):
     if a.scenario:
         (fixture_game.STAGE / 'Data' / 'Scenarios').mkdir(exist_ok=True)
         shutil.copy(a.scenario, fixture_game.STAGE / 'Data' / 'Scenarios' / a.scenario.name)
+    if a.dialogue:
+        a.scenario = lan_dialogue.stage(fixture_game.STAGE, a.dialogue)
+        if a.dialogue == 'voice':
+            joiner_stage = fixture_game.second_stage('joiner')
+            lan_dialogue.stage_voice(fixture_game.STAGE, joiner_stage)
     if a.share_file:
         # the joiner on its own install: every player writes a multiplayer save, and it must fetch the host's
         joiner_stage = fixture_game.second_stage('joiner')
@@ -2190,6 +2204,9 @@ def main():
                          'gets from the host\'s lobby')
     ap.add_argument('--scenario', type=pathlib.Path, metavar='FILE',
                     help='play this scenario (.scn, with two open players) instead of a random map')
+    ap.add_argument('--dialogue', choices=lan_dialogue.CASES,
+                    help='build a LAN scenario from the Pacific campaign and compare ticks. With notice test the skip '
+                         'key. With resume save during a conversation and play the save')
     ap.add_argument('--skip-cinematic', nargs='?', choices=('escape', 'f1'), const='escape', type=str.lower,
                     help="with --scenario and a cinematic of over 20 s, test the joiner's and host's skip key "
                          "(default Escape). Only the host may end it, at both ends")
@@ -2251,13 +2268,26 @@ def main():
     ap.add_argument('--desync-check', action='store_true',
                     help='with --checksums: after the play one end alone changes a unit, and the comparison must find it')
     a = ap.parse_args()
+    if a.dialogue:
+        if (a.scenario or a.ai_players or a.computer or a.mod_map or a.lobby_only or a.lost_client or a.lost_host
+                or a.joiner_without_mods or a.host_only_mods or a.desync_check):
+            ap.error('--dialogue needs an ordinary two-player game with its own scenario')
+        a.checksums = a.checksums or 1
+        if a.dialogue == 'notice':
+            a.skip_cinematic = a.skip_cinematic or 'escape'
+        if a.dialogue == 'resume':
+            a.share_file = 'saved'
+            # Keep the save inside the first line at normal game speed.
+            a.play_seconds = min(a.play_seconds, 13)
+        elif a.share_file:
+            ap.error('use --dialogue resume to save the game and continue it')
     a.seed = MP_SEED if a.launch_holds else None
     a.no_render = False
     a.render_key_ms = 1000
     a.exe = a.exe.resolve()
     if a.check_citizens:
-        if (a.ai_players not in (0, 2) or a.lobby_only or a.leave_launch or a.leave_room or a.lost_client or a.lost_host
-                or a.close_window or a.share_file or a.scenario or a.mod_map or a.computer or a.joiner_without_mods):
+        if (a.ai_players not in (0, 2) or a.lobby_only or a.leave_launch or a.leave_room or a.lost_client
+                or a.lost_host or a.dialogue or a.close_window or a.share_file or a.scenario or a.mod_map or a.computer or a.joiner_without_mods):
             ap.error('--check-citizens needs a played random map with two humans and two computers')
         a.ai_players = 2
         a.checksums = a.checksums or 1
@@ -2283,8 +2313,8 @@ def main():
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
         ap.error('--joiner-without-mods and --host-only-mods need --mods, and no --share-file')
-    if a.skip_cinematic and not a.scenario:
-        ap.error('--skip-cinematic needs --scenario')
+    if a.skip_cinematic and not a.scenario and a.dialogue != 'notice':
+        ap.error('--skip-cinematic needs --scenario or --dialogue notice')
     if a.scenario and (a.mod_map or a.ai_players or a.computer or not a.scenario.is_file()):
         ap.error('--scenario needs a file, and no --mod-map, --ai-players or --computer')
     if a.desync_check and a.share_file:
