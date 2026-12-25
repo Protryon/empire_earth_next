@@ -8,8 +8,8 @@ fn map_bounds_use_the_sampled_projection_and_dimensions() {
     let mut matrix = ee_base::math::types::GeTransformation { m: [[0.; 4]; 4] };
     matrix.m[0] = [1., 0., 0., 3.];
     matrix.m[1] = [0., 1., 0., -2.];
-    let map = EeScreensMiniMapUpdate { width: 32, height: 48, size: 80, ..Default::default() };
-    assert_eq!(update_bounds(map, &matrix), [3.5, 46.5, 82.5, 29.5]);
+    let map = ee_render::view::minimap::MapExtent { width: 32, height: 48, size: 80 };
+    assert_eq!(bounds(map, &matrix), GeRectangle::new(3.5, 46.5, 82.5, 29.5));
 }
 
 /// The map's edges where it is laid out.

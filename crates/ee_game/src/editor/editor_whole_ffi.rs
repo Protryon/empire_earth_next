@@ -168,7 +168,7 @@ impl ActionHost for Host<'_> {
     }
 
     fn map_size(&self, world: &World) -> u32 {
-        crate::ui_runtime::uit_direct::map_dimensions(world).size as u32
+        crate::ui_runtime::uit_direct::map_extent(world).size as u32
     }
     fn valid_point(&self, x: u32, y: u32, world: &World) -> bool {
         terrain_in(world).is_valid_point(x, y)

@@ -419,19 +419,12 @@ world_query! {
 }
 
 /// Sample the dimensions together before applying the minimap transformation.
-pub(crate) fn map_dimensions(sim_world: &ee_sim::World) -> crate::hud::mini_map::EeScreensMiniMapUpdate {
-    {
-        let Some(map) = ee_sim::world::WorldView::from_world(sim_world).and_then(|world| world.map()) else {
-            return Default::default();
-        };
-        let rts = &map.as_map().rts;
-        crate::hud::mini_map::EeScreensMiniMapUpdate {
-            width: rts.l195614,
-            height: rts.l195610,
-            size: rts.size,
-            ..Default::default()
-        }
-    }
+pub(crate) fn map_extent(sim_world: &ee_sim::World) -> ee_render::view::minimap::MapExtent {
+    let Some(map) = ee_sim::world::WorldView::from_world(sim_world).and_then(|world| world.map()) else {
+        return Default::default();
+    };
+    let rts = &map.as_map().rts;
+    ee_render::view::minimap::MapExtent { width: rts.l195614, height: rts.l195610, size: rts.size }
 }
 
 /// The unit's `player`.

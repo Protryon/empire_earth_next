@@ -37,9 +37,9 @@ use crate::editor::editor_whole::{SewActionRef, SewKind};
 use crate::editor::editor_whole::{SewGate, SewWall};
 use crate::gamecpp::editor_actions_host::{post, sea_new};
 #[cfg(not(test))]
-use crate::hud::hud_ctl::EeScreensPoint;
-#[cfg(not(test))]
 use crate::input::placement_ffi;
+#[cfg(not(test))]
+use ee_base::math::types::Ge2DPoint;
 
 /// The editor's long-lived actions (the tabs keep one of each and post it again). They travel with the script: each step
 /// takes them to the UI thread, and its answer brings them back.
@@ -1598,8 +1598,8 @@ fn with_command(
                 let tools = &tab.tools;
                 match w1 {
                     "wall" => {
-                        let start = EeScreensPoint { x: f(2), y: f(3) };
-                        let end = EeScreensPoint { x: f(4), y: f(5) };
+                        let start = Ge2DPoint { x: f(2), y: f(3) };
+                        let end = Ge2DPoint { x: f(4), y: f(5) };
                         tools.wall.set(|w| {
                             w.start = start;
                             w.end = end;
