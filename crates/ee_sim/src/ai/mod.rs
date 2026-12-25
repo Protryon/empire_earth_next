@@ -32,6 +32,7 @@ pub mod manifest;
 pub mod military;
 pub mod names;
 pub mod names_db;
+mod next_drops;
 pub mod next_game;
 mod next_resources;
 pub mod next_save;

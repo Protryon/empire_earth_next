@@ -780,7 +780,7 @@ mod tests {
             ([0x4001, 5], false),
             ([5, -0x4001], false),
         ] {
-            let sent = crate::hud::hud_sends::flare(tile.map(i64::from));
+            let sent = crate::hud::hud_sends::flare(tile);
             let m = crate::gamecpp::mrecord::action_record(sent.kind, &sent.values);
             assert_eq!(flare_tile(&m), shown.then_some(tile.into()), "{tile:?}");
         }

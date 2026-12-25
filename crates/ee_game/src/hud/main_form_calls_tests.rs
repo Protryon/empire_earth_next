@@ -84,17 +84,22 @@ fn the_mouse_modes_reads() {
     assert!(run(&mut f, |h, world| h.first_in_range([1.0, 2.0, 3.0], world)));
     assert_eq!(f.log[0], "first_distance_squared(form, 1.0, 2.0, 3.0)");
     let mut f = Fake::default();
-    f.answer("ghost_count", &[3]).answer("ghost_tile_x", &[9]).answer("ghost_tile_y", &[-2]);
+    f.answer("ghost_count", &[3]).answer("ghost_tile", &[9, -2]);
     assert_eq!(run(&mut f, |h, world| h.ghost_count(world)), 3);
     assert_eq!(run(&mut f, |h, world| h.ghost_tile(1, world)), [9, -2]);
-    // the point: the map point, or the tile (from -10000)
+    assert_eq!(f.calls(), "ghost_count(form)\nghost_tile(form, 1)");
+    // The map point and the closest tile returned on a miss.
     let mut f = Fake::default();
     f.answer("md_point", &[1, 5, 0, 2]);
     assert_eq!(run(&mut f, |h, world| h.point(AT, world)), (true, [5.0, 0.0, 2.0]));
     assert_eq!(f.calls(), "md_point(form, 1.0, 2.0)");
     let mut f = Fake::default();
-    assert_eq!(run(&mut f, |h, world| h.point_tile(AT, world)), (false, [0, 0]));
-    assert_eq!(f.calls(), "md_point_xy(form, 1.0, 2.0, out, out)");
+    f.answer("md_point_xy", &[0, -7, 8, 1, 12, 34]);
+    let miss = run(&mut f, |h, world| h.point_tile(AT, world));
+    assert_eq!(miss.direct(), None);
+    assert_eq!(miss.at, [-7, 8]);
+    assert_eq!(f.calls(), "md_point_xy(form, 1.0, 2.0)");
+    assert_eq!(run(&mut f, |h, world| h.point_tile(AT, world)).direct(), Some([12, 34]));
     let mut f = Fake::default();
     f.answer("md_can_convert", &[1, 0, 0, 1]);
     // (the flag keeps its value when the conversion never asks for the range)
@@ -112,8 +117,8 @@ fn the_mouse_modes_reads() {
 fn the_mouse_modes_actions() {
     assert_eq!(calls(|h, world| h.switch_ui_state(MouseMode::Unload, world)), "mf_set_ui_state(form, Unload)");
     assert_eq!(calls(|h, world| h.cancel_placement(world)), "mf_has_wall(form)\nmf_gate_cancel(form)");
-    assert_eq!(calls(|h, world| h.add_event([7, 8], 5, world)), "player_add_event(7, 8, 5)");
-    assert_eq!(calls(|h, world| h.send_unload([7, 8], world)), "md_send_unload(form, 7, 8)");
+    assert_eq!(calls(|h, world| h.add_event([7, 8], 5, world)), "player_add_event([7, 8], 5)");
+    assert_eq!(calls(|h, world| h.send_unload([7, 8], world)), "md_send_unload(form, [7, 8])");
     assert_eq!(calls(|h, world| h.send_rally(AT, 7, true, world)), "md_send_rally(form, 1.0, 2.0, 7, 1)");
     assert_eq!(calls(|h, world| h.send_convert(true, world)), "md_send_convert(form, true)");
     assert_eq!(
@@ -191,8 +196,9 @@ fn a_hot_key_makes_an_event_for_each_code() {
     run(&mut f, |h, _| h.add_hot_key(&key));
     assert_eq!(
         f.calls(),
-        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 32767, 32767, \
-         [None, Some(Numbered(50)), Some(Numbered(51)), None], 0, true)"
+        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, \
+         Chord { key: Escape, modifiers: [Some(Digit1), None, None] }, \
+         [None, Some(Numbered(50)), Some(Numbered(51)), None], true)"
     );
 }
 
@@ -224,10 +230,16 @@ fn the_held_units_nodes_and_media() {
 fn the_gate_and_the_wall() {
     // the gate's wall search answers the wall's direction
     let mut f = Fake::default();
-    f.answer("mf_find_gate_wall", &[1, 0]).out("mf_find_gate_wall", 3);
+    f.answer("mf_picked_tile", &[-5, 9]).answer("mouse_tile", &[8, -4]);
+    assert_eq!(run(&mut f, |h, world| h.picked_tile(world)), [-5, 9]);
+    assert_eq!(run(&mut f, |h, world| h.mouse_tile(world)), [8, -4]);
+    assert_eq!(f.calls(), "mf_picked_tile(form)\nmouse_tile()");
+    let mut f = Fake::default();
+    f.answer("mf_find_gate_wall", &[1, 3, 0, 1, 0]);
     assert_eq!(run(&mut f, |h, world| h.find_gate_wall([10, 11], 2, world)), Some(3));
-    assert_eq!(f.calls(), "mf_find_gate_wall([10, 11], out)");
+    assert_eq!(f.calls(), "mf_find_gate_wall([10, 11])");
     assert_eq!(run(&mut f, |h, world| h.find_gate_wall([10, 11], 2, world)), None);
+    assert_eq!(run(&mut f, |h, world| h.find_gate_wall([-4, 11], 2, world)), Some(0));
     // the wall's preview: each tile, then the running placement's wall or the form's
     assert_eq!(
         calls(|h, world| h.preview_wall(&[[1, 2], [3, 4]], world)),

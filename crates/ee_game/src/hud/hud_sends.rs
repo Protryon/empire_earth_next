@@ -190,8 +190,8 @@ pub(crate) fn attack_ground([x, y]: [f32; 2]) -> Msg {
     Msg { kind: Kind::AttackGround, values: vec![float(x), float(y)] }
 }
 
-pub(crate) fn flare([x, y]: [i64; 2]) -> Msg {
-    Msg { kind: Kind::SendFlare, values: vec![long(x), long(y)] }
+pub(crate) fn flare([x, y]: [i32; 2]) -> Msg {
+    Msg { kind: Kind::SendFlare, values: vec![int(x.into()), int(y.into())] }
 }
 
 /// Sends `m` to the local input (`ProcessLocalUserInput(message)`): the input's result.

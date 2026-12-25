@@ -24,11 +24,13 @@ use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::units::uu_tiles::wrapping_distance_squared;
 use ee_data::known;
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
 use crate::ai::names_db::class_at;
+use crate::ai::trace_line::CommandTrace;
 use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
 use crate::ai::units_events::{is_building, Event, Notice, Notification};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, Refusal, MAX_IDS};
@@ -62,8 +64,6 @@ use reads::{
 };
 #[cfg(test)]
 use reads::{record, Record};
-#[cfg(test)]
-use routes::route;
 use routes::{lua_danger, lua_danger_box, lua_gatherers, lua_mark, lua_path_len, lua_route};
 use table::{Traced, Untraced, UNITS_FUNCTIONS, UNITS_FUNCTION_COUNT};
 
@@ -781,7 +781,7 @@ fn forget(
 }
 
 /// The player `p`'s upgrade of class `t`'s attack (rounded) and floored range, if it has one
-fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> Option<(i32, i32)> {
+fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> Option<EnemyAttack> {
     world.class(r.unit_type)?;
     if r.player <= 0 || r.player as u64 >= players {
         return None;
@@ -789,7 +789,7 @@ fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> O
     let owner = installed_player(world, r.player as usize)?;
     let h = *owner.player().objects.upgrades.get(r.unit_type.index())?;
     let st = StatsView::from_world_handle(world, h)?;
-    Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
+    Some(EnemyAttack { attack: um::lrintf(attack_of(&st)) as i32, range: um::floor(st.range()) as i32 })
 }
 
 fn installed_extent(world: &crate::World) -> (i32, i32) {
@@ -837,35 +837,20 @@ fn danger_build(
 ) {
     let (w, h) = size;
     s.danger_begin(w, h);
-    let memory: Vec<_> = s
-        .memory
-        .values()
-        .filter_map(|r| {
-            let (attack, range) = upgrade_attack_range(world, r, players)?;
-            Some((*r, attack, range))
-        })
-        .collect();
-    for &(ref r, attack, range) in &memory {
-        s.danger_remembered(r, attack, range, now);
-    }
-    s.danger_spots_and_lost(now);
-    for u in me.units_in(world) {
-        let Some([x, y]) = u.rts_fields().tile_xy else { continue };
-        if !(u.hit_points() > 0)
+    let friendly = me.units_in(world).filter_map(|u| {
+        let tile = u.rts_fields().tile_xy?;
+        if u.hit_points() <= 0
             || u.tile_in(world).is_none()
             || u.stats().is_none()
             || projectile_class(u.class_in(world))
         {
-            continue;
+            return None;
         }
-        let v = strength(&u);
-        if v > 0 {
-            s.influence_add(x, y, v);
-        }
-    }
-    for (r, attack, _) in memory {
-        s.influence_remembered(&r, attack, now);
-    }
+        let value = strength(&u);
+        (value > 0).then_some((tile, value))
+    });
+    s.danger_units(now, friendly, |r| upgrade_attack_range(world, r, players));
+    s.danger_spots_and_lost(now);
 }
 
 impl StateRef<'_> {
@@ -975,7 +960,7 @@ fn passes(
     }
     let d = if f.has_near {
         let (x, y) = u.tile_or_far();
-        let d = d2(x as i32, y as i32, f.x, f.y);
+        let d = wrapping_distance_squared([x as i32, y as i32], [f.x, f.y]);
         if d > f.r.wrapping_mul(f.r) || !on_map() {
             return None;
         }

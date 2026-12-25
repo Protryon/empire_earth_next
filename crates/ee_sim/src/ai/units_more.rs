@@ -1250,11 +1250,11 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return refuse(l, Refusal::BadArgument);
     };
     let Some(side) = side else {
-        trace_cmd(&g, s, "gate", Some(Refusal::NotInEpoch), 0, unit_type, 0);
+        trace_cmd(&g, s, CommandTrace::refused("gate", Refusal::NotInEpoch, [unit_type, 0]));
         return refuse(l, Refusal::NotInEpoch);
     };
     if side == 0 {
-        trace_cmd(&g, s, "gate", Some(Refusal::CannotPlace), 0, unit_type, x * 10000 + y);
+        trace_cmd(&g, s, CommandTrace::refused("gate", Refusal::CannotPlace, [unit_type, x * 10000 + y]));
         return refuse(l, Refusal::CannotPlace);
     }
     let me_id = g.me.player_id().raw() as i64;
@@ -1265,7 +1265,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         GameMessageKind::BuildGate,
         &[V::P(x as f32, y as f32), V::I(TechnologyId::to_record(tech).into()), V::I(side), V::I(me_id)],
     );
-    trace_cmd(&g, s, "gate", None, 1, unit_type, x * 10000 + y);
+    trace_cmd(&g, s, CommandTrace::accepted("gate", 1, [unit_type, x * 10000 + y]));
     accept(l, 1)
 }
 
@@ -1319,7 +1319,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     for k in 0..5 {
         amount[k] = units_lua::opt_amount(l, 2, RESOURCE_NAMES[k]);
         if amount[k] > resource_of(&g, ResourceType::STOCKED[k]) {
-            trace_cmd(&g, s, "tribute", Some(Refusal::CannotAfford), 0, other, amount[k]);
+            trace_cmd(&g, s, CommandTrace::refused("tribute", Refusal::CannotAfford, [other, amount[k]]));
             return refuse(l, Refusal::CannotAfford);
         }
         total = total.wrapping_add(amount[k]);
@@ -1338,7 +1338,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         receiver,
         amounts: amount,
     });
-    trace_cmd(&g, s, "tribute", None, 1, other, total);
+    trace_cmd(&g, s, CommandTrace::accepted("tribute", 1, [other, total]));
     accept(l, 1)
 }
 
@@ -1387,7 +1387,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     let stock = if sell { resource_of(&g, resource) } else { resource_of(&g, ResourceType::GOLD) };
     if stock <= 0 {
-        trace_cmd(&g, s, "trade", Some(Refusal::CannotAfford), 0, resource.raw(), n);
+        trace_cmd(&g, s, CommandTrace::refused("trade", Refusal::CannotAfford, [resource.raw(), n]));
         return refuse(l, Refusal::CannotAfford);
     }
     exec(
@@ -1397,7 +1397,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         GameMessageKind::ExchangeResources,
         &[V::I(sell as i64), V::I(resource.raw() as i64), V::I((n == 5) as i64)],
     );
-    trace_cmd(&g, s, "trade", None, n, resource.raw(), sell as i32);
+    trace_cmd(&g, s, CommandTrace::accepted("trade", n, [resource.raw(), sell as i32]));
     accept(l, n)
 }
 
@@ -1507,7 +1507,7 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !changed {
         return refuse(l, Refusal::BadArgument);
     }
-    trace_cmd(&g, s, "diplomacy", None, 1, other, i32::from(!ally));
+    trace_cmd(&g, s, CommandTrace::accepted("diplomacy", 1, [other, i32::from(!ally)]));
     accept(l, 1)
 }
 
@@ -1972,7 +1972,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (w, h) = s.scan(|world, st| {
         st.used = true;
         if land == 0 {
-            land = Areas::in_world(world).map_or(0, |a| i32::from(a.area_near(x, y, sea)));
+            land = Areas::in_world(world).map_or(0, |a| i32::from(a.area_near([x, y], sea)));
         }
         host_ops::map_size(world, true)
     });
@@ -1990,10 +1990,11 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             while gx < w {
                 let fresh = map.tile(gx as i64, gy as i64).is_some_and(|tile| tile.visibility(me_id) == 0);
                 let skip = !fresh
-                    || i32::from(areas.region(gx, gy, sea)) != land
-                    || skip_points[..nskip].iter().any(|p| d2(gx, gy, p[0], p[1]) <= grid * grid);
+                    || i32::from(areas.region([gx, gy], sea)) != land
+                    || skip_points[..nskip].iter().any(|p| wrapping_distance_squared([gx, gy], *p) <= grid * grid);
                 if !skip {
-                    let score = isqrt_up(d2(gx, gy, x, y)) - isqrt_up(d2(gx, gy, ax, ay)) / 2;
+                    let score = whole_tiles(wrapping_distance_squared([gx, gy], [x, y]))
+                        - whole_tiles(wrapping_distance_squared([gx, gy], [ax, ay])) / 2;
                     if best.is_none_or(|b| score < b.0) {
                         best = Some((score, gx, gy));
                     }

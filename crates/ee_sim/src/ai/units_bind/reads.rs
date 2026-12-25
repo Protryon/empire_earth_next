@@ -743,7 +743,7 @@ pub(super) fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             let mut key: i64 = 0;
             if f.has_near {
-                let d = d2(r.x, r.y, f.x, f.y);
+                let d = wrapping_distance_squared([r.x, r.y], [f.x, f.y]);
                 if d > f.r.wrapping_mul(f.r) {
                     continue;
                 }
@@ -811,7 +811,7 @@ fn tile_info(l: LuaCtx<'_>, input: BindingWorld<'_>, test: bool) -> i32 {
         let explored = test || tile.visibility(me.player_id().index()) > 0 || me.sees_all();
         let details = explored.then(|| {
             let regions =
-                Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
+                Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region([x, y], sea))));
             (regions, tile.terrain_type().raw())
         });
         Some((me.tile_seen(&tile), details))
@@ -901,8 +901,8 @@ pub(super) fn lua_reach(l: LuaCtx<'_>) -> i32 {
             return 1;
         }
     }
-    let args = [1, 2, 3, 4].map(|i| int_at(l, i));
-    let ok = s.read(|world, _| Areas::in_world(world).is_some_and(|a| a.connected(args, false).is_some()));
+    let [x, y, tx, ty] = [1, 2, 3, 4].map(|i| int_at(l, i));
+    let ok = s.read(|world, _| Areas::in_world(world).is_some_and(|a| a.connected([x, y], [tx, ty], false).is_some()));
     l.push_boolean(ok);
     1
 }

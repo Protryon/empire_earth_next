@@ -44,25 +44,24 @@ const DIRECT_JOIN_DELAY: Duration = Duration::from_secs(1);
 /// again (the relay holds its clients instead, `relay_host::HeldPeers`).
 const DIRECT_JOIN_TRIES: u8 = 10;
 
-// The launch belongs to the UI thread.
-thread_local! {
-    static LAUNCH: LaunchState = const { LaunchState::new() };
+fn with_launch<T>(f: impl FnOnce(&LaunchState) -> T) -> T {
+    super::services::LOBBY.with(|lobby| f(&lobby.launch))
 }
 
 /// A launch is being made or its game is being played (the LAN page must not leave its game meanwhile).
 pub(super) fn busy() -> bool {
-    LAUNCH.with(LaunchState::busy)
+    with_launch(LaunchState::busy)
 }
 
 fn set_phase(phase: Phase) {
-    LAUNCH.with(|launch| launch.phase.set(phase));
+    with_launch(|launch| launch.phase.set(phase));
 }
 
 /// The player left the lobby, or the game room of the launch: a launch still being made is given up, with its session
 /// and its relay. (It would go on, at the next visit too, and a relay not yet used would carry the next game, a single
 /// player's too.)
 pub fn give_up() {
-    if LAUNCH.with(LaunchState::give_up) {
+    if with_launch(LaunchState::give_up) {
         eprintln!("lobby: left while a game was launched: the launch is given up");
         session::abandon();
         if let Some(protocol) = crate::ui_runtime::ui_objects::network() {
@@ -150,7 +149,7 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 
 /// Once a pump (the UI thread): the next step of the launch.
 pub(super) fn pump(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
-    let next = match LAUNCH.with(|launch| launch.phase.take()) {
+    let next = match with_launch(|launch| launch.phase.take()) {
         Phase::Opening { making, opened } => match opened.try_recv() {
             Ok(Ok(relay)) => match world_cell.network() {
                 Some(protocol) => {
@@ -200,7 +199,7 @@ pub(super) fn pump(sim_world: &mut ee_sim::World, world_cell: &'static crate::si
             if connected {
                 eprintln!("lobby: everyone is connected; the game starts");
                 if crate::lobby::shell::launch_external(host) {
-                    LAUNCH.with(|launch| launch.playing.set(Some((game, origin))));
+                    with_launch(|launch| launch.playing.set(Some((game, origin))));
                     Phase::Idle
                 } else {
                     session::abandon();
@@ -239,7 +238,7 @@ pub(super) fn pump(sim_world: &mut ee_sim::World, world_cell: &'static crate::si
 /// deleted, the sessions after it are LAN ones again (a relay closes), and the player leaves the game on its lobby
 /// service (the host's leaving ends it for everyone; a player the server removed has no staging room left).
 pub fn returned() {
-    let Some((game, origin)) = LAUNCH.with(|launch| launch.playing.take()) else { return };
+    let Some((game, origin)) = with_launch(|launch| launch.playing.take()) else { return };
     eprintln!("lobby: back from the game {game}: leaving it");
     session::abandon();
     if let Some(protocol) = crate::ui_runtime::ui_objects::network() {

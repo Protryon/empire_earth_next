@@ -9,6 +9,7 @@ use crate::cp::player_game::Cp;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
+use crate::units::uu_tiles::{wrapping_distance_squared, Tile};
 use ee_data::known;
 
 /// `kFleeRange`, `kDangerRange`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
@@ -148,14 +149,16 @@ impl PlayerMutation for CitizenHit<'_> {
                 {
                     continue;
                 }
-                if rm_near(&u, cx, cy, DANGER_RANGE) {
+                if rm_near(&u, [cx, cy], DANGER_RANGE) {
                     raiders += 1;
                     if raiders > MAX_RAIDERS {
                         return None;
                     }
                 }
             }
-            if g.town_tile().is_some_and(|(tx, ty)| sq(cx, cy, tx, ty) < HOME_RANGE * HOME_RANGE) {
+            if g.town_tile()
+                .is_some_and(|(tx, ty)| wrapping_distance_squared([cx, cy], [tx, ty]) < HOME_RANGE * HOME_RANGE)
+            {
                 return None;
             }
         }
@@ -185,7 +188,7 @@ impl PlayerMutation for CitizenHit<'_> {
                 continue;
             }
             let (ux, uy) = xy(&u);
-            let distance = sq(ux, uy, rx, ry);
+            let distance = wrapping_distance_squared([ux, uy], [rx, ry]);
             if distance <= DEFEND_RANGE * DEFEND_RANGE {
                 near.extend(c.complex_key_in(world).map(|c| (distance, c)));
             }
@@ -195,15 +198,8 @@ impl PlayerMutation for CitizenHit<'_> {
 }
 
 /// `EECPRMNear` (in `long`)
-fn rm_near(u: &UnitView<'_>, x: i32, y: i32, range: i32) -> bool {
-    let (ux, uy) = xy(u);
-    let (dx, dy) = (ux.wrapping_sub(x), uy.wrapping_sub(y));
-    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
-}
-
-fn sq(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
-    let (dx, dy) = (ax.wrapping_sub(bx), ay.wrapping_sub(by));
-    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+fn rm_near(u: &UnitView<'_>, tile: Tile, range: i32) -> bool {
+    wrapping_distance_squared(u.rts_fields().tile_or_far(), tile) <= range * range
 }
 
 /// `EECPRMIsSoldier`: a living land soldier that is not a land building
@@ -260,7 +256,7 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
     let (fight, home) = (attacking, &mut defending)
         .read_in(world, |world, (enemies, own)| {
             for u in enemies {
-                if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
+                if rm_soldier(world, &u) && rm_near(&u, [x, y], MILITIA_RANGE) {
                     raiders.push(Fighter::sample(world, &u));
                     raider_hp += hp(&u) as f32;
                     raider_attack += attack_f(&u);
@@ -282,14 +278,14 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
                     continue;
                 }
                 if category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
-                    && rm_near(&u, x, y, MILITIA_RANGE)
+                    && rm_near(&u, [x, y], MILITIA_RANGE)
                     && c.complex_fields().citizen_build_queue.is_empty()
                 {
                     citizens.push(Fighter::sample(world, &c));
                     hp_sum += hp(&u) as f32;
                     attack_sum += attack_f(&u);
                 } else if rm_soldier(world, &u)
-                    && rm_near(&u, x, y, DEFEND_RANGE)
+                    && rm_near(&u, [x, y], DEFEND_RANGE)
                     && c.active_goal_in(world).is_none_or(|(kind, _)| kind != Some(EEUnitGoalKind::kGoalAttackUnit))
                 {
                     soldiers.push(Fighter::sample(world, &c));
@@ -305,12 +301,12 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
                     if !u.class_in(world).is_some_and(|class| is_tower(&class)) || !c.is_built() || !armed(&u) {
                         continue;
                     }
-                    if rm_near(&u, x, y, MILITIA_TOWER_RANGE) {
+                    if rm_near(&u, [x, y], MILITIA_TOWER_RANGE) {
                         hp_sum += hp(&u) as f32;
                         attack_sum += attack_f(&u);
                     }
                     let (ux, uy) = xy(&u);
-                    let distance = sq(ux, uy, x, y);
+                    let distance = wrapping_distance_squared([ux, uy], [x, y]);
                     if distance <= DEFEND_RANGE * DEFEND_RANGE && (best < 0 || distance < best) {
                         best = distance;
                         tower = Some(xy(&u));
@@ -323,9 +319,9 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
             }
             let town = g.town_tile();
             let mut home = None;
-            if let Some(t) = tower.filter(|&(tx, ty)| sq(tx, ty, x, y) > 9) {
+            if let Some(t) = tower.filter(|&(tx, ty)| wrapping_distance_squared([tx, ty], [x, y]) > 9) {
                 home = Some(t);
-            } else if let Some((tx, ty)) = town.filter(|&(tx, ty)| !rm_near(citizen, tx, ty, HOME_RANGE)) {
+            } else if let Some((tx, ty)) = town.filter(|&(tx, ty)| !rm_near(citizen, [tx, ty], HOME_RANGE)) {
                 home = Some((tx, ty));
             } else {
                 // the attack is at the town centre: to the drop site farthest from it
@@ -337,7 +333,7 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
                         continue;
                     }
                     let (ux, uy) = xy(&u);
-                    let distance = sq(ux, uy, x, y);
+                    let distance = wrapping_distance_squared([ux, uy], [x, y]);
                     if distance > farthest {
                         farthest = distance;
                         refuge = Some(u);
@@ -392,7 +388,7 @@ fn militia(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, plan: Militia, sim_worl
             .iter()
             .map(|c| {
                 let (cx, cy) = c.point;
-                (sq(cx, cy, x, y), *c)
+                (wrapping_distance_squared([cx, cy], [x, y]), *c)
             })
             .collect();
         by_distance.sort_by_key(|e| e.0); // stable
@@ -412,7 +408,7 @@ fn militia(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, plan: Militia, sim_worl
             let mut best: i32 = 0;
             for r in &raiders {
                 let (rx, ry) = r.point;
-                let distance = sq(rx, ry, ux, uy);
+                let distance = wrapping_distance_squared([rx, ry], [ux, uy]);
                 if target.is_none() || distance < best {
                     target = Some(r);
                     best = distance;
@@ -530,7 +526,7 @@ pub(crate) fn naval_flight_in(
                 continue;
             }
             let (dx, dy) = xy(&d);
-            let distance = sq(dx, dy, ax, ay);
+            let distance = wrapping_distance_squared([dx, dy], [ax, ay]);
             if distance > best {
                 best = distance;
                 refuge = Some((dx, dy));
@@ -563,7 +559,7 @@ impl PlayerMutation for NavalRetreat<'_> {
                 || disabled(&c)
                 || detached(&c)
                 || world.units().key_of_opt(c.container_id()).is_some()
-                || !rm_near(&u, x, y, NAVAL_FLEE_RANGE)
+                || !rm_near(&u, [x, y], NAVAL_FLEE_RANGE)
             {
                 return None;
             }

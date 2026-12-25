@@ -64,6 +64,10 @@ def one(name, game, exe, data, full):
     d = OUT / name
     d.mkdir(parents=True, exist_ok=True)
     trace = d / f"trace-{game}.txt"
+    archive = d / f"{game}.txt.gz"
+    # A failed rerun with this label must not compare a previous run's output.
+    trace.unlink(missing_ok=True)
+    archive.unlink(missing_ok=True)
     slot = f"aig-{name}-{game}"
     e = dict(os.environ)
     e.update(env)
@@ -75,23 +79,35 @@ def one(name, game, exe, data, full):
             *options, "--report", str(d / f"report-{game}.json"), "--ai-trace", "--trace", str(trace)]
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env=e)
     (d / f"log-{game}.txt").write_text(r.stdout + r.stderr)
-    n = 0
-    if trace.exists():
-        with open(trace, "r", errors="replace") as f, gzip.open(d / f"{game}.txt.gz", "wt", compresslevel=6) as g:
-            for line in f:
-                if keep(line):
-                    g.write(line.rstrip("\r\n") + "\n")
-                    n += 1
-        trace.unlink()
     shutil.rmtree(STAGES / slot, ignore_errors=True)
-    return game, r.returncode, n
+    if r.returncode:
+        return game, r.returncode, 0
+    if not trace.exists():
+        print(f"{game}: no trace", file=sys.stderr)
+        return game, 1, 0
+    n = 0
+    calls = False
+    pending = archive.with_suffix(".gz.part")
+    with trace.open("r", errors="replace") as f, gzip.open(pending, "wt", compresslevel=6) as g:
+        for line in f:
+            if keep(line):
+                g.write(line.rstrip("\r\n") + "\n")
+                n += 1
+                calls = calls or " EE-AIB " in line
+    if not calls:
+        pending.unlink()
+        print(f"{game}: no binding calls", file=sys.stderr)
+        return game, 1, n
+    pending.replace(archive)
+    trace.unlink()
+    return game, 0, n
 
 
 def lines(p):
     with gzip.open(p, "rt", errors="replace") as f:
         for line in f:
             # the engine's start line names the scripts folders' hash: a test script added to tests/ai_units changes it
-            if " folder hash " not in line:
+            if not (" EE-AI engine " in line and " folder hash " in line):
                 yield line.rstrip("\n")
 
 
@@ -105,6 +121,7 @@ def compare(base, name, games):
             continue
         recent = []
         n = 0
+        calls = False
         diff = None
         ia, ib = lines(a), lines(b)
         while True:
@@ -115,10 +132,14 @@ def compare(base, name, games):
             if la != lb:
                 diff = (la, lb)
                 break
+            calls = calls or " EE-AIB " in la
             recent.append(la)
             recent = recent[-6:]
-        if diff is None:
-            print(f"{game}: identical ({n - 1} lines)")
+        if diff is None and not calls:
+            bad += 1
+            print(f"{game}: no binding calls")
+        elif diff is None:
+            print(f"{game}: identical ({n} lines)")
         else:
             bad += 1
             print(f"{game}: differs at line {n}")
@@ -152,8 +173,12 @@ def main():
             print(k, v)
         return 0
     games = [g for g in a.games.split(",") if g]
+    if not games:
+        ap.error("select at least one game")
     if a.command == "compare":
         return compare(a.root / "build" / "ai_golden" / a.base, OUT / a.name, games)
+    if len(set(games)) != len(games):
+        ap.error("select each game only once per run")
     exe = a.exe.resolve()
     if not exe.exists():
         print(f"no {exe}", file=sys.stderr)

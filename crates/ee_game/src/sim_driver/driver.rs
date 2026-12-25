@@ -19,6 +19,7 @@ use super::host::*;
 use super::lobby::{self, VISIBLE_SEATS};
 use super::options::{self, Options, Process};
 use super::report::{self, Chosen, Defeat, PlayerSample, ReportInput, Sample};
+use super::stdio::Output;
 use crate::iced_ui::ScreenId;
 use crate::lobby::lobby_form::Control as LobbyControl;
 use crate::menu::menu_event::MenuEvent;
@@ -357,7 +358,7 @@ impl Driver {
         let seconds = lock(&self.times).start.elapsed().as_secs_f64();
         let line = format!("[sim {seconds:7.1}] {text}\n");
         let _out = lock(&self.out);
-        self.game.write(2, line.as_bytes(), true);
+        self.game.write(Output::Stderr, line.as_bytes());
     }
 
     /// A line on the process's stderr (the batch's markers), whatever the game's stderr is.
@@ -368,7 +369,7 @@ impl Driver {
             saved.marker(line.as_bytes());
             return;
         }
-        self.game.write(2, line.as_bytes(), true);
+        self.game.write(Output::Stderr, line.as_bytes());
     }
 
     /// A debug string of the game: EE-AI lines to the trace (stdout without one), everything to --log; before a
@@ -401,7 +402,7 @@ impl Driver {
                 Some(f) => {
                     let _ = f.write_all(&line);
                 }
-                None => self.game.write(1, &line, false),
+                None => self.game.write(Output::Stdout { flush: false }, &line),
             }
         }
         if let Some(f) = out.log.as_mut() {
@@ -480,7 +481,7 @@ impl Driver {
         };
         if options.report.is_empty() || options.report == "-" {
             let _out = lock(&self.out);
-            self.game.write(1, text.as_bytes(), true);
+            self.game.write(Output::Stdout { flush: true }, text.as_bytes());
         } else {
             let temporary = format!("{}.tmp", options.report);
             if std::fs::write(&temporary, text.as_bytes()).is_ok() {

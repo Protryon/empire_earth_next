@@ -2,7 +2,34 @@
 //! The selection replaces its own group whenever the command panel refreshes.
 
 use crate::input::hotkeyobj::HotKey;
-use ee_base::input::hotkey;
+use ee_base::input::hotkey::{self, ScanCode};
+use ee_base::lle_enums::KeyCode;
+
+/// A form shortcut keeps the position of each modifier. The HUD and
+/// editor use two slots, and an editor mod can supply a third.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Chord {
+    key: KeyCode,
+    modifiers: [Option<KeyCode>; 3],
+}
+
+impl Chord {
+    pub(crate) fn new(key: KeyCode, [first, second]: [Option<KeyCode>; 2]) -> Self {
+        Self { key, modifiers: [first, second, None] }
+    }
+
+    pub(crate) fn from_mod(key: KeyCode, modifiers: &[KeyCode]) -> Self {
+        Self { key, modifiers: std::array::from_fn(|i| modifiers.get(i).copied()) }
+    }
+
+    fn scan(self) -> ScanCode {
+        ScanCode(self.key as u32)
+    }
+
+    fn modifier_scans(self) -> [Option<ScanCode>; 3] {
+        self.modifiers.map(|m| m.map(|k| ScanCode(k as u32)).filter(|s| s.0 < hotkey::KEY_NONE))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Binding {
@@ -96,23 +123,16 @@ pub(crate) mod live {
             self.with(|keys| keys.add(group, binding));
         }
 
-        pub(crate) fn register(
-            &self,
-            group: u32,
-            scan: u32,
-            modifiers: [u32; 3],
-            events: [Option<UiEvent>; 4],
-            always: bool,
-        ) {
+        pub(crate) fn register(&self, group: u32, chord: Chord, events: [Option<UiEvent>; 4], always: bool) {
             let target = match self {
                 Self::Hud(form) => form.0,
                 Self::Editor(editor) => Some(editor.shell()),
             };
-            let key = crate::ui_runtime::game_event::shortcuts::bind(target, hotkey::ScanCode(scan));
+            let key = crate::ui_runtime::game_event::shortcuts::bind(target, chord.scan());
             let h = lookup(key).expect("freshly registered hot key");
-            for (slot, modifier) in modifiers.into_iter().enumerate() {
-                if modifier < hotkey::KEY_NONE {
-                    h.set_modifier(modifier, slot);
+            for (slot, modifier) in chord.modifier_scans().into_iter().enumerate() {
+                if let Some(scan) = modifier {
+                    h.set_modifier(scan.0, slot);
                 }
             }
             use HotKeyEvent::*;
@@ -132,39 +152,31 @@ pub(crate) mod live {
             Owner::Hud(self).publish(2, key);
         }
 
-        pub(crate) fn bind(
-            self,
-            group: u32,
-            scan: u32,
-            modifiers: [u32; 3],
-            events: [Option<UiEvent>; 4],
-            always: bool,
-        ) {
-            Owner::Hud(self).register(group, scan, modifiers, events, always);
+        pub(crate) fn bind(self, group: u32, chord: Chord, events: [Option<UiEvent>; 4], always: bool) {
+            Owner::Hud(self).register(group, chord, events, always);
         }
     }
 
     /// The local player's dock changes with map type and epoch. Its Ctrl+D
     /// binding is permanent until the next player refresh.
     pub(crate) fn dock(unit: Option<ee_sim::ids::ClassId>) {
-        use ee_base::input::{entity::Entity, hotkey::ScanCode};
+        use ee_base::input::entity::Entity;
         use ee_base::lle_enums::KeyCode as K;
         let Some(form) = crate::ui_runtime::ui_objects::main_game_form() else { return };
         if crate::ui_runtime::world_form::get(form).is_none() {
             return;
         }
         let form = Shortcuts::for_owner(Some(form));
-        let scan = K::D as u32;
-        let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
+        let chord = Chord::new(K::D, [Some(K::Control), None]);
         if unit.is_some() {
             let select = crate::input::hot_keys::Shortcut::units(unit, false, false, false);
             let event = UiEvent::new(crate::ui_runtime::cpp_events::ScreenEvent::Shortcut(select));
-            form.bind(0, scan, modifiers, [Some(event), None, None, None], false);
+            form.bind(0, chord, [Some(event), None, None, None], false);
             return;
         }
-        let entity = |code| Entity::key(ScanCode(code)).ok().flatten().map_or(0, Entity::to_raw);
-        let key = entity(scan);
-        let mods = modifiers.map(entity);
+        let entity = |scan| Entity::key(scan).ok().flatten().map_or(0, Entity::to_raw);
+        let key = entity(chord.scan());
+        let mods = chord.modifier_scans().map(|modifier| modifier.map_or(0, entity));
         let removed = form.with(|groups| {
             groups.remove_first(0, |binding| {
                 lookup(binding).is_some_and(|h| h.key() == key && [0, 1, 2].map(|i| h.modifier(i)) == mods)
@@ -222,6 +234,36 @@ pub(crate) mod live {
 mod tests {
     use super::*;
     use ee_data::keys::KeyIssuer;
+
+    #[test]
+    fn a_missing_first_modifier_does_not_move_the_second_into_its_slot() {
+        use ee_base::lle_enums::KeyCode as K;
+        let chord = Chord::new(K::D, [None, Some(K::Control)]);
+        assert_eq!(chord.scan(), ScanCode(0x20));
+        assert_eq!(chord.modifier_scans(), [None, Some(ScanCode(0xe0)), None]);
+        let empty = Chord::new(K::Escape, [Some(K::NoKey), None]);
+        assert_eq!(empty.modifier_scans(), [None; 3]);
+    }
+
+    #[test]
+    fn editor_mods_keep_up_to_three_modifiers_in_order() {
+        use ee_base::lle_enums::KeyCode as K;
+        let mods = [K::Shift, K::Alt, K::Control, K::D];
+        for len in 0..=4 {
+            let chord = Chord::from_mod(K::T, &mods[..len]);
+            assert_eq!(chord.scan(), ScanCode(0x14));
+            assert_eq!(
+                chord.modifier_scans(),
+                std::array::from_fn(|i| {
+                    if i < len {
+                        Some(ScanCode(mods[i] as u32))
+                    } else {
+                        None
+                    }
+                })
+            );
+        }
+    }
 
     #[test]
     fn dock_refresh_removes_only_the_first_matching_permanent_shortcut() {

@@ -224,6 +224,9 @@ fn session_offline(
                 if memory.width == 16 then
                     local site, dist, x, y = ai.drop_site(2, 2, "food")
                     memory.storage = site == 0x01000002 and dist == 9 and x == 9 and y == 9 and ai.drop_site(2, 2) == nil
+                    -- The wrapped squared distance is just below the largest signed 32-bit word.
+                    local far, d = ai.drop_site(29104, 99462, "food")
+                    memory.far_storage = far == site and d == 46340
                     memory.gathering = ai.gatherers()[7] or 0
                 end
                 if memory.width == 14 then
@@ -2857,6 +2860,7 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
         assert!(values.contains(&(OwnedKey::Str(b"storage".to_vec()), Value::Bool(true))), "{values:?}");
+        assert!(values.contains(&(OwnedKey::Str(b"far_storage".to_vec()), Value::Bool(true))), "{values:?}");
         assert!(
             values.contains(&(OwnedKey::Str(b"gathering".to_vec()), Value::Int(i64::from(tick == 1)))),
             "{values:?}"

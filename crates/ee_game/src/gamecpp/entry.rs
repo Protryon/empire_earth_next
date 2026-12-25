@@ -482,7 +482,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
         ee_game_platform::load_test_presentation();
         #[cfg(not(test))]
         {
-            world.command(|sim_world| crate::fixture::ffi::fixture_configure(world, sim_world));
+            world.command(|sim_world| crate::fixture::poll::configure(world, sim_world));
         }
         let mut splash = super::start_screen::StartScreen::new();
         let sim = ee_base::plat_core::sim::SIM_MODE.get();

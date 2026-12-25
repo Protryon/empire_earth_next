@@ -11,6 +11,7 @@ use crate::ai::lua_host::LuaHost;
 use crate::ai::next_save::{EeAiNextSpot, NextSave, OrderResult, StrategyEvent, PLAYERS, RESOURCES, RING};
 use crate::ai::reflex_times::ReflexTimes;
 use crate::ids::PlayerId;
+use crate::units::uu_tiles::Tile;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 pub const THREAT_RANGE: i32 = 9;
@@ -206,39 +207,64 @@ impl Default for NextState {
     }
 }
 
+/// A single visibility pass. Only the observations and the last known
+/// positions survive it. The sums used to locate an army belong to this pass.
+pub(super) struct EnemyScan<'a> {
+    state: &'a mut NextState,
+    now: i32,
+    armies: [ArmyCenter; PLAYERS],
+}
+
+#[derive(Clone, Copy, Default)]
+struct ArmyCenter {
+    x_sum: i64,
+    y_sum: i64,
+    soldiers: i32,
+}
+
+impl EnemyScan<'_> {
+    pub(super) fn observe(&mut self, seen: Seen) {
+        let Some(army) = self.armies.get_mut(seen.player as usize) else { return };
+        self.state.seen.push(seen);
+        match seen.kind {
+            SeenKind::Soldier => {
+                army.x_sum += i64::from(seen.x);
+                army.y_sum += i64::from(seen.y);
+                army.soldiers += 1;
+            }
+            SeenKind::Citizen | SeenKind::Boat => self.state.note_gatherer(seen, self.now),
+            SeenKind::Tower => self.state.note_tower(seen, self.now),
+            SeenKind::Building | SeenKind::Ship => {}
+        }
+    }
+
+    pub(super) fn finish(self, visible: impl FnMut(Tile) -> bool) {
+        for (p, army) in self.armies.iter().enumerate() {
+            if army.soldiers > 0 {
+                self.state.army_x[p] = (army.x_sum / i64::from(army.soldiers)) as i32;
+                self.state.army_y[p] = (army.y_sum / i64::from(army.soldiers)) as i32;
+            }
+        }
+        self.state.forget_missing(self.now, visible);
+    }
+}
+
 /// The squared distance (`EECPNextDistance2`: the differences in `long`, the squares in `long long`).
-pub fn d2(x: i32, y: i32, x2: i32, y2: i32) -> i64 {
+pub(super) fn distance_squared([x, y]: Tile, [x2, y2]: Tile) -> i64 {
     let dx = x.wrapping_sub(x2) as i64;
     let dy = y.wrapping_sub(y2) as i64;
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
 }
 
 /// `EECPNextNear`
-pub fn near(x: i32, y: i32, x2: i32, y2: i32, range: i32) -> bool {
-    d2(x, y, x2, y2) <= (range as i64) * (range as i64)
+pub(super) fn near(from: Tile, to: Tile, range: i32) -> bool {
+    distance_squared(from, to) <= (range as i64) * (range as i64)
 }
 
-/// The integer square root (`EECPNextSqrt`, `EECPNextRoot`: no float in the view).
+/// The strategy view takes the floor of the nonnegative distance,
+/// then stores it in a signed word even for an out-of-map coordinate.
 pub fn isqrt(v: i64) -> i32 {
-    if v <= 0 {
-        return 0;
-    }
-    let mut value = v as u64;
-    let mut root = 0u64;
-    let mut bit = 1u64 << 62;
-    while bit > value {
-        bit >>= 2;
-    }
-    while bit != 0 {
-        if value >= root + bit {
-            value -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    root as i32
+    v.max(0).isqrt() as i32
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -400,14 +426,14 @@ impl NextState {
 
     /// The first part of `EECPNextSiteThreat`: the remembered soldier nearest the tile within `THREAT_RANGE` (only
     /// the ones in sight at the last scan with `now_only`) -> its unit id (0: none)
-    pub fn threat_near(&self, x: i32, y: i32, now_only: bool) -> i32 {
+    pub fn threat_near(&self, tile: Tile, now_only: bool) -> i32 {
         let mut unit = 0;
         let mut best = 0i64;
         for s in &self.threats {
             if now_only && s.time != self.threats_time {
                 continue;
             }
-            let d = d2(x, y, s.x, s.y);
+            let d = distance_squared(tile, [s.x, s.y]);
             if d <= (THREAT_RANGE * THREAT_RANGE) as i64 && (unit == 0 || d < best) {
                 unit = s.unit;
                 best = d;
@@ -419,7 +445,7 @@ impl NextState {
     /// `EECPNextTowerAt`: the enemy tower (remembered, or an armed building in sight) whose range + half its size +
     /// `margin` tiles covers the tile -> its unit id, 0 none. `look(unit)` answers a unit's shooting range
     /// (`EECPNextShootRange`, 0: none or gone) and half its tile size (None: no such unit).
-    pub fn tower_at(&self, x: i32, y: i32, margin: i32, look: &mut dyn FnMut(i32) -> (i32, Option<i32>)) -> i32 {
+    pub fn tower_at(&self, tile: Tile, margin: i32, look: &mut dyn FnMut(i32) -> (i32, Option<i32>)) -> i32 {
         for s in &self.towers {
             let (mut range, half) = look(s.unit);
             let half = half.unwrap_or(1);
@@ -427,7 +453,8 @@ impl NextState {
                 range = 6; // (gone from the world unseen: the memory keeps it, at a guard tower's reach)
             }
             let reach = range.wrapping_add(half).wrapping_add(margin);
-            if d2(x, y, s.x.wrapping_add(half), s.y.wrapping_add(half)) <= (reach as i64) * (reach as i64) {
+            let center = [s.x.wrapping_add(half), s.y.wrapping_add(half)];
+            if near(tile, center, reach) {
                 return s.unit;
             }
         }
@@ -441,7 +468,8 @@ impl NextState {
             }
             let half = half.unwrap_or(0);
             let reach = range.wrapping_add(half).wrapping_add(margin);
-            if d2(x, y, s.x.wrapping_add(half), s.y.wrapping_add(half)) <= (reach as i64) * (reach as i64) {
+            let center = [s.x.wrapping_add(half), s.y.wrapping_add(half)];
+            if near(tile, center, reach) {
                 return s.unit;
             }
         }
@@ -467,18 +495,20 @@ impl NextState {
         self.home.sort();
     }
 
-    /// The scan's start: the units seen and the citizens in sight are rebuilt
-    pub fn scan_begin(&mut self) {
+    /// Rebuild the list of sightings and counts, keeping earlier locations
+    /// for players whose army is now out of sight.
+    pub(super) fn begin_scan(&mut self, now: i32) -> EnemyScan<'_> {
         self.seen.clear();
         self.seen_citizens = [0; PLAYERS];
+        EnemyScan { state: self, now, armies: [ArmyCenter::default(); PLAYERS] }
     }
 
     /// A citizen or fishing boat seen: a gather spot (one within `SPOT_RANGE` is the same spot, its time renewed;
     /// at most `SPOTS_PER_PLAYER` a player, the oldest replaced)
-    pub fn note_gatherer(&mut self, p: i32, x: i32, y: i32, now: i32) {
+    fn note_gatherer(&mut self, Seen { player: p, x, y, .. }: Seen, now: i32) {
         self.seen_citizens[p as usize] = self.seen_citizens[p as usize].wrapping_add(1);
         for s in self.spots.iter_mut() {
-            if s.player == p && near(s.x, s.y, x, y, SPOT_RANGE) {
+            if s.player == p && near([s.x, s.y], [x, y], SPOT_RANGE) {
                 s.time = now;
                 return;
             }
@@ -502,7 +532,7 @@ impl NextState {
     }
 
     /// A tower seen: remembered (its time renewed), at most `TOWERS_PER_PLAYER` a player
-    pub fn note_tower(&mut self, p: i32, x: i32, y: i32, now: i32, unit: i32) {
+    fn note_tower(&mut self, Seen { player: p, x, y, unit, .. }: Seen, now: i32) {
         let mut known = false;
         let mut count = 0;
         for t in self.towers.iter_mut() {
@@ -519,22 +549,9 @@ impl NextState {
         }
     }
 
-    /// The scan's end: the armies' mean places; forgotten: a tower whose tile is in sight with the tower gone, a
-    /// gather spot in sight with no gatherer near for a minute (`seen_tile(x, y)`: no such tile, or the player sees
-    /// it)
-    pub fn scan_end(
-        &mut self,
-        now: i32,
-        army: &[(i64, i64, i32); PLAYERS],
-        seen_tile: &mut dyn FnMut(i32, i32) -> bool,
-    ) {
-        for p in 0..PLAYERS {
-            let (sx, sy, n) = army[p];
-            if n > 0 {
-                self.army_x[p] = (sx / n as i64) as i32;
-                self.army_y[p] = (sy / n as i64) as i32;
-            }
-        }
+    /// Forget missing towers immediately and gathering spots after one
+    /// minute. Check both lists in reverse order, as in the original scan.
+    fn forget_missing(&mut self, now: i32, mut visible: impl FnMut(Tile) -> bool) {
         let mut t = self.towers.len();
         while t > 0 {
             t -= 1;
@@ -542,7 +559,7 @@ impl NextState {
             if s.time == now {
                 continue;
             }
-            if seen_tile(s.x, s.y) {
+            if visible([s.x, s.y]) {
                 self.towers.remove(t);
             }
         }
@@ -553,21 +570,23 @@ impl NextState {
             if now.wrapping_sub(s.time) < 60000 {
                 continue;
             }
-            if seen_tile(s.x, s.y) {
+            if visible([s.x, s.y]) {
                 self.spots.remove(k);
             }
         }
     }
 
-    fn near_tower(&self, x: i32, y: i32) -> bool {
-        self.towers.iter().any(|t| near(x, y, t.x, t.y, TOWER_AVOID))
+    fn near_tower(&self, tile: Tile) -> bool {
+        self.towers.iter().any(|t| near(tile, [t.x, t.y], TOWER_AVOID))
     }
 
     /// `EECPNextBestSpot`: the latest gather spot of a player with no known tower near (away from `not` when set)
     pub fn best_spot(&self, player: i32, not: Option<(i32, i32)>) -> Option<(i32, i32)> {
         let mut best: Option<usize> = None;
         for (k, s) in self.spots.iter().enumerate() {
-            if s.player != player || self.near_tower(s.x, s.y) || not.is_some_and(|(nx, ny)| near(s.x, s.y, nx, ny, 10))
+            if s.player != player
+                || self.near_tower([s.x, s.y])
+                || not.is_some_and(|(nx, ny)| near([s.x, s.y], [nx, ny], 10))
             {
                 continue;
             }
@@ -854,14 +873,33 @@ mod tests {
     }
 
     #[test]
+    fn tile_offsets_wrap_before_the_squares_widen() {
+        assert_eq!(distance_squared([i32::MIN, 4], [i32::MAX, -1]), 26);
+        assert_eq!(distance_squared([0, 0], [60_000, 80_000]), 10_000_000_000);
+        assert!(near([0, 0], [60_000, 80_000], 100_000));
+        assert!(!near([0, 0], [60_000, 80_000], 99_999));
+        assert_eq!(distance_squared([i32::MIN; 2], [0; 2]), i64::MIN);
+    }
+
+    #[test]
+    fn distance_roots_narrow_only_after_the_wide_calculation() {
+        let edge = 1_i64 << 62;
+        assert_eq!(isqrt(i64::MIN), 0);
+        assert_eq!(isqrt(edge - 1), i32::MAX);
+        assert_eq!(isqrt(edge), i32::MIN);
+        assert_eq!(isqrt(i64::MAX), 3_037_000_499_u32 as i32);
+        assert_eq!(isqrt(distance_squared([i32::MIN; 2], [0; 2])), 0);
+    }
+
+    #[test]
     fn roots_and_distances() {
         for v in [0i64, 1, 2, 3, 4, 15, 16, 17, 99, 100, 101, 1 << 40, (1 << 40) + 5] {
             let r = isqrt(v) as i64;
             assert!(r * r <= v && (r + 1) * (r + 1) > v, "{v}");
         }
         assert_eq!(isqrt(-5), 0);
-        assert_eq!(d2(1, 2, 4, 6), 25);
-        assert!(near(0, 0, 3, 4, 5) && !near(0, 0, 3, 5, 5));
+        assert_eq!(distance_squared([1, 2], [4, 6]), 25);
+        assert!(near([0, 0], [3, 4], 5) && !near([0, 0], [3, 5], 5));
     }
 
     #[test]
@@ -929,12 +967,12 @@ mod tests {
         s.seen.push(Seen::at(SeenKind::Citizen, 6, 2, [40, 40]));
         s.update_threats(1000);
         assert_eq!(s.threats, vec![Spot { player: 2, x: 10, y: 10, time: 1000, unit: 5 }]);
-        assert_eq!(s.threat_near(12, 12, true), 5);
-        assert_eq!(s.threat_near(30, 30, false), 0);
+        assert_eq!(s.threat_near([12, 12], true), 5);
+        assert_eq!(s.threat_near([30, 30], false), 0);
         s.seen.clear();
         s.update_threats(5000);
-        assert_eq!(s.threat_near(12, 12, true), 0);
-        assert_eq!(s.threat_near(12, 12, false), 5);
+        assert_eq!(s.threat_near([12, 12], true), 0);
+        assert_eq!(s.threat_near([12, 12], false), 5);
         s.update_threats(21001);
         assert!(s.threats.is_empty());
     }
@@ -945,43 +983,78 @@ mod tests {
         s.towers.push(Spot { player: 2, x: 20, y: 20, time: 0, unit: 9 });
         // range 5, half 1: reach 5 + 1 + 3 = 9 from (21, 21)
         let mut look = |u: i32| if u == 9 { (5, Some(1)) } else { (0, None) };
-        assert_eq!(s.tower_at(30, 21, 3, &mut look), 9);
-        assert_eq!(s.tower_at(31, 21, 3, &mut look), 0);
+        assert_eq!(s.tower_at([30, 21], 3, &mut look), 9);
+        assert_eq!(s.tower_at([31, 21], 3, &mut look), 0);
         // gone: the guard tower's 6, half 1
         let mut gone = |_: i32| (0, None);
-        assert_eq!(s.tower_at(31, 21, 3, &mut gone), 9);
+        assert_eq!(s.tower_at([31, 21], 3, &mut gone), 9);
         s.towers.clear();
         s.seen.push(Seen::at(SeenKind::Building, 4, 0, [0, 0]));
         let mut armed = |u: i32| if u == 4 { (2, Some(2)) } else { (0, None) };
         // range 2, half 2: reach 7 from (2, 2)
-        assert_eq!(s.tower_at(9, 2, 3, &mut armed), 4);
-        assert_eq!(s.tower_at(10, 2, 3, &mut armed), 0);
+        assert_eq!(s.tower_at([9, 2], 3, &mut armed), 4);
+        assert_eq!(s.tower_at([10, 2], 3, &mut armed), 0);
     }
 
     #[test]
     fn spots_and_scan() {
         let mut s = NextState::default();
-        s.scan_begin();
-        s.note_gatherer(2, 10, 10, 100);
-        s.note_gatherer(2, 14, 10, 200); // the same spot
+        s.note_gatherer(Seen::at(SeenKind::Citizen, 17, 2, [10, 10]), 100);
+        s.note_gatherer(Seen::at(SeenKind::Boat, 29, 2, [14, 10]), 200); // the same spot
         assert_eq!(s.spots.len(), 1);
         assert_eq!(s.spots[0].time, 200);
         for k in 1..9 {
-            s.note_gatherer(2, 10 + 20 * k, 10, 300 + k);
+            s.note_gatherer(Seen::at(SeenKind::Citizen, k, 2, [10 + 20 * k, 10]), 300 + k);
         }
         assert_eq!(s.spots.len(), 8); // the oldest (time 200) replaced
         assert!(s.spots.iter().all(|p| p.time != 200));
         assert_eq!(s.seen_citizens[2], 10);
-        s.note_tower(3, 5, 5, 100, 77);
-        s.note_tower(3, 5, 5, 150, 77);
+        s.note_tower(Seen::at(SeenKind::Tower, 77, 3, [5, 5]), 100);
+        s.note_tower(Seen::at(SeenKind::Tower, 77, 3, [5, 5]), 150);
         assert_eq!(s.towers, vec![Spot { player: 3, x: 5, y: 5, time: 150, unit: 77 }]);
-        let mut army = [(0i64, 0i64, 0_i32); PLAYERS];
-        army[3] = (30, 41, 2);
-        s.scan_end(70000, &army, &mut |_, _| true);
+        let mut scan = s.begin_scan(70_000);
+        scan.observe(Seen::at(SeenKind::Soldier, 78, 3, [11, 21]));
+        scan.observe(Seen::at(SeenKind::Soldier, 79, 3, [19, 20]));
+        scan.finish(|_| true);
         assert_eq!((s.army_x[3], s.army_y[3]), (15, 20));
         assert!(s.towers.is_empty()); // seen and gone
         assert!(s.spots.is_empty()); // a minute old and seen
         assert_eq!(s.best_spot(2, None), None);
+    }
+
+    #[test]
+    fn a_scan_keeps_its_sightings_in_order_and_each_army_separate() {
+        let mut state = NextState::default();
+        let last = PLAYERS - 1;
+        let soldier = Seen::at(SeenKind::Soldier, 4, last as i32, [i32::MAX, -9]);
+        let boat = Seen::at(SeenKind::Boat, 6, 2, [5, 17]);
+        let tower = Seen::at(SeenKind::Tower, 7, 2, [15, 19]);
+        let others = Seen::at(SeenKind::Soldier, 9, 2, [8, 13]);
+        let sightings = [soldier, boat, tower, others, Seen { unit: 5, y: -4, ..soldier }];
+        let mut scan = state.begin_scan(21);
+        scan.observe(Seen { player: -1, ..boat });
+        for seen in sightings {
+            scan.observe(seen);
+        }
+        scan.observe(Seen { player: PLAYERS as i32, ..tower });
+        scan.finish(|_| panic!("every remembered tile was seen this turn"));
+        assert_eq!(state.seen, sightings);
+        assert_eq!((state.army_x[last], state.army_y[last]), (i32::MAX, -6));
+        assert_eq!((state.army_x[2], state.army_y[2]), (8, 13));
+        assert_eq!(state.seen_citizens[2], 1);
+        assert_eq!(state.spots, [Spot { unit: 0, player: 2, x: 5, y: 17, time: 21 }]);
+        assert_eq!(state.towers, [Spot { unit: 7, player: 2, x: 15, y: 19, time: 21 }]);
+
+        let mut visits = Vec::new();
+        state.begin_scan(60_021).finish(|tile| {
+            visits.push(tile);
+            false
+        });
+        assert_eq!(visits, [[15, 19], [5, 17]]);
+        assert!(state.seen.is_empty());
+        assert_eq!(state.seen_citizens[2], 0);
+        assert_eq!((state.army_x[2], state.army_y[2]), (8, 13));
+        assert_eq!((state.spots.len(), state.towers.len()), (1, 1));
     }
 
     #[test]
@@ -1027,7 +1100,7 @@ mod tests {
         t.from_save(crate::ai::next_save::decode(&b, 200).unwrap());
         assert_eq!(crate::ai::next_save::encode(&t.to_save(&t.restore_bytes.clone())), b);
         // what the bindings answer until the next scan
-        assert!(t.is_home(32) && t.tower_at(21, 21, 0, &mut |_| (3, Some(1))) == 7);
+        assert!(t.is_home(32) && t.tower_at([21, 21], 0, &mut |_| (3, Some(1))) == 7);
         assert!(t.reflexes.too_soon(true, 9999, 4000) && !t.reflexes.too_soon(false, 9999, 4000));
         assert_eq!((&t.forests, t.forests_x, t.forests_y, t.forests_time), (&vec![2, 1], 30, 40, 5000));
         assert!(t.restore && t.restore_bytes == b"mem" && t.events == s.events && t.army_x[0] == -1);

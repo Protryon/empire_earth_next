@@ -14,6 +14,7 @@ use crate::unit_ids::Domains;
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::units::uu_tiles::wrapping_distance_squared;
 use ee_data::known;
 use ee_data::mod_events::SimEvent;
 
@@ -616,7 +617,7 @@ impl Approach {
         let last = map_size.wrapping_sub(1);
         bottom = bottom.wrapping_add(margin).min(last);
         right = right.wrapping_add(margin).min(last);
-        let mut limit = distance_squared(from, to);
+        let mut limit = wrapping_distance_squared(from.into(), to.into());
         if margin > limit {
             limit = margin;
         }
@@ -709,7 +710,8 @@ impl AttackSearch {
 
 impl AttackRoute {
     fn from_search(target: Option<UnitHandle>, path: AttackPath, range: f32, first: Option<(i32, i32)>) -> Self {
-        let reachable = first.is_some_and(|tile| distance_squared(tile, path.to) as f32 <= range);
+        let reachable =
+            first.is_some_and(|tile| wrapping_distance_squared(tile.into(), path.to.into()) as f32 <= range);
         Self { target, reachable, tile: Some(first.unwrap_or_default()) }
     }
 
@@ -781,13 +783,6 @@ fn resolve_approach(
             (route.reachable, route.tile)
         }
     }
-}
-
-/// `U2DPoint<long>::DistanceToSquared`.
-fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
-    let dx = a.0.wrapping_sub(b.0);
-    let dy = a.1.wrapping_sub(b.1);
-    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
 }
 
 #[cfg(not(test))]

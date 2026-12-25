@@ -2,18 +2,13 @@
 
 use super::*;
 
-/// The fixture's `screenevent` runs on the screen just published by the poll.
-/// World actions run immediately, just as a dialog answer would. Menu events use the navigation queue.
-pub(crate) fn fixture_screen_event(screen: ScreenId, event: u32, sim_world: &mut ee_sim::World) -> bool {
+/// The poll runs on the fixture thread. Let the UI pump dispatch world actions
+/// alongside real clicks, with access to the form that owns the fields.
+pub(crate) fn fixture_screen_event(screen: ScreenId, event: u32) -> bool {
     if let Some(action) = fixture_world_action(screen, event) {
-        #[cfg(not(test))]
-        {
-            let _world = crate::gamecpp::WorldReadGuard::acquire();
-            bridge::run_action(action, sim_world);
-        }
-        #[cfg(test)]
-        let _ = action;
-    } else if nav_top() == Some(screen) {
+        return mailbox(|m| m.queue_fixture_action(screen, action));
+    }
+    if nav_top() == Some(screen) {
         // (a number that is no event's does nothing)
         if let Some(event) = MenuEvent::from_number(event) {
             queue_nav_event(event);
@@ -22,6 +17,18 @@ pub(crate) fn fixture_screen_event(screen: ScreenId, event: u32, sim_world: &mut
         return false;
     }
     true
+}
+
+impl mailbox::Mailbox {
+    /// Only target the published, uncovered form. A subsequent screen change
+    /// discards its pending actions in `publish_stack`.
+    pub(super) fn queue_fixture_action(&mut self, screen: ScreenId, action: actions::ScreenAction) -> bool {
+        if self.stack.last() != Some(&screen) || self.top_form != Some(screen) {
+            return false;
+        }
+        self.outbox.push(action);
+        true
+    }
 }
 
 pub(super) fn fixture_world_action(screen: ScreenId, event: u32) -> Option<actions::ScreenAction> {
@@ -346,12 +353,12 @@ pub(crate) fn fixture_hud_click(screen: ScreenId, slot: u32) -> bool {
 }
 
 /// Read the action binding and its last rendered position in the same mailbox transaction.
-pub(crate) fn fixture_command_center(button: u32) -> Option<(f32, f32)> {
+pub(crate) fn fixture_command_center(command: crate::hud::command_panel::Command) -> Option<(f32, f32)> {
     mailbox(|m| {
         if m.stack.last() != Some(&ScreenId::Hud) || m.top_form != Some(ScreenId::Hud) {
             return None;
         }
-        m.hud.fixture_command_center(button, &m.probed)
+        m.hud.fixture_command_center(command, &m.probed)
     })
 }
 

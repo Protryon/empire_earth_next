@@ -344,7 +344,7 @@ impl Driver {
                 let _ = f.write_all(bytes);
                 let _ = f.flush();
             }
-            None => self.game.write(1, bytes, true),
+            None => self.game.write(Output::Stdout { flush: true }, bytes),
         });
         drop(file);
         if let Err((_, e)) = result {

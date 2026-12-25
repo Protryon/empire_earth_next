@@ -19,9 +19,8 @@ pub fn install_reports() {
     crate::sim_driver::fault::install("EE-AOC");
 }
 
-/// The hooks that tell the fixture of box selections and of the messages the physics executes.
+/// Observe the inputs that the physics thread executes in this game.
 pub fn install_hooks(owner: &WorldCell) {
-    super::boxsel::LASSO_ON.store(true, std::sync::atomic::Ordering::SeqCst);
     owner.set_message_hook(message_hook);
 }
 
@@ -401,15 +400,15 @@ pub fn debug_line(text: &[u8]) -> Vec<u8> {
 
 /// set_debug_handler's handler: the line on the C library's stderr, flushed.
 fn debug_to_stderr(text: &std::ffi::CStr) {
-    crate::sim_driver::stdio::write(2, &debug_line(text.to_bytes()), true);
+    crate::sim_driver::stdio::write(crate::sim_driver::stdio::Output::Stderr, &debug_line(text.to_bytes()));
 }
 
-/// gEEMessageExecutedTestHook (EEPhysics::DrainInput, the world's write lock held): an input message before (phase
-/// 0) and after (1) it executes, and whether the local player sent it (was EETestFixture.cpp's MessageHook).
+/// The physics thread holds the world while the order fixture observes
+/// each input before and after execution.
 fn message_hook(
     fixture_owner: &crate::sim_world::WorldCell,
     message: &NetMessage,
-    phase: i32,
+    phase: crate::sim_world::MessagePhase,
     sim_world: &mut ee_sim::World,
 ) {
     let current = crate::gamecpp::map::local(sim_world);

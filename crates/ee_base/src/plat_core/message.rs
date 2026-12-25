@@ -235,6 +235,19 @@ fn debug_output_with(handler: Option<DebugHandler>, text: &CStr) {
     }
 }
 
+/// The process keeps this handle until exit. Until Windows accepts it, the
+/// file still owns the handle and closes it on any error.
+#[cfg(windows)]
+fn install_stderr(
+    file: std::fs::File,
+    install: impl FnOnce(std::os::windows::io::BorrowedHandle<'_>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::os::windows::io::{AsHandle, IntoRawHandle};
+    install(file.as_handle())?;
+    let _ = file.into_raw_handle();
+    Ok(())
+}
+
 /// Sends the process's standard error to a new file at `path` (replacing any file there): the stream's later writes,
 /// Rust's and the native libraries', go to it.
 pub fn redirect_stderr(path: &std::path::Path) -> std::io::Result<()> {
@@ -242,14 +255,15 @@ pub fn redirect_stderr(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(unix)]
     rustix::stdio::dup2_stderr(&file)?;
     #[cfg(windows)]
-    {
-        use std::os::windows::io::IntoRawHandle;
+    install_stderr(file, |handle| {
+        use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
-        // SAFETY: the open file's handle, given up by the `File`: standard error's from now on, and never closed
-        if unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) } == 0 {
+        // SAFETY: the file stays open throughout the call and on success.
+        if unsafe { SetStdHandle(STD_ERROR_HANDLE, handle.as_raw_handle()) } == 0 {
             return Err(std::io::Error::last_os_error());
         }
-    }
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -262,6 +276,42 @@ mod tests {
 
     use super::*;
     use std::sync::Mutex;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_rejected_stderr_handle_releases_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = crate::plat_core::test_dir("stderr-rejected");
+        let path = dir.join("output.log");
+        let file = std::fs::File::options().create_new(true).write(true).share_mode(0).open(&path).unwrap();
+        let result = install_stderr(file, |_| Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        // The exclusive handle would prevent the next open if we gave it up on failure.
+        drop(std::fs::File::open(&path).unwrap());
+        crate::plat_core::test_remove_dir(dir);
+    }
+
+    #[test]
+    fn stderr_redirect_keeps_the_new_file_open_in_a_child() {
+        use std::io::Write;
+        const CHILD: &str = "EE_BASE_REDIRECT_STDERR_CHILD";
+        if let Some(path) = std::env::var_os(CHILD) {
+            redirect_stderr(std::path::Path::new(&path)).unwrap();
+            std::io::stderr().write_all(b"after redirect").unwrap();
+            return;
+        }
+        // A process-wide redirect must not affect the other tests.
+        let dir = crate::plat_core::test_dir("stderr");
+        let path = dir.join("résumé-試合.log");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["stderr_redirect_keeps_the_new_file_open_in_a_child", "--nocapture"])
+            .env(CHILD, &path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(std::fs::read(path).unwrap(), b"after redirect");
+        crate::plat_core::test_remove_dir(dir);
+    }
 
     #[test]
     fn message_lines() {
