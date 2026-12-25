@@ -1,0 +1,49 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -617,7 +617,8 @@
+ local RELIEF_SIZE, RELIEF_WAIT = 4, 15000
+
+ local function assemble_riders(memory, now, x, y, gun, pool)
+-    if not near(gun, x, y, 17) or near(gun, x, y, 5) then return end
++    if not near(gun, x, y, 17) then return end
++    local strike = near(gun, x, y, 5)
+     local rally = memory.siege_rally
+     if rally and now - rally.seen > 7500 then rally = nil end
+     local away, riders = committed_elsewhere(memory, x, y), {}
+@@ -626,10 +627,8 @@
+         local u = item.unit
+         if item.mounted and (u.range or 0) < RANGED_REACH and near(u, x, y, 14)
+                 and u.player == memory.me and not away[u.id] then
+-            if near(u, gun.x, gun.y, 3) or u.action == "attack" and u.target == gun.id then return end
+-            local foe = u.action == "attack" and u.target and R.unit(u.target)
+-            if (not foe or not near(u, foe.x, foe.y, 2))
+-                    and (now >= (fight[u.id] or 0) or rally and fight[u.id] == rally.lock) then
++            if (not fight[u.id] or now >= fight[u.id] or rally and (rally.released or fight[u.id] == rally.lock)) then
++                if near(u, gun.x, gun.y, 3) or u.action == "attack" and u.target == gun.id then strike = true end
+                 riders[#riders+1] = item
+                 if #riders == RELIEF_SIZE then break end
+             end
+@@ -637,12 +636,12 @@
+     end
+     if #riders == 0 then return end
+     if not rally then
+-        if #riders < 2 then return end
++        if #riders < 3 then return end
+         rally = {start=now}
+         memory.siege_rally = rally
+     end
+     rally.seen = now
+-    if rally.released then return end
++    if rally.released then return riders end
+
+     local dx, dy = x - gun.x, y - gun.y
+     local scale = math.max(1, math.abs(dx), math.abs(dy))
+@@ -657,7 +656,7 @@
+         if u.action ~= "move" or u.tx ~= ax or u.ty ~= ay then moves[#moves+1] = u.id end
+     end
+     local elapsed = now - rally.start
+-    if ready == RELIEF_SIZE or elapsed >= RELIEF_WAIT then
++    if strike or ready == RELIEF_SIZE or elapsed >= RELIEF_WAIT then
+         rally.released = true
+         print(string.format("classic_lua siege.wave target=%d pool=%d ready=%d elapsed=%d",
+             gun.id, #riders, ready, elapsed))

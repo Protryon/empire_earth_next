@@ -1,0 +1,21 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -648,8 +648,16 @@
+
+     local dx, dy = x - gun.x, y - gun.y
+     local scale = math.max(1, math.abs(dx), math.abs(dy))
+-    local ax = x + math.floor(dx*3/scale + 0.5)
+-    local ay = y + math.floor(dy*3/scale + 0.5)
++    if not rally.side then
++        local side = 0
++        for _, item in ipairs(riders) do
++            local u = item.unit
++            side = side + dy*(u.x-x) - dx*(u.y-y)
++        end
++        rally.side = side < 0 and -7 or 7
++    end
++    local ax = x + math.floor((dy*rally.side - dx*4)/scale + 0.5)
++    local ay = y + math.floor((-dx*rally.side - dy*4)/scale + 0.5)
+     local tile = ai.tile(ax, ay)
+     if not tile or not tile.explored or not ai.reach(x, y, ax, ay) then return end
+     local moves, ready = {}, 0

@@ -33,7 +33,7 @@ def check(stamp, data, last):
                 accepted=accepted, continuing=continuing, eligible=eligible, first=int(cmd["first"]))
 
 
-def orders(lines, seat):
+def decisions(lines, seat):
     last = None
     for raw in lines:
         m = worker_orders.EVENT.match(raw.removeprefix("debugstring "))
@@ -44,8 +44,102 @@ def orders(lines, seat):
         if m[4] == "next.cmd":
             last = stamp, fields.partition(" ")[0], worker_orders.game_log.kv(fields)
         elif m[4] == "next.print" and fields.startswith(TAG):
-            yield check(stamp, worker_orders.game_log.kv(fields), last)
+            yield "respond", check(stamp, worker_orders.game_log.kv(fields), last)
             last = None
+        elif m[4] == "next.print" and fields.startswith(("classic_lua siege.wait ", "classic_lua siege.wave ")):
+            d = worker_orders.game_log.kv(fields)
+            size, delay = int(d["pool"]), int(d["elapsed"])
+            ready = int(d["ready"]) if "ready" in d else None
+            target = int(d["target"])
+            members = tuple(map(int, d["members"].split(","))) if "members" in d else ()
+            if (size < 1 or target < 1 or not 0 <= delay <= stamp or
+                    ready is not None and not 0 <= ready <= size):
+                raise ValueError("invalid counterattack readiness")
+            if members and (len(set(members)) != size or len(members) != size or min(members) <= 0):
+                raise ValueError("invalid counterattack roster")
+            yield fields.split()[1].split(".")[1], dict(ms=stamp, pool=size, elapsed=delay, ready=ready,
+                                                        target=target, members=members)
+            last = None
+
+
+def orders(lines, seat):
+    return (record for kind, record in decisions(lines, seat) if kind == "respond")
+
+
+def counters(lines, seat):
+    """Pair each release decision with its own receipt. Troops can already be in combat."""
+    actions = {"respond": [], "wait": [], "wave": []}
+    for kind, record in decisions(lines, seat):
+        actions[kind].append(record)
+    releases = {(r["ms"], r["target"]): r for r in actions["respond"]}
+    if len(releases) != len(actions["respond"]):
+        raise ValueError("duplicate counterattack")
+    for wave in actions["wave"]:
+        order = releases.get((wave["ms"], wave["target"]))
+        if wave["members"] and order and (order["first"] not in wave["members"] or order["selected"] != wave["pool"]):
+            raise ValueError("counterattack roster does not match command")
+        wave["new"] = order["accepted"] if order else 0
+    return actions
+
+
+def timings(actions):
+    waits, waves = actions["wait"], actions["wave"]
+    return counts(actions["respond"]) | dict(
+        waits=len(waits), solo_checks=sum(w["pool"] == 1 for w in waits),
+        first_wait_ms=waits[0]["ms"] if waits else None,
+        releases=len(waves), no_receipt=sum(w["new"] == 0 for w in waves),
+        release_single=sum(w["new"] == 1 for w in waves),
+        release_pair=sum(w["new"] == 2 for w in waves),
+        release_trio=sum(w["new"] == 3 for w in waves),
+        release_four=sum(w["new"] >= 4 for w in waves),
+        first_release_ms=waves[0]["ms"] if waves else None,
+        first_release=waves[0]["new"] if waves else 0,
+        longest_ms=max((w["elapsed"] for w in waits + waves), default=0))
+
+
+def first_charge(lines, seat, actions, stop):
+    """Follow only the first named, released team for up to a minute, even if the target changes."""
+    wave = next((w for w in actions["wave"] if w["members"] and w["new"]), None)
+    if wave is None or wave["ms"] >= stop:
+        return None
+    start, target = wave["ms"], wave["target"]
+    end = min(stop, start + 60000)
+    team = set(wave["members"])
+    dead, active, shooters = set(), set(), set()
+    damage = threat = 0
+    first = killed = None
+    for raw in lines:
+        m = worker_orders.EVENT.match(raw.removeprefix("debugstring "))
+        if not m or not start <= int(m[1]) < end:
+            continue
+        ms, side = int(m[1]), int(m[2])
+        if m[4] == "hit" and side == seat:
+            d = worker_orders.game_log.kv(m[5].partition(" |")[0])
+            uid = int(d["source"])
+            if uid not in team or int(d["owner"]) == seat or ms == start:
+                continue
+            active.add(uid)
+            if int(d["victim"]) == target:
+                shooters.add(uid)
+                damage += int(d["hp"])
+                if first is None:
+                    first = ms-start
+            else:
+                threat += int(d["hp"])
+        elif m[4] == "unit.death":
+            d = worker_orders.game_log.kv(m[5].partition(" |")[0])
+            uid = int(d["id"])
+            if uid in team:
+                if side != seat or uid in dead:
+                    raise ValueError("inconsistent counterattack casualty")
+                dead.add(uid)
+            elif uid == target:
+                if side == seat or killed is not None:
+                    raise ValueError("inconsistent siege casualty")
+                killed = int(d["last"]) in team
+    return dict(launch=start, tracked_ms=end-start, crew=len(team), ordered=wave["new"],
+                losses=len(dead), hit_enemy=len(active), hit_gun=len(shooters), first_ms=first,
+                gun_damage=damage, other_damage=threat, gun_lost=int(killed is not None), finished=int(bool(killed)))
 
 
 def verify_trace(old, new, seat):
@@ -85,4 +179,4 @@ if __name__ == "__main__":
             p.error("--compare requires two game.log paths")
         print(verify_trace(args.compare.parent, args.log.parent, args.seat))
     else:
-        print(counts(list(orders(worker_orders.game_log.path_lines(args.log), args.seat))))
+        print(timings(counters(worker_orders.game_log.path_lines(args.log), args.seat)))

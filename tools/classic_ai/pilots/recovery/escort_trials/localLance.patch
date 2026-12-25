@@ -1,0 +1,116 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -376,7 +376,7 @@
+
+ -- Do not empty a patrol or turn around an outgoing raid. A rider
+ -- already in contact or responding to another alarm stays put.
+-local function screen_force(memory, x, y, dx, dy, now)
++local function committed_elsewhere(memory, x, y)
+     local busy = {}
+     local groups = memory.army and memory.army.groups or {}
+     for _, key in ipairs(ai.keys(groups)) do
+@@ -386,6 +386,11 @@
+             for _, id in ipairs(g.units) do busy[id] = true end
+         end
+     end
++    return busy
++end
++
++local function screen_force(memory, x, y, dx, dy, now)
++    local busy = committed_elsewhere(memory, x, y)
+     local guard, riders = 0, {}
+     local fight = memory.militia and memory.militia.fight or {}
+     for _, id in ipairs(ai.units{category = "soldier", near = {x, y, 14}}) do
+@@ -606,6 +611,72 @@
+     end
+ end
+
++-- Rally only local melee cavalry against a visible battery. A fresh
++-- gun in the same fight shares the deadline. Once the party commits,
++-- keep it pressing instead of pulling its survivors back to assemble.
++local RELIEF_SIZE, RELIEF_WAIT = 4, 15000
++
++local function assemble_riders(memory, now, x, y, gun, pool)
++    if not near(gun, x, y, 17) or near(gun, x, y, 5) then return end
++    local rally = memory.siege_rally
++    if rally and now - rally.seen > 7500 then rally = nil end
++    local away, riders = committed_elsewhere(memory, x, y), {}
++    local fight = memory.militia and memory.militia.fight or {}
++    for _, item in ipairs(pool) do
++        local u = item.unit
++        if item.mounted and (u.range or 0) < RANGED_REACH and near(u, x, y, 14)
++                and u.player == memory.me and not away[u.id] then
++            if near(u, gun.x, gun.y, 3) or u.action == "attack" and u.target == gun.id then return end
++            local foe = u.action == "attack" and u.target and R.unit(u.target)
++            if (not foe or not near(u, foe.x, foe.y, 2))
++                    and (now >= (fight[u.id] or 0) or rally and fight[u.id] == rally.lock) then
++                riders[#riders+1] = item
++                if #riders == RELIEF_SIZE then break end
++            end
++        end
++    end
++    if #riders == 0 then return end
++    if not rally then
++        if #riders < 2 then return end
++        rally = {start=now}
++        memory.siege_rally = rally
++    end
++    rally.seen = now
++    if rally.released then return end
++
++    local dx, dy = x - gun.x, y - gun.y
++    local scale = math.max(1, math.abs(dx), math.abs(dy))
++    local ax = x + math.floor(dx*3/scale + 0.5)
++    local ay = y + math.floor(dy*3/scale + 0.5)
++    local tile = ai.tile(ax, ay)
++    if not tile or not tile.explored or not ai.reach(x, y, ax, ay) then return end
++    local moves, ready = {}, 0
++    for _, item in ipairs(riders) do
++        local u = item.unit
++        if near(u, ax, ay, 4) then ready = ready + 1 end
++        if u.action ~= "move" or u.tx ~= ax or u.ty ~= ay then moves[#moves+1] = u.id end
++    end
++    local elapsed = now - rally.start
++    if ready == RELIEF_SIZE or elapsed >= RELIEF_WAIT then
++        rally.released = true
++        print(string.format("classic_lua siege.wave target=%d pool=%d ready=%d elapsed=%d",
++            gun.id, #riders, ready, elapsed))
++        return riders
++    end
++    if #moves > 0 then
++        local code, _, n = ai.move(moves, ax, ay, {forced=true})
++        if code ~= "ok" or n ~= #moves then return end
++    end
++    local mi = memory.militia or {}
++    memory.militia = mi
++    mi.fight = fight
++    rally.lock = now + 4000
++    for _, item in ipairs(riders) do fight[item.unit.id] = rally.lock end
++    print(string.format("classic_lua siege.wait target=%d pool=%d ready=%d elapsed=%d",
++        gun.id, #riders, ready, elapsed))
++    return riders, true
++end
++
+ -- Send a small detachment while the rest hold off the escort.
+ function M.counter_siege(view, memory)
+     local x, y = R.town(view)
+@@ -614,6 +685,7 @@
+     local blocked = memory.siege_blocked
+     if blocked and view.time >= blocked.retry then memory.siege_blocked = nil end
+     local visible = ai.seen{enemy = true, armed = true, near = {x, y, SIEGE_RANGE}}
++    local flank = memory.siege_flank
+     if flank_column(view, memory, x, y, visible) then return end
+     local target, ranged = siege_target(x, y, memory.siege_target, memory.siege_blocked, visible)
+     memory.siege_target = target and target.id or nil
+@@ -648,6 +720,11 @@
+         return a.unit.id < b.unit.id
+     end)
+     local selected = math.min(#available, SIEGE_FORCE)
++    if view.era >= ERA.bronze and not flank and not ranged and (target.range or 0) >= RANGED_REACH then
++        local team, waiting = assemble_riders(memory, view.time, x, y, target, available)
++        if waiting then return end
++        if team then available, selected = team, #team end
++    end
+     local orders, riders = {}, 0
+     for i = 1, selected do
+         local u = available[i].unit

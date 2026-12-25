@@ -1,0 +1,90 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -611,40 +611,43 @@
+     end
+ end
+
+--- Rally only local melee cavalry against a visible battery. A fresh
+--- gun in the same fight shares the deadline. Once the party commits,
+--- keep it pressing instead of pulling its survivors back to assemble.
++-- Start a counterattack only with local melee cavalry. A replacement
++-- gun in the same battery cannot extend the wait. Keep the same riders
++-- together as they cross the edge of town.
+ local RELIEF_SIZE, RELIEF_WAIT = 4, 15000
+
+ local function assemble_riders(memory, now, x, y, gun)
+-    local strike = near(gun, x, y, 5)
+     local rally = memory.siege_rally
+     if rally and now - rally.seen > 7500 then rally = nil end
+-    local away, riders = committed_elsewhere(memory, x, y), {}
++    if rally and rally.sent and now - rally.sent >= 24000 then return end
++    local away, riders, picked = committed_elsewhere(memory, x, y), {}, {}
+     local fight = memory.militia and memory.militia.fight or {}
+-    -- Check both sides of the post. Counting only units near the
+-    -- battery drops reinforcements as they move to the rally point.
+-    for _, id in ipairs(ai.units{category = "soldier", near = {x, y, 14}}) do
++    local strike = near(gun, x, y, 5)
++    local function recruit(id, continuing)
++        if away[id] or picked[id] or #riders == RELIEF_SIZE then return end
+         local u = R.unit(id)
+-        if u and not away[id] and not u.inside and u.player == memory.me
+-            and (u.speed or 0) > 0 and (u.attack or 0) > 0 and (u.range or 0) < RANGED_REACH
+-            and MOUNTED[R.class_of(u.type).family] and R.class_of(u.type).domain == "land"
+-            and not siege_weapon(u) and (now >= (fight[id] or 0)
+-                or rally and (rally.released or fight[id] == rally.lock))
+-            and ai.can_hurt(u.type, gun.type) and ai.reach(u.x, u.y, gun.x, gun.y) then
+-            riders[#riders+1] = {unit=u, mounted=true}
+-            if near(u, gun.x, gun.y, 3) or u.action == "attack" and u.target == gun.id then strike = true end
+-            if #riders == RELIEF_SIZE then break end
++        if not u or u.inside or u.player ~= memory.me or not near(u, x, y, continuing and 22 or 14)
++            or (fight[id] or 0) > now and not continuing or (u.speed or 0) <= 0 or (u.attack or 0) <= 0
++            or (u.range or 0) >= RANGED_REACH or not MOUNTED[R.class_of(u.type).family]
++            or R.class_of(u.type).domain ~= "land" or siege_weapon(u)
++            or not ai.can_hurt(u.type, gun.type) or not ai.reach(u.x, u.y, gun.x, gun.y) then return end
++        if near(u, gun.x, gun.y, 3) or u.action == "attack" and u.target == gun.id then strike = true end
++        riders[#riders+1] = {unit=u, mounted=true}
++        picked[id] = true
++    end
++    if rally then
++        for _, id in ipairs(rally.ids) do recruit(id, true) end
++        if rally.sent then
++            if #riders > 0 then rally.seen = now; return riders end
++            return
+         end
+     end
+-    if #riders == 0 then return end
+-    if not rally then
+-        if #riders < 2 then return end
+-        rally = {start=now}
+-        memory.siege_rally = rally
+-    end
+-    rally.seen = now
+-    if rally.released then return riders end
++    for _, id in ipairs(ai.units{category = "soldier", near = {x, y, 14}}) do recruit(id, false) end
++    if #riders < 2 then return end
++    if not rally then rally = {start=now} end
++    rally.ids, rally.seen = {}, now
++    for _, item in ipairs(riders) do rally.ids[#rally.ids+1] = item.unit.id end
++    memory.siege_rally = rally
+
+     local dx, dy = x - gun.x, y - gun.y
+     local scale = math.max(1, math.abs(dx), math.abs(dy))
+@@ -660,7 +663,7 @@
+     end
+     local elapsed = now - rally.start
+     if strike or ready == RELIEF_SIZE or elapsed >= RELIEF_WAIT then
+-        rally.released = true
++        rally.sent = now
+         print(string.format("classic_lua siege.wave target=%d pool=%d ready=%d elapsed=%d",
+             gun.id, #riders, ready, elapsed))
+         return riders
+@@ -672,8 +675,7 @@
+     local mi = memory.militia or {}
+     memory.militia = mi
+     mi.fight = fight
+-    rally.lock = now + 4000
+-    for _, item in ipairs(riders) do fight[item.unit.id] = rally.lock end
++    for _, id in ipairs(rally.ids) do fight[id] = math.max(fight[id] or 0, now + 4000) end
+     print(string.format("classic_lua siege.wait target=%d pool=%d ready=%d elapsed=%d",
+         gun.id, #riders, ready, elapsed))
+     return riders, true

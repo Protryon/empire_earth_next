@@ -13,6 +13,9 @@ and the objective behind the defenses through Industrial. The
 the attacking front to test false alarms as well as real threats.
 The [departure trials](CLASSIC_FIELD_COLUMNS.md) use the rosters
 from full games and check splash damage to friendly troops.
+The [counterattack trials](CLASSIC_COUNTERATTACKS.md) vary how
+many riders are ready when the attack starts and follow the same
+soldiers from the rally to their first hit.
 
 ## Open one passage
 
@@ -133,12 +136,23 @@ python3 -IB "$b"/report.py "$out/fuzz" --orders rush classic --metrics clear gun
 `cases.json` is the complete input. Edit a copy to reduce a failing
 case and pass it to `--replay`. `--trial-siege FILE` pairs Classic
 with a trusted local replacement for `siege.lua` on the attacking
-side. `--trial-militia FILE` does the same for `militia.lua` on the
+side. Use `--trial-groups FILE` to try a change in the attacking
+`lib/groups.lua` with the regular siege controller and its reservations.
+Compare that pair with `--orders classic groups`. Each run changes one
+controller. `--trial-militia FILE` does the same for `militia.lua` on the
 defending side in a suite with a `hunt` response. The runner records
 the module bytes. Supply the module again when replaying a trial.
 Keep the original executable, AI checkout and data for a literal
 reproduction. `setup.json` stores hashes of the controller, executable,
 AI, database, civilization and private map scripts.
+
+Use `--suite reinforcements`, `stable`, `mixed-relief` or `town-relief`
+for timed arrivals. The fixture spawns only the defenders due by each
+tick. Keep the same starting positions and entry lanes for both arms.
+If arriving soldiers are displaced on a crowded map the check fails.
+Set `--arrival-spacing 2` on a fresh schedule and rerun both arms.
+Replays already specify the spacing. The [scorer](../../tools/classic_ai/battles/reinforcements.py)
+checks every arrival and separates accepted attack orders from hits.
 
 The stage uses a level Small Plains map. It privately replaces
 hard-linked scripts before play, removing resources, forests, wildlife

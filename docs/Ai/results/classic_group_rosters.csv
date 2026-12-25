@@ -1,0 +1,15 @@
+label,control,trial,metric,pairs,control_total,trial_total,mean_delta,median_delta,lower,same,higher
+actual,classic,groups,clear,128,38,36,-0.016,0.0,5,120,3
+actual,classic,groups,rear_kill,128,25,23,-0.016,0.0,3,124,1
+actual,classic,groups,guns_lost,128,204,210,0.047,0.0,2,118,8
+actual,classic,groups,tower_to_escort,128,79268,84347,39.68,0.0,28,61,39
+actual,classic,groups,guards_lost,128,909,904,-0.039,0.0,15,100,13
+actual,classic,groups,military_net,128,-72250,-79585,-57.305,0.0,33,76,19
+actual,classic,groups,total_net,128,-52835,-61350,-66.523,0.0,34,74,20
+infantry,classic,groups,clear,128,85,84,-0.008,0.0,6,117,5
+infantry,classic,groups,rear_kill,128,55,55,0,0.0,3,122,3
+infantry,classic,groups,guns_lost,128,146,145,-0.008,0.0,10,110,8
+infantry,classic,groups,tower_to_escort,128,160590,154395,-48.398,0.0,58,19,51
+infantry,classic,groups,guards_lost,128,1538,1519,-0.148,0.0,8,118,2
+infantry,classic,groups,military_net,128,-19535,-19245,2.266,0.0,36,52,40
+infantry,classic,groups,total_net,128,23870,23935,0.508,0.0,39,48,41

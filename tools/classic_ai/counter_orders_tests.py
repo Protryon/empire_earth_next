@@ -14,6 +14,45 @@ NEW = START + "sent=1 cavalry=2 selected=2 continuing=1 eligible=4"
 
 
 class Receipts(unittest.TestCase):
+    def test_first_team_excludes_unrelated_hits_and_late_losses(self):
+        wave = START.split("respond")[0] + "wave target=21 pool=2 ready=2 elapsed=0 members=12,14"
+        actions = c.counters([wave, ATTACK, NEW], 2)
+        trace = ["EE-AI 300 p2 combat hit source=12 victim=21 owner=1 hp=6",
+                 "EE-AI 310 p2 combat hit source=99 victim=21 owner=1 hp=6",
+                 "EE-AI 320 p2 combat hit source=12 victim=21 owner=1 hp=7",
+                 "EE-AI 340 p2 combat hit source=14 victim=22 owner=1 hp=9",
+                 "EE-AI 340 p1 cp unit.death unit=gun id=21 last=99",
+                 "EE-AI 400 p2 cp unit.death unit=cav id=14 last=22",
+                 "EE-AI 60300 p2 cp unit.death unit=cav id=12 last=22"]
+        d = c.first_charge(trace, 2, actions, 70000)
+        self.assertEqual((d["crew"], d["ordered"], d["losses"], d["hit_enemy"], d["hit_gun"]), (2,1,1,2,1))
+        self.assertEqual((d["first_ms"], d["gun_damage"], d["other_damage"]), (20,7,9))
+        self.assertEqual((d["gun_lost"], d["finished"], d["tracked_ms"]), (1,0,60000))
+        self.assertEqual(c.first_charge(trace, 2, actions, 400)["losses"], 0)
+        self.assertIsNone(c.first_charge(trace, 2, c.counters([wave], 2), 500))
+
+    def test_follow_only_named_riders(self):
+        wave = START.split("respond")[0] + "wave target=21 pool=2 ready=2 elapsed=0 members="
+        d = c.counters([wave+"12,14", ATTACK, NEW], 2)
+        self.assertEqual(d["wave"][0]["members"], (12, 14))
+        for ids in ("12", "12,13", "14,14", "-7,14", "14,12,15"):
+            with self.subTest(ids=ids), self.assertRaisesRegex(ValueError, "roster"):
+                c.counters([wave+ids, ATTACK, NEW], 2)
+
+    def test_a_wave_is_not_an_accepted_attack(self):
+        wait = START.split("respond")[0] + "wait target=21 pool=1 ready=0 elapsed=0"
+        release = wait.replace("wait", "wave").replace("pool=1", "pool=4")
+        a = c.timings(c.counters([wait, release], 2))
+        self.assertEqual((a["solo_checks"], a["no_receipt"], a["release_four"]), (1, 1, 0))
+        b = c.timings(c.counters([release, ATTACK, NEW], 2))
+        self.assertEqual((b["first_release"], b["release_single"], b["no_receipt"]), (1, 1, 0))
+        d = c.timings(c.counters([release.replace("target=21", "target=22"), ATTACK, NEW], 2))
+        self.assertEqual(d["first_release"], 0)
+        for line in (wait.replace("=1 ", "=0 "), wait.replace("ready=0", "ready=2"),
+                     wait.replace("elapsed=0", "elapsed=301")):
+            with self.assertRaises(ValueError):
+                c.counters([line], 2)
+
     def test_exact_simulation_and_other_lines(self):
         with TemporaryDirectory() as old, TemporaryDirectory() as new:
             a, b = Path(old), Path(new)
