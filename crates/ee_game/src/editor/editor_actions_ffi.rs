@@ -110,7 +110,7 @@ impl SeaHost for Host<'_> {
         }
         let player = player_in(world, 0);
         if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class, tile, false, world) {
-            let player = crate::gamecpp::records::player_id(player, world).raw().into();
+            let player = crate::gamecpp::records::player_id(player, world);
             let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
         }

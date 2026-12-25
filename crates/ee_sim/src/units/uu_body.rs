@@ -521,6 +521,12 @@ pub enum SpawnOwner {
     Unresolved(u32),
 }
 
+impl From<PlayerId> for SpawnOwner {
+    fn from(player: PlayerId) -> Self {
+        Self::Player(player)
+    }
+}
+
 impl SpawnOwner {
     pub fn from_record(number: u32) -> Self {
         PlayerId::from_index(number as usize).map_or(Self::Unresolved(number), Self::Player)

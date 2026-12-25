@@ -493,7 +493,7 @@ pub trait TileSpawn: UcHost {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         tile: [i32; 2],
-        player: i32,
+        player: crate::ids::PlayerId,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle>;
 }
@@ -511,7 +511,7 @@ pub trait PlacementHost: TileSpawn + UnitActionHost {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         m: [[f32; 4]; 4],
-        player: i32,
+        player: crate::ids::PlayerId,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle>;
     #[cfg(test)]
@@ -534,7 +534,7 @@ pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn placement_world(
         &mut self,
         class: Option<UnitClassHandle>,
-        slot: usize,
+        slot: Option<crate::ids::PlayerId>,
         site: PlacementSite<'_>,
         sim_world: &mut crate::World,
     ) -> PlacementWorld;
@@ -722,7 +722,7 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let shot = owner.and_then(|id| h.spawn_on_tile(Some(spawn), None, tile, id.raw().into(), sim_world));
+    let shot = owner.and_then(|id| h.spawn_on_tile(Some(spawn), None, tile, id, sim_world));
     #[cfg(not(test))]
     let created = super::uc_create::Projectile::Death.arm(h.action_owner(), unit, shot, point, sim_world);
     #[cfg(test)]

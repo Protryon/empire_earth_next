@@ -17,12 +17,12 @@ impl SeaPlacement for Mock {
         &mut self,
         _: Option<UnitClassHandle>,
         t: GeTransformation,
-        player: i32,
+        player: SpawnOwner,
         foundation: bool,
         creator: Option<crate::ids::UnitHandle>,
         _sim_world: &mut crate::World,
     ) -> Option<crate::ids::UnitHandle> {
-        self.sea.creation = Some((player, foundation, crate::ids::UnitHandle::opt_u64(creator)));
+        self.sea.creation = Some((player.number() as i32, foundation, crate::ids::UnitHandle::opt_u64(creator)));
         self.sea.created_at = self.ground_calls.len();
         self.sea.location = [t.m[0][3], t.m[1][3], t.m[2][3]];
         Some(crate::ids::UnitHandle::fixture(40))
@@ -92,7 +92,7 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
         &mut h,
         Some(UnitClassHandle::fixture(1)),
         &m,
-        -1,
+        SpawnOwner::from_record(u32::MAX),
         true,
         Some(crate::ids::UnitHandle::fixture(9)),
         sim_world,
@@ -102,7 +102,15 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
     assert_eq!(h.sea.seabed, Some((41, [1.0, 2.0, -0.5])));
     assert_eq!(h.sea.placed, Some((41, [1.0, 2.0, -3.0])));
     let mut h = Mock::default();
-    submerged_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), [3.0, 4.0, -4.0], 2, false, None, sim_world);
+    submerged_create_unit(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        [3.0, 4.0, -4.0],
+        SpawnOwner::Player(crate::ids::PlayerId::new(2).unwrap()),
+        false,
+        None,
+        sim_world,
+    );
     assert_eq!(h.ground_calls[0].1, [3.0, 4.0, -4.0]);
     assert_eq!(h.sea.creation, Some((2, false, 0)));
     assert_eq!(h.sea.created_at, 1);
@@ -289,7 +297,7 @@ fn water_units_are_made_on_the_water_plane() {
             Some(UnitClassHandle::fixture(1)),
             3,
             4,
-            2,
+            SpawnOwner::Player(crate::ids::PlayerId::new(2).unwrap()),
             true,
             Some(crate::ids::UnitHandle::fixture(9)),
             sim_world
@@ -305,7 +313,7 @@ fn water_units_are_made_on_the_water_plane() {
             &mut h,
             Some(UnitClassHandle::fixture(1)),
             &m,
-            2,
+            SpawnOwner::Player(crate::ids::PlayerId::new(2).unwrap()),
             false,
             Some(crate::ids::UnitHandle::fixture(9)),
             sim_world

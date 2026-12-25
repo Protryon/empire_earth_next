@@ -11,6 +11,7 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
+use crate::units::uu_body::SpawnOwner;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, floor_unsigned, um_cos};
@@ -805,12 +806,12 @@ pub fn create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     m: [[f32; 4]; 4],
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
-    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix, sim_world);
+    let placement = h.placement_world(class, player.slot(), PlacementSite::Matrix, sim_world);
     let t = building_transform(GeTransformation { m }, placement.profile.unit_type);
     create_placed(h, class, t, placement, foundation, creator, sim_world)
 }
@@ -848,7 +849,7 @@ pub fn create_unit<H: PlacementHost + ?Sized>(
     class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -856,7 +857,7 @@ pub fn create_unit<H: PlacementHost + ?Sized>(
     let mut t = GeTransformation::IDENTITY;
     let tile = [x as i32, y as i32];
     let mut point = [0.; 3];
-    let placement = h.placement_world(class, player as usize, PlacementSite::Building(tile, &mut point), sim_world);
+    let placement = h.placement_world(class, player.slot(), PlacementSite::Building(tile, &mut point), sim_world);
     [t.m[0][3], t.m[1][3], t.m[2][3]] = point;
     create_placed(h, class, t, placement, foundation, creator, sim_world)
 }
@@ -897,12 +898,12 @@ pub fn mining_create_unit_at<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     m: [[f32; 4]; 4],
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
-    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix, sim_world);
+    let placement = h.placement_world(class, player.slot(), PlacementSite::Matrix, sim_world);
     create_mine(h, class, GeTransformation { m }, placement, foundation, creator, sim_world)
 }
 
@@ -938,14 +939,14 @@ pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
     let mut t = GeTransformation::IDENTITY;
     let placement =
-        h.placement_world(class, player as usize, PlacementSite::Mine([x as i32, y as i32], &mut t.m[2][3]), sim_world);
+        h.placement_world(class, player.slot(), PlacementSite::Mine([x as i32, y as i32], &mut t.m[2][3]), sim_world);
     t.m[0][3] = x as i32 as f32;
     t.m[1][3] = y as i32 as f32;
     create_mine(h, class, t, placement, foundation, creator, sim_world)
@@ -957,12 +958,12 @@ pub fn space_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
     t: &mut GeTransformation,
-    player: i64,
+    player: SpawnOwner,
     foundation: bool,
     creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
-    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix, sim_world);
+    let placement = h.placement_world(class, player.slot(), PlacementSite::Matrix, sim_world);
     t.m[2][3] = placement.profile.cruise;
     create_placed(h, class, *t, placement, foundation, creator, sim_world)
 }

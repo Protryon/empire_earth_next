@@ -706,7 +706,7 @@ struct Birth {
 struct BirthPlan {
     class: Option<UnitClassHandle>,
     tile: [i32; 2],
-    player: i32,
+    player: crate::ids::PlayerId,
     growth: f32,
 }
 
@@ -718,7 +718,11 @@ impl Selection for Birth {
         Some(BirthPlan {
             class: w.unit_classes().handle_at(fields.unit_type as usize),
             tile: u.rts.tile_or_far(),
-            player: u.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
+            player: u
+                .rts
+                .player
+                .and_then(|id| w.player(id))
+                .map_or(crate::ids::PlayerId::GAIA, crate::world::Player::player_id),
             growth: fields.newborn_growth,
         })
     }

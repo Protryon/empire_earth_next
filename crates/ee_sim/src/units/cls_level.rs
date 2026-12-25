@@ -164,7 +164,7 @@ pub trait RunwayHost {
         class: Option<UnitClassHandle>,
         x: i64,
         y: i64,
-        player: i64,
+        player: crate::ids::PlayerId,
         foundation: bool,
         creator: Option<UnitHandle>,
         sim_world: &mut crate::World,
@@ -247,7 +247,13 @@ pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: Op
 }
 
 impl RunwayPlan {
-    pub fn create(self, h: &mut impl RunwayHost, player: i64, foundation: bool, sim_world: &mut crate::World) {
+    pub fn create(
+        self,
+        h: &mut impl RunwayHost,
+        player: crate::ids::PlayerId,
+        foundation: bool,
+        sim_world: &mut crate::World,
+    ) {
         let Self { unit, heading, origin: [mut x, mut y], step: [dx, dy], runway, camera } = self;
         x += dx;
         y += dy;

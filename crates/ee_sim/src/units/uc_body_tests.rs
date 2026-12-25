@@ -159,10 +159,10 @@ impl crate::units::uc_body::TileSpawn for Mock {
         class: Option<UnitClassHandle>,
         creator: Option<UnitHandle>,
         tile: [i32; 2],
-        player: i32,
+        player: crate::ids::PlayerId,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        self.spawned.push((class, creator, tile, player));
+        self.spawned.push((class, creator, tile, player.raw().into()));
         Some(UnitHandle::fixture(8))
     }
 }

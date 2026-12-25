@@ -36,7 +36,7 @@ impl EeCalamityLinks {
         let (target, at) = crate::combat::leaves::DropPlan::explicit_in(world, self.target_unit?);
         let class = ClassRef::Slot(class?);
         let player = world.player(world.units().get_by_handle(creator)?.rts.player?)?;
-        Some(DropSite { creator: Some(creator), target, at, class, player: player.raw_id() as i32 })
+        Some(DropSite { creator: Some(creator), target, at, class, player: player.player_id() })
     }
 }
 
@@ -260,7 +260,7 @@ mod tests {
         world.units_mut().get_mut(complex).unwrap().rts.player = Some(seat);
         let (victim, at) = crate::combat::leaves::DropPlan::explicit_in(&world, target);
         let drop = links.drop_site(&world, Some(crate::ids::ClassId::new(1))).unwrap();
-        assert_eq!((drop.creator, drop.player), (Some(dropper), 2));
+        assert_eq!((drop.creator, drop.player), (Some(dropper), crate::ids::PlayerId::new(2).unwrap()));
         assert_eq!((drop.target, drop.at), (victim, at));
         assert!(matches!(drop.class,crate::units::rec::ClassRef::Slot(id) if id == crate::ids::ClassId::new(1)));
         assert!(links.drop_site(&world, None).is_none());

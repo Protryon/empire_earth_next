@@ -414,7 +414,10 @@ fn birth_and_growth_read_the_post_callback_records() {
     let (id, parent) = w.units_mut().insert(mother, false);
     assert!(Birth { parent, animal: 0 }.select_in(&w).is_none());
     let plan = Birth { parent, animal: 1 }.select_in(&w).unwrap();
-    assert_eq!((plan.class, plan.tile, plan.player, plan.growth), (Some(class), [8, 4], 0, 0.25));
+    assert_eq!(
+        (plan.class, plan.tile, plan.player, plan.growth),
+        (Some(class), [8, 4], crate::ids::PlayerId::GAIA, 0.25)
+    );
     let mut child = Box::new(crate::world::Unit::new(true));
     child.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     assert!(!is_newborn_animal(&child));
