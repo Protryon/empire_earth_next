@@ -448,10 +448,10 @@ fn tower_look(world: &crate::World) -> impl FnMut(i32) -> (i32, Option<i32>) + '
 
 /// `EECPNextSiteThreat`
 fn site_threat(world: &crate::World, s: &NextState, x: i32, y: i32, now_only: bool) -> (i32, i32) {
-    let mut unit = s.threat_near(x, y, now_only);
+    let mut unit = s.threat_near([x, y], now_only);
     let mut kind = if unit != 0 { BLOCKED_ENEMY_NEAR } else { BLOCKED_NONE };
     if unit == 0 && !now_only {
-        unit = s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(world));
+        unit = s.tower_at([x, y], TOWER_MARGIN, &mut tower_look(world));
         if unit != 0 {
             kind = BLOCKED_TOWER;
         }
@@ -465,12 +465,12 @@ fn route_tower(world: &crate::World, g: &Seat<'_>, s: &NextState, x: i32, y: i32
         return 0;
     }
     let Some((tx, ty)) = g.town_tile() else { return 0 };
-    let length = isqrt(d2(x, y, tx, ty));
+    let length = isqrt(distance_squared([x, y], [tx, ty]));
     let mut d = ROUTE_STEP;
     while d < length {
         let px = tx.wrapping_add(x.wrapping_sub(tx).wrapping_mul(d) / length);
         let py = ty.wrapping_add(y.wrapping_sub(ty).wrapping_mul(d) / length);
-        let tower = s.tower_at(px, py, ROUTE_MARGIN, &mut tower_look(world));
+        let tower = s.tower_at([px, py], ROUTE_MARGIN, &mut tower_look(world));
         if tower != 0 {
             return tower;
         }
@@ -481,11 +481,11 @@ fn route_tower(world: &crate::World, g: &Seat<'_>, s: &NextState, x: i32, y: i32
 
 /// `EECPNextBuildUnsafe`
 fn build_unsafe(world: &crate::World, g: &Seat<'_>, s: &NextState, x: i32, y: i32) -> i32 {
-    if s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(world)) != 0 || route_tower(world, g, s, x, y) != 0 {
+    if s.tower_at([x, y], TOWER_MARGIN, &mut tower_look(world)) != 0 || route_tower(world, g, s, x, y) != 0 {
         return BLOCKED_TOWER;
     }
     if let Some((tx, ty)) = g.town_tile() {
-        if d2(x, y, tx, ty) <= (BUILD_HOME * BUILD_HOME) as i64 {
+        if near([x, y], [tx, ty], BUILD_HOME) {
             return BLOCKED_NONE;
         }
     }
@@ -657,7 +657,7 @@ fn resources_in(
 fn drop_in(drops: &[i32], x: i32, y: i32, slack: i32) -> bool {
     drops.as_chunks::<3>().0.iter().any(|d| {
         let reach = DROP_REACH + slack + d[2];
-        d2(x, y, d[0], d[1]) <= (reach as i64) * (reach as i64)
+        near([x, y], [d[0], d[1]], reach)
     })
 }
 
@@ -685,7 +685,7 @@ fn update_home(world: &crate::World, me: CpHandle, town: Option<(i32, i32)>, s: 
                 continue;
             }
             let (x, y) = xy(&u);
-            let d = d2(x, y, tx, ty);
+            let d = distance_squared([x, y], [tx, ty]);
             if d <= (HOME_RANGE * HOME_RANGE) as i64 {
                 found[r as usize].push((d, u.id() as i32));
             }
@@ -715,7 +715,7 @@ fn sort_forests(now: u32, s: &mut NextState, town: (i32, i32), forests: &next_ho
     for i in 0..forests.len() {
         let Some(id) = forests.id(i) else { continue };
         let (px, py) = forests.point(i as u16, town.0, town.1, true);
-        order.push((d2(px, py, town.0, town.1), id));
+        order.push((distance_squared([px, py], town.into()), id));
     }
     order.sort_by_key(|o| o.0); // stable
     s.forests.extend(order.iter().map(|o| o.1));
@@ -774,8 +774,9 @@ fn wood_target<'t>(
             return Some(t);
         }
     }
-    let mut order: Vec<(i64, usize)> =
-        (0..drops.len() / 3).map(|k| (d2(drops[3 * k], drops[3 * k + 1], town.0, town.1), 3 * k)).collect();
+    let mut order: Vec<(i64, usize)> = (0..drops.len() / 3)
+        .map(|k| (distance_squared([drops[3 * k], drops[3 * k + 1]], town.into()), 3 * k))
+        .collect();
     order.sort();
     let forests = next_host::Forests::new(world);
     for &(_, d) in &order {
@@ -788,7 +789,7 @@ fn wood_target<'t>(
                 continue;
             }
             let (px, py) = forests.point(id, dx, dy, false);
-            let dist = d2(px, py, dx, dy);
+            let dist = distance_squared([px, py], [dx, dy]);
             if dist > (reach as i64) * (reach as i64) || (best.is_some() && dist >= best_d) {
                 continue;
             }
@@ -1082,7 +1083,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             if town.is_none() {
                 continue;
             }
-            let dd = d2(x, y, town_x, town_y);
+            let dd = distance_squared([x, y], [town_x, town_y]);
             if dd > (range as i64) * (range as i64) {
                 continue;
             }
@@ -1250,28 +1251,29 @@ impl ViewInputs {
                         break;
                     }
                     let reach = DROP_REACH + DROP_SLACK + d.reach;
-                    if d2(ux, uy, d.x, d.y) <= (reach as i64) * (reach as i64) {
+                    if near([ux, uy], [d.x, d.y], reach) {
                         site.drop[r] = 1;
                     }
                 }
             }
-            site.distance = if town.is_some() { isqrt(d2(site.x, site.y, town_x, town_y)) } else { 0 };
+            site.distance =
+                if town.is_some() { isqrt(distance_squared([site.x, site.y], [town_x, town_y])) } else { 0 };
             let list = if site.resource == 0 { food_drops } else { drops };
             for d in list {
                 if site.has_drop != 0 {
                     break;
                 }
                 let reach = DROP_REACH + d.reach;
-                site.has_drop = (d2(site.x, site.y, d.x, d.y) <= (reach as i64) * (reach as i64)) as i32;
+                site.has_drop = near([site.x, site.y], [d.x, d.y], reach) as i32;
             }
             for t in towers {
                 if site.has_tower != 0 {
                     break;
                 }
-                site.has_tower = (d2(site.x, site.y, t.x, t.y) <= (TOWER_RANGE * TOWER_RANGE) as i64) as i32;
+                site.has_tower = near([site.x, site.y], [t.x, t.y], TOWER_RANGE) as i32;
             }
             for e in enemy_soldiers {
-                if d2(site.x, site.y, e.x, e.y) <= (SITE_DANGER_RANGE * SITE_DANGER_RANGE) as i64 {
+                if near([site.x, site.y], [e.x, e.y], SITE_DANGER_RANGE) {
                     site.danger = site.danger.wrapping_add(e.strength);
                 }
             }
@@ -1351,17 +1353,17 @@ impl ViewInputs {
             let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
             // the units on the tiles around the town: an animal stands on one tile, so in one region
             let regions = g.map_in(world).and_then(|map| map.unit_regions_ref());
-            let near = regions
+            let nearby = regions
                 .into_iter()
                 .flat_map(|r| r.under([town_x - reach, town_y - reach, town_x + reach, town_y + reach].into()));
-            let game = near.filter_map(|unit| UnitView::from_world_handle(world, unit)).filter(|a| {
+            let game = nearby.filter_map(|unit| UnitView::from_world_handle(world, unit)).filter(|a| {
                 // the unit's own fields first, then its class and tile
                 let (x, y) = xy(a);
                 a.resource_type() == ResourceType::FOOD
                     && a.resource_amount() > 0
                     && hp(a) > 0
                     && a.player_in(world).is_some_and(|p| p.key() == gaia.key())
-                    && d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)
+                    && near([x, y], [town_x, town_y], reach)
                     && a.class_in(world).is_some_and(|c| c.family() == known::family::ANIMAL)
                     && attack(a).unwrap_or(0.0) == 0.0
                     && a.tile_in(world).is_some_and(|t| g.visible(&t))
@@ -1375,13 +1377,13 @@ impl ViewInputs {
             if let Some(t) = first {
                 if t.tile_in(world).is_some() {
                     (v.wood_x, v.wood_y) = xy(&t);
-                    v.wood_distance = isqrt(d2(v.wood_x, v.wood_y, town_x, town_y));
+                    v.wood_distance = isqrt(distance_squared([v.wood_x, v.wood_y], [town_x, town_y]));
                     for d in &self.roster.drops {
                         if v.wood_drop != 0 {
                             break;
                         }
                         let reach = DROP_REACH + d.reach;
-                        v.wood_drop = (d2(v.wood_x, v.wood_y, d.x, d.y) <= (reach as i64) * (reach as i64)) as i32;
+                        v.wood_drop = near([v.wood_x, v.wood_y], [d.x, d.y], reach) as i32;
                     }
                 }
             }
@@ -1632,7 +1634,7 @@ fn trace_sites(world: &crate::World, g: &G<'_>, v: &View) {
                 String::from_utf8_lossy(&class_name(&g.session, k.unit_type().raw() as i32)),
                 owner.id(),
                 k.category() as u32,
-                isqrt(d2(site.x, site.y, cx, cy)),
+                isqrt(distance_squared([site.x, site.y], [cx, cy])),
                 g.unit_seen(&c) as i32
             ),
         );
@@ -1711,7 +1713,7 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
         kc = kclass.unit_type().raw() as i32;
         if let Some([kx, ky]) = k.rts_fields().tile_xy {
-            kd = isqrt(d2(kx, ky, x, y));
+            kd = isqrt(distance_squared([kx, ky], [x, y]));
         }
         kind = if kp == 0 {
             'a'
@@ -1760,7 +1762,7 @@ fn around(
                 continue;
             }
             let Some([ux, uy]) = u.rts_fields().tile_xy else { continue };
-            let dd = d2(ux, uy, x, y);
+            let dd = distance_squared([ux, uy], [x, y]);
             let Some(k) = u.class_in(world) else { continue };
             if is_own {
                 if is_building(&k) && c.is_built() {
@@ -1802,7 +1804,7 @@ fn around(
 
 fn town_distance(player: PlayerView<'_>, x: i32, y: i32) -> i32 {
     let Some(town) = player.player().computer().and_then(|c| c.objects.placement.as_ref()) else { return -1 };
-    town.town.map_or(-1, |[tx, ty]| isqrt(d2(x, y, tx, ty)))
+    town.town.map_or(-1, |town| isqrt(distance_squared([x, y], town)))
 }
 
 /// Hit bookkeeping never enters a callback. Read the live roster and unit
@@ -1829,7 +1831,7 @@ pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, un
     let LossFacts { foes, st, defenders, tower, doing: what, .. } = around(world, roster, me, &c, x, y, false);
     let distance = town_distance(me, x, y);
     with_losses(world, id, now, |l| {
-        let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
+        let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near([i.x, i.y], [x, y], 20)) {
             Some(k) => k,
             None => {
                 l.next_id += 1;
