@@ -15,6 +15,7 @@ use crate::astar::machine::TileStep;
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
 use crate::ids::UnitId;
+use crate::units::uu_tiles::tile_in_direction;
 use ee_data::era::Era;
 
 /// `EEAIAStarView::ArePassableExcept`'s skip (`kSkipNone`, `kSkipWalls`, `kSkipTrees`).
@@ -46,25 +47,8 @@ pub trait ModView: View {
     fn random_at_most(&mut self, chance: f32) -> bool;
 }
 
-/// 0x248e06 (`EEGetTileInDirection`): the tile `distance` steps from (x, y) in `direction` (0..7; others stay).
-pub fn tile_in_direction(x: i32, y: i32, direction: i32, distance: i32) -> (i32, i32) {
-    match direction {
-        0 => (x.wrapping_sub(distance), y.wrapping_add(distance)),
-        1 => (x.wrapping_sub(distance), y),
-        2 => (x.wrapping_sub(distance), y.wrapping_sub(distance)),
-        3 => (x, y.wrapping_sub(distance)),
-        4 => (x, y.wrapping_add(distance)),
-        5 => (x.wrapping_add(distance), y.wrapping_add(distance)),
-        6 => (x.wrapping_add(distance), y),
-        7 => (x.wrapping_add(distance), y.wrapping_sub(distance)),
-        _ => (x, y),
-    }
-}
-
-/// `U2DRectangle<long>::Contains`: edges included.
-pub(crate) fn contains(r: &AStarRect, x: i32, y: i32) -> bool {
-    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-}
+/// Probe formation clearance in the same order for a path and its modifier.
+pub(super) const CARDINAL_DIRECTIONS: [i32; 4] = [4, 3, 1, 6];
 
 /// The goal's state the step cost reads (`EEAIAStarPathfindingGoalBase`).
 #[derive(Clone, Copy, Debug)]
@@ -136,10 +120,9 @@ pub fn step_cost<V: ModView + ?Sized>(view: &mut V, goal: &EeAStarStepGoal, sea:
             blocked = true;
             cost = cost.wrapping_add(slope.wrapping_abs());
         }
-        const DIRECTIONS: [i32; 4] = [4, 3, 1, 6];
         let mut k = 0;
-        while k < 4 && !blocked {
-            let (tx, ty) = tile_in_direction(x, y, DIRECTIONS[k], range);
+        while k < CARDINAL_DIRECTIONS.len() && !blocked {
+            let [tx, ty] = tile_in_direction([x, y], CARDINAL_DIRECTIONS[k], range);
             k += 1;
             if !view.has_tile(tx, ty) {
                 continue;
@@ -157,7 +140,7 @@ pub fn step_cost<V: ModView + ?Sized>(view: &mut V, goal: &EeAStarStepGoal, sea:
         if blocked {
             cost = cost.wrapping_mul(2);
         }
-    } else if slope != 0 && view.is_alone(walker) && !contains(&goal.goal_bounds, x, y) {
+    } else if slope != 0 && view.is_alone(walker) && !goal.goal_bounds.contains(step.to) {
         cost = cost.wrapping_add(slope.wrapping_abs());
     }
     cost
@@ -284,10 +267,10 @@ pub fn storm_can_enter<V: ModView + ?Sized>(view: &mut V, storm: &EeAStarStorm, 
     if !view.has_tile(x, y) {
         return false;
     }
-    if contains(&storm.inner, x, y) {
+    if storm.inner.contains(TilePoint::new(x, y)) {
         return true;
     }
-    if contains(&storm.outer, x, y) {
+    if storm.outer.contains(TilePoint::new(x, y)) {
         return view.random_at_most(STORM_OUTER_CHANCE);
     }
     let dx = x.wrapping_sub(storm.start_x);

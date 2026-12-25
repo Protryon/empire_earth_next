@@ -31,8 +31,7 @@ impl Cm {
 }
 
 pub(in crate::astar) fn sector_rect_in(world: &crate::World, s: Option<AreaHandle>) -> AStarRect {
-    let b = world.areas().sector(s).map(|sec| sec.bounds).unwrap_or_default();
-    AStarRect { bottom: b.bottom, left: b.left, right: b.right, top: b.top }
+    world.areas().sector(s).map(|sec| sec.bounds).unwrap_or_default()
 }
 
 /// Initial construction covers the whole map. A repair starts with the
@@ -104,14 +103,10 @@ impl Cm {
                 let mut obj = Box::<objects::EeAStarSectorObj>::default();
                 let sid = id;
                 id = id.wrapping_add(1);
-                let rect = crate::astar::sectors::sector_rect(x, y, sector_size, p.size);
                 let sr = &mut obj.rec;
                 sr.id = sid;
-                sr.center = TilePoint::new(rect.center_x, rect.center_y);
-                sr.bounds.top = rect.top;
-                sr.bounds.left = rect.left;
-                sr.bounds.bottom = rect.bottom;
-                sr.bounds.right = rect.right;
+                sr.center = TilePoint::new(x, y);
+                sr.bounds = crate::astar::sectors::sector_rect(sr.center, sector_size, p.size);
                 let s = objects::publish_in(world, AreaPayload::Sector(obj));
                 self.set(EeAStarCmTable::PathSectors, sid as usize, Some(s));
             }

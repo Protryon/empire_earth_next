@@ -106,10 +106,10 @@ impl EeAStarCmRecord {
     }
 }
 
-use super::area_geom::EeHullRect;
 #[cfg(test)]
 use super::cm_passes::RegionOwner;
 use super::objects::AreaKey;
+use super::storage::AStarRect;
 use crate::cp::herd::EeHerdPoint;
 use ee_base::random::RandomStream;
 use std::ops::ControlFlow;
@@ -254,14 +254,14 @@ enum AreaRead {
 enum AreaDraw {
     Candidates(Vec<AreaRef>, super::cm_capture::Query),
     Recorded(super::cm_capture::Query),
-    Horizontal(EeHullRect, u8),
-    Vertical { bounds: EeHullRect, x: i32, remaining: u8 },
+    Horizontal(AStarRect, u8),
+    Vertical { bounds: AStarRect, x: i32, remaining: u8 },
     Sparse { set: Option<ee_base::sparse::set::SparseArray>, rectangle: bool },
     Shuffle { first: TilePoint, tiles: Vec<TilePoint> },
     Chosen(TilePoint),
 }
 
-fn hull_bounds(world: &crate::World, area: impl AreaKey) -> EeHullRect {
+fn hull_bounds(world: &crate::World, area: impl AreaKey) -> AStarRect {
     super::objects::area_ref_in(world.areas(), world.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default()
 }
 

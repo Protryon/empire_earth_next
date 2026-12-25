@@ -9,7 +9,6 @@
 //! RUST_PLAN 2.1: the C++'s orders (tables by index, lists as stored, the sub sectors numbered as the writer met
 //! them), its widths (`U16` written as 4 bytes, a flag as 1), and its bounds checks on a damaged block.
 
-use crate::astar::area_geom::EeHullRect;
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmGrid, EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::continent::{EeAStarContinentList, EE_ASTAR_CONTINENT_LISTS};
 use crate::astar::continent_grid::TilePoint;
@@ -17,6 +16,7 @@ use crate::astar::ffi::SparsePoints;
 use crate::astar::kinds::{stored, AreaType, ContinentCategory, ForestKind, TileKind};
 use crate::astar::objects::{AreaKey, AreaPayload, AreaTable};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
+use crate::astar::storage::AStarRect;
 use crate::ids::{AreaHandle, AreaRef, HandleKey, TownHandle};
 
 // ---- the tile helpers over the safe `astar::objects` table
@@ -140,7 +140,7 @@ impl Out {
         self.long(p.x);
         self.long(p.y);
     }
-    fn rect(&mut self, r: &EeHullRect) {
+    fn rect(&mut self, r: &AStarRect) {
         self.long(r.bottom);
         self.long(r.left);
         self.long(r.right);
@@ -835,8 +835,8 @@ impl In<'_> {
     fn point(&mut self) -> Option<TilePoint> {
         Some(TilePoint { x: self.long()?, y: self.long()? })
     }
-    fn rect(&mut self) -> Option<EeHullRect> {
-        Some(EeHullRect { bottom: self.long()?, left: self.long()?, right: self.long()?, top: self.long()? })
+    fn rect(&mut self) -> Option<AStarRect> {
+        Some(AStarRect { bottom: self.long()?, left: self.long()?, right: self.long()?, top: self.long()? })
     }
     /// `Count`: a count no larger than the bytes left (every element takes at least one).
     fn count(&mut self) -> Option<usize> {

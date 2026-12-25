@@ -201,23 +201,25 @@ impl PathView for World {
     }
 }
 
-fn rect(left: i32, top: i32, right: i32, bottom: i32) -> AStarRect {
-    AStarRect { bottom, left, right, top }
-}
-
 fn step_goal(avoid_units: bool, is_bounded: bool) -> EeAStarStepGoal {
-    EeAStarStepGoal { walker: W, avoid_units, is_bounded, goal_bounds: rect(0, 0, 0, 0) }
+    EeAStarStepGoal {
+        walker: W,
+        avoid_units,
+        is_bounded,
+        goal_bounds: AStarRect { left: 0, top: 0, right: 0, bottom: 0 },
+    }
 }
 
 const OPEN: [&[u8]; 7] = [b".......", b".......", b".......", b".......", b".......", b".......", b"......."];
 
 #[test]
 fn tile_in_direction_is_the_cpp_switch() {
+    use crate::units::uu_tiles::tile_in_direction;
     let want = [(-2, 5), (-2, 3), (-2, 1), (0, 1), (0, 5), (2, 5), (2, 3), (2, 1), (0, 3)];
     for (d, w) in want.iter().enumerate() {
-        assert_eq!(tile_in_direction(0, 3, d as i32, 2), *w);
+        assert_eq!(tile_in_direction([0, 3], d as i32, 2), [w.0, w.1]);
     }
-    assert_eq!(tile_in_direction(i32::MAX, 0, 6, 1), (i32::MIN, 0));
+    assert_eq!(tile_in_direction([i32::MAX, 0], 6, 1), [i32::MIN, 0]);
 }
 
 #[test]
@@ -277,7 +279,7 @@ fn step_cost_slope_and_rank() {
     v.alone = false;
     assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 10);
     v.alone = true;
-    g.goal_bounds = rect(3, 3, 3, 3);
+    g.goal_bounds = AStarRect { left: 3, top: 3, right: 3, bottom: 3 };
     assert_eq!(step_cost(&mut v, &g, true, test_step((2, 3), (3, 3), Some((1, 3)))), 10);
     // ranked: the slope and x2, no probes
     v.rank = 2;
@@ -365,8 +367,8 @@ fn storm_costs_and_draws() {
 
     let mut v = World::new(OPEN.to_vec());
     let storm = EeAStarStorm {
-        inner: rect(2, 2, 3, 3),
-        outer: rect(1, 1, 4, 4),
+        inner: AStarRect { left: 2, top: 2, right: 3, bottom: 3 },
+        outer: AStarRect { left: 1, top: 1, right: 4, bottom: 4 },
         distance_squared: 4,
         start_x: 3,
         start_y: 3,
@@ -387,7 +389,7 @@ fn storm_costs_and_draws() {
 fn path_goal(bounded: bool, modifier: bool) -> EeAStarPathGoal {
     EeAStarPathGoal {
         bounded,
-        bounds: rect(1, 1, 4, 4),
+        bounds: AStarRect { left: 1, top: 1, right: 4, bottom: 4 },
         target: TilePoint { x: 4, y: 4 },
         walker: W,
         modifier: modifier.then(wall_plan),

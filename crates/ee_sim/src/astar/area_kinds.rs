@@ -3,8 +3,8 @@
 //! then `push_back` and `std::sort`), a choke point's area serials (`AddAreaSerials` appends). The forest's resource
 //! kind (`UpdateResourceKind`) and its counts' upkeep when a tile goes (`RemoveTile`) are here.
 
-use crate::astar::area_geom::EeHullRect;
 use crate::astar::kinds::{ForestKind, TileKind};
+use crate::astar::storage::AStarRect;
 
 /// A list of ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -72,7 +72,7 @@ pub struct EeAStarHillRecord {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarRectRecord {
     /// `rect`: the scenario area's tiles
-    pub rect: EeHullRect,
+    pub rect: AStarRect,
     /// `mScenarioAreaID`
     pub scenario_area_id: i32,
     /// the tiles by continent category (`UpdateContinents`)

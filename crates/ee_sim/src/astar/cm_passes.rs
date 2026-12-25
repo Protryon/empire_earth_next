@@ -292,8 +292,7 @@ fn create_area(base: &mut objects::EeAStarAreaObj, area_type: AreaType, tiles: &
     base.tiles.set.create(tiles);
     area_ops::update_hull_captured(&p.recording, area, &base.tiles, p.region);
     area.update_bounds(p.region);
-    let b = area.hull_bounds;
-    AStarRect { bottom: b.bottom, left: b.left, right: b.right, top: b.top }
+    area.hull_bounds
 }
 
 /// `EEAITileUnits`: the units of a map tile, in its list's order.

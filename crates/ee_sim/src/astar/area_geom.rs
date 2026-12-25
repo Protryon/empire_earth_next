@@ -3,31 +3,16 @@
 //! a hull, and a continent's shore tiles in a set of water bodies or space regions. The shore walk asks the continent
 //! manager through `ShoreHost` in the C++'s order and number.
 
+use crate::astar::storage::AStarRect;
 use crate::astar::{continent_grid::TilePoint, hull};
 
-/// A hull's bounds (`U2DRectangle<long>`, its members in their order).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeHullRect {
-    pub bottom: i32,
-    pub left: i32,
-    pub right: i32,
-    pub top: i32,
-}
-
-impl EeHullRect {
-    /// `U2DRectangle<long>::Contains`: edges included.
-    pub fn contains(&self, p: TilePoint) -> bool {
-        p.x >= self.left && p.x <= self.right && p.y >= self.top && p.y <= self.bottom
-    }
-}
-
 /// `U2DConvexHull<long>::BoundedContains`: the bounds first, then the hull.
-pub fn bounded_contains(outline: &[TilePoint], bounds: &EeHullRect, p: TilePoint) -> bool {
+pub fn bounded_contains(outline: &[TilePoint], bounds: &AStarRect, p: TilePoint) -> bool {
     bounds.contains(p) && hull::contains(outline, p)
 }
 
 /// `EEAIArea::GetClosestHullPoint`: the tile itself inside the hull, else the hull's closest outline point.
-pub fn closest_hull_point(outline: &[TilePoint], bounds: &EeHullRect, p: TilePoint) -> TilePoint {
+pub fn closest_hull_point(outline: &[TilePoint], bounds: &AStarRect, p: TilePoint) -> TilePoint {
     if !bounded_contains(outline, bounds, p) {
         hull::closest_outline_point(outline, p)
     } else {
@@ -147,9 +132,9 @@ mod tests {
         TilePoint::new(x, y)
     }
 
-    fn square() -> (Vec<TilePoint>, EeHullRect) {
+    fn square() -> (Vec<TilePoint>, AStarRect) {
         let (outline, shape) = hull::set_points(&[p(0, 0), p(4, 0), p(4, 4), p(0, 4)], false);
-        (outline, EeHullRect { bottom: shape.bottom, left: shape.left, right: shape.right, top: shape.top })
+        (outline, shape.bounds)
     }
 
     #[test]
@@ -161,7 +146,7 @@ mod tests {
         assert!(bounded_contains(&outline, &bounds, p(0, 4)));
         assert!(!bounded_contains(&outline, &bounds, p(-1, 2)));
         // the bounds decide first: a hull without points is never asked
-        assert!(!bounded_contains(&[], &EeHullRect::default(), p(1, 1)));
+        assert!(!bounded_contains(&[], &AStarRect::default(), p(1, 1)));
     }
 
     #[test]

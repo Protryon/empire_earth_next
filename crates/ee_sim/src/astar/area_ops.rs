@@ -6,12 +6,13 @@
 use crate::app::capture::Recording;
 use crate::app::capture_record::{Geometry, Record};
 use crate::astar::area::EeAStarAreaRecord;
-use crate::astar::area_geom::{self, EeHullRect};
+use crate::astar::area_geom;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::SparsePoints;
 use crate::astar::hull;
 use crate::astar::objects::AreaKey;
 use crate::astar::sparse::{PointList, SparseArray};
+use crate::astar::storage::AStarRect;
 use std::sync::Arc;
 
 /// Continent fallbacks and dry group commands still compute the same geometry,
@@ -217,7 +218,7 @@ pub(super) fn measure_hulls(r: &EeAStarAreaRecord, other: &EeAStarAreaRecord, re
 
 /// `GetClosestHullPoint(point)`: the point inside the hull, else the closest outline point (AREA 3).
 pub fn closest_hull_point(recording: &Arc<Recording>, r: &EeAStarAreaRecord, p: TilePoint) -> TilePoint {
-    let bounds: EeHullRect = r.hull_bounds;
+    let bounds: AStarRect = r.hull_bounds;
     let result = area_geom::closest_hull_point(r.hull_points(), &bounds, p);
     if let Some(mut record) = GeometryCapture::TopLevel.begin(recording, Geometry::ClosestHullPoint) {
         points(&mut record, r.hull_points(), false);

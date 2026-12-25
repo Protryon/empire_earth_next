@@ -246,12 +246,8 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
         (0..side).all(|y| {
             let id = (x * side + y + 1) as usize;
             let handle = grid.table_at(EeAStarCmTable::PathSectors, id);
-            let rect = super::sectors::sector_rect(x, y, grid.sector_size, size);
-            world.areas().sector(handle).is_some_and(|s| {
-                usize::from(s.id) == id
-                    && (s.bounds.left, s.bounds.top, s.bounds.right, s.bounds.bottom)
-                        == (rect.left, rect.top, rect.right, rect.bottom)
-            })
+            let bounds = super::sectors::sector_rect(TilePoint::new(x, y), grid.sector_size, size);
+            world.areas().sector(handle).is_some_and(|s| usize::from(s.id) == id && s.bounds == bounds)
         })
     });
     if !sectors_complete || (grid.sub_sector_ids.is_some() && grid.continent_ids.is_some()) {

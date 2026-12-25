@@ -710,9 +710,9 @@ mod tests {
                 let mut tiles = f.tiles.clone();
                 tiles.sort_by_key(|p| (p.x, p.y));
                 // the hull's bounds: the C++ clears the flags of the next fill there, grown by one
-                let mut bounds = AStarRect { bottom: tiles[0].y, left: tiles[0].x, right: tiles[0].x, top: tiles[0].y };
+                let mut bounds = AStarRect::at(tiles[0]);
                 for p in &tiles {
-                    bounds.extend(p.x, p.y);
+                    bounds.extend(*p);
                 }
                 made.push((id, f.state.continent.kind, tiles));
                 f.state.next_id += 1;
