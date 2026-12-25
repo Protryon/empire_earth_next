@@ -33,7 +33,7 @@ use ee_base::string_ids::{
 use ee_sim::app::options_fields::SlotField;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId, PlayerKey};
+use ee_sim::ids::{CivUpgrade, LobbySeat, NetSlot, PlayerHandle, PlayerId, PlayerKey};
 use ee_sim::netmsg::bodies::*;
 
 use ee_sim::units::{group_host as gh, group_obj, selection};
@@ -146,9 +146,10 @@ fn civ_upgrades_purchased(
     application.finish(sim_world);
 }
 
-/// A message's list as civilization upgrades (`GetList<EECivUpgrade>()`).
-fn civ_upgrades(m: &NetMessage) -> Vec<u32> {
-    super::mrecord::list(m).as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect()
+/// A message's list as civilization upgrades.
+fn civ_upgrades(m: &NetMessage) -> Vec<CivUpgrade> {
+    let numbers = super::mrecord::list(m).as_chunks::<4>().0.iter();
+    numbers.map(|&number| CivUpgrade::from_record(u32::from_le_bytes(number))).collect()
 }
 
 #[cfg(test)]

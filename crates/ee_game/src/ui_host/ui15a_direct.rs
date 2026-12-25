@@ -878,11 +878,8 @@ pub(crate) fn gate_preview_at_mouse(
 }
 
 fn dialog_portrait(call: &FormCallHead, sim_world: &ee_sim::World) -> Option<ee_sim::ids::ButtonHandle> {
-    let kind = call.o.message.as_ref().map_or(0, |m| m.fields.unit_type);
-    {
-        let w = sim_world;
-        ee_sim::scenario::store::dialog_portrait_in(w, kind)
-    }
+    let speaker = call.o.message.as_ref().map(|m| m.fields.unit_type).unwrap_or_default();
+    ee_sim::scenario::store::dialog_portrait_in(sim_world, speaker)
 }
 
 pub(crate) fn mf_info_has_button(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {

@@ -277,7 +277,7 @@ impl Shot<'_> {
         if !w.calamity_classes.loaded() {
             return None;
         }
-        let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+        let power = known::civ_power::FLAMING_ARROWS;
         let chance = w.tech().civ.power(power).map_or(0., |p| p.chance as f32);
         if !roll.succeeds(chance) {
             return None;

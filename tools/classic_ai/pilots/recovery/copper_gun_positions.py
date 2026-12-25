@@ -55,7 +55,7 @@ def collect(games, roots):
     for row in games:
         seed, seat, offset = (int(row[k]) for k in ("seed", "seat", "offset"))
         tag = row["policy"]
-        if seat not in (1, 2) or seed < 0 or offset < 0 or not re.fullmatch("[a-z][a-z0-9]*", tag):
+        if seat not in (1, 2) or seed < 0 or offset < 0 or not re.fullmatch("[a-z][a-zA-Z0-9]*", tag):
             raise ValueError("invalid panel entry")
         key = seed, seat, offset, tag
         if key in seen:

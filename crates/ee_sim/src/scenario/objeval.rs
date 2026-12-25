@@ -421,7 +421,7 @@ pub(super) fn finish_rebuild<T>(fields: &mut EeScenarioObjectFields, shuffled: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
+    use crate::ids::{ClassId, UnitHandle};
     use crate::scenario::placement::{NearScan, NearStep, Proximity};
 
     /// Units by id: (state, class type, player, command, attribute); players' unit chains; the object's list; a
@@ -576,7 +576,9 @@ mod tests {
                     let mut units = std::mem::take(&mut self.list);
                     units.retain(|&id| {
                         let (unit, class, owner, _, _) = self.units[id as usize];
-                        unit.is_some() && accepts_class(self, &filter, class, sim_world) && owners.contains(&owner)
+                        unit.is_some()
+                            && accepts_class(self, &filter, ClassId::from_saved(class.cast_signed()), sim_world)
+                            && owners.contains(&owner)
                     });
                     self.list = units;
                 }
@@ -587,7 +589,7 @@ mod tests {
                     for &player in players {
                         for id in self.chains[player as usize].clone() {
                             let class = self.units[id as usize].1;
-                            if accepts_class(self, filter, class, sim_world) {
+                            if accepts_class(self, filter, ClassId::from_saved(class.cast_signed()), sim_world) {
                                 self.list.push(id);
                             }
                         }

@@ -12,7 +12,8 @@ const EXCLUDED_SET: i32 = 0x79;
 /// The object's filter (`EESMObject`'s plain members).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioObjectFilter {
-    pub class: u32,
+    /// The one unit type the object takes; none for any that a scenario may choose.
+    pub class: Option<ClassId>,
     pub family: u32,
     pub parent: u32,
 }
@@ -69,12 +70,14 @@ fn is_shot(category: EEUnitCategory) -> bool {
 pub fn accepts_class<H: ClassQuery>(
     host: &mut H,
     o: &EeScenarioObjectFilter,
-    class: u32,
+    class: ClassId,
     sim_world: &crate::World,
 ) -> bool {
-    let c = class as i32;
-    let mut result =
-        if o.class != 0 { o.class == class } else { host.read_class(ScenarioRead::ClassSelectable(c), sim_world) != 0 };
+    let c = class.raw().into();
+    let mut result = match o.class {
+        Some(wanted) => wanted == class,
+        None => host.read_class(ScenarioRead::ClassSelectable(c), sim_world) != 0,
+    };
     if result && host.read_class(ScenarioRead::ClassExists(c), sim_world) != 0 {
         let category = host.read_class(ScenarioRead::ClassCategory(c), sim_world) as u32;
         if EEUnitCategory::from_id(category).is_some_and(is_shot)
@@ -102,8 +105,8 @@ impl ClassPick {
         filter: EeScenarioObjectFilter,
         sim_world: &crate::World,
     ) -> Self {
-        if filter.class != 0 {
-            return Self::Fixed(ClassId::from_record(filter.class as i32));
+        if filter.class.is_some() {
+            return Self::Fixed(filter.class);
         }
         let classes = eligible_classes(host, filter.family, sim_world);
         if classes.is_empty() {
@@ -186,34 +189,40 @@ mod tests {
         }
     }
 
-    fn f(class: u32, family: u32, parent: u32) -> EeScenarioObjectFilter {
-        EeScenarioObjectFilter { class, family, parent }
+    fn f(class: u16, family: u32, parent: u32) -> EeScenarioObjectFilter {
+        EeScenarioObjectFilter { class: (class != 0).then(|| ClassId::new(class)), family, parent }
     }
 
     #[test]
     fn accepts_class_takes_the_class_or_the_selectable_then_the_family() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        assert!(accepts_class(&mut w, &f(0, 0, 0), 0, sim_world));
-        assert!(!accepts_class(&mut w, &f(0, 0, 0), 1, sim_world));
-        assert!(accepts_class(&mut w, &f(1, 0, 0), 1, sim_world));
-        assert!(!accepts_class(&mut w, &f(0, 0, 0), 2, sim_world));
-        assert!(!accepts_class(&mut w, &f(0, 0, 0), 3, sim_world));
+        assert!(accepts_class(&mut w, &f(0, 0, 0), ClassId::new(0), sim_world));
+        assert!(!accepts_class(&mut w, &f(0, 0, 0), ClassId::new(1), sim_world));
+        assert!(accepts_class(&mut w, &f(1, 0, 0), ClassId::new(1), sim_world));
+        assert!(!accepts_class(&mut w, &f(0, 0, 0), ClassId::new(2), sim_world));
+        assert!(!accepts_class(&mut w, &f(0, 0, 0), ClassId::new(3), sim_world));
         // epoch 5 + 1, family 6 + 0x10, AI kind 8 + 0x4c, set 0 (classes 3 and 5)
-        assert!(accepts_class(&mut w, &f(0, 6, 0), 5, sim_world) && !accepts_class(&mut w, &f(0, 5, 0), 5, sim_world));
         assert!(
-            accepts_class(&mut w, &f(0, 0x16, 0), 5, sim_world) && !accepts_class(&mut w, &f(0, 0x17, 0), 5, sim_world)
+            accepts_class(&mut w, &f(0, 6, 0), ClassId::new(5), sim_world)
+                && !accepts_class(&mut w, &f(0, 5, 0), ClassId::new(5), sim_world)
         );
         assert!(
-            accepts_class(&mut w, &f(0, 0x54, 0), 5, sim_world) && !accepts_class(&mut w, &f(0, 0x55, 0), 5, sim_world)
+            accepts_class(&mut w, &f(0, 0x16, 0), ClassId::new(5), sim_world)
+                && !accepts_class(&mut w, &f(0, 0x17, 0), ClassId::new(5), sim_world)
         );
         assert!(
-            accepts_class(&mut w, &f(0, 0x75, 0), 5, sim_world) && !accepts_class(&mut w, &f(0, 0x75, 0), 0, sim_world)
+            accepts_class(&mut w, &f(0, 0x54, 0), ClassId::new(5), sim_world)
+                && !accepts_class(&mut w, &f(0, 0x55, 0), ClassId::new(5), sim_world)
+        );
+        assert!(
+            accepts_class(&mut w, &f(0, 0x75, 0), ClassId::new(5), sim_world)
+                && !accepts_class(&mut w, &f(0, 0x75, 0), ClassId::new(0), sim_world)
         );
         // past the sets: the class test stands
-        assert!(accepts_class(&mut w, &f(0, 0x77, 0), 0, sim_world));
+        assert!(accepts_class(&mut w, &f(0, 0x77, 0), ClassId::new(0), sim_world));
         // a class the object names but the table lacks: accepted without the family tests
-        assert!(accepts_class(&mut w, &f(4, 6, 0), 4, sim_world));
+        assert!(accepts_class(&mut w, &f(4, 6, 0), ClassId::new(4), sim_world));
     }
 
     #[test]

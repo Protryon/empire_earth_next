@@ -1322,7 +1322,7 @@ fn squadron_queues_use_the_current_unit_owner_at_the_start_of_each_order() {
     unit.rts.player = Some(slot);
     let (id, handle) = world.units_mut().insert(unit, false);
     assert_eq!(SquadronQueues.resolve(&world, Some(handle)), 1..=3);
-    let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
+    let power = known::civ_power::PARATROOPERS;
     crate::units::player_civ::grant_for_test(&mut world, player, power);
     let queues = SquadronQueues.resolve(&world, Some(handle));
     world.units_mut().get_mut(id).unwrap().rts.player = None;
