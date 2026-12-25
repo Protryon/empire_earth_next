@@ -90,6 +90,13 @@ pub struct Remembered {
     pub building: i32,
 }
 
+/// The remembered unit's class upgrade, in the units the threat map uses.
+#[derive(Clone, Copy)]
+pub(super) struct EnemyAttack {
+    pub attack: i32,
+    pub range: i32,
+}
+
 // A carcass can remain in the combat grid for gathering. Its attack stat survives
 // and its search timer can be zero, just like an active attacker.
 pub(super) fn active_threat(hp: i64, attack: f32, search_timer: i32) -> bool {

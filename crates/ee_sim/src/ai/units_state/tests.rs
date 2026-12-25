@@ -608,6 +608,41 @@ fn danger_scan_only_marks_a_populated_layer_used() {
 }
 
 #[test]
+fn friendly_influence_saturates_before_the_enemies_are_applied_once_in_order() {
+    let mut s = UnitsState { memory_ms: 100, ..UnitsState::default() };
+    let tile = [2, 2];
+    for (id, hp, seen, building) in [(5, 10, 1, 1), (2, 4, 150, 0), (3, 20, 100, 0), (4, 0, 0, 0)] {
+        s.memory.insert(id, Remembered { x: 2, y: 2, hp, seen, building, ..Default::default() });
+    }
+    let saved = s.save();
+    s.danger_begin(12, 4);
+    let mut upgrades = Vec::new();
+    s.danger_units(200, [(tile, 950_000_000), (tile, 900_000_000)], |r| {
+        upgrades.push(r.hp);
+        (r.hp > 0).then_some(EnemyAttack { attack: 20, range: 0 })
+    });
+    s.danger_spots_and_lost(200);
+    assert_eq!(upgrades, [4, 20, 0, 10]);
+    // Half the soldier, none of the expired one, all of the building.
+    assert_eq!(s.threat, [30, 30, 0]);
+    assert_eq!(s.influence[0], 1_000_000_000 - 240);
+    assert_eq!(s.save(), saved);
+    s.danger_begin(12, 4);
+    s.danger_units(220, [], |_| None);
+    assert_eq!((s.threat, s.influence), (vec![0; 3], vec![0; 3]));
+}
+
+#[test]
+fn weak_fading_threat_can_still_have_influence() {
+    let mut s = UnitsState { memory_ms: 100, ..UnitsState::default() };
+    s.memory.insert(1, Remembered { x: 2, y: 2, hp: 60, seen: 150, ..Default::default() });
+    s.danger_begin(4, 4);
+    s.danger_units(200, [], |_| Some(EnemyAttack { attack: 1, range: 0 }));
+    assert_eq!(s.threat, [0]);
+    assert_eq!(s.influence, [-30]);
+}
+
+#[test]
 fn danger_adds_saturate_and_cover_a_disc() {
     let mut s = UnitsState::default();
     s.danger_begin(40, 40);

@@ -3,9 +3,57 @@
 //! `MinQueue` (crate::order) pops them as `std::pop_heap` with `std::greater` did.
 
 use super::{
-    DangerMark, Layer, Remembered, RouteCosts, Trade, UnitsState, DANGER_CELL, INFLUENCE_SPREAD, LOST_MS, MAX_TRADES,
+    DangerMark, EnemyAttack, Layer, Remembered, RouteCosts, Trade, UnitsState, DANGER_CELL, INFLUENCE_SPREAD, LOST_MS,
+    MAX_TRADES,
 };
 use crate::units::uu_tiles::{wrapping_distance_squared, Tile, TileRect};
+
+/// Cell dimensions shared by the layers. Borrow each destination separately
+/// so the ordered enemy memory can stay in place throughout a scan.
+#[derive(Clone, Copy)]
+struct Grid {
+    width: i32,
+    height: i32,
+}
+
+impl Grid {
+    /// `EECPUnitsDangerAdd` includes cells whose centres are within half
+    /// a cell of the radius. Lua can supply coordinates outside the map.
+    fn danger_add(self, threat: &mut [i32], tile: Tile, range: i32, value: i32) {
+        let c = DANGER_CELL;
+        let [x0, y0] = tile.map(|p| (p.wrapping_sub(range) / c).max(0));
+        let [x1, y1] = tile.map(|p| p.wrapping_add(range) / c);
+        let radius = range.wrapping_add(c / 2);
+        let limit = radius.wrapping_mul(radius);
+        for cy in y0..=y1.min(self.height - 1) {
+            for cx in x0..=x1.min(self.width - 1) {
+                let center = [cx * c + c / 2, cy * c + c / 2];
+                if wrapping_distance_squared(center, tile) <= limit {
+                    let v = &mut threat[(cy * self.width + cx) as usize];
+                    *v = v.wrapping_add(value).min(30_000);
+                }
+            }
+        }
+    }
+
+    /// `EECPUnitsInfluenceAdd`.
+    fn influence_add(self, influence: &mut [i32], [x, y]: Tile, value: i32) {
+        let cx0 = x / DANGER_CELL;
+        let cy0 = y / DANGER_CELL;
+        let r = INFLUENCE_SPREAD;
+        for cy in cy0 - r..=cy0 + r {
+            for cx in cx0 - r..=cx0 + r {
+                if cx < 0 || cy < 0 || cx >= self.width || cy >= self.height {
+                    continue;
+                }
+                let d = (cx - cx0).abs().max((cy - cy0).abs());
+                let v = i64::from(value) * i64::from(r + 1 - d) / i64::from(r + 1);
+                let cell = &mut influence[(cy * self.width + cx) as usize];
+                *cell = (i64::from(*cell) + v).clamp(-1_000_000_000, 1_000_000_000) as i32;
+            }
+        }
+    }
+}
 
 impl UnitsState {
     /// `EECPUnitsTrade` credits only a victim on the map.
@@ -51,50 +99,12 @@ impl UnitsState {
         v[(cy * self.danger_w + cx) as usize]
     }
 
-    /// `EECPUnitsDangerAdd` includes cells whose centres are within half
-    /// a cell of the radius. Lua can supply coordinates outside the map.
-    pub fn danger_add(&mut self, tile: Tile, range: i32, value: i32) {
-        let c = DANGER_CELL;
-        let [x0, y0] = tile.map(|p| (p.wrapping_sub(range) / c).max(0));
-        let [x1, y1] = tile.map(|p| p.wrapping_add(range) / c);
-        let radius = range.wrapping_add(c / 2);
-        let limit = radius.wrapping_mul(radius);
-        for cy in y0..=y1.min(self.danger_h - 1) {
-            for cx in x0..=x1.min(self.danger_w - 1) {
-                let center = [cx * c + c / 2, cy * c + c / 2];
-                if wrapping_distance_squared(center, tile) <= limit {
-                    let v = &mut self.threat[(cy * self.danger_w + cx) as usize];
-                    *v = v.wrapping_add(value).min(30_000);
-                }
-            }
-        }
+    fn grid(&self) -> Grid {
+        Grid { width: self.danger_w, height: self.danger_h }
     }
 
-    /// `EECPUnitsInfluenceAdd`.
-    pub fn influence_add(&mut self, [x, y]: Tile, value: i32) {
-        let cx0 = x / DANGER_CELL;
-        let cy0 = y / DANGER_CELL;
-        let r = INFLUENCE_SPREAD;
-        for cy in cy0 - r..=cy0 + r {
-            for cx in cx0 - r..=cx0 + r {
-                if cx < 0 || cy < 0 || cx >= self.danger_w || cy >= self.danger_h {
-                    continue;
-                }
-                let dx = if cx > cx0 { cx - cx0 } else { cx0 - cx };
-                let dy = if cy > cy0 { cy - cy0 } else { cy0 - cy };
-                let d = if dx > dy { dx } else { dy };
-                let v = value as i64 * (r + 1 - d) as i64 / (r + 1) as i64;
-                let at = (cy * self.danger_w + cx) as usize;
-                let sum = self.influence[at] as i64 + v;
-                self.influence[at] = if sum > 1_000_000_000 {
-                    1_000_000_000
-                } else if sum < -1_000_000_000 {
-                    -1_000_000_000
-                } else {
-                    sum as i32
-                };
-            }
-        }
+    pub fn danger_add(&mut self, tile: Tile, range: i32, value: i32) {
+        self.grid().danger_add(&mut self.threat, tile, range, value);
     }
 
     /// `EECPUnitsDangerBuild`'s start: the layers sized for the map and the threat cleared.
@@ -105,21 +115,45 @@ impl UnitsState {
         self.threat.resize((self.danger_w * self.danger_h) as usize, 0);
     }
 
-    /// A remembered enemy's threat (`attack`: its owner's class upgrade's attack, `range` its floored range).
-    pub fn danger_remembered(&mut self, r: &Remembered, attack: i32, range: i32, now: i32) {
-        if attack <= 0 {
-            return;
+    /// Influence saturates at each step, so apply friendly units first and
+    /// enemies in memory order. Threats from units precede all hurt spots and
+    /// marks. Each enemy's upgrade is read only once for both layers.
+    pub(in crate::ai) fn danger_units(
+        &mut self,
+        now: i32,
+        friendly: impl IntoIterator<Item = (Tile, i32)>,
+        mut upgrade: impl FnMut(&Remembered) -> Option<EnemyAttack>,
+    ) {
+        let grid = self.grid();
+        self.influence.clear();
+        self.influence.resize(self.threat.len(), 0);
+        for (tile, strength) in friendly {
+            grid.influence_add(&mut self.influence, tile, strength);
         }
-        let range = range.wrapping_add(if r.building != 0 { 2 } else { 1 });
-        let age = now.wrapping_sub(r.seen);
-        let mut value = attack;
-        if r.building == 0 && age > 0 {
-            // a soldier seen a while ago counts less (none after memory_ms)
-            let ms = self.memory_ms;
-            value = attack.wrapping_mul(ms - age.min(ms)) / ms.max(1);
-        }
-        if value > 0 {
-            self.danger_add([r.x, r.y], range.max(2), value);
+        for r in self.memory.values() {
+            let Some(EnemyAttack { attack, range }) = upgrade(r) else { continue };
+            if attack <= 0 {
+                continue;
+            }
+            let tile = [r.x, r.y];
+            let age = now.wrapping_sub(r.seen);
+            let mut threat = attack;
+            let mut influence = r.hp.wrapping_mul(attack);
+            if r.building == 0 && age > 0 {
+                let left = self.memory_ms - age.min(self.memory_ms);
+                let duration = self.memory_ms.max(1);
+                // Threat multiplies in a signed word. Influence widens after
+                // hit points times attack, before applying the age factor.
+                threat = attack.wrapping_mul(left) / duration;
+                influence = (i64::from(influence) * i64::from(left) / i64::from(duration)) as i32;
+            }
+            if threat > 0 {
+                let reach = range.wrapping_add(if r.building != 0 { 2 } else { 1 });
+                grid.danger_add(&mut self.threat, tile, reach.max(2), threat);
+            }
+            if influence > 0 {
+                grid.influence_add(&mut self.influence, tile, -influence);
+            }
         }
     }
 
@@ -178,24 +212,6 @@ impl UnitsState {
                     *cell = if *cell + add > 30000 { 30000 } else { *cell + add };
                 }
             }
-        }
-        self.influence.clear();
-        self.influence.resize(n, 0);
-    }
-
-    /// A remembered enemy's weight on the influence layer (`attack` as in `danger_remembered`).
-    pub fn influence_remembered(&mut self, r: &Remembered, attack: i32, now: i32) {
-        if attack <= 0 {
-            return;
-        }
-        let age = now.wrapping_sub(r.seen);
-        let mut v = r.hp.wrapping_mul(attack);
-        if r.building == 0 && age > 0 {
-            let ms = self.memory_ms;
-            v = (v as i64 * (ms - if age < ms { age } else { ms }) as i64 / if ms > 0 { ms } else { 1 } as i64) as i32;
-        }
-        if v > 0 {
-            self.influence_add([r.x, r.y], -v);
         }
     }
 
