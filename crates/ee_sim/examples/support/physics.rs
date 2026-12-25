@@ -812,7 +812,7 @@ impl Driver {
     pub(super) fn restore(mut archive: Archive) -> Self {
         let driver = Self::new(1);
         let mut clock = EeUnitsPhysicsSaved::default();
-        physics_save::load(&mut archive, &mut clock, 0, 285).unwrap();
+        physics_save::load(&mut archive, &mut clock, ee_sim::save_versions::SaveVersion::minor(285)).unwrap();
         archive.read_float(&mut clock.shift_mode_clock).unwrap();
         archive.read_long(&mut clock.tick_random).unwrap();
         driver.store.update(|world| {

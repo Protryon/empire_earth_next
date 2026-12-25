@@ -6,9 +6,6 @@
 //!
 //! The helper's plain members from `time_of_day` to `using_carbon` are read in place ([`EePWorldHelperFields`]).
 
-// the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
-#![allow(clippy::absurd_extreme_comparisons)]
-
 use ee_base::fs::{self, Error, FsFile as _, FsWrite as _, GameFile, ResultCode as _};
 use ee_sim::ai::next_game::schedule;
 use ee_sim::astar::cm_file;
@@ -119,15 +116,13 @@ impl SavedWorld {
 /// state (from 0.254: world_save.rs), then the chat log and the main game form; the running state's error or the form's.
 pub(super) fn load(
     saved: &mut SavedWorld,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut GameFile,
     destination: super::persistent::LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
-    let _ = super::teams::load(std::sync::Arc::make_mut(&mut saved.teams), major, minor, file);
-    load_fields(&mut saved.fields, major, minor, file);
-    let version = SaveVersion::new(major, minor);
+    let _ = super::teams::load(std::sync::Arc::make_mut(&mut saved.teams), version, file);
+    load_fields(&mut saved.fields, version, file);
     if version.has(SaveFeature::LiveState) {
         let mut ctx = PwCtx::new(file, version, destination.owner);
         ctx.saved_game = matches!(destination.source, ee_sim::save_versions::LoadSource::SavedGame);
@@ -136,7 +131,7 @@ pub(super) fn load(
         saved.tile_types = ctx.tile_types;
     }
     chat_log_io(destination.owner, file, false);
-    main_form_io(&destination.owner.ui.blinking, file, major, minor, false)
+    main_form_io(&destination.owner.ui.blinking, file, version, false)
 }
 
 fn save_fields(f: EePWorldHelperFields, file: &mut GameFile) {
@@ -156,7 +151,7 @@ fn save_fields(f: EePWorldHelperFields, file: &mut GameFile) {
 }
 
 /// The helper's plain members as Load reads them (the Carbon flag from 0.239 on).
-fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: &mut GameFile) {
+fn load_fields(f: &mut EePWorldHelperFields, version: SaveVersion, file: &mut GameFile) {
     file.read_u32().store_in(&mut f.number_of_wonders_to_win);
     file.read_f32().store_in(&mut f.time_of_day);
     file.read_u8().map(|byte| byte as i8).store_in(&mut f.c36);
@@ -169,7 +164,7 @@ fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: &mut 
     file.read_bool().store_in(&mut f.cheats_enabled);
     file.read_i32().store_in(&mut f.town_id_counter);
     file.read_u16().store_in(&mut f.herd_id_counter);
-    if major <= 0 && minor < 0xef {
+    if version < SaveVersion::minor(239) {
         f.using_carbon = false;
     } else {
         file.read_bool().store_in(&mut f.using_carbon);
@@ -188,8 +183,7 @@ fn chat_log_io(_owner: &crate::sim_world::WorldCell, _file: &mut GameFile, _save
 fn main_form_io(
     blinking: &crate::ui_runtime::ui_posts::Blinking,
     file: &mut GameFile,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     save: bool,
 ) -> fs::Result<()> {
     #[cfg(not(test))]
@@ -198,14 +192,14 @@ fn main_form_io(
         Error::check(if save {
             crate::hud::hud_more::main_save(info, button, file)
         } else {
-            let result = crate::hud::hud_more::main_load(&mut info, &mut button, major, minor, file);
+            let result = crate::hud::hud_more::main_load(&mut info, &mut button, version, file);
             blinking.set(info, button);
             result
         })
     }
     #[cfg(test)]
     {
-        let _ = (blinking, file, major, minor, save);
+        let _ = (blinking, file, version, save);
         Ok(())
     }
 }
@@ -214,15 +208,13 @@ fn main_form_io(
 /// form; only the form's error.
 pub(super) fn save(
     saved: &SavedWorld,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     file: &mut GameFile,
     source: Option<&'static crate::sim_world::WorldCell>,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
     let _ = super::teams::save(&saved.teams, file);
     save_fields(saved.fields, file);
-    let version = SaveVersion::new(major, minor);
     if version.has(SaveFeature::LiveState) {
         let Some(source) = source else {
             return Err(Error::Failed);
@@ -237,7 +229,7 @@ pub(super) fn save(
         return Err(Error::Failed);
     };
     chat_log_io(source, file, true);
-    main_form_io(&source.ui.blinking, file, major, minor, true)
+    main_form_io(&source.ui.blinking, file, version, true)
 }
 
 /// Install world settings now. Teams travel with the launch until startup
@@ -876,7 +868,7 @@ mod tests {
         for minor in [238, 239] {
             memory.with_state(|f| f.set_position(0, 0).unwrap());
             let mut loaded = EePWorldHelperFields::default();
-            load_fields(&mut loaded, 0, minor, memory.file());
+            load_fields(&mut loaded, SaveVersion::minor(minor), memory.file());
             assert_eq!(loaded, EePWorldHelperFields { using_carbon: minor >= 239, ..fields });
         }
     }

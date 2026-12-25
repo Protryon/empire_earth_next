@@ -7,6 +7,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
 use ee_sim::units::map_save::{map_load, map_save, GridHeader, MapChange, MapIo, MapRecords};
 
@@ -392,20 +393,12 @@ struct MapTransfer<'f> {
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
     file: &'f mut GameFile,
-    major: u32,
-    minor: u32,
     default: Option<super::db_media::TerrainIndex>,
     terrain: Option<super::db_media::TerrainIndex>,
 }
 
-fn context<'f>(
-    owner: &'static crate::sim_world::WorldCell,
-    map: MapHandle,
-    file: &'f mut GameFile,
-    major: u32,
-    minor: u32,
-) -> MapTransfer<'f> {
-    MapTransfer { owner, map, file, major, minor, default: None, terrain: None }
+fn context<'f>(owner: &'static crate::sim_world::WorldCell, map: MapHandle, file: &'f mut GameFile) -> MapTransfer<'f> {
+    MapTransfer { owner, map, file, default: None, terrain: None }
 }
 
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
@@ -413,12 +406,11 @@ pub fn load(
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
     file: &mut GameFile,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     sim_world: &mut ee_sim::World,
 ) -> ee_base::fs::Result<()> {
-    let mut c = context(owner, map, file, major, minor);
-    map_load(&mut c, major, minor, sim_world)
+    let mut c = context(owner, map, file);
+    map_load(&mut c, version, sim_world)
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
@@ -426,11 +418,9 @@ pub fn save(
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
     file: &mut GameFile,
-    major: u32,
-    minor: u32,
     sim_world: &ee_sim::World,
 ) -> ee_base::fs::Result<()> {
-    let mut c = context(owner, map, file, major, minor);
+    let mut c = context(owner, map, file);
     map_save(&mut c, sim_world)
 }
 
@@ -461,10 +451,9 @@ impl MapIo for MapTransfer<'_> {
     fn create_map(&mut self, GridHeader { width, height, players }: GridHeader, sim_world: &mut ee_sim::World) {
         super::map::rts_create(self.owner, self.map, width, height, players, false, sim_world);
     }
-    fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, sim_world: &mut ee_sim::World) {
+    fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, version: SaveVersion, sim_world: &mut ee_sim::World) {
         let idx = if present {
-            let tile =
-                super::map::map_load_tile(self.owner, self.map, (self.major, self.minor), self.file, [x, y], sim_world);
+            let tile = super::map::map_load_tile(self.owner, self.map, version, self.file, [x, y], sim_world);
             super::global_objects::with_map(self.map, |m| m.array_index_of_handle(tile), sim_world)
         } else {
             None
@@ -535,8 +524,8 @@ mod tests {
     fn map_transfers_start_without_a_prior_terrain_selection() {
         let map = MapHandle::from_raw(3).unwrap();
         let mut file = super::super::persistent::MemFile::new(64, 1);
-        let c = context(crate::sim_world::cell(), map, file.file(), 0, 239);
-        assert_eq!((c.map, c.major, c.minor), (map, 0, 239));
+        let c = context(crate::sim_world::cell(), map, file.file());
+        assert_eq!(c.map, map);
         assert!(c.default.is_none() && c.terrain.is_none());
     }
 }

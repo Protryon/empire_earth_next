@@ -3,6 +3,7 @@
 //! EECL v1 stores every word little-endian and each flag as zero or one.
 //! Host presentation time and stream observers belong to the receiver.
 use super::{ClockState, EeUnitsPhysicsSaved};
+use crate::save_versions::SaveVersion;
 use crate::World;
 
 const MAGIC: &[u8] = b"EECL\x01";
@@ -238,11 +239,16 @@ impl World {
     /// Return all eight transport counters for the caller's role. As in a
     /// game load, fields absent from the legacy record retain their setup
     /// values. The entire chunk is checked before applying the new clock.
-    pub fn restore_native_clock(&mut self, multiplayer: &[u8], speed: f32) -> Result<[u32; 8], &'static str> {
+    pub fn restore_native_clock(
+        &mut self,
+        multiplayer: &[u8],
+        speed: f32,
+        version: SaveVersion,
+    ) -> Result<[u32; 8], &'static str> {
         self.check_pending_load()?;
         let mut input = Multiplayer { fields: crate::units::save_prim::NativeFields(multiplayer), seed: 0 };
         let mut saved = self.saved_physics();
-        if super::load(&mut input, &mut saved, 0, 250).is_err() {
+        if super::load(&mut input, &mut saved, version).is_err() {
             return Err("invalid native physics record");
         }
         let mut counters = [0; 8];
