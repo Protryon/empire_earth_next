@@ -834,7 +834,7 @@ fn fill_doppelganger_object(
     let scale = class.scale;
     let id = super::unit_id(unit, sim_world) as i32;
     let size = class.tile_size;
-    let place = capture::object_place(id, size, x, y);
+    let place = capture::object_place(id, size, [x, y]);
     let z = terrain_in(sim_world).mesh_z(place.0, place.1);
     let t = placed(info.yaw, place.0, place.1, z);
     let Some(graphic) = Gobj::of(owner.shared().graphics.active(), image.model) else { return };

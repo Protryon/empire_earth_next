@@ -172,7 +172,7 @@ fn scene_replays_the_cpp() {
             "O" | "P" => {
                 let n_ = |i: usize| w[i].parse::<i32>().unwrap();
                 let (id, size, x, y, start, sway) = (n_(1), n_(2), n_(3), n_(4), f(w[5]), w[6].parse::<u32>().unwrap());
-                let (px, py) = object_place(id, size, x, y);
+                let (px, py) = object_place(id, size, [x, y]);
                 // FillObject scales its stats' size by the jitter, the remembered copy the jitter by the scale (the same product)
                 let scale = start * object_scale(id);
                 let got = [px, py, scale, sway_fraction(sway, id)].map(b).join(" ");

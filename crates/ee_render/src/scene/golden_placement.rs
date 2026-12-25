@@ -110,7 +110,7 @@ fn placement_matches_the_cpp_golden() {
             if land {
                 log.t("white fogoff R59 1 0 R62 p 0 R64 2 0 R65 1 0");
                 let mut batch = 0usize;
-                for l in placement_lines(&vp, ortho, size, tile_x, tile_y, &heights, &usable) {
+                placement_lines(&vp, ortho, size, [tile_x, tile_y], &heights, &usable, |l| {
                     let colour = if l.blocked { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
                     vertex(&mut log, "T", batch, 0, &[u, 0.0]);
                     vertex(&mut log, "T", batch, 1, &[u + 3.0, 0.0]);
@@ -123,7 +123,7 @@ fn placement_matches_the_cpp_golden() {
                         log.t("R20 lines 0 64 0");
                         batch = 0;
                     }
-                }
+                });
                 if batch > 0 {
                     log.t("R20 lines 0");
                     log.i(batch as i64);
