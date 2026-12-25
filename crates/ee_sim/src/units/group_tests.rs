@@ -84,10 +84,13 @@ fn command_target_requires_the_id_bucket_and_checks_the_targets_stance() {
     use crate::units::players::PlayerRecord;
     let mut world = crate::World::new();
     let id = 0x0200_0001;
-    let mut target = PlayerRecord { id: 2, ..Default::default() };
+    let mut target = PlayerRecord { id: crate::ids::RecordedPlayer::from_record(2), ..Default::default() };
     target.enemies[1] = 1;
     world.unit_players.set(PlayerHandle::fixture(22), target);
-    world.unit_players.set(PlayerHandle::fixture(11), PlayerRecord { id: 1, ..Default::default() });
+    world.unit_players.set(
+        PlayerHandle::fixture(11),
+        PlayerRecord { id: crate::ids::RecordedPlayer::from_record(1), ..Default::default() },
+    );
     crate::units::store::stage(
         &mut world,
         EeUnitRecord { id, owner: 2, player: Some(PlayerHandle::fixture(22)), ..Default::default() },

@@ -6,7 +6,7 @@
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::ids::{ClassId, FamilyId};
-use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, RecordedPlayer, StatsHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
@@ -115,12 +115,7 @@ pub enum StoredComplex {
     Other,
 }
 
-/// A player object's diplomacy table: `player_id` and `enemies` (the 17 ids).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeCombatStoredPlayer {
-    pub id: u32,
-    pub enemies: [u32; 17],
-}
+pub use crate::units::players::PlayerRecord as EeCombatStoredPlayer;
 
 /// The record of a unit object in `w` (`None` without one; in unit tests checks the fixture's overrides first).
 pub fn unit_of_in(w: &crate::World, object: Option<UnitHandle>) -> Option<EeCombatStoredUnit> {
@@ -195,10 +190,9 @@ pub fn player_of_in(w: &crate::World, player: Option<PlayerHandle>) -> Option<Ee
         return Some(p);
     }
     if let Some(p) = w.unit_players.get(player) {
-        return Some(EeCombatStoredPlayer { id: p.id, enemies: p.enemies });
+        return Some(*p);
     }
-    let pl = w.player_by_handle(player)?;
-    Some(EeCombatStoredPlayer { id: pl.raw_id(), enemies: pl.saved.enemies })
+    w.player_by_handle(player).map(EeCombatStoredPlayer::from)
 }
 
 /// The stats record of a stats object (`EEUnitClassUpgrade*` handle) in `w` (`None` without one).
@@ -228,9 +222,14 @@ pub fn unit_stats_in(w: &crate::World, object: Option<UnitHandle>) -> Option<EeC
     unit_of_in(w, object).and_then(|r| stats_of_in(w, r.stats))
 }
 
-/// `enemies[other] != 0` of the player object in `w` (false without its table).
-fn at_war_in(w: &crate::World, player: Option<PlayerHandle>, other: u32) -> bool {
-    player_of_in(w, player).and_then(|p| p.enemies.get(other as usize).copied()).is_some_and(|e| e != 0)
+/// Combat reads the stance toward Nature when the other player is missing.
+/// A recorded number outside the table has no stance at all.
+pub(super) fn player_number_in(w: &crate::World, player: Option<PlayerHandle>) -> RecordedPlayer {
+    player_of_in(w, player).map_or(PlayerId::GAIA.into(), |p| p.id)
+}
+
+pub(super) fn at_war_in(w: &crate::World, player: Option<PlayerHandle>, other: RecordedPlayer) -> bool {
+    player_of_in(w, player).is_some_and(|p| p.at_war(other))
 }
 
 /// `EECombatFillCondition`'s store part: the record zeroed, then the unit's and the target's (`target`; its complex
@@ -284,8 +283,8 @@ pub fn fill_condition(
     if t.player.is_some() && u.player.is_some() {
         let (own, other) =
             (player_of_in(w, u.player).unwrap_or_default(), player_of_in(w, t.player).unwrap_or_default());
-        i.target_enemy = i32::from(at_war_in(w, u.player, other.id));
-        i.target_enemy_of = i32::from(at_war_in(w, t.player, own.id));
+        i.target_enemy = i32::from(own.at_war(other.id));
+        i.target_enemy_of = i32::from(other.at_war(own.id));
     }
     if t.unit_type.is_some() {
         i.target_cloak_radius = t.cloak_radius;
@@ -334,8 +333,8 @@ pub fn fill_heal_work(
     i.max_hp = stats_of_in(w, t.stats).map_or(0, |s| s.max_hit_points);
     i.same_player = i32::from(u.player == t.player);
     if i.same_player == 0 && t.player.is_some() && u.player.is_some() {
-        let own = player_of_in(w, u.player).unwrap_or_default();
-        i.target_enemy_of = i32::from(at_war_in(w, t.player, own.id));
+        let own = player_number_in(w, u.player);
+        i.target_enemy_of = i32::from(at_war_in(w, t.player, own));
     }
 }
 

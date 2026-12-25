@@ -3,7 +3,7 @@
 
 use super::leaves::{sight_in, Sight};
 use super::store::{player_of_in, stats_of_in, unit_of_in};
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use crate::units::step::FinalRelease;
 use crate::world::UnitView;
@@ -66,7 +66,7 @@ impl Retaliation {
     /// not call allies against nature, and nature never calls for help.
     fn recruit_for(self, world: &World) -> Option<PlayerHandle> {
         let caller = unit_of_in(world, self.unit)?;
-        if player_of_in(world, caller.player)?.id == 0 {
+        if player_of_in(world, caller.player)?.id == PlayerId::GAIA.into() {
             return None;
         }
         if matches!(
@@ -74,7 +74,7 @@ impl Retaliation {
             Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
         ) {
             let other = unit_of_in(world, self.target)?;
-            if player_of_in(world, other.player)?.id == 0 {
+            if player_of_in(world, other.player)?.id == PlayerId::GAIA.into() {
                 return None;
             }
         }

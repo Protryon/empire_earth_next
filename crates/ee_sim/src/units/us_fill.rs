@@ -63,9 +63,7 @@ pub(super) fn clear_player(world: &mut crate::World, player: PlayerHandle) -> u3
 }
 
 pub(super) fn publish_player(world: &mut crate::World, player: PlayerHandle) {
-    let record = world.player_by_handle(player).map_or_else(Default::default, |p| {
-        crate::units::players::PlayerRecord { id: p.raw_id(), enemies: p.saved.enemies }
-    });
+    let record = world.player_by_handle(player).map(crate::units::players::PlayerRecord::from).unwrap_or_default();
     world.unit_players.set(player, record);
 }
 

@@ -5,7 +5,6 @@ use super::reads::{EeCombatQueryHost, QueryHost, Stored};
 use super::store;
 use super::world::EeCombatWorldHost;
 #[cfg(test)]
-#[cfg(test)]
 use crate::ids::ClassId;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
@@ -189,8 +188,8 @@ query_reads! {
         Attack attack_strength(object:Option<UnitHandle>) -> f32 |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(0.0,|s|f32::from_bits(s.attack)));
         ReloadTime reload_time(object:Option<UnitHandle>) -> i32 |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(0,|s|s.reload_time));
         Armor armor(object:Option<UnitHandle>, weapon:i32) -> f32 |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(0.0,|s|f32::from_bits(s.armor.get(weapon as usize).copied().unwrap_or(0))));
-        PlayerId player_id(player:Option<PlayerHandle>) -> u32 |w| store::player_of_in(w,player).map(|p|p.id);
-        Enemy is_enemy(player:Option<PlayerHandle>, other:u32) -> bool |w| store::player_of_in(w,player)?.enemies.get(other as usize).map(|&v|v!=0);
+        PlayerId player_id(player:Option<PlayerHandle>) -> u32 |w| store::player_of_in(w,player).map(|p|p.id.number());
+        Enemy is_enemy(player:Option<PlayerHandle>, other:u32) -> bool |w| store::player_of_in(w,player)?.stance(crate::ids::RecordedPlayer::from_record(other)).map(|v|v!=0);
     }
     direct {
         #[cfg(test)] Model has_model(object:Option<UnitHandle>) -> bool;
