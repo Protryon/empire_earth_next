@@ -211,7 +211,7 @@ const AXIS_Y: u32 = 1;
 const AXIS_Z: u32 = 2;
 
 /// `RTSMouse::Update`: the pointer moved by the raw axes (scaled by bounds over desktop, sensitivity and the
-/// smallest move seen: gfx mouse.rs) unless frozen; the wheel read (0 without one). A new smallest move is reported
+/// smallest move seen: mouse.rs) unless frozen; the wheel read (0 without one). A new smallest move is reported
 /// through `debug_out` (`!MinXValue now %ld`). `read` brings the device's motion up to date first.
 pub fn update<I: MouseInput>(
     mouse: &EeRtsMouseFields,

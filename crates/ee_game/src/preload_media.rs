@@ -20,8 +20,8 @@ use ee_sim::ids::{GraphicObjectHandle, SoundInstanceHandle, SoundObjectHandle};
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
 use ee_data::tables::EeDataSoundFields;
-use ee_render::gfx::gobj_media::{self, GraphicMedia, GraphicMediaLoader, LoadedGraphic};
 use ee_render::renderer::textures::TextureLibrary;
+use ee_render::scene::gobj_media::{self, GraphicMedia, GraphicMediaLoader, LoadedGraphic};
 
 #[cfg(test)]
 use ee_sim::geom::graphic::Tags;
@@ -237,8 +237,8 @@ impl Loader {
 }
 
 impl Loader {
-    fn host(&self) -> gobj_media::EeGfxGobjHost<'_> {
-        gobj_media::EeGfxGobjHost {
+    fn host(&self) -> gobj_media::GobjHost<'_> {
+        gobj_media::GobjHost {
             textures: &self.media.textures,
             load_texture: TextureLibrary::load,
             release_texture: TextureLibrary::release,
@@ -264,7 +264,7 @@ impl GraphicMediaLoader for Loader {
         {
             let data_path = crate::gamecpp::startup::data_path();
             let host = self.host();
-            let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
+            let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::GobjLoad {
                 data_path: data_path.as_deref(),
                 pixel_depth: p.texture_bit_depth as u32,
                 mip_levels_to_drop: p.mip_levels_to_drop as u32,

@@ -4,7 +4,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::gfx::effect_reads::Gobj;
+use crate::effects::reads::Gobj;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::ids::ClassId;
@@ -150,7 +150,7 @@ pub struct RenderGhost {
 #[derive(Clone, Debug, Default)]
 pub struct ListLine {
     pub points: Vec<[f32; 4]>,
-    pub texture: crate::gfx::raster::EeGfxTexture,
+    pub texture: crate::scene::draw_names::DrawnTexture,
     pub width: f32,
 }
 

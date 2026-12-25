@@ -919,7 +919,7 @@ pub(super) fn end_sweep(
         // the 3D effects' sweep alone (the game's own records held since its start)
         recording.hold(false);
         if let Some(manager) = crate::gamecpp::fx_world::current(owner, sim_world) {
-            ee_render::gfx::effect_sweep::sweep(&manager, token, sim_world);
+            ee_render::effects::sweep::sweep(&manager, token, sim_world);
         }
         recording.flush_combat();
         recording.close();

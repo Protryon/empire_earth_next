@@ -17,7 +17,7 @@ const SCALE_STEP: f32 = 0.025;
 /// The ring's segments.
 const RING_SEGMENTS: f32 = 50.0;
 /// The ring's points: 50 and the first again.
-pub(crate) const EE_GFX_RING_POINTS: usize = 0x33;
+pub(crate) const RING_POINTS: usize = 0x33;
 
 /// A map object's place: off its tiles' centre by an eighth of its size in x by `id % 3` and in y by `id / 3 % 3`.
 pub fn object_place(id: i32, size: i32, tile_x: i32, tile_y: i32) -> (f32, f32) {
@@ -80,13 +80,8 @@ impl GroundHeights for &ee_sim::terrain::TerrainField {
 
 /// `DrawGroundCircle`'s points around (`x`, `y`): 50 on the ground (0 off the map and under the sea), the first again,
 /// and the strip's width (the sine of a segment times the radius).
-pub fn ground_circle<G: GroundHeights>(
-    g: &mut G,
-    x: f32,
-    y: f32,
-    radius: f32,
-) -> ([Ge3DPoint; EE_GFX_RING_POINTS], f32) {
-    let mut points = [Ge3DPoint::default(); EE_GFX_RING_POINTS];
+pub fn ground_circle<G: GroundHeights>(g: &mut G, x: f32, y: f32, radius: f32) -> ([Ge3DPoint; RING_POINTS], f32) {
+    let mut points = [Ge3DPoint::default(); RING_POINTS];
     let width = um::um_sin(6.2831855 / RING_SEGMENTS) * radius;
     for (i, p) in points.iter_mut().enumerate().take(0x32) {
         let angle = i as u32 as f32 / RING_SEGMENTS * 6.2831855 - 3.1415927;

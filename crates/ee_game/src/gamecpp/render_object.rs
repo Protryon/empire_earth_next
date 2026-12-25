@@ -2,7 +2,7 @@
 //! (FillRenderLists: the visible tiles' units, map objects and remembered ones, the ghost units, the music and the
 //! ambient sounds), the scene's clocks, fade, letterbox, camera and time-of-day lights (Fn10C036), the terrain pass's
 //! set-up (Fn10E8D1), the effects' rows, the lighting set-ups' rasterizer calls, the scene's start and release, the
-//! render objects' posts, and the fill host's longer answers. The arithmetic is ee_render's (gfx/scene.rs, capture.rs,
+//! render objects' posts, and the fill host's longer answers. The arithmetic is ee_render's (scene.rs, capture.rs,
 //! fill.rs, lighting.rs).
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
@@ -16,18 +16,18 @@ use std::sync::atomic::Ordering;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
+use ee_render::effects::reads::Gobj;
 use ee_render::frame::capture;
-use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost, HiddenUnits};
+use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, FillFrame, FillHost, HiddenUnits};
 use ee_render::frame::game_scene::{GameScene, SceneEnvironment};
 use ee_render::frame::render_lists::{FrameLists, Layer, ListLine, RenderGhost, RenderObject, RenderUnit, UnitSlot};
-use ee_render::frame::scene::{self, EeGfxSceneClocks};
+use ee_render::frame::scene::{self, SceneClocks};
 use ee_render::frame::walk::{DrawnHost, MAX_OBJECTS, MAX_UNITS};
-use ee_render::gfx::effect_reads::Gobj;
-use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::models::AddressMode;
 use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::{AnimatedTextureId, TextureStage};
+use ee_render::scene::draw_names::TextureLoading;
+use ee_render::scene::quads::GeColor;
 
 use super::map::terrain_in;
 use super::records::{dop, read_unit_in, UnitKey};
@@ -133,7 +133,7 @@ struct FillScene {
     sway: u32,
     grid_phase: f32,
     /// the area effects' ring, which the ground circles use too
-    area_effect: ee_render::gfx::raster::EeGfxTexture,
+    area_effect: ee_render::scene::draw_names::DrawnTexture,
 }
 
 impl FillScene {
@@ -154,11 +154,11 @@ fn now() -> u32 {
     ee_base::time::current_time() as u32
 }
 
-fn color(c: [f32; 3]) -> EeGfxColor {
-    EeGfxColor { red: c[0], green: c[1], blue: c[2] }
+fn color(c: [f32; 3]) -> GeColor {
+    GeColor { red: c[0], green: c[1], blue: c[2] }
 }
 
-fn rgb(c: EeGfxColor) -> [f32; 3] {
+fn rgb(c: GeColor) -> [f32; 3] {
     [c.red, c.green, c.blue]
 }
 
@@ -272,11 +272,8 @@ pub fn frame_clocks_and_camera(
             g.renderer().game_scene_mut();
         frame.scene_last = Some(now);
         env.wind_speed = wind;
-        let mut clocks = EeGfxSceneClocks {
-            grid_phase: frame.grid_phase,
-            water_phase: env.water_phase,
-            cloud_offset: env.cloud_offset,
-        };
+        let mut clocks =
+            SceneClocks { grid_phase: frame.grid_phase, water_phase: env.water_phase, cloud_offset: env.cloud_offset };
         scene::step_clocks(&mut clocks, elapsed, env.wind_speed);
         env.water_phase = clocks.water_phase;
         env.cloud_offset = clocks.cloud_offset;
@@ -398,7 +395,7 @@ pub fn terrain_setup(
 /// LoadCliffTextures: the space-cliff and cliff-edge textures loaded (16 bits with alpha and MIP
 /// levels, modulated; the renderer's: R4.5b step 5 part 2).
 fn load_cliff_textures(library: &ee_render::renderer::textures::TextureLibrary) -> Vec<Option<AnimatedTextureId>> {
-    let load = EeGfxTextureLoad {
+    let load = TextureLoading {
         request: TextureRequest {
             pixel_depth: 16,
             has_alpha: true,
@@ -412,7 +409,7 @@ fn load_cliff_textures(library: &ee_render::renderer::textures::TextureLibrary) 
     RO_CLIFF_TEXTURES.map(|name| library.load(&name.to_string_lossy(), &load)).into()
 }
 
-/// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs),
+/// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effects/effect.rs),
 /// in the graphics system the caller holds (`g`).
 pub fn queue_effects(
     g: &mut ee_render::renderer::system::System,
@@ -426,8 +423,8 @@ pub fn queue_effects(
     let graphics = owner.graphics();
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let token =
-            ee_render::gfx::effect_reads::EffectScope { graphics: &graphics, world: scope.token(), session: resources };
-        ee_render::gfx::effect_obj::queues_fill(g, token, &rows, sim_world)
+            ee_render::effects::reads::EffectScope { graphics: &graphics, world: scope.token(), session: resources };
+        ee_render::effects::effect::queues_fill(g, token, &rows, sim_world)
     });
 }
 
@@ -435,7 +432,7 @@ pub fn queue_effects(
 
 /// The sky's lights for the wgpu sky pass: the light fade and the clouds' colour.
 #[cfg(not(test))]
-pub(crate) fn sky_lights(scene: &GameScene) -> (f32, EeGfxColor) {
+pub(crate) fn sky_lights(scene: &GameScene) -> (f32, GeColor) {
     (scene.environment.fade.light_fade, color(scene.environment.env.cloud_color))
 }
 
@@ -517,7 +514,7 @@ impl FillHost for GameFill<'_> {
     fn physical_frame(&mut self, unit: UnitId) -> u32 {
         self.complex_rec(unit).physical_model.frame as u32
     }
-    fn tint(&mut self, unit: UnitId) -> EeGfxColor {
+    fn tint(&mut self, unit: UnitId) -> GeColor {
         let mc = self.complex_rec(unit).complex.color;
         color([mc.red, mc.green, mc.blue])
     }
@@ -634,8 +631,8 @@ fn fill_frame(
     sim_world: &ee_sim::World,
     camera: &ee_render::camera::GameCamera,
     info: &FrameInfo<'_>,
-) -> EeGfxFillFrame {
-    EeGfxFillFrame {
+) -> FillFrame {
+    FillFrame {
         yaw: info.yaw,
         free_camera: camera.free(),
         sway_clock: info.scene.sway,

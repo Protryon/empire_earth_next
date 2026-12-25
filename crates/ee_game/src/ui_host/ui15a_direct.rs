@@ -587,9 +587,11 @@ pub(crate) fn delete_unit(unit: UnitHandle, sim_world: &mut ee_sim::World) {
 
 /// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
-pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics) -> ee_render::gfx::raster::EeGfxModel {
+pub(crate) fn arrow_mesh_model(
+    graphics: &ee_render::renderer::system::Graphics,
+) -> ee_render::scene::draw_names::DrawnModel {
     use ee_render::renderer::built_models::ModelCounts;
-    let build = |x: &mut ee_render::gfx::draw_list::DrawList| {
+    let build = |x: &mut ee_render::scene::draw_list::DrawList| {
         let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "Unit Direction Model", 1);
         let (vertices, triangles) = crate::input::command_units_calls::arrow_mesh();
         x.store_mesh(model, &vertices, &triangles);

@@ -1,7 +1,7 @@
 //! The chunks of a saved game and their typed I/O. File tags and scalar widths follow the existing save format. A save
 //! owns the list of its chunks, a load one chunk at a time, so nothing here is shared or locked.
 
-use ee_render::gfx::effect_state::SaveVersion;
+use ee_render::effects::state::SaveVersion;
 use ee_sim::ids::{EffectManagerHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::world::game_hooks::SharedWorld;

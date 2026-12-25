@@ -2,7 +2,7 @@
 
 use crate::app::camera::*;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
-use ee_render::view::camera_math::EeGfxEdgePlanes;
+use ee_render::view::camera_math::EdgePlanes;
 use ee_sim::ids::SavedUnitId;
 use std::collections::BTreeMap;
 
@@ -104,10 +104,10 @@ impl CameraHost for World {
     fn mesh_z(&mut self, _x: f32, _y: f32, _sim_world: &ee_sim::World) -> f32 {
         1.0
     }
-    fn edge_planes(&mut self, _sim_world: &ee_sim::World) -> EeGfxEdgePlanes {
+    fn edge_planes(&mut self, _sim_world: &ee_sim::World) -> EdgePlanes {
         let plane =
             |px, py, nx, ny| Ge3DPlane { point: Ge3DPoint::new(px, py, 0.0), normal: GeVector::new(nx, ny, 0.0) };
-        EeGfxEdgePlanes {
+        EdgePlanes {
             front: plane(0.0, 0.0, 0.0, 1.0),
             back: plane(0.0, 10.0, 0.0, -1.0),
             left: plane(0.0, 0.0, 1.0, 0.0),
@@ -384,7 +384,7 @@ fn dereference_callbacks_release_each_reference_once_even_when_changing_target()
         fn mesh_z(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> f32 {
             self.inner.mesh_z(x, y, sim_world)
         }
-        fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EeGfxEdgePlanes {
+        fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EdgePlanes {
             self.inner.edge_planes(sim_world)
         }
         fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {

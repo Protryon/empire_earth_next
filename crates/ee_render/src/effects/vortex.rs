@@ -1,0 +1,133 @@
+//! The 2D vortex (kind 0x31): the graphic object's own model spun at a point, its orbiting parts (`orbit.rs`;
+//! only a loaded effect has them, as in the original) at the angles the draw keeps, all 0.
+
+use crate::effects::draw::{EffectPictures, EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, OrbitalHost, PlaceHost};
+use crate::effects::record::VortexState;
+use ee_base::fs::{FileIo, Result};
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
+
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
+use crate::effects::orbit::{orbitals, turn_orbitals};
+use crate::effects::state::{EffectOf, OpResult, Stop};
+use crate::scene::draw_list::DrawList;
+
+/// What the vortex asks.
+pub trait VortexHost: EffectHost + PlaceHost + OrbitalHost {
+    fn has_complex(&mut self) -> bool;
+}
+
+/// The vortex's virtuals.
+pub fn vortex<H: VortexHost>(op: EffectOp, r: &mut EffectOf<'_, VortexState>, g: &GraphicFacts, h: &mut H) -> OpResult {
+    match op {
+        // at the point: age 0, frame 0, no orbitals
+        EffectOp::Start(EffectStart::At(at)) => {
+            r.base.position = at;
+            h.move_to_position(r.base);
+            Ok(())
+        }
+        // the media at age 0 and spin 0.1; the radius
+        EffectOp::SetUp => {
+            let media = h.load_media();
+            {
+                let s = &mut r.own.sprite;
+                s.age = 0.0;
+                s.angle = 0.1;
+                s.draw_angle = 0.1;
+                r.base.bounding_radius = g.size;
+            }
+            Ok(media?)
+        }
+        // the frame, age, spin and position for the draw, the units' queue
+        EffectOp::Queue => {
+            h.base_queue(r.base)?;
+            {
+                let s = &mut r.own.sprite;
+                s.draw_frame = s.frame;
+                s.draw_age = s.age;
+                s.draw_angle = s.angle;
+                s.draw_position = r.base.position;
+            }
+            h.queue(EffectQueue::of(r.base.kind));
+            Ok(())
+        }
+        // ages and spins; follows a unit with a complex unit; the orbitals turn; ends once over
+        EffectOp::Step => {
+            let &GraphicFacts { param1: spin, .. } = g;
+            let age = {
+                let s = &mut r.own.sprite;
+                s.age += g.tick_time / g.duration as f32;
+                s.angle += spin * g.tick_time;
+                if s.angle > 1.0 {
+                    s.angle -= 1.0;
+                }
+                s.age
+            };
+            if !(age <= 1.0) {
+                return Err(Stop::Ended);
+            }
+            if g.has_unit && h.has_complex() {
+                let l = h.unit_location();
+                r.base.position = Ge3DPoint { x: l.m[0][3], y: l.m[1][3], z: l.m[2][3] };
+                h.move_to_position(r.base);
+            }
+            let count = r.own.orbit.count;
+            for i in 0..count.max(0) as usize {
+                orbitals(&mut r.own.orbit).list[i].update(g.tick_seconds);
+            }
+            Ok(())
+        }
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
+    }
+}
+
+/// `Load` (the media, the graphic's orbitals copied, the age and spin) or `Save` after
+/// `EEEffect2D`'s.
+pub fn vortex_file<H: VortexHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, VortexState>,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
+    if load {
+        let _ = h.load_media();
+        let count = h.orbital_count();
+        r.own.orbit.count = count as i32;
+        let o = orbitals(&mut r.own.orbit);
+        o.angles.resize(count as usize, 0.0);
+        for i in 0..count {
+            o.list.push(h.orbital(i));
+        }
+        r.own.sprite.age = f.read_f32()?;
+        r.own.sprite.angle = f.read_f32()?;
+        Ok(())
+    } else {
+        f.write_f32(r.own.sprite.age)?;
+        f.write_f32(r.own.sprite.angle)
+    }
+}
+
+/// The vortex: its model with its parts turned, blended, fading over the last tenth of its age.
+pub(crate) fn draw(r: Shown<'_, VortexState>, g: &GraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let model = pictures.model();
+    x.look(Look::SOLID, g);
+    let s = r.own.sprite;
+    let mut t = GeTransformation::IDENTITY;
+    t.m[0][3] = s.draw_position.x;
+    t.m[1][3] = s.draw_position.y;
+    t.m[2][3] = s.draw_position.z + 0.2;
+    x.model_transform(model, &t);
+    x.model_frame(model, s.draw_frame);
+    x.model_scale(model, g.size);
+    turn_orbitals(&r.own.orbit, pictures, x);
+    let texture = pictures.texture(0);
+    x.model_texture(model, texture);
+    if s.draw_age >= 0.9 {
+        x.model_opacity(model, (1.0 - s.draw_age) * 10.0);
+    }
+    x.model_draw(model, 1.0);
+}
+
+#[cfg(test)]
+#[path = "vortex_tests.rs"]
+mod tests;

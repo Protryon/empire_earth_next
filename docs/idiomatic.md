@@ -45,7 +45,7 @@ The other crates have none. Pull requests run `--ratchet`: no count of a crate m
 | --- | ---: | --- |
 | `ee_sim` | 569,912 | Typed arenas and handles, a borrowed `World` passed down. Field names are the C++'s in many records |
 | `ee_game` | 289,114 | Typed hosts for the screens. Numbers are left in the HUD, the menus and the test drivers |
-| `ee_render` | 76,416 | One renderer that owns its state (`renderer/`), and the effects (`gfx/`), which still have the old structure |
+| `ee_render` | 76,416 | One renderer that owns its state (`renderer/`), the draws of the 3D scene (`scene/`), and the effects (`effects/`), which still have the old structure |
 | `ee_base` | 38,169 | Mostly idiomatic. Half of the workspace's unsafe blocks: calls of the operating system |
 | `ee_data` | 17,902 | Records with a fixed layout beside Rust conversion code |
 | `ee_net` | 15,915 | Typed handles and hosts, `Result` for every status |

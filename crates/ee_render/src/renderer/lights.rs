@@ -1,5 +1,5 @@
 //! The 3D scene's one light, the sun: its colour, intensity and direction as the lighting set-ups
-//! (`gfx::lighting`) leave them, and what the model and terrain passes read of it.
+//! (`scene::lighting`) leave them, and what the model and terrain passes read of it.
 
 use crate::renderer::models::ModelLight;
 use crate::renderer::terrain::DirectionalLight;

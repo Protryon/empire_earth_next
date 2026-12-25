@@ -11,7 +11,7 @@ use std::sync::{mpsc, Arc, Weak};
 
 use crate::gamecpp::texture_layers::TextureLayers;
 use ee_data::traits::Retexture;
-use ee_render::gfx::effect_reads::Gobj;
+use ee_render::effects::reads::Gobj;
 use ee_render::renderer::textures::{AnimatedTextureId, TextureLibrary};
 use ee_sim::ids::{ClassId, PlayerId};
 use ee_sim::World;
@@ -152,7 +152,7 @@ impl Given {
         let (library, name, answer) = (library.clone(), name.to_string(), self.answer.clone());
         let load = crate::gamecpp::global_objects::with_settings(|p| {
             let detail = (p.texture_bit_depth as u32, p.mip_levels_to_drop);
-            ee_render::gfx::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
+            ee_render::scene::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
         });
         let started = std::thread::Builder::new().name("mods' textures".into()).spawn(move || {
             let texture = library.load(&name, &load);

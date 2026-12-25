@@ -1,5 +1,5 @@
 //! The C++ constants the Graphics Thread's and the Map's Rust bodies take as numbers (once `static_assert`s in
-//! EERenderObject.cpp, EEEffectHost.cpp, EEMiniMap.cpp, EEMap.cpp and EETile.cpp: render_object.rs, effect_host.rs,
+//! EERenderObject.cpp, EEEffectHost.cpp, EEMiniMap.cpp, EEMap.cpp and EETile.cpp: render_object.rs, effects/host.rs,
 //! minimap.rs, map.rs, tile.rs), read from the headers themselves.
 
 use std::collections::HashMap;
@@ -81,7 +81,7 @@ fn render_object_rs_constants() {
         ("kAreaEffectMoraleFromBuildings", 5),
         ("kAreaEffectMoraleFromMilitaryHeroes", 6),
     ]);
-    assert_eq!(ee_render::gfx::lighting::EeGfxLighting::DimUnit as i32, 10);
+    assert_eq!(ee_render::scene::lighting::SceneLighting::DimUnit as i32, 10);
 }
 
 /// Once EEEffectHost.cpp's static_assert "gamecpp effect_host.rs".

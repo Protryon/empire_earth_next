@@ -16,15 +16,15 @@ use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
+use crate::effects::reads::Gobj;
 use crate::frame::capture::{object_place, object_scale, sway_fraction};
 use crate::frame::render_lists::{RenderObject, RenderUnit};
-use crate::frame::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
-use crate::gfx::effect_reads::Gobj;
-use crate::gfx::effects::EeGfxColor;
+use crate::frame::walk::{owned_food, waypoint_tint, WalkedUnit};
+use crate::scene::quads::GeColor;
 
 /// The frame's values the fill reads (`EERenderFrameInfo` and the render globals).
 #[derive(Clone, Debug)]
-pub struct EeGfxFillFrame {
+pub struct FillFrame {
     /// `EERenderFrameInfo::mYaw`
     pub yaw: f32,
     /// `gFreeCamera`
@@ -50,7 +50,7 @@ pub struct EeGfxFillFrame {
 /// `FillUnitFields`' answers from the frame: the fighting count it adds to and whether the priest tower's circle is
 /// drawn.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct EeGfxFillUnitResult {
+pub struct FillUnitResult {
     pub fighting: f32,
     pub circle: bool,
 }
@@ -70,7 +70,7 @@ pub trait FillHost {
     fn physical_scale(&mut self, unit: UnitId) -> f32;
     fn physical_frame(&mut self, unit: UnitId) -> u32;
     /// a complex unit's `color`
-    fn tint(&mut self, unit: UnitId) -> EeGfxColor;
+    fn tint(&mut self, unit: UnitId) -> GeColor;
     /// the gate class's `IsSidePart(unit)`, the class's `IsLandBuilding()`, `GroundLocation(point)`
     fn side_part(&mut self, unit: UnitId) -> bool;
     fn land_building(&mut self, class: UnitClassHandle) -> bool;
@@ -111,7 +111,7 @@ pub fn tile_has_tree(world: &World, tile: Option<TileView<'_>>) -> bool {
     result
 }
 
-fn picked(frame: &EeGfxFillFrame, id: u32) -> bool {
+fn picked(frame: &FillFrame, id: u32) -> bool {
     frame.picked.contains(&id)
 }
 
@@ -139,7 +139,7 @@ pub fn fill_object_fields<H: FillHost>(
     world: &World,
     unit: UnitView<'_>,
     out: &mut RenderObject,
-    frame: &EeGfxFillFrame,
+    frame: &FillFrame,
     transformation: &mut GeTransformation,
     host: &mut H,
 ) -> bool {
@@ -213,10 +213,10 @@ pub fn fill_unit_fields<H: FillHost>(
     world: &World,
     unit: UnitView<'_>,
     out: &mut RenderUnit,
-    frame: &EeGfxFillFrame,
+    frame: &FillFrame,
     host: &mut H,
-) -> EeGfxFillUnitResult {
-    let mut result = EeGfxFillUnitResult::default();
+) -> FillUnitResult {
+    let mut result = FillUnitResult::default();
     let current = PlayerView::from_world_handle(world, frame.player).expect("a current player");
     let tile = unit.tile_in(world);
     let complex = unit.complex_unit_in(world);
@@ -417,12 +417,12 @@ pub fn unit_drawn_facts(
     free_camera: bool,
     unit_count: u32,
     object_count: u32,
-) -> EeGfxUnitFacts {
+) -> WalkedUnit {
     let complex = unit.complex_unit_in(world);
     let class = unit.class_in(world).expect("a unit's class");
     let owner = unit.player_in(world).expect("a unit's owner");
     let (tile_x, tile_y) = unit.tile_or_far();
-    let mut f = EeGfxUnitFacts {
+    let mut f = WalkedUnit {
         food: unit.resource_type() == ResourceType::FOOD && unit.resource_amount() > 0,
         has_complex: complex.is_some(),
         category: class.category(),
@@ -442,7 +442,7 @@ pub fn unit_drawn_facts(
         id: unit.id() as i32,
         tile_x: tile_x as i32,
         tile_y: tile_y as i32,
-        ..EeGfxUnitFacts::default()
+        ..WalkedUnit::default()
     };
     if let Some(c) = complex {
         let c_class = c.class_in(world).expect("a unit's class");
@@ -464,7 +464,7 @@ pub trait OpacityHost {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
 
-const EE_GFX_FILL_SEE_THROUGH: f32 = 0.35;
+const FILL_SEE_THROUGH: f32 = 0.35;
 
 /// How a building that hides a unit is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -491,16 +491,16 @@ impl HiddenUnits {
 
 /// Snapshot of the unit fields read by [`unit_opacity_from_facts`] under `&World` so the `World` borrow ends before
 /// host callbacks run.
-pub struct EeGfxUnitOpacityFacts {
+pub struct UnitOpacityFacts {
     unit: UnitId,
     land_building: bool,
     translucent: bool,
-    complex: Option<(ee_sim::units::uu_cloak::Appearance, u32, crate::gfx::effect_reads::Physical)>,
+    complex: Option<(ee_sim::units::uu_cloak::Appearance, u32, crate::effects::reads::Physical)>,
     tile_xy: (i64, i64),
     stats_scale: f32,
 }
 
-impl EeGfxUnitOpacityFacts {
+impl UnitOpacityFacts {
     pub fn of(world: &World, unit: &ee_sim::world::Unit, hidden_units: HiddenUnits, stats_scale: f32) -> Self {
         let class = unit.unit.unit_class.and_then(|id| world.class(id)).expect("a unit's class");
         let obstacle = class.fields.is_obstacle;
@@ -515,7 +515,7 @@ impl EeGfxUnitOpacityFacts {
         };
         let complex = unit.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id)).map(|cx| {
             let appearance = ee_sim::units::uu_cloak::Appearance::read(world, cx, translucent);
-            (appearance, cx.complex_fields().animation, crate::gfx::effect_reads::physical(&cx))
+            (appearance, cx.complex_fields().animation, crate::effects::reads::physical(&cx))
         });
         Self {
             unit: world.unit_id_of_handle(unit_handle).expect("a live unit"),
@@ -538,7 +538,7 @@ pub struct UnitOpacity {
 /// `GetUnitOpacity`: a unit's opacity this frame (the see-through modes, its own fade, a land building fading in
 /// front of the near clipping plane) and whether it is drawn translucent.
 pub fn unit_opacity_from_facts(
-    facts: &EeGfxUnitOpacityFacts,
+    facts: &UnitOpacityFacts,
     free_camera: impl FnOnce() -> bool,
     in_cinematic: bool,
     orthographic: bool,
@@ -547,7 +547,7 @@ pub fn unit_opacity_from_facts(
     sim_world: &ee_sim::World,
 ) -> UnitOpacity {
     let mut result = facts.translucent;
-    let mut opacity = if result { EE_GFX_FILL_SEE_THROUGH } else { 1.0 };
+    let mut opacity = if result { FILL_SEE_THROUGH } else { 1.0 };
     if let Some((appearance, _, _)) = facts.complex {
         result = appearance.apply(result, &mut opacity, free_camera);
     }

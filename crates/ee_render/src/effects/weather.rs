@@ -1,0 +1,232 @@
+//! The weather storms, the rain (kind 0x2a) and the snow (0x3d) over a list of tiles. `storm.rs` has their
+//! tiles, drops, move, set-up, step and save; here are the start (the centre, the settings of the graphic effect), the
+//! drop and flake models that the first queue builds (a raindrop triangle, a snowflake quad, with their textures), the
+//! queue's copy of the drops for the frame, both draws and the rain's sounds.
+//!
+//! The set-up's placing, the step and the save are the simulation's (the drops' random draws come from the effects'
+//! generator: RUST_PLAN 2.1); the models, the queue and the draws are the renderer's.
+
+use crate::effects::draw::{EffectQueue, Look, Shown};
+use crate::effects::host::{EffectHost, RandomHost};
+use crate::effects::storm::{self, with_storm, EffectStorm, RainHost, StormDraws, Thunder};
+use ee_base::fs::{FileIo, Result};
+use ee_base::math::transform::RotationOrder;
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::world::graphic_effects::GraphicKind;
+
+use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
+use crate::effects::state::{identity, EffectOf, OpResult};
+use crate::renderer::built_models::ModelCounts;
+use crate::renderer::models::AddressMode;
+use crate::scene::draw_list::DrawList;
+use crate::scene::draw_names::{DrawnModel, TextureLoading};
+use crate::scene::lighting::SceneLighting;
+use crate::scene::mesh::MeshVertex;
+use crate::scene::quads::{GeColor, TexCoord};
+
+/// The raindrop's width and length, its colour (`Virtual64`'s static) and opacity.
+const RAIN_DROP_WIDTH: f32 = 0.04;
+const RAIN_DROP_LENGTH: f32 = 0.6;
+const RAIN_COLOR: GeColor = GeColor { red: 0.71, green: 0.87, blue: 1.0 };
+const RAIN_OPACITY: f32 = 0.47;
+/// The snowflake's width and height, its opacity and the camera distance it fades within.
+const SNOW_FLAKE_WIDTH: f32 = 0.054;
+const SNOW_FLAKE_HEIGHT: f32 = 0.047;
+const SNOW_OPACITY: f32 = 0.8;
+const SNOW_FADE_DISTANCE: f32 = 1.0;
+/// The rain sound's fade-in (ms) and its share until then.
+pub const RAIN_FADE_TIME: f32 = 6500.0;
+pub const RAIN_FADE_SHARE: f32 = 0.4;
+
+/// What the storms ask.
+pub trait WeatherHost: EffectHost + RandomHost + RainHost {
+    fn rain_sounds(&mut self, r: &EffectOf<'_, EffectStorm>, start: bool, thunder: Option<Thunder>);
+}
+
+/// Whether `kind` is a weather storm's.
+pub fn is_weather(kind: GraphicKind) -> bool {
+    kind == GraphicKind::RAIN || kind == GraphicKind::SNOW
+}
+
+/// `EEPlaceStorm`: the storm moved to a fresh transformation at `p` (`SetTransformation`).
+fn place<H: WeatherHost>(r: &mut EffectOf<'_, EffectStorm>, h: &mut H, p: Ge3DPoint) {
+    let mut t = identity();
+    t.m[0][3] = p.x;
+    t.m[1][3] = p.y;
+    t.m[2][3] = p.z;
+    r.base.transformation = t;
+    h.move_to_transformation(r.base);
+}
+
+/// `Virtual64`: the graphic effect's fall speed, spawn height, density and duration; the rain's sound ids.
+fn settings(r: &mut EffectOf<'_, EffectStorm>, g: &GraphicFacts) {
+    let s = &mut *r.own;
+    s.fall_speed = g.param1;
+    s.spawn_height = g.param2;
+    s.density = g.param3;
+    s.duration = g.duration;
+    if r.base.kind == GraphicKind::RAIN {
+        s.sounds = [g.int_param1 as u32, g.int_param2 as u32, g.int_param3 as u32];
+    }
+}
+
+/// A vertex with its point and texture coordinate.
+fn vertex(x: f32, y: f32, z: f32, u: f32, v: f32) -> MeshVertex {
+    MeshVertex { point: Some(Ge3DPoint { x, y, z }), coord: Some(TexCoord { u, v }), ..Default::default() }
+}
+
+/// The raindrop (`EEE3DRain::Virtual64`): one triangle standing up, 0.04 wide and 0.6 long, light blue at
+/// 0.47, with textures\raindrop.
+fn rain_model(x: &mut DrawList) -> DrawnModel {
+    let texture = x.load_texture("textures\\raindrop", &TextureLoading::effect(AddressMode::Clamp));
+    let model = x.create_model(ModelCounts { polygons: 1, vertices: 3 }, "EEE3DRainDropModel", 1);
+    let v = [
+        vertex(RAIN_DROP_WIDTH * -0.5, 0.0, 0.0, 0.0, 1.0),
+        vertex(RAIN_DROP_WIDTH * 0.5, 0.0, 0.0, 1.0, 1.0),
+        vertex(0.0, 0.0, RAIN_DROP_LENGTH, 0.5, 0.0),
+    ];
+    x.store_mesh(model, &v, &[Some([0, 1, 2])]);
+    x.material_ranges(model, 1, 3);
+    x.model_material_opacity(model, RAIN_OPACITY);
+    x.model_color(model, RAIN_COLOR);
+    x.model_texture(model, texture);
+    x.keep_look(model);
+    x.model_normals(model);
+    x.model_bounds(model);
+    model
+}
+
+/// The snowflake (`EEE3DSnow::Virtual64`): a quad standing up, 0.054 wide and 0.047 high, at 0.8, with
+/// textures\snowflake.
+fn snow_model(x: &mut DrawList) -> DrawnModel {
+    let texture = x.load_texture("textures\\snowflake", &TextureLoading::effect(AddressMode::Clamp));
+    let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "EEE3DSnowFlakeModel", 1);
+    let (w, hgt) = (SNOW_FLAKE_WIDTH, SNOW_FLAKE_HEIGHT);
+    let v = [
+        vertex(w * -0.5, 0.0, hgt, 0.0, 0.0),
+        vertex(w * 0.5, 0.0, hgt, 1.0, 0.0),
+        vertex(w * 0.5, 0.0, 0.0, 1.0, 1.0),
+        vertex(w * -0.5, 0.0, 0.0, 0.0, 1.0),
+    ];
+    x.store_mesh(model, &v, &[Some([0, 1, 2]), Some([0, 2, 3])]);
+    x.material_ranges(model, 2, 4);
+    x.model_material_opacity(model, SNOW_OPACITY);
+    x.model_texture(model, texture);
+    x.keep_look(model);
+    x.model_normals(model);
+    x.model_bounds(model);
+    model
+}
+
+/// The queue: the drop or flake model on first use, the drops
+/// copied for the frame's draw and the storm queued in the water's queue.
+fn queue<H: WeatherHost>(r: &mut EffectOf<'_, EffectStorm>, h: &mut H, x: &mut DrawList) -> OpResult {
+    h.base_queue(r.base)?;
+    if r.own.model.is_none() {
+        r.own.model = if r.base.kind == GraphicKind::RAIN { rain_model(x) } else { snow_model(x) };
+    }
+    let d: &mut StormDraws = r.own.draws.get_or_insert_with(Box::default);
+    d.draws.clear();
+    if let Some(l) = r.own.lists.as_deref() {
+        d.draws.resize(l.drops.len(), Default::default());
+        storm::storm_draws(l, &mut d.draws);
+    }
+    h.queue(EffectQueue::of(r.base.kind));
+    Ok(())
+}
+
+/// The draw: the graphic object's alpha reference, depth test only, alpha
+/// blending, the clouds' light and the scene's fog; then every queued drop's model turned to the camera (a flake also
+/// spun by its angle and fading within 1 of the camera).
+pub(crate) fn draw(r: Shown<'_, EffectStorm>, g: &GraphicFacts, x: &mut DrawList) {
+    x.look(Look { lighting: SceneLighting::Cloud, ..Look::BLENDED }, g);
+    x.lighting(SceneLighting::SceneFog);
+    let (snow, model) = (r.base.kind == GraphicKind::SNOW, r.own.model);
+    let draws = r.own.draws.as_deref().map_or(&[][..], |d| &d.draws[..]);
+    let mut t = identity();
+    for d in draws {
+        t.place(&d.position);
+        let yaw = x.camera_yaw();
+        if snow {
+            t.set_orientation(RotationOrder::Ypr, yaw, 0.0, d.angle);
+            let camera: GeTransformation = x.camera();
+            // the original's double square root of the float distance
+            let distance = (camera.distance_squared_to(&t) as f64).sqrt();
+            let opacity = if (distance as f32) < SNOW_FADE_DISTANCE {
+                (distance / SNOW_FADE_DISTANCE as f64) as f32
+            } else {
+                1.0
+            };
+            x.model_opacity(model, opacity);
+        } else {
+            t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
+        }
+        x.model_transform(model, &t);
+        x.model_draw(model, 1.0);
+    }
+}
+
+/// The weather storms' virtuals.
+pub fn weather<H: WeatherHost>(
+    op: EffectOp,
+    r: &mut EffectOf<'_, EffectStorm>,
+    g: &GraphicFacts,
+    h: &mut H,
+    x: &mut DrawList,
+) -> OpResult {
+    match op {
+        // centred on the tiles that `set_tiles` took; the rain's first thunder
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
+            if let Some(p) = with_storm(r, |r, l| storm::storm_center(r, l, h)) {
+                place(r, h, p);
+            }
+            if r.base.kind == GraphicKind::RAIN {
+                storm::rain_new(&h.effect_random(), r);
+            }
+            Ok(())
+        }
+        // the settings, then the storm at its tiles' mean with its radius
+        EffectOp::SetUp => {
+            settings(r, g);
+            let p = with_storm(r, |r, l| storm::storm_set_up(r, l, h));
+            place(r, h, p);
+            Ok(())
+        }
+        // the settings again, the saved drops respawned
+        EffectOp::Repair => {
+            settings(r, g);
+            let rng = h.effect_random();
+            with_storm(r, |r, l| storm::storm_repair(&rng, r, l, h));
+            Ok(())
+        }
+        EffectOp::Queue => queue(r, h, x),
+        // the rain: its sounds (the loop at the start or after a load, the thunder when its timer runs
+        // out, both levels); then every storm: the drops and the age
+        EffectOp::Step => {
+            let rng = h.effect_random();
+            if r.base.kind == GraphicKind::RAIN {
+                let start = r.own.elapsed == 0.0 || r.own.restored;
+                let thunder = storm::rain_rumble(&rng, r, g.tick_time);
+                h.rain_sounds(r, start, thunder);
+            }
+            with_storm(r, |r, l| storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, h))
+        }
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
+    }
+}
+
+/// The storms' `Load` and `Save` after `EEEffect3D`'s (result `base`): the storm's and the leaf's own state when the
+/// base's succeeded.
+pub fn weather_file<F: FileIo>(
+    load: bool,
+    base: Result<()>,
+    r: &mut EffectOf<'_, EffectStorm>,
+    f: &mut F,
+) -> Result<()> {
+    base?;
+    with_storm(r, |r, l| if load { storm::load_storm(r, l, f) } else { storm::save_storm(r, l, f) })
+}
+
+#[cfg(test)]
+#[path = "weather_tests.rs"]
+mod tests;

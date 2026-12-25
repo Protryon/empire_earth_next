@@ -91,15 +91,15 @@ pub fn release_box(start: Ge2DPoint, end: Ge2DPoint) -> GeRectangle {
 /// The box's lines (`DrawPolygons`): four shadow lines a pixel down and right, then four white ones, each a start
 /// and an end.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxSelectLines {
+pub struct SelectLines {
     pub points: [[Ge2DPoint; 2]; 8],
 }
 
 /// `DrawPolygons`' lines round the box `r` (as of the last `CopyData`).
-pub fn box_lines(r: &GeRectangle) -> EeGfxSelectLines {
+pub fn box_lines(r: &GeRectangle) -> SelectLines {
     let p = |x: f32, y: f32| Ge2DPoint { x, y };
     let (l, t, rt, b) = (r.left, r.top, r.right, r.bottom);
-    EeGfxSelectLines {
+    SelectLines {
         points: [
             [p(l + 1.0, t + 1.0), p(rt + 1.0, t + 1.0)],
             [p(l + 1.0, t + 1.0), p(l + 1.0, b + 1.0)],

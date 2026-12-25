@@ -120,7 +120,7 @@ pub struct Renderer {
     /// what the 3D scene keeps between frames
     game_scene: crate::frame::game_scene::GameScene,
     /// the effects' quads gathered for the next draw
-    effect_batches: crate::gfx::effect_batch::Batches,
+    effect_batches: crate::scene::quad_batches::Batches,
     /// the scene leaves the 3D world undrawn (the null 3D device between its key scenes: `EE_GX_NULL3D`, the
     /// harness's `--no-render`)
     world_skipped: bool,
@@ -136,7 +136,7 @@ pub struct Renderer {
     /// the models built in Rust (the procedural models: R4.5b step 3), drawn through `model_store`
     built: built_models::BuiltModels,
     /// the scene's own textures and built models
-    scene_media: crate::gfx::ro_media::SceneMedia,
+    scene_media: crate::scene::media::SceneMedia,
     models: model_pass::ModelPass,
     /// the effects' quad-batch pass
     effects: effect_pass::EffectPass,
@@ -209,14 +209,14 @@ impl Renderer {
         &mut self.built
     }
 
-    /// The tables a draw list's model, material and texture operations act on (gfx's raster operations): the built
+    /// The tables a draw list's model, material and texture operations act on (`scene::tables`): the built
     /// models, the animated textures and the model store, borrowed together.
-    #[cfg_attr(test, allow(dead_code))] // the tests have their own tables (raster_direct::TestTables)
-    pub(crate) fn raster_tables(&mut self) -> crate::gfx::raster_direct::RasterTables<'_> {
+    #[cfg_attr(test, allow(dead_code))] // the tests have their own tables (scene::tables::TestTables)
+    pub(crate) fn raster_tables(&mut self) -> crate::scene::tables::RasterTables<'_> {
         for model in self.media.built_counts.apply(&mut self.built) {
             self.model_store.remove(model);
         }
-        crate::gfx::raster_direct::RasterTables {
+        crate::scene::tables::RasterTables {
             built: &mut self.built,
             animated: self.media.textures.animated(),
             model_store: Some(&mut self.model_store),
@@ -588,7 +588,7 @@ impl Renderer {
         &mut self.scene_view
     }
 
-    pub fn effect_batches_mut(&mut self) -> &mut crate::gfx::effect_batch::Batches {
+    pub fn effect_batches_mut(&mut self) -> &mut crate::scene::quad_batches::Batches {
         &mut self.effect_batches
     }
 
@@ -596,8 +596,8 @@ impl Renderer {
     pub fn gather_terrain_lights(&self, visible_rows: usize) -> Option<terrain::TerrainLights> {
         let mut state = scene_state::SceneState::default();
         state.set_lighting(
-            crate::gfx::lighting::EeGfxLighting::Terrain,
-            &crate::gfx::lighting::EeGfxLightingInputs::of(self),
+            crate::scene::lighting::SceneLighting::Terrain,
+            &crate::scene::lighting::LightingInputs::of(self),
         );
         state.terrain_lights(visible_rows)
     }

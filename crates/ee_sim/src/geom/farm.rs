@@ -53,7 +53,7 @@ impl FarmTerrain for crate::terrain::TerrainField {
 
 /// A field: its tile area (`area`), vertex row length (`mRowLength`) and the farm's tile size (as a float).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxFarmField {
+pub struct FarmField {
     pub left: f32,
     pub top: f32,
     pub right: f32,
@@ -63,7 +63,7 @@ pub struct EeGfxFarmField {
 }
 
 /// The models' place (`SetPosition`'s x, y and z: the field's centre over the height at its bottom left).
-pub type EeGfxFarmPlace = Ge3DPoint;
+pub type FarmPlace = Ge3DPoint;
 
 struct Frame {
     scale: f32,
@@ -76,7 +76,7 @@ struct Frame {
     base_z: f32,
 }
 
-fn frame(f: &EeGfxFarmField, terrain: &dyn FarmTerrain) -> Frame {
+fn frame(f: &FarmField, terrain: &dyn FarmTerrain) -> Frame {
     let scale = 1.0 / f.tile_size;
     let x_offset = (f.right - f.left + 1.0) * -0.5;
     let y_offset = (f.bottom - f.top + 1.0) * -0.5;
@@ -87,12 +87,12 @@ fn frame(f: &EeGfxFarmField, terrain: &dyn FarmTerrain) -> Frame {
     Frame { scale, x_offset, y_offset, left, right, top, bottom: um::floor(f.bottom), base_z }
 }
 
-fn place(f: &EeGfxFarmField, fr: &Frame) -> EeGfxFarmPlace {
+fn place(f: &FarmField, fr: &Frame) -> FarmPlace {
     Ge3DPoint { x: f.left - fr.x_offset, y: f.top - fr.y_offset, z: fr.base_z }
 }
 
 /// `BuildGroundModel`'s mesh into `mesh` (`mRowLength`² vertices, two triangles per tile); returns the place.
-pub fn ground(f: &EeGfxFarmField, terrain: &dyn FarmTerrain, mesh: &mut dyn FarmMesh) -> EeGfxFarmPlace {
+pub fn ground(f: &FarmField, terrain: &dyn FarmTerrain, mesh: &mut dyn FarmMesh) -> FarmPlace {
     let fr = frame(f, terrain);
     let rl = f.row_length;
     let step = 1.0 / (rl.wrapping_sub(1)) as f32;
@@ -154,13 +154,7 @@ fn corners(vertex: i32, rl: i32) -> (i64, i64, i64, i64) {
 
 /// `BuildCrops`' mesh into `mesh`: `rows` (the effect's first int parameter, as the original's unsigned long) crop
 /// rows per tile row, each `height` (the effect's size) tall; returns the place.
-pub fn crops(
-    f: &EeGfxFarmField,
-    rows: u32,
-    height: f32,
-    terrain: &dyn FarmTerrain,
-    mesh: &mut dyn FarmMesh,
-) -> EeGfxFarmPlace {
+pub fn crops(f: &FarmField, rows: u32, height: f32, terrain: &dyn FarmTerrain, mesh: &mut dyn FarmMesh) -> FarmPlace {
     let mut normal = GeVector { x: 1.0, y: -1.0, z: 1.0 };
     let stalk_step = 1.0 / rows as f32;
     normal.normalize();
@@ -211,7 +205,7 @@ pub fn crops(
     place(f, &fr)
 }
 
-impl EeGfxFarmField {
+impl FarmField {
     pub fn ground_counts(&self) -> (u32, u32) {
         let width = um::floor(self.right - self.left + 1.0);
         (width.wrapping_mul(width).wrapping_mul(2) as u32, self.row_length.wrapping_mul(self.row_length) as u32)
@@ -372,7 +366,7 @@ impl FarmMesh for Builder<'_> {
 
 impl Surface {
     pub fn ground(
-        field: &EeGfxFarmField,
+        field: &FarmField,
         terrain: &dyn FarmTerrain,
         output: Option<&mut dyn FarmMesh>,
     ) -> (Self, Ge3DPoint) {
@@ -382,7 +376,7 @@ impl Surface {
         (builder.surface, place)
     }
     pub fn crops(
-        field: &EeGfxFarmField,
+        field: &FarmField,
         rows: u32,
         height: f32,
         terrain: &dyn FarmTerrain,
@@ -540,7 +534,7 @@ impl FarmGeometry {
         self.mesh.crops.points()
     }
     /// Advance once at most per tick. Only the upper row of each pair moves.
-    pub fn sway(&mut self, circle: &SwayCircle, state: &mut Sway, delta: f32, field: &EeGfxFarmField) -> bool {
+    pub fn sway(&mut self, circle: &SwayCircle, state: &mut Sway, delta: f32, field: &FarmField) -> bool {
         state.phase += delta;
         if state.phase <= 1.0 || state.phase.is_nan() {
             return false;
@@ -552,7 +546,7 @@ impl FarmGeometry {
 
     /// Bend the stalks from their feet without ticking
     /// the animation. A loaded farm needs this pose before the next shot.
-    pub fn apply_sway(&mut self, circle: &SwayCircle, state: &Sway, field: &EeGfxFarmField) -> bool {
+    pub fn apply_sway(&mut self, circle: &SwayCircle, state: &Sway, field: &FarmField) -> bool {
         let Some(frame) = state.frame else { return false };
         let bend = Bend {
             offsets: [circle.0[usize::from(frame % 64)], circle.0[usize::from(frame.wrapping_neg() % 64)]],
@@ -598,7 +592,7 @@ mod tests {
 
     #[test]
     fn farm_collision_tracks_crop_motion_and_replacement_without_rendering() {
-        let field = EeGfxFarmField { left: 10.0, top: 20.0, right: 11.0, bottom: 21.0, row_length: 3, tile_size: 2.0 };
+        let field = FarmField { left: 10.0, top: 20.0, right: 11.0, bottom: 21.0, row_length: 3, tile_size: 2.0 };
         let (ground, _) = Surface::ground(&field, &Flat, None);
         let mut farm = FarmGeometry::new(ground);
         let first = farm.model();
@@ -627,7 +621,7 @@ mod tests {
 
     #[test]
     fn a_farm_that_ends_takes_its_own_mesh_from_its_unit_but_not_a_later_farms() {
-        let field = EeGfxFarmField { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0, row_length: 3, tile_size: 2.0 };
+        let field = FarmField { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0, row_length: 3, tile_size: 2.0 };
         let new_farm = || FarmGeometry::new(Surface::ground(&field, &Flat, None).0);
         let mut world = crate::World::new();
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);

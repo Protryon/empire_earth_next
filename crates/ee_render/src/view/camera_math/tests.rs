@@ -82,7 +82,7 @@ fn clip_and_clamp_keep_points_on_the_map() {
         point: Ge3DPoint::new(x, y, 0.0),
         normal: GeVector::new(nx, ny, 0.0),
     };
-    let planes = EeGfxEdgePlanes {
+    let planes = EdgePlanes {
         front: plane(0.0, 0.0, 0.0, 1.0),
         back: plane(0.0, 10.0, 0.0, -1.0),
         left: plane(0.0, 0.0, 1.0, 0.0),
@@ -101,7 +101,7 @@ fn clip_and_clamp_keep_points_on_the_map() {
 
 #[test]
 fn step_waits_jumps_and_advances() {
-    let mut s = EeGfxCameraStep { fraction: 1.0, rate: 1.0, wait: 1.0, waited: 0.5, changed: false, locked: true };
+    let mut s = CameraStep { fraction: 1.0, rate: 1.0, wait: 1.0, waited: 0.5, changed: false, locked: true };
     assert_eq!(step(&mut s, 0.25), CameraAction::Stay);
     assert_eq!(s.waited, 0.75);
     s.waited = 1.0;

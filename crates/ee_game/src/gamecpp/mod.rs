@@ -376,10 +376,10 @@ pub(crate) fn window_os_op(owner: &crate::sim_world::WorldCell, op: u8) {
 /// Draws the effects of `queue` in the graphics system the caller holds, in the effects' scene block.
 pub(crate) fn effect_queues_draw_in(
     g: &mut ee_render::renderer::system::System,
-    queue: ee_render::gfx::effect_draw::EffectQueue,
+    queue: ee_render::effects::draw::EffectQueue,
 ) {
     g.begin_block(ee_render::renderer::RecordTarget::Effects);
-    ee_render::gfx::effect_obj::queues_draw(g, queue);
+    ee_render::effects::effect::queues_draw(g, queue);
     g.end_block(ee_render::renderer::RecordTarget::Effects);
 }
 
