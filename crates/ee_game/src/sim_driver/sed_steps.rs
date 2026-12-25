@@ -592,7 +592,7 @@ fn with_command(
             paint(a, [l(3), l(4), l(5), l(6)], sim_world);
         }),
         "area" => Box::new(|_, sim_world| {
-            let a = sea_new(SewKind::paint_area(l(1), l(2)), sim_world);
+            let a = sea_new(SewKind::paint_area([l(1), l(2)]), sim_world);
             #[cfg(not(test))]
             a.area_corner([l(3), l(4)]);
             #[cfg(test)]

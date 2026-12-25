@@ -309,8 +309,8 @@ impl SewActionRef {
     pub(crate) fn rotate(&self, yaw: f32) {
         self.with(|a| a.rotate(&mut self.host(None), yaw));
     }
-    pub(crate) fn area_corner(&self, [x, y]: [i32; 2]) {
-        self.with(|a| a.area_corner(&mut self.host(None), x, y));
+    pub(crate) fn area_corner(&self, corner: [i32; 2]) {
+        self.with(|a| a.area_corner(&mut self.host(None), corner));
     }
     pub(crate) fn place_wall(&self, wall: SewWall) {
         self.with(|a| a.place_wall(&mut self.host(None), wall));

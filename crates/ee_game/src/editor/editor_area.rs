@@ -3,6 +3,7 @@
 
 use ee_sim::ids::ScenarioElementId;
 
+use crate::editor::editor_actions::AreaDrag;
 use crate::editor::editor_effects::ListEdit;
 use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_tsubs::PageEvent;
@@ -107,22 +108,6 @@ impl TriggerArea {
             | (self.has_rectangle as u32) << 1
             | (self.has_point as u32) << 2
             | (self.drag.is_some() as u32) << 3
-    }
-}
-
-/// A live preview is independent of the last rectangle committed to the scenario.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct AreaDrag {
-    start: [i32; 2],
-    end: [i32; 2],
-}
-
-impl AreaDrag {
-    fn bounds(self) -> [f32; 4] {
-        let [x, y] = self.start;
-        let [u, v] = self.end;
-        let (l, t, r, b) = crate::editor::editor_actions::area_rectangle(x, y, u, v);
-        [l, t, r, b].map(|n| n as f32)
     }
 }
 
@@ -249,8 +234,7 @@ impl AreaScreen {
     fn corner(&self, corner: [i32; 2]) {
         let mut model = self.model.edit();
         if let Some(drag) = &mut model.trigger_area.drag {
-            if drag.end != corner {
-                drag.end = corner;
+            if drag.update(corner) {
                 model.brush.rect = drag.bounds();
             }
         }
@@ -301,7 +285,7 @@ impl AreaScreen {
                 return;
             }
             let Some(tile) = h.pick(point, sim_world) else { return };
-            let drag = AreaDrag { start: tile, end: tile };
+            let drag = AreaDrag::new(tile);
             self.model.edit().trigger_area.drag = Some(drag);
             let labels = !self.model.edit().ui_hidden;
             self.show_area(Some(drag.bounds()), labels);

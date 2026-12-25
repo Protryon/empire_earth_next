@@ -27,7 +27,7 @@ use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::map_save::GridHeader;
 use ee_sim::World;
 
-use crate::editor::editor_actions::{area_rectangle, SeuDelete};
+use crate::editor::editor_actions::{AreaDrag, SeuDelete};
 use crate::editor::editor_place::{PlacementHost, SepMove, SepPlace};
 use crate::editor::editor_selt::Localization;
 
@@ -176,11 +176,7 @@ pub enum SewKind {
     Rotate {
         yaw: f32,
     },
-    PaintArea {
-        start: (i32, i32),
-        end: (i32, i32),
-        rectangle: [i32; 4],
-    },
+    PaintArea(AreaDrag),
     BlankMap {
         width: u32,
         height: u32,
@@ -218,8 +214,8 @@ pub enum SewKind {
 }
 
 impl SewKind {
-    pub(crate) fn paint_area(x: i32, y: i32) -> Self {
-        Self::PaintArea { start: (x, y), end: (x, y), rectangle: [x, y, x, y] }
+    pub(crate) fn paint_area(start: [i32; 2]) -> Self {
+        Self::PaintArea(AreaDrag::new(start))
     }
     /// The id of no unit stands for the first selected one.
     pub(crate) fn delete_unit(id: u32) -> Self {
@@ -327,7 +323,7 @@ impl SewAction {
     pub fn begin<H: ActionHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
         match &mut self.kind {
             SewKind::TechTree { .. }
-            | SewKind::PaintArea { .. }
+            | SewKind::PaintArea(_)
             | SewKind::BlankMap { .. }
             | SewKind::RandomMap { .. }
             | SewKind::DeleteSelection { .. } => {}
@@ -348,24 +344,19 @@ impl SewAction {
         }
     }
 
-    /// `EESEAPaintArea::SetCorner`: when the dragged corner moved, the rectangle between it and the first corner,
-    /// and the action posted.
-    pub fn area_corner<H: ActionHost + ?Sized>(&mut self, h: &mut H, x: i32, y: i32) {
-        if let SewKind::PaintArea { start, end, rectangle } = &mut self.kind {
-            if *end == (x, y) {
-                return;
+    /// Post the action only when the dragged corner changes.
+    pub fn area_corner<H: ActionHost + ?Sized>(&mut self, h: &mut H, corner: [i32; 2]) {
+        if let SewKind::PaintArea(drag) = &mut self.kind {
+            if drag.update(corner) {
+                h.post();
             }
-            *end = (x, y);
-            let (l, t, r, b) = area_rectangle(start.0, start.1, x, y);
-            *rectangle = [l, t, r, b];
-            h.post();
         }
     }
 
     /// The trigger area's rectangle (left, top, right, bottom).
     pub fn area(&self) -> [i32; 4] {
         match self.kind {
-            SewKind::PaintArea { rectangle, .. } => rectangle,
+            SewKind::PaintArea(drag) => drag.rectangle(),
             _ => [0; 4],
         }
     }
@@ -409,7 +400,7 @@ impl SewAction {
             }
             SewKind::TechTree { first, last, left } => h.fill_tech_list(*left, *first, *last, world),
             SewKind::Rotate { yaw } => h.rotate_selection(*yaw, world),
-            SewKind::PaintArea { rectangle, .. } => h.set_paint_area(*rectangle),
+            SewKind::PaintArea(drag) => h.set_paint_area(drag.rectangle()),
             SewKind::BlankMap { width, height, terrain } => blank_map(h, *width, height, *terrain, world),
             SewKind::RandomMap { size, style } => random_map(h, *size, *style, world),
             SewKind::PlaceWall { walls } => {
@@ -964,9 +955,9 @@ mod tests {
     fn paint_area_starts_at_the_initial_corner() {
         let world = &mut World::new();
         let mut h = Rec::new();
-        let mut action = make(&mut h, SewKind::paint_area(-1, 5), world);
+        let mut action = make(&mut h, SewKind::paint_area([-1, 5]), world);
         assert_eq!(action.area(), [-1, 5, -1, 5]);
-        action.area_corner(&mut h, -1, 5);
+        action.area_corner(&mut h, [-1, 5]);
         assert_eq!(h.log.len(), 1);
     }
 
@@ -1032,11 +1023,11 @@ mod tests {
     fn paint_area_follows_the_corner() {
         let world = &mut World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, SewKind::paint_area(5, 6), world);
+        let mut a = make(&mut h, SewKind::paint_area([5, 6]), world);
         assert_eq!(a.area(), [5, 6, 5, 6]);
-        a.area_corner(&mut h, 2, 9);
+        a.area_corner(&mut h, [2, 9]);
         assert_eq!(a.area(), [2, 6, 5, 9]);
-        a.area_corner(&mut h, 2, 9); // unchanged: not posted again
+        a.area_corner(&mut h, [2, 9]); // unchanged: not posted again
         a.run(&mut h, world);
         assert_eq!(h.log, ["post", "post", "paint area: [2, 6, 5, 9]"]);
     }
