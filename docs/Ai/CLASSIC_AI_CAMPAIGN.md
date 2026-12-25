@@ -77,7 +77,9 @@ never offered more than one.
 
 In [game five](CLASSIC_GAME_5.md), Classic reached Bronze before the
 human despite an early metal deficit. Repeated withdrawals disrupted
-work during sustained attacks. Keep workers on their jobs and test
+work during sustained attacks. Classic now keeps workers on their
+jobs. A miner taking a close hit can [dodge near a defender](CLASSIC_MINER_DEFENSE.md)
+while the rest of the crew keeps working. Test
 [how many defenders to send together](CLASSIC_GAME_5.md#counterattack-work-list).
 
 From Bronze through Industrial, Classic [replaces missing field troops](CLASSIC_STANDING_FORCE.md)

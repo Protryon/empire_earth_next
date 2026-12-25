@@ -140,16 +140,16 @@ split four each way on that measure.
 to a maximum of 300 minutes left three wins, three losses and ten
 unresolved games under each policy. The two continuations reproduced
 21,088 tick records and 139,639 log events in the original runs.
-Keep the income benefit in view while testing a short dodge for
-the crew actually under attack. Check survival and the time until
-a defender gets to the mine.
+The [follow-up mine defense](CLASSIC_MINER_DEFENSE.md) keeps the
+crew working and adds short dodges for individual miners under
+attack. The table above isolates the earlier change to area retreats.
 
 ## Reproduce the paired games
 
 Use `27927bb664` for the game data, benchmarks and unmodified
 Classic opponent. The PGO executable's SHA-256 began `c43b19697b56`.
 Use the recovery tools from this report for scoring. Save the
-militia script from the change that removed area retreats as
+militia script from `d20cc11644`, the change that removed area retreats, as
 `$steady`. Start in the benchmark checkout with a new `$out`
 directory, the simulator in `$sim`, and the report checkout in
 `$report`. The marker at Copper consumes zero extra draws.

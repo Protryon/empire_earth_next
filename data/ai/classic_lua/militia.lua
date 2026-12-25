@@ -768,6 +768,109 @@ local function shelter_boat(memory, boat, enemy, time)
     end
 end
 
+-- The unit can start its own flight before Lua receives an attack.
+-- Redirect only the miner taking the hit. Keep a short step local to
+-- its assigned deposit, and only start if a soldier can help there.
+local STEP_MS, DELAY_MS, MINE_RADIUS = 900, 15000, 3
+local STEPS = {{2,0}, {0,2}, {-2,0}, {0,-2}, {1,1}, {-1,1}, {-1,-1}, {1,-1},
+    {1,0}, {0,1}, {-1,0}, {0,-1}}
+
+local function mine_guard(site, enemy)
+    local guard, distance
+    for _, id in ipairs(ai.units{category = "soldier", near = {site.x, site.y, 9}}) do
+        local u = ai.unit(id)
+        if u and not u.inside and (u.speed or 0) > 0 and (u.attack or 0) > 0 then
+            local d = R.d2(site.x, site.y, u.x, u.y)
+            if d <= 81 and (not distance or d < distance) and ai.can_hurt(u.type, enemy.type)
+                    and ai.reach(u.x, u.y, site.x, site.y) then
+                guard, distance = u, d
+            end
+        end
+    end
+    return guard
+end
+
+local function assigned_mine(memory, u)
+    local orders = memory.rm and memory.rm.mine_orders
+    local id = orders and orders[u.id]
+    if not id or u.inside or u.held ~= "lua" or u.player ~= memory.me or u.category ~= "citizen" then return end
+    local site = ai.unit(id)
+    if site and (site.amount or 0) > 0 and near(u, site.x, site.y, MINE_RADIUS)
+            and not R.tower_risk(memory, u, site, true) then return site end
+end
+
+local function sidestep(memory, u, site, foe, time, task)
+    local guard = mine_guard(site, foe)
+    if not guard then return end
+    local best, dx, dy
+    for _, step in ipairs(STEPS) do
+        local x, y = u.x + step[1], u.y + step[2]
+        -- Prefer opening a gap to the attacker, then moving toward help.
+        local score = 4 * R.d2(x, y, foe.x, foe.y) - R.d2(x, y, guard.x, guard.y)
+        if (not best or score > best) and near(site, x, y, MINE_RADIUS) and (x ~= site.x or y ~= site.y) then
+            local tile = ai.tile(x, y)
+            if tile and (tile.continent or 0) > 0 and ai.reach(u.x, u.y, x, y)
+                    and not R.tower_risk(memory, u, {x=x, y=y}, true) then
+                best, dx, dy = score, x, y
+            end
+        end
+    end
+    if not dx or (task and u.action == "move" and u.tx == dx and u.ty == dy) then return end
+    local code, _, n = ai.move({u.id}, dx, dy, {forced = true})
+    if code ~= "ok" or n ~= 1 then return end
+    R.touch(u.id)
+    local mi = memory.militia
+    mi.dodging = mi.dodging or {}
+    task = task or {mine=site.id, start=time}
+    task.x, task.y, task.time = dx, dy, time
+    mi.dodging[u.id] = task
+    print(string.format("classic_lua militia.step worker=%d mine=%d site=%d,%d from=%d,%d to=%d,%d elapsed=%d guard=%d at=%d,%d",
+        u.id, site.id, site.x, site.y, u.x, u.y, dx, dy, time - task.start, guard.id, guard.x, guard.y))
+end
+
+local function mine_hit(memory, u, a, time)
+    if a.category ~= "soldier" or (a.range or 0) >= 300 or not near(u, a.x, a.y, 2)
+            or (u.action ~= "move" and u.action ~= "gather") then return end
+    local mi = memory.militia
+    local task = mi.dodging and mi.dodging[u.id]
+    if task and (time - task.time < STEP_MS or time - task.start >= DELAY_MS) then return end
+    local site = assigned_mine(memory, u)
+    if not site or (u.target and u.target ~= site.id) or (task and task.mine ~= site.id) then return end
+    sidestep(memory, u, site, a, time, task)
+end
+
+local function follow_miner(memory, id, task, time)
+    local u = ai.unit(id)
+    if not u or (u.action ~= "idle" and (u.action ~= "move" or u.tx ~= task.x or u.ty ~= task.y)) then return end
+    local site = assigned_mine(memory, u)
+    if not site or task.mine ~= site.id then return end
+    local foe, gap
+    for _, rid in ipairs(ai.seen{enemy = true, armed = true, category = "soldier", near = {u.x, u.y, 4}}) do
+        local a = ai.unit(rid)
+        local d = a and R.d2(u.x, u.y, a.x, a.y)
+        if d and (not gap or d < gap) then foe, gap = a, d end
+    end
+    if foe then
+        if time - task.start >= DELAY_MS then return end
+        if gap <= 5 then sidestep(memory, u, site, foe, time, task) end
+        return true
+    end
+    if R.gatherers(site.id) < require("classic_lua.tune").b(memory, "mining_limit")
+            and R.send_to_gather(memory, id, site) then
+        print(string.format("classic_lua militia.resume worker=%d mine=%d elapsed=%d", id, site.id, time - task.start))
+    end
+end
+
+local function finish_dodges(view, memory)
+    local active = memory.militia and memory.militia.dodging
+    if not active then return end
+    for _, id in ipairs(ai.keys(active)) do
+        local t = active[id]
+        if view.time - t.time >= STEP_MS and not follow_miner(memory, id, t, view.time) then active[id] = nil end
+    end
+    if not next(active) then memory.militia.dodging = nil end
+end
+
 -- The micro step answers hits on citizens and fishing boats.
 function M.on_events(memory, events, time)
     local personality = memory.t ~= nil and memory.t.personality or nil
@@ -855,6 +958,7 @@ function M.on_events(memory, events, time)
                 and a.player ~= memory.me and not (memory.allies or {})[a.player] then
                 if personality.militia then
                     militia(memory, v, a.player, time)
+                    mine_hit(memory, v, a, time)
                 elseif humans[a.player] then
                     note_danger(memory, v, e.attacker, time)
                 end
@@ -927,6 +1031,7 @@ end
 -- coastal raid warnings only influence the choice of new assignments.
 function M.flee(view, memory)
     end_pursuit(view, memory)
+    finish_dodges(view, memory)
     local rm = R.state(memory)
     -- Apply the same tower memory to existing work orders. A safe destination
     -- does not guarantee a safe path or a safe return to the drop site.

@@ -22,6 +22,7 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "fieldPost": ("siege.lua",), "fieldShelter": ("siege.lua", "lib/groups.lua"),
              "holdLine": ("siege.lua", "lib/groups.lua"),
              "pikeLine": ("army.lua",), "saveTown": ("militia.lua",), "steadyLabor": ("militia.lua",),
+             "turnMiner": ("militia.lua",),
              "buyPair": ("army.lua", "build.lua", "units.lua"),
              "battery": ("army.lua", "build.lua", "units.lua"),
              "receipt": ("army.lua", "build.lua", "units.lua"),
@@ -230,7 +231,7 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
     if replace_after:
         # The post-Copper planner trials use the typed departure log on both sides.
         orders = replace_after == "army.lua" and baseline in ("receipt", "crewGuns", "crewLate")
-        opening = baseline == "steadyLabor" and replace_after == "militia.lua"
+        opening = baseline in ("steadyLabor", "turnMiner") and replace_after == "militia.lua"
         if (trial == baseline or replace_siege or replace_army or from_start != opening or (opening and offset) or
                 (not orders and replace_after not in ("units.lua", "militia.lua")) or
                 replace_after not in original or tuple(modules) != (replace_after,)):

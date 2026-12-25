@@ -345,7 +345,7 @@ def summarize(b, roster, hits, deaths, unrelated, end):
                 received=sum(h for _, a, v, h in hits if a in enemy and v in own))
 
 
-def score_one(path, battle, seconds):
+def checked_report(path, battle, seconds):
     require(json.loads((path / "case.json").read_text()) == json.loads(json.dumps(battle.record())), "case mismatch")
     engine = json.loads((path / "run.json").read_text())["engine"]
     report = json.loads((path / "report.json").read_text())
@@ -358,8 +358,13 @@ def score_one(path, battle, seconds):
             setup["computers"] == 1 and setup["personality"] == "balanced" and
             {p["index"]: p["epoch"] for p in report["players"]} == {1: battle.epoch, 2: battle.epoch},
             "wrong battle settings")
+    return engine, report["game_ms"]
+
+
+def score_one(path, battle, seconds):
+    engine, end = checked_report(path, battle, seconds)
     with (path / "trace").open() as lines:
-        return trace(lines, battle, engine, report["game_ms"])
+        return trace(lines, battle, engine, end)
 
 
 def score(root, *, quiet=False):
