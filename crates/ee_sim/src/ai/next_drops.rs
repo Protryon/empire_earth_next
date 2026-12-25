@@ -1,10 +1,15 @@
 //! Resource drop sites, in the order the player's buildings are
 //! visited. Food can also go to granaries.
 
-use super::{distance_squared, living, near, tile_size, PlayerView, ResourceType, DROP_REACH};
+use super::next_scan::living;
+use super::next_state::{distance_squared, near};
+use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::units::uu_tiles::Tile;
+use crate::world::PlayerView;
 use ee_data::known::unit;
+
+const DROP_REACH: i32 = 3;
 
 fn stores(class: ClassId) -> Option<ResourceType> {
     match class {
@@ -53,7 +58,7 @@ impl DropSites {
             let Some(class) = u.class_in(world) else { continue };
             let Some(stores) = stores(class.unit_type()) else { continue };
             if complex.is_built() && u.tile_in(world).is_some() {
-                sites.push(DropSite::new(u.rts_fields().tile_or_far(), tile_size(&class), stores));
+                sites.push(DropSite::new(u.rts_fields().tile_or_far(), class.tile_size() as i32, stores));
             }
         }
         Self(sites)

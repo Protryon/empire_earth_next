@@ -5,8 +5,7 @@
 
 #![cfg(not(test))]
 
-mod drops;
-use drops::DropSites;
+use super::next_drops::DropSites;
 
 use super::next_scan::{living, Scan};
 use super::units_bind::{CommandSeat, Seat};
@@ -210,7 +209,6 @@ const SITE_DANGER_RANGE: i32 = 12;
 const TOWER_RANGE: i32 = 8;
 const HUNT_MAX: i32 = 30;
 const HOME_RANGE: i32 = 20;
-const DROP_REACH: i32 = 3;
 const DROP_SLACK: i32 = 1;
 const WOOD_SLACK: i32 = 2;
 const PATCH_PLACES: i32 = 6;
