@@ -44,8 +44,11 @@ fn the_sub_tile_steps_follow_the_cases() {
 
 #[test]
 fn the_rings_list_their_tiles_in_order() {
-    assert_eq!(square_ring(5, 5, 1, 1), vec![[4, 5], [6, 5], [5, 4], [5, 6]]);
-    assert_eq!(square_ring(0, 0, 2, 1), vec![[-1, 0], [2, 0], [0, -1], [0, 1], [1, -1], [1, 1]]);
+    assert_eq!(square_ring(TileFootprint::square([5, 5], 1)), vec![[4, 5], [6, 5], [5, 4], [5, 6]]);
+    assert_eq!(
+        square_ring(TileFootprint::rectangle([0, 0], [2, 1])),
+        vec![[-1, 0], [2, 0], [0, -1], [0, 1], [1, -1], [1, 1]]
+    );
     assert_eq!(
         square_ring_tiles([0, 0], 1),
         vec![[-1, 1], [0, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [0, -1], [1, -1]]
@@ -286,7 +289,7 @@ impl SearchTerrain for Mock {
 
     fn surrounding_tiles(&mut self, target: Option<UnitHandle>, _virtual_call: bool) -> Vec<Tile> {
         let u = self.u(target.unwrap());
-        square_ring(u.rts.tile_or_far()[0], u.rts.tile_or_far()[1], 1, 1)
+        square_ring(TileFootprint::square(u.rts.tile_or_far(), 1))
     }
 
     fn container_continent(&mut self, _container: Option<UnitHandle>, _unit: Option<UnitHandle>) -> Option<AreaHandle> {
@@ -613,21 +616,22 @@ fn the_corners_close_between_two_walls() {
     let mut m = Mock::with_tiles(8, 8);
     m.add(2, 3, ClassId::new(9), 1, |c| c.is_wall = true);
     m.add(3, 2, ClassId::new(9), 1, |c| c.is_wall = true);
-    assert!(is_corner_blocked(&mut m, 2, 3, 3, 2, sim_world));
-    assert!(!is_corner_blocked(&mut m, 2, 3, 4, 4, sim_world));
-    assert!(!is_corner_blocked(&mut m, 2, 3, 30, 4, sim_world));
+    assert!(is_corner_blocked(&mut m, [2, 3], [3, 2], sim_world));
+    assert!(!is_corner_blocked(&mut m, [2, 3], [4, 4], sim_world));
+    assert!(!is_corner_blocked(&mut m, [2, 3], [30, 4], sim_world));
     m.tiles.get_mut(&(2, 3)).unwrap().2.insert(0, None);
-    assert!(!is_corner_blocked(&mut m, 2, 3, 3, 2, sim_world));
+    assert!(!is_corner_blocked(&mut m, [2, 3], [3, 2], sim_world));
     m.tiles.get_mut(&(2, 3)).unwrap().2.remove(0);
     // the ring around (3, 3): its top-left corner (2, 2) is closed by the walls at (2, 3) and (3, 2); so is the
     // bottom-left one (2, 4): the C++ tests (x - 1, bottom - 1) with (x, height + 1), here the same two tiles
-    assert_eq!(ring_corners(&mut m, 0, 3, 3, 1, 1, sim_world), vec![[4, 2], [4, 4]]);
-    assert_eq!(ring_corners(&mut m, 0x100, 3, 3, 1, 1, sim_world), vec![[4, 2], [4, 4]]);
-    assert_eq!(ring_corners(&mut m, 1, 3, 3, 1, 1, sim_world).len(), 4);
+    let footprint = TileFootprint::square([3, 3], 1);
+    assert_eq!(ring_corners(&mut m, 0, footprint, sim_world), vec![[4, 2], [4, 4]]);
+    assert_eq!(ring_corners(&mut m, 0x100, footprint, sim_world), vec![[4, 2], [4, 4]]);
+    assert_eq!(ring_corners(&mut m, 1, footprint, sim_world).len(), 4);
     let mut out = vec![[0, 0]];
-    block_ring(&mut m, 1, 3, 3, 1, 1, &mut out, true, sim_world);
+    block_ring(&mut m, 1, footprint, &mut out, true, sim_world);
     assert_eq!(out.len(), 9);
-    block_ring(&mut m, 1, 3, 3, 1, 1, &mut out, false, sim_world);
+    block_ring(&mut m, 1, footprint, &mut out, false, sim_world);
     assert_eq!(out.len(), 8);
 }
 

@@ -16,28 +16,51 @@ use crate::ids::{PlayerHandle, UnitHandle};
 use std::cell::Cell;
 
 use super::uu;
-use crate::units::uu_tiles::Tile;
+use crate::units::uu_tiles::{Tile, TileFootprint};
+
+/// Each square query writes just the side length. The corresponding
+/// rectangular query writes both dimensions. The order is part of UUTL.
+pub(super) enum RingQuery {
+    Sides,
+    Block(i32),
+    Corners(i32),
+}
+
+impl RingQuery {
+    pub(super) fn begin(self, world: &crate::World, footprint: TileFootprint) -> Note<'_> {
+        let (rect, square, corners) = match self {
+            Self::Sides => (19, 20, None),
+            Self::Block(corners) => (21, 22, Some(corners)),
+            Self::Corners(corners) => (24, 25, Some(corners)),
+        };
+        let (code, [x, y], width, height) = match footprint {
+            TileFootprint::Square { origin, side } => (square, origin, side, None),
+            TileFootprint::Rectangle { origin, width, height } => (rect, origin, width, Some(height)),
+        };
+        let note = Note::begin(world, code);
+        if let Some(corners) = corners {
+            note.i(corners.into());
+        }
+        note.i(x.into()).i(y.into()).i(width.into());
+        if let Some(height) = height {
+            note.i(height.into());
+        }
+        note
+    }
+}
 
 /// Record and evaluate the complete ring, including wall occlusion, in the
 /// same map as the class and the footprint that requested it.
 pub(super) fn block_ring_in(
     world: &crate::World,
     corners: i32,
-    [x, y, width, height]: [i32; 4],
+    footprint: TileFootprint,
     tiles: &mut Vec<Tile>,
     append: bool,
-    square: bool,
 ) {
-    let n = Note::begin(world, if square { 22 } else { 21 });
-    n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
-    if !square {
-        n.i(height.into());
-    }
+    let n = RingQuery::Block(corners).begin(world, footprint);
     n.b(append).t(tiles);
-    if !append {
-        tiles.clear();
-    }
-    uu::block_ring_in(&mut super::uu_cases::View(world), corners, [x, y], [width, height], tiles, append);
+    uu::block_ring_in(&mut super::uu_cases::View(world), corners, footprint, tiles, append);
     n.t(tiles);
 }
 
@@ -505,6 +528,25 @@ mod tests {
         assert_eq!(noted_unit(&world, None), -2);
         assert_eq!(noted_player(&world, Some(player)), i64::from(world.player_by_handle(player).unwrap().raw_id()));
         assert_eq!(noted_player(&noted_world(0), Some(player)), -2);
+    }
+
+    #[test]
+    fn equal_sides_do_not_change_the_shape_of_a_recorded_ring() {
+        let mut world = noted_world(8);
+        let square = TileFootprint::square([2, 7], 3);
+        let rectangle = TileFootprint::rectangle([2, 7], [3, 3]);
+        assert_eq!(crate::units::uu_tiles::square_ring(square), crate::units::uu_tiles::square_ring(rectangle));
+        for shape in [square, rectangle] {
+            for query in [RingQuery::Sides, RingQuery::Corners(256), RingQuery::Block(1)] {
+                drop(query.begin(&world, shape));
+            }
+        }
+        set_tick(&mut world, 9);
+        drop(Note::begin(&world, 19));
+        let digest = fnv(&[
+            20, 2, 7, 3, 25, 256, 2, 7, 3, 22, 1, 2, 7, 3, 19, 2, 7, 3, 3, 24, 256, 2, 7, 3, 3, 21, 1, 2, 7, 3, 3,
+        ]);
+        assert_eq!(records(&world), [[8, 6, digest as u32, (digest >> 32) as u32]]);
     }
 
     #[test]

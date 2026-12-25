@@ -6,15 +6,8 @@ use super::*;
 
 /// `EEIsCornerBlocked` (0x246edc): whether both tiles hold a wall piece (each list read until its first wall, or a
 /// node without a unit).
-pub fn is_corner_blocked<H: UuHost + ?Sized>(
-    h: &mut H,
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-    sim_world: &crate::World,
-) -> bool {
-    h.read_placement(|reader| corner_blocked_in(reader, [x1, y1], [x2, y2]), sim_world)
+pub fn is_corner_blocked<H: UuHost + ?Sized>(h: &mut H, first: Tile, second: Tile, sim_world: &crate::World) -> bool {
+    h.read_placement(|reader| corner_blocked_in(reader, first, second), sim_world)
 }
 
 pub(in crate::units) fn corner_blocked_in(reader: &mut dyn PlacementReader, first: Tile, second: Tile) -> bool {
@@ -64,16 +57,14 @@ fn ring_corner_tiles(
 pub fn ring_corners<H: UuHost + ?Sized>(
     h: &mut H,
     corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    footprint: TileFootprint,
     sim_world: &crate::World,
 ) -> Vec<Tile> {
-    h.read_placement(|r| ring_corners_in(r, corners, [x, y], [width, height]), sim_world)
+    h.read_placement(|r| ring_corners_in(r, corners, footprint), sim_world)
 }
 
-pub(crate) fn ring_corners_in(reader: &mut dyn PlacementReader, corners: i32, at: Tile, size: Tile) -> Vec<Tile> {
+pub(crate) fn ring_corners_in(reader: &mut dyn PlacementReader, corners: i32, footprint: TileFootprint) -> Vec<Tile> {
+    let (at, size) = footprint.dimensions();
     let mut out = Vec::new();
     ring_corner_tiles(reader, corners, at, size, &mut out);
     out
@@ -81,29 +72,25 @@ pub(crate) fn ring_corners_in(reader: &mut dyn PlacementReader, corners: i32, at
 
 /// `EEGetBlockRing` (0x246a42): the sides of the rectangle (per row its left and right tile, per column its top and
 /// bottom one), then its open corners; appended to `out` when `append`.
-#[allow(clippy::too_many_arguments)]
 pub fn block_ring<H: UuHost + ?Sized>(
     h: &mut H,
     corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    footprint: TileFootprint,
     out: &mut Vec<Tile>,
     append: bool,
     sim_world: &crate::World,
 ) {
-    h.read_placement(|r| block_ring_in(r, corners, [x, y], [width, height], out, append), sim_world);
+    h.read_placement(|r| block_ring_in(r, corners, footprint, out, append), sim_world);
 }
 
 pub(crate) fn block_ring_in(
     reader: &mut dyn PlacementReader,
     corners: i32,
-    [x, y]: Tile,
-    [width, height]: Tile,
+    footprint: TileFootprint,
     out: &mut Vec<Tile>,
     append: bool,
 ) {
+    let ([x, y], [width, height]) = footprint.dimensions();
     if !append {
         out.clear();
     }
@@ -146,7 +133,7 @@ fn ring_sides_and_corners(
     corners: i32,
 ) -> Vec<Tile> {
     let side = size + ring * 2 - 2;
-    let mut tiles = square_ring(x - ring + 1, y - ring + 1, side, side);
+    let mut tiles = square_ring(TileFootprint::square([x - ring + 1, y - ring + 1], side));
     ring_corner_tiles(reader, corners, [x - ring + 1, y - ring + 1], [side; 2], &mut tiles);
     tiles
 }

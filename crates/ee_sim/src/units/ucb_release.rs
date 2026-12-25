@@ -1206,8 +1206,9 @@ pub(crate) mod game {
                 (head.rts.tile_or_far(), size)
             })
             .unwrap_or_default();
-        let ring = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));
-        crate::units::uu_ffi::block_ring_in(world, corners, ring, tiles, append, false);
+        let [x, y, width, height] = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));
+        let ring = crate::units::uu_tiles::TileFootprint::rectangle([x, y], [width, height]);
+        crate::units::uu_ffi::block_ring_in(world, corners, ring, tiles, append);
     }
 }
 

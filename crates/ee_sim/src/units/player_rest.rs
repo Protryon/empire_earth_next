@@ -1005,7 +1005,8 @@ mod clearance {
         }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
             let Footprint { x, y, size } = *footprint;
-            crate::units::uu_note::block_ring_in(self, 0, [x, y, size, size], tiles, false, true);
+            let plot = crate::units::uu_tiles::TileFootprint::square([x, y], size);
+            crate::units::uu_note::block_ring_in(self, 0, plot, tiles, false);
         }
     }
 

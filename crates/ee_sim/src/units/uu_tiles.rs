@@ -11,6 +11,31 @@ use std::f32::consts::{PI, TAU};
 
 pub type Tile = [i32; 2];
 
+/// A unit's footprint in signed map coordinates. The two forms have different
+/// utility records, even for a rectangle whose sides happen to be equal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileFootprint {
+    Square { origin: Tile, side: i32 },
+    Rectangle { origin: Tile, width: i32, height: i32 },
+}
+
+impl TileFootprint {
+    pub fn square(origin: Tile, side: i32) -> Self {
+        Self::Square { origin, side }
+    }
+
+    pub fn rectangle(origin: Tile, [width, height]: [i32; 2]) -> Self {
+        Self::Rectangle { origin, width, height }
+    }
+
+    pub fn dimensions(self) -> (Tile, [i32; 2]) {
+        match self {
+            Self::Square { origin, side } => (origin, [side; 2]),
+            Self::Rectangle { origin, width, height } => (origin, [width, height]),
+        }
+    }
+}
+
 /// `UMCeil`: rounds to nearest, then steps up when that went down.
 #[inline]
 pub fn ceil(value: f32) -> i32 {
@@ -134,7 +159,8 @@ pub fn sub_tile_steps(size: f32, length: i32, dx: i32, dy: i32, square: bool) ->
 
 /// `EEGetSquareRing` (0x24697b): the tiles around the `width` x `height` rectangle at (`x`, `y`), sides only: per row
 /// the left and right tile, then per column the top and bottom tile.
-pub fn square_ring(x: i32, y: i32, width: i32, height: i32) -> Vec<Tile> {
+pub fn square_ring(footprint: TileFootprint) -> Vec<Tile> {
+    let ([x, y], [width, height]) = footprint.dimensions();
     let mut out = Vec::with_capacity(((width + height) * 2).max(0) as usize);
     let bottom = height.wrapping_add(y);
     let mut ty = y;

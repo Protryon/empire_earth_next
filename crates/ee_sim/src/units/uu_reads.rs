@@ -103,7 +103,7 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
 /// the positive side has one fewer tile. Preserve the original sort's tie order.
 pub struct VolcanoSite {
     pub area: [f32; 4],
-    pub(super) square: [i32; 4],
+    pub(super) square: super::uu_tiles::TileFootprint,
 }
 
 impl VolcanoSite {
@@ -114,11 +114,11 @@ impl VolcanoSite {
         let extent = half - i32::from(size % 2 == 0);
         Self {
             area: [left as f32, top as f32, x.wrapping_add(extent) as f32, y.wrapping_add(extent) as f32],
-            square: [left, top, size, size],
+            square: super::uu_tiles::TileFootprint::square([left, top], size),
         }
     }
     pub(super) fn order_ring(&self, tiles: &mut [[i32; 2]]) {
-        let [left, top, size, _] = self.square;
+        let ([left, top], [size, _]) = self.square.dimensions();
         let right = left.wrapping_add(size).wrapping_sub(1);
         let distance = |&[x, y]: &[i32; 2]| {
             let dx = right.wrapping_sub(x);

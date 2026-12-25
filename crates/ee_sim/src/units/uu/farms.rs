@@ -10,8 +10,9 @@ pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: Option<Map
     }
     let size = unit.class().tile_size() + 2;
     let (x, y) = (unit.tile_x() - 1, unit.tile_y() - 1);
-    let mut tiles = ring_corners_in(h, 0, [x, y], [size, size]);
-    tiles.extend(square_ring(x, y, size, size));
+    let footprint = TileFootprint::square([x, y], size);
+    let mut tiles = ring_corners_in(h, 0, footprint);
+    tiles.extend(square_ring(footprint));
     for t in tiles {
         if h.tile_handle(map, t).is_none() {
             continue;

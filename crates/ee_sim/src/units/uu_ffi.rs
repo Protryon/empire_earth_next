@@ -110,25 +110,6 @@ pub(crate) fn is_corner_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2
     r
 }
 
-/// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn ring_corners(
-    owner: &dyn GameWorld,
-    corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    square: bool,
-    sim_world: &crate::World,
-) -> Vec<Tile> {
-    super::uu_cases::read_records_in(
-        owner,
-        |reader| super::uu_direct::corners_in(reader.0, corners, [x, y], [width, height], square),
-        sim_world,
-    )
-}
-
 /// Accumulate the utility record in the caller's existing world read.
 /// Drop the returned note before any region query.
 pub(crate) fn footprint_note<'w>(world: &'w crate::World, unit: Option<UnitHandle>, tiles: &mut Vec<Tile>) -> Note<'w> {
@@ -687,7 +668,7 @@ impl uu_reads::VolcanoSite {
             return Some(Displacement { unit: Some(unit), point, reset_path: false });
         }
         let z = source.physical_model.location.z();
-        block_ring_in(world, 0, self.square, tiles, false, true);
+        block_ring_in(world, 0, self.square, tiles, false);
         self.order_ring(tiles);
         let map = super::rec::MapSource::Order.select(world)?;
         let mut reader = super::uu_cases::View(world);

@@ -188,7 +188,8 @@ pub(in crate::units) fn surrounding(
         h.surrounding_tiles(target, virtual_call)
     } else {
         let mut ring = Vec::new();
-        block_ring_in(h, corners, [x - range + 1, y - range + 1], [size + range * 2 - 2; 2], &mut ring, false);
+        let footprint = TileFootprint::square([x - range + 1, y - range + 1], size + range * 2 - 2);
+        block_ring_in(h, corners, footprint, &mut ring, false);
         ring
     };
     let me = h.record(obj);

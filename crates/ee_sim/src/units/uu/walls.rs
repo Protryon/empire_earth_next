@@ -66,8 +66,9 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
         return result;
     }
     let [x, y] = tiles[0];
-    let mut around = ring_corners(h, 0, x, y, 1, 1, sim_world);
-    around.extend(square_ring(x, y, 1, 1));
+    let footprint = TileFootprint::square([x, y], 1);
+    let mut around = ring_corners(h, 0, footprint, sim_world);
+    around.extend(square_ring(footprint));
     let mut units = Vec::new();
     units_of_type_on_tiles(h, &around, Some(player), unit_type, &mut units, sim_world);
     let tile_of = |h: &mut H, u: Option<UnitHandle>| {

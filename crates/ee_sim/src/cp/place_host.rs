@@ -15,6 +15,7 @@ use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_tiles;
+use crate::units::uu_tiles::TileFootprint;
 use ee_data::unit_roles::Role;
 
 /// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
@@ -512,11 +513,11 @@ pub trait PlaceHost {
     }
     /// `EEGetSquareRing(x, y, w, h, tiles)`
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
-        uu_tiles::square_ring(t[0], t[1], w, h)
+        uu_tiles::square_ring(TileFootprint::rectangle(t, [w, h]))
     }
     /// `EEGetSideTiles(x, y, size, tiles)`
     fn side_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
-        uu_tiles::square_ring(t[0], t[1], size, size)
+        uu_tiles::square_ring(TileFootprint::square(t, size))
     }
     /// `EEGetCornerTiles(1, x, y, size, tiles)`
     fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
