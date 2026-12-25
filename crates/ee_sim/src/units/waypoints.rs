@@ -551,7 +551,7 @@ impl UnitStep<'_> {
                 return None;
             }
         }
-        let line = crate::combat::geometry::tile_line(sx, sy, tx, ty, true, true);
+        let line = crate::combat::geometry::tile_line([sx, sy], [tx, ty], true, true);
         let clear = |x, y| super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle);
         let mut points = Vec::new();
         for pair in line.windows(2) {

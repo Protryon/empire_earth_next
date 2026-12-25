@@ -104,11 +104,11 @@ fn tags_are_first_letter_low() {
 fn tile_line_records_its_input_and_tiles() {
     let mut m = Mock { capture: true, ..Default::default() };
     let capture = m.active_capture(&m.world);
-    let tiles = tile_line_recorded(|r| m.commit(r), &capture, [0, 0], [3, 0], true, false);
-    assert_eq!(tiles, tile_line(0, 0, 3, 0, true, false));
+    let tiles = tile_line_recorded(|r| m.commit(r), &capture, [-1, 7], [2, 7], true, false);
+    assert_eq!(tiles, tile_line([-1, 7], [2, 7], true, false));
     let w = words(&m.records[0]);
-    assert_eq!(&w[..7], &[0, 0, 3, 0, 1, 0, tiles.len() as i32]);
-    assert_eq!(w.len(), 7 + 2 * tiles.len());
+    assert_eq!(&w[..7], &[-1, 7, 2, 7, 1, 0, tiles.len() as i32]);
+    assert_eq!(&w[7..], &[-1, 7, 0, 7, 1, 7, 2, 7]);
     let mut m = Mock::default();
     let capture = m.active_capture(&m.world);
     tile_line_recorded(|r| m.commit(r), &capture, [0, 0], [3, 0], true, false);

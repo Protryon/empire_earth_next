@@ -635,7 +635,7 @@ pub fn replay(record: &Record) -> Option<Result<bool, String>> {
             return Some(Err(format!("payload of {} bytes", p.len())));
         }
         let v: Vec<i32> = (0..p.len() / 4).map(|n| i32_at(p, n * 4)).collect();
-        let line = crate::combat::geometry::tile_line(v[0], v[1], v[2], v[3], v[4] != 0, v[5] != 0);
+        let line = crate::combat::geometry::tile_line([v[0], v[1]], [v[2], v[3]], v[4] != 0, v[5] != 0);
         let tiles: Vec<(i32, i32)> = v[7..].chunks(2).map(|c| (c[0], c[1])).collect();
         Ok(line == tiles)
     } else if t == tag(b"CBWP") {
