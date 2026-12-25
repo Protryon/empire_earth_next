@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import training_receipt
 import copper_army_march as march
 
 cf = march.cf
@@ -177,7 +178,7 @@ def purchases(lines, seat, end):
             name = by_id.get(int(data["a"]))
             if name:
                 key = ms, name
-                paid[key] = paid.get(key, 0) + int(data["b"])
+                paid[key] = paid.get(key, 0) + training_receipt.accepted(data["n"], data["b"])
         elif verb == "next.print" and body.startswith(("fort.pay ", "fort.prepaid ")):
             key = ms, data["name"]
             if key not in paid or paid[key] <= 0:

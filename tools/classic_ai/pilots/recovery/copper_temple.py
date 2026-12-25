@@ -6,6 +6,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import training_receipt
 import copper_gold as gold
 import copper_orders as orders
 import copper_panel as panel
@@ -41,7 +42,8 @@ def account(lines, seat, end):
                 # Siege relief can pay for two soldiers. Temple units
                 # still require a separate gold balance per order.
                 n, tech, batch = map(int, match.groups()[:3])
-                if not n or n != batch or (tech in TEMPLE and n != 1):
+                training_receipt.accepted(n, batch)
+                if tech in TEMPLE and n != 1:
                     raise ValueError("unexpected group payment")
                 before = last[1] if last and last[0] == ms else None
                 paid.append((ms, tech, before, int(stock[4]), n))

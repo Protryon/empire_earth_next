@@ -1,0 +1,12 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1557,7 +1557,8 @@
+         end
+     end
+     local keep = math.min(3, math.max(1, #sel.slots//12))
+-    local take = math.min(12, guns-keep, math.max(0, #free-6))
++    if #free >= 6 then return end
++    local take = 0
+     local sponsor, funded, price = nil, 0
+     if take < 6 then
+         local by = candidate_classes(view, 0, "land")

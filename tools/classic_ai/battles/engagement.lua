@@ -41,8 +41,14 @@ local function site()
         for i = -spec.gap//2, (spec.gap+1)//2 do
             if not check(i, 0) then return false end
         end
-        for _, p in ipairs(spec.units) do
-            if not check(p[3], p[4]) then return false end
+        if spec.footprint then
+            for _, p in ipairs(spec.footprint) do
+                if not check(p[1], p[2]) then return false end
+            end
+        else
+            for _, p in ipairs(spec.units) do
+                if not check(p[3], p[4]) then return false end
+            end
         end
         return true
     end

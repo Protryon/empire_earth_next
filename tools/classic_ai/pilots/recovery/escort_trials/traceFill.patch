@@ -1,0 +1,49 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1627,6 +1627,38 @@
+     return first
+ end
+
++-- Observe replacements only. Match all gameplay events and check
++-- every tick against the corresponding uninstrumented game.
++local function report_slots(view, memory, g, list, used, ending)
++    if view.era < ERA.copper or g.role ~= "army" or g.mission ~= 2 or g.air or g.sea then return end
++    if ending == "wait" and (view.time-g.phase_t)%60000 >= 3100 then return end
++    local counts = {}
++    local function add(name, col)
++        counts[name] = counts[name] or {have=0, open=0, free=0}
++        local c = counts[name]
++        c[col] = c[col]+1
++    end
++    for _, id in ipairs(g.units) do
++        local u = ai.unit(id)
++        if u then add(u.type, "have") end
++    end
++    for _, s in ipairs(g.slots) do add(s.c, "open") end
++    for _, u in ipairs(list) do
++        local now = not used[u.id] and ai.unit(u.id)
++        if now and (now.category == "soldier" or now.category == "siege") then add(now.type, "free") end
++    end
++    for _, k in ipairs(ai.keys(counts)) do
++        local c = counts[k]
++        local tech = U.class_tech(view, k)
++        local waiting = U.state(memory).waiting[k] or 0
++        print(string.format("classic_lua fort.slots group=%d state=%s elapsed=%d unit=%s"
++            .. " have=%d open=%d free=%d requested=%d tech=%d sites=%d affordable=%d pop=%d max=%d",
++            g.id, ending, view.time-g.phase_t, k, c.have, c.open, c.free, waiting,
++            tech and (tech.obsolete and -1 or 1) or 0, #U.producers(view, k, true),
++            U.can_afford(view, memory, U.cost(k), 1, k) and 1 or 0, view.population, view.population_cap))
++    end
++end
++
+ -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
+ -- deadline drops the open slots (Cancel)
+ local function fill_requests(view, memory)
+@@ -1644,6 +1676,7 @@
+             if release then
+                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
+             end
++            report_slots(view, memory, g, list, used, expired and "time" or release and "early" or "wait")
+             if expired or release then
+                 -- Cancel: the open slots go, and one production order each with them
+                 for _, sl in ipairs(g.slots) do

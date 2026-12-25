@@ -6,6 +6,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import training_receipt
 import copper_confirm as confirm
 import playtest_pressure as pressure
 
@@ -75,7 +76,7 @@ def decisions(lines, seat, arm, names):
                 if op in ("build", "repair") and d["n"] == "1":
                     previous[d["first"]] = (ms, d["b"] if op == "build" else d["a"])
                 if op == "train":
-                    spent[(ms, d["a"])] += int(d["b"])
+                    spent[(ms, d["a"])] += training_receipt.accepted(d["n"], d["b"])
             continue
         if verb != "next.print" or not msg.startswith(labels):
             continue

@@ -1,0 +1,62 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -375,8 +375,7 @@
+     end
+ end
+
+--- A detachment can take fire while the guns are still coming up.
+--- Take just the soldier hit clear of the tower, on the near side.
++-- Keep exposed soldiers a step outside tower fire while the guns close.
+ local function support_for(group, t)
+     for _, v in ipairs(group) do
+         if weapon[v.type] and not G.committed[v.id] and (v.range or 0)>t.range+50
+@@ -397,18 +396,33 @@
+ end
+
+ local function stand_clear(g, recs, view)
+-    local now, hits, h = view.time, view.guard_hits, g.safety
++    local now, h = view.time, g.safety
+     if h and (not same_goal(g,h) or now >= h.expires) then g.safety, h = nil, nil end
+-    if not hits and not h then return end
++    local towers, support = {}, {}
++    for _, id in ipairs(ai.seen{enemy=true, category="building", near={g.cx,g.cy,15}}) do
++        local t = ai.unit(id)
++        if t and t.armed and t.type:find("^b_guard_tower_") and (g.target==0 or t.player==g.target) then
++            towers[#towers+1] = t
++        end
++    end
++    if not h and #towers==0 then return end
+     for _, u in ipairs(recs) do
+         if not G.committed[u.id] and u.category == "soldier" and not weapon[u.type]
+                 and not u.type:find("^siege") and (u.attack or 0)>0 then
+-            local shot = hits and hits[u.id]
+-            local t = shot and ai.unit(shot)
++            local t, closest
++            for _, tower in ipairs(towers) do
++                local d = d2(tower.x,tower.y,u.x,u.y)
++                if d <= (tower.range/100 + 1)^2 and (not closest or d < closest) then
++                    t, closest = tower, d
++                end
++            end
+             local p = h and h.wait[u.id]
+-            if t and t.armed and t.type:find("^b_guard_tower_") and t.player ~= ai.me()
+-                    and (g.target == 0 or t.player == g.target) and (not p or p.tower ~= t.id or now >= p.expires) then
+-                local gun = support_for(recs, t)
++            if t and (not p or p.tower ~= t.id or now >= p.expires) then
++                local gun = support[t.id]
++                if gun == nil then
++                    gun = support_for(recs, t) or false
++                    support[t.id] = gun
++                end
+                 if gun then
+                     local dx, dy = u.x-t.x, u.y-t.y
+                     if dx == 0 and dy == 0 then dx, dy = gun.x-t.x, gun.y-t.y end
+@@ -422,7 +436,7 @@
+                         p = {x=x, y=y, tower=t.id, expires=h.expires}
+                         h.wait[u.id] = p
+                         G.committed[u.id], g.aims[u.id] = true, nil
+-                        print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=1 at=%d,%d"
++                        print(string.format("classic_lua fort.preempt group=%d gun=%d hit=%d target=%d n=1 at=%d,%d"
+                             .. " from=%d,%d origin=%d,%d tower=%d,%d",
+                             g.id, gun.id, u.id, t.id, x, y, u.x, u.y, gun.x, gun.y, t.x, t.y))
+                     end

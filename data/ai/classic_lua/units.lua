@@ -864,6 +864,79 @@ local function start_battery(view, memory, um, room, workers)
     end
 end
 
+-- A field force is a standing order independent of group deadlines.
+-- Allocate six income windows across the whole force, using each
+-- resource only once. Allocate the line before supporting units.
+local lines = {
+    [ERA.bronze]      = {"inf04_phalanx", "cav04_bronze_spear_cavalry", "gun_siege04_catapult"},
+    [ERA.dark]        = {"inf04_phalanx", "cav05_cataphract", "gun_siege04_catapult"},
+    [ERA.middle]      = {"inf06_pikeman", "cav06_knight", "gun_siege06_trebuchet"},
+    [ERA.renaissance] = {"inf07_arquebus", "cav07_royal_cuirassier_sword", "gun_siege07_basilisk_cannon"},
+    [ERA.imperial]    = {"inf08_musketeer", "cav07_royal_cuirassier_sword", "gun_siege07_basilisk_cannon"},
+    [ERA.industrial]  = {"inf09_grenadier", "cav09_imperial_cuirassier_sword", "gun_siege09_serpentine_cannon"},
+}
+
+local function standing(view, memory, um, room, workers)
+    local names = lines[view.era]
+    if not names or room < 3 or workers < RECOVERY or not M.hire_for_jobs(memory)
+        or view.time < (um.next_standing or 0) then return end
+    um.next_standing = view.time + 5000
+    local limit = math.min(view.population_cap // 4, 36 + 4 * (view.era - ERA.bronze))
+    if view.army_count >= limit then return end
+    local field = view.army_count + M.military_in_production_now(view)
+    if field >= limit then return end
+    local budget, options, total = {}, {}, 0
+    for _, r in ipairs(RES) do budget[r] = 6 * (view.income[r] or 0) end
+    for i, name in ipairs(names) do
+        local t = M.class_tech(view, name)
+        if t and t.producible and not t.obsolete and #M.producers(view, name, true) > 0 then
+            options[i] = {name=name, tech=t.id, price=M.cost(name), have=M.count(name)+production(view, name), goal=0}
+        end
+    end
+    for step = 1, 4 do
+        for i, n in ipairs({(limit - 12) // 4, 2, 1}) do
+            local o = options[i]
+            if o and n > 0 then
+                for _, r in ipairs(RES) do
+                    local c = o.price[r] or 0
+                    if c > 0 then n = math.min(n, budget[r] // c) end
+                end
+                for _, r in ipairs(RES) do budget[r] = budget[r] - n * (o.price[r] or 0) end
+                total, o.goal = total + n, o.goal + n
+            end
+        end
+    end
+    if field >= total then return end
+    local stock = ai.stock()
+    for i=1, #names do
+        local o = options[i]
+        if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
+            and stock.food - (o.price.food or 0) >= 2 * (M.cost(C.citizen).food or 0) then
+            local live = ai.techs{id=o.tech}[1]
+            if live and live.producible and not live.obsolete and live.affordable
+                and start_production(view, memory, {class=o.name}, 1, true) == 1 then
+                local found = false
+                for e = 1, view.epoch + 1 do
+                    local list = um.req[e]
+                    for j, q in ipairs(list) do
+                        if q.class == o.name and q.n > 0 then
+                            q.n = q.n - 1
+                            if q.n == 0 then table.remove(list, j) end
+                            found = true
+                            break
+                        end
+                    end
+                    if found then break end
+                end
+                if not found then R.add_costs(memory, M.ledger_cost(o.name), 1) end
+                print(string.format("classic_lua army.refill name=%s tech=%d age=%d have=%d want=%d army=%d field=%d target=%d cap=%d requested=%d",
+                    o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, total, view.population_cap, found and 1 or 0))
+                return true
+            end
+        end
+    end
+end
+
 -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
 -- requests of each epoch to the current one while there is room
 function M.update(view, memory)
@@ -902,6 +975,7 @@ function M.update(view, memory)
         return
     end
     local workers = M.workers(view, memory)
+    if standing(view, memory, um, room, workers) then room = room - 1 end
     if start_battery(view, memory, um, room, workers) then room = room - 1 end
     for e = 1, view.epoch + 1 do
         if room < 1 then

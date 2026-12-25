@@ -29,8 +29,11 @@ order, the audience and length of each queued line, the playing index and the ex
 The scenario chunk still owns the text, speaker and file name. The loader checks the paired counts after
 reading both chunks, in either order. A new screen gets a fresh receipt while the original timer continues.
 A resumed host keeps the table from the save. Earlier saves carry only the old queue. An old queued line has
-the written duration and no audience information, so all players see it. Single-player games write the absent
-flag. A standalone round with shared dialogue uses EERN version 5 and keeps its receipt across a checkpoint.
+the written duration and no audience information, so all players see it. A game with no shared clock
+still writes 0.303. This keeps ordinary saves, including the editor's chunks, unchanged. A shared clock
+always uses 0.304, even with an empty queue. Every chunk uses the version in the header.
+
+A standalone round with shared dialogue uses EERN version 5 and keeps its receipt across a checkpoint.
 
 ## How to check
 

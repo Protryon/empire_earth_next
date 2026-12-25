@@ -332,3 +332,48 @@ fn a_check_box_label_follows_a_box_drawn_larger_than_the_column() {
     assert_eq!(toggle_line(&f, "Reveal Map", rect, 0.0, ToggleBox::column(1.5))[0].x, 30.0);
     assert_eq!(toggle_line(&f, "Reveal Map", rect, 0.0, ToggleBox::Column(20.0))[0].x, 20.0);
 }
+
+#[test]
+fn a_name_column_shares_one_font_and_a_long_name_ends_in_an_ellipsis() {
+    theme::load_test_fonts();
+    let fonts = FontCache::default();
+    let names = ["Computer (Medium)", "Age of AI (Hard)", "Boom (Easy)", "Computer (Easy)"];
+    let original = ControlFont::tahoma(14, false, FontScale::Control);
+    for window_height in [600.0, 768.0, 1080.0] {
+        let tk = TextLayout { fonts: &fonts, window_height, designed_height: 768.0 };
+        let wide = Rectangle { x: 0.0, y: 0.0, width: 400.0, height: window_height * 0.03 };
+        assert_eq!(
+            tk.table_name_font(names.into_iter(), wide, original),
+            original,
+            "every name fits: the names' own font"
+        );
+        let narrow = Rectangle { width: window_height * 0.2, ..wide };
+        let font = tk.table_name_font(names.into_iter(), narrow, original);
+        let face = tk.font(font, narrow, 0.0).unwrap();
+        assert!(face.line_height() <= tk.font(original, narrow, 0.0).unwrap().line_height());
+        for name in names {
+            assert!(face.measure(name) as f32 <= narrow.width - 4.0, "{window_height}: {name}");
+        }
+        let long = tk.ellipsized_name("Sir Reginald Fortescue-Smythe the Third", narrow, font);
+        assert!(long.ends_with("...") && long.starts_with("Sir"), "{long}");
+        assert!(face.measure(&long) as f32 <= narrow.width - 4.0);
+        assert_eq!(tk.ellipsized_name("Caesar", narrow, font), "Caesar");
+    }
+}
+
+#[test]
+fn a_name_fits_even_without_room_for_three_dots_and_keeps_graphemes_whole() {
+    crate::iced_ui::theme::load_test_fonts();
+    let face = ToolkitFont::new(Face::Sans, 14, false).unwrap();
+    assert!(face.fit_name("Too long", 0.0).is_empty());
+    let width = face.measure("A...") as f32;
+    assert_eq!(face.fit_name("A very long name", width), "A...");
+    // Two regional indicators form a single flag. Half a flag must not appear.
+    let width = face.measure("A🇯...") as f32;
+    let shown = face.fit_name("A🇯🇵long long long", width);
+    assert!(shown == "A..." || shown == "A🇯🇵...", "{shown}");
+    for name in ["長い名前のプレイヤー", "Chloé dans les bois", "München"] {
+        let shown = face.fit_name(name, width);
+        assert!(face.measure(&shown) as f32 <= width, "{shown}");
+    }
+}

@@ -210,7 +210,7 @@ impl World {
 }
 
 /// Version 0.304 appends the multiplayer metadata to the world stream. The scenario manager itself keeps
-/// the messages in queue order. A single-player game writes only the absent marker.
+/// the messages in queue order. An absent marker means there is no shared manager, even an idle one.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedMessages(Option<Queue>);
 

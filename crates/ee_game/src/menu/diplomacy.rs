@@ -177,6 +177,10 @@ pub trait DiplomacyHost {
     fn is_server(&mut self, world: &ee_sim::World) -> bool;
     /// A player of the world (`gWorld.GetPlayer`); `None` for an empty entry.
     fn player(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer>;
+    /// The player's colour when the game has assigned one.
+    fn player_color(&mut self, _player: PlayerId, _world: &ee_sim::World) -> Option<[f32; 3]> {
+        None
+    }
     fn player_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8>;
     fn civilization_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8>;
 

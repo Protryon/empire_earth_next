@@ -1,0 +1,26 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -436,7 +436,10 @@
+     for _, u in ipairs(recs) do
+         if h.waiting[u.id] and not G.committed[u.id] then
+             local moving = u.action == "move"
+-            if (moving and u.tx and near(u.tx, u.ty, h.x, h.y, 2))
++            -- Give the previous attempt a chance to clear the melee
++            -- before restarting it. Keep the soldier out of a charge.
++            if (h.sent and h.sent[u.id] and now-h.sent[u.id] < 4000)
++                    or (moving and u.tx and near(u.tx, u.ty, h.x, h.y, 2))
+                     or (not moving and u.action ~= "attack" and near(u.x, u.y, h.x, h.y, 3)) then
+                 G.committed[u.id] = true
+             else
+@@ -445,7 +448,10 @@
+         end
+     end
+     if #pull > 0 and ai.move(pull, h.x, h.y, {forced=true}) == "ok" then
+-        for _, id in ipairs(pull) do G.committed[id], g.aims[id] = true, nil end
++        h.sent = h.sent or {}
++        for _, id in ipairs(pull) do
++            G.committed[id], g.aims[id], h.sent[id] = true, nil, now
++        end
+         if hit and h.waiting[hit.id] and h.id == tower.id then
+             print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=%d at=%d,%d"
+                 .. " from=%d,%d origin=%d,%d tower=%d,%d",

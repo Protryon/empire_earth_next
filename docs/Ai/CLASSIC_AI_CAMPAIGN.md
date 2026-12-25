@@ -67,7 +67,32 @@ The [departure count check](CLASSIC_MUSTER.md) found four dead
 soldiers still listed on attack orders. Rechecking current owners
 and IDs corrected the counts. All 16 games repeated exactly.
 
+The [reserve check](CLASSIC_RAID_MUSTER.md) found two more raids
+counting a missing soldier. Classic now checks the living troops
+outside buildings before leaving a guard at home. Of 42 raids with
+at least 30 members, only two took a ranged engine. The reserve
+never offered more than one.
+
+### Rebuilding and protecting the town
+
+From Bronze through Industrial, Classic [replaces missing field troops](CLASSIC_STANDING_FORCE.md)
+even while saving for the next age. [Home cavalry](CLASSIC_CAVALRY_FLANK.md)
+can stage to the side of an approaching column and turn on visible guns.
+
 ### Getting siege to the battle
+
+The [longer retreat tests](CLASSIC_ESCORT_REACH.md) saved individual
+soldiers in the first minute. Other soldiers took more of the tower
+fire, and both variants lost more guns. [Following the recruitment
+orders](CLASSIC_BATTERY_ESCORTS.md) found an earlier problem. In one
+case a request for 39 units led to twelve Catapults leaving alone.
+
+In [matched town attacks](CLASSIC_TOWN_BATTERIES.md), four engines
+were the best of three sizes at a fixed budget. Six worked better
+when the attack could afford to keep the same infantry.
+With [actual departing groups](CLASSIC_FIELD_COLUMNS.md), spending
+two engines' worth on infantry raised clears from 38 to 85 in 128
+settings. Adding the engines instead gave 65 clears.
 
 Of 66 requested guns, only one left with the first attack. The
 [factory and purchase checks](CLASSIC_ARMY_MARCH.md) found
