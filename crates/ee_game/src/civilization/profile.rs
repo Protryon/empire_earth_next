@@ -66,6 +66,7 @@ pub(crate) fn points(player: impl PlayerKey, sim_world: &ee_sim::World) -> (u32,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::ids::CivUpgrade;
     #[test]
     fn a_removed_player_ignores_profile_edits() {
         let sim_world = &mut ee_sim::World::new();
@@ -74,7 +75,7 @@ mod tests {
         player.names.name = ee_sim::wide_text::WideText::new();
         player.names.civilization_file = ee_sim::units::player_objects::CivilizationFile::allocated();
         player.civilization.name = ee_sim::wide_text::WideText::new();
-        player.civilization.purchased_upgrades.push(12);
+        player.civilization.purchased_upgrades.push(CivUpgrade::new(0, 12));
         let handle = sim_world.register_unplaced_player(player);
         Change::Name(b"player").apply(handle, sim_world);
         Change::File(b"player.civ").apply(handle, sim_world);
@@ -88,6 +89,6 @@ mod tests {
         for text in [Text::Name, Text::File, Text::Human, Text::Civilization] {
             assert!(text.read(handle, sim_world).is_empty());
         }
-        assert_eq!(player.civilization.purchased_upgrades.as_slice(), [12]);
+        assert_eq!(player.civilization.purchased_upgrades.as_slice(), [CivUpgrade::new(0, 12)]);
     }
 }

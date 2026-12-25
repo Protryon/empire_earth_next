@@ -111,6 +111,14 @@ fn the_game_options() {
 }
 
 #[test]
+fn every_game_that_can_hold_a_scenario_has_its_messages_closed_by_the_driver() {
+    assert!(!Options::default().answers_dialogs());
+    assert!(Options { scenario: "x.scn".into(), ..Default::default() }.answers_dialogs());
+    assert!(Options { campaign: "roman".into(), ..Default::default() }.answers_dialogs());
+    assert!(Options { load_save: "x.ees".into(), ..Default::default() }.answers_dialogs());
+}
+
+#[test]
 fn a_games_line() {
     assert_eq!(
         words(r#"--seed 3  --id "a b" --map-type \"x"#),

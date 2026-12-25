@@ -2,6 +2,7 @@
 //! game's host: the PLCE captures of the placement and oracle profiles check them).
 
 use super::lists::*;
+use crate::ids::ClassId;
 
 #[test]
 fn centres_are_listed_at_either_end_and_keep_their_key() {
@@ -29,7 +30,7 @@ fn centres_are_listed_at_either_end_and_keep_their_key() {
 fn the_digests_hash_the_lists_as_the_capture_did() {
     let l = EeCpLists {
         centers: [CpCenter { units: vec![3, 4], main: 9, active: true }].into_iter().collect(),
-        history: vec![(20, 1)],
+        history: vec![(ClassId::new(20), 1)],
         kill: vec![5, 6],
         zones: vec![EeCpDangerZone::default()],
     };

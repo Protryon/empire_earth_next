@@ -288,11 +288,15 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     record.unit.unit_class = Some(id);
     record.complex.is_built = false;
     let (uid, unit) = world.units_mut().insert(record, true);
-    let index = (Insurance::POWER - crate::tech::civ::POWER_FIRST) as usize;
+    let index = Insurance::POWER.row() as usize;
     assert_eq!(Insurance.resolve(&world, Some(unit)), None);
     world.tech_mut().civ_mut().powers.resize(index + 1, Default::default());
-    world.tech_mut().civ_mut().powers[index] =
-        crate::tech::civ::EeTechCivPower { id: Insurance::POWER, unit_set: 0, amount: 0.375, ..Default::default() };
+    world.tech_mut().civ_mut().powers[index] = crate::tech::civ::EeTechCivPower {
+        id: Insurance::POWER.raw(),
+        unit_set: 0,
+        amount: 0.375,
+        ..Default::default()
+    };
     assert_eq!(Insurance.resolve(&world, Some(unit)), None);
     world.units_mut().get_mut(uid).unwrap().complex.is_built = true;
     assert_eq!(Insurance.resolve(&world, Some(unit)), None, "without the purchased power");

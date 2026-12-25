@@ -17,7 +17,7 @@
 //! pointers.
 
 pub use ee_base::net_slot::NetSlot;
-pub use ee_data::ids::{AreaEffectId, CalamityId, ClassId, FamilyId, TechnologyId};
+pub use ee_data::ids::{AreaEffectId, CalamityId, CivPower, CivUpgrade, ClassId, FamilyId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
 use core::fmt;

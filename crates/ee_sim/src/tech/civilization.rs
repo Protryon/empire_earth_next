@@ -1,5 +1,6 @@
 //! Civilization pricing and purchase budgets. Replay and save repair are in civ_session.
-use super::civ::{CivTables, EeTechCivLevel, EeTechCivUpgrade, LEVEL_BITS, LEVEL_MASK};
+use super::civ::{CivTables, EeTechCivLevel};
+use crate::ids::CivUpgrade;
 
 /// The attribute index of the upgrades a loaded civilization applies last (`ApplyDeferred`) and the world takes from
 /// player 0 (`ApplyLevel21ToWorld`): the population limit's.
@@ -12,24 +13,24 @@ pub fn base_cost(level: Option<EeTechCivLevel>) -> i32 {
 }
 
 /// `CanAfford`'s cost: the base plus the category's step for each upgrade of its category in `list`.
-pub fn upgrade_cost(base: i32, step: i32, list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
-    let count = list.iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32;
+pub fn upgrade_cost(base: i32, step: i32, list: &[CivUpgrade], upgrade: CivUpgrade) -> u32 {
+    let count = super::civ::civ_count_in_category(upgrade, list);
     base.wrapping_add(step.wrapping_mul(count)) as u32
 }
 
-pub(super) fn cost_now(tables: &CivTables, list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
-    let Some(info) = tables.upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK) else { return 0 };
+pub(super) fn cost_now(tables: &CivTables, list: &[CivUpgrade], upgrade: CivUpgrade) -> u32 {
+    let Some(info) = tables.upgrade_info(upgrade.category(), upgrade.level()) else { return 0 };
     upgrade_cost(base_cost(Some(info.level)), info.step, list, upgrade)
 }
 
 /// `CanAffordAll`: each of `upgrades` affordable in turn (each one bought adds to the list the next is counted
 /// against); always with custom civilizations off. `cost` answers an upgrade's cost against a list.
 pub fn can_afford_all(
-    purchased: &[EeTechCivUpgrade],
-    upgrades: &[EeTechCivUpgrade],
+    purchased: &[CivUpgrade],
+    upgrades: &[CivUpgrade],
     available: u32,
     allow_custom: bool,
-    cost: impl Fn(&[EeTechCivUpgrade], EeTechCivUpgrade) -> u32,
+    cost: impl Fn(&[CivUpgrade], CivUpgrade) -> u32,
 ) -> bool {
     let mut list = purchased.to_vec();
     for &u in upgrades {
@@ -46,7 +47,7 @@ pub fn can_afford_all(
 pub struct UpgradeBudget {
     tables: std::sync::Arc<CivTables>,
     available: u32,
-    purchased: Vec<u32>,
+    purchased: Vec<CivUpgrade>,
 }
 
 impl UpgradeBudget {
@@ -59,17 +60,17 @@ impl UpgradeBudget {
         })
     }
 
-    pub fn affords_all(&self, upgrades: &[EeTechCivUpgrade], allow_custom: bool) -> bool {
+    pub fn affords_all(&self, upgrades: &[CivUpgrade], allow_custom: bool) -> bool {
         civ_can_afford_all(&self.tables, &self.purchased, upgrades, self.available, allow_custom)
     }
 
-    pub fn quote(&self, upgrade: u32, allow: bool) -> (bool, u32) {
+    pub fn quote(&self, upgrade: CivUpgrade, allow: bool) -> (bool, u32) {
         let mut cost = 0;
         let affordable = civ_can_afford(&self.tables, upgrade, &self.purchased, self.available, allow, Some(&mut cost));
         (affordable, cost)
     }
 
-    pub fn commit(&self, civ: &mut crate::units::player_civ::EeGameCivFields, upgrade: u32, cost: u32) -> bool {
+    pub fn commit(&self, civ: &mut crate::units::player_civ::EeGameCivFields, upgrade: CivUpgrade, cost: u32) -> bool {
         if civ.available_points != self.available || civ.purchased_upgrades.as_slice() != self.purchased {
             return false;
         }
@@ -83,8 +84,8 @@ impl UpgradeBudget {
 /// custom civilizations off).
 pub(super) fn civ_can_afford(
     tables: &CivTables,
-    upgrade: EeTechCivUpgrade,
-    list: &[EeTechCivUpgrade],
+    upgrade: CivUpgrade,
+    list: &[CivUpgrade],
     available: u32,
     allow_custom: bool,
     out_cost: Option<&mut u32>,
@@ -97,15 +98,15 @@ pub(super) fn civ_can_afford(
 }
 
 /// `GetBaseCost`.
-pub fn civ_base_cost(tables: &CivTables, upgrade: EeTechCivUpgrade) -> i32 {
-    base_cost(tables.upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK).map(|u| u.level))
+pub fn civ_base_cost(tables: &CivTables, upgrade: CivUpgrade) -> i32 {
+    base_cost(tables.upgrade_info(upgrade.category(), upgrade.level()).map(|u| u.level))
 }
 
 /// [`can_afford_all`] with the loaded tables.
 pub(super) fn civ_can_afford_all(
     tables: &CivTables,
-    purchased: &[EeTechCivUpgrade],
-    upgrades: &[EeTechCivUpgrade],
+    purchased: &[CivUpgrade],
+    upgrades: &[CivUpgrade],
     available: u32,
     allow_custom: bool,
 ) -> bool {
@@ -119,8 +120,8 @@ pub(super) fn civ_can_afford_all(
 mod tests {
     use super::*;
 
-    const fn up(category: u32, index: u32) -> u32 {
-        category << LEVEL_BITS | index
+    const fn up(category: u32, level: u32) -> CivUpgrade {
+        CivUpgrade::new(category, level)
     }
 
     #[test]
@@ -136,7 +137,7 @@ mod tests {
 
     #[test]
     fn a_list_is_affordable_in_turn() {
-        let cost = |l: &[u32], u: u32| upgrade_cost(10, 10, l, u);
+        let cost = |l: &[CivUpgrade], u: CivUpgrade| upgrade_cost(10, 10, l, u);
         // 10, then 20 in the same category: 30 in all
         assert!(can_afford_all(&[], &[up(1, 1), up(1, 2)], 20, true, cost));
         assert!(!can_afford_all(&[], &[up(1, 1), up(1, 2)], 19, true, cost));

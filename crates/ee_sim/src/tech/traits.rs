@@ -12,7 +12,6 @@ use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GraphicObjectHandle, TechNodeId, TechTreeId};
 use crate::mods::Given;
-use crate::tech::civ::LEVEL_MASK;
 use crate::tech::store::{TechNodeData, TechStore};
 use crate::tech_tree_ids::EETechEffectKind;
 use crate::world::{Player, UnitClass};
@@ -57,7 +56,7 @@ pub(crate) fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: 
     let tags = tags_of(mods, player, given);
     let bought = |level: i32| {
         let mut upgrades = player.civilization.purchased_upgrades.as_slice().iter();
-        upgrades.any(|upgrade| (upgrade & LEVEL_MASK) as i32 == level)
+        upgrades.any(|upgrade| upgrade.level() as i32 == level)
     };
     let has = |t: &&Trait| {
         t.tags.iter().any(|tag| tags.contains(tag))

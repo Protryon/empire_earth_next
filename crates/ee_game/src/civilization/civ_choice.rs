@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use crate::civilization::civ_list::{self, CivilizationLine, UpgradeLine};
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::CivCatalog;
+use ee_sim::ids::CivUpgrade;
 use ee_sim::tech::civ_file::Civilization;
 
 /// An event of the form.
@@ -161,7 +162,7 @@ pub trait CivChoiceHost {
 
     fn clear_statistics(&mut self);
     /// A civilization's upgrades in the statistics list (`SetCivilizationUpgrades`).
-    fn show_upgrades(&mut self, upgrades: &[u32], sim_world: &ee_sim::World);
+    fn show_upgrades(&mut self, upgrades: &[CivUpgrade], sim_world: &ee_sim::World);
     fn set_label(&mut self, text: &[u8]);
     fn show_label(&mut self, shown: bool);
 
@@ -374,7 +375,7 @@ impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
     fn clear_statistics(&mut self) {
         self.form.stats.delete_all();
     }
-    fn show_upgrades(&mut self, upgrades: &[u32], sim_world: &ee_sim::World) {
+    fn show_upgrades(&mut self, upgrades: &[CivUpgrade], sim_world: &ee_sim::World) {
         civ_list::set_civilization_upgrades(self.cb, &mut self.form.stats, upgrades, sim_world);
     }
     fn set_label(&mut self, text: &[u8]) {

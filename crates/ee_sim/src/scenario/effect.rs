@@ -753,7 +753,8 @@ fn set_ai_variable<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wor
 
 fn set_favorite_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
     let list = players(h, e.player, sim_world);
-    let choices = [(Favorite::Air, e.object as i32), (Favorite::Land, e.int_value1), (Favorite::Sea, e.int_value2)];
+    let choices = [(Favorite::Air, e.object as i32), (Favorite::Land, e.int_value1), (Favorite::Sea, e.int_value2)]
+        .map(|(slot, number)| (slot, ClassId::from_record(number)));
     h.computer_effect(&list, ComputerEffect::Favorites(choices), sim_world);
 }
 
