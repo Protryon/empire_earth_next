@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from modernization_counts import LARGE, counts
+from modernization_counts import LARGE, U64, counts
 
 
 class ModernizationCounts(unittest.TestCase):
@@ -33,3 +33,21 @@ unsafe { run(Key::from_u64(0).to_u64(), Id::from_raw(1)) }
         result = counts(files)
         self.assertEqual(result[LARGE], 1)
         self.assertEqual(result["Unsafe mentions"], 0)
+
+    def test_interface_rows_follow_their_own_file_sets(self):
+        files = [
+            ("app", "app/src/lib.rs", """
+// fn old(p: u64) {}
+fn run(op: i32, x: usize, y: i32) -> u64 { unsafe { call() } }
+fn plain(i: u32) { let t: u64 = 0; }
+"""),
+            ("app", "app/tests/only.rs", "fn demo(kind: u64) { unsafe { call() } }"),
+            ("other", "other/src/lib.rs", "fn go(a: u64, b: u64, c: u64) {}"),
+        ]
+        self.assertNotIn(U64, counts(files))
+        result = counts(iter(files), interfaces=True)
+        self.assertEqual(result["Unsafe blocks"], 1)
+        self.assertEqual(result["Functions with at least three integer parameters"], 2)
+        self.assertEqual(result["Numeric dispatch"], 1)
+        self.assertEqual(result["C type mentions"], 0)
+        self.assertEqual(result[U64], 3)

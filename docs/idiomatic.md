@@ -62,6 +62,11 @@ Locks include `OnceLock`, `LazyLock` and condition variables. Unsafe mentions in
 declarations. Raw conversions count calls to `from_raw`, `from_u64` and `to_u64` across all types.
 For specific handle constructors use `tools/port/handle_numbers.py`.
 
+Add `--interfaces` to include the counts from `unsafe_census.py` and the signature survey below.
+The census skips separate test files. It counts a signature for numeric dispatch when a plain integer
+parameter is called `op`, `call`, `kind`, `which` or `code`. The `u64` pattern covers parameters and
+return types in all Rust files, including tests, and counts each matching signature once.
+
 ## Crate map
 
 | Crate | Lines | State |
