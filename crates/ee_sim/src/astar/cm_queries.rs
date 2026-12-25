@@ -3,8 +3,6 @@
 //! class's members are inline forwarders to these (ee/EEAIContinentManager.h); a unit is passed as its handle and
 //! read through the world's views (its id, its tile).
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_capture::{self as cap, Query};
 use crate::astar::cm_query;
@@ -151,17 +149,17 @@ pub fn tiles_next_to(
         g.get(..n).unwrap_or(g)
     });
     let result = manager::tiles_next_to(
-        x as i32,
-        y as i32,
+        x,
+        y,
         id,
-        r.width as u32,
-        r.height as u32,
+        r.width,
+        r.height,
         flags,
-        r.flags_width as i32,
-        &mut |tx, ty| r.continent_id_at_in(world, TilePoint { x: tx as i32, y: ty as i32 }),
+        r.flags_width,
+        &mut |tx, ty| r.continent_id_at_in(world, TilePoint { x: tx, y: ty }),
         out,
     );
-    let tiles: Vec<(i32, i32)> = out.iter().map(|p| (p.x as i32, p.y as i32)).collect();
+    let tiles: Vec<(i32, i32)> = out.iter().map(|p| (p.x, p.y)).collect();
     cap::next_to(r, x, y, id, result, &tiles);
     result
 }
@@ -273,7 +271,7 @@ impl EeAStarCmRecord {
         if let Some(area) = objects::area_ref_in(world.areas(), world.towns(), c) {
             area.tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
         }
-        q.points(&points.iter().map(|p| (p.x as i32, p.y as i32)).collect::<Vec<_>>());
+        q.points(&points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
         Some(points)
     }
 

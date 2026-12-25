@@ -3,8 +3,6 @@
 //! then kept or dropped by the state, attribute, selected-by, visible-by, area and nearness filters, shuffled and
 //! capped. Release the borrowed phase before recursive evaluations, draws and capture delivery.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::PlayerId;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;

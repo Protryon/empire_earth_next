@@ -8,8 +8,6 @@
 //! item count the landings plus the takeoffs, the landings first. A loaded unit is its saved id until
 //! `RepairPointers`.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::SavedUnitId;
 use crate::units::atc::{EeUnitsAtc, Item, Listed, Slot};
 use crate::units::save_prim::SaveIo;

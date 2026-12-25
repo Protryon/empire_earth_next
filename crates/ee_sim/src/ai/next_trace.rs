@@ -87,7 +87,7 @@ fn soldier_lost(
     let (x, y) = xy(u);
     let from_town = distance_from_town(town, u);
     let goal = unit_goal_name(world, c);
-    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
+    let (mut kp, mut kc, mut kd, mut kind) = (-1_i32, -1_i32, -1_i32, '-');
     let (mut kgoal, mut ktarget) = ("-", '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
@@ -306,17 +306,17 @@ pub(super) struct Activity {
 
 impl Activity {
     fn read(world: &crate::World, player: PlayerView<'_>, me: CpHandle) -> Self {
-        let (mut citizens, mut buildings, mut other, mut unfinished, mut idle) = (0 as i32, 0, 0, 0, 0);
-        let mut gatherers = [0 as i32; ResourceType::IRON.index() + 1];
-        let mut food = [0 as i32; 5];
-        let mut goals = [0 as i32; 16];
-        let mut builders = [0 as i32; 6];
-        let (mut build_class, mut other_action, mut other_health) = (-1 as i32, -1 as i32, -1 as i32);
+        let (mut citizens, mut buildings, mut other, mut unfinished, mut idle) = (0_i32, 0, 0, 0, 0);
+        let mut gatherers = [0_i32; ResourceType::IRON.index() + 1];
+        let mut food = [0_i32; 5];
+        let mut goals = [0_i32; 16];
+        let mut builders = [0_i32; 6];
+        let (mut build_class, mut other_action, mut other_health) = (-1_i32, -1_i32, -1_i32);
         let mut gathered: Vec<UnitView<'_>> = Vec::new();
         let mut other_acts: BTreeMap<i32, i32> = BTreeMap::new();
-        let mut acts = [0 as i32; 7];
+        let mut acts = [0_i32; 7];
         let mut stores: Vec<UnitView<'_>> = Vec::new();
-        let mut drop_sites = [0 as i32; 3];
+        let mut drop_sites = [0_i32; 3];
         let mut free = 0usize;
         for (unit, c) in living(world, player) {
             let Some(k) = unit.class_in(world) else { continue };
@@ -430,9 +430,9 @@ impl Activity {
         let mining: i32 = player.player().fields.mining_limit;
         // the mean distance from each gatherer's resource to the nearest built drop site that takes it, by resource
         let mut trip = [0.0f64; ResourceType::IRON.index() + 1];
-        let mut trips = [0 as i32; ResourceType::IRON.index() + 1];
-        let mut far = [0 as i32; ResourceType::IRON.index() + 1];
-        let mut no_drop = [0 as i32; ResourceType::IRON.index() + 1];
+        let mut trips = [0_i32; ResourceType::IRON.index() + 1];
+        let mut far = [0_i32; ResourceType::IRON.index() + 1];
+        let mut no_drop = [0_i32; ResourceType::IRON.index() + 1];
         let dropoff = player.computer_fields().get().drop_off_distance;
         // No orders are issued during this report. Read each store and
         // resource position once instead of resolving every pair of handles.
@@ -495,11 +495,11 @@ impl Activity {
                 far[rtype] += 1;
             }
         }
-        let mut mean = [0 as i32; ResourceType::IRON.index() + 1];
+        let mut mean = [0_i32; ResourceType::IRON.index() + 1];
         for r in 0..mean.len() {
             mean[r] = if trips[r] > 0 { (trip[r] / trips[r] as f64 + 0.5) as i32 } else { -1 };
         }
-        let (mut top_other, mut top_count) = (-1 as i32, 0 as i32);
+        let (mut top_other, mut top_count) = (-1_i32, 0_i32);
         for (&a, &n) in &other_acts {
             if n > top_count {
                 top_count = n;
@@ -761,7 +761,7 @@ pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option
     let current = if installed {
         world.saved_physics().current_tick
     } else {
-        published.and_then(|view| view.physics()).map_or(0, |r| r.current_tick as u32)
+        published.and_then(|view| view.physics()).map_or(0, |r| r.current_tick)
     };
     let hash = crate::ai::next_sync::TraceHash {
         time,

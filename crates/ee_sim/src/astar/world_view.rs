@@ -3,8 +3,6 @@
 //! including quiet queries made by modifiers. The query numbers and order
 //! of non-quiet answers are part of the ASRN capture format.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::astar::area_goals::{AreaView, EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::goals::View;
@@ -846,7 +844,7 @@ impl AreaView for SearchView<'_> {
             Some(r) if r.tile_values.is_some() => {
                 let at = (r.width as i32).wrapping_mul(x).wrapping_add(y);
                 // the manager's value grid, as the C++ indexed it
-                r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&value| value as i32)
+                r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&value| value)
             }
             _ => astar_tile_flag(w, x, y),
         };

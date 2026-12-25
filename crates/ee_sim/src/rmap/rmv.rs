@@ -19,9 +19,6 @@
 //! read nothing (an empty value, no record). The `gReportErrors` diagnostics and the attribute/keyword handlers were
 //! never set in the game and are gone.
 
-// `c_long`/`c_ulong` are the build's: 32 bits on Windows, 64 on LP64, so their casts are needed on one of them
-#![allow(clippy::unnecessary_cast)]
-
 use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use std::collections::BTreeMap;
 
@@ -982,12 +979,12 @@ impl<H: ScriptHost> Reader<'_, H> {
         let long = longs.first().copied().unwrap_or(0);
         let second = longs.get(1).copied().unwrap_or(0);
         let float = floats.first().copied().unwrap_or(0.0);
-        let unsigned = long as u32 as u32;
+        let unsigned = long as u32;
         let s = &mut *self.s;
         let l = &mut self.lists;
         match token {
-            Attribute::MaxIntElevation => s.max_int_elevation = long as i32,
-            Attribute::MinIntElevation => s.min_int_elevation = long as i32,
+            Attribute::MaxIntElevation => s.max_int_elevation = long,
+            Attribute::MinIntElevation => s.min_int_elevation = long,
             Attribute::InitialElevation => s.initial_elevation = long as f32,
             Attribute::FlatElevation => s.flat_elevation = long as f32,
             Attribute::ElevationScale => s.elevation_scale = float,
@@ -995,12 +992,12 @@ impl<H: ScriptHost> Reader<'_, H> {
             Attribute::HeightMapSmoothness => s.height_map_smoothness = float,
             Attribute::PercentLand => s.percent_land = float,
             Attribute::LandElevationThreshold => s.land_elevation_threshold = long as f32,
-            Attribute::WaterBorder => s.water_border = long as i32,
+            Attribute::WaterBorder => s.water_border = long,
             Attribute::RiverWidth => s.river_width = unsigned,
             Attribute::CoastalToDeeperWaterPercentage => s.coastal_to_deeper_water_percentage = float,
             Attribute::TeamGrowth => s.team_growth = long > 0,
-            Attribute::ShallowsWidth => s.shallows_width = long as i32,
-            Attribute::MaxShallowConnectionsPerPlayer => s.max_shallow_connections_per_player = long as i32,
+            Attribute::ShallowsWidth => s.shallows_width = long,
+            Attribute::MaxShallowConnectionsPerPlayer => s.max_shallow_connections_per_player = long,
             Attribute::GenerateShallows => s.generate_shallows = long == 1,
             Attribute::LandfillPercentage => s.landfill_percentage = float,
             Attribute::IsSpaceMap => s.is_space_map = long == 1,
@@ -1016,9 +1013,9 @@ impl<H: ScriptHost> Reader<'_, H> {
             Attribute::PlayerLandChaos => s.player_land_chaos = float,
             Attribute::PlayerLandClumps => s.player_land_clumps = unsigned,
             Attribute::MaxAngleBetweenTeamMembers => s.max_angle_between_team_members = float * DEGREES,
-            Attribute::OuterPushFromMapCenter => s.outer_push_from_map_center = long as i32,
-            Attribute::InnerPushFromMapCenter => s.inner_push_from_map_center = long as i32,
-            Attribute::MinimumStartPositionToMapEdge => s.minimum_start_position_to_map_edge = long as i32,
+            Attribute::OuterPushFromMapCenter => s.outer_push_from_map_center = long,
+            Attribute::InnerPushFromMapCenter => s.inner_push_from_map_center = long,
+            Attribute::MinimumStartPositionToMapEdge => s.minimum_start_position_to_map_edge = long,
             Attribute::NeutralInnerRadius => s.neutral_inner_radius = float,
             Attribute::NeutralOuterRadius => s.neutral_outer_radius = float,
             Attribute::NumOuterNeutrals => s.num_outer_neutrals = unsigned,
@@ -1042,22 +1039,22 @@ impl<H: ScriptHost> Reader<'_, H> {
             Attribute::ForestChaosLevel => s.forest_chaos_level = float,
             Attribute::MaxClumpsPerForest => s.max_clumps_per_forest = unsigned,
             Attribute::MaxTreeLoopCount => s.max_tree_loop_count = unsigned,
-            Attribute::MaximumTreesPerClump => s.maximum_trees_per_clump = long as i32,
+            Attribute::MaximumTreesPerClump => s.maximum_trees_per_clump = long,
             Attribute::DefineForest => {
                 if longs.len() > 2 {
                     l.forests.push(EeRmapScriptForest {
-                        id: longs[0] as i32,
-                        terrain_texture: longs[1] as i32,
+                        id: longs[0],
+                        terrain_texture: longs[1],
                         first: l.forest_trees.len() as u32,
                         count: (longs.len() - 2) as u32,
                     });
-                    l.forest_trees.extend(longs[2..].iter().map(|&v| v as u32 as u32));
+                    l.forest_trees.extend(longs[2..].iter().map(|&v| v as u32));
                 }
             }
-            Attribute::AvailableForests => l.tree_types = longs.iter().map(|&v| v as i32).collect(),
+            Attribute::AvailableForests => l.tree_types = longs.to_vec(),
             Attribute::ResourcePerPlayer => {
                 if let (Some(object), 0..) = (object(long), second) {
-                    s.resource_per_player[object as usize] = second as i32;
+                    s.resource_per_player[object as usize] = second;
                 }
             }
             Attribute::ResourcePerNeutralLand => {
@@ -1068,7 +1065,7 @@ impl<H: ScriptHost> Reader<'_, H> {
             Attribute::MaxResourceElevation => s.max_resource_elevation = long as f32,
             Attribute::ResourceToEdgeDistance => s.resource_to_edge_distance = unsigned,
             Attribute::ResourceToWaterDistance => s.resource_to_water_distance = unsigned,
-            Attribute::AvailableAnimals => l.animals = longs.iter().map(|&v| v as u32 as u32).collect(),
+            Attribute::AvailableAnimals => l.animals = longs.iter().map(|&v| v as u32).collect(),
             Attribute::ResourcePlacementLimit => {
                 if let (Some(object), &[_, near, far]) = (object(long), longs) {
                     self.kind_spacing[object as usize] = [near.wrapping_mul(near) as u32, far.wrapping_mul(far) as u32];
@@ -1077,19 +1074,19 @@ impl<H: ScriptHost> Reader<'_, H> {
             Attribute::DefineHerd => {
                 if longs.len() == 5 {
                     l.kinds.push(EeRmapScriptKind {
-                        id: longs[0] as i32,
-                        unit_type: longs[1] as i32,
-                        area: longs[2] as u32 as u32,
-                        minimum: longs[3] as i32,
-                        maximum: longs[4] as i32,
+                        id: longs[0],
+                        unit_type: longs[1],
+                        area: longs[2] as u32,
+                        minimum: longs[3],
+                        maximum: longs[4],
                     });
                 }
             }
-            Attribute::DefineRandomHerdSet => l.kind_ids = longs.iter().map(|&v| v as i32).collect(),
+            Attribute::DefineRandomHerdSet => l.kind_ids = longs.to_vec(),
             Attribute::HerdPerPlayer | Attribute::HerdPerNeutral => {
                 if longs.len() == 2 && longs[1] > 0 {
                     let slot = EeRmapScriptSlot {
-                        id: longs[0] as i32,
+                        id: longs[0],
                         per_player: token == Attribute::HerdPerPlayer,
                         random_kind: false,
                     };
@@ -1124,7 +1121,7 @@ impl<H: ScriptHost> Reader<'_, H> {
             | Attribute::PlaceWorldUnitInRing => {
                 if floats.len() >= 3 {
                     l.features.push(EeRmapScriptFeature {
-                        unit_type: float_to_long(floats[0]) as i32,
+                        unit_type: float_to_long(floats[0]),
                         x: floats[1],
                         y: floats[2],
                         is_world_unit: token == Attribute::PlaceWorldUnit || token == Attribute::PlaceWorldUnitInRing,
@@ -1137,11 +1134,11 @@ impl<H: ScriptHost> Reader<'_, H> {
             Attribute::PlaceWall => {
                 if longs.len() == 5 {
                     l.walls.push(EeRmapScriptWall {
-                        unit_type: longs[0] as i32,
-                        start_x: longs[1] as i32,
-                        start_y: longs[2] as i32,
-                        end_x: longs[3] as i32,
-                        end_y: longs[4] as i32,
+                        unit_type: longs[0],
+                        start_x: longs[1],
+                        start_y: longs[2],
+                        end_x: longs[3],
+                        end_y: longs[4],
                     });
                 }
             }
@@ -1149,25 +1146,25 @@ impl<H: ScriptHost> Reader<'_, H> {
             Attribute::TerrainRegion => {
                 if longs.len() >= 3 {
                     let (from, to) = if longs.len() == 3 { (longs[0], longs[1]) } else { (0, 0) };
-                    if let Some(i) = l.terrains.iter().position(|t| t.id as i32 == longs[2]) {
-                        l.regions.push(EeRmapScriptRegion { from: from as i32, to: to as i32, terrain: i as u32 });
+                    if let Some(i) = l.terrains.iter().position(|t| t.id == longs[2]) {
+                        l.regions.push(EeRmapScriptRegion { from, to, terrain: i as u32 });
                     }
                 }
             }
             Attribute::TerrainChaos => s.terrain_chaos = float,
-            Attribute::CliffTexture => s.cliff_texture = long as i32,
+            Attribute::CliffTexture => s.cliff_texture = long,
             Attribute::DeclareRandomMapTerrain => {
-                if longs.len() == 2 && !l.terrains.iter().any(|t| t.id as i32 == long) {
-                    l.terrains.push(EeRmapScriptTerrain { id: long as i32, textures: [second as i32; 31] });
+                if longs.len() == 2 && !l.terrains.iter().any(|t| t.id == long) {
+                    l.terrains.push(EeRmapScriptTerrain { id: long, textures: [second; 31] });
                 }
             }
             Attribute::RandomMapTerrainRange => {
                 if longs.len() == 4 {
-                    if let Some(t) = l.terrains.iter_mut().find(|t| t.id as i32 == longs[0]) {
+                    if let Some(t) = l.terrains.iter_mut().find(|t| t.id == longs[0]) {
                         let (low, high) = (longs[1].wrapping_add(10) as u32, longs[2].wrapping_add(10) as u32);
                         if low <= 30 && high <= 30 && low <= high {
                             for j in low..=high {
-                                t.textures[j as usize] = longs[3] as i32;
+                                t.textures[j as usize] = longs[3];
                             }
                         }
                     }
@@ -1176,7 +1173,7 @@ impl<H: ScriptHost> Reader<'_, H> {
             Attribute::ConvergentSampleSize => s.convergent_sample_size = float,
             Attribute::ConvergentThreshold => s.convergent_threshold = float,
             Attribute::MaxLoopCount => s.max_loop_count = unsigned,
-            Attribute::MaxIterationsClumpGrowth => s.max_iterations_clump_growth = long as i32,
+            Attribute::MaxIterationsClumpGrowth => s.max_iterations_clump_growth = long,
             Attribute::MapCharacteristics => {
                 s.map_characteristics = MapCharacteristics::from_bits(longs.iter().fold(0, |bits, &v| bits | v as u32));
             }
@@ -1188,7 +1185,7 @@ impl<H: ScriptHost> Reader<'_, H> {
 
 /// SetDefaults: every setting a script can set, before the script is read.
 fn set_defaults(s: &mut EeRmapScriptScalars, kind_spacing: &mut [[u32; 2]; OBJECT_KINDS]) {
-    *kind_spacing = [[0, u32::MAX as u32]; OBJECT_KINDS];
+    *kind_spacing = [[0, u32::MAX]; OBJECT_KINDS];
     s.resource_per_player = [0; OBJECT_KINDS];
     s.resource_per_neutral_land = [0; OBJECT_KINDS];
     s.resource_terrain_texture = [-1; OBJECT_KINDS];
@@ -1287,7 +1284,7 @@ pub fn read_script<H: ScriptHost>(
         keywords: KEYWORDS.iter().map(|&(n, t)| (n.as_bytes(), t)).collect(),
     };
     // InitializeMapTypes, in its order (insert: a later duplicate name keeps the first value)
-    let (epoch, players, size) = (r.s.start_epoch as i32, r.s.player_count as i32, r.s.map_size as i32);
+    let (epoch, players, size) = (r.s.start_epoch, r.s.player_count, r.s.map_size);
     for (n, v) in &MAP_TYPES[..8] {
         r.add_map_type(n.as_bytes(), v.as_bytes());
     }
@@ -1308,9 +1305,9 @@ pub fn read_script<H: ScriptHost>(
 
     let mut lists = std::mem::take(&mut r.lists);
     let s = &mut *r.s;
-    let scale = 1.0f32 / ((s.max_int_elevation as i32).wrapping_sub(s.min_int_elevation as i32)) as f32;
+    let scale = 1.0f32 / (s.max_int_elevation.wrapping_sub(s.min_int_elevation)) as f32;
     s.elevation_unit = scale;
-    let minimum = s.min_int_elevation as i32 as f32;
+    let minimum = s.min_int_elevation as f32;
     s.flat_elevation = (s.flat_elevation - minimum) * scale;
     s.land_elevation_threshold = (s.land_elevation_threshold - minimum) * scale;
     let threshold = s.land_elevation_threshold;
@@ -1349,7 +1346,7 @@ pub fn read_script<H: ScriptHost>(
         }
     };
     for f in lists.features.iter().filter(|f| !f.in_ring && !f.is_herd) {
-        let size = tables.units.get(f.unit_type as i32 as u32 as usize).map_or(0, |u| u.1);
+        let size = tables.units.get(f.unit_type as u32 as usize).map_or(0, |u| u.1);
         if size < 2 {
             widen(f.x, f.x, f.y, f.y);
         } else {
@@ -1357,18 +1354,15 @@ pub fn read_script<H: ScriptHost>(
         }
     }
     for w in &lists.walls {
-        let (sx, ex, sy, ey) = (w.start_x as i32, w.end_x as i32, w.start_y as i32, w.end_y as i32);
+        let (sx, ex, sy, ey) = (w.start_x, w.end_x, w.start_y, w.end_y);
         let (x, right) = if sx < ex { (sx, ex) } else { (ex, sx) };
         let (y, top) = if sy < ey { (sy, ey) } else { (ey, sy) };
         widen(x as f32, right as f32, y as f32, top as f32);
     }
     lists.flat_area = [max_y, min_x, min_y, max_x];
     let forests = &lists.forests;
-    lists.tree_types = lists
-        .tree_types
-        .iter()
-        .filter_map(|&t| forests.iter().position(|f| f.id as i32 == t as i32).map(|i| i as i32))
-        .collect();
+    lists.tree_types =
+        lists.tree_types.iter().filter_map(|&t| forests.iter().position(|f| f.id == t).map(|i| i as i32)).collect();
     lists
 }
 

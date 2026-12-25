@@ -8,8 +8,6 @@
 //! a test binary.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ai::switches::AiCheats;
 use crate::ai::trace_line::scope;

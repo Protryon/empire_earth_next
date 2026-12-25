@@ -1,8 +1,6 @@
 //! Transport, flight and building queries against live simulation records.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;

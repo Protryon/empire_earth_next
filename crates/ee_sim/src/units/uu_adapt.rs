@@ -2,7 +2,6 @@
 //! `long`s, `long*`s, `EEUnit**`s and `bool&`s into the uu entry point's 32-bit tiles and handles and back; here they
 //! take the C++ types (`c_long`, pointers) and call the same entry point (uu_ffi.rs, with its UUTL note), so each
 //! C++ function is one call.
-#![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 
 use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 
@@ -62,8 +61,8 @@ pub fn footprint_distance<U: PlacementQueries + ?Sized>(
 ) -> f32 {
     let mut tile = [0i32; 2];
     let d = u.nearest_footprint_tile(unit, tile_center((x, y)), &mut tile);
-    *out.0 = tile[0] as i32;
-    *out.1 = tile[1] as i32;
+    *out.0 = tile[0];
+    *out.1 = tile[1];
     d
 }
 
@@ -76,10 +75,10 @@ pub fn path_length<U: UuCalls + ?Sized>(
     limit: u32,
     walls: bool,
 ) -> f32 {
-    let mut t = [*io.0 as i32, *io.1 as i32];
+    let mut t = [*io.0, *io.1];
     let r = u.path_length_to(unit, &mut t, limit, walls);
-    *io.0 = t[0] as i32;
-    *io.1 = t[1] as i32;
+    *io.0 = t[0];
+    *io.1 = t[1];
     r
 }
 
@@ -93,18 +92,12 @@ pub fn line_blocked<U: PlacementQueries + ?Sized>(
     out: (&mut i32, &mut i32),
 ) -> bool {
     let (mut found, mut written, mut last) = (None, 0u8, [0i32; 2]);
-    let r = u.line_blocked(
-        [from[0] as i32, from[1] as i32],
-        [to[0] as i32, to[1] as i32],
-        &mut found,
-        &mut written,
-        &mut last,
-    );
+    let r = u.line_blocked([from[0], from[1]], [to[0], to[1]], &mut found, &mut written, &mut last);
     if written != 0 {
         *wall = found;
     }
-    *out.0 = last[0] as i32;
-    *out.1 = last[1] as i32;
+    *out.0 = last[0];
+    *out.1 = last[1];
     r
 }
 
@@ -122,8 +115,7 @@ pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
     flag: &mut bool,
 ) -> bool {
     let mut f = 2u8;
-    let r =
-        u.can_place_unit_on_tile(player, unit, unit_type, tile[0] as i32, tile[1] as i32, skip, ignore as i32, &mut f);
+    let r = u.can_place_unit_on_tile(player, unit, unit_type, tile[0], tile[1], skip, ignore, &mut f);
     if f != 2 {
         *flag = f != 0;
     }
@@ -144,7 +136,7 @@ pub fn can_place<U: PlacementQueries + ?Sized>(
     ignore: i32,
 ) -> bool {
     if free_camera {
-        return u.editor_can_place(player, unit_type, at, tile[0] as i32, tile[1] as i32);
+        return u.editor_can_place(player, unit_type, at, tile[0], tile[1]);
     }
     let mut flag = false;
     can_place_on_tile(u, player, None, unit_type, tile, skip, ignore, &mut flag)

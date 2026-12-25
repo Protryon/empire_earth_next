@@ -1,7 +1,5 @@
 //! AI command dispatch, borrowed player slots, building placement and improvement costs.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use super::more;
 use super::*;
 use crate::game_ids::EEImprovementKind;
@@ -71,7 +69,7 @@ pub(super) fn improve_cost(
         let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
         modifier.map_or(0, |adjust| adjust.apply(value))
     });
-    Some(more::EeAiUnitsImproveCost { level, max: upgrade.max_level as i32, cost })
+    Some(more::EeAiUnitsImproveCost { level, max: upgrade.max_level, cost })
 }
 
 /// Selection, dispatch and slot restoration are one program. Continue in

@@ -9,9 +9,6 @@
 //! The route's open list pops its distinct (cost, cell) pairs in ascending order whatever the heap, so a
 //! `MinQueue` (crate::order) pops them as `std::pop_heap` with `std::greater` did.
 
-// c_long is i32 on Windows and i64 on LP64: the casts to i32 are the save's, needed on the one
-#![allow(clippy::unnecessary_cast)]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 
@@ -1106,7 +1103,7 @@ impl UnitsState {
         if y2 >= self.danger_h {
             y2 = self.danger_h - 1;
         }
-        let (mut max, mut sum, mut cells) = (0 as i32, 0 as i32, 0 as i32);
+        let (mut max, mut sum, mut cells) = (0_i32, 0_i32, 0_i32);
         for cy in y1..=y2 {
             for cx in x1..=x2 {
                 let c = v[(cy * self.danger_w + cx) as usize];
@@ -1250,41 +1247,35 @@ impl UnitsState {
     pub fn to_save(&self) -> UnitsSave {
         UnitsSave {
             version: 0,
-            held: self.held.iter().map(|&v| v as i32).collect(),
+            held: self.held.iter().copied().collect(),
             events: self.events.iter().copied().map(UnitsEvent::from).collect(),
-            forward: self.forward.iter().map(|(&k, &(a, b))| [k as i32, a as i32, b as i32]).collect(),
+            forward: self.forward.iter().map(|(&k, &(a, b))| [k, a, b]).collect(),
             memory: self
                 .memory
                 .iter()
                 .map(|(&id, r)| EeAiUnitsRemembered {
-                    id: id as i32,
-                    player: r.player as i32,
+                    id,
+                    player: r.player,
                     unit_type: r.unit_type.raw().into(),
-                    x: r.x as i32,
-                    y: r.y as i32,
-                    hit_points: r.hp as i32,
-                    seen: r.seen as i32,
-                    building: r.building as i32,
+                    x: r.x,
+                    y: r.y,
+                    hit_points: r.hp,
+                    seen: r.seen,
+                    building: r.building,
                 })
                 .collect(),
-            memory_ms: self.memory_ms as i32,
-            memory_next: self.memory_next as i32,
+            memory_ms: self.memory_ms,
+            memory_next: self.memory_next,
             reflex_naval_flee: self.reflex_naval_flee,
             reflex_danger: self.reflex_danger,
-            micro_next: self.micro_next as i32,
-            hurt: self.hurt.iter().map(|&(a, b)| [a as i32, b as i32]).collect(),
+            micro_next: self.micro_next,
+            hurt: self.hurt.iter().map(|&(a, b)| [a, b]).collect(),
             marks: self
                 .marks
                 .iter()
-                .map(|m| EeAiUnitsMark {
-                    x: m.x as i32,
-                    y: m.y as i32,
-                    r: m.r as i32,
-                    value: m.value as i32,
-                    until: m.until as i32,
-                })
+                .map(|m| EeAiUnitsMark { x: m.x, y: m.y, r: m.r, value: m.value, until: m.until })
                 .collect(),
-            trades: self.trades.iter().map(|(&(m, c), &(l, d))| [m as i32, c as i32, l as i32, d as i32]).collect(),
+            trades: self.trades.iter().map(|(&(m, c), &(l, d))| [m, c, l, d]).collect(),
             reflex_militia: self.reflex_militia,
             reflex_held: self.reflex_held,
         }
@@ -1306,7 +1297,7 @@ impl UnitsState {
         let Some(v) = units_save::decode(bytes, &limits) else {
             return false;
         };
-        self.held = v.held.iter().map(|&h| h as i32).collect();
+        self.held = v.held.iter().copied().collect();
         self.events.clear();
         self.attacked_at.clear();
         for e in v.events {
@@ -1315,45 +1306,36 @@ impl UnitsState {
             }
             self.events.push(e.into());
         }
-        self.forward = v.forward.iter().map(|f| (f[0] as i32, (f[1] as i32, f[2] as i32))).collect();
+        self.forward = v.forward.iter().map(|f| (f[0], (f[1], f[2]))).collect();
         self.memory = v
             .memory
             .iter()
             .map(|m| {
                 (
-                    m.id as i32,
+                    m.id,
                     Remembered {
-                        player: m.player as i32,
+                        player: m.player,
                         unit_type: ClassId::from_saved(m.unit_type),
-                        x: m.x as i32,
-                        y: m.y as i32,
-                        hp: m.hit_points as i32,
-                        seen: m.seen as i32,
-                        building: m.building as i32,
+                        x: m.x,
+                        y: m.y,
+                        hp: m.hit_points,
+                        seen: m.seen,
+                        building: m.building,
                     },
                 )
             })
             .collect();
-        self.memory_ms = v.memory_ms as i32;
-        self.memory_next = v.memory_next as i32;
+        self.memory_ms = v.memory_ms;
+        self.memory_next = v.memory_next;
         self.reflex_naval_flee = v.reflex_naval_flee;
         self.reflex_danger = v.reflex_danger;
         self.reflex_militia = v.reflex_militia; // (a version 1-3 block: the defaults, militia on and held off)
         self.reflex_held = v.reflex_held;
-        self.micro_next = v.micro_next as i32;
-        self.hurt = v.hurt.iter().map(|h| (h[0] as i32, h[1] as i32)).collect();
-        self.marks = v
-            .marks
-            .iter()
-            .map(|m| DangerMark {
-                x: m.x as i32,
-                y: m.y as i32,
-                r: m.r as i32,
-                value: m.value as i32,
-                until: m.until as i32,
-            })
-            .collect();
-        self.trades = v.trades.iter().map(|t| ((t[0] as i32, t[1] as i32), (t[2] as i32, t[3] as i32))).collect();
+        self.micro_next = v.micro_next;
+        self.hurt = v.hurt.iter().map(|h| (h[0], h[1])).collect();
+        self.marks =
+            v.marks.iter().map(|m| DangerMark { x: m.x, y: m.y, r: m.r, value: m.value, until: m.until }).collect();
+        self.trades = v.trades.iter().map(|t| ((t[0], t[1]), (t[2], t[3]))).collect();
         self.lost.clear();
         self.influence.clear();
         self.threat.clear();

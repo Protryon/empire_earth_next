@@ -1,5 +1,4 @@
 //! Scenario queries and unit changes backed by the live simulation.
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::UnitHandle;
 use crate::scenario::host::ScenarioRead;

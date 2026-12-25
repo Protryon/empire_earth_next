@@ -2,9 +2,6 @@
 //! Orders carry IDs across callbacks and reacquire records before each edit.
 //! Selection, hot-key and active groups share the same storage.
 
-// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 mod admission;
 mod membership;
 mod paths;

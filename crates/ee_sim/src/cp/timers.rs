@@ -9,8 +9,6 @@
 //! (`apply_loaded_timers`, `apply_loaded_claims`): the timers' block replaces the whole set (its claim
 //! ranges zero), then the resource state's block sets the claim ranges. Zero at program start, as the statics were.
 
-#![allow(clippy::unnecessary_cast)]
-
 use super::file::{SaveFile, OK};
 use super::lists::EeCpDangerZone;
 use super::save::Prim;
@@ -209,8 +207,8 @@ pub fn save_resource_state<'a>(
 /// `EECPLoadResourceState`: the claim ranges into a copy (returned on success), the zones collected by player
 /// (each player's list, then its zones; a zone cut short is pushed with what was read).
 pub fn load_resource_state(f: &mut SaveFile, zones: &mut Vec<Vec<EeCpDangerZone>>) -> (i32, Option<EeCpClaims>) {
-    let mut steps = [0 as i32; EE_CP_TIMER_PLAYERS];
-    let mut last = [0 as u32; EE_CP_TIMER_PLAYERS];
+    let mut steps = [0_i32; EE_CP_TIMER_PLAYERS];
+    let mut last = [0_u32; EE_CP_TIMER_PLAYERS];
     let mut r = load_array(f, &mut steps);
     if r == OK {
         r = load_array(f, &mut last);

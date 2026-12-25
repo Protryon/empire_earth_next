@@ -4,7 +4,6 @@
 //! block, the micro step and the citizens' losses trace.
 //!
 #![cfg(not(test))]
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![allow(clippy::too_many_arguments)]
 
 use super::next_scan::{living, Scan};
@@ -814,7 +813,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
     let me = g.me;
     let seen = |tile: crate::world::TileView<'_>| tile.visibility(me.player_id().index()) > 1 || me.sees_all();
     s.scan_begin();
-    let mut army = [(0i64, 0i64, 0 as i32); 64];
+    let mut army = [(0i64, 0i64, 0_i32); 64];
     for p in 1..g.players(world).min(64) {
         let Some(o) = g.player_in(world, p) else { continue };
         if o.key() == me.key() || me.enemy(o.id() as usize) == 0 || o.observer() {
@@ -1045,7 +1044,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
         if o.key() == me.key() || me.enemy(o.id() as usize) == 0 || o.observer() {
             continue;
         }
-        let (mut seen, mut seen_strength) = (0 as i32, 0 as i32);
+        let (mut seen, mut seen_strength) = (0_i32, 0_i32);
         let mut any = false;
         for (u, _) in living(world, o) {
             if !u.tile_in(world).is_some_and(|tile| tile.visibility(me.player_id().index()) > 1 || me.sees_all()) {
@@ -1174,7 +1173,7 @@ impl ViewInputs {
             } else {
                 -(k as i32) - 1
             };
-            let mut counts = [0 as i32; 5];
+            let mut counts = [0_i32; 5];
             for u in &units {
                 let r = u.resource_type().stock_index();
                 if resource_left(world, u) && (0..5).contains(&r) {
@@ -1509,7 +1508,7 @@ impl<'t> Strategy<'t> {
             s.update_threats(now as i32);
             update_home(world, me, town, s);
             let store = world.tech();
-            let current = tree.and_then(|id| store.tree(id)).map_or(0, |t| t.current_epoch as i32);
+            let current = tree.and_then(|id| store.tree(id)).map_or(0, |t| t.current_epoch);
             let own = roster(world, g, town, s, v);
             let (drops, centers) = resources_in(world, g.me, me);
             v.epoch_start = s.epoch_start as i32;
@@ -1693,7 +1692,7 @@ struct LossFacts {
 
 fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i32, i32, char) {
     let killer = c.last_attacker_id().and_then(|id| UnitView::from_world_id(world, id));
-    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
+    let (mut kp, mut kc, mut kd, mut kind) = (-1_i32, -1_i32, -1_i32, '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
         kc = kclass.unit_type().raw() as i32;
@@ -1733,8 +1732,8 @@ fn around(
 ) -> LossFacts {
     let killer = if death { killer_in(world, citizen, x, y) } else { (-1, -1, -1, '-') };
     const RANGE: i64 = 10;
-    let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
-    let (mut tower, mut drop) = (-1 as i32, -1 as i32);
+    let (mut foes, mut st, mut animals, mut own) = (0_i32, 0_i32, 0_i32, 0_i32);
+    let (mut tower, mut drop) = (-1_i32, -1_i32);
     let r2 = RANGE * RANGE;
     for p in 0..roster.num_players().min(64) {
         let Some(o) = roster.player(p as usize) else { continue };
@@ -1872,7 +1871,7 @@ fn citizen_death(
     let distance = town_distance(me, x, y);
     let unit_id = u.id() as i32;
     let (what, hit_ms, inc_id, inc_ms) = with_losses(world, id, now, |l| {
-        let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
+        let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1_i32, 0_i32, -1_i32);
         if let Some(h) = l.hits.remove(&unit_id) {
             what = h.what;
             hit_ms = now - h.first;

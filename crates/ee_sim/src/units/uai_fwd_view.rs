@@ -1,8 +1,6 @@
 //! Native unit AI operations shared with typed action and update handlers.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use crate::unit_ids::EEUnitActionID;
 use ee_base::math::types::GeTransformation;

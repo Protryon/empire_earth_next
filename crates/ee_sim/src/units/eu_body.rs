@@ -1,8 +1,6 @@
 //! EEUnit movement, life, gathering and footprint queries. Calls that can
 //! mutate or reenter the world run between short-lived record borrows.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{ClassId, SavedUnitId, TileHandle, UnitClassHandle, UnitHandle};
@@ -766,9 +764,7 @@ pub mod game {
         let target = if other.is_none() { source } else { crate::units::rec::unit_in(world, other) };
         let source = source.map(coords).unwrap_or_default();
         let (target, size) = target
-            .map(|u| {
-                (coords(u), u.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.tile_size as i32))
-            })
+            .map(|u| (coords(u), u.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.tile_size)))
             .unwrap_or_default();
         nearest_footprint_tile(source, target, size)
     }

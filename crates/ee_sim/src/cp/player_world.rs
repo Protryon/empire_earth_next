@@ -1,8 +1,6 @@
 //! The computer player, placement and centre queries shared by their game operations.
 
 #![cfg(not(test))]
-// `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 pub(crate) fn clear_goals(
     owner: &dyn crate::world::game_hooks::GameWorld,

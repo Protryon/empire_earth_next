@@ -262,7 +262,6 @@ pub(super) mod facts {
 }
 
 #[cfg(not(test))]
-#[allow(clippy::unnecessary_cast)] // c_ulong and c_long are 64 bits off Windows
 pub(crate) mod game {
     use super::facts::{facts_in, id_in};
     use super::*;

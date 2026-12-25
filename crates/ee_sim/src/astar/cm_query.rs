@@ -1,5 +1,4 @@
 //! Continent and area queries. Preserve reverse traversal and query capture order.
-#![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io;

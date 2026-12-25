@@ -4,8 +4,6 @@
 //! search. (The wall path
 //! and the wall routes are the Paths lane's: units_more.rs over ee_sim::astar pm_entry.rs, request.rs.)
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use super::*;
 use crate::ai::CpHandle;
 use crate::game_ids::ResourceType;

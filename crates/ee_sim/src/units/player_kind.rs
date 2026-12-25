@@ -4,7 +4,6 @@
 //! on it here: a computer player's body (ee_sim cp player_game.rs, which calls the player's own body below directly),
 //! else the player's own (over the player's records, or nothing where the original's was empty).
 
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 #![cfg_attr(test, allow(dead_code, unused_variables, unused_imports))] // the bodies are the game's (not(test))
 
 #[cfg(not(test))]

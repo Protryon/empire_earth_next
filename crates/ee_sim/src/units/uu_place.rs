@@ -2,8 +2,8 @@
 //! unit type on a tile and its rectangles, a ship's path smoothing, and the launch place and facing of a unit leaving
 //! a dock or carrier. The dock search uses borrowed terrain for the entire launch.
 
-// the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
-#![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+// Keep negated float comparisons for unordered values.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 use crate::astar::cm_query::PathRegion;
 use crate::astar::kinds::ContinentCategory;
 use crate::game_ids::TerrainType;

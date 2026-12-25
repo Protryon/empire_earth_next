@@ -4,8 +4,6 @@
 //!
 //! The game merges only the changed members back into the live record.
 
-// `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 // the original's tests read as it wrote them (`!(a < b)` is not `a >= b` for a NaN)
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::field_reassign_with_default)]
 
@@ -149,21 +147,21 @@ impl EeHerdFields {
             self.target = v;
             if r == 0 {
                 let b = self.bounds2;
-                let (r2, v) = file.read_long(b.left as i32);
+                let (r2, v) = file.read_long(b.left);
                 r = r2;
-                self.bounds2.left = v as i32;
+                self.bounds2.left = v;
                 if r == 0 {
-                    let (r2, v) = file.read_long(b.top as i32);
+                    let (r2, v) = file.read_long(b.top);
                     r = r2;
-                    self.bounds2.top = v as i32;
+                    self.bounds2.top = v;
                     if r == 0 {
-                        let (r2, v) = file.read_long(b.right as i32);
+                        let (r2, v) = file.read_long(b.right);
                         r = r2;
-                        self.bounds2.right = v as i32;
+                        self.bounds2.right = v;
                         if r == 0 {
-                            let (r2, v) = file.read_long(b.bottom as i32);
+                            let (r2, v) = file.read_long(b.bottom);
                             r = r2;
-                            self.bounds2.bottom = v as i32;
+                            self.bounds2.bottom = v;
                         }
                     }
                 }
@@ -262,13 +260,13 @@ impl EeHerdFields {
             let mut i = 0;
             while i < n && r == 0 {
                 let mut tile = EeHerdPoint::default();
-                let (r2, x) = file.read_long(tile.x as i32);
+                let (r2, x) = file.read_long(tile.x);
                 r = r2;
-                tile.x = x as i32;
+                tile.x = x;
                 if r == 0 {
-                    let (r2, y) = file.read_long(tile.y as i32);
+                    let (r2, y) = file.read_long(tile.y);
                     r = r2;
-                    tile.y = y as i32;
+                    tile.y = y;
                 }
                 tiles.push(tile);
                 i += 1;
@@ -1069,7 +1067,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         if !units.is_empty() {
             // Dinkum's random_shuffle (EEAIRandomShuffle): a draw of GetRandom(0, count - 1) per position from the second
-            for (count, at) in (2 as i32..).zip(1..units.len()) {
+            for (count, at) in (2_i32..).zip(1..units.len()) {
                 let j = self.h.random_long(0, (count - 1).max(0), sim_world);
                 units.swap(at, j as usize);
             }

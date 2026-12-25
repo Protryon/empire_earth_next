@@ -1,9 +1,6 @@
 //! Scenario queries and edits over world views. The effect host reads typed
 //! positions and classes directly.
 
-// the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
-#![allow(clippy::unnecessary_cast)]
-
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::PlayerId;
@@ -714,21 +711,21 @@ pub(super) fn change_state(world: &crate::World, handle: impl UnitHandleKey) -> 
         hp: u.hit_points() as i32,
         max_hp: u.stats().map_or(0, |s| s.max_hit_points() as i32),
         resource: u.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryResource),
-        carry: s.map_or(0, |v| v.carry_amount as i32),
+        carry: s.map_or(0, |v| v.carry_amount),
         amount: u.resource_amount() as i32,
         gathering: c.is_some_and(|u| u.command_type() == kActionGatherResource),
         resource_type: c.map_or(ResourceType::NONE, |u| u.resource_type()),
-        max_flight: s.map_or(0, |v| v.flight_time as i32),
-        flight: c.map_or(0, |u| u.complex_fields().flight_time as i32),
-        capacity: k.map_or(0, |k| k.garrison_capacity as i32),
-        garrison: c.map_or(0, |u| u.complex_fields().garrison_count as i32),
+        max_flight: s.map_or(0, |v| v.flight_time),
+        flight: c.map_or(0, |u| u.complex_fields().flight_time),
+        capacity: k.map_or(0, |k| k.garrison_capacity),
+        garrison: c.map_or(0, |u| u.complex_fields().garrison_count),
         max_ammo: k.map_or(0, |k| k.ammunition as u32),
-        ammo: c.map_or(0, |u| u.complex_fields().ammunition as u32),
+        ammo: c.map_or(0, |u| u.complex_fields().ammunition),
         class_scale: k.map_or(0., |k| k.scale),
         scale: c.map_or(0., |u| u.model_scale()),
-        reload: (s.map_or(0, |v| v.reload_time as i32), c.map_or(0, |u| u.complex_fields().reload_timer as i32)),
-        power: (s.map_or(0, |v| v.power as i32), c.map_or(0, |u| u.complex_fields().power as i32)),
-        rotting: (k.map_or(0, |k| k.rotting_time as i32), c.map_or(0, |u| u.complex_fields().rotting_away_time as i32)),
+        reload: (s.map_or(0, |v| v.reload_time), c.map_or(0, |u| u.complex_fields().reload_timer)),
+        power: (s.map_or(0, |v| v.power), c.map_or(0, |u| u.complex_fields().power)),
+        rotting: (k.map_or(0, |k| k.rotting_time), c.map_or(0, |u| u.complex_fields().rotting_away_time)),
         variables: std::array::from_fn(|i| {
             c.and_then(|u| u.complex_fields().unit_variables.get(i).copied()).unwrap_or_default()
         }),
@@ -911,7 +908,7 @@ pub(super) fn matching_parent_units(
 
 pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
     let r = &map.as_map().rts;
-    (r.l195610 as i32, r.l195614 as i32)
+    (r.l195610, r.l195614)
 }
 
 pub(super) fn unit_tile(world: &crate::World, handle: impl UnitHandleKey) -> Option<(i32, i32)> {
@@ -2114,20 +2111,20 @@ pub(super) fn capture_player(world: &crate::World, player: Option<PlayerHandle>,
         (None, -1)
     };
     CapturePlayer {
-        result: d.saved.game_result as u32,
+        result: d.saved.game_result,
         sees_all: p.sees_all(),
         observer: p.observer(),
         enemies: (0..players).map(|i| p.enemy(i) as i32).collect(),
         patrols: p.patrols().len() as u32,
-        available: d.civilization.available_points as u32,
-        maximum: d.civilization.max_points as u32,
+        available: d.civilization.available_points,
+        maximum: d.civilization.max_points,
         favorites,
         difficulty,
         resources: d.saved.resource_caps,
-        share: d.fields.share_bonus as i32,
+        share: d.fields.share_bonus,
         variables: d.saved.scenario_variables,
         tributes: d.saved.tributes,
-        mining: d.fields.mining_limit as i32,
+        mining: d.fields.mining_limit,
     }
 }
 
@@ -2212,13 +2209,13 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
                 .and_then(|id| UnitView::from_world_id(w, id))
                 .map_or(-1, |unit| unit.id() as i32),
             flight: f.flight_time as u32,
-            ammunition: f.ammunition as u32,
+            ammunition: f.ammunition,
             cargo: c.cargo_len() as u32,
             garrison: f.garrison_count as u32,
             scale: data.physical_model.scale,
-            reload: f.reload_timer as i32,
-            power: f.power as i32,
-            rotting: f.rotting_away_time as i32,
+            reload: f.reload_timer,
+            power: f.power,
+            rotting: f.rotting_away_time,
             built: f.is_built,
             paused: f.is_animation_paused,
             variables: f.unit_variables.clone(),

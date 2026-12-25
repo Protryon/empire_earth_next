@@ -302,21 +302,20 @@ fn flag(b: &bool) -> bool {
 
 /// The class's fields the improvements read ([`EeUnitsImproveClass`], the C++'s old `ClassRecord`): its record and
 /// its improvement table's step factors (None: no table).
-#[allow(clippy::unnecessary_cast)] // `long` is i32 on Windows, i64 elsewhere
 pub fn improve_class(c: &EeUnitsUnitClassFields, step_factors: Option<&[f32; 16]>) -> EeUnitsImproveClass {
     EeUnitsImproveClass {
         area_effect: c.area_effect,
-        attack: c.attack as i32,
-        armor: c.armor.map(|a| a as i32),
-        flight_time: c.flight_time as i32,
-        power: c.power as i32,
-        hit_points: c.hit_points as i32,
-        leadership: c.leadership as i32,
+        attack: c.attack,
+        armor: c.armor.map(|a| a),
+        flight_time: c.flight_time,
+        power: c.power,
+        hit_points: c.hit_points,
+        leadership: c.leadership,
         range: c.range,
-        repair_rate: c.repair_rate as i32,
+        repair_rate: c.repair_rate,
         max_velocity: c.max_velocity,
-        carry_amount: c.carry_amount as i32,
-        transport_capacity: c.transport_capacity as i32,
+        carry_amount: c.carry_amount,
+        transport_capacity: c.transport_capacity,
         upgrades_area_effect: flag(&c.upgrades_area_effect),
         // arrow, gun, laser, missile, pierce, shock
         upgrades_armor: [
@@ -335,21 +334,20 @@ pub fn improve_class(c: &EeUnitsUnitClassFields, step_factors: Option<&[f32; 16]
 
 /// The upgrade's stats a level change moves ([`EeUnitsImproveStats`], the C++'s old `StatsRecord`); `own` is the
 /// upgrade's own class (`unit_class`).
-#[allow(clippy::unnecessary_cast)] // `long` is i32 on Windows, i64 elsewhere
 pub fn improve_stats(u: &EeUnitsUnitClassUpgradeFields, own: &EeUnitsUnitClassFields) -> EeUnitsImproveStats {
     EeUnitsImproveStats {
         area_effect: u.area_effect,
         attack: u.attack,
         armor: u.armor,
-        flight_time: u.flight_time as i32,
-        power: u.power as i32,
-        max_hit_points: u.max_hit_points as i32,
+        flight_time: u.flight_time,
+        power: u.power,
+        max_hit_points: u.max_hit_points,
         leadership: u.leadership,
         range: u.range,
         line_of_sight: u.line_of_sight,
-        repair_rate: u.repair_rate as i32,
+        repair_rate: u.repair_rate,
         max_velocity: u.max_velocity,
-        carry_amount: u.carry_amount as i32,
+        carry_amount: u.carry_amount,
         upgrade_has_flight_time: own.flight_time > 0,
     }
 }

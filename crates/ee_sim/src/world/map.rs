@@ -360,9 +360,8 @@ impl Map {
 
     /// Visibility words per tile.
     #[inline]
-    #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
     pub fn words_per_tile(&self) -> usize {
-        words_per_tile(self.rts.u19561c as u32)
+        words_per_tile(self.rts.u19561c)
     }
 
     /// Total reserved tile count (`tiles.len()`).

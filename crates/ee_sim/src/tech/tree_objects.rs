@@ -4,7 +4,6 @@
 //! (tech_ids.rs), then the epoch itself or one of its nodes.
 //!
 //! Player-tree construction, copying and destruction live in tree_lifecycle.rs.
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::ids::{PlayerHandle, TechNodeId, TechTreeId};
 use crate::tech::nodes::EeTechTreeFields;

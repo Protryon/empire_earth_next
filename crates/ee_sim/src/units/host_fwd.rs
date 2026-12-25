@@ -1,8 +1,6 @@
 //! Calls from the unit, sight, doppelganger and ghost hosts into the simulation.
 //! These operations cover area effects, activation, physics, world tables, civilization powers and combat.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
 use crate::ids::{ClassId, GoalId, GraphicObjectHandle, PlayerId, UnitClassHandle, UnitHandle};

@@ -10,9 +10,7 @@
     clippy::collapsible_if,
     clippy::collapsible_else_if,
     clippy::needless_late_init,
-    // the C++'s range tests as written; `c_long` is `i32` on Windows and `i64` on Linux
-    clippy::manual_range_contains,
-    clippy::unnecessary_cast
+    clippy::manual_range_contains
 )]
 
 use crate::unit_ids::EEUnitCategory;

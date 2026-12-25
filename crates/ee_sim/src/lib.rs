@@ -1,10 +1,6 @@
 //! The simulation: the units, combat, path finding, formations, the random maps, the tech tree, the scenarios, the
 //! computer players, the game messages and the simulation parts of the app.
 
-// `c_long`/`c_ulong` are `i32`/`u32` on Windows and `i64`/`u64` on Linux and macOS: a cast or `from` that one data
-// model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
-// only those.
-#![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 // The unit tests replace the game paths of many hosts with `#[cfg(test)]` stubs that panic or record, so a parameter
 // the game path passes on (most often `sim_world`), or a helper only the game path calls, is unused in the test build
 // only. The game build (`--lib`) keeps both lints.

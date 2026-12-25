@@ -8,9 +8,6 @@
 //! RUST_PLAN 2.1: the C++'s loops and their orders (the tile values from the last tile down; the rectangle's
 //! columns, then its rows; the counts' `std::map` by id, the first most-counted id kept).
 
-// `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
-#![allow(clippy::unnecessary_cast)]
-
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::cm_host;
 use crate::astar::continent_grid::{ContinentGrid, TilePoint};
@@ -21,7 +18,7 @@ use crate::astar::tile_values;
 use crate::ids::AreaHandle;
 
 fn hull_point(p: TilePoint) -> EeHullPoint {
-    EeHullPoint { x: p.x as i32, y: p.y as i32 }
+    EeHullPoint { x: p.x, y: p.y }
 }
 
 impl EeAStarCmRecord {
@@ -72,9 +69,8 @@ impl EeAStarCmRecord {
         let mut terrain = vec![None; count];
         let mut weights = vec![0i32; if water { 0 } else { count }];
         cm_host::tile_inputs(w, size, &mut terrain, &mut weights);
-        let points = |list: &[EeHullPoint]| -> Vec<TilePoint> {
-            list.iter().map(|p| TilePoint { x: p.x as i32, y: p.y as i32 }).collect()
-        };
+        let points =
+            |list: &[EeHullPoint]| -> Vec<TilePoint> { list.iter().map(|p| TilePoint { x: p.x, y: p.y }).collect() };
         let shore = points(&self.tables().shore[EeAStarCmShore::Shore as usize]);
         let ice = points(&self.tables().shore[EeAStarCmShore::IceShore as usize]);
         let mut values = vec![0i32; count];
@@ -117,7 +113,7 @@ impl EeAStarCmRecord {
         while x <= rect.right {
             let mut y = rect.top;
             while y <= rect.bottom {
-                let pt = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
+                let pt = crate::astar::continent_grid::TilePoint { x, y };
                 if cm_host::terrain_in(w, pt).is_some() {
                     let id = self.continent_id_at_in(w, pt);
                     let c = self.continent_of_id(id);

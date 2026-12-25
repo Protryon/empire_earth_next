@@ -1,8 +1,6 @@
 //! Goal keys encode generational IDs in the world's goal arena. The arena owns both
 //! the base fields and the kind-specific state. Release each arena borrow before
 //! invoking a host callback, including destruction and cloning.
-// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 mod call;
 

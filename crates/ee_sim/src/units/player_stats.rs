@@ -14,8 +14,6 @@
 //!
 //! Determinism: integer arithmetic wrapping as the C++ `unsigned long`'s, no float, no random draw.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::game_ids::ResourceType;
 use crate::ids::PlayerHandle;
 use crate::units::save_prim::SaveIo;

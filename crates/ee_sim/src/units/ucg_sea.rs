@@ -3,9 +3,6 @@
 //! `SubmergedNavalCreateUnitAt`, `SubmergedNavalCreateUnit`, `SubmergedNavalAddToTile`, `SubmergedNavalHasArrived`,
 //! `SeaAnimalAdjustPath` and `EEComplexUnit::UpdateWheels`.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
 use crate::units::kinds::ClassKinds;
 use crate::units::uc_body::*;
@@ -245,7 +242,7 @@ pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
 ) {
     let complex = h.complex_handle(unit, sim_world);
     let ([x, y], _) = h.tile_status(unit);
-    let tile = h.tile_at([x as i32, y as i32]);
+    let tile = h.tile_at([x, y]);
     if tile != 0 {
         h.tile_membership(tile, complex, true);
     }

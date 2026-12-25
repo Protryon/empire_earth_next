@@ -6,8 +6,6 @@
 //! The archive carries saved IDs and owner-list indices. At the first tick
 //! the receiving simulation resolves those references against its own roster.
 
-// the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
-
 #[path = "area_restore.rs"]
 mod restore;
 pub(crate) use restore::AreaRestore;
@@ -289,8 +287,6 @@ impl EeAreaEffectRunning {
 }
 
 #[cfg(test)]
-// c_long/c_ulong are i32/u32 on Windows only: the casts are needed elsewhere
-#[allow(clippy::unnecessary_cast)]
 mod tests {
     use super::*;
 

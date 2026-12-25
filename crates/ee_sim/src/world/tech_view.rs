@@ -1,5 +1,4 @@
 //! Store-backed views of a player’s tech tree, epochs, nodes and computer-player fields.
-#![allow(clippy::unnecessary_cast)]
 
 use crate::cp::fields::EeCpFields;
 use crate::ids::TechnologyId;

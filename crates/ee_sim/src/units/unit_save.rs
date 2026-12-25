@@ -5,9 +5,6 @@
 //! foundation flag) and the ones it overwrote (the goal queues' count, the held units' count, the unit variables'
 //! count each start a new result whatever came before).
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the i64 slot are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::TechnologyId;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_base::fs::ResultCode as _;

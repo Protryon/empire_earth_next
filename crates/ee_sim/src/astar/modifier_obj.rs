@@ -7,8 +7,6 @@
 //! The snow planner's hill is the
 //! continent manager's `GetHillAt` (its CNTQ record).
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::kinds::MachineType;
@@ -396,13 +394,13 @@ impl GraphPlanner {
                 let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
                     && matches!(kind, Some(TileKind::Land | TileKind::Wall | TileKind::Gate))
-                    && view_hill_at(world, loc.x as i32, loc.y as i32).is_some();
-                let cost = if snow {
+                    && view_hill_at(world, loc.x, loc.y).is_some();
+
+                if snow {
                     crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
                 } else {
                     crate::app::storm::rain_cost(other, straight, kind)
-                };
-                cost as i32
+                }
             }
         }
     }

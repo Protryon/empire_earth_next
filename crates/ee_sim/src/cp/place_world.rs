@@ -2,9 +2,6 @@
 //! coordinates in the source arena before performing operations that can
 //! change the map or re-enter the simulation.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-
 use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
@@ -309,7 +306,7 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
         era: world
             .tech()
             .era(player.objects.technologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.current_epoch)),
-        drop_off_distance: cp.fields.drop_off_distance as i32,
+        drop_off_distance: cp.fields.drop_off_distance,
         tower_spacing: cp.fields.tower_spacing,
         town: cp.objects.placement.as_ref().and_then(|p| p.town),
         map_flags: grid.map.map(|m| m.fields.map_characteristics),

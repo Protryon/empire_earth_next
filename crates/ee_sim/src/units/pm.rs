@@ -33,9 +33,7 @@
     clippy::collapsible_if,
     clippy::collapsible_else_if,
     clippy::needless_late_init,
-    clippy::nonminimal_bool,
-    // `c_long` is `i32` on Windows and `i64` on Linux: a cast is needed on one of them
-    clippy::unnecessary_cast
+    clippy::nonminimal_bool
 )]
 
 mod contacts;

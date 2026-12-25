@@ -7,9 +7,6 @@
 //! the host-read captures (CBQR) of IsStillReachable and IsGateClosed are here.
 //! Nested hosts inherit a copy of their caller's capture scope.
 
-// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 #[cfg(test)]
 use crate::combat::damage::EeCombatDamageCall;
 #[cfg(test)]
@@ -345,12 +342,11 @@ pub fn compute_damage<Q: Queries + ?Sized>(
     friendly_factor: f32,
     out_amount: &mut i32,
 ) -> bool {
-    let mut call =
-        EeCombatDamageCall { form, attack, ammo: ammo as i32, weapon: weapon as i32, friendly_factor, amount: 0 };
+    let mut call = EeCombatDamageCall { form, attack, ammo, weapon, friendly_factor, amount: 0 };
     if !q.compute_damage(unit, target, class, &mut call) {
         return false;
     }
-    *out_amount = call.amount as i32;
+    *out_amount = call.amount;
     true
 }
 

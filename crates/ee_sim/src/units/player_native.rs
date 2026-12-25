@@ -1,8 +1,6 @@
 //! Player record and world operations. The body adapter handles game-owned
 //! services separately so no simulation borrow crosses a game callback.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 /// `EEPlayer::RestartTowns` of player `p` in `owner`: every town's `UpdateNearWater`, the last first.
 pub fn restart_towns_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -168,7 +166,7 @@ impl AreaRoster for PlayerEdit<'_> {
     }
     fn tiles(&self, area: OwnedArea) -> i32 {
         crate::astar::objects::area_ref_in(self.world.areas(), self.world.towns(), AreaRef::from(area))
-            .map_or(0, |a| a.tiles.set.size() as i32)
+            .map_or(0, |a| a.tiles.set.size())
     }
     fn group(&self, town: TownHandle) -> Option<PatrolGroupId> {
         self.world.towns().get(town).and_then(|t| t.town.patrol_group)

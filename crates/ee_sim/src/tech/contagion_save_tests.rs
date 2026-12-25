@@ -26,10 +26,10 @@ impl ContagionFile for MockIo {
             return 9;
         }
         match number {
-            ContagionNumber::ReadUlong(v) => *v = self.next_word() as u32,
-            ContagionNumber::ReadLong(v) => *v = self.next_word() as i32 as i32,
+            ContagionNumber::ReadUlong(v) => *v = self.next_word(),
+            ContagionNumber::ReadLong(v) => *v = self.next_word() as i32,
             ContagionNumber::ReadFloat(v) => *v = f32::from_bits(self.next_word()),
-            ContagionNumber::WriteUlong(v) => self.words.push(v as u32),
+            ContagionNumber::WriteUlong(v) => self.words.push(v),
             ContagionNumber::WriteLong(v) => self.words.push(v as u32),
             ContagionNumber::WriteFloat(v) => self.words.push(v.to_bits()),
         }
@@ -114,7 +114,7 @@ fn a_failed_unit_read_still_pushes_and_stops() {
 fn the_helper_checksum() {
     let f = helper();
     let want = (30i64 + 5 + 4 + 250.5f32.to_bits() as i64) as i32;
-    assert_eq!(helper_checksum(&f, 30, 5) as i32, want);
+    assert_eq!(helper_checksum(&f, 30, 5), want);
 }
 
 #[test]

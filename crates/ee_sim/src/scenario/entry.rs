@@ -7,9 +7,6 @@
 //!
 //! Each composition keeps the C++'s order of calls (the capture's seed before the run, the record after it).
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 /// Frequency and input count remain fixed during a scenario round. The
 /// processed count contributes to the SMEW diagnostic checksum.
 #[derive(Clone, Copy, Debug, Default)]

@@ -12,8 +12,6 @@
 //!
 //! Simulation input: the order of the C++ calls and of every random draw is the original's (RUST_PLAN 2.1).
 
-#![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
-
 use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, PlayerId};
 use crate::rmap::kinds::MapCharacteristics;
@@ -130,42 +128,42 @@ impl RandomMap {
             random_seed: self.random.0.seed,
             random_integers_seed: self.random_integers.0.seed,
             neutral_order_index: self.neutral_order_index,
-            seed: m.seed as u32,
-            maximum_x: m.maximum_x as u32,
-            maximum_y: m.maximum_y as u32,
-            grid_size: m.grid_size as u32,
-            tile_count: m.tile_count as u32,
+            seed: m.seed,
+            maximum_x: m.maximum_x,
+            maximum_y: m.maximum_y,
+            grid_size: m.grid_size,
+            tile_count: m.tile_count,
             map_characteristics: m.map_characteristics,
-            river_width: m.river_width as u32,
-            num_team_players: m.num_team_players as u32,
-            num_moons: m.num_moons as u32,
-            num_inner_neutrals: m.num_inner_neutrals as u32,
-            num_outer_neutrals: m.num_outer_neutrals as u32,
-            moon_size: m.moon_size as u32,
-            moon_resources: m.moon_resources as u32,
-            num_terrain_bands: m.num_terrain_bands as u32,
-            terrain_band_offset: m.terrain_band_offset as u32,
-            max_loop_count: m.max_loop_count as u32,
-            max_tree_loop_count: m.max_tree_loop_count as u32,
-            max_clumps_per_forest: m.max_clumps_per_forest as u32,
-            forests_per_player: m.forests_per_player as u32,
-            inner_neutral_flat_clumps: m.inner_neutral_flat_clumps as u32,
-            inner_neutral_land_clumps: m.inner_neutral_land_clumps as u32,
-            outer_neutral_flat_clumps: m.outer_neutral_flat_clumps as u32,
-            outer_neutral_land_clumps: m.outer_neutral_land_clumps as u32,
-            player_flat_clumps: m.player_flat_clumps as u32,
-            player_land_clumps: m.player_land_clumps as u32,
-            resource_to_edge_distance: m.resource_to_edge_distance as u32,
-            resource_to_water_distance: m.resource_to_water_distance as u32,
-            max_iterations_clump_growth: m.max_iterations_clump_growth as i32,
-            water_border: m.water_border as i32,
-            max_int_elevation: m.max_int_elevation as i32,
-            min_int_elevation: m.min_int_elevation as i32,
-            shallows_width: m.shallows_width as i32,
-            max_shallow_connections_per_player: m.max_shallow_connections_per_player as i32,
-            outer_push_from_map_center: m.outer_push_from_map_center as i32,
-            inner_push_from_map_center: m.inner_push_from_map_center as i32,
-            minimum_start_position_to_map_edge: m.minimum_start_position_to_map_edge as i32,
+            river_width: m.river_width,
+            num_team_players: m.num_team_players,
+            num_moons: m.num_moons,
+            num_inner_neutrals: m.num_inner_neutrals,
+            num_outer_neutrals: m.num_outer_neutrals,
+            moon_size: m.moon_size,
+            moon_resources: m.moon_resources,
+            num_terrain_bands: m.num_terrain_bands,
+            terrain_band_offset: m.terrain_band_offset,
+            max_loop_count: m.max_loop_count,
+            max_tree_loop_count: m.max_tree_loop_count,
+            max_clumps_per_forest: m.max_clumps_per_forest,
+            forests_per_player: m.forests_per_player,
+            inner_neutral_flat_clumps: m.inner_neutral_flat_clumps,
+            inner_neutral_land_clumps: m.inner_neutral_land_clumps,
+            outer_neutral_flat_clumps: m.outer_neutral_flat_clumps,
+            outer_neutral_land_clumps: m.outer_neutral_land_clumps,
+            player_flat_clumps: m.player_flat_clumps,
+            player_land_clumps: m.player_land_clumps,
+            resource_to_edge_distance: m.resource_to_edge_distance,
+            resource_to_water_distance: m.resource_to_water_distance,
+            max_iterations_clump_growth: m.max_iterations_clump_growth,
+            water_border: m.water_border,
+            max_int_elevation: m.max_int_elevation,
+            min_int_elevation: m.min_int_elevation,
+            shallows_width: m.shallows_width,
+            max_shallow_connections_per_player: m.max_shallow_connections_per_player,
+            outer_push_from_map_center: m.outer_push_from_map_center,
+            inner_push_from_map_center: m.inner_push_from_map_center,
+            minimum_start_position_to_map_edge: m.minimum_start_position_to_map_edge,
             coastal_to_deeper_water_percentage: m.coastal_to_deeper_water_percentage,
             convergent_sample_size: m.convergent_sample_size,
             convergent_threshold: m.convergent_threshold,
@@ -209,9 +207,9 @@ impl RandomMap {
             ..Settings::default()
         };
         for i in 0..7 {
-            s.resource_per_player[i] = m.resource_per_player[i] as i32;
-            s.resource_per_neutral_land[i] = m.resource_per_neutral_land[i] as u32;
-            s.kind_spacing[i] = [self.kind_spacing[i][0] as u32, self.kind_spacing[i][1] as u32];
+            s.resource_per_player[i] = m.resource_per_player[i];
+            s.resource_per_neutral_land[i] = m.resource_per_neutral_land[i];
+            s.kind_spacing[i] = [self.kind_spacing[i][0], self.kind_spacing[i][1]];
         }
         s
     }
@@ -800,7 +798,7 @@ impl RandomMap {
         start_epoch: i32,
         script_size: i32,
     ) {
-        self.sc.seed = seed as u32;
+        self.sc.seed = seed;
         self.random.0.seed = seed;
         self.random_integers.0.seed = seed;
         let dimensions = &grid.dimensions;
@@ -895,7 +893,7 @@ impl RandomMap {
             .map(|f| Feature {
                 angle: f.angle,
                 position: Point::new(f.x, f.y),
-                unit_type: f.unit_type as i32,
+                unit_type: f.unit_type,
                 land: None,
                 is_world_unit: f.is_world_unit as u8,
                 in_ring: f.in_ring as u8,
@@ -906,29 +904,26 @@ impl RandomMap {
         self.terrains = lists.terrains;
         self.terrain_regions = lists.regions;
         self.available_animals = lists.animals;
-        self.tree_types = lists.tree_types.iter().map(|&t| t as i32).collect();
+        self.tree_types = lists.tree_types.to_vec();
         self.resource_kinds = lists
             .kinds
             .iter()
             .map(|k| ResourceKind {
-                minimum: k.minimum as i32,
-                maximum: k.maximum as i32,
-                id: k.id as i32,
-                unit_type: k.unit_type as i32,
-                area: k.area as u32,
+                minimum: k.minimum,
+                maximum: k.maximum,
+                id: k.id,
+                unit_type: k.unit_type,
+                area: k.area,
             })
             .collect();
-        self.resource_kind_ids = lists.kind_ids.iter().map(|&k| k as i32).collect();
+        self.resource_kind_ids = lists.kind_ids.to_vec();
         self.resource_slots = lists
             .slots
             .iter()
-            .map(|s| ResourceSlot { id: s.id as i32, per_player: s.per_player as u8, random_kind: s.random_kind as u8 })
+            .map(|s| ResourceSlot { id: s.id, per_player: s.per_player as u8, random_kind: s.random_kind as u8 })
             .collect();
-        self.spacing_rules = lists
-            .rules
-            .iter()
-            .map(|r| SpacingRule { kind: r.kind, minimum: r.minimum as i32, maximum: r.maximum as i32 })
-            .collect();
+        self.spacing_rules =
+            lists.rules.iter().map(|r| SpacingRule { kind: r.kind, minimum: r.minimum, maximum: r.maximum }).collect();
         self.forests = lists
             .forests
             .iter()
@@ -945,8 +940,8 @@ impl RandomMap {
     fn create_grids(&mut self, layout: GridLayout) -> u32 {
         let dimensions = layout.dimensions;
         let (height, width, size) = (dimensions.l195610, dimensions.l195614, dimensions.size);
-        self.sc.grid_size = grid_size(height as u32, width as u32, self.sc.grid_size as u32) as u32;
-        let n = (self.sc.grid_size as u32).wrapping_add(1);
+        self.sc.grid_size = grid_size(height as u32, width as u32, self.sc.grid_size);
+        let n = self.sc.grid_size.wrapping_add(1);
         self.claimed_tiles = Grid::new(n, 0);
         self.tiles = Grid::new(n, 0);
         self.heights = Grid::new(n, self.sc.initial_elevation);
@@ -959,7 +954,7 @@ impl RandomMap {
             neutral_inner: self.sc.neutral_inner_radius,
             neutral_outer: self.sc.neutral_outer_radius,
         };
-        let r = rings(self.flat_area, size as i32, radii);
+        let r = rings(self.flat_area, size, radii);
         self.sc.half_map_size = r.half_map_size;
         self.ring = r.ring;
         self.neutral_ring = r.neutral_ring;
@@ -1017,11 +1012,11 @@ impl RandomMap {
             .walls
             .iter()
             .map(|w| EeRmapGameWall {
-                start_x: w.start_x as i32,
-                start_y: w.start_y as i32,
-                end_x: w.end_x as i32,
-                end_y: w.end_y as i32,
-                unit_type: w.unit_type as i32,
+                start_x: w.start_x,
+                start_y: w.start_y,
+                end_x: w.end_x,
+                end_y: w.end_y,
+                unit_type: w.unit_type,
             })
             .collect();
         let unit_names: Vec<EeRmapGameUnitName> = self
@@ -1032,12 +1027,12 @@ impl RandomMap {
         let terrains: Vec<EeRmapGameTerrain> = self
             .terrains
             .iter()
-            .map(|t| EeRmapGameTerrain { textures: std::array::from_fn(|e| t.textures[e] as i32) })
+            .map(|t| EeRmapGameTerrain { textures: std::array::from_fn(|e| t.textures[e]) })
             .collect();
         let regions: Vec<EeRmapGameRegion> = self
             .terrain_regions
             .iter()
-            .map(|r| EeRmapGameRegion { from: r.from as i32, to: r.to as i32, terrain: r.terrain as u32 })
+            .map(|r| EeRmapGameRegion { from: r.from, to: r.to, terrain: r.terrain })
             .collect();
         let mut forest_tree_types: Vec<u32> = Vec::new();
         let forests: Vec<EeRmapGameForest> = self
@@ -1047,36 +1042,36 @@ impl RandomMap {
                 let r = EeRmapGameForest {
                     tree_types_start: forest_tree_types.len() as u32,
                     tree_types_len: f.tree_types.len() as u32,
-                    terrain_texture: f.terrain_texture as i32,
+                    terrain_texture: f.terrain_texture,
                 };
-                forest_tree_types.extend(f.tree_types.iter().map(|&t| t as u32));
+                forest_tree_types.extend(f.tree_types.iter().copied());
                 r
             })
             .collect();
-        let animals: Vec<u32> = self.available_animals.iter().map(|&a| a as u32).collect();
+        let animals: Vec<u32> = self.available_animals.to_vec();
         let m = &self.sc;
         let state = EeRmapGameState {
-            grid_size: m.grid_size as u32,
-            maximum_y: m.maximum_y as u32,
+            grid_size: m.grid_size,
+            maximum_y: m.maximum_y,
             map_characteristics: m.map_characteristics,
             is_space_map: m.is_space_map as u8,
             half_map_size: m.half_map_size,
-            water_border: m.water_border as i32,
+            water_border: m.water_border,
             ring_center: self.ring.center,
             flat_area: self.flat_area,
-            min_int_elevation: m.min_int_elevation as i32,
-            max_int_elevation: m.max_int_elevation as i32,
+            min_int_elevation: m.min_int_elevation,
+            max_int_elevation: m.max_int_elevation,
             height_map_smoothness: m.height_map_smoothness,
             terrain_chaos: m.terrain_chaos,
-            seed: m.seed as u32,
-            num_terrain_bands: m.num_terrain_bands as u32,
-            terrain_band_offset: m.terrain_band_offset as u32,
-            max_loop_count: m.max_loop_count as u32,
+            seed: m.seed,
+            num_terrain_bands: m.num_terrain_bands,
+            terrain_band_offset: m.terrain_band_offset,
+            max_loop_count: m.max_loop_count,
             tile_unit: self.tile_unit,
             space_terrain: self.space_terrain,
             random_seed: self.random.0.seed,
             random_integers_seed: self.random_integers.0.seed,
-            resource_terrain_texture: std::array::from_fn(|i| m.resource_terrain_texture[i] as i32),
+            resource_terrain_texture: std::array::from_fn(|i| m.resource_terrain_texture[i]),
             aoi: self.aoi as u8,
         };
         let lists = EeRmapGameLists {
@@ -1122,10 +1117,9 @@ impl RandomMap {
 
     pub fn begin_terrain(&mut self) -> bool {
         if self.sc.map_characteristics.has_any(MapCharacteristics::PLANETS) {
-            let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
-            self.sc.num_terrain_bands = (last.wrapping_add(1) as u32 as u32) / 100;
-            self.sc.terrain_band_offset =
-                self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
+            let last = self.terrain_regions[self.terrain_regions.len() - 1].to;
+            self.sc.num_terrain_bands = last.wrapping_add(1) as u32 / 100;
+            self.sc.terrain_band_offset = self.random_integers.generate_int(0, self.sc.num_terrain_bands as i32) as u32;
         }
         self.sc.map_characteristics.has_any(MapCharacteristics::MARS)
     }

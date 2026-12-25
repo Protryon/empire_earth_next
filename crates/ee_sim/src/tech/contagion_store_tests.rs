@@ -162,18 +162,18 @@ impl ContagionIo for Log {
         };
         match number {
             ContagionNumber::ReadUlong(v) => match read() {
-                Some(word) => *v = word as u32,
+                Some(word) => *v = word,
                 None => return 1,
             },
             ContagionNumber::ReadLong(v) => match read() {
-                Some(word) => *v = word as i32 as i32,
+                Some(word) => *v = word as i32,
                 None => return 1,
             },
             ContagionNumber::ReadFloat(v) => match read() {
                 Some(word) => *v = f32::from_bits(word),
                 None => return 1,
             },
-            ContagionNumber::WriteUlong(v) => self.file.extend_from_slice(&(v as u32).to_le_bytes()),
+            ContagionNumber::WriteUlong(v) => self.file.extend_from_slice(&v.to_le_bytes()),
             ContagionNumber::WriteLong(v) => self.file.extend_from_slice(&(v as u32).to_le_bytes()),
             ContagionNumber::WriteFloat(v) => self.file.extend_from_slice(&v.to_le_bytes()),
         }
@@ -389,7 +389,7 @@ fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
     arena.update(|sim_world| m.create(&mut w, functor(50), cast(2), Some(u[0]), sim_world));
     arena.update(|sim_world| m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false, sim_world));
     m.helper_mut(1).unwrap().fields.time_since_last_spread = 1.5;
-    let expected = 1 + (1.5f32.to_bits() as i32 as i32) + 0x11 + 0x22 + 2000;
+    let expected = 1 + 1.5f32.to_bits() as i32 + 0x11 + 0x22 + 2000;
     let archive = arena.inspect(|world| m.archive(world.units()));
     assert_eq!(arena.inspect(|world| archive.helpers().next().unwrap().checksum(&mut w.io, world)), expected);
     assert_eq!(arena.inspect(|world| archive.checksum(&mut w.io, world)), expected + 1);

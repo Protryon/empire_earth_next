@@ -4,8 +4,6 @@
 
 // the game hosts use it; the unit tests' hosts answer from their own tables
 #![cfg_attr(test, allow(dead_code))]
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::world::unit::Unit;

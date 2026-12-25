@@ -1,7 +1,5 @@
 //! Map and area operations for the continent manager.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::{AreaType, TileKind};

@@ -4,8 +4,6 @@
 //! unit is its handle, read through the world's views (its tile); none of these writes a capture record of its own (the
 //! CNTQ records are the queries' they call, in the order the C++ called them).
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::cm_query::PathRegion;

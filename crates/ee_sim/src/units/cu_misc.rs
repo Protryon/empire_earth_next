@@ -2,9 +2,6 @@
 //! `UpdateWaterState`, `LoadMedia`, `SetDisabled`, `UpdateCamouflage`, `SetGatheredResource`, `PlayEffect`,
 //! `ReleaseFireEffect`, `Halt`, `FleeAfterCalamity`, `LinkPart`, `ClearGoalQueue`.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use super::cu_transition::{Pause, UnitTransition};
 use crate::game_ids::TerrainType;
 use crate::ids::{CalamityId, TechnologyId};

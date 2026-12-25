@@ -18,9 +18,6 @@
 //! Arithmetic as the C++ (RUST_PLAN 2.1): the `unsigned long` sums wrap, the conversions to `float` round to nearest,
 //! `UMFloatToLong` is the UCRT's `lrintf`.
 
-// the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
-#![allow(clippy::unnecessary_cast)]
-
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::TerrainType;
@@ -638,14 +635,14 @@ pub fn class_flags(class_enum: Calamity) -> u32 {
 pub fn initialize_base(out: &mut EeCalamityClassFields, data: &EeCalamityData) {
     out.class_enum = data.kind();
     out.life_time = data.life_time as f32;
-    out.unit_set = data.unit_set as u32;
-    out.cost = data.cost as i32;
+    out.unit_set = data.unit_set;
+    out.cost = data.cost;
     out.range = ee_base::math::um::lrintf(data.range) as i32;
     out.is_blocked_by_immunity = data.is_blocked_by_immunity;
     out.is_cast_by_all_selected = data.is_cast_by_all_selected;
     out.b24 = data.unused_class_flag;
-    out.name_id = data.name_id as i32;
-    out.id = data.id as i32;
+    out.name_id = data.name_id;
+    out.id = data.id;
     out.class_flags = data.kind().map_or(0, class_flags);
 }
 
@@ -656,16 +653,16 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
     match data.kind() {
         Some(Calamity::kCalamityAreaEffect) => {
             out.radius_tiles = data.int_param1 as u32;
-            out.damage_factor = data.int_param2 as i32;
-            out.spread_time = data.int_param3 as i32;
-            out.effect1_duration = if media.has(1) { duration(1) as u32 } else { 600 };
+            out.damage_factor = data.int_param2;
+            out.spread_time = data.int_param3;
+            out.effect1_duration = if media.has(1) { duration(1) } else { 600 };
         }
         Some(Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl) => {
             out.radius_tiles = data.int_param1 as u32;
-            out.effect1_duration = if media.has(1) { duration(1) as u32 } else { 0 };
+            out.effect1_duration = if media.has(1) { duration(1) } else { 0 };
             if media.has(2) {
                 out.effect2_time = if data.kind() == Some(Calamity::kCalamityAEExtraDamage) {
-                    (duration(2) as u32).wrapping_add(out.effect1_duration) as i32
+                    duration(2).wrapping_add(out.effect1_duration) as i32
                 } else {
                     out.effect1_duration as i32
                 };
@@ -674,7 +671,7 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
         }
         Some(Calamity::kCalamityCloaking) => {
             if media.has(1) {
-                out.life_time = duration(1) as u32 as f32;
+                out.life_time = duration(1) as f32;
             }
         }
         Some(Calamity::kCalamityDropObject) => out.unit_class_index = data.unit_class_index,
@@ -684,44 +681,44 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.volume = data.float_param2;
             out.quake_minimum_factor = data.quake_minimum_strength;
             out.quake_volume = data.quake_strength;
-            out.source_speed = duration(2) as u32 as f32 * 0.01f32;
+            out.source_speed = duration(2) as f32 * 0.01f32;
             out.falloff = 1.0f32 / data.int_param1 as f32;
-            out.damage = data.int_param2 as i32;
-            out.shake = data.int_param3 as i32;
+            out.damage = data.int_param2;
+            out.shake = data.int_param3;
             out.shake_interval = 1.0f32 / data.int_param4 as f32;
-            out.tick_time = data.int_param5 as i32;
-            out.crack_count = data.int_param6 as i32;
-            out.duration = duration(1) as u32 as f32 * 0.001f32;
+            out.tick_time = data.int_param5;
+            out.crack_count = data.int_param6;
+            out.duration = duration(1) as f32 * 0.001f32;
             out.speed = out.radius / out.duration;
         }
         Some(Calamity::kCalamityFire) => {
-            out.burn = data.int_param2 as i32;
-            out.damage = data.int_param3 as i32;
-            out.spread_time = data.int_param4 as i32;
+            out.burn = data.int_param2;
+            out.damage = data.int_param3;
+            out.spread_time = data.int_param4;
             out.radius = data.float_param1;
             out.chance = data.float_param2;
         }
         Some(Calamity::kCalamityHurricane) => {
             out.start_size = media.size[1];
             out.storm_delay = if media.has(1) { duration(1) } else { 0 };
-            out.damage = data.int_param1 as i32;
-            out.area = data.int_param6 as i32;
-            out.tick_time = data.int_param2 as i32;
+            out.damage = data.int_param1;
+            out.area = data.int_param6;
+            out.tick_time = data.int_param2;
             out.radius = data.float_param1;
             out.unit_class_index = data.unit_class_index;
             out.over_water = data.bool_param1;
         }
         Some(Calamity::kCalamityLeprosy) => {
             out.radius_tiles = data.int_param1 as u32;
-            out.damage = data.int_param2 as i32;
-            out.spread_time = data.int_param3 as i32;
-            out.effect1_duration = duration(1) as u32;
+            out.damage = data.int_param2;
+            out.spread_time = data.int_param3;
+            out.effect1_duration = duration(1);
         }
         Some(Calamity::kCalamityLineOfSight) => out.sight_bonus = data.float_param1,
         Some(Calamity::kCalamityLogicBomb) => {
-            out.effect_time2 = if media.has(1) { duration(1) as u32 } else { 600 };
+            out.effect_time2 = if media.has(1) { duration(1) } else { 600 };
             if media.has(2) {
-                out.effect_time3 = (duration(2) as u32).wrapping_add(out.effect_time2);
+                out.effect_time3 = duration(2).wrapping_add(out.effect_time2);
             }
         }
         Some(Calamity::kCalamityMeteorStorm) => {
@@ -738,18 +735,18 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.positive = data.bool_param1;
         }
         Some(Calamity::kCalamityPlague) => {
-            out.damage = data.int_param1 as i32;
+            out.damage = data.int_param1;
             out.radius = data.float_param1;
-            out.spread_time = data.int_param2 as i32;
+            out.spread_time = data.int_param2;
             out.chance = data.float_param2;
         }
         Some(Calamity::kCalamityTeleport) => {
             out.damage_share = data.float_param1;
-            out.placement_range = data.int_param1 as i32;
+            out.placement_range = data.int_param1;
             out.hold_time = if media.has(1) { duration(1) as i32 } else { 2000 };
         }
         Some(Calamity::kCalamityTimeWarp) => {
-            out.placement_range = data.int_param1 as i32;
+            out.placement_range = data.int_param1;
             if media.has(1) {
                 out.depart_time = duration(1) as i32;
             }
@@ -759,10 +756,10 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.start_size = media.size[0];
             out.volcano_delay = media.time1[0];
             out.life_time = duration(1).wrapping_add(out.volcano_delay) as f32;
-            out.l48 = data.int_param6 as i32;
+            out.l48 = data.int_param6;
             out.unit_class_index = data.unit_class_index;
-            out.l3c = data.int_param2 as i32;
-            out.l40 = data.int_param3 as i32;
+            out.l3c = data.int_param2;
+            out.l40 = data.int_param3;
             out.minimum_radius = data.int_param4 as f32;
             out.maximum_radius = data.int_param5 as f32;
         }
@@ -1033,12 +1030,12 @@ pub fn cast_fields(
             | Calamity::kCalamityAEMindControl
             | Calamity::kCalamityLeprosy,
         ) => {
-            cast.radius = fields.radius_tiles as u32;
+            cast.radius = fields.radius_tiles;
             None
         }
         Some(Calamity::kCalamityHurricane) => {
             cast.over_water = fields.over_water;
-            cast.area = fields.area as i32;
+            cast.area = fields.area;
             fields.unit_class_index
         }
         Some(Calamity::kCalamityMeteorStorm) => {

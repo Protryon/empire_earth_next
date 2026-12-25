@@ -13,9 +13,8 @@
 //! where a question writes a record (the shore lists' AREA, the leaves' UUTL/CBTL), its float operations in order,
 //! `long` as `i32`, the sort of the meeting tiles as MSVC's `std::sort`.
 
-// `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there. The C++'s negated float comparisons
-// (`!(a < b)`) are kept as written: they differ from the flipped comparison for a NaN.
-#![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
+// Negating a float comparison preserves the original result for NaN.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::kinds::ContinentCategory;
@@ -850,7 +849,7 @@ pub fn filter_loadable<H: TransportMap + ?Sized>(
         let cx = u.cx();
         // SAFETY: a field of the record
         let commandable = cls.flag(&cx.is_commandable);
-        let flags = cx.calamity_flags as u32;
+        let flags = cx.calamity_flags;
         let keep = commandable
             && flags & 0x10 == 0
             && flags & 1 == 0

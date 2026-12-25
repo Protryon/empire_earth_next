@@ -187,7 +187,7 @@ pub(in crate::scenario) fn change_max_hp(
     values: &EeTechEffectValues,
 ) -> (u32, i32) {
     let old = upgrade.as_ref().map_or(0, |f| f.max_hit_points as u32);
-    let new = effects::max_hit_points(base, factor, old, values) as i32;
+    let new = effects::max_hit_points(base, factor, old, values);
     if let Some(fields) = upgrade {
         fields.max_hit_points = new;
     }

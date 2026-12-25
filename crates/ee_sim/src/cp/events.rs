@@ -8,9 +8,6 @@
 //! makes the same placement records as the original; the centres' sort runs the original's `std::sort` with its
 //! comparator (it asks each centre's `GetCenter` per comparison).
 
-// `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts of the favourites are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ai::switches::AiCheats;
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;

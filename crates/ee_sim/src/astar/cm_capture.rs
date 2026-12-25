@@ -4,8 +4,6 @@
 //! `GetTilesNextTo`'s inputs and outputs. Was EEAIContinentManager.cpp's `EEContinentQueryCapture`; only the outermost
 //! query of each simulation world owns a record.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::app::capture::Recording;
 use std::sync::{atomic::Ordering, Arc};
 
@@ -143,14 +141,14 @@ impl Drop for Query {
 pub fn next_to(manager: &EeAStarCmRecord, x: i32, y: i32, id: u16, result: bool, tiles: &[(i32, i32)]) {
     let Some(owner) = manager.tables().recording.as_ref().filter(|owner| owner.active()) else { return };
     let mut r = Record::for_recording(CNTN, owner.clone());
-    r.i32(x as i32);
-    r.i32(y as i32);
+    r.i32(x);
+    r.i32(y);
     r.u32(id as u32);
     r.u32(result as u32);
     r.u32(tiles.len() as u32);
     for &(tx, ty) in tiles {
-        r.i32(tx as i32);
-        r.i32(ty as i32);
+        r.i32(tx);
+        r.i32(ty);
     }
     r.commit();
 }

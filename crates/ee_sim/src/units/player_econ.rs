@@ -5,8 +5,6 @@
 //! and population after it. A decision another one calls (`CanAffordScaled` inside `CanAffordRepair`) is not
 //! recorded. The decisions are player.rs's and player_units.rs's.
 
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
-
 #[cfg(test)]
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle, TechNodeId};
@@ -171,11 +169,7 @@ impl PlayerQuery for Receipt {
         let technology = self.0.map(|node| technology_id(world, node));
         let (player, caps, population) =
             crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
-                (
-                    pl.raw_id() as i32,
-                    std::array::from_fn(|i| pl.saved.resource_caps[i + 2] as i32),
-                    pl.saved.population_count as i32,
-                )
+                (pl.raw_id() as i32, std::array::from_fn(|i| pl.saved.resource_caps[i + 2]), pl.saved.population_count)
             })
             .unwrap_or_default();
         Balance { player, caps, population, technology }

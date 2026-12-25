@@ -7,8 +7,6 @@
 //! through the `GeTerrainView` of `terrain.rs`. The file codec goes field by field through the file's own typed reads
 //! and writes (`io.rs`), so the bytes and the error behaviour are the C++'s.
 
-#![allow(clippy::unnecessary_cast)] // the C++'s `long` and `unsigned long` casts, kept as written
-
 use crate::terrain::view::{GeTerrainView, GeTmPoint, GeTmRow};
 use ee_base::fs::field_io::FieldIo;
 use ee_base::math::types::GeVector;

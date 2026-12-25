@@ -6,9 +6,6 @@
 //! `long` as its low 32 bits, a `bool` as 0 or 1, a float as its bits, a missing object as 0xffffffff. The record
 //! keeps the capture gate's baseline, so a view that changes what it reads still shows there.
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::world::view::{MapView, PlayerView, UnitView, WorldView, EE_WORLD_PLAYER_SLOTS};
 
 /// The check's counts and digest.
@@ -125,8 +122,8 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
 fn player(f: &mut Fold, world: &crate::World, p: &PlayerView) -> u32 {
     let pl = p.player();
     f.word(p.id());
-    f.word(pl.rts.next_unique_id as u32);
-    f.word(pl.rts.unit_count as u32);
+    f.word(pl.rts.next_unique_id);
+    f.word(pl.rts.unit_count);
     f.word(u32::from(p.slot()));
     f.flag(p.sees_all());
     f.flag(p.save_vis_map());
@@ -143,7 +140,7 @@ fn player(f: &mut Fold, world: &crate::World, p: &PlayerView) -> u32 {
     }
     f.word(pl.saved.pop_limit as u32);
     f.word(pl.saved.population_count as u32);
-    f.word(pl.saved.game_result as u32);
+    f.word(pl.saved.game_result);
     f.flag(p.shared_los());
     f.float(pl.fields.tribute_fee);
     f.word(pl.fields.hero_limit as u32);

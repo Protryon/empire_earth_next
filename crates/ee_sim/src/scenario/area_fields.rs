@@ -5,9 +5,6 @@
 //!
 //! [`region_input`] is an area's input to the continent manager's `BuildRegions` (the AI's scenario rectangles).
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the 32-bit records are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::astar::manager::EeScenarioArea;
 use crate::scenario::area::EeScenarioAreaRecord;
 use crate::scenario::fields::EeScenarioAreaSave;
@@ -92,15 +89,15 @@ impl EeScenarioAreaFields {
     /// The queries' record (`EESMAreaRecord`: the 32-bit casts of the C++).
     pub fn record(&self) -> EeScenarioAreaRecord {
         EeScenarioAreaRecord {
-            select_mode: self.select_mode as u32,
-            anchor_x: self.anchor.x as i32,
-            anchor_y: self.anchor.y as i32,
+            select_mode: self.select_mode,
+            anchor_x: self.anchor.x,
+            anchor_y: self.anchor.y,
             left: self.rect.left,
             top: self.rect.top,
             right: self.rect.right,
             bottom: self.rect.bottom,
-            center_x: self.center_tile.x as i32,
-            center_y: self.center_tile.y as i32,
+            center_x: self.center_tile.x,
+            center_y: self.center_tile.y,
         }
     }
 

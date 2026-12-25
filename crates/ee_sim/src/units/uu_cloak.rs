@@ -1,7 +1,7 @@
 //! Unit visibility, attached cloak effects, space dock placement and planet assignment.
 
 // the original's float literals and its clamp chain are kept as written
-#![allow(clippy::unnecessary_cast, clippy::excessive_precision, clippy::approx_constant, clippy::manual_clamp)]
+#![allow(clippy::excessive_precision, clippy::approx_constant, clippy::manual_clamp)]
 
 #[cfg(not(test))]
 pub use super::cu_misc::remove_cloak_effect;

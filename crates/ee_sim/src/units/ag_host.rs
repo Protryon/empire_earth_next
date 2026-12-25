@@ -40,8 +40,6 @@ impl ag::AgRecords for crate::World {
         )
     }
 
-    // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
-    #[allow(clippy::unnecessary_cast)]
     fn group(&self, g: crate::ids::GroupId) -> EeUnitsAgGroup {
         let (f, goal, count) =
             self.groups().get(g).map(|group| (group.fields, group.goal, group.units.len() as u32)).unwrap_or_default();
@@ -623,8 +621,6 @@ const TRANSPORT_CATEGORIES: [EEUnitCategory; 5] = [
     EEUnitCategory::kUnitCategoryFortress,
 ];
 
-// (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
-#[allow(clippy::unnecessary_cast)]
 fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUnit {
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else {
         // (no unit: all zeros, its tile too)

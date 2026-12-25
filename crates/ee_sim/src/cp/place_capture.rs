@@ -9,8 +9,6 @@
 //! on the thread that runs the computer players' Update (noted at its first call); the interface thread asks some of
 //! them too, at its own times. Off (no capture file), no scope is allocated.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::app::capture::Recording;
 use crate::cp::Selection;
 use crate::ids::{PlayerHandle, PlayerId};

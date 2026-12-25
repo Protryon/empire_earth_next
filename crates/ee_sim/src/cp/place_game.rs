@@ -2,8 +2,6 @@
 //! simulation's typed records and return owned values to the search.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast)]
 #![allow(clippy::too_many_arguments)]
 
 use super::events::{self as ev, PlayerHost};
@@ -219,7 +217,7 @@ impl PlaceHost for Game<'_> {
         self.ctx.session.switches_for(self.ctx.data.clone()).claim_range_on(self.ctx.player_id)
     }
     fn claim_range(&mut self) -> i32 {
-        crate::ai::personality::CLAIM_RANGE as i32
+        crate::ai::personality::CLAIM_RANGE
     }
     fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
         Owner::Player(self.ctx.player).read_in(self.world, pw::owned_placements_in).unwrap_or_default()
@@ -605,7 +603,7 @@ impl PlayerHost for Game<'_> {
         let mut key = |c: CenterHandle| {
             let mut t = [0i32; 2];
             lists::get_center(self, c, &mut t);
-            let (dx, dy) = ((from[0] as i32).wrapping_sub(t[0] as i32), (from[1] as i32).wrapping_sub(t[1] as i32));
+            let (dx, dy) = (from[0].wrapping_sub(t[0]), from[1].wrapping_sub(t[1]));
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| key(a) < key(b));
