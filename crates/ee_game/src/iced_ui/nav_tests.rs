@@ -52,6 +52,22 @@ fn posting_play_scenario_only_changes_the_active_pause_menu() {
 }
 
 #[test]
+fn a_popped_intro_keeps_its_own_briefing_sound() {
+    use ee_audio::sound::managerobj::InstanceId;
+    let mut nav = Nav::default();
+    let intro = ScreenId::ScenarioIntro;
+    for id in [7, 23] {
+        nav.push(intro, &[]);
+        let model = nav.model_of(intro).unwrap();
+        assert_eq!(model.briefing_sound, None);
+        model.briefing_sound = InstanceId::from_raw(id);
+    }
+    let popped = nav.pop_entry(&[]).unwrap();
+    assert_eq!(popped.model.briefing_sound, InstanceId::from_raw(23));
+    assert_eq!(nav.model_of(intro).unwrap().briefing_sound, InstanceId::from_raw(7));
+}
+
+#[test]
 fn the_main_menu_is_the_root_under_every_form() {
     // pushed on an empty toolkit stack: every form the menus open lies over it, and it is up again when they close
     let mut nav = Nav::default();

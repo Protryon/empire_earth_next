@@ -88,6 +88,8 @@ pub(crate) struct Model {
     save_submitted: bool,
     /// Play Scenario posts its first press and acts directly on subsequent presses.
     scenario_posted: bool,
+    /// The scenario introduction keeps its playing instance until its close event, even after a pop.
+    pub(crate) briefing_sound: Option<ee_audio::sound::managerobj::InstanceId>,
     bars: BTreeMap<u32, Bar>,
 }
 

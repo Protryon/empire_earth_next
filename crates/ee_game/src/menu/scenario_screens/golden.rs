@@ -16,9 +16,7 @@
 //! a movie, or whose open-file count still held one found before, were re-recorded from this port: what is left of
 //! the original's recording is what it does for a scenario without a movie.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
 
 use super::*;
 
@@ -27,7 +25,7 @@ const GOLDEN: &[u8] = include_bytes!("../golden_scenario_screens.txt");
 #[derive(Default)]
 struct Driver {
     /// The screens' own state; an event the driver sends itself reads it too.
-    state: Rc<RefCell<ScenarioScreens>>,
+    playing: Option<InstanceId>,
     out: Vec<Vec<u8>>,
     salt: u32,
     loads: bool,
@@ -396,6 +394,12 @@ impl IntroView for Driver {
 }
 
 impl IntroHost for Driver {
+    fn briefing_sound(&mut self) -> Option<InstanceId> {
+        self.playing
+    }
+    fn set_briefing_sound(&mut self, sound: Option<InstanceId>) {
+        self.playing = sound;
+    }
     fn show_title(&mut self, text: Option<&[u8]>) {
         if let Some(text) = text {
             self.bytes(&[b"settext 8 '", text, b"' 1"]);
@@ -444,8 +448,7 @@ impl IntroHost for Driver {
     }
     fn post_event(&mut self, event: IntroEvent, world: &mut World) {
         self.line(&format!("postevent {} 999", intro_name(event)));
-        let state = self.state.clone();
-        intro_event(self, &state, event, world);
+        intro_event(self, event, world);
     }
     fn queue_event(&mut self, event: IntroEvent) {
         self.triggers.push(event);
@@ -597,9 +600,8 @@ fn replays_the_cpp_golden() {
         GOLDEN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with(b"case ")).collect();
     assert_eq!(starts.len(), 2000);
-    let mut d = Driver { next_sound: 40, ..Default::default() };
     // (the original's zeroed static: a close before any open stopped instance 0)
-    d.state.borrow_mut().sound = InstanceId::from_raw(0);
+    let mut d = Driver { next_sound: 40, playing: InstanceId::from_raw(0), ..Default::default() };
     let mut seen = [0usize; 20];
     for (n, &a) in starts.iter().enumerate() {
         let b = starts.get(n + 1).copied().unwrap_or(lines.len());
@@ -694,8 +696,7 @@ fn replays_the_cpp_golden() {
                 }
                 Kind::Intro(event) => {
                     d.line(&format!("event {}", intro_name(event)));
-                    let state = d.state.clone();
-                    intro_event(&mut d, &state, event, sim_world);
+                    intro_event(&mut d, event, sim_world);
                 }
             }
         }
