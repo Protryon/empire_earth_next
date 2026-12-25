@@ -1,0 +1,12 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -431,7 +431,8 @@
+         local rm = R.state(memory)
+         -- A lone miner under attack cannot finance the advance by itself.
+         -- Keep the army rebuilding even if that worker resumed gathering.
+-        if view.era >= ERA.bronze and class and not citizen and M.hire_for_jobs(memory)
++        -- Diagnostic only. Keep the entire opening through the recorded mine hit.
++        if view.time >= 6684620 and view.era >= ERA.bronze and class and not citizen and M.hire_for_jobs(memory)
+                 and view.army_count < 16 and view.threat_strength > view.army_strength
+                 and R.class_of(class).category == "soldier" and R.class_of(class).domain == "land"
+                 and require("classic_lua.army").favorite_land_ok(class) then

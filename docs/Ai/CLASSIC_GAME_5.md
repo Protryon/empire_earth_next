@@ -12,6 +12,9 @@ have different orders and opponents from the recorded playtest.
 The [Stone defense trials](CLASSIC_STONE_DEFENDERS.md) repeat
 the decision to replace missing spearmen and follow individual
 recruits through their first fight.
+The [Bronze reserve tests](CLASSIC_MINE_RESERVES.md) keep
+the last miner working while the army rebuilds. They also track
+workers trained while raiders are in town.
 
 ## When did income fall behind?
 

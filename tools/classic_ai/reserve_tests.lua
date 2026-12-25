@@ -108,5 +108,52 @@ for _, reason in ipairs({"epoch", "share", "pending", "disabled"}) do
     assert(can({iron=30}, "soldier") == (reason ~= "disabled"))
     assert(#lines == before)
 end
+-- One remaining miner still has a job. Only a distant advance and
+-- superior pressure justify another order against that reserve.
+local in_production
+function ai.class(name)
+    return {category=name == "catapult" and "siege" or "soldier", speed=10, attack=5,
+            domain=name == "ship" and "sea" or "land", medic=name == "medic"}
+end
+function U.military_in_production_now() return in_production end
+local function emergency(kind)
+    start(1, kind)
+    memory.t.personality.demand_split = true
+    view.epoch, view.era = 3, ERA.bronze
+    view.army_count, view.army_strength, view.threat_strength = 13, 20, 21
+    view.stock.iron, view.stock.gold = 1400, 1400
+    view.stock[kind], view.income = 1221, {[kind]=32}
+    in_production = 2
+end
+for _, kind in ipairs({"iron", "gold"}) do
+    emergency(kind)
+    assert(can({wood=30}, "soldier") and #lines == 0)
+    local cost = {[kind]=30}
+    assert(not can(cost) and not can(cost, "medic") and not can(cost, "ship"))
+    assert(not can(cost, "catapult") and not can(cost, "soldier", 2))
+    assert(not can({[kind]=1222}, "soldier") and #lines == 0)
+    assert(can(cost, "soldier") and can(cost, "soldier") and #lines == 1)
+    assert(lines[1] == "classic_lua defense.thin metal=" .. kind .. " army=13 class=soldier n=1")
+    assert(#rm.lists[kind] == 1 and rm.mine_orders[1] == 88)
+    -- Payment in the same step fills the last slot.
+    in_production = 3
+    assert(not can(cost, "soldier"))
+end
+for _, change in ipairs({
+    function() view.army_count = 16 end,
+    function() view.income.iron = 33 end,
+    function() view.threat_strength = 20 end,
+    function() view.era = ERA.copper end,
+    function() memory.t.island = true end,
+    function() memory.t.deathmatch = true end,
+    function() memory.t.planets = true end,
+    function() memory.t.personality.claim_needed = false end,
+    function() memory.t.personality.demand_split = false end,
+    function() R.add_gatherer(rm, 21, "iron") end,
+}) do
+    emergency("iron")
+    change()
+    assert(not can({iron=30}, "soldier") and #lines == 0)
+end
 print = output
 print("Classic Bronze reserve trace checks passed")
