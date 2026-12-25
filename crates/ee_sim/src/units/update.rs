@@ -674,6 +674,7 @@ impl<H> Action<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::notes::UpdateNote;
 
     /// A host with explicit input fields. Its operations append to the trace (the animation answers 77, the
     /// rotting 1234, the next flight state `next_state`).
@@ -720,7 +721,7 @@ mod tests {
         has_next_part: bool,
         open_fraction: f32,
 
-        log: Vec<(i32, i64, i64)>,
+        log: Vec<(UpdateNote, i64, i64)>,
         /// a command the animation switches to (the record's, read after it)
         after_animate: Option<EEUnitActionID>,
         queued: bool,
@@ -728,57 +729,15 @@ mod tests {
         next_state: u32,
     }
 
-    const TRACE_LAST_HIT_POINTS: i32 = 20;
-    const TRACE_PHYSICS_STEP: i32 = 21;
-    const TRACE_TURRETS: i32 = 22;
-    const TRACE_RELOAD_TIMER: i32 = 26;
-    const TRACE_TARGET_SEARCH_TIMER: i32 = 27;
-    const TRACE_REFRESH_SOUND: i32 = 30;
-    const TRACE_REGENERATE_POWER: i32 = 31;
-    const TRACE_ROTTING: i32 = 34;
-    const TRACE_GOAL_WORK: i32 = 36;
-    const TRACE_DONE: i32 = 38;
-    const TRACE_CONTINUE_PRODUCTION: i32 = 41;
-    const TRACE_CLEAR_CONVERSION_START: i32 = 44;
-    const TRACE_RELEASE_CONVERSION_EFFECT: i32 = 45;
-    const TRACE_HIDE_CONVERSION_EFFECTS: i32 = 46;
-    const TRACE_SET_FLIGHT_TIME: i32 = 48;
-    const TRACE_SET_PHYSICS_ORDER: i32 = 50;
-    const TRACE_GOAL_QUEUES: i32 = 51;
-    const TRACE_OPACITY_CHAIN: i32 = 52;
-    const TRACE_SAVED_GROUPS_RESET: i32 = 56;
-    const TRACE_SET_GRAZE_TIME: i32 = 57;
-    const TRACE_SET_WORK_TIMER: i32 = 59;
-    const TRACE_SET_PARTS_ROTTING: i32 = 61;
-    const TRACE_WHEELS: i32 = 23;
-    const TRACE_ORBITALS: i32 = 24;
-    const TRACE_EFFECTS: i32 = 25;
-    const TRACE_HEAL_SEARCH_TIMER: i32 = 35;
-    const TRACE_RESOURCES_ROTTING: i32 = 47;
-    const TRACE_UPDATE_CITIZEN: i32 = 42;
-    const TRACE_UPDATE_CONVERSION: i32 = 43;
-    const TRACE_CAMOUFLAGE_TIMER: i32 = 28;
-    const TRACE_ANIMATE: i32 = 29;
-    const TRACE_FANATICISM_COLOR: i32 = 32;
-    const TRACE_FIRE_ON_ATTACK_FRAME: i32 = 33;
-    const TRACE_REGENERATE: i32 = 37;
-    const TRACE_ANIMAL: i32 = 39;
-    const TRACE_UPDATE_BUILDING: i32 = 53;
-    const TRACE_RESOURCE_UNIT: i32 = 40;
-    const TRACE_NEXT_FLIGHT_STATE: i32 = 49;
-    const TRACE_UPDATE_ARMED: i32 = 54;
-    const TRACE_DEPLETE_MINE: i32 = 60;
-    const TRACE_ADD_RESOURCE: i32 = 55;
-    const TRACE_SET_OPEN_FRACTION: i32 = 58;
     impl TickData for Mock {
         fn done(&mut self) {
-            self.log.push((TRACE_DONE, 0, 0));
+            self.log.push((UpdateNote::Done, 0, 0));
         }
         fn regenerate_power(&mut self) {
-            self.log.push((TRACE_REGENERATE_POWER, 0, 0));
+            self.log.push((UpdateNote::RegeneratePower, 0, 0));
         }
         fn fanaticism_color(&mut self) -> Option<PulseSample> {
-            self.log.push((TRACE_FANATICISM_COLOR, 0, 0));
+            self.log.push((UpdateNote::FanaticismColor, 0, 0));
             self.palette.take()
         }
         fn apply_palette(&mut self, _: PulseTint) {
@@ -790,7 +749,7 @@ mod tests {
         type Heal = ();
         fn prepare_heal(&mut self) {}
         fn production_pending(&mut self) -> bool {
-            self.log.push((TRACE_CONTINUE_PRODUCTION, 0, 0));
+            self.log.push((UpdateNote::ContinueProduction, 0, 0));
             self.queued
         }
         fn animal_on_map(&self) -> bool {
@@ -883,13 +842,13 @@ mod tests {
         }
         fn harvest(&mut self, resource: ResourceType) {
             self.credited_owner = Some(self.owner);
-            self.log.push((TRACE_ADD_RESOURCE, i64::from(resource.raw()), 1));
+            self.log.push((UpdateNote::AddResource, i64::from(resource.raw()), 1));
             if let Some(delay) = self.after_credit {
                 self.gather_time_2 = delay;
             }
         }
         fn record_farm_food(&mut self) {
-            self.log.push((TRACE_SAVED_GROUPS_RESET, 0, 0));
+            self.log.push((UpdateNote::SavedGroupsReset, 0, 0));
         }
         fn mine_resource_type(&self) -> ResourceType {
             self.mine_resource_type
@@ -898,96 +857,96 @@ mod tests {
             (self.first_part && self.has_next_part).then_some(self.open_fraction)
         }
         fn combat_timers(&mut self) {
-            self.log.push((TRACE_RELOAD_TIMER, 0, 0));
-            self.log.push((TRACE_TARGET_SEARCH_TIMER, 0, 0));
+            self.log.push((UpdateNote::ReloadTimer, 0, 0));
+            self.log.push((UpdateNote::TargetSearchTimer, 0, 0));
         }
         fn clear_conversion_start(&mut self) {
-            self.log.push((TRACE_CLEAR_CONVERSION_START, 0, 0));
+            self.log.push((UpdateNote::ClearConversionStart, 0, 0));
         }
         fn set_work_timer(&mut self, time: i32) {
-            self.log.push((TRACE_SET_WORK_TIMER, i64::from(time), 0));
+            self.log.push((UpdateNote::SetWorkTimer, i64::from(time), 0));
         }
         fn set_graze_time(&mut self, time: u32) {
-            self.log.push((TRACE_SET_GRAZE_TIME, i64::from(time), 0));
+            self.log.push((UpdateNote::SetGrazeTime, i64::from(time), 0));
         }
         fn set_flight_time(&mut self, time: i32) {
-            self.log.push((TRACE_SET_FLIGHT_TIME, i64::from(time), 0));
+            self.log.push((UpdateNote::SetFlightTime, i64::from(time), 0));
         }
         fn set_physics_order(&mut self, order: u32) {
-            self.log.push((TRACE_SET_PHYSICS_ORDER, i64::from(order), 0));
+            self.log.push((UpdateNote::SetPhysicsOrder, i64::from(order), 0));
         }
         fn set_parts_rotting(&mut self, time: i32) {
-            self.log.push((TRACE_SET_PARTS_ROTTING, i64::from(time), 0));
+            self.log.push((UpdateNote::SetPartsRotting, i64::from(time), 0));
         }
         fn last_hit_points(&mut self) {
-            self.log.push((TRACE_LAST_HIT_POINTS, 0, 0));
+            self.log.push((UpdateNote::LastHitPoints, 0, 0));
         }
         fn rotting(&mut self) -> i32 {
-            self.log.push((TRACE_ROTTING, 0, 0));
+            self.log.push((UpdateNote::Rotting, 0, 0));
             1234
         }
         fn heal_search_timer(&mut self) {
-            self.log.push((TRACE_HEAL_SEARCH_TIMER, 0, 0));
+            self.log.push((UpdateNote::HealSearchTimer, 0, 0));
         }
         fn resources_rotting(&mut self) {
-            self.log.push((TRACE_RESOURCES_ROTTING, 0, 0));
+            self.log.push((UpdateNote::ResourcesRotting, 0, 0));
         }
         fn set_open_fraction(&mut self, fraction: f32) {
-            self.log.push((TRACE_SET_OPEN_FRACTION, i64::from(fraction.to_bits()), 0));
+            self.log.push((UpdateNote::SetOpenFraction, i64::from(fraction.to_bits()), 0));
         }
         fn opacity_chain(&mut self, opacity: f32) {
-            self.log.push((TRACE_OPACITY_CHAIN, i64::from(opacity.to_bits()), 0));
+            self.log.push((UpdateNote::OpacityChain, i64::from(opacity.to_bits()), 0));
         }
     }
     impl UpdateSteps for Mock {
         fn done(&mut self, _: &crate::World) {
-            self.log.push((TRACE_DONE, 0, 0));
+            self.log.push((UpdateNote::Done, 0, 0));
         }
         type Heal = ();
         fn goal_queues(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_GOAL_QUEUES, 0, 0));
+            self.log.push((UpdateNote::GoalQueues, 0, 0));
         }
         fn hide_conversion_effects(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_HIDE_CONVERSION_EFFECTS, 0, 0));
+            self.log.push((UpdateNote::HideConversionEffects, 0, 0));
         }
         fn release_conversion_effect(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_RELEASE_CONVERSION_EFFECT, 0, 0));
+            self.log.push((UpdateNote::ReleaseConversionEffect, 0, 0));
         }
         fn start_production(&mut self, _sim_world: &mut crate::World) {
             self.started = true;
         }
         fn goal_work(&mut self, (): (), _sim_world: &mut crate::World) {
-            self.log.push((TRACE_GOAL_WORK, 0, 0));
+            self.log.push((UpdateNote::GoalWork, 0, 0));
         }
         fn refresh_sound(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_REFRESH_SOUND, 0, 0));
+            self.log.push((UpdateNote::RefreshSound, 0, 0));
         }
         fn turrets(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_TURRETS, 0, 0));
+            self.log.push((UpdateNote::Turrets, 0, 0));
         }
         fn physics_step(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_PHYSICS_STEP, 0, 0));
+            self.log.push((UpdateNote::PhysicsStep, 0, 0));
         }
         fn wheels(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_WHEELS, 0, 0));
+            self.log.push((UpdateNote::Wheels, 0, 0));
         }
         fn orbitals(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_ORBITALS, 0, 0));
+            self.log.push((UpdateNote::Orbitals, 0, 0));
         }
         fn effects(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_EFFECTS, 0, 0));
+            self.log.push((UpdateNote::Effects, 0, 0));
         }
         fn update_citizen(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_UPDATE_CITIZEN, 0, 0));
+            self.log.push((UpdateNote::UpdateCitizen, 0, 0));
         }
         fn update_conversion(&mut self, _: &crate::World) {
-            self.log.push((TRACE_UPDATE_CONVERSION, 0, 0));
+            self.log.push((UpdateNote::UpdateConversion, 0, 0));
         }
         fn camouflage_timer(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_CAMOUFLAGE_TIMER, 0, 0));
+            self.log.push((UpdateNote::CamouflageTimer, 0, 0));
         }
         fn animate(&mut self, _sim_world: &mut crate::World) -> u32 {
-            self.log.push((TRACE_ANIMATE, 0, 0));
+            self.log.push((UpdateNote::Animate, 0, 0));
             if let Some(c) = self.after_animate {
                 self.command = c;
             }
@@ -995,30 +954,30 @@ mod tests {
         }
         fn fire_on_attack_frame(&mut self, steps: u32, frame: u32, _sim_world: &mut crate::World) {
             self.queued = true;
-            self.log.push((TRACE_FIRE_ON_ATTACK_FRAME, i64::from(steps as i32), i64::from(frame)));
+            self.log.push((UpdateNote::FireOnAttackFrame, i64::from(steps as i32), i64::from(frame)));
         }
         fn regenerate(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_REGENERATE, 0, 0));
+            self.log.push((UpdateNote::Regenerate, 0, 0));
         }
         fn animal(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_ANIMAL, 0, 0));
+            self.log.push((UpdateNote::Animal, 0, 0));
         }
         fn update_building(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_UPDATE_BUILDING, 0, 0));
+            self.log.push((UpdateNote::UpdateBuilding, 0, 0));
         }
         fn resource_unit(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_RESOURCE_UNIT, 0, 0));
+            self.log.push((UpdateNote::ResourceUnit, 0, 0));
         }
         fn next_flight_state(&mut self, _sim_world: &crate::World) -> u32 {
-            self.log.push((TRACE_NEXT_FLIGHT_STATE, 0, 0));
+            self.log.push((UpdateNote::NextFlightState, 0, 0));
             self.next_state
         }
         fn update_armed(&mut self, _sim_world: &mut crate::World) {
-            self.log.push((TRACE_UPDATE_ARMED, 0, 0));
+            self.log.push((UpdateNote::UpdateArmed, 0, 0));
         }
         fn deplete_mine(&mut self, mine: Option<UnitHandle>, _sim_world: &mut crate::World) {
             assert_eq!(mine, Some(UnitHandle::fixture(101)));
-            self.log.push((TRACE_DEPLETE_MINE, 0, 0));
+            self.log.push((UpdateNote::DepleteMine, 0, 0));
             if let Some((owner, resource)) = self.after_depletion {
                 self.owner = owner;
                 self.mine_resource_type = resource;
@@ -1032,7 +991,7 @@ mod tests {
         assert_eq!(touched, [(GatePart::Gate, 0.2), (GatePart::Carrier, 0.2), (GatePart::Linked, 0.2)]);
     }
 
-    fn ops(m: &Mock) -> Vec<i32> {
+    fn ops(m: &Mock) -> Vec<UpdateNote> {
         m.log.iter().map(|l| l.0).collect()
     }
 
@@ -1068,9 +1027,9 @@ mod tests {
         fresh.palette = PulseSample::live(crate::units::step::UnitStep::for_tick(&mut world, handle));
         run(UpdateSequence::Land, &mut fresh, sim_world);
         assert_eq!(fresh.phases, cached.phases + 1);
-        assert_eq!(ops(&fresh).iter().filter(|&&op| op == TRACE_REGENERATE_POWER).count(), 1);
-        assert_eq!(ops(&fresh).iter().filter(|&&op| op == TRACE_FANATICISM_COLOR).count(), 1);
-        assert!(fresh.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, 9)));
+        assert_eq!(ops(&fresh).iter().filter(|&&op| op == UpdateNote::RegeneratePower).count(), 1);
+        assert_eq!(ops(&fresh).iter().filter(|&&op| op == UpdateNote::FanaticismColor).count(), 1);
+        assert!(fresh.log.contains(&(UpdateNote::FireOnAttackFrame, 77, 9)));
     }
 
     #[test]
@@ -1079,7 +1038,7 @@ mod tests {
         let mut m = soldier();
         m.after_animate = Some(EEUnitActionID::kActionAttackLocation);
         UpdateSequence::Land.run(u32::MAX, &mut m, sim_world);
-        assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, i64::from(u32::MAX))));
+        assert!(m.log.contains(&(UpdateNote::FireOnAttackFrame, 77, i64::from(u32::MAX))));
     }
 
     #[test]
@@ -1090,19 +1049,19 @@ mod tests {
         assert_eq!(
             ops(&m),
             vec![
-                TRACE_LAST_HIT_POINTS,
-                TRACE_PHYSICS_STEP,
-                TRACE_TURRETS,
-                TRACE_WHEELS,
-                TRACE_EFFECTS,
-                TRACE_RELOAD_TIMER,
-                TRACE_TARGET_SEARCH_TIMER,
-                TRACE_CAMOUFLAGE_TIMER,
-                TRACE_ANIMATE,
-                TRACE_REFRESH_SOUND,
-                TRACE_REGENERATE_POWER,
-                TRACE_FANATICISM_COLOR,
-                TRACE_DONE,
+                UpdateNote::LastHitPoints,
+                UpdateNote::PhysicsStep,
+                UpdateNote::Turrets,
+                UpdateNote::Wheels,
+                UpdateNote::Effects,
+                UpdateNote::ReloadTimer,
+                UpdateNote::TargetSearchTimer,
+                UpdateNote::CamouflageTimer,
+                UpdateNote::Animate,
+                UpdateNote::RefreshSound,
+                UpdateNote::RegeneratePower,
+                UpdateNote::FanaticismColor,
+                UpdateNote::Done,
             ]
         );
     }
@@ -1113,16 +1072,16 @@ mod tests {
         let mut m = soldier();
         m.after_animate = Some(EEUnitActionID::kActionFaceLocation);
         run(UpdateSequence::Land, &mut m, sim_world);
-        assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, 9)));
+        assert!(m.log.contains(&(UpdateNote::FireOnAttackFrame, 77, 9)));
         // the naval class does not fire on facing
         let mut m = soldier();
         m.after_animate = Some(EEUnitActionID::kActionFaceLocation);
         run(UpdateSequence::Naval, &mut m, sim_world);
-        assert!(!ops(&m).contains(&TRACE_FIRE_ON_ATTACK_FRAME));
+        assert!(!ops(&m).contains(&UpdateNote::FireOnAttackFrame));
         let mut m = soldier();
         m.after_animate = Some(EEUnitActionID::kActionUnitRotting);
         run(UpdateSequence::Naval, &mut m, sim_world);
-        assert_eq!(ops(&m)[ops(&m).len() - 2], TRACE_ROTTING);
+        assert_eq!(ops(&m)[ops(&m).len() - 2], UpdateNote::Rotting);
     }
 
     #[test]
@@ -1135,7 +1094,7 @@ mod tests {
             m.owner = owner;
             m.animal_on_map = animal;
             run(UpdateSequence::Land, &mut m, sim_world);
-            assert_eq!(ops(&m), vec![TRACE_ANIMAL]);
+            assert_eq!(ops(&m), vec![UpdateNote::Animal]);
         }
         // off the map: no step; a medic healing: the search and the work; regeneration
         let mut m = soldier();
@@ -1145,16 +1104,16 @@ mod tests {
         m.regenerates = true;
         run(UpdateSequence::Land, &mut m, sim_world);
         let o = ops(&m);
-        assert!(!o.contains(&TRACE_PHYSICS_STEP));
+        assert!(!o.contains(&UpdateNote::PhysicsStep));
         assert_eq!(
             o[o.len() - 4..].to_vec(),
-            vec![TRACE_HEAL_SEARCH_TIMER, TRACE_GOAL_WORK, TRACE_REGENERATE, TRACE_DONE]
+            vec![UpdateNote::HealSearchTimer, UpdateNote::GoalWork, UpdateNote::Regenerate, UpdateNote::Done]
         );
         // a fish
         let mut m = soldier();
         m.unit_type = known::unit::RES_FISH;
         run(UpdateSequence::Naval, &mut m, sim_world);
-        assert_eq!(ops(&m), vec![TRACE_RESOURCE_UNIT]);
+        assert_eq!(ops(&m), vec![UpdateNote::ResourceUnit]);
     }
 
     #[test]
@@ -1180,41 +1139,41 @@ mod tests {
         assert_eq!(
             ops(&m),
             vec![
-                TRACE_LAST_HIT_POINTS,
-                TRACE_PHYSICS_STEP,
-                TRACE_EFFECTS,
-                TRACE_RELOAD_TIMER,
-                TRACE_TARGET_SEARCH_TIMER,
-                TRACE_CAMOUFLAGE_TIMER,
-                TRACE_ANIMATE,
-                TRACE_REFRESH_SOUND,
-                TRACE_FIRE_ON_ATTACK_FRAME,
-                TRACE_CONTINUE_PRODUCTION,
-                TRACE_UPDATE_CITIZEN,
+                UpdateNote::LastHitPoints,
+                UpdateNote::PhysicsStep,
+                UpdateNote::Effects,
+                UpdateNote::ReloadTimer,
+                UpdateNote::TargetSearchTimer,
+                UpdateNote::CamouflageTimer,
+                UpdateNote::Animate,
+                UpdateNote::RefreshSound,
+                UpdateNote::FireOnAttackFrame,
+                UpdateNote::ContinueProduction,
+                UpdateNote::UpdateCitizen,
             ]
         );
         // a naval citizen never fires; it rots
         let mut m = soldier();
         m.command = EEUnitActionID::kActionAttackEnemyUnit;
         run(UpdateSequence::NavalCitizen, &mut m, sim_world);
-        assert!(!ops(&m).contains(&TRACE_FIRE_ON_ATTACK_FRAME));
-        assert_eq!(*ops(&m).last().unwrap(), TRACE_UPDATE_CITIZEN);
+        assert!(!ops(&m).contains(&UpdateNote::FireOnAttackFrame));
+        assert_eq!(*ops(&m).last().unwrap(), UpdateNote::UpdateCitizen);
         // the transports: the land one's wheels, the helicopter's orbitals, the fortress's teleporter power and no
         // wheels
         let mut m = soldier();
         m.regenerates = true;
         run(UpdateSequence::LandTransport, &mut m, sim_world);
         let o = ops(&m);
-        assert_eq!(o[o.len() - 2..].to_vec(), vec![TRACE_REGENERATE, TRACE_WHEELS]);
+        assert_eq!(o[o.len() - 2..].to_vec(), vec![UpdateNote::Regenerate, UpdateNote::Wheels]);
         let mut m = soldier();
         run(UpdateSequence::HelicopterTransport, &mut m, sim_world);
-        assert_eq!(*ops(&m).last().unwrap(), TRACE_ORBITALS);
+        assert_eq!(*ops(&m).last().unwrap(), UpdateNote::Orbitals);
         let mut m = soldier();
         m.unit_type = known::unit::B_TELEPORTER;
         run(UpdateSequence::Fortress, &mut m, sim_world);
         let o = ops(&m);
-        assert_eq!(o[0], TRACE_REGENERATE_POWER);
-        assert!(!o.contains(&TRACE_WHEELS));
+        assert_eq!(o[0], UpdateNote::RegeneratePower);
+        assert!(!o.contains(&UpdateNote::Wheels));
     }
 
     #[test]
@@ -1222,7 +1181,7 @@ mod tests {
         let mut host = soldier();
         host.unit_type = known::unit::B_TELEPORTER;
         let movement = Read::Begin.prepare(UpdateSequence::Fortress, &mut host);
-        assert_eq!(ops(&host), [TRACE_REGENERATE_POWER, TRACE_LAST_HIT_POINTS]);
+        assert_eq!(ops(&host), [UpdateNote::RegeneratePower, UpdateNote::LastHitPoints]);
         assert!(matches!(movement, Action::Move(true)));
     }
 
@@ -1233,13 +1192,16 @@ mod tests {
         m.command = EEUnitActionID::kActionConvertEnemyUnit;
         run(UpdateSequence::BasicPriest, &mut m, sim_world);
         let o = ops(&m);
-        assert_eq!(o[1..4].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_TURRETS, TRACE_ORBITALS]);
-        assert_eq!(o[o.len() - 3..].to_vec(), vec![TRACE_DONE, TRACE_REGENERATE_POWER, TRACE_UPDATE_CONVERSION]);
+        assert_eq!(o[1..4].to_vec(), vec![UpdateNote::PhysicsStep, UpdateNote::Turrets, UpdateNote::Orbitals]);
+        assert_eq!(
+            o[o.len() - 3..].to_vec(),
+            vec![UpdateNote::Done, UpdateNote::RegeneratePower, UpdateNote::UpdateConversion]
+        );
         // the resources rotting: nothing after the power
         let mut m = soldier();
         m.command = EEUnitActionID::kActionResourcesRotting;
         run(UpdateSequence::BasicPriest, &mut m, sim_world);
-        assert_eq!(*ops(&m).last().unwrap(), TRACE_REGENERATE_POWER);
+        assert_eq!(*ops(&m).last().unwrap(), UpdateNote::RegeneratePower);
         // otherwise: the start time cleared only when set, then the effects
         let mut m = soldier();
         m.conversion_start = 5;
@@ -1247,11 +1209,15 @@ mod tests {
         let o = ops(&m);
         assert_eq!(
             o[o.len() - 3..].to_vec(),
-            vec![TRACE_CLEAR_CONVERSION_START, TRACE_RELEASE_CONVERSION_EFFECT, TRACE_HIDE_CONVERSION_EFFECTS]
+            vec![
+                UpdateNote::ClearConversionStart,
+                UpdateNote::ReleaseConversionEffect,
+                UpdateNote::HideConversionEffects
+            ]
         );
         let mut m = soldier();
         run(UpdateSequence::BasicPriest, &mut m, sim_world);
-        assert!(!ops(&m).contains(&TRACE_CLEAR_CONVERSION_START));
+        assert!(!ops(&m).contains(&UpdateNote::ClearConversionStart));
     }
 
     #[test]
@@ -1261,16 +1227,16 @@ mod tests {
         host.command = EEUnitActionID::kActionAttackLocation;
         let kind = UpdateSequence::BasicPriest;
         let fire = Read::PriestCommand(77).prepare(kind, &mut host);
-        assert_eq!(ops(&host), [TRACE_REGENERATE_POWER]);
+        assert_eq!(ops(&host), [UpdateNote::RegeneratePower]);
         host.log.clear();
         let next = fire.run(kind, 9, &mut host, sim_world).unwrap();
-        assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME]);
+        assert_eq!(ops(&host), [UpdateNote::FireOnAttackFrame]);
         // The callback may have installed a conversion while the arena was free.
         host.conversion_start = 3;
         let cleanup = next.prepare(kind, &mut host);
-        assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME, TRACE_CLEAR_CONVERSION_START]);
+        assert_eq!(ops(&host), [UpdateNote::FireOnAttackFrame, UpdateNote::ClearConversionStart]);
         assert!(cleanup.run(kind, 9, &mut host, sim_world).is_none());
-        assert_eq!(&ops(&host)[2..], &[TRACE_RELEASE_CONVERSION_EFFECT, TRACE_HIDE_CONVERSION_EFFECTS]);
+        assert_eq!(&ops(&host)[2..], &[UpdateNote::ReleaseConversionEffect, UpdateNote::HideConversionEffects]);
     }
 
     #[test]
@@ -1291,50 +1257,50 @@ mod tests {
         };
         let mut m = flying(2050, 1, 2);
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert_eq!(m.log[0], (TRACE_SET_FLIGHT_TIME, 1950, 0));
-        assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 2, 0)));
+        assert_eq!(m.log[0], (UpdateNote::SetFlightTime, 1950, 0));
+        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 2, 0)));
         // the same second: no change
         let mut m = flying(2550, 1, 2);
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(!ops(&m).contains(&TRACE_SET_PHYSICS_ORDER));
+        assert!(!ops(&m).contains(&UpdateNote::SetPhysicsOrder));
         // the last second: a change
         let mut m = flying(550, 1, 2);
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 2, 0)));
+        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 2, 0)));
         // state 5 to another state at once, and to state 5 at once
         let mut m = flying(2550, 5, 3);
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 3, 0)));
+        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 3, 0)));
         let mut m = flying(2550, 3, 5);
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 5, 0)));
+        assert!(m.log.contains(&(UpdateNote::SetPhysicsOrder, 5, 0)));
         // facing an enemy holds the landable's state, not the air animal's
         let mut m = flying(2050, 1, 2);
         m.command = EEUnitActionID::kActionFaceEnemyUnit;
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(!ops(&m).contains(&TRACE_SET_PHYSICS_ORDER));
+        assert!(!ops(&m).contains(&UpdateNote::SetPhysicsOrder));
         let mut m = flying(2050, 1, 2);
         m.command = EEUnitActionID::kActionFaceEnemyUnit;
         run(UpdateSequence::AirAnimal, &mut m, sim_world);
-        assert!(ops(&m).contains(&TRACE_SET_PHYSICS_ORDER));
+        assert!(ops(&m).contains(&UpdateNote::SetPhysicsOrder));
         // circling: no state asked; nature's landable keeps its time, the air animal does not; idle: nothing
         let mut m = flying(2050, 1, 2);
         m.command = EEUnitActionID::kActionCircle;
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(!ops(&m).contains(&TRACE_NEXT_FLIGHT_STATE));
+        assert!(!ops(&m).contains(&UpdateNote::NextFlightState));
         let mut m = flying(2050, 1, 2);
         m.owner = 0;
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert!(!ops(&m).contains(&TRACE_SET_FLIGHT_TIME));
+        assert!(!ops(&m).contains(&UpdateNote::SetFlightTime));
         let mut m = flying(2050, 1, 2);
         m.owner = 0;
         run(UpdateSequence::AirAnimal, &mut m, sim_world);
-        assert!(ops(&m).contains(&TRACE_SET_FLIGHT_TIME));
+        assert!(ops(&m).contains(&UpdateNote::SetFlightTime));
         let mut m = flying(2050, 1, 2);
         m.cinematic = true;
         m.command = EEUnitActionID::kActionIdle;
         run(UpdateSequence::Landable, &mut m, sim_world);
-        assert_eq!(ops(&m)[0], TRACE_GOAL_QUEUES);
+        assert_eq!(ops(&m)[0], UpdateNote::GoalQueues);
     }
 
     #[test]
@@ -1345,7 +1311,7 @@ mod tests {
             m.command = EEUnitActionID::kActionFadingOutInSpace;
             m.position_z = z;
             run(UpdateSequence::Landable, &mut m, sim_world);
-            let opacity = m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32));
+            let opacity = m.log.iter().find(|l| l.0 == UpdateNote::OpacityChain).map(|l| f32::from_bits(l.1 as u32));
             (opacity, m.phases)
         };
         let (opacity, phases) = fade(-3.0);
@@ -1369,18 +1335,18 @@ mod tests {
         assert!(m.log.is_empty());
         m.calamity_camouflage = true;
         run(UpdateSequence::Building, &mut m, sim_world);
-        assert_eq!(ops(&m), vec![TRACE_CAMOUFLAGE_TIMER]);
+        assert_eq!(ops(&m), vec![UpdateNote::CamouflageTimer]);
         // a dead house updates as a building; an armed one as armed; a priest building as armed
         let mut m = building_mock();
         m.unit_type = known::unit::B_HOUSE;
         m.hit_points = 0;
         run(UpdateSequence::Building, &mut m, sim_world);
-        assert_eq!(ops(&m), vec![TRACE_UPDATE_ARMED]);
+        assert_eq!(ops(&m), vec![UpdateNote::UpdateArmed]);
         let mut m = building_mock();
         m.class_unarmed = true;
         m.is_priest = true;
         run(UpdateSequence::Building, &mut m, sim_world);
-        assert_eq!(ops(&m), vec![TRACE_UPDATE_ARMED]);
+        assert_eq!(ops(&m), vec![UpdateNote::UpdateArmed]);
         // an unarmed capitol with power, stepping
         let mut m = building_mock();
         m.class_unarmed = true;
@@ -1389,12 +1355,15 @@ mod tests {
         m.physics_action = 2;
         m.physics_model = true;
         run(UpdateSequence::Building, &mut m, sim_world);
-        assert_eq!(ops(&m), vec![TRACE_PHYSICS_STEP, TRACE_DONE, TRACE_REGENERATE_POWER, TRACE_UPDATE_BUILDING]);
+        assert_eq!(
+            ops(&m),
+            vec![UpdateNote::PhysicsStep, UpdateNote::Done, UpdateNote::RegeneratePower, UpdateNote::UpdateBuilding]
+        );
         // the missile base is unarmed by its type
         let mut m = building_mock();
         m.unit_type = known::unit::CP_MISSILE_BASE;
         run(UpdateSequence::Building, &mut m, sim_world);
-        assert_eq!(ops(&m), vec![TRACE_UPDATE_BUILDING]);
+        assert_eq!(ops(&m), vec![UpdateNote::UpdateBuilding]);
     }
 
     #[test]
@@ -1417,9 +1386,9 @@ mod tests {
         assert_eq!(
             m.log[1..].to_vec(),
             vec![
-                (TRACE_ADD_RESOURCE, i64::from(ResourceType::FOOD.raw()), 1),
-                (TRACE_SAVED_GROUPS_RESET, 0, 0),
-                (TRACE_SET_GRAZE_TIME, 11_500, 0)
+                (UpdateNote::AddResource, i64::from(ResourceType::FOOD.raw()), 1),
+                (UpdateNote::SavedGroupsReset, 0, 0),
+                (UpdateNote::SetGrazeTime, 11_500, 0)
             ]
         );
         let early = farm(9_999, 10_000, true);
@@ -1427,7 +1396,7 @@ mod tests {
         assert_eq!(early.log.len(), 1);
         assert_eq!(farm(10_000, 10_000, false).log.len(), 1);
         // the times compare unsigned
-        assert_eq!(farm(u32::MAX, 10_000, true).log.last(), Some(&(TRACE_SET_GRAZE_TIME, 1499, 0)));
+        assert_eq!(farm(u32::MAX, 10_000, true).log.last(), Some(&(UpdateNote::SetGrazeTime, 1499, 0)));
         assert_eq!(farm(0, u32::MAX, true).log.len(), 1);
     }
 
@@ -1442,7 +1411,7 @@ mod tests {
             m.has_next_part = next;
             m.family = known::family::WALLS;
             run(UpdateSequence::Gate, &mut m, sim_world);
-            m.log.iter().find(|l| l.0 == TRACE_SET_OPEN_FRACTION).map(|l| f32::from_bits(l.1 as u32))
+            m.log.iter().find(|l| l.0 == UpdateNote::SetOpenFraction).map(|l| f32::from_bits(l.1 as u32))
         };
         assert_eq!(gate_at(EEUnitActionID::kActionOpening, 0.4, true, true), Some(0.4f32 + 0.2f32));
         assert_eq!(gate_at(EEUnitActionID::kActionOpening, 0.9, true, true), Some(1.0));
@@ -1465,7 +1434,10 @@ mod tests {
         };
         run(UpdateSequence::MiningBuilding, &mut m, sim_world);
         assert_eq!(m.credited_owner, Some(7));
-        assert_eq!(m.log[1..], [(TRACE_DEPLETE_MINE, 0, 0), (TRACE_ADD_RESOURCE, 4, 1), (TRACE_SET_WORK_TIMER, 73, 0)]);
+        assert_eq!(
+            m.log[1..],
+            [(UpdateNote::DepleteMine, 0, 0), (UpdateNote::AddResource, 4, 1), (UpdateNote::SetWorkTimer, 73, 0)]
+        );
     }
 
     #[test]
@@ -1474,7 +1446,7 @@ mod tests {
         let mut m = Mock { command: EEUnitActionID::kActionUnitRotting, ..Default::default() };
         run(UpdateSequence::Ambient, &mut m, sim_world);
         assert_eq!(m.phases, 1);
-        assert_eq!(m.log, vec![(TRACE_ROTTING, 0, 0), (TRACE_SET_PARTS_ROTTING, 1234, 0)]);
+        assert_eq!(m.log, vec![(UpdateNote::Rotting, 0, 0), (UpdateNote::SetPartsRotting, 1234, 0)]);
     }
 
     #[test]
@@ -1491,12 +1463,12 @@ mod tests {
             run(UpdateSequence::MiningBuilding, &mut m, sim_world);
             m.log[1..].to_vec()
         };
-        assert_eq!(mine(500, 100, true), vec![(TRACE_SET_WORK_TIMER, 400, 0)]);
-        assert_eq!(mine(50, 100, true), vec![(TRACE_SET_WORK_TIMER, 0, 0)]);
-        assert_eq!(mine(5, 0, true), vec![(TRACE_SET_WORK_TIMER, 4, 0)]);
+        assert_eq!(mine(500, 100, true), vec![(UpdateNote::SetWorkTimer, 400, 0)]);
+        assert_eq!(mine(50, 100, true), vec![(UpdateNote::SetWorkTimer, 0, 0)]);
+        assert_eq!(mine(5, 0, true), vec![(UpdateNote::SetWorkTimer, 4, 0)]);
         assert_eq!(
             mine(0, 100, true),
-            vec![(TRACE_DEPLETE_MINE, 0, 0), (TRACE_ADD_RESOURCE, 5, 1), (TRACE_SET_WORK_TIMER, 4000, 0)]
+            vec![(UpdateNote::DepleteMine, 0, 0), (UpdateNote::AddResource, 5, 1), (UpdateNote::SetWorkTimer, 4000, 0)]
         );
         assert_eq!(mine(0, 100, false), vec![]);
         // a negative timer stays
@@ -1510,17 +1482,20 @@ mod tests {
         m.physics_model = true;
         m.regenerates = true;
         run(UpdateSequence::SpaceBuilding, &mut m, sim_world);
-        assert_eq!(ops(&m), vec![TRACE_PHYSICS_STEP, TRACE_REFRESH_SOUND, TRACE_REGENERATE, TRACE_UPDATE_ARMED]);
+        assert_eq!(
+            ops(&m),
+            vec![UpdateNote::PhysicsStep, UpdateNote::RefreshSound, UpdateNote::Regenerate, UpdateNote::UpdateArmed]
+        );
         let mut m = building_mock();
         m.regenerates = true;
         run(UpdateSequence::NavalBuilding, &mut m, sim_world);
-        assert_eq!(ops(&m), vec![TRACE_REFRESH_SOUND, TRACE_UPDATE_ARMED]);
+        assert_eq!(ops(&m), vec![UpdateNote::RefreshSound, UpdateNote::UpdateArmed]);
         let mut m = building_mock();
         run(UpdateSequence::Ambient, &mut m, sim_world);
         assert!(m.log.is_empty());
         m.command = EEUnitActionID::kActionUnitRotting;
         run(UpdateSequence::Ambient, &mut m, sim_world);
-        assert_eq!(m.log, vec![(TRACE_ROTTING, 0, 0), (TRACE_SET_PARTS_ROTTING, 1234, 0)]);
+        assert_eq!(m.log, vec![(UpdateNote::Rotting, 0, 0), (UpdateNote::SetPartsRotting, 1234, 0)]);
     }
 
     #[test]
@@ -1530,18 +1505,21 @@ mod tests {
         m.regenerates = true;
         run(UpdateSequence::Spaceship, &mut m, sim_world);
         let o = ops(&m);
-        assert_eq!(o[1..4].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_TURRETS, TRACE_ORBITALS]);
-        assert!(!o.contains(&TRACE_EFFECTS));
-        assert_eq!(o[o.len() - 3..].to_vec(), vec![TRACE_REGENERATE_POWER, TRACE_REGENERATE, TRACE_DONE]);
+        assert_eq!(o[1..4].to_vec(), vec![UpdateNote::PhysicsStep, UpdateNote::Turrets, UpdateNote::Orbitals]);
+        assert!(!o.contains(&UpdateNote::Effects));
+        assert_eq!(
+            o[o.len() - 3..].to_vec(),
+            vec![UpdateNote::RegeneratePower, UpdateNote::Regenerate, UpdateNote::Done]
+        );
         let mut m = soldier();
         run(UpdateSequence::SubmergedNaval, &mut m, sim_world);
         let o = ops(&m);
-        assert_eq!(o[1..3].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_EFFECTS]);
+        assert_eq!(o[1..3].to_vec(), vec![UpdateNote::PhysicsStep, UpdateNote::Effects]);
         let mut m = soldier();
         m.command = EEUnitActionID::kActionWaitForReload;
         run(UpdateSequence::Helicopter, &mut m, sim_world);
         let o = ops(&m);
-        assert_eq!(o[1..3].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_ORBITALS]);
-        assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, 9)));
+        assert_eq!(o[1..3].to_vec(), vec![UpdateNote::PhysicsStep, UpdateNote::Orbitals]);
+        assert!(m.log.contains(&(UpdateNote::FireOnAttackFrame, 77, 9)));
     }
 }

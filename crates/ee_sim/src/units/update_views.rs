@@ -2,6 +2,7 @@
 
 use crate::ids::UnitClassHandle;
 use crate::units::actions::*;
+use crate::units::notes::{StoreNote, UpdateNote};
 use crate::units::rec::UnitRef;
 
 use crate::world::view::UnitView;
@@ -66,13 +67,13 @@ pub(super) enum UnitStore {
 
 /// USST event emitted immediately before the corresponding unit store.
 pub(super) struct UpdateTrace {
-    pub code: i32,
+    pub code: UpdateNote,
     pub value: i64,
 }
 
 impl UnitStore {
     pub(super) fn commit_update(self, world: &mut crate::World, unit: impl Into<UnitRef>, trace: UpdateTrace) {
-        let note = world.shared.recording.active().then_some((trace.code, trace.value, 0));
+        let note = world.shared.recording.active().then_some(StoreNote::Update(trace.code, trace.value, 0));
         PendingStore::Ready(self).commit_in(world, unit.into(), None, note);
     }
 
@@ -168,9 +169,9 @@ impl PendingStore {
         self,
         step: &mut super::step::UnitStep<'_>,
         class: Option<UnitClassHandle>,
-        note: (i32, i64, i64),
+        (op, a, b): (ActionNote, i64, i64),
     ) {
-        self.commit_in(step.world, step.unit(), class, step.capture.then_some(note));
+        self.commit_in(step.world, step.unit(), class, step.capture.then_some(StoreNote::Action(op, a, b)));
     }
 
     #[cfg(test)]
@@ -179,9 +180,11 @@ impl PendingStore {
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: crate::ids::UnitHandle,
         class_handle: Option<UnitClassHandle>,
-        note: (i32, i64, i64),
+        (op, a, b): (ActionNote, i64, i64),
     ) {
-        owner.update(|world| self.commit_action(&mut super::step::UnitStep::for_tick(world, unit), class_handle, note));
+        owner.update(|world| {
+            self.commit_action(&mut super::step::UnitStep::for_tick(world, unit), class_handle, (op, a, b))
+        });
     }
 
     fn commit_in(
@@ -189,18 +192,15 @@ impl PendingStore {
         world: &mut crate::World,
         unit: UnitRef,
         class: Option<UnitClassHandle>,
-        note: Option<(i32, i64, i64)>,
+        note: Option<StoreNote>,
     ) {
         let edit = self.resolve(world, unit, class);
         // An attempted store was recorded even if an earlier callback removed
         // its unit or class. Avoid reacquiring World just for that fallback.
-        if let Some((code, a, b)) = note {
-            let mut notes = world.unit_notes();
-            if code >= ActionNote::ReleaseHealEffect as i32 {
-                notes.action(code, a, b);
-            } else {
-                notes.update(code, a, b);
-            }
+        match note {
+            Some(StoreNote::Update(op, a, b)) => world.unit_notes().update(op, a, b),
+            Some(StoreNote::Action(op, a, b)) => world.unit_notes().action(op, a, b),
+            None => {}
         }
         if let Some(edit) = edit {
             edit.apply_in(world, unit);
@@ -262,35 +262,39 @@ mod tests {
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(47);
         world.unit_notes().action_begin(47);
-        for (edit, code, a, b) in [
-            (UnitStore::LastHitPoints, 20, 0, 1),
-            (UnitStore::WorkTimer(-3), ActionNote::SetWorkTimer as i32, -3, 0),
-            (UnitStore::WorkTimer(77), 59, 77, 8),
-            (UnitStore::ClearF220, ActionNote::ClearF220 as i32, 5, -1),
+        for (edit, note) in [
+            (UnitStore::LastHitPoints, StoreNote::Update(UpdateNote::LastHitPoints, 0, 1)),
+            (UnitStore::WorkTimer(-3), StoreNote::Action(ActionNote::SetWorkTimer, -3, 0)),
+            (UnitStore::WorkTimer(77), StoreNote::Update(UpdateNote::SetWorkTimer, 77, 8)),
+            (UnitStore::ClearF220, StoreNote::Action(ActionNote::ClearF220, 5, -1)),
         ] {
-            let note = Some((code, a, b));
             assert!(!edit.apply_in(&mut world, plain));
-            PendingStore::Ready(edit).commit_in(&mut world, handle.into(), None, note);
+            PendingStore::Ready(edit).commit_in(&mut world, handle.into(), None, Some(note));
         }
-        expected.update(20, 0, 1);
-        expected.action(ActionNote::SetWorkTimer as i32, -3, 0);
-        expected.update(59, 77, 8);
-        expected.action(ActionNote::ClearF220 as i32, 5, -1);
+        expected.update(UpdateNote::LastHitPoints, 0, 1);
+        expected.action(ActionNote::SetWorkTimer, -3, 0);
+        expected.update(UpdateNote::SetWorkTimer, 77, 8);
+        expected.action(ActionNote::ClearF220, 5, -1);
         let target = &world.units().get(id).unwrap().complex;
         assert_eq!(target.last_hit_points, 37);
         assert_eq!(target.work_timer, 77);
         assert!(target.f220.is_sign_negative());
         world.units_mut().remove(id);
         assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle));
-        PendingStore::Ready(UnitStore::LastHitPoints).commit_in(&mut world, handle.into(), None, Some((20, 0, 1)));
-        expected.update(20, 0, 1);
+        PendingStore::Ready(UnitStore::LastHitPoints).commit_in(
+            &mut world,
+            handle.into(),
+            None,
+            Some(StoreNote::Update(UpdateNote::LastHitPoints, 0, 1)),
+        );
+        expected.update(UpdateNote::LastHitPoints, 0, 1);
         PendingStore::HealDelay.commit_in(
             &mut world,
             handle.into(),
             None,
-            Some((ActionNote::ResetHealSearch as i32, 0, 0)),
+            Some(StoreNote::Action(ActionNote::ResetHealSearch, 0, 0)),
         );
-        expected.action(ActionNote::ResetHealSearch as i32, 0, 0);
+        expected.action(ActionNote::ResetHealSearch, 0, 0);
         let mut actual = world.unit_notes();
         actual.action_end();
         actual.update_commit(47);
@@ -377,7 +381,7 @@ mod tests {
         UnitStore::LastHitPoints.commit_update(
             &mut owner.0.try_lock().unwrap(),
             handle,
-            UpdateTrace { code: 20, value: 0 },
+            UpdateTrace { code: UpdateNote::LastHitPoints, value: 0 },
         );
         {
             let mut w = owner.0.try_lock().unwrap();
@@ -388,13 +392,13 @@ mod tests {
         UnitStore::LastHitPoints.commit_update(
             &mut owner.0.try_lock().unwrap(),
             handle,
-            UpdateTrace { code: 20, value: 0 },
+            UpdateTrace { code: UpdateNote::LastHitPoints, value: 0 },
         );
         PendingStore::Ready(UnitStore::PhysicsOrder(17)).commit(
             &owner,
             handle,
             None,
-            (ActionNote::SetPhysicsOrder as i32, 17, 0),
+            (ActionNote::SetPhysicsOrder, 17, 0),
         );
         assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.current_physics_order, 17);
         assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.last_hit_points, 29);
@@ -468,32 +472,31 @@ mod tests {
         // Interleave commits across both owners, including cross-world commits while borrowing `first`.
         owner_a.inspect(|w_a| {
             assert_eq!(w_a.units().get(id_a).unwrap().unit.hit_points, 40);
-            PendingStore::Ammunition.commit(owner_b, handle_b, Some(class_b), (ActionNote::SetAmmunition as i32, 0, 0));
+            PendingStore::Ammunition.commit(owner_b, handle_b, Some(class_b), (ActionNote::SetAmmunition, 0, 0));
             owner_b.update(|world| {
-                UnitStore::LastHitPoints.commit_update(world, handle_b, UpdateTrace { code: 20, value: 0 })
+                UnitStore::LastHitPoints.commit_update(
+                    world,
+                    handle_b,
+                    UpdateTrace { code: UpdateNote::LastHitPoints, value: 0 },
+                )
             });
         });
 
         // Re-entering the same owner while borrowed is rejected and releases cleanly afterwards.
         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             owner_a.inspect(|_| {
-                PendingStore::HealDelay.commit(
-                    owner_a,
-                    handle_a,
-                    Some(class_a),
-                    (ActionNote::ResetHealSearch as i32, 0, 0),
-                );
+                PendingStore::HealDelay.commit(owner_a, handle_a, Some(class_a), (ActionNote::ResetHealSearch, 0, 0));
             });
         }));
         assert!(nested.is_err());
 
-        PendingStore::Ammunition.commit(owner_a, handle_a, Some(class_a), (ActionNote::SetAmmunition as i32, 0, 0));
-        PendingStore::HealDelay.commit(owner_a, handle_a, Some(class_a), (ActionNote::ResetHealSearch as i32, 0, 0));
+        PendingStore::Ammunition.commit(owner_a, handle_a, Some(class_a), (ActionNote::SetAmmunition, 0, 0));
+        PendingStore::HealDelay.commit(owner_a, handle_a, Some(class_a), (ActionNote::ResetHealSearch, 0, 0));
         PendingStore::Ready(UnitStore::WorkTimer(61)).commit(
             owner_a,
             handle_a,
             Some(class_a),
-            (ActionNote::SetWorkTimer as i32, 61, 0),
+            (ActionNote::SetWorkTimer, 61, 0),
         );
 
         // Retire `first`'s unit in a callback; a follow-up store still records its note on `first` only
@@ -505,14 +508,14 @@ mod tests {
             owner_a,
             handle_a,
             Some(class_a),
-            (ActionNote::SetWorkTimer as i32, 19, 0),
+            (ActionNote::SetWorkTimer, 19, 0),
         );
         // Cross-applying `first`'s stale handle to `second` never matches `second`'s arena entry.
         PendingStore::Ready(UnitStore::PhysicsOrder(55)).commit(
             owner_b,
             handle_a,
             Some(class_b),
-            (ActionNote::SetPhysicsOrder as i32, 55, 0),
+            (ActionNote::SetPhysicsOrder, 55, 0),
         );
 
         owner_a.inspect(|w_a| assert!(w_a.units().get(id_a).is_none()));
@@ -527,18 +530,18 @@ mod tests {
 
         let mut expected_a = crate::units::notes::Notes::default();
         expected_a.action_begin(77);
-        expected_a.action(ActionNote::SetAmmunition as i32, 0, 0);
-        expected_a.action(ActionNote::ResetHealSearch as i32, 0, 0);
-        expected_a.action(ActionNote::SetWorkTimer as i32, 61, 0);
-        expected_a.action(ActionNote::SetWorkTimer as i32, 19, 0);
+        expected_a.action(ActionNote::SetAmmunition, 0, 0);
+        expected_a.action(ActionNote::ResetHealSearch, 0, 0);
+        expected_a.action(ActionNote::SetWorkTimer, 61, 0);
+        expected_a.action(ActionNote::SetWorkTimer, 19, 0);
         expected_a.action_end();
         expected_a.update_commit(77);
 
         let mut expected_b = crate::units::notes::Notes::default();
         expected_b.action_begin(77);
-        expected_b.action(ActionNote::SetAmmunition as i32, 0, 0);
-        expected_b.update(20, 0, 0);
-        expected_b.action(ActionNote::SetPhysicsOrder as i32, 55, 0);
+        expected_b.action(ActionNote::SetAmmunition, 0, 0);
+        expected_b.update(UpdateNote::LastHitPoints, 0, 0);
+        expected_b.action(ActionNote::SetPhysicsOrder, 55, 0);
         expected_b.action_end();
         expected_b.update_commit(77);
 
@@ -618,7 +621,7 @@ mod tests {
                 (PendingStore::ConversionStart, ActionNote::SetConversionStart, 500),
                 (PendingStore::Ready(UnitStore::Commandable(false)), ActionNote::SetCommandable, 0),
             ] {
-                edit.commit_action(&mut step, Some(class_a), (code as i32, value, 0));
+                edit.commit_action(&mut step, Some(class_a), (code, value, 0));
             }
         });
 
@@ -640,13 +643,8 @@ mod tests {
         });
 
         // Now commit distinct stores to owner_b and verify owner_a stays untouched.
-        PendingStore::FlightTime.commit(
-            owner_b,
-            handle_b,
-            Some(class_b),
-            (ActionNote::SetFlightTimeStats as i32, 0, 0),
-        );
-        PendingStore::Ammunition.commit(owner_b, handle_b, Some(class_b), (ActionNote::SetAmmunition as i32, 0, 0));
+        PendingStore::FlightTime.commit(owner_b, handle_b, Some(class_b), (ActionNote::SetFlightTimeStats, 0, 0));
+        PendingStore::Ammunition.commit(owner_b, handle_b, Some(class_b), (ActionNote::SetAmmunition, 0, 0));
 
         owner_a.inspect(|w_a| {
             let cx = &w_a.units().get(id_a).unwrap().complex;
@@ -662,17 +660,17 @@ mod tests {
 
         let mut expected_a = crate::units::notes::Notes::default();
         expected_a.action_begin(101);
-        expected_a.action(ActionNote::SetFlightTimeStats as i32, 0, 0);
-        expected_a.action(ActionNote::Stop as i32, 0, 0);
-        expected_a.action(ActionNote::SetConversionStart as i32, 500, 0);
-        expected_a.action(ActionNote::SetCommandable as i32, 0, 0);
+        expected_a.action(ActionNote::SetFlightTimeStats, 0, 0);
+        expected_a.action(ActionNote::Stop, 0, 0);
+        expected_a.action(ActionNote::SetConversionStart, 500, 0);
+        expected_a.action(ActionNote::SetCommandable, 0, 0);
         expected_a.action_end();
         expected_a.update_commit(101);
 
         let mut expected_b = crate::units::notes::Notes::default();
         expected_b.action_begin(101);
-        expected_b.action(ActionNote::SetFlightTimeStats as i32, 0, 0);
-        expected_b.action(ActionNote::SetAmmunition as i32, 0, 0);
+        expected_b.action(ActionNote::SetFlightTimeStats, 0, 0);
+        expected_b.action(ActionNote::SetAmmunition, 0, 0);
         expected_b.action_end();
         expected_b.update_commit(101);
 

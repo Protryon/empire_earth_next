@@ -34,7 +34,7 @@ impl Edit {
         match self {
             Store(edit, tag, value) => {
                 #[cfg(not(test))]
-                edit.commit_action(step, action.host.class, (tag as i32, value, 0));
+                edit.commit_action(step, action.host.class, (tag, value, 0));
                 #[cfg(test)]
                 {
                     let _ = edit;

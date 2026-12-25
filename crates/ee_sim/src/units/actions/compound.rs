@@ -399,7 +399,7 @@ mod tests {
         assert!(u.complex.height.is_sign_negative());
         assert_eq!(u.complex.initial_contact_heading, -10000.);
         for note in [ActionNote::HeightAtNextWaypoint, ActionNote::HeightHere, ActionNote::ClearHeading] {
-            expected.action(note as i32, 0, 0);
+            expected.action(note, 0, 0);
         }
         expected.action_end();
         w.unit_notes().action_end();
