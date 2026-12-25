@@ -57,7 +57,7 @@ impl NativeTerrain {
             return Err("invalid native map dimensions");
         }
         let rows = diamond_rows(side, height);
-        let used = rows.iter().map(|&(left, right)| (right - left + 1) as usize).sum::<usize>();
+        let used = rows.clone().map(|(left, right)| (right - left + 1) as usize).sum::<usize>();
         let count = (side * side) as usize;
         // RTSMap::Create also reserves the unused corners. Bound the square
         // allocation before reading any variable-length image payloads.
@@ -72,7 +72,7 @@ impl NativeTerrain {
         map.reserve_tiles(count);
         map.reset_grid(count);
         let mut images = Vec::new();
-        for (y, (left, right)) in rows.into_iter().enumerate() {
+        for (y, (left, right)) in rows.enumerate() {
             for x in left..=right {
                 let z = f32::from_bits(input.number()?);
                 if !z.is_finite() {
