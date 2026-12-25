@@ -235,3 +235,13 @@ No crate added.
   the hand-written YAML reader of round 1).
 - **No golden moved.** cppgate's C++ digests already did not apply (the rules documents changed since they were
   recorded), so its `texts` digest was left as it is.
+
+## Player name labels (25 December 2026)
+
+The game now uses `unicode-segmentation` 1.13 directly. Cargo already locked 1.13.3 for the
+UI, so the package count is unchanged. A name shortened to fit a cell must keep each grapheme
+together, including combining accents and emoji joined by a zero-width joiner. The game measures
+each cluster with the same font it uses to draw the name.
+
+The name changes and their tests in a1e081cc0b added 235 Rust lines and removed 22. The long-name
+checks cover the lobby, diplomacy and the post-game tables at 800×600 and 1920×1080.
