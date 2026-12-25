@@ -201,7 +201,7 @@ TABLES = {
     'src/ai/names_db.rs': {'Names'},
     'src/ai/personality.rs': {'AIPersonalityRule'},
     'src/ai/switches.rs': {'Switches'},
-    'src/ai/units_bind.rs': {'Binding', 'lua_CFunction'},
+    'src/ai/units_bind/table.rs': {'Binding', 'lua_CFunction'},
     'src/host.rs': {'GameHost'},
     'src/combat/store.rs': {'StoreHost'},
     'examples/combat_replay.rs': {'StoreHost'},
@@ -280,7 +280,7 @@ def aliases_in(code):
 
 # Kind (the physics models), EEUnitActionID and EEUnitTriggerID are fieldless enums. Keep checking nested storage.
 REVIEWED_DECLARATIONS = {
-    ('src/units/pm.rs', 'MODELS', '[Kind; 12]'): {'Kind'},
+    ('src/units/pm/steps.rs', 'MODELS', '[Kind; 12]'): {'Kind'},
     ('src/units/script_names.rs', 'ACTION_NAMES', '[(&[u8], EEUnitActionID); 167]'): {'EEUnitActionID'},
     ('src/units/script_names.rs', 'TRIGGER_NAMES', '[(&[u8], EEUnitTriggerID); 250]'): {'EEUnitTriggerID'},
 }
