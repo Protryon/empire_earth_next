@@ -174,21 +174,13 @@ mod game {
             ignore: i32,
             flag: &mut u8,
         ) -> bool {
-            let (ok, f) = f::can_place_unit_on_tile_in(
-                self.0,
-                f::PlaceTileCheck {
-                    player,
-                    unit,
-                    unit_type,
-                    tile: [x, y],
-                    skip_player_checks: skip,
-                    ignore_owner: ignore != 0,
-                },
-            );
-            if let Some(f) = f {
-                *flag = u8::from(f);
+            use crate::units::uu_place::{PlacementResult, PlacementRules};
+            let rules = PlacementRules { player, unit, skip_player_checks: skip, ignore_owner: ignore != 0 };
+            let result = f::can_place_unit_on_tile_in(self.0, unit_type, [x, y], rules);
+            if result.allowed() {
+                *flag = u8::from(result == PlacementResult::MakeWay);
             }
-            ok
+            result.allowed()
         }
         fn editor_can_place(
             &mut self,

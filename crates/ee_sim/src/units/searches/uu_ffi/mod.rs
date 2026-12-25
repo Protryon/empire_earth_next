@@ -38,7 +38,6 @@ pub(crate) use near::{tile_unit_of_type_in, PlayerUnits};
 pub(super) use near::{units_of_player, units_of_type_on_tiles_in, units_on_tiles, PlayerSource};
 pub(crate) use placement::{
     block_takes_at, block_takes_in, can_place_unit_on_tile_in, footprint_distance_in, pick_tile_near_in, Approach,
-    PlaceTileCheck,
 };
 pub use placement::{
     can_build_at, dock_ship_placement_in, find_next_free_tile_in, find_place_on_tile_in, find_placement_of_in,

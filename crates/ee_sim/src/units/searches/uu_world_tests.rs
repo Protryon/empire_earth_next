@@ -857,7 +857,7 @@ fn wall_rechecks_the_next_builder_and_goal_after_each_assignment() {
 fn build_foundation(w: &mut World, wall: WallClass, out: &mut Vec<Option<UnitHandle>>, sim_world: &mut crate::World) {
     let mut plan = WallPlan::new(w, [1.2, 2.0], [4.9, 2.0], wall, Some(PlayerHandle::fixture(1)), true, sim_world);
     let mut checks = 0;
-    while let Some(action) = plan.next(w, true, sim_world) {
+    while let Some(action) = plan.next(w, true) {
         match action {
             WallAction::CheckCost(class) => {
                 assert!(class.is_some());
@@ -881,14 +881,14 @@ fn wall_resumes_with_the_price_decision_and_live_terrain() {
     });
     let wall = WallClass::read(&mut w, class_of(class));
     let mut plan = WallPlan::new(&mut w, [1.2, 2.0], [4.9, 2.0], wall, Some(PlayerHandle::fixture(1)), true, sim_world);
-    assert!(matches!(plan.next(&mut w, true, sim_world), Some(WallAction::CheckCost(_))));
+    assert!(matches!(plan.next(&mut w, true), Some(WallAction::CheckCost(_))));
     plan.priced(false);
-    assert!(matches!(plan.next(&mut w, true, sim_world), Some(WallAction::CheckCost(_))));
+    assert!(matches!(plan.next(&mut w, true), Some(WallAction::CheckCost(_))));
     plan.priced(true);
     // A callback places a wall on the second tile during output delivery.
     w.add(3, 2, ClassId::new(0x60), 1, |c| c.is_wall = true);
-    assert!(matches!(plan.next(&mut w, true, sim_world), Some(WallAction::Shape(..))));
-    assert!(plan.next(&mut w, true, sim_world).is_none());
+    assert!(matches!(plan.next(&mut w, true), Some(WallAction::Shape(..))));
+    assert!(plan.next(&mut w, true).is_none());
 }
 
 #[test]

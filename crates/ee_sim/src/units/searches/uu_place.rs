@@ -11,8 +11,8 @@ use crate::ids::{ClassId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, 
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uu::{
-    can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
-    StandingCheck, UuClassView, UuView,
+    can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchTerrain, StandingCheck,
+    UuClassView, UuView,
 };
 use crate::units::uu_tiles::{tile_direction, tile_in_direction, turn_direction, Tile};
 use ee_base::math::transform::RotationOrder;
@@ -42,45 +42,38 @@ impl PlacementSite {
     }
 }
 
-/// `EECanPlaceUnitOnTile` (0x24f264): whether a unit of `unit_type` may be placed at (`x`, `y`): on the map; for a
-/// land class, reachable from `unit`'s continent, or (unless `skip_player_checks`) the player's selection's; seen by
-/// a player that keeps a visibility map; four neighbours on the map; a terrain the class takes, flat unless it builds
-/// on elevation; no blocking unit on the tile. `flag` gets whether units must make way (written only then, as the C++
-/// wrote its `bool&`).
-#[allow(clippy::too_many_arguments)]
-pub fn can_place_unit_on_tile<H: SearchHost + ?Sized>(
-    h: &mut H,
-    player: Option<PlayerHandle>,
-    unit: Option<UnitHandle>,
-    unit_type: ClassId,
-    x: i32,
-    y: i32,
-    skip_player_checks: bool,
-    ignore_owner: bool,
-    flag: &mut Option<bool>,
-    sim_world: &crate::World,
-) -> bool {
-    h.search_terrain(|reader| {
-        let site = PlacementSite::read(reader, unit_type, [x, y]);
-        check_site(reader, player, unit, site, skip_player_checks, ignore_owner, flag, sim_world)
-    })
+/// Which player or moving unit requests a site. A unit supplies its own
+/// continent. For a new building the selection supplies it unless skipped.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PlacementRules {
+    pub player: Option<PlayerHandle>,
+    pub unit: Option<UnitHandle>,
+    pub skip_player_checks: bool,
+    pub ignore_owner: bool,
 }
 
-/// Reachability, visibility, terrain and both blocker passes read the same
-/// tile. No gameplay callback occurs between them.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn check_site(
-    h: &mut dyn SearchTerrain,
-    player: Option<PlayerHandle>,
-    unit: Option<UnitHandle>,
-    site: PlacementSite,
-    skip_player_checks: bool,
-    ignore_owner: bool,
-    flag: &mut Option<bool>,
-    _sim_world: &crate::World,
-) -> bool {
+/// A rejected site produces no make-way decision. A successful check tells
+/// the caller whether occupants will need to move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlacementResult {
+    Rejected,
+    Clear,
+    MakeWay,
+}
+
+impl PlacementResult {
+    pub(crate) fn allowed(self) -> bool {
+        self != Self::Rejected
+    }
+}
+
+/// `EECanPlaceUnitOnTile` (0x24f264). Keep the site and both blocker passes
+/// in one terrain read. Check reachability, visibility, the four neighbours
+/// and the terrain before asking any occupants to move.
+pub(super) fn check_site(h: &mut dyn SearchTerrain, site: PlacementSite, rules: PlacementRules) -> PlacementResult {
+    let PlacementRules { player, unit, skip_player_checks, ignore_owner } = rules;
     let PlacementSite { position: [x, y], unit_type, class, map, tile } = site;
-    let Some(tile) = tile else { return false };
+    let Some(tile) = tile else { return PlacementResult::Rejected };
     let cls = UuClassView(class.fields, None);
     let continent = h.build_continent([x, y]);
     if !cls.terrain(TerrainType::DEEP_WATER) && !cls.terrain(TerrainType::SPACE) {
@@ -90,7 +83,7 @@ pub(super) fn check_site(
             let id = h.build_continent(u.tile());
             let from = if id != 0 { h.build_region(id) } else { None };
             if !h.connected_for(unit, [from, to]) {
-                return false;
+                return PlacementResult::Rejected;
             }
         } else if !skip_player_checks && player.is_some() {
             if let Some((from, category)) = h.selected_region(player) {
@@ -100,7 +93,7 @@ pub(super) fn check_site(
                     let flags = h.citizen_flags(player);
                     let to = h.build_region(continent);
                     if !h.connected([Some(from), to], flags) {
-                        return false;
+                        return PlacementResult::Rejected;
                     }
                 }
             }
@@ -114,16 +107,19 @@ pub(super) fn check_site(
         || !cls.terrain(h.surface(tile))
         || (!cls.builds_on_elevation() && !h.flat_site([x, y]))
     {
-        return false;
+        return PlacementResult::Rejected;
     }
     let occupants = h.occupants(map, [x, y]);
     let check = StandingCheck { player, unit_type, ignore_owner };
     let mut units = Vec::new();
     if collect_standing(h, &check, &occupants, 2, &mut units) {
-        return false;
+        return PlacementResult::Rejected;
     }
-    *flag = Some(collect_standing(h, &check, &occupants, 1, &mut units));
-    true
+    if collect_standing(h, &check, &occupants, 1, &mut units) {
+        PlacementResult::MakeWay
+    } else {
+        PlacementResult::Clear
+    }
 }
 
 /// `EEPlayerBlockTakes` walks columns, stopping at the first refusal.
@@ -134,12 +130,12 @@ pub fn block_takes(
     [x, y]: Tile,
     [width, height]: Tile,
     ignore_owner: bool,
-    sim_world: &crate::World,
 ) -> bool {
+    let rules = PlacementRules { player, ignore_owner, ..Default::default() };
     for tx in x..x + width {
         for ty in y..y + height {
             let site = PlacementSite::read(h, unit_type, [tx, ty]);
-            if !check_site(h, player, None, site, false, ignore_owner, &mut None, sim_world) {
+            if !check_site(h, site, rules).allowed() {
                 return false;
             }
         }

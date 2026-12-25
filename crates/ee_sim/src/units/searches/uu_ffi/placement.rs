@@ -152,43 +152,28 @@ pub(crate) fn footprint_distance_in(world: &crate::World, unit: Option<UnitHandl
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
 
-/// Inputs for [`can_place_unit_on_tile_in`].
-pub(crate) struct PlaceTileCheck {
-    pub player: Option<PlayerHandle>,
-    pub unit: Option<UnitHandle>,
-    pub unit_type: ClassId,
-    pub tile: [i32; 2],
-    pub skip_player_checks: bool,
-    pub ignore_owner: bool,
-}
-
-/// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
-pub(crate) fn can_place_unit_on_tile_in(world: &crate::World, req: PlaceTileCheck) -> (bool, Option<bool>) {
+/// UUTL 49 records the decision after both blocker passes.
+pub(crate) fn can_place_unit_on_tile_in(
+    world: &crate::World,
+    unit_type: ClassId,
+    tile: Tile,
+    rules: uu_place::PlacementRules,
+) -> uu_place::PlacementResult {
     let reader = &mut super::super::uu_cases::View(world);
-    let site = uu_place::PlacementSite::read(reader, req.unit_type, req.tile);
-    let player_id = noted_player(reader.0, req.player);
-    let unit_id = noted_unit(reader.0, req.unit);
+    let site = uu_place::PlacementSite::read(reader, unit_type, tile);
+    let player_id = noted_player(reader.0, rules.player);
+    let unit_id = noted_unit(reader.0, rules.unit);
     let n = Note::begin(world, 49);
     n.i(player_id)
         .i(unit_id)
-        .i(req.unit_type.raw().into())
-        .i(req.tile[0].into())
-        .i(req.tile[1].into())
-        .i(u8::from(req.skip_player_checks).into());
-    n.i(i64::from(req.ignore_owner));
-    let mut f = None;
-    let ok = uu_place::check_site(
-        reader,
-        req.player,
-        req.unit,
-        site,
-        req.skip_player_checks,
-        req.ignore_owner,
-        &mut f,
-        world,
-    );
-    n.b(ok);
-    (ok, f)
+        .i(unit_type.raw().into())
+        .i(tile[0].into())
+        .i(tile[1].into())
+        .i(i64::from(rules.skip_player_checks))
+        .i(i64::from(rules.ignore_owner));
+    let result = uu_place::check_site(reader, site, rules);
+    n.b(result.allowed());
+    result
 }
 
 /// Check a new building without an existing unit or blocker flag.
@@ -216,9 +201,11 @@ pub fn can_build_at(
         |reader| {
             can_place_unit_on_tile_in(
                 reader.0,
-                PlaceTileCheck { player, unit: None, unit_type, tile, skip_player_checks: false, ignore_owner },
+                unit_type,
+                tile,
+                uu_place::PlacementRules { player, ignore_owner, ..Default::default() },
             )
-            .0
+            .allowed()
         },
         sim_world,
     )
@@ -257,7 +244,6 @@ pub(crate) fn block_takes_at(
         [x, y],
         [width, height],
         false,
-        world,
     );
     n.b(result);
     result
