@@ -14,7 +14,7 @@
 use crate::scenario::host::ScenarioRead;
 use ee_base::plat_core::utf8;
 
-use crate::scenario::condition::{player_value, PlayerReference};
+use crate::scenario::condition::{player_value, PlayerOperand};
 use crate::scenario::host::Host;
 
 /// The tags in the original's order.
@@ -102,15 +102,15 @@ pub trait TokenHost: Host {
     /// Evaluate the named object before reading the resulting count or attribute.
     fn object_token(&mut self, number: i32, attribute: bool, sim_world: &mut crate::World) -> Option<i64>;
     /// The player choice and attribute of a player-attribute condition.
-    fn player_token(&mut self, number: i32, sim_world: &crate::World) -> Option<(u32, u32)>;
+    fn player_token(&mut self, number: i32, sim_world: &crate::World) -> Option<PlayerOperand>;
 }
 
 /// The replacement of tag `marker` with id `index` (the original's switch; `sprintf` "%ld" / "%zu").
 fn replacement<H: TokenHost>(host: &mut H, marker: usize, index: i32, sim_world: &mut crate::World) -> Vec<u8> {
     let value = if marker == 1 {
-        host.player_token(index, sim_world).and_then(|(kind, attribute)| {
-            let players = PlayerReference(kind).targets(host, sim_world);
-            players.first().map(|&player| i64::from(player_value(host, player, attribute, sim_world) as i32))
+        host.player_token(index, sim_world).and_then(|operand| {
+            let players = operand.player.targets(host, sim_world);
+            players.first().map(|&player| i64::from(player_value(host, player, operand.attribute, sim_world) as i32))
         })
     } else {
         host.object_token(index, marker == 0, sim_world)
@@ -169,8 +169,8 @@ mod tests {
                 Some(o.2)
             }
         }
-        fn player_token(&mut self, number: i32, _sim_world: &crate::World) -> Option<(u32, u32)> {
-            self.conditions.iter().find(|c| c.0 == number).map(|c| (c.1 as u32, c.2 as u32))
+        fn player_token(&mut self, number: i32, _sim_world: &crate::World) -> Option<PlayerOperand> {
+            self.conditions.iter().find(|c| c.0 == number).map(|c| PlayerOperand::from_fields(c.1 as u32, c.2 as u32))
         }
     }
     impl Host for Mock {

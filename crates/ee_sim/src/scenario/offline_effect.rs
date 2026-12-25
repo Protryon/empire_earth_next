@@ -600,7 +600,10 @@ fn check_message(
         if fields.is(ConditionKind::PlayerAttribute)
             && PlayerValue::from_number(fields.attribute) == Some(PlayerValue::PopulationLimit)
             && needed(Reference::Player(fields.id as i32))
-            && !records.supports_population(fields.player, inputs.population.or(world.population_rules))
+            && !records.supports_population(
+                crate::scenario::condition::PlayerReference(fields.player),
+                inputs.population.or(world.population_rules),
+            )
         {
             return Err(EffectError::UnsupportedAttribute(fields.attribute));
         }
