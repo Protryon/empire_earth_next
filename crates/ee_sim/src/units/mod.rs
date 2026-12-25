@@ -302,7 +302,9 @@ pub mod script;
 pub mod select;
 #[path = "orders/selection.rs"]
 pub mod selection;
+#[path = "sight/sight.rs"]
 pub mod sight;
+#[path = "sight/sight_host.rs"]
 pub mod sight_host;
 #[path = "players/stats.rs"]
 pub mod stats;
@@ -319,7 +321,9 @@ pub mod tech_cases;
 pub mod tick;
 #[cfg(not(test))]
 pub mod tick_driver;
+#[path = "sight/tile_sight.rs"]
 pub mod tile_sight;
+#[path = "sight/tile_sight_host.rs"]
 pub mod tile_sight_host;
 #[path = "saving/town_save.rs"]
 pub mod town_save;
