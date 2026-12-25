@@ -420,7 +420,7 @@ impl CastCondition {
                         .is_some_and(|cast| {
                             // Only the caster and the tile: the order's own check has already judged the target or the
                             // place, and the pre-cast may just have asked the units there to step aside.
-                            cast.of_any_class().check(&[0.; 3], [order.x as u32, order.y as u32], true) == 0
+                            cast.of_any_class().check(&[0.; 3], [order.x as u32, order.y as u32], true).allowed()
                         })
             }
             #[cfg(not(test))]

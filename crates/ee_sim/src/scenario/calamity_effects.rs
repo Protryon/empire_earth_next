@@ -198,7 +198,7 @@ fn issue_checked(
     use crate::tech::calamity_cast_world::Cast;
     let Some(cast) = Cast::prepare(world, state.calamity, [None, unit]) else { return CastStep::Skip };
     let p = state.point;
-    if cast.check(&[p.x, p.y, p.z], tile, true) != 0 {
+    if !cast.check(&[p.x, p.y, p.z], tile, true).allowed() {
         return CastStep::Skip;
     }
     // A permitted attempt counts as seen even if execution fails.

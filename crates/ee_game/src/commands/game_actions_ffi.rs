@@ -482,7 +482,7 @@ impl CalamityHost for CommandContext<'_> {
             self.owner?;
             world.units().get_by_handle(cast.caster)?;
             let check = Cast::prepare(world, class, [Some(cast.caster), cast.target])?;
-            Some(check.check(&cast.point, cast.tile.map(|v| v as u32), cast.on_unit))
+            Some(check.check(&cast.point, cast.tile.map(|v| v as u32), cast.on_unit).number())
         };
         checked().unwrap_or(1)
     }

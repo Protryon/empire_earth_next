@@ -248,7 +248,7 @@ impl<'a> Cast<'a> {
         self
     }
 
-    pub fn check(mut self, at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> i32 {
+    pub fn check(mut self, at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> CastDecision {
         let outermost = self.world.shared.environment.calamities.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
         let args = EeCalamityCast { x, y, check, has_caster: self.caster.is_some(), ..self.class.cast };
         let result = can_cast_at(&mut self, &args);
@@ -276,7 +276,7 @@ impl CastRecord {
         ids: [u32; 2],
         at: &[f32; 3],
         args: &EeCalamityCast,
-        result: i32,
+        result: CastDecision,
     ) -> super::capture_rec::Bytes {
         let mut r = super::capture_rec::Bytes::default();
         r.i32(match self {
@@ -288,7 +288,7 @@ impl CastRecord {
         for v in at {
             r.f32(*v);
         }
-        r.u32(args.x).u32(args.y).u32(args.check.into()).u32(ids[1]).i32(result.into());
+        r.u32(args.x).u32(args.y).u32(args.check.into()).u32(ids[1]).i32(result.number().into());
         r
     }
 }
@@ -328,8 +328,8 @@ impl Probe {
         let [x, y] = self.tile;
         let at = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
         let coords = self.tile.map(|v| v as u32);
-        let result =
-            Cast::prepare(world, class.handle, [caster, target]).map_or(1, |cast| cast.check(&at, coords, self.check));
+        let result = Cast::prepare(world, class.handle, [caster, target])
+            .map_or(CastDecision::Refused, |cast| cast.check(&at, coords, self.check));
         // Cast::check emits the direct record first, including for nature.
         let ids = self.units.map(|u| rec::unit_in(world, u).map_or(u32::MAX, |u| u.rts.unit_id));
         let args = EeCalamityCast { x: coords[0], y: coords[1], check: self.check, ..class.cast };
@@ -700,7 +700,9 @@ mod tests {
             2,
         ];
         assert_eq!(
-            CastRecord::Direct.bytes(cc::kind_number(host.class.kind), host.ids, &[10.5, 21.125, -0.0], &args, 2).0,
+            CastRecord::Direct
+                .bytes(cc::kind_number(host.class.kind), host.ids, &[10.5, 21.125, -0.0], &args, CastDecision::Immune)
+                .0,
             expected.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()
         );
         assert!(host.target.is_caster && host.target.built && host.target.disabled);

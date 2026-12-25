@@ -151,45 +151,55 @@ fn ask_tile<H: CastQueries>(h: &mut H, op: EeCalamityOp, x: i32, y: i32, value: 
     h.query(&EeCalamityCall { index: x, index2: y, value, ..EeCalamityCall::new(op) })
 }
 
-/// `CanCastAt`: 0 allowed, 1 refused, 2 protected by an area effect (the base's).
-pub(super) fn can_cast_at<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> i32 {
-    match c.mode {
-        EeCalamityCastMode::Global => 0,
-        EeCalamityCastMode::Base => base(h, c),
-        EeCalamityCastMode::Location => {
-            let result = base(h, c);
-            if result == 0 && !ask_tile(h, EeCalamityOp::ValidLocation, c.x as i32, c.y as i32, 0).ok {
-                1
-            } else {
-                result
-            }
-        }
-        EeCalamityCastMode::Unit => {
-            let result = base(h, c);
-            if result == 0 {
-                target(h)
-            } else {
-                result
-            }
-        }
-        EeCalamityCastMode::SpecialAttack => {
-            let mut result = base(h, c);
-            if result == 2 {
-                result = 0;
-            }
-            if result == 0 {
-                target(h)
-            } else {
-                result
-            }
+/// The command panel distinguishes an ordinary refusal from a target
+/// protected by immunity. Only a special attack can bypass the latter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastDecision {
+    Allowed,
+    Refused,
+    Immune,
+}
+
+impl CastDecision {
+    pub fn allowed(self) -> bool {
+        self == Self::Allowed
+    }
+
+    /// `CanCastAt` numbers in the action and CCAS records.
+    pub fn number(self) -> i32 {
+        match self {
+            Self::Allowed => 0,
+            Self::Refused => 1,
+            Self::Immune => 2,
         }
     }
 }
 
+pub(super) fn can_cast_at<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> CastDecision {
+    use CastDecision::{Allowed, Immune, Refused};
+    use EeCalamityCastMode::{Base, Global, Location, SpecialAttack, Unit};
+    if c.mode == Global {
+        return Allowed;
+    }
+    match (base(h, c), c.mode) {
+        (Refused, _) => Refused,
+        (Immune, SpecialAttack) | (Allowed, SpecialAttack | Unit) => target(h),
+        (Immune, _) => Immune,
+        (Allowed, Location) => {
+            if ask_tile(h, EeCalamityOp::ValidLocation, c.x as i32, c.y as i32, 0).ok {
+                Allowed
+            } else {
+                Refused
+            }
+        }
+        (Allowed, Base | Global) => Allowed,
+    }
+}
+
 /// `EECalamityClass::CanCastAt`.
-fn base<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> i32 {
+fn base<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> CastDecision {
     let player = if c.has_caster { ask(h, EeCalamityOp::CasterPlayerIndex, 0, 0, 0.0, 0.0, 0.0, 0.0).value } else { 0 };
-    let mut result = 1;
+    let mut result = CastDecision::Refused;
     if c.check
         && (player == 0
             || (c.has_caster
@@ -199,22 +209,22 @@ fn base<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> i32 {
         && (!c.has_caster || ask_tile(h, EeCalamityOp::TileVisible, c.x as i32, c.y as i32, 0).ok)
     {
         result = if c.blocked_by_immunity && ask_tile(h, EeCalamityOp::AreaEffect, c.x as i32, c.y as i32, player).ok {
-            2
+            CastDecision::Immune
         } else {
-            0
+            CastDecision::Allowed
         };
     }
     result
 }
 
 /// The unit classes' target test: the unit with the target's id, then the class's `IsValidTarget`.
-fn target<H: CastQueries>(h: &mut H) -> i32 {
+fn target<H: CastQueries>(h: &mut H) -> CastDecision {
     if ask(h, EeCalamityOp::TargetLookup, 0, 0, 0.0, 0.0, 0.0, 0.0).ok
         && ask(h, EeCalamityOp::ValidTarget, 0, 0, 0.0, 0.0, 0.0, 0.0).ok
     {
-        0
+        CastDecision::Allowed
     } else {
-        1
+        CastDecision::Refused
     }
 }
 
@@ -415,23 +425,23 @@ mod tests {
         h.set(EeCalamityOp::CasterPower, value(10));
         h.set(EeCalamityOp::TileExists, yes());
         h.set(EeCalamityOp::TileVisible, yes());
-        assert_eq!(can_cast_at(&mut h, &c), 0);
+        assert_eq!(can_cast_at(&mut h, &c), CastDecision::Allowed);
         h.set(EeCalamityOp::AreaEffect, yes());
-        assert_eq!(can_cast_at(&mut h, &c), 2);
+        assert_eq!(can_cast_at(&mut h, &c), CastDecision::Immune);
         h.set(EeCalamityOp::CasterPower, value(9));
-        assert_eq!(can_cast_at(&mut h, &c), 1);
+        assert_eq!(can_cast_at(&mut h, &c), CastDecision::Refused);
         // without the check: 1, and nothing asked but the caster's player
         let mut h = Host::default();
-        assert_eq!(can_cast_at(&mut h, &EeCalamityCast { check: false, ..c }), 1);
+        assert_eq!(can_cast_at(&mut h, &EeCalamityCast { check: false, ..c }), CastDecision::Refused);
         assert_eq!(h.log, vec![EeCalamityOp::CasterPlayerIndex]);
         // nature's cast: no power, no sight asked
         let mut h = Host::default();
         h.set(EeCalamityOp::TileExists, yes());
-        assert_eq!(can_cast_at(&mut h, &EeCalamityCast { has_caster: false, ..c }), 0);
+        assert_eq!(can_cast_at(&mut h, &EeCalamityCast { has_caster: false, ..c }), CastDecision::Allowed);
         assert_eq!(h.log, vec![EeCalamityOp::TileExists, EeCalamityOp::AreaEffect]);
         assert_eq!(
             can_cast_at(&mut Host::default(), &cast(EeCalamityCastMode::Global, Calamity::kCalamityCloaking)),
-            0
+            CastDecision::Allowed
         );
     }
 
@@ -449,14 +459,26 @@ mod tests {
             ..cast(mode, class_enum)
         };
         let mut h = allowed();
-        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Location, Calamity::kCalamityTeleport)), 1);
+        assert_eq!(
+            can_cast_at(&mut h, &nature(EeCalamityCastMode::Location, Calamity::kCalamityTeleport)),
+            CastDecision::Refused
+        );
         h.set(EeCalamityOp::ValidLocation, yes());
-        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Location, Calamity::kCalamityTeleport)), 0);
+        assert_eq!(
+            can_cast_at(&mut h, &nature(EeCalamityCastMode::Location, Calamity::kCalamityTeleport)),
+            CastDecision::Allowed
+        );
         let mut h = allowed();
         h.set(EeCalamityOp::TargetLookup, yes());
-        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Unit, Calamity::kCalamityMorale)), 1);
+        assert_eq!(
+            can_cast_at(&mut h, &nature(EeCalamityCastMode::Unit, Calamity::kCalamityMorale)),
+            CastDecision::Refused
+        );
         h.set(EeCalamityOp::ValidTarget, yes());
-        assert_eq!(can_cast_at(&mut h, &nature(EeCalamityCastMode::Unit, Calamity::kCalamityMorale)), 0);
+        assert_eq!(
+            can_cast_at(&mut h, &nature(EeCalamityCastMode::Unit, Calamity::kCalamityMorale)),
+            CastDecision::Allowed
+        );
         // the special attack ignores the area effects
         let mut h = allowed();
         h.set(EeCalamityOp::AreaEffect, yes());
@@ -466,8 +488,24 @@ mod tests {
             blocked_by_immunity: true,
             ..nature(EeCalamityCastMode::SpecialAttack, Calamity::kCalamitySpecialAttack)
         };
-        assert_eq!(can_cast_at(&mut h, &c), 0);
-        assert_eq!(can_cast_at(&mut h, &EeCalamityCast { mode: EeCalamityCastMode::Unit, ..c }), 2);
+        assert_eq!(can_cast_at(&mut h, &c), CastDecision::Allowed);
+        assert_eq!(can_cast_at(&mut h, &EeCalamityCast { mode: EeCalamityCastMode::Unit, ..c }), CastDecision::Immune);
+    }
+
+    #[test]
+    fn special_attacks_still_require_a_valid_target_and_pass_the_base_checks() {
+        let mut h = allowed();
+        h.set(EeCalamityOp::AreaEffect, yes());
+        let c = cast(EeCalamityCastMode::SpecialAttack, Calamity::kCalamitySpecialAttack);
+        h.set(EeCalamityOp::TileVisible, yes());
+        assert_eq!(can_cast_at(&mut h, &c), CastDecision::Refused);
+        assert_eq!(h.log.last(), Some(&EeCalamityOp::TargetLookup));
+        h.log.clear();
+        h.set(EeCalamityOp::TargetLookup, yes());
+        h.set(EeCalamityOp::ValidTarget, yes());
+        h.set(EeCalamityOp::CasterPlayerIndex, value(1));
+        assert_eq!(can_cast_at(&mut h, &c), CastDecision::Refused);
+        assert_eq!(h.log, [EeCalamityOp::CasterPlayerIndex, EeCalamityOp::CasterHitPoints]);
     }
 
     #[test]
