@@ -73,7 +73,7 @@ impl Incident {
     }
 
     pub(super) fn observe(&mut self, now: i32, soldiers: &[[i32; 2]]) {
-        if self.waiting(now) && soldiers.iter().any(|&[x, y]| near(x, y, self.x, self.y, RAID_RADIUS)) {
+        if self.waiting(now) && soldiers.iter().any(|&tile| near(tile, [self.x, self.y], RAID_RADIUS)) {
             self.guard_at = Some(now);
         }
     }
