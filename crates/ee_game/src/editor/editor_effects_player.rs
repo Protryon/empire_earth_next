@@ -328,24 +328,43 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
     }
 }
 
-/// The area/object radios (`mRadioButtons[radio]`, `[radio + 1]`) and their label and scenario combo box set from
-/// the effect: the area or the object `which` picked with the combo box's event held off.
-fn load_area_object<H: DetailHost + ?Sized>(
-    c: &mut Fx<H>,
-    radio: u32,
-    label: u32,
-    scen: u32,
-    area: bool,
-    which: (u32, u32),
-    sim_world: &mut ee_sim::World,
-) {
-    if area {
-        c.check(radio);
-    } else {
-        c.check(radio + 1);
+impl CameraTarget {
+    /// Fill the selector before restoring its line. A missing line falls
+    /// back to the first entry only if the new list has one.
+    fn load<H: DetailHost + ?Sized>(self, c: &mut Fx<H>, sim_world: &mut ee_sim::World) {
+        let e = &c.fields;
+        let (area, area_id, object_id) = match self {
+            Self::Location => (e.uses_location_area, e.location_area, e.location_object),
+            Self::Facing => (e.uses_target_area, e.target_area, e.target_object),
+        };
+        c.check(self.radio() as u32 + u32::from(!area));
+        c.fill_area_object(self, area, sim_world);
+        c.select_target(self.choice(), if area { area_id } else { object_id });
     }
-    c.fill_area_object(label, scen, area, sim_world);
-    c.select_target(scen, if area { which.0 } else { which.1 });
+
+    /// Keep the other radio's selection for the next switch. An empty
+    /// list changes only the mode.
+    fn store<H: DetailHost + ?Sized>(self, c: &mut Fx<H>) {
+        let area = c.radio_checked(self.radio());
+        let selected = c.target(self.choice()).selected;
+        let e = &mut c.fields;
+        let (mode, area_id, object_id) = match self {
+            Self::Location => (&mut e.uses_location_area, &mut e.location_area, &mut e.location_object),
+            Self::Facing => (&mut e.uses_target_area, &mut e.target_area, &mut e.target_object),
+        };
+        *mode = area;
+        if let Some(id) = selected {
+            let field = if area { area_id } else { object_id };
+            *field = id;
+        }
+    }
+
+    fn hide<H: DetailHost + ?Sized>(self, c: &mut Fx<H>) {
+        c.hide(Caption, self.label());
+        c.hide_target(self.choice());
+        c.hide_radio(self.radio() + 1);
+        c.hide_radio(self.radio());
+    }
 }
 
 /// "----" over an area/object combo box (`mLabels[k]`, 175 by 18).
@@ -368,24 +387,8 @@ fn player_below<H: DetailHost + ?Sized>(c: &mut Fx<H>, x: f32, label_y: f32, pic
 fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
         DetailEvent::Store => {
-            let area = c.radio_checked(0);
-            c.fields.uses_location_area = area;
-            if let Some(s) = c.target(1).selected {
-                if area {
-                    c.fields.location_area = s;
-                } else {
-                    c.fields.location_object = s;
-                }
-            }
-            let area = c.radio_checked(2);
-            c.fields.uses_target_area = area;
-            if let Some(s) = c.target(2).selected {
-                if area {
-                    c.fields.target_area = s;
-                } else {
-                    c.fields.target_object = s;
-                }
-            }
+            CameraTarget::Location.store(c);
+            CameraTarget::Facing.store(c);
             let follow = c.effect_check(1);
             c.fields.is_attack = follow;
             let track = c.effect_check(0);
@@ -396,18 +399,12 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
             c.fields.int_value2 = v;
         }
         DetailEvent::Hide => {
-            c.hide(Caption, 3);
-            c.hide_target(1);
-            c.hide_radio(1);
-            c.hide_radio(0);
+            CameraTarget::Location.hide(c);
             c.hide(Caption, 5);
             c.hide(Caption, 6);
             c.hide_check(1);
             c.hide_check(0);
-            c.hide(Caption, 4);
-            c.hide_target(2);
-            c.hide_radio(3);
-            c.hide_radio(2);
+            CameraTarget::Facing.hide(c);
             c.hide(Slider, 0);
             c.hide(Slider, 1);
             c.set_role(0, SliderRole::None);
@@ -422,16 +419,16 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
             let p = c.fields.player;
             c.set_player(0, p);
             let e = c.fields;
-            load_area_object(c, 0, 3, 1, e.uses_location_area, (e.location_area, e.location_object), sim_world);
-            load_area_object(c, 2, 4, 2, e.uses_target_area, (e.target_area, e.target_object), sim_world);
+            CameraTarget::Location.load(c, sim_world);
+            CameraTarget::Facing.load(c, sim_world);
             c.set_checked(1, e.is_attack);
             c.set_checked(0, e.uses_favorites);
             c.set_slider(0, e.int_value1, sim_world);
             c.fire_range(0, sim_world);
             c.set_slider(1, e.int_value2, sim_world);
             c.fire_range(1, sim_world);
-            c.bind_pair(0, RadioAction::Camera);
-            c.bind_pair(2, RadioAction::Camera);
+            c.bind_camera(CameraTarget::Location);
+            c.bind_camera(CameraTarget::Facing);
         }
         DetailEvent::Show => {
             radio(c, 0, IDS_USE_AREA, 220.0, 641.0);
@@ -489,28 +486,16 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
 fn flare<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
         DetailEvent::Store => {
-            let area = c.radio_checked(0);
-            c.fields.uses_location_area = area;
-            if let Some(s) = c.target(1).selected {
-                if area {
-                    c.fields.location_area = s;
-                } else {
-                    c.fields.location_object = s;
-                }
-            }
+            CameraTarget::Location.store(c);
         }
         DetailEvent::Hide => {
-            c.hide(Caption, 3);
-            c.hide_target(1);
-            c.hide_radio(1);
-            c.hide_radio(0);
+            CameraTarget::Location.hide(c);
         }
         DetailEvent::Load => {
             let p = c.fields.player;
             c.set_player(0, p);
-            let e = c.fields;
-            load_area_object(c, 0, 3, 1, e.uses_location_area, (e.location_area, e.location_object), sim_world);
-            c.bind_pair(0, RadioAction::Camera);
+            CameraTarget::Location.load(c, sim_world);
+            c.bind_camera(CameraTarget::Location);
         }
         DetailEvent::Show => {
             radio(c, 0, IDS_USE_AREA, 430.0, 641.0);

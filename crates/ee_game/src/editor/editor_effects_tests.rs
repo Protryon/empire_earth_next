@@ -323,6 +323,48 @@ fn media_dialogue_and_message_keep_independent_multiline_drafts() {
 }
 
 #[test]
+fn camera_and_flare_keep_independent_area_and_object_selections() {
+    let world = &mut ee_sim::World::new();
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
+    let types = run(&mut m, &mut e, EffectTypes::new);
+    e.player_action = PlayerAction::ScriptCamera.code();
+    e.uses_location_area = true;
+    e.location_area = 2;
+    e.location_object = 9;
+    e.uses_target_area = false;
+    e.target_area = 10;
+    e.target_object = 3;
+    run(&mut m, &mut e, |c| {
+        let event =
+            |c: &mut Fx<Mock>, slot, world: &mut ee_sim::World| types.call(c, Some(EffectKind::Player), slot, world);
+        event(c, DetailEvent::Show, world);
+        event(c, DetailEvent::Load, world);
+        assert_eq!((c.target(1).selected, c.target(2).selected), (Some(2), Some(3)));
+        c.choose_radio(1, world);
+        c.select_target(1, 1);
+        c.choose_radio(2, world);
+        c.select_target(2, 2);
+        event(c, DetailEvent::Store, world);
+        event(c, DetailEvent::Hide, world);
+    });
+    assert!(!e.uses_location_area && e.uses_target_area);
+    assert_eq!((e.location_area, e.location_object, e.target_area, e.target_object), (2, 1, 2, 3));
+
+    // A flare with no targets can change its mode without replacing
+    // the previous choice or changing the camera's other selector.
+    m.name_count = Some(0);
+    e.player_action = PlayerAction::MiniMapFlare.code();
+    run(&mut m, &mut e, |c| {
+        types.call(c, Some(EffectKind::Player), DetailEvent::Load, world);
+        assert_eq!(c.target(1).selected, None);
+        c.choose_radio(0, world);
+        types.call(c, Some(EffectKind::Player), DetailEvent::Store, world);
+    });
+    assert!(e.uses_location_area && e.uses_target_area);
+    assert_eq!((e.location_area, e.location_object, e.target_area, e.target_object), (2, 1, 2, 3));
+}
+
+#[test]
 fn effect_pairs_refill_the_matching_selector_only_on_a_change() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
@@ -330,8 +372,8 @@ fn effect_pairs_refill_the_matching_selector_only_on_a_change() {
         for k in 0..4 {
             radio(c, k, IDS_USE_AREA, 220.0, 641.0);
         }
-        c.bind_pair(0, RadioAction::Camera);
-        c.bind_pair(2, RadioAction::Camera);
+        c.bind_camera(CameraTarget::Location);
+        c.bind_camera(CameraTarget::Facing);
         c.choose_radio(0, sim_world);
         c.choose_radio(3, sim_world);
         c.choose_radio(3, sim_world);

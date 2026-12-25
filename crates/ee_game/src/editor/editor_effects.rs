@@ -296,10 +296,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
                 self.fill_scenario(3, 1, first, sim_world);
                 self.select_target(1, 0);
             }
-            RadioAction::Camera => {
-                let pair = (k / 2) as u32;
-                self.fill_area_object(3 + pair, 1 + pair, first, sim_world);
-            }
+            RadioAction::Camera(target) => self.fill_area_object(target, first, sim_world),
         }
     }
     pub(crate) fn effect_check(&self, index: usize) -> bool {
@@ -436,9 +433,12 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn select_target(&self, k: u32, line: u32) {
         self.model.edit().trigger_draft.effect_targets.choices[k as usize].select(line);
     }
-    pub(crate) fn fill_area_object(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
-        self.fill_scenario(label, scen, areas, sim_world);
-        self.select_target(scen, 0);
+    pub(crate) fn bind_camera(&self, target: CameraTarget) {
+        self.bind_pair(target.radio(), RadioAction::Camera(target));
+    }
+    pub(crate) fn fill_area_object(&mut self, target: CameraTarget, areas: bool, sim_world: &mut ee_sim::World) {
+        self.fill_scenario(target.label(), target.choice(), areas, sim_world);
+        self.select_target(target.choice(), 0);
     }
     pub(crate) fn fill_scenario(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
         let (title, page, kind) = if areas {
@@ -541,7 +541,7 @@ pub(crate) fn label<H: DetailHost + ?Sized, F>(
     c.show(Caption, k);
 }
 
-pub(crate) use crate::editor::editor_tscreen::RadioAction;
+pub(crate) use crate::editor::editor_tscreen::{CameraTarget, RadioAction};
 
 /// A radio button of the effect screen at (x, y): its text, yellow, located, shown.
 pub(crate) fn radio<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, x: f32, y: f32) {
