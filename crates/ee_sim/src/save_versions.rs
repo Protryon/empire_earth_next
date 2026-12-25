@@ -9,13 +9,6 @@ pub enum LoadSource {
     Scenario,
 }
 
-/// File version written by both the game and scenario capture serializers.
-/// The original wrote 0.250 (.rdata 0x4420ac/0x4420b0). The port added
-/// the engine for each computer slot in 0.251, its state and script memory
-/// in 0.252, and its AI identifier and revised lobby choices in 0.253.
-/// See [`SaveFeature`] for changes from 0.254 onward.
-pub const CURRENT: (u32, u32) = (0, 304);
-
 /// The two unsigned words in a save header, ordered by major and then minor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SaveVersion {
@@ -24,8 +17,12 @@ pub struct SaveVersion {
 }
 
 impl SaveVersion {
-    /// The default for newly created files. Readers always use the header.
-    pub const CURRENT: Self = Self::new(CURRENT.0, CURRENT.1);
+    /// File version written by both the game and scenario capture serializers.
+    /// The original wrote 0.250 (.rdata 0x4420ac/0x4420b0). The port added
+    /// the engine for each computer slot in 0.251, its state and script memory
+    /// in 0.252, and its AI identifier and revised lobby choices in 0.253.
+    /// See [`SaveFeature`] for changes from 0.254 onward.
+    pub const CURRENT: Self = Self::minor(304);
 
     pub const fn new(major: u32, minor: u32) -> SaveVersion {
         SaveVersion { major, minor }
@@ -35,15 +32,7 @@ impl SaveVersion {
     pub const fn minor(minor: u32) -> SaveVersion {
         SaveVersion { major: 0, minor }
     }
-}
 
-impl From<(u32, u32)> for SaveVersion {
-    fn from((major, minor): (u32, u32)) -> Self {
-        Self::new(major, minor)
-    }
-}
-
-impl SaveVersion {
     pub fn has(self, feature: SaveFeature) -> bool {
         self >= feature.introduced()
     }
@@ -305,7 +294,7 @@ mod tests {
     fn features_can_share_a_version_and_major_takes_precedence() {
         use SaveFeature::{HealGoals, SharedMessages, UnitRoll};
         assert_eq!(HealGoals.introduced(), UnitRoll.introduced());
-        assert!(SaveVersion::from(CURRENT).has(SharedMessages));
+        assert!(SaveVersion::CURRENT.has(SharedMessages));
         assert!(SaveVersion::new(1, 0) > SaveVersion::minor(u32::MAX));
     }
 }

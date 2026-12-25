@@ -8,7 +8,7 @@ use ee_game::gamecpp::player_alloc::{self, NewKind};
 use ee_game::gamecpp::{persist_parts, player_archive};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{PlayerHandle, PlayerId, TechnologyId};
-use ee_sim::save_versions::{LoadSource, SaveVersion, CURRENT};
+use ee_sim::save_versions::{LoadSource, SaveVersion};
 use ee_sim::tech::calamity_class::{CalamityClassRecord, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::contagion_functor::ContagionFunctor;
@@ -48,14 +48,19 @@ fn world_with_technologies() -> WorldStore {
 }
 
 /// Loads the record into a new player of the world, with the load's status. An error is an answer.
-fn load(store: &WorldStore, world: &mut World, computer: bool, minor: u32, data: &[u8]) -> (PlayerHandle, i32) {
+fn load(
+    store: &WorldStore,
+    world: &mut World,
+    computer: bool,
+    version: SaveVersion,
+    data: &[u8],
+) -> (PlayerHandle, i32) {
     let player = player_alloc::new(store, kind(computer), None, world);
     let mut file = MemoryFile::new(MemoryBuffer::over(data.into(), 1024, true));
     file.state_mut().rewind();
     // as a saved game is once it is decompressed
     file.state_mut().close().expect("an open file");
-    let file =
-        SaveFile { source: LoadSource::SavedGame, file: file.as_mut(), version: SaveVersion::new(CURRENT.0, minor) };
+    let file = SaveFile { source: LoadSource::SavedGame, file: file.as_mut(), version };
     (player, player_archive::load_player(store, player, file, world))
 }
 
@@ -64,7 +69,9 @@ pub fn save_player(data: &[u8]) {
     let Some((&flags, record)) = data.split_first() else { return };
     let store = world_with_technologies();
     store.update(|world| {
-        let (player, _) = load(&store, world, flags & 1 != 0, CURRENT.1 - u32::from(flags >> 1), record);
+        let mut version = SaveVersion::CURRENT;
+        version.minor -= u32::from(flags >> 1);
+        let (player, _) = load(&store, world, flags & 1 != 0, version, record);
         // as after a load that a later part of the file ends
         world.abandon_load();
         player_rest::forget_loaded_units(world, player);
@@ -157,7 +164,7 @@ fn a_new_player_loads_from_its_own_record() {
     for computer in [false, true] {
         let record = saved(computer);
         let store = world_with_technologies();
-        let status = store.update(|world| load(&store, world, computer, CURRENT.1, &record).1);
+        let status = store.update(|world| load(&store, world, computer, SaveVersion::CURRENT, &record).1);
         assert_eq!(status, 0, "computer: {computer}, {} bytes", record.len());
     }
 }
@@ -170,7 +177,7 @@ fn a_player_with_units_loads_from_its_own_record() {
         let store = world_with_technologies();
         store.update(|world| {
             let before = world.units().len();
-            assert_eq!(load(&store, world, false, CURRENT.1, &record).1, 0, "{} bytes", record.len());
+            assert_eq!(load(&store, world, false, SaveVersion::CURRENT, &record).1, 0, "{} bytes", record.len());
             assert!(world.units().len() >= before + CLASSES.len(), "{} bytes", record.len());
         });
     }
