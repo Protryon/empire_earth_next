@@ -337,7 +337,7 @@ impl TargetHost for Regions {
         area: &TileRect,
         _sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
-        (area.contains(self.tiles[&unit]) && !self.screened.contains(&unit)).then_some(RegionCandidate {
+        (area.contains(self.tiles[&unit].into()) && !self.screened.contains(&unit)).then_some(RegionCandidate {
             id: 1000 - UnitHandle::opt_raw(unit) as u32,
             multiple: self.big.contains(&unit),
         })

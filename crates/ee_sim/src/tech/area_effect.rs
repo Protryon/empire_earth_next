@@ -13,6 +13,7 @@
 use crate::ids::{AreaEffectHandle, GraphicObjectHandle, UnitHandle};
 use crate::tech::ftol;
 use crate::tech_consts::EEAreaEffectKind;
+use crate::units::uu_tiles::TileRect;
 use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
@@ -702,7 +703,7 @@ pub fn mark_dirty(e: &mut EeAreaEffectFields) {
 }
 
 pub(crate) struct BuildingSearch {
-    pub rect: (i32, i32, i32, i32),
+    pub rect: TileRect,
     circle: Option<(i32, i32, f32)>,
 }
 
@@ -714,7 +715,7 @@ impl BuildingSearch {
             let dy = cy.wrapping_sub(y as i32);
             dx.wrapping_mul(dx) as f32 + dy.wrapping_mul(dy) as f32 <= range
         } else {
-            let (l, t, r, b) = self.rect;
+            let TileRect { left: l, top: t, right: r, bottom: b } = self.rect;
             i64::from(l) < x + size && i64::from(r) >= x && i64::from(t) < y + size && i64::from(b) >= y
         }
     }
@@ -755,7 +756,7 @@ pub(crate) fn recount<H: AreaEffectHost>(
         let range = radius(h, t);
         (tile_x, tile_y, range * range)
     });
-    let mut count = count_buildings(BuildingSearch { rect: (left, top, right, bottom), circle });
+    let mut count = count_buildings(BuildingSearch { rect: TileRect { left, top, right, bottom }, circle });
     let limited = if e.max < count { e.max } else { count };
     if limited < 0 {
         count = 0;

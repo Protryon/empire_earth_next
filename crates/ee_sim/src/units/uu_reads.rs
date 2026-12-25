@@ -2,6 +2,7 @@
 //! world, as pure functions of what they read. The game's entry points (uu_ffi.rs) read the members through
 //! `ee_sim::world`'s views.
 
+use super::uu_tiles::TileRect;
 use crate::game_ids::ResourceType;
 #[cfg(test)]
 use crate::ids::ClassId;
@@ -143,9 +144,6 @@ pub fn aim_point(position: [f32; 3], target: [f32; 3], range: f32) -> [f32; 3] {
     [target[0] + offset[0], target[1] + offset[1], target[2] + offset[2]]
 }
 
-/// A tile rectangle (left, top, right, bottom), edges included.
-pub type TileRect = (i32, i32, i32, i32);
-
 /// The collector `EEGetUnitsInRectangle(rect, units, predicate, true)` (ee/EEUnitCollector.h) over the map's unit
 /// regions: the regions under `rect` column by column, each from its last unit, the units whose tile is in `rect`
 /// and that `keep` holds for; sorted by id and made unique when one was bigger than a tile. `unit` gives a unit's
@@ -157,14 +155,14 @@ pub fn units_in_rectangle(
     mut keep: impl FnMut(UnitHandle) -> bool,
     out: &mut Vec<UnitHandle>,
 ) -> i32 {
-    let (left, top, right, bottom) = regions.rect([rect.0, rect.1, rect.2, rect.3].into());
+    let (left, top, right, bottom) = regions.rect(rect);
     let mut multiple = false;
     for x in left..=right {
         for y in top..=bottom {
             let Some(region) = regions.region(x as u32, y as u32) else { continue };
             for u in region.iter().rev().copied().flatten() {
-                let ([tx, ty], _, size) = unit(u);
-                if tx >= rect.0 && tx <= rect.2 && ty >= rect.1 && ty <= rect.3 && keep(u) {
+                let (tile, _, size) = unit(u);
+                if rect.contains(tile) && keep(u) {
                     if size > 1 {
                         multiple = true;
                     }
@@ -196,7 +194,12 @@ fn ceil(value: f32) -> i32 {
 /// the high ones).
 pub fn near_rect(center: [f32; 3], radius: f32) -> TileRect {
     let floor = ee_base::math::um::floor;
-    (floor(center[0] - radius), floor(center[1] - radius), ceil(center[0] + radius), ceil(center[1] + radius))
+    TileRect {
+        left: floor(center[0] - radius),
+        top: floor(center[1] - radius),
+        right: ceil(center[0] + radius),
+        bottom: ceil(center[1] + radius),
+    }
 }
 
 /// `EEUUCircleScreen`: a unit at `location` within `radius` of `center` (squared ground distances).
@@ -215,7 +218,7 @@ pub fn radius_rect(center: [f32; 2], radius: f32) -> Option<TileRect> {
     let fy = center[1] - y as f32;
     let r = ee_base::math::um::lrintf(radius);
     let far = if fx <= 0.25 || fx >= 0.75 || fy <= 0.25 || fy >= 0.75 { r - 1 } else { r };
-    (r >= 0).then_some((x - r, y - r, x + far, y + far))
+    (r >= 0).then_some(TileRect { left: x - r, top: y - r, right: x + far, bottom: y + far })
 }
 
 #[cfg(test)]
@@ -317,11 +320,24 @@ mod tests {
     }
 
     #[test]
+    fn high_edges_round_up_only_for_near_searches() {
+        let center = [0.5, -2.25];
+        let area = TileRect::around(center, 1.0);
+        assert_eq!(area, TileRect::from([-1, -4, 1, -2]));
+        let near = near_rect([center[0], center[1], 0.0], 1.0);
+        assert_eq!(near, TileRect::from([-1, -4, 2, -1]));
+        assert!(area.contains([1, -2]));
+        assert!(!area.contains([2, -1]));
+        assert!(near.contains([2, -1]));
+        assert_eq!(radius_rect(center, 1.0), Some(TileRect::from([-1, -4, 0, -3])));
+    }
+
+    #[test]
     fn the_rectangles_round_as_the_cpp() {
-        assert_eq!(near_rect([5.5, 5.5, 0.0], 1.2), (4, 4, 7, 7));
-        assert_eq!(near_rect([5.0, 5.0, 0.0], 1.0), (4, 4, 6, 6));
-        assert_eq!(radius_rect([5.5, 5.5], 2.0), Some((3, 3, 7, 7)));
-        assert_eq!(radius_rect([5.1, 5.5], 2.0), Some((3, 3, 6, 6)));
+        assert_eq!(near_rect([5.5, 5.5, 0.0], 1.2), TileRect::from([4, 4, 7, 7]));
+        assert_eq!(near_rect([5.0, 5.0, 0.0], 1.0), TileRect::from([4, 4, 6, 6]));
+        assert_eq!(radius_rect([5.5, 5.5], 2.0), Some(TileRect::from([3, 3, 7, 7])));
+        assert_eq!(radius_rect([5.1, 5.5], 2.0), Some(TileRect::from([3, 3, 6, 6])));
         assert_eq!(radius_rect([5.5, 5.5], -1.0), None);
         assert!(in_circle([1.0, 1.0, 9.0], [0.0, 0.0, 0.0], 1.5));
         assert!(!in_circle([2.0, 0.0, 0.0], [0.0, 0.0, 0.0], 1.5));
@@ -342,13 +358,16 @@ mod tests {
             ([u % 6, u % 6], u as u32, if u == 7 { 2 } else { 1 })
         };
         let mut out = Vec::new();
-        assert_eq!(units_in_rectangle(&r, (0, 0, 3, 3), info, |_| true, &mut out), 4);
+        assert_eq!(units_in_rectangle(&r, TileRect::from([0, 0, 3, 3]), info, |_| true, &mut out), 4);
         assert_eq!(out, units(&[1, 2, 3, 7]));
         let mut out = Vec::new();
-        assert_eq!(units_in_rectangle(&r, (0, 0, 3, 3), info, |u| u != UnitHandle::fixture(7), &mut out), 3);
+        assert_eq!(
+            units_in_rectangle(&r, TileRect::from([0, 0, 3, 3]), info, |u| u != UnitHandle::fixture(7), &mut out),
+            3
+        );
         assert_eq!(out, units(&[2, 1, 3]));
         let mut out = units(&[99]);
-        units_in_rectangle(&r, (2, 2, 3, 3), info, |_| true, &mut out);
+        units_in_rectangle(&r, TileRect::from([2, 2, 3, 3]), info, |_| true, &mut out);
         assert_eq!(out, units(&[99, 3]));
     }
 }

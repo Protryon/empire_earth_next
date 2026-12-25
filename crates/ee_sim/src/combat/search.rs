@@ -86,7 +86,7 @@ impl EeCombatSearchIn {
     }
 
     pub(crate) fn contains_tile(&self, tile: (i32, i32)) -> bool {
-        self.area().contains(tile)
+        self.area().contains(tile.into())
     }
 }
 

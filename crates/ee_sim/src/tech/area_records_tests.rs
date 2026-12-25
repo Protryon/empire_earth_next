@@ -636,7 +636,7 @@ fn morale_recount_uses_the_borrowed_owners_scale_and_caps_the_level() {
     effect.unit = source.owner;
     let at = Ge2DPoint { x: 10., y: 10. };
     ae::recount(&mut source, &mut effect, &template, at, |area| {
-        assert_eq!(area.rect, (4, 4, 15, 15));
+        assert_eq!(area.rect, crate::units::uu_tiles::TileRect::from([4, 4, 15, 15]));
         12
     });
     assert_eq!(ae::level(&mut source, &effect, &template), 8);

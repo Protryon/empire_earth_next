@@ -5,6 +5,7 @@ use crate::ids::{AreaEffectHandle, UnitHandle};
 use crate::tech::area_effect::affects_cloak;
 use crate::tech::area_records::AreaEffects;
 use crate::tech_consts::EEAreaEffectKind;
+use crate::units::uu_tiles::TileRect;
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::unit::Units;
 use ee_base::math::types::Ge2DPoint;
@@ -18,11 +19,8 @@ pub(super) struct Collection {
 }
 
 impl Collection {
-    fn rect(&self) -> crate::units::uu_reads::TileRect {
-        use ee_base::math::um::floor;
-        let Ge2DPoint { x, y } = self.point;
-        let r = self.radius;
-        (floor(x - r), floor(y - r), floor(x + r), floor(y + r))
+    fn rect(&self) -> TileRect {
+        TileRect::around([self.point.x, self.point.y], self.radius)
     }
 
     /// Only the origin, largest radius, owner and original loop bound persist.
@@ -251,7 +249,7 @@ mod tests {
             point: Ge2DPoint { x: 10.5, y: 20.5 },
             player: 3,
         };
-        assert_eq!(collection.rect(), (8, 18, 12, 22));
+        assert_eq!(collection.rect(), TileRect::from([8, 18, 12, 22]));
         let mut records = AreaEffects::default();
         let mut units = Units::default();
         let (_, source) = units.insert(Box::new(crate::world::Unit::new(true)), false);

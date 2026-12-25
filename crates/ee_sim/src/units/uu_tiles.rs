@@ -11,6 +11,61 @@ use std::f32::consts::{PI, TAU};
 
 pub type Tile = [i32; 2];
 
+/// Map tiles between two inclusive corners. Do not reorder the edges.
+/// A search can be empty or extend beyond the map.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TileRect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl From<[i32; 4]> for TileRect {
+    fn from([left, top, right, bottom]: [i32; 4]) -> Self {
+        Self { left, top, right, bottom }
+    }
+}
+
+impl TileRect {
+    /// Effects round down on all four sides. A near-unit search
+    /// rounds its high edges up instead.
+    pub(crate) fn around([x, y]: [f32; 2], radius: f32) -> Self {
+        Self { left: floor(x - radius), top: floor(y - radius), right: floor(x + radius), bottom: floor(y + radius) }
+    }
+
+    /// `Set(point)`
+    pub fn point(t: Tile) -> TileRect {
+        TileRect { left: t[0], top: t[1], right: t[0], bottom: t[1] }
+    }
+    /// `Contains(point)`: edges included
+    pub fn contains(&self, t: Tile) -> bool {
+        t[0] >= self.left && t[0] <= self.right && t[1] >= self.top && t[1] <= self.bottom
+    }
+    /// `Extend(point)`
+    pub fn extend(&mut self, t: Tile) {
+        self.left = self.left.min(t[0]);
+        self.right = self.right.max(t[0]);
+        self.top = self.top.min(t[1]);
+        self.bottom = self.bottom.max(t[1]);
+    }
+    /// `Grow(margin, clamp)`: the edges move out, the left and top clamped at 0
+    pub fn grow(&mut self, margin: i32, clamp: bool) {
+        self.left = self.left.wrapping_sub(margin);
+        self.top = self.top.wrapping_sub(margin);
+        self.right = self.right.wrapping_add(margin);
+        self.bottom = self.bottom.wrapping_add(margin);
+        if clamp {
+            self.left = self.left.max(0);
+            self.top = self.top.max(0);
+        }
+    }
+    /// `GetCenter`
+    pub fn center(&self) -> Tile {
+        [self.right.wrapping_sub(self.left) / 2 + self.left, self.bottom.wrapping_sub(self.top) / 2 + self.top]
+    }
+}
+
 /// The lower coordinates and side length of a unit's square on the map.
 /// The origin is also the sole candidate for a ring of range zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -11,27 +11,7 @@
 use crate::ids::UnitHandle;
 use crate::units::uu_tiles::TileSquare;
 
-/// Map tiles between two inclusive corners. Do not reorder the edges.
-/// A search can be empty or extend beyond the map.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TileRect {
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
-impl From<[i32; 4]> for TileRect {
-    fn from([left, top, right, bottom]: [i32; 4]) -> Self {
-        Self { left, top, right, bottom }
-    }
-}
-
-impl TileRect {
-    pub(crate) fn contains(self, (x, y): (i32, i32)) -> bool {
-        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
-    }
-}
+pub use crate::units::uu_tiles::TileRect;
 
 /// The unit regions of a map.
 #[derive(Clone, Debug, Default, PartialEq)]

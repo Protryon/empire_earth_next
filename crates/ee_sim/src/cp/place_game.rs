@@ -105,8 +105,7 @@ impl crate::units::player::PlayerMutation for RecountMorale {
             morale,
             |rect, filter| {
                 let mut units = Vec::new();
-                let bounds = (rect.left, rect.top, rect.right, rect.bottom);
-                pw::houses_in_rect(world, bounds, self.player, filter == RectFilter::LiveHouse, &mut units);
+                pw::houses_in_rect(world, rect, self.player, filter == RectFilter::LiveHouse, &mut units);
                 units
             },
             |handle| {

@@ -188,7 +188,7 @@ fn units_in_rect(
         return Vec::new();
     };
     let mut units = Vec::new();
-    grid.visit_units((left, top, right, bottom), |w, v, x, y| {
+    grid.visit_units(crate::units::uu_tiles::TileRect { left, top, right, bottom }, |w, v, x, y| {
         let c = v.class_in(w);
         let facts = FilterUnit {
             on_map: (x as u32) < cm.width && (y as u32) < cm.height,
