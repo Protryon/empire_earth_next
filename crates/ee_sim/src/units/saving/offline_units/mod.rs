@@ -364,6 +364,11 @@ impl UnitArchive {
         let mut parts = Parts::default();
         let mut contacts = Contacts::default();
         let mut models = models::Catalog::default();
+        // A partial archive has no effect section to rebuild the field.
+        #[cfg(not(test))]
+        let farms = if complete_turn { world.farm_models() } else { BTreeSet::new() };
+        #[cfg(test)]
+        let farms = BTreeSet::<UnitId>::new();
         let mut placed = std::collections::BTreeSet::new();
         let mut tile_only = Vec::new();
         for (key, entry) in world.units().entries() {
@@ -519,7 +524,11 @@ impl UnitArchive {
             rows.insert(
                 id,
                 Row {
-                    model: models.capture(world, model)?,
+                    model: if model.built.is_some() && farms.contains(&key) {
+                        None
+                    } else {
+                        models.capture(world, model)?
+                    },
                     idle,
                     resources: Resources {
                         current: u.complex.gathered_resource.map(linked).transpose()?,
