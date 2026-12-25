@@ -2,6 +2,7 @@
 //! number. The numbers live only here. A test host that implements [`Trace`] gets the form's and the mouse modes' traits,
 //! each method answered from its recorded call.
 
+use crate::commands::game_actions::CastFeedback;
 use crate::commands::game_actions_host::PointedTile;
 use crate::hud::main_form::{
     ChatHost, ClockMode, ControlGroup, FormAction, FormHost, HeldUnit, HotKeyMode, MainPanel, Picked, Retired,
@@ -1090,8 +1091,8 @@ impl<T: Trace> MouseHost for T {
     fn build(&mut self, queued: bool, at: [f32; 2], _: &mut World) {
         self.io(Op::MdBuild, queued.into(), 0, Io::at(at));
     }
-    fn check_calamity(&mut self, at: [f32; 2], _: &mut World) -> i32 {
-        self.op(Op::MdCalamityCheck, 0, 0, &mut Io::at(at)) as i32
+    fn check_calamity(&mut self, at: [f32; 2], _: &mut World) -> CastFeedback {
+        CastFeedback::from_record(self.op(Op::MdCalamityCheck, 0, 0, &mut Io::at(at)) as i32)
     }
     fn show_calamity_effect(&mut self, point: [f32; 3], _: &mut World) {
         let [x, y, z] = point;

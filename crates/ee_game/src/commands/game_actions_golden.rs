@@ -245,9 +245,8 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     r.technology = Some(TechnologyId::new(n(4) as i32));
     r.target_id = n(5) as i32;
     r.caster_id = n(6) as i32;
-    r.x = n(7) as i32;
-    r.y = n(8) as i32;
-    r.valid = n(9) as i32;
+    r.calamity_tile = [n(7) as i32, n(8) as i32];
+    r.cast_feedback = CastFeedback::from_record(n(9) as i32);
     r.location = [hex(t[10]), hex(t[11]), hex(t[12])];
     r.unit_id = n(13) as i32;
     r.mode = n(14) as i32;
@@ -291,9 +290,9 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         TechnologyId::to_record(r.technology),
         r.target_id,
         r.caster_id,
-        r.x,
-        r.y,
-        r.valid,
+        r.calamity_tile[0],
+        r.calamity_tile[1],
+        r.cast_feedback.number(),
         f(r.location[0]),
         f(r.location[1]),
         f(r.location[2]),

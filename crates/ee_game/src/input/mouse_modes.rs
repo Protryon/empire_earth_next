@@ -12,6 +12,7 @@
 //! a record (reached by address and read afresh around every call) over a call of its own (its placement held by the
 //! host).
 
+use crate::commands::game_actions::CastFeedback;
 use crate::commands::game_actions_host::PointedTile;
 use crate::rts::mouse::PointerShape;
 use ee_sim::ids::{FamilyId, SavedUnitId};
@@ -202,8 +203,8 @@ pub(crate) trait MouseHost: FormHost {
     fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i32; 2];
     /// `mBuild->mIsQueued = queued`, then `mBuild->Build(at)`.
     fn build(&mut self, queued: bool, at: [f32; 2], world: &mut World);
-    /// `mCalamity->Check(at)`: 0 it can be cast, 1 and 2 why not.
-    fn check_calamity(&mut self, at: [f32; 2], world: &mut World) -> i32;
+    /// Which calamity pointer to show at this screen position.
+    fn check_calamity(&mut self, at: [f32; 2], world: &mut World) -> CastFeedback;
     /// `EEMakeCalamityEffect(point, the picked unit)`.
     fn show_calamity_effect(&mut self, point: [f32; 3], world: &mut World);
 
@@ -835,8 +836,9 @@ impl Modes {
             h.set_pointer(PointerShape::Normal);
             return;
         }
+        use ee_sim::tech::calamity_cast::CastDecision;
         match h.check_calamity(self.at, world) {
-            0 => {
+            CastFeedback::Checked(CastDecision::Allowed) => {
                 if h.hold_first(world).found && h.first_alive(world) {
                     h.set_pointer(PointerShape::Calamity);
                     if h.first_is_caster(world) {
@@ -847,16 +849,20 @@ impl Modes {
                     }
                 }
             }
-            check @ (1 | 2) => {
+            CastFeedback::Checked(check) => {
                 if h.hold_first(world).found {
                     let alive = h.first_alive(world);
-                    let shown =
-                        if check == 1 { PointerShape::InvalidCalamity } else { PointerShape::ProtectedCalamity };
+                    let shown = if check == CastDecision::Refused {
+                        PointerShape::InvalidCalamity
+                    } else {
+                        PointerShape::ProtectedCalamity
+                    };
                     h.set_pointer(if alive { shown } else { PointerShape::Normal });
                     return;
                 }
             }
-            _ => return,
+            #[cfg(test)]
+            CastFeedback::Recorded(_) => return,
         }
         h.clear_ghosts(world);
         self.leave(h, world);

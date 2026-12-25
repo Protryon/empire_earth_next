@@ -803,11 +803,14 @@ mod tests {
         );
         fields.is_load = true;
         fields.write_to_file = false;
-        fields.x = 23;
+        fields.calamity_tile = [23, -5];
         prepare_quick_save(&mut fields);
         assert!(!fields.is_load);
         assert!(fields.write_to_file);
-        assert_eq!((fields.kind, fields.x), (crate::commands::game_actions::ActionKind::EditorQuick, 23));
+        assert_eq!(
+            (fields.kind, fields.calamity_tile),
+            (crate::commands::game_actions::ActionKind::EditorQuick, [23, -5])
+        );
     }
 
     // ---- group 2

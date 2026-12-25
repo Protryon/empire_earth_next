@@ -1,6 +1,7 @@
 //! The main game form's live host ([`FormHost`], [`StatusHost`], [`MouseHost`]) over the form's call record and the
 //! one-statement shims of [`Cpp`] (`game_cpp.rs`).
 
+use crate::commands::game_actions::CastFeedback;
 use crate::commands::game_actions_host::PointedTile;
 use crate::hud::hud_direct::FormCallHead;
 use crate::hud::hud_sends;
@@ -896,8 +897,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         self.c.build_set_queued(self.rec, queued);
         self.c.build_at(self.rec, x, y, world);
     }
-    fn check_calamity(&mut self, [x, y]: [f32; 2], world: &mut World) -> i32 {
-        self.c.md_calamity_check(self.rec, x, y, world) as i32
+    fn check_calamity(&mut self, [x, y]: [f32; 2], world: &mut World) -> CastFeedback {
+        self.c.md_calamity_check(self.rec, x, y, world)
     }
     fn show_calamity_effect(&mut self, [x, y, z]: [f32; 3], world: &mut World) {
         self.c.md_calamity_effect(self.rec, x, y, z, world);
