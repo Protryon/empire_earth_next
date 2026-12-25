@@ -179,3 +179,22 @@ the Lua script.
 largest signed squared distance without counting past the last representable square.
 The test calls the installed binding with a real granary and checks both the site
 and the distance.
+
+## Threat maps and command traces (batches 100 through 102)
+
+The AI can now read enemy memories and friendly units while writing the influence
+grid. It no longer builds a second list of memories for every scan. The comparison
+covered 28,672 complete maps with 458,346 enemy memories and 229,320 friendly units.
+All cells agreed, including the visibility fade and saturation at the range limits.
+
+A command trace records its selection size and any refusal along with the arguments.
+A failed command still contributes the same IDs to the checksum in the same order.
+The strategy distance uses integer square root after clamping a negative signed
+word to zero. The root is narrowed last. In debug and optimized builds, 1,344,073
+inputs gave the same result. The three changes together passed 542 focused tests
+with one ignored.
+
+The binding comparison used to undercount by one event per game. It now skips
+only the engine header, requires a binding trace from each game and keeps a failed
+rerun from leaving an old trace in place. The six comparison tests are part of
+the 78 harness tests on Linux.

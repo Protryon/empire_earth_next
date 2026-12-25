@@ -49455,3 +49455,15 @@ The storage tests first lived under `next_game`, a module omitted from a test bu
 Running the tests in isolation worked but the workspace gate found that Cargo could
 never run them. Put the roster rules beside the game adapter and run
 `python3 -I tools/port/silent_tests.py` after moving a module with tests.
+
+## A fixture event has to reach the active form (2026-12-25)
+
+The extended world scene sent control 2817 to form 11 to cancel placement. Its
+log showed the right form, yet the next box selection stalled. The fixture thread
+could read the form number in the mailbox. It could not see the thread-local form
+that handles a world action. Clicking the actual Cancel button worked.
+
+Post HUD and editor actions to the UI outbox and check the screen before delivery.
+The original command then released the drag and all five frames matched the click
+run. When a drag stalls, check whether the preceding command changed the form
+before increasing the wait.

@@ -669,3 +669,39 @@ page can need the other. This removes two thread locals.
 
 The 87 focused screen, launch and lobby tests passed. With a local PostgreSQL service
 the six lobby crates passed 247 tests, including the server's integration suites.
+
+## Test orders and mouse input (batches 90 through 95)
+
+Each game owns the test driver's orders and selection drags. A second order returns
+`order-busy` until the first worker exits. Each click gets its own reply channel,
+so a late answer cannot acknowledge a later click. The pointer worker checks the request again
+when the command reaches the world. A release consumes the held drag once.
+
+The driver converts a command number into one of six orders at the input boundary.
+The two phases reported as 2 in the state file remain distinct in the game.
+The driver uses the window's mouse button conversion. Tests cover all 256 input
+combinations. Selecting, dragging a box and holding the release for a capture
+share a path of twelve moves.
+
+A [failed drag](../../PORT_LEARNINGS.md#a-fixture-event-has-to-reach-the-active-form-2026-12-25)
+also exposed a threading error. Posting the action for the UI thread let the
+unchanged scene finish. Its five images matched those from clicking Cancel on
+the preceding build. The main fixture tests passed 98 checks, and the follow-up
+ran 97 focused tests of the fixture and event paths.
+
+The signature survey rose from 556 to 562 functions mentioning `u64`. All six
+additional matches are in the fixture. They carry command numbers, sequence
+numbers or time intervals.
+
+## Shortcuts, placement and the window (batches 96 through 99)
+
+Keys and their optional modifiers travel together from registration through
+removal. A third modifier still works for editor extensions. A pointed tile keeps
+its signed coordinates even when the ray missed. A wall preview can use that
+position, while a command that needs a hit checks for it. A gate with no direction
+is distinct from one facing zero.
+
+The window starts with a style and a size. If the desktop is too small, the game
+still remembers the requested dimensions. A comparison of 138,240 window requests
+covered small desktops and fractional origins. The focused runs passed 115 HUD
+and command checks and 31 window checks.
