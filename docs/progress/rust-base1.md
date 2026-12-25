@@ -596,3 +596,15 @@ always tries to restart the timer. A failed read wins over that attempt, includi
 also fails. The test for a truncated record used to report success after a successful restart.
 The ticker now also rejects a nonpositive or nonfinite duration and a zero tick rate. Timing fields
 are checked together before publishing the rate. The order and widths on disk are unchanged.
+
+## Civilization file and builder errors (batch 41)
+
+The campaign, builder and player choice use the [same file loader](../../crates/ee_game/src/civilization/civ_load.rs).
+It tries the game directory before the user's. Each attempt keeps the legacy handling of partially
+read upgrades. If both attempts fail the original error survives. Test recordings keep the numbers
+from the original file operations.
+
+[Builder events](../../crates/ee_game/src/civilization/civ_builder.rs) distinguish a missing file,
+an unavailable selection, a reserved name, missing text and a pause failure. A failed load leaves the
+current edit, upgrades and points alone. A failed save title update leaves the next accepted name in
+save mode. A builder that finds the game already paused leaves that pause in place on close.
