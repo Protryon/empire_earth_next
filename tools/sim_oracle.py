@@ -23,6 +23,9 @@ checkout's build/rust_oracle (e.g. the main checkout's reference run `ref`).
 
 --input-tape records the continued game's ordered batches and save markers in inputs-SEED.eeib.
 native --require-tape checks that each save resumes from its recorded input marker, even on packet-free ticks.
+The default eight archives use oracle, late, space and next. With --setting calamity the replay driver also
+performs EE-SIM's five-minute casts, which happen outside the recorded command stream. The larger plains game
+can be checked separately with --setting plains-medium-3ai.
 --checksums also writes EE-SIM's per-communications-tick checksum lines (--checksum-trace, ct-SEED.txt: the tick, the
 physics random seed, the out-of-synch checksum, units, AI; docs/RUST_PLAN.md R5a.1). Reading them changes nothing, so
 the EE-AI trace of such a run equals one without. `ticks` compares two runs' checksum lines and names the first
@@ -481,6 +484,9 @@ def selftest():
                        == [b / "rust_oracle" / "trial-late" / "save-2-1900.ees"] == [full[5]]))
         checks.append(("one profile", native_saves(b, "trial", "next") == [full[3], full[7]]))
         checks.append(("one time", native_saves(b, "trial", at=1000) == full[:4]))
+        for profile in ("calamity", "plains-medium-3ai"):
+            checks.append((profile, native_saves(b, "trial", profile) ==
+                           [b / "rust_oracle" / f"trial-{profile}" / f"save-2-{n}.ees" for n in NATIVE_TIMES]))
         checks.append(("optional tapes", not missing_native_tapes(saves, False)))
         checks.append(("missing required tape", missing_native_tapes(saves, True) == [b / "inputs-2.eeib"]))
         (b / "inputs-2.eeib").touch()
@@ -744,14 +750,16 @@ def expect_check(path, outcomes, out=sys.stdout):
     return bad
 
 
-NATIVE_SETTINGS = ("oracle", "late", "space", "next")
+DEFAULT_NATIVE_SETTINGS = ("oracle", "late", "space", "next")
+NATIVE_SETTINGS = (*DEFAULT_NATIVE_SETTINGS, "calamity", "plains-medium-3ai")
 NATIVE_TIMES = (1000, 1900)
 
 
 def native_saves(build, name, setting=None, at=None):
+    profiles = DEFAULT_NATIVE_SETTINGS if setting is None else (setting,)
     return [build / "rust_oracle" / f"{name}-{profile}" / f"save-2-{second}.ees"
             for second in NATIVE_TIMES if at is None or second == at
-            for profile in NATIVE_SETTINGS if setting is None or profile == setting]
+            for profile in profiles if profile in NATIVE_SETTINGS]
 
 
 def missing_native_tapes(saves, required):
@@ -763,7 +771,7 @@ def missing_native_tapes(saves, required):
 
 
 def native(a):
-    """Exercise native reconstruction on the eight retained seed-2 archives."""
+    """Exercise native reconstruction on the selected seed-2 archives."""
     build = a.root.resolve() / "build"
     data = a.data_root.resolve() if a.data_root else build / "data-root" / "Data"
     saves = native_saves(build, a.name, a.setting, a.at)
@@ -791,6 +799,10 @@ def native(a):
     env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
                EE_SIM_NATIVE_BATCHES="end" if a.through_end else str(a.batches))
     env["EE_SIM_NATIVE_CHECKPOINT_AT"] = str(checkpoint_at)
+    if a.setting == "calamity":
+        env["EE_SIM_NATIVE_CALAMITIES"] = "1"
+    else:
+        env.pop("EE_SIM_NATIVE_CALAMITIES", None)
     if a.resume_portable:
         env["EE_SIM_NATIVE_RESUME_PORTABLE"] = "1"
     else:
@@ -856,7 +868,7 @@ def main():
     n = sub.add_parser("native", help="check eight retained seed-2 saves with standalone ee_sim")
     n.add_argument("name", help="saveload name for oracle,late,space,next at 1000,1900")
     n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
-    n.add_argument("--setting", choices=NATIVE_SETTINGS, help="limit replay to one profile of the eight-save set")
+    n.add_argument("--setting", choices=NATIVE_SETTINGS, help="select one profile (default: oracle, late, space and next)")
     n.add_argument("--at", choices=NATIVE_TIMES, type=int, help="limit replay to one save time in game seconds")
     length = n.add_mutually_exclusive_group()
     length.add_argument("--through-end", action="store_true", help="require tapes and replay to each reported final tick")

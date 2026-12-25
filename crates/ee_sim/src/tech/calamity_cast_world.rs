@@ -418,13 +418,24 @@ impl CastSweep {
 
     fn next(&mut self, world: &World) -> Option<super::calamity_record::CastOrder> {
         use super::calamity_record::{CastOrder, CastTarget};
-        let view = WorldView::from_world(world)?;
-        let n = *self.count.get_or_insert_with(|| view.num_players() as usize);
-        let living = |slot| living_units(world, view.player(slot)?.player().objects.first_unit).next();
+        // A standalone replay has the same installed seats without the
+        // game's published header. Keep gaps in the slot order in both cases.
+        let view = WorldView::from_world(world);
+        let n = *self.count.get_or_insert_with(|| match view {
+            Some(view) => view.num_players() as usize,
+            None => world.players().last().map_or(0, |(id, _)| id.index() + 1),
+        });
+        let seat = |slot| match view {
+            Some(view) => view.player(slot),
+            None => {
+                world.player(crate::ids::PlayerId::from_index(slot)?).map(crate::world::view::PlayerView::from_player)
+            }
+        };
+        let living = |slot| living_units(world, seat(slot)?.player().objects.first_unit).next();
         loop {
             for p in self.slots.by_ref() {
                 let next = if p + 1 < n { p + 1 } else { 2 };
-                let (Some(player), Some(caster), Some(target)) = (view.player(p), living(p), living(next)) else {
+                let (Some(player), Some(caster), Some(target)) = (seat(p), living(p), living(next)) else {
                     continue;
                 };
                 let target = match self.kind {
@@ -534,12 +545,18 @@ mod tests {
             header.rts.players[slot] = Some(world.name_player(&mut player));
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
         }
-        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let fields = cc::EeCalamityClassFields { class_enum: Some(Calamity::kCalamityCloaking), ..Default::default() };
         let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields);
         let env = world.shared.environment.clone();
         let db = &env.calamities;
         world.calamity_classes.replace_classes(vec![None, Some(class)]);
+        // Native replay keeps the player slots without publishing a game
+        // header. It must wrap at the same slot, even with gaps before it.
+        let mut replay = CastSweep::new(9);
+        assert_eq!(replay.next(&world).unwrap().caster, 42);
+        assert_eq!(replay.next(&world).unwrap().caster, 43);
+        assert!(replay.next(&world).is_none());
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(CastSweep::new(0).next(&world).is_none());
         let mut sweep = CastSweep::new(9);
         let first_order = sweep.next(&world).unwrap();

@@ -632,6 +632,10 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         let mut replies = ee_sim::ai::llm::ReplyReplay::default();
         let trace = trace.unwrap_or_default();
         let batches = trace.len();
+        // EE-SIM aligns a loaded game on its first after_tick callback.
+        // It emits the checksum, then injects the orders, once per batch.
+        let calamities = std::env::var_os("EE_SIM_NATIVE_CALAMITIES").is_some();
+        let mut casts = trace.first().map_or(0, |first| first.resumed.ms / 300_000);
         let mut end = pt;
         let portable = std::env::var_os("EE_SIM_NATIVE_CHECK_PORTABLE").is_some();
         let resume = std::env::var_os("EE_SIM_NATIVE_RESUME_PORTABLE").is_some();
@@ -652,6 +656,10 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 expected.ct,
                 path.display()
             );
+            if calamities && expected.loaded.ms / 300_000 > casts {
+                session.cast_calamities(ee_sim::tech::calamity_cast_world::CastSweep::new(casts));
+                casts += 1;
+            }
             let remaining = expected.header.ticks;
             if let Some(tape) = &mut tape {
                 loop {

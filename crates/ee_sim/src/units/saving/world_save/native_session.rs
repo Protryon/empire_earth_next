@@ -132,6 +132,15 @@ impl NativeSession {
         Ok((ticks, steps))
     }
 
+    /// Apply one EE-SIM --calamities sweep between communications ticks.
+    /// These orders originate in the test driver, outside the recorded input
+    /// stream. Ordinary sessions never synthesize them.
+    pub fn cast_calamities(&mut self, mut orders: crate::tech::calamity_cast_world::CastSweep) {
+        while let Some(admission) = self.store.update(|world| orders.advance(world)) {
+            self.store.update(|world| admission.finish(self.store.as_ref(), world));
+        }
+    }
+
     /// Exercise the full portable writer and decoder at a drained boundary.
     /// Returns the encoded size. Installation and subsequent tick equality
     /// require a separate fresh destination with matching definitions.
