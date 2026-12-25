@@ -1,0 +1,18 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4315,6 +4315,15 @@
+             g.extra_fire = true
+             print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
+         end
++        if over and view.era >= ERA.copper and not memory.t.deathmatch and g.task == o.task
++                and g.state ~= "arrived" and alive > 0 and alive * 3 >= (g.raid_n or 0)
++                and g.home_x >= 0 and g.home_y >= 0 and g.cx and g.cy
++                and (g.cx-g.home_x)^2 + (g.cy-g.home_y)^2 > (G.ARRIVE+2)^2 then
++            G.retreat(view, a, g, g.home_x, g.home_y)
++            print(string.format("classic_lua fort.deadline group=%d n=%d at=%d,%d to=%d,%d",
++                g.id, alive, g.cx, g.cy, g.home_x, g.home_y))
++            return
++        end
+         if over then
+             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"

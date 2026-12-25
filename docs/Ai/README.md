@@ -29,6 +29,7 @@ to its own [result tables](results/).
 * [Price the first Catapult range upgrade and follow the gun that paid](CLASSIC_CATAPULT_RANGE.md).
 * [Time a breach and trace every melee helper's losses](CLASSIC_WALL_HELP.md).
 * [Check which tower shots the player could see and when returning raiders died](CLASSIC_TOWER_VISIBILITY.md).
+* [Follow surviving raiders and compare four ways to bring them home](CLASSIC_RAID_RELEASE.md).
 * [Measure how much firepower returns after a gun loses its escort](CLASSIC_STRANDED_GUNS.md).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
 * [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).

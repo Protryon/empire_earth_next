@@ -25,6 +25,35 @@ MATCH = dict(order_ms="240", tick_ms="246")
 
 
 class ReturnTests(unittest.TestCase):
+    def test_only_the_recalled_members_are_matched_after_release(self):
+        prefix = ["EE-AI 2 p2 - deposit unit=13 res=5 amount=10"]+SENT+[
+            ai(240, "army.raid done ms=140 sent=4 back=3 why=nowhere")]
+        order = MOVE.replace("n=3", "n=2").replace("ids=123", "ids="+raid.fingerprint([2, 15]))
+        tag = ai(240, "fort.recall group=9 n=2 at=50,48 to=40,45 members=")
+        cmd = [order, tag+"2", tag+"15"]
+        a = dict(seed=1, seat=1, offset=0, sample_ms=600, policy="a")
+        b = dict(a, policy="b", **MATCH)
+        base = prefix+[death(300, 15), death(400, 7)]
+        with patch.object(raid.siege, "source", side_effect=(base, prefix+cmd+[death(400, 7)])):
+            x, y = raid.compare([a, b], [])
+        self.assertEqual((x["lost_60"], x["selected_lost_60"], y["selected_lost_60"]), (2, 1, 0))
+        for bad in (cmd[:2], [order, tag+"2,7"], [order, tag+"2", tag.replace("9", "8")+"15"],
+                    [order.replace("a=40", "a=41"), tag+"2,15"],
+                    [order.replace(raid.fingerprint([2, 15]), raid.fingerprint([2, 5])), tag+"2,5"]):
+            with self.subTest(bad=bad), patch.object(raid.siege, "source", side_effect=(base, prefix+bad)):
+                with self.assertRaises(ValueError):
+                    list(raid.compare([a, b], []))
+
+    def test_count_damage_only_until_each_raider_is_drafted_again(self):
+        def kill(t, u):
+            return [f"EE-AI {t} p1 combat hit source={u} victim={t} owner=2 hp=13 x=3 y=4",
+                    f"EE-AI {t} p2 next next.death id={t} unit=citizen killer=1:soldier:s doing=gold x=3 y=4"]
+
+        log = (kill(140, 5)+kill(210, 2)+[ai(320, "party.sent id=11 n=1 phase=3 members=2")]
+               +kill(340, 2)+kill(365, 5)+kill(180160, 5))
+        out = raid.interim(log, 1, 190000, 160, {"2", "5"})
+        self.assertEqual((out["interim_gold"], out["interim_citizens"], out["interim_hits"]), (2, 2, 2))
+
     def test_time_limit_allows_other_groups_to_issue_orders_but_requires_matching_members(self):
         prefix = ["EE-AI 2 p2 - deposit unit=13 res=5 amount=10"]+SENT
         base = prefix+[RELEASE.replace("nowhere", "time")]
