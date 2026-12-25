@@ -100,17 +100,15 @@ pub fn test_tile<H: Host + ?Sized>(st: &mut Storage, host: &mut H, x: u32, y: u3
     let state = host.state();
     let mut result = false;
     if x < state.map_width as u32 && y < state.map_height as u32 {
-        let flags = st.tile_flags(x as i32, y as i32);
+        let tile = TilePoint { x: x as i32, y: y as i32 };
+        let flags = st.tile_flags(tile);
         if flags & TILE_ACCEPTED != 0 || flags & TILE_REJECTED != 0 {
             result = flags & TILE_ACCEPTED != 0;
         } else {
-            result = host.accept_tile(TilePoint { x: x as i32, y: y as i32 }, false);
-            // the original held the flag's address across the call: the grid is not reallocated by a goal
-            let i = (st.width.wrapping_mul(x as i32).wrapping_add(y as i32)) as usize;
-            let f = &mut st.flags.as_mut().expect("the tile flags")[i];
-            *f |= if result { TILE_ACCEPTED } else { TILE_REJECTED };
+            result = host.accept_tile(tile, false);
+            st.cache_verdict(tile, result);
         }
-        st.extend_bounds(x as i32, y as i32);
+        st.extend_bounds(tile);
     }
     result
 }
@@ -125,7 +123,7 @@ pub fn start<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> bool {
         s.tile_y = goal.y;
     });
     let start = host.start_tile();
-    let node = st.new_node(start.x, start.y);
+    let node = st.new_node(start);
     st.current = node;
     let state = host.state();
     let estimate = host.estimate(start, TilePoint { x: state.tile_x, y: state.tile_y });
@@ -153,51 +151,51 @@ pub fn expand<H: Host + ?Sized>(st: &mut Storage, host: &mut H) {
             break;
         }
         let c = *st.node(cur);
-        let (x, y) = (c.x, c.y);
+        let TilePoint { x, y } = c.tile;
         let (left, bottom, right, top) = (x.wrapping_sub(1), y.wrapping_sub(1), x.wrapping_add(1), y.wrapping_add(1));
-        let (px, py) = if c.parent != NIL { (st.node(c.parent).x, st.node(c.parent).y) } else { (0, 0) };
+        let TilePoint { x: px, y: py } = st.node_tile(c.parent).unwrap_or_default();
         let below = test_tile(st, host, x as u32, bottom as u32);
         let left_ok = test_tile(st, host, left as u32, y as u32);
         let right_ok = test_tile(st, host, right as u32, y as u32);
         let above = test_tile(st, host, x as u32, top as u32);
         if below && (px != x || py != bottom) {
-            add_node(st, host, cur, x, bottom);
+            add_node(st, host, cur, TilePoint { x, y: bottom });
         }
         if left_ok && (px != left || py != y) {
-            add_node(st, host, cur, left, y);
+            add_node(st, host, cur, TilePoint { x: left, y });
         }
         if right_ok && (px != right || py != y) {
-            add_node(st, host, cur, right, y);
+            add_node(st, host, cur, TilePoint { x: right, y });
         }
         if above && (px != x || py != top) {
-            add_node(st, host, cur, x, top);
+            add_node(st, host, cur, TilePoint { x, y: top });
         }
         if host.state().check_corners {
             if (left_ok || below) && (px != left || py != bottom) && test_tile(st, host, left as u32, bottom as u32) {
-                add_node(st, host, cur, left, bottom);
+                add_node(st, host, cur, TilePoint { x: left, y: bottom });
             }
             if (below || right_ok) && (px != right || py != bottom) && test_tile(st, host, right as u32, bottom as u32)
             {
-                add_node(st, host, cur, right, bottom);
+                add_node(st, host, cur, TilePoint { x: right, y: bottom });
             }
             if (right_ok || above) && (px != right || py != top) && test_tile(st, host, right as u32, top as u32) {
-                add_node(st, host, cur, right, top);
+                add_node(st, host, cur, TilePoint { x: right, y: top });
             }
             if (above || left_ok) && (px != left || py != top) && test_tile(st, host, left as u32, top as u32) {
-                add_node(st, host, cur, left, top);
+                add_node(st, host, cur, TilePoint { x: left, y: top });
             }
         } else {
             if test_tile(st, host, left as u32, bottom as u32) && (px != left || py != bottom) {
-                add_node(st, host, cur, left, bottom);
+                add_node(st, host, cur, TilePoint { x: left, y: bottom });
             }
             if test_tile(st, host, right as u32, bottom as u32) && (px != right || py != bottom) {
-                add_node(st, host, cur, right, bottom);
+                add_node(st, host, cur, TilePoint { x: right, y: bottom });
             }
             if test_tile(st, host, right as u32, top as u32) && (px != right || py != top) {
-                add_node(st, host, cur, right, top);
+                add_node(st, host, cur, TilePoint { x: right, y: top });
             }
             if test_tile(st, host, left as u32, top as u32) && (px != left || py != top) {
-                add_node(st, host, cur, left, top);
+                add_node(st, host, cur, TilePoint { x: left, y: top });
             }
         }
         st.add_closed(cur);
@@ -248,7 +246,7 @@ pub fn restart<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> bool {
         if node != NIL {
             st.path = node;
             st.current = node;
-            let (x, y) = (st.node(node).x, st.node(node).y);
+            let TilePoint { x, y } = st.node(node).tile;
             with(host, |s| {
                 s.tile_x = x;
                 s.tile_y = y;
@@ -262,9 +260,10 @@ pub fn restart<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> bool {
     while !done {
         let node = next_node(st, host);
         if node != NIL {
-            let (x, y) = (st.node(node).x, st.node(node).y);
-            done = host.accept_tile(TilePoint { x, y }, true);
+            let tile = st.node(node).tile;
+            done = host.accept_tile(tile, true);
             if done {
+                let TilePoint { x, y } = tile;
                 st.path = node;
                 st.current = node;
                 with(host, |s| {
@@ -287,7 +286,7 @@ pub fn restart<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> bool {
 /// Restart's fallback: a node at the start tile with cost 1, the path.
 fn new_start_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H) {
     let start = host.start_tile();
-    let node = st.new_node(start.x, start.y);
+    let node = st.new_node(start);
     st.current = node;
     let n = &mut st.nodes[node as usize];
     n.path_cost = 0;
@@ -299,8 +298,9 @@ fn new_start_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H) {
 /// 0x1d6b1 `NextNode`: the nearer of the nearest open and closed nodes to the machine's tile (the open one on a tie)
 pub fn next_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> i32 {
     let s = host.state();
-    let mut open = st.remove_nearest_open(s.tile_x, s.tile_y);
-    let closed = st.remove_nearest_closed(s.tile_x, s.tile_y);
+    let goal = TilePoint { x: s.tile_x, y: s.tile_y };
+    let mut open = st.remove_nearest_open(goal);
+    let closed = st.remove_nearest_closed(goal);
     if open != NIL {
         if closed != NIL {
             if st.node(open).cost <= st.node(closed).cost {
@@ -317,15 +317,15 @@ pub fn next_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H) -> i32 {
 }
 
 /// 0x28fc9 `AddNode`: a new open node for the tile unless it is known at no more cost
-pub fn add_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H, parent: i32, x: i32, y: i32) {
+pub fn add_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H, parent: i32, tile: TilePoint) {
     let p = *st.node(parent);
     // GetCost reads the current node's parent (the path goals' modifiers)
     let cur = st.current;
     let cur_parent = if cur == NIL { None } else { st.node_tile(st.node(cur).parent) };
-    let step = TileStep { from: TilePoint { x: p.x, y: p.y }, to: TilePoint { x, y }, parent: cur_parent };
+    let step = TileStep { from: p.tile, to: tile, parent: cur_parent };
     let cost = (host.get_cost(step) as u32).wrapping_add(p.path_cost as u32);
-    let open = st.find_open(x, y);
-    let closed = st.find_closed(x, y);
+    let open = st.find_open(tile);
+    let closed = st.find_closed(tile);
     if open != NIL && !host.is_cheaper(cost, st.node(open).path_cost as u32) {
         return;
     }
@@ -337,7 +337,7 @@ pub fn add_node<H: Host + ?Sized>(st: &mut Storage, host: &mut H, parent: i32, x
         st.release_node(closed);
     }
     if open == NIL {
-        let node = st.new_node(x, y);
+        let node = st.new_node(tile);
         st.nodes[node as usize].parent = parent;
         st.nodes[node as usize].path_cost = cost as i32;
         let s = host.state();

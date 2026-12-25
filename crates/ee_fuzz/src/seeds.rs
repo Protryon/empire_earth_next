@@ -528,7 +528,7 @@ pub fn path_storage() -> Vec<Vec<u8>> {
         .map(|kind| {
             let mut storage = Storage::new(kind);
             for i in 0..5 {
-                storage.new_node(i, i + 1);
+                storage.new_node(TilePoint { x: i, y: i + 1 });
             }
             storage.to_bytes()
         })
