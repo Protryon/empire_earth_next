@@ -128,9 +128,7 @@ impl SeaHost for Host<'_> {
     }
     fn elevation_changed(&mut self, r: PaintRect, world: &mut World) {
         if let Some(fx) = crate::gamecpp::fx_world::current(self.owner(), world) {
-            crate::sim_world::WorldScope::outputs(world).apply(|scope| {
-                fx.elevation_changed(scope.token(), r.left.into(), r.top.into(), r.right.into(), r.bottom.into(), world)
-            });
+            crate::sim_world::WorldScope::outputs(world).apply(|scope| fx.elevation_changed(scope.token(), r, world));
         }
     }
     fn tile_units(&mut self, x: i32, y: i32, world: &mut World) -> Vec<(UnitId, bool)> {

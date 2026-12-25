@@ -12,6 +12,7 @@ use crate::effects::reads::{EffectScope, EffectUnit, GraphicEffectId};
 use crate::effects::record::{EffectRecord, EffectState};
 use crate::effects::state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, FsWrite, MemoryBuffer, Result};
+use ee_sim::app::map::PaintRect;
 use ee_sim::ids::{PlayerId, UnitHandle};
 use ee_sim::world::graphic_effects::GraphicKind;
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
@@ -664,21 +665,13 @@ impl EffectManager {
     }
 
     /// `ElevationChanged`: every effect told that the terrain changed in the rectangle (the next one taken first).
-    pub fn elevation_changed(
-        &self,
-        world: &WorldRead,
-        left: i64,
-        top: i64,
-        right: i64,
-        bottom: i64,
-        sim_world: &mut ee_sim::World,
-    ) {
+    pub fn elevation_changed(&self, world: &WorldRead, region: PaintRect, sim_world: &mut ee_sim::World) {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
         let mut e = self.first();
         while let Some(id) = e {
             e = self.next(id);
-            self.effect(id).elevation_changed(token, left, top, right, bottom, sim_world);
+            self.effect(id).elevation_changed(token, region, sim_world);
         }
     }
 
