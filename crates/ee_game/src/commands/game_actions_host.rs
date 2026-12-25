@@ -167,6 +167,14 @@ pub struct PointedTile {
     pub at: [i32; 2],
 }
 
+impl PointedTile {
+    /// A miss can still have a tile and coordinates for a wall preview.
+    /// Commands that need a direct hit must check the intersection itself.
+    pub(crate) fn direct(self) -> Option<[i32; 2]> {
+        self.hit.then_some(self.at)
+    }
+}
+
 /// Building, and casting a calamity.
 pub trait CalamityHost: OrderHost {
     /// Whether the current player can produce the technology now.

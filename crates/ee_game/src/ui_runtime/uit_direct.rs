@@ -135,17 +135,11 @@ pub(crate) fn mf_picked_is_wall(rec: &FormCallHead, sim_world: &ee_sim::World) -
         })
         .unwrap_or(false)
 }
-pub(crate) fn mf_picked_tile_x(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn mf_picked_tile(rec: &FormCallHead, sim_world: &ee_sim::World) -> [i32; 2] {
     rec.o
         .picked
-        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()[0] as i64), sim_world))
-        .unwrap_or(0)
-}
-pub(crate) fn mf_picked_tile_y(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o
-        .picked
-        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()[1] as i64), sim_world))
-        .unwrap_or(0)
+        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()), sim_world))
+        .unwrap_or_default()
 }
 pub(crate) fn mg_complex_built(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
     records::try_with_unit_in(complex, |u| u.complex.is_built, sim_world).unwrap_or(false)
@@ -354,21 +348,10 @@ pub(crate) fn ghost_can_place(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim
         })
         .is_some_and(|g| g.fields.can_place)
 }
-pub(crate) fn ghost_tile_x(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn ghost_tile(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> [i32; 2] {
     rec.owner
-        .and_then(|_owner| {
-            let world = &*sim_world;
-            GhostKey::Index(ghost as usize).snapshot_in(world)
-        })
-        .map_or(0, |g| i64::from(g.fields.tile_x))
-}
-pub(crate) fn ghost_tile_y(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> i64 {
-    rec.owner
-        .and_then(|_owner| {
-            let world = &*sim_world;
-            GhostKey::Index(ghost as usize).snapshot_in(world)
-        })
-        .map_or(0, |g| i64::from(g.fields.tile_y))
+        .and_then(|_| GhostKey::Index(ghost as usize).snapshot_in(sim_world))
+        .map_or([0, 0], |g| [g.fields.tile_x, g.fields.tile_y])
 }
 pub(crate) fn ghost_is_farm(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> bool {
     rec.owner

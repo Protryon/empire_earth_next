@@ -169,7 +169,7 @@ impl EditorFormHost for Host {
         crate::commands::game_actions_ffi::scroll_update(scroll, x, y, sim_world);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
-        let key = Entity::key(ScanCode(key_code(key))).ok().flatten();
+        let key = Entity::key(ScanCode(key_code(key) as u32)).ok().flatten();
         KeyState {
             just_pressed: key.is_some_and(|key| key.test(HotKeyEvent::JustPressed)),
             held: key.is_some_and(|key| key.value() != 0),
@@ -250,11 +250,10 @@ impl EditorFormHost for Host {
         modifiers: [Option<EditorKey>; 2],
         [pressed, held, released]: [Option<UiEvent>; 3],
     ) {
-        let [first, second] = modifiers.map(|key| key.map_or(ee_base::lle_enums::KeyCode::NoKey as u32, key_code));
+        let chord = crate::input::hud_shortcuts::Chord::new(key_code(key), modifiers.map(|m| m.map(key_code)));
         crate::input::hud_shortcuts::live::Owner::Editor(form).register(
             group,
-            key_code(key),
-            [first, second, ee_base::input::hotkey::KEY_NONE],
+            chord,
             [pressed, held, released, None],
             false,
         );
@@ -264,9 +263,9 @@ impl EditorFormHost for Host {
     }
 }
 
-fn key_code(key: EditorKey) -> u32 {
+fn key_code(key: EditorKey) -> ee_base::lle_enums::KeyCode {
     use ee_base::lle_enums::KeyCode as K;
-    let code = match key {
+    match key {
         EditorKey::Semicolon => K::Semicolon,
         EditorKey::Slash => K::Slash,
         EditorKey::T => K::T,
@@ -290,8 +289,7 @@ fn key_code(key: EditorKey) -> u32 {
         EditorKey::Tab => K::Tab,
         EditorKey::D => K::D,
         EditorKey::Control => K::Control,
-    };
-    code as u32
+    }
 }
 
 /// The game's view as opening and closing the editor change it.

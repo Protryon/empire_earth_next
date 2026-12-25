@@ -88,8 +88,8 @@ pub(crate) fn take_mods(panel: crate::editor::editor_mods::ModPanel) {
             KeyMoment::Held => [None, event, None, None],
             KeyMoment::Release => [None, None, event, None],
         };
-        let modifier = |at: usize| key.modifiers.get(at).map_or(ee_base::input::hotkey::KEY_NONE, |key| *key as u32);
-        shortcuts.register(0, key.key as u32, [modifier(0), modifier(1), modifier(2)], events, true);
+        let chord = crate::input::hud_shortcuts::Chord::from_mod(key.key, &key.modifiers);
+        shortcuts.register(0, chord, events, true);
     }
 }
 

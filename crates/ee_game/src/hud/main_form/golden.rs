@@ -2,6 +2,7 @@
 //! number. The numbers live only here. A test host that implements [`Trace`] gets the form's and the mouse modes' traits,
 //! each method answered from its recorded call.
 
+use crate::commands::game_actions_host::PointedTile;
 use crate::hud::main_form::{
     ChatHost, ClockMode, ControlGroup, FormAction, FormHost, HeldUnit, HotKeyMode, MainPanel, Picked, Retired,
     StatusHost,
@@ -618,14 +619,14 @@ impl<T: Trace> FormHost for T {
             _ => Picked::Unit,
         }
     }
-    fn picked_tile(&mut self, _: &mut World) -> [i64; 2] {
-        self.io(Op::PickedTile, 0, 0, Io::default()).n
+    fn picked_tile(&mut self, _: &mut World) -> [i32; 2] {
+        self.io(Op::PickedTile, 0, 0, Io::default()).n.map(|v| v as i32)
     }
     fn release_picked(&mut self, _: &mut World) {
         self.a(Op::Release, 0);
     }
-    fn mouse_tile(&mut self, _: &mut World) -> [i64; 2] {
-        self.io(Op::MouseTile, 0, 0, Io::default()).n
+    fn mouse_tile(&mut self, _: &mut World) -> [i32; 2] {
+        self.io(Op::MouseTile, 0, 0, Io::default()).n.map(|v| v as i32)
     }
     fn gate_direction(&mut self) -> i64 {
         self.field(Field::GateDirection)
@@ -633,9 +634,9 @@ impl<T: Trace> FormHost for T {
     fn set_gate_direction(&mut self, direction: i64) {
         self.set_field(Field::GateDirection, direction)
     }
-    fn find_gate_wall(&mut self, tile: [i64; 2], direction: i64, _: &mut World) -> Option<i64> {
+    fn find_gate_wall(&mut self, tile: [i32; 2], direction: i64, _: &mut World) -> Option<i64> {
         let mut io = Io::n([direction, 0]);
-        (self.op(Op::FindGateWall, tile[0], tile[1], &mut io) != 0).then_some(io.n[0])
+        (self.op(Op::FindGateWall, tile[0].into(), tile[1].into(), &mut io) != 0).then_some(io.n[0])
     }
     fn preview_gate_at_mouse(&mut self, direction: i64, _: &mut World) -> i64 {
         self.io(Op::PreviewGate, 0, 0, Io::n([direction, 0])).n[0]
@@ -963,9 +964,10 @@ impl<T: Trace> MouseHost for T {
         let found = self.op(Op::MdPoint, 0, 0, &mut io) != 0;
         (found, [io.f[0], io.f[1], io.f[2]])
     }
-    fn point_tile(&mut self, at: [f32; 2], _: &mut World) -> (bool, [i64; 2]) {
+    fn point_tile(&mut self, at: [f32; 2], _: &mut World) -> PointedTile {
         let mut io = Io::at(at);
-        (self.op(Op::MdPoint, 1, 0, &mut io) != 0, io.n)
+        let hit = self.op(Op::MdPoint, 1, 0, &mut io) != 0;
+        PointedTile { hit, tile: None, at: io.n.map(|v| v as i32) }
     }
     fn tile_seen(&mut self, _: &mut World) -> bool {
         self.t(Op::MdTileSeen)
@@ -988,8 +990,8 @@ impl<T: Trace> MouseHost for T {
     fn picked_is_wall(&mut self, _: &mut World) -> bool {
         self.a(Op::MdUnit, 4) != 0
     }
-    fn picked_position(&mut self, _: &mut World) -> [i64; 2] {
-        [self.a(Op::MdUnit, 5), self.a(Op::MdUnit, 6)]
+    fn picked_position(&mut self, _: &mut World) -> [i32; 2] {
+        [self.a(Op::MdUnit, 5), self.a(Op::MdUnit, 6)].map(|v| v as i32)
     }
     fn picked_has_complex(&mut self, _: &mut World) -> bool {
         self.a(Op::MdUnit, 7) != 0
@@ -1049,8 +1051,8 @@ impl<T: Trace> MouseHost for T {
     fn send_load_garrison(&mut self, _: &mut World) {
         self.a(Op::MdSend, 2);
     }
-    fn send_unload(&mut self, tile: [i64; 2], _: &mut World) {
-        self.io(Op::MdSend, 3, 0, Io::n(tile));
+    fn send_unload(&mut self, tile: [i32; 2], _: &mut World) {
+        self.io(Op::MdSend, 3, 0, Io::n(tile.map(i64::from)));
     }
     fn send_heal(&mut self, _: &mut World) {
         self.a(Op::MdSend, 4);
@@ -1062,14 +1064,14 @@ impl<T: Trace> MouseHost for T {
         let io = Io { n: [target.into(), queued.into()], ..Io::at(at) };
         self.io(Op::MdSend, 6, 0, io);
     }
-    fn send_flare(&mut self, tile: [i64; 2]) {
-        self.io(Op::MdSend, 7, 0, Io::n(tile));
+    fn send_flare(&mut self, tile: [i32; 2]) {
+        self.io(Op::MdSend, 7, 0, Io::n(tile.map(i64::from)));
     }
     fn show_order(&mut self, at: [f32; 2], target: OrderTarget, _: &mut World) {
         self.io(Op::MdOrderAt, target as i64, 0, Io::at(at));
     }
-    fn add_event(&mut self, tile: [i64; 2], message: u32, _: &mut World) {
-        self.io(Op::MdEvent, message.into(), 0, Io::n(tile));
+    fn add_event(&mut self, tile: [i32; 2], message: u32, _: &mut World) {
+        self.io(Op::MdEvent, message.into(), 0, Io::n(tile.map(i64::from)));
     }
     fn preview_ghosts(&mut self, _: &mut World) {
         self.a(Op::MdPreview, 0);
@@ -1083,8 +1085,8 @@ impl<T: Trace> MouseHost for T {
     fn ghost_is_farm(&mut self, ghost: u32, _: &mut World) -> bool {
         ee_data::unit_roles::Role::Farm.is_given(ClassId::new(self.ab(Op::MdGhost, ghost.into(), 1) as u16), None)
     }
-    fn ghost_tile(&mut self, ghost: u32, _: &mut World) -> [i64; 2] {
-        [self.ab(Op::MdGhost, ghost.into(), 2), self.ab(Op::MdGhost, ghost.into(), 3)]
+    fn ghost_tile(&mut self, ghost: u32, _: &mut World) -> [i32; 2] {
+        [self.ab(Op::MdGhost, ghost.into(), 2), self.ab(Op::MdGhost, ghost.into(), 3)].map(|v| v as i32)
     }
     fn build(&mut self, queued: bool, at: [f32; 2], _: &mut World) {
         self.io(Op::MdBuild, queued.into(), 0, Io::at(at));

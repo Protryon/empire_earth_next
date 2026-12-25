@@ -418,8 +418,8 @@ impl<'a> Targets<'a, '_> {
     pub(crate) fn picked_is_wall(&self) -> bool {
         self.picked().and_then(|u| u.class()).is_some_and(|c| c.wall())
     }
-    pub(crate) fn picked_tile(&self) -> [i64; 2] {
-        self.picked().map_or([0, 0], |u| u.tile_or_far().into())
+    pub(crate) fn picked_tile(&self) -> [i32; 2] {
+        self.picked().map_or([0, 0], |u| u.rts_fields().tile_or_far())
     }
     pub(crate) fn picked_has_complex(&self) -> bool {
         self.picked_complex().is_some()
