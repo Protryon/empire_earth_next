@@ -48,12 +48,12 @@ impl GoalCall {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         file: &mut ee_base::fs::GameFile,
-        (major, minor): (u32, u32),
+        version: SaveVersion,
         sim_world: &mut crate::World,
     ) -> i32 {
         self.run_in(
             owner,
-            GoalArgs::Version(major, minor),
+            GoalArgs::Version(version),
             &mut EeUnitsGoalIo::default(),
             &GoalArchive::new(file),
             sim_world,

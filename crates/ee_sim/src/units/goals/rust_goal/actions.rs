@@ -104,7 +104,7 @@ pub enum GoalArgs {
     /// A patrol's route and the point it goes to first.
     Route { group: Option<PatrolGroupId>, point: Option<UnitHandle> },
     /// A save's major and minor version.
-    Version(u32, u32),
+    Version(SaveVersion),
     /// The new goal's construction argument.
     Copy(bool),
 }
@@ -149,10 +149,10 @@ impl GoalArgs {
             _ => (None, None),
         }
     }
-    pub fn version(self) -> (u32, u32) {
+    pub fn version(self) -> SaveVersion {
         match self {
-            Self::Version(major, minor) => (major, minor),
-            _ => (0, 0),
+            Self::Version(version) => version,
+            _ => SaveVersion::default(),
         }
     }
     pub fn copy(self) -> bool {
@@ -194,17 +194,17 @@ pub(in crate::units) fn run_record_in(
 ) -> i64 {
     let owner = h.owner;
     let version = args.version();
-    if dispatch.1 == Some(EEUnitGoalKind::kGoalHealUnit) && !SaveVersion::from(version).has(SaveFeature::HealGoals) {
+    if dispatch.1 == Some(EEUnitGoalKind::kGoalHealUnit) && !version.has(SaveFeature::HealGoals) {
         return run_kind_in(h, dispatch, goal, args, io, sim_world);
     }
     if dispatch.0 == GoalAction::Save {
-        let result = base_save(&mut h, version.0, version.1, &base);
+        let result = base_save(&mut h, version, &base);
         if result != 0 {
             return i64::from(result);
         }
     } else {
         let mut fields = base;
-        let result = base_load(&mut h, version.0, version.1, &mut fields);
+        let result = base_load(&mut h, version, &mut fields);
         let restored = GoalUpdate::Restore(fields).apply_for(owner, goal, sim_world);
         let GoalEffect::Restored(start) = restored else { unreachable!("base field restoration returns the body") };
         if result != 0 {

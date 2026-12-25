@@ -14,6 +14,7 @@ mod saved;
 
 use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, GoalId, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
@@ -36,8 +37,6 @@ pub(super) use saved::{checksum_of, load_state, GatherRead};
 const WAIT_RANGE_SQUARED: f32 = 36.0;
 /// the path length `EEGetPathLengthTo` reports for no path (0x447598)
 const NO_PATH_DISTANCE: f32 = 10000.0;
-/// the save version from which a resource out of the world is saved as its id (`EESaveHasGhostResources`: 0.272)
-const VERSION_GHOST_RESOURCES: u32 = 272;
 
 /// One gather goal's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1074,7 +1073,7 @@ pub fn body(
     if let Some(read) = GatherRead::for_action(op) {
         return read.run(state(host, goal, sim_world), args, io, host, sim_world);
     }
-    let (major, minor) = args.version();
+    let version = args.version();
     match (op, args.unit()) {
         (GoalAction::NewGather, _) => {
             let (resource, storage) = args.units();
@@ -1093,7 +1092,7 @@ pub fn body(
         (GoalAction::Suits, Some(unit)) => return i64::from(suits(unit, host, sim_world)),
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
         (GoalAction::PathTaken, Some(unit)) => host.path_taken(goal, unit, sim_world),
-        (GoalAction::Save, _) => return i64::from(save(goal, major, minor, host, sim_world)),
+        (GoalAction::Save, _) => return i64::from(save(goal, version, host, sim_world)),
         (GoalAction::Load, _) => return i64::from(load(goal, host, sim_world)),
         (GoalAction::Repair, _) => return i64::from(repair(goal, host, sim_world)),
         (GoalAction::ReplaceUnit, _) => {

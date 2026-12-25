@@ -131,9 +131,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: Sav
         (EEUnitGoalKind::kGoalLocation, GoalKind::Location(_))
         | (EEUnitGoalKind::kGoalExplore, GoalKind::Explore(_)) => {}
         (EEUnitGoalKind::kGoalBuildRepair, GoalKind::Build(order)) => {
-            if !matches!(order.target, Held::Saved(_))
-                || crate::units::build::restore(world, goal, (version.major, version.minor)) != 0
-            {
+            if !matches!(order.target, Held::Saved(_)) || crate::units::build::restore(world, goal, version) != 0 {
                 return Err("unresolved native construction site");
             }
         }

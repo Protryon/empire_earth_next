@@ -180,10 +180,9 @@ impl SavePause {
         sim_world: &mut crate::World,
     ) -> Resume {
         match self {
-            Self::Goal(queues, call) => Resume::Goal(
-                queues,
-                call.archive_in(owner, archive.file, (archive.version.major, archive.version.minor), sim_world),
-            ),
+            Self::Goal(queues, call) => {
+                Resume::Goal(queues, call.archive_in(owner, archive.file, archive.version, sim_world))
+            }
             Self::Path => Resume::Path(Context::new(owner, unit, archive).save_path(sim_world)),
         }
     }
@@ -373,13 +372,7 @@ impl Loader for Context<'_> {
                         ..Default::default()
                     }),
                 };
-                crate::units::goals::load_queue_in(
-                    ctx.owner,
-                    q,
-                    ctx.file,
-                    (ctx.version.major, ctx.version.minor),
-                    sim_world,
-                )
+                crate::units::goals::load_queue_in(ctx.owner, q, ctx.file, ctx.version, sim_world)
             },
         )
     }

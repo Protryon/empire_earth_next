@@ -385,39 +385,40 @@ pub struct GoalBase {
 /// `EEUnitGoal::Load` (0x23c6d1): the action, then by version the flags, the id (0 before minor 100 or after a
 /// failed read), the start and creation times and the path attempts. Return the first read error. Every read gets the field's value in and
 /// takes what the file left in it.
-pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut GoalBase) -> i32 {
-    let has_attempts = SaveVersion::new(major, minor).has(SaveFeature::GoalPathAttempts);
+pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, version: SaveVersion, f: &mut GoalBase) -> i32 {
+    let has_attempts = version.has(SaveFeature::GoalPathAttempts);
     if !has_attempts {
         f.path_attempts = 0;
     }
     let mut action = f.action as u32;
     let mut result = h.read_u32(&mut action);
     f.action = EEUnitActionID::from_id(action).unwrap_or_default();
-    if major == 0 && minor <= 14 {
+    if version <= SaveVersion::minor(14) {
         return result;
     }
     if result == 0 {
         result = h.read_bool(&mut f.b1c);
     }
-    if minor >= 100 && result == 0 {
+    // The identifier depends on the minor word alone, even after a major change.
+    if version.minor >= 100 && result == 0 {
         result = h.read_u32(&mut f.id);
     } else {
         f.id = 0;
     }
-    if major > 0 || minor >= 135 {
+    if version >= SaveVersion::minor(135) {
         if result == 0 {
             result = h.read_bool(&mut f.b1d);
         }
-        if result == 0 && (major > 0 || minor >= 157) {
+        if result == 0 && version >= SaveVersion::minor(157) {
             result = h.read_u32(&mut f.start_time);
         }
-        if result == 0 && (major > 0 || minor >= 164) {
+        if result == 0 && version >= SaveVersion::minor(164) {
             result = h.read_u32(&mut f.creation_time);
         }
         if result == 0 && has_attempts {
             result = h.read_i32(&mut f.path_attempts);
         }
-        if result == 0 && SaveVersion::new(major, minor).has(SaveFeature::InactiveGoals) {
+        if result == 0 && version.has(SaveFeature::InactiveGoals) {
             result = h.read_bool(&mut f.inactive);
         }
     }
@@ -425,7 +426,7 @@ pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mu
 }
 
 /// `EEUnitGoal::Save` (0x23c7bd): the action, flags, id, both times and versioned path attempt count.
-pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &GoalBase) -> i32 {
+pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, version: SaveVersion, f: &GoalBase) -> i32 {
     let mut result = h.write_u32(f.action as u32);
     if result == 0 {
         result = h.write_bool(f.b1c);
@@ -442,10 +443,10 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &Go
     if result == 0 {
         result = h.write_u32(f.creation_time);
     }
-    if result == 0 && SaveVersion::new(major, minor).has(SaveFeature::GoalPathAttempts) {
+    if result == 0 && version.has(SaveFeature::GoalPathAttempts) {
         result = h.write_i32(f.path_attempts);
     }
-    if result == 0 && SaveVersion::new(major, minor).has(SaveFeature::InactiveGoals) {
+    if result == 0 && version.has(SaveFeature::InactiveGoals) {
         result = h.write_bool(f.inactive);
     }
     result

@@ -18,6 +18,7 @@ mod saved;
 
 use crate::ids::TechnologyId;
 use crate::ids::{ClassId, GoalId, UnitHandle};
+use crate::save_versions::SaveVersion;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
@@ -858,7 +859,7 @@ pub fn body(
         let state = state(host, goal, sim_world).unwrap_or_else(|| Load::empty(fallback).into());
         return read.run(&state, args, io, host, sim_world);
     }
-    let (major, minor) = args.version();
+    let version = args.version();
     match (op, args.unit()) {
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
 
@@ -876,7 +877,7 @@ pub fn body(
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
         (GoalAction::Start, Some(unit)) => start(goal, unit, host, sim_world),
         (GoalAction::Save, _) => return i64::from(save(goal, host, sim_world)),
-        (GoalAction::Load, _) => return i64::from(load(goal, kind, major, minor, host, sim_world)),
+        (GoalAction::Load, _) => return i64::from(load(goal, kind, version, host, sim_world)),
         (GoalAction::Repair, _) => return i64::from(repair(goal, kind, host, sim_world)),
         (GoalAction::Evaluate, Some(unit)) => return i64::from(evaluate(goal, unit, args.event(), host, sim_world)),
         (GoalAction::ReplaceUnit, _) => {

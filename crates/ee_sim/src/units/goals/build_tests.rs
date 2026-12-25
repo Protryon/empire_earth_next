@@ -306,7 +306,7 @@ impl BuildHost for World {
         let build = Build::at_site(&mut Fixture { host: self, arena: sim_world }, site);
         put(goal, build, sim_world);
     }
-    fn restore_build(&mut self, goal: GoalId, version: (u32, u32), sim_world: &mut crate::World) -> i32 {
+    fn restore_build(&mut self, goal: GoalId, version: SaveVersion, sim_world: &mut crate::World) -> i32 {
         let mut b = get(goal, sim_world);
         let result = b.repair_links(&mut Fixture { host: self, arena: sim_world }, version);
         put(goal, b, sim_world);
@@ -532,7 +532,7 @@ fn construction_and_legacy_repair_bind_the_site_before_returning() {
         let goal = GoalSeed::Bare(EEUnitGoalKind::kGoalBuildRepair).insert_in(&mut world, false).unwrap();
         let saved = Build { target: Held::Saved(10), worker_counted: true, location: [20., 30., 1.], ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(saved));
-        assert_eq!((goal, GoalLinks::SavedBuild { major: 0, minor }).prepare_in(&mut world), 0);
+        assert_eq!((goal, GoalLinks::SavedBuild(SaveVersion::minor(minor))).prepare_in(&mut world), 0);
         let restored = state_in(&world, goal);
         assert_eq!(restored.target, Held::of(Some(target)));
         assert_eq!(restored.worker_counted, minor > 76);
@@ -1143,19 +1143,19 @@ fn save_load_and_repair() {
     let sim_world = &mut crate::World::new();
     let mut w = world();
     let g = goal(&mut w, sim_world);
-    assert_eq!(save(g, 0, 254, &mut w, sim_world), 0);
+    assert_eq!(save(g, SaveVersion::minor(254), &mut w, sim_world), 0);
     assert_eq!(w.file, ["u1000001", "b0", "b0", "i0", "b0", "f10.5", "f20.5", "f0", "f11.5", "f21.5", "f0"]);
     w.file.clear();
-    assert_eq!(save(g, 0, 253, &mut w, sim_world), 0);
+    assert_eq!(save(g, SaveVersion::minor(253), &mut w, sim_world), 0);
     assert_eq!(w.file.len(), 5);
     destroy(g, &mut w, sim_world);
     // a 0.253 save: the site from the building's position
     let l = w.fresh_goal();
     put(l, Build::empty(), sim_world);
     w.reads = vec![0x0100_0001, 1, 0, 5, 0];
-    assert_eq!(load(l, 0, 253, &mut w, sim_world), 0);
+    assert_eq!(load(l, SaveVersion::minor(253), &mut w, sim_world), 0);
     assert_eq!(get(l, sim_world).target, Held::Saved(0x0100_0001));
-    assert_eq!(repair(l, 0, 253, &mut w, sim_world), 0);
+    assert_eq!(repair(l, SaveVersion::minor(253), &mut w, sim_world), 0);
     let b = get(l, sim_world);
     assert_eq!((b.target, b.player, b.node, b.first_tick_amount), (Held::Object(B), Some(P), Some(NODE), 5));
     assert!(b.worker_counted);
@@ -1166,15 +1166,15 @@ fn save_load_and_repair() {
     put(l, Build::empty(), sim_world);
     let f = |v: f32| i64::from(v.to_bits());
     w.reads = vec![0x0100_0001, 1, 0, 5, 0, f(3.0), f(4.0), f(0.0), f(4.0), f(5.0), f(0.0)];
-    assert_eq!(load(l, 0, 254, &mut w, sim_world), 0);
-    assert_eq!(repair(l, 0, 254, &mut w, sim_world), 0);
+    assert_eq!(load(l, SaveVersion::minor(254), &mut w, sim_world), 0);
+    assert_eq!(repair(l, SaveVersion::minor(254), &mut w, sim_world), 0);
     assert_eq!(get(l, sim_world).location, [3.0, 4.0, 0.0]);
     destroy(l, &mut w, sim_world);
     let l = w.fresh_goal();
     put(l, Build::empty(), sim_world);
     w.reads = vec![0x0100_0099, 1, 0, 5, 0];
-    assert_eq!(load(l, 0, 0x4c, &mut w, sim_world), 0);
-    assert_eq!(repair(l, 0, 0x4c, &mut w, sim_world), 3);
+    assert_eq!(load(l, SaveVersion::minor(0x4c), &mut w, sim_world), 0);
+    assert_eq!(repair(l, SaveVersion::minor(0x4c), &mut w, sim_world), 3);
     assert_eq!((get(l, sim_world).target, get(l, sim_world).worker_counted), (Held::None, false));
     destroy(l, &mut w, sim_world);
 }

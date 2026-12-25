@@ -803,7 +803,7 @@ fn save_load_repair_by_version() {
     let other = GoalId::fixture(0x5402);
     put(other, Load::empty(EEUnitGoalKind::kGoalLoadGarrison), sim_world);
     w.reads = w.file.clone();
-    assert_eq!(load(other, EEUnitGoalKind::kGoalLoadGarrison, 0, 0x10c, &mut w, sim_world), 0);
+    assert_eq!(load(other, EEUnitGoalKind::kGoalLoadGarrison, SaveVersion::minor(0x10c), &mut w, sim_world), 0);
     assert!(w.reads.is_empty());
     assert_eq!(repair(other, EEUnitGoalKind::kGoalLoadGarrison, &mut w, sim_world), 0);
     let (a, b) = (get(g, sim_world).unwrap(), get(other, sim_world).unwrap());
@@ -815,7 +815,7 @@ fn save_load_repair_by_version() {
         .iter()
         .map(|s| s.to_string())
         .collect();
-    assert_eq!(load(old, EEUnitGoalKind::kGoalLoadTransport, 0, 0xdc, &mut w, sim_world), 0);
+    assert_eq!(load(old, EEUnitGoalKind::kGoalLoadTransport, SaveVersion::minor(0xdc), &mut w, sim_world), 0);
     let l = get(old, sim_world).unwrap();
     assert_eq!((l.container_tile, l.unit_tile, l.destination), ((-3, 7), (-3, 7), [1.0, 2.0, 3.0]));
     assert_eq!(l.unit_ids, [0x0200_0001]);
@@ -824,12 +824,12 @@ fn save_load_repair_by_version() {
     put(gone, Load::empty(EEUnitGoalKind::kGoalLoadTransport), sim_world);
     w.reads =
         ["u33554585", "u0", "f1", "f0", "f0", "f0", "i0", "i0", "i0", "i0"].iter().map(|s| s.to_string()).collect();
-    assert_eq!(load(gone, EEUnitGoalKind::kGoalLoadTransport, 0, 0x10c, &mut w, sim_world), 0);
+    assert_eq!(load(gone, EEUnitGoalKind::kGoalLoadTransport, SaveVersion::minor(0x10c), &mut w, sim_world), 0);
     assert_eq!(repair(gone, EEUnitGoalKind::kGoalLoadTransport, &mut w, sim_world), 3);
     assert_eq!(get(gone, sim_world).unwrap().container, Held::None);
     // a short file: the failing status
     w.reads = vec!["u33554444".into()];
-    assert_eq!(load(gone, EEUnitGoalKind::kGoalLoadTransport, 0, 0x10c, &mut w, sim_world), 5);
+    assert_eq!(load(gone, EEUnitGoalKind::kGoalLoadTransport, SaveVersion::minor(0x10c), &mut w, sim_world), 5);
     for x in [g, other, old, gone] {
         destroy(x, &mut w, sim_world);
     }
