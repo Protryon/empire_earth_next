@@ -1,0 +1,11 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -901,7 +901,7 @@
+ -- at work and keep the usual tree when there is no good alternative.
+ local function safer_tree(view, memory, unit, first, tx, ty)
+     local losses = memory.rm and memory.rm.tree_losses
+-    if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
++    if not losses or not unit or view.era < ERA.stone or memory.t.deathmatch then return first end
+     local now = view.time
+     local risk = losses[first.id]
+     if not risk or now >= risk.avoid then return first end

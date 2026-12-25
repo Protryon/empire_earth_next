@@ -24,6 +24,11 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "pikeLine": ("army.lua",), "saveTown": ("militia.lua",), "steadyLabor": ("militia.lua",),
              "turnMiner": ("militia.lua",), "logRiders": ("militia.lua",),
              "earlyChase": ("militia.lua",), "lightTower": ("militia.lua",),
+             "oreSlot": ("militia.lua", "units.lua"), "queueSlot": ("militia.lua", "units.lua"),
+             "steadyIron": ("econ.lua",),
+             "stockField": ("units.lua",), "stockWave": ("units.lua",),
+             "stoneField": ("econ.lua", "units.lua"), "stoneWave": ("econ.lua", "units.lua"),
+             "stockWaveMeet": ("units.lua", "militia.lua"),
              "buyPair": ("army.lua", "build.lua", "units.lua"),
              "battery": ("army.lua", "build.lua", "units.lua"),
              "receipt": ("army.lua", "build.lua", "units.lua"),
@@ -232,7 +237,7 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
     if replace_after:
         # The post-Copper planner trials use the typed departure log on both sides.
         orders = replace_after == "army.lua" and baseline in ("receipt", "crewGuns", "crewLate")
-        opening = (baseline in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower")
+        opening = (baseline in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower", "stockWaveMeet")
                    and replace_after == "militia.lua")
         if (trial == baseline or replace_siege or replace_army or from_start != opening or (opening and offset) or
                 (not orders and replace_after not in ("units.lua", "militia.lua")) or
@@ -256,10 +261,44 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
     if trial == baseline or set(modules) & set(original) or len(set(modules)) != len(modules):
         raise ValueError("expected a separate treatment on top of the reference policy")
     general_orders = set(modules) - {"siege.lua"} == {"lib/groups.lua"}
-    defense = baseline == "home" and tuple(modules) == ("militia.lua",)
-    if from_start and (offset or not (general_orders or defense or tuple(modules) == ("army.lua",))):
-        raise ValueError("only test general group orders, militia or army planning from the opening without extra draws")
+    opening = (baseline == "home" and tuple(modules) in (
+        ("militia.lua",), ("econ.lua",), ("resource.lua", "econ.lua", "militia.lua"))
+        or stone_receipt(baseline, trial, modules) or stone_screen(baseline, trial, modules)
+        or (tuple(modules) == ("resource.lua",) and (baseline, trial) in (
+            ("home", "stoneTrees"), ("stockWave", "waveTrees"), ("stockWaveMeet", "meetTrees"))))
+    if from_start and (offset or not (general_orders or opening or tuple(modules) == ("army.lua",))):
+        raise ValueError("only test general group orders, militia, mine staffing or army planning from the opening "
+                         "without extra draws")
     return original, original + tuple(modules)
+
+
+def stone_receipt(baseline, trial, modules):
+    return (tuple(modules) == ("units.lua",) and (
+        baseline == "home" and trial in ("stockGuard", "stockField", "stockWave", "stockRally", "stockRecover")
+        or baseline == "steadyIron" and trial in ("stoneGuard", "stoneField", "stoneWave", "stoneRally", "stoneRecover")))
+
+
+def stone_screen(baseline, trial, modules):
+    return (tuple(modules) == ("militia.lua",)
+            and baseline in ("home", "stockField", "stockWave", "stoneField", "stoneWave")
+            and trial in (baseline+"Pause", baseline+"Meet", baseline+"Post"))
+
+
+def passive_marker(baseline, trial, modules):
+    """An affordability check can fire without an accepted training order."""
+    if stone_screen(baseline, trial, modules):
+        return "militia.assemble"
+    if tuple(modules) == ("units.lua",):
+        if stone_receipt(baseline, trial, modules):
+            return "defense.stone"
+        if baseline == "pikeLine" and trial == "bankWood":
+            return "fort.lumber"
+        if baseline == "lightTower" and trial in ("oreStand", "oreIdle", "oreStep", "oreSlot",
+                                                   "idleStep", "oreHead", "oreSingle"):
+            return "defense.thin"
+        if baseline == "home" and trial in ("oreSlot", "oreStand", "oreSingle"):
+            return "defense.thin"
+    return None
 
 
 def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_contact, from_start=False,
@@ -285,8 +324,7 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
         else:
             # An unaffordable order may not have started even without
             # the hold. Keep all commands and simulation checks exact.
-            held = trial == "bankWood" and baseline == "pikeLine" and tuple(modules) == ("units.lua",)
-            audit.check_replay(runs[1], runs[0].path, observation="fort.lumber" if held else None)
+            audit.check_replay(runs[1], runs[0].path, observation=passive_marker(baseline, trial, modules))
     anchor, pilot = [audit.verified_modules(g.path/"scripts", seat) for g in runs]
     if "lib/groups.lua" in modules:
         anchor = audit.private_reference(runs[0].path/"scripts"/audit.bank.duel.ENGINES[seat-1], anchor)
@@ -365,7 +403,8 @@ def main():
                    help="require the same configured horizon for both policies")
     p.add_argument("--baseline", choices=tuple(BASELINES), default="livegun")
     p.add_argument("--modules", nargs="+", required=True,
-                   choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua", "lib/groups.lua"))
+                   choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua",
+                            "spears.lua", "resource.lua", "econ.lua", "lib/groups.lua"))
     p.add_argument("--require-contact", action="store_true")
     p.add_argument("--from-start", action="store_true", help="test groups, militia or army planning from Prehistoric without extra draws")
     p.add_argument("--replace-army", action="store_true", help="compare two private army.lua planners from the start")

@@ -1,0 +1,37 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -465,14 +465,13 @@
+     if not draws_on(view.stock, cost, n, reserved, share) then return true end
+     if n == 1 and share == 1000 and memory.spears and view.era == ERA.stone
+         and class == "inf02_spearman" and view.army_count < 8
++        and (memory.spears.replacements or 0) < 8
+         and view.stock.food - (cost.food or 0) >= 2 * (M.cost(C.citizen).food or 0) then
+         for _, producer in ipairs(M.producers(view, class, true)) do
+             if producer.queue == 0 and view.army_count + M.military_in_production_now(view) < 8 then
+                 R.memo("stone_guard", function()
+-                    print(string.format("classic_lua defense.stone army=%d enemy=%d strength=%d",
+-                        view.army_count, view.threat_strength, view.army_strength))
+-                    return true
+-                end)
++                    return {}
++                end).pay = true
+                 return true
+             end
+         end
+@@ -675,6 +674,16 @@
+         if code ~= "ok" then
+             break
+         end
++        if view.era == ERA.stone and memory.spears and q.class == "inf02_spearman" then
++            local approval = R.memo("stone_guard", function() return nil end)
++            if approval and approval.pay then
++                approval.pay = false
++                local paid = (memory.spears.replacements or 0) + 1
++                memory.spears.replacements = paid
++                print(string.format("classic_lua defense.stone paid=%d army=%d enemy=%d strength=%d",
++                    paid, view.army_count, view.threat_strength, view.army_strength))
++            end
++        end
+         -- The next request can use this same building in this step.
+         R.touch(units[j].id)
+         made = made + 1

@@ -1,0 +1,23 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -112,6 +112,20 @@
+             if close then break end
+         end
+         if not close and #ai.units{category="soldier", near={target.x, target.y, 6}} < 2 then
++            local tx, ty = memory.town_x, memory.town_y
++            if tx and tx >= 0 and ty and ty >= 0 then
++                local gather = {}
++                for _, id in ipairs(ids) do
++                    local s = ai.unit(id)
++                    if near(s, tx, ty, HOME_RANGE) and not near(s, tx, ty, 3)
++                        and not near(target, tx, ty, 5) and ai.reach(s.x, s.y, tx, ty) then
++                        gather[#gather+1] = id
++                    end
++                end
++                if #gather > 0 then ai.move(gather, tx, ty, {forced=true}) end
++                mi.fight = mi.fight or {}
++                for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 9000) end
++            end
+             print(string.format("classic_lua militia.assemble waiting=%d at=%d,%d raiders=%d", #ids, x, y, #raiders))
+             return
+         end
