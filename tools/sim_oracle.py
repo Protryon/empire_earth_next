@@ -6,7 +6,7 @@
   python -I tools/sim_oracle.py ticks BASE NAME [--root DIR]
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
                                         [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
-                                        [--expect FILE] [--write-expect FILE] [--play N]
+                                        [--expect FILE] [--write-expect FILE] [--play N] [--load-exe EXE]
   python -I tools/sim_oracle.py reload NAME [--exe EXE] [--seeds 2-7] [--engines classic_lua,boom,ageofai]
                                        [--game-seconds 2700] [--jobs 3] [--data open]
   python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape] [--release]
@@ -43,6 +43,9 @@ other difficulties, the capture profiles' later start epochs, the calamity casts
 build/rust_oracle/NAME-SETTING, and ends with a table of the saves that continue identically per setting. The loaded
 game gets the same options as the continued one. Every game's stage slot is deleted when it ends; --clean also deletes
 the saves, AI traces and reports once compared (the checksum lines, logs and saveload.txt stay).
+
+--load-exe loads the saves with another program than the one that wrote them: run it both ways round to show that a
+version reads the saves of the one before it, and the other way.
 
 Many saves of one game find most for the time: --at 300-2600:50 --play 60 loads each of its 47 saves for 60 game seconds.
 
@@ -522,7 +525,7 @@ def saveload(a):
                 return n, seed, t, -1, -1
             # the same options as the continued game: those the load does not replace (the cheats' environment,
             # --calamities' casts, the engines' scripts) must be the same
-            _, code, size = one(dirs[n], a.exe, seed, a.data, True,
+            _, code, size = one(dirs[n], a.load_exe or a.exe, seed, a.data, True,
                                 extra=["--load-save", str(save), *dumps(OUT / dirs[n], seed, f"-load-{t}", t * 1000)],
                                 suffix=f"-load-{t}", settings=SETTINGS[n], unstage=True,
                                 game_seconds=play_end(t, a.play))
@@ -870,6 +873,7 @@ def main():
     s = sub.add_parser("saveload")
     s.add_argument("name")
     s.add_argument("--exe", default=str(ROOT / "build" / "game" / ("EE-SIM.exe" if sys.platform == "win32" else "ee-sim")))
+    s.add_argument("--load-exe", help="load the saves with this program (default: --exe): what one version saved, the other reads")
     s.add_argument("--seeds", default="2-7")
     s.add_argument("--at", default="600,1350,2100", help="the save times in game seconds: a comma list of T or FROM-TO:STEP")
     s.add_argument("--play", type=int, default=0, metavar="N",
