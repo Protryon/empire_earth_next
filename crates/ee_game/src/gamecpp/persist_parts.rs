@@ -453,7 +453,7 @@ fn load_body(header: &mut Header, file: &mut GameFile, sim_world: &ee_sim::World
     f.player_names.load(file)?;
     f.date.load(file)?;
     f.l4e4 = file.read_u32()?;
-    Error::check(super::options::load(&mut header.options, version, file, sim_world.tech().epoch_count()))?;
+    super::options::load(&mut header.options, version, file, sim_world.tech().epoch_count())?;
     f.num_players = file.read_u32()?;
     f.chunk_types.clear();
     for _ in 0..file.read_i32()? {
@@ -499,7 +499,7 @@ pub(super) fn save_header(header: &Header, file: &mut GameFile) -> fs::Result<()
     save_wide_text(file, &f.player_names)?;
     save_wide_text(file, &f.date)?;
     file.write_u32(f.l4e4)?;
-    Error::check(super::options::save(header.options(), file))?;
+    super::options::save(header.options(), file)?;
     file.write_u32(f.num_players)?;
     file.write_i32(f.chunk_types.len() as i32)?;
     for &tag in &f.chunk_types {

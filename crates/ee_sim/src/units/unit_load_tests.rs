@@ -23,7 +23,7 @@ struct File {
 }
 
 impl crate::units::save_prim::SaveIo for File {
-    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
         use crate::units::save_prim::Primitive::*;
         let slot = match field {
             WriteU32(v) => (i64::from(v), 0, 0),
@@ -42,9 +42,9 @@ impl crate::units::save_prim::SaveIo for File {
                 });
                 self.reads += 1;
                 if self.fail_at == Some(self.reads) {
-                    return 1;
+                    return Err(ee_base::fs::Error::Native);
                 }
-                let Some((i, f, b)) = self.data.pop_front() else { return 1 };
+                let Some((i, f, b)) = self.data.pop_front() else { return Err(ee_base::fs::Error::Native) };
                 match read {
                     ReadU32(v) => *v = i as u32,
                     ReadI32(v) => *v = i as i32,
@@ -53,11 +53,11 @@ impl crate::units::save_prim::SaveIo for File {
                     ReadBool(v) => *v = b != 0,
                     _ => unreachable!(),
                 }
-                return 0;
+                return Ok(());
             }
         };
         self.data.push_back(slot);
-        0
+        Ok(())
     }
 }
 impl crate::units::dop_load::Restore for File {
@@ -92,14 +92,14 @@ impl Loader for File {
         self.sections.push("goals");
         0
     }
-    fn last_map_position(&mut self, v: &mut Ge3DPoint) -> i32 {
+    fn last_map_position(&mut self, v: &mut Ge3DPoint) -> ee_base::fs::Result<()> {
         *v = self.map;
         self.sections.push("map");
-        0
+        Ok(())
     }
-    fn projectile_start(&mut self, v: &mut Ge3DPoint) -> i32 {
+    fn projectile_start(&mut self, v: &mut Ge3DPoint) -> ee_base::fs::Result<()> {
         *v = self.projectile;
-        0
+        Ok(())
     }
     fn location(&mut self, _sim_world: &mut crate::World) -> i32 {
         0
@@ -201,7 +201,7 @@ impl Writer for File {
         0
     }
     fn save_fire_effect(&mut self, v: u32) -> i32 {
-        self.write_ulong(v)
+        self.write_ulong(v).code()
     }
     fn save_path(&mut self) -> i32 {
         0
@@ -747,7 +747,7 @@ fn live_contacts_are_staged_only_after_the_last_id_is_read() {
 #[test]
 fn turret_load_keeps_decoded_angles_and_zeroes_unread_slots() {
     let mut file = File::default();
-    file.write_float(-3.25);
+    file.write_float(-3.25).unwrap();
     let mut cx = EeUnitsComplexUnitFields { turret_angles: vec![7., 8., 9.], ..Default::default() };
     assert_eq!(load_turrets(&mut file, &mut cx, 3), 1);
     assert_eq!(cx.num_turret_angles, 3);
@@ -766,17 +766,17 @@ fn short_effect_read_seeds_from_the_record_after_reentry() {
         first: bool,
     }
     impl SaveIo for Reader {
-        fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
             let crate::units::save_prim::Primitive::ReadU32(value) = field else { unreachable!() };
             if self.first {
                 self.first = false;
                 crate::units::rec::with_unit_mut(self.unit, |u| u.complex.heal_effect.value = 0xabcd_1234).unwrap();
                 *value = 72;
-                0
+                Ok(())
             } else {
                 assert_eq!(crate::units::rec::with_unit(self.unit, |u| u.complex.conversion_effect.value), Some(72));
                 *value = (*value & 0xffff_0000) | 19;
-                4
+                ee_base::fs::Error::check(4)
             }
         }
     }

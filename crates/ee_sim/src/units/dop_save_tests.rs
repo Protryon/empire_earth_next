@@ -22,7 +22,7 @@ fn valid_citizens_are_counted_then_reread_in_order() {
             }
             citizen_id(&world, queue[i])
         }),
-        0
+        Ok(())
     );
     assert_eq!(reads, [0, 1, 2]);
     assert_eq!(tape.log, [I32(2), U32(90), U32(72)]);
@@ -33,16 +33,19 @@ fn waypoint_writes_stop_at_the_first_location_failure() {
     let mut tape = Tape::default();
     let status = waypoints(&mut tape, 3, |_, i| {
         assert!(i < 2);
-        (if i == 1 { 9 } else { 0 }, EeUnitsWaypoint { distance: 1.5, start_distance: 2.5, ..Default::default() })
+        if i == 1 {
+            return Err(fs::Error::Failed);
+        }
+        Ok(EeUnitsWaypoint { distance: 1.5, start_distance: 2.5, ..Default::default() })
     });
-    assert_eq!(status, 9);
+    assert_eq!(status, Err(fs::Error::Failed));
     assert_eq!(tape.log, [I32(3), F32(1.5), F32(2.5)]);
 }
 
 #[test]
 fn turrets_goal_queues_and_ignored_targets() {
     let mut tape = Tape::default();
-    assert_eq!(turrets(&mut tape, 2, |i| [0.25, 0.5][i]), 0);
+    assert_eq!(turrets(&mut tape, 2, |i| [0.25, 0.5][i]), Ok(()));
     assert_eq!(tape.log, [I32(2), F32(0.25), F32(0.5)]);
     tape.log.clear();
     assert!(queues(&mut tape, 3).is_ok());
@@ -57,7 +60,7 @@ fn turrets_goal_queues_and_ignored_targets() {
             unit_id: u32::MAX,
             time: 6
         }),
-        0
+        Ok(())
     );
     assert_eq!(tape.log, [U32(1), I32(-3), I32(2), I32(3), I32(-4), U32(u32::MAX), U32(6)]);
 }

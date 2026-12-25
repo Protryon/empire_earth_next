@@ -45,7 +45,7 @@ impl World {
 }
 
 impl SaveIo for World {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         use Primitive::*;
         match field {
             WriteU32(v) => self.file.push_back(i64::from(v)),
@@ -55,9 +55,9 @@ impl SaveIo for World {
             read => {
                 self.reads += 1;
                 if self.fail_read == Some(self.reads) {
-                    return 2;
+                    return ee_base::fs::Error::check(2);
                 }
-                let Some(v) = self.file.pop_front() else { return 2 };
+                let Some(v) = self.file.pop_front() else { return ee_base::fs::Error::check(2) };
                 match read {
                     ReadU32(out) => *out = v as u32,
                     ReadI32(out) => *out = v as i32,
@@ -67,7 +67,7 @@ impl SaveIo for World {
                 }
             }
         }
-        0
+        Ok(())
     }
 }
 
@@ -75,24 +75,61 @@ impl SaveIo for World {
 fn pending_replants_keep_order_and_do_not_consume_legacy_world_data() {
     let mut io = World::default();
     let ids = [0x0300_0ab6, 0x8000_0002, 0x0300_0ab6];
-    assert_eq!(write_replants(&mut io, &ids), OK);
+    assert_eq!(write_replants(&mut io, &ids), Ok(()));
     assert_eq!(read_replants(&mut io, (0, 289)), Ok(Vec::new()));
     assert_eq!(io.reads, 0);
     assert_eq!(read_replants(&mut io, (0, 290)), Ok(ids.to_vec()));
     assert!(io.file.is_empty());
-    assert_eq!(write_replants(&mut io, &[]), OK);
+    assert_eq!(write_replants(&mut io, &[]), Ok(()));
     assert_eq!(read_replants(&mut io, (0, 290)), Ok(Vec::new()));
 }
 
 #[test]
 fn a_truncated_or_selection_based_replant_list_never_restores_partial_orders() {
     let mut io = World::default();
-    assert_ne!(write_replants(&mut io, &[u32::MAX]), OK);
+    assert_eq!(write_replants(&mut io, &[u32::MAX]), Err(fs::Error::Failed));
     assert!(io.file.is_empty());
     io.file.extend([2, 17, -1]);
     assert!(read_replants(&mut io, (0, 290)).is_err());
     io.file.extend([2, 17]);
-    assert_eq!(read_replants(&mut io, (0, 290)), Err(2));
+    assert_eq!(read_replants(&mut io, (0, 290)), Err(fs::Error::AlreadyExists));
+}
+
+#[test]
+fn the_rule_header_reads_all_three_fields_before_returning_the_first_error() {
+    for fail_read in 2..=4 {
+        let mut file =
+            World { file: VecDeque::from([1, 42, 12, 1, 0]), fail_read: Some(fail_read), ..Default::default() };
+        assert_eq!(PlayerRules::load(&mut file, true), Err(fs::Error::AlreadyExists));
+        assert_eq!(file.reads, 4);
+    }
+}
+
+#[test]
+fn only_tiles_and_regions_keep_writing_after_an_error_and_keep_the_first_status() {
+    #[derive(Default)]
+    struct Writer(Vec<u32>);
+    impl SaveIo for Writer {
+        fn transfer(&mut self, field: Primitive<'_>) -> fs::Result<()> {
+            let Primitive::WriteU32(word) = field else { panic!("expected a word") };
+            self.0.push(word);
+            match self.0.len() {
+                2 => Err(fs::Error::Other(-27)),
+                3 => Err(fs::Error::NotWritable),
+                _ => Ok(()),
+            }
+        }
+    }
+    for (order, expected) in [
+        (SavedOrder::Tiles(vec![(7, vec![21, 22])]), vec![1, 7, 2, 21, 22]),
+        (SavedOrder::Regions(vec![3, 7, 5, 0]), vec![3, 7, 5, 0]),
+        (SavedOrder::Players(vec![vec![21, 22]]), vec![1, 2]),
+        (SavedOrder::Units { chain: vec![21, 22], steps: Default::default() }, vec![2, 21]),
+    ] {
+        let mut file = Writer::default();
+        assert_eq!(order.write(&mut file), Err(fs::Error::Other(-27)));
+        assert_eq!(file.0, expected);
+    }
 }
 
 impl WorldHost for World {
@@ -102,9 +139,9 @@ impl WorldHost for World {
     fn has(&self, feature: SaveFeature) -> bool {
         Some(feature) <= self.has_upto
     }
-    fn load_part(&mut self, part: WorldPart, _areas: bool, _sim_world: &mut crate::World) -> i32 {
+    fn load_part(&mut self, part: WorldPart, _areas: bool, _sim_world: &mut crate::World) -> fs::Result<()> {
         self.parts.push((true, part));
-        0
+        Ok(())
     }
     fn save_part(&mut self, part: WorldPart, _sim_world: &mut crate::World) {
         self.parts.push((false, part));
@@ -279,7 +316,7 @@ fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
     let ghost = EeUnitsWorldGhost { id: 34, ..Default::default() };
     install_ghost_records(&mut old.destination, vec![ghost]);
     old.file = VecDeque::from([1, 79]);
-    assert_eq!(load_ghosts(&mut old, true, true, sim_world), 2);
+    assert_eq!(load_ghosts(&mut old, true, true, sim_world), Err(fs::Error::AlreadyExists));
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(old.ghost_cleanup_at.is_none());
     // The last field of the first complex ghost is its scale from 0.285.
@@ -290,11 +327,11 @@ fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
     saved.file.pop_back();
     old.file = saved.file;
     old.has_upto = saved.has_upto;
-    assert_eq!(load_ghosts(&mut old, true, true, sim_world), 2);
+    assert_eq!(load_ghosts(&mut old, true, true, sim_world), Err(fs::Error::AlreadyExists));
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(old.ghost_cleanup_at.is_none());
     other.file.push_back(0);
-    assert_eq!(load_ghosts(&mut other, true, true, sim_world), OK);
+    assert_eq!(load_ghosts(&mut other, true, true, sim_world), Ok(()));
     assert_eq!(other.ghost_cleanup_at, Some(0));
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(other.ghost_find(34).is_none());
@@ -356,7 +393,7 @@ fn schedule_restore_validates_the_loaded_roster_before_changing_the_deadline() {
 fn partial_schedule_is_not_queued() {
     let sim_world = &mut crate::World::new();
     let mut w = World { file: VecDeque::from([1, 4500]), fail_read: Some(2), ..Default::default() };
-    assert_ne!(load_ai_schedule(&mut w, sim_world), OK);
+    assert!(load_ai_schedule(&mut w, sim_world).is_err());
     assert!(w.ai_restore.is_none());
 }
 
@@ -391,10 +428,10 @@ fn short_order_sections_stop_before_the_next_field_and_never_publish_partial_ids
     use OrderSection::*;
     for section in [Units, Tiles, Regions, Players] {
         let mut stream = sample();
-        assert_eq!(stream.order(section, sim_world).write(&mut stream), OK);
+        assert_eq!(stream.order(section, sim_world).write(&mut stream), Ok(()));
         for fail_at in 1..=stream.file.len() {
             let mut read = World { file: stream.file.clone(), fail_read: Some(fail_at), ..Default::default() };
-            assert_eq!(section.load(&mut read, sim_world), 2);
+            assert_eq!(section.load(&mut read, sim_world), Err(fs::Error::AlreadyExists));
             assert_eq!(read.reads, fail_at);
             assert!(read.after.is_empty());
         }
@@ -534,7 +571,7 @@ fn the_orders_and_the_terrain_of_one_world_come_back_in_another() {
     for section in [OrderSection::Units, OrderSection::Tiles] {
         assert_ne!(section.capture(&world), section.capture(&saved));
         let mut file = World::default();
-        assert_eq!(section.capture(&saved).write(&mut file), OK);
+        assert_eq!(section.capture(&saved).write(&mut file), Ok(()));
         let pending = section.read(&mut file).unwrap();
         assert!(file.file.is_empty());
         assert!(pending.apply(&mut world).is_none(), "no warning and no last release");

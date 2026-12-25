@@ -10,6 +10,7 @@
 
 use crate::ids::TechnologyId;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_base::fs::ResultCode as _;
 
 use crate::units::save_prim::SaveIo;
 use crate::world::unit_fields::EeUnitsIgnoredTarget;
@@ -92,19 +93,19 @@ struct W<'a, H: Writer> {
 
 impl<H: Writer> W<'_, H> {
     fn long(&mut self, v: i64) -> i32 {
-        self.host.write_long(v as i32)
+        self.host.write_long(v as i32).code()
     }
     fn ulong(&mut self, v: i64) -> i32 {
-        self.host.write_ulong(v as u32)
+        self.host.write_ulong(v as u32).code()
     }
     fn float(&mut self, v: f32) -> i32 {
-        self.host.write_float(v)
+        self.host.write_float(v).code()
     }
     fn bool(&mut self, v: u8) -> i32 {
-        self.host.write_bool(v != 0)
+        self.host.write_bool(v != 0).code()
     }
     fn ushort(&mut self, v: u16) -> i32 {
-        self.host.write_ushort(v)
+        self.host.write_ushort(v).code()
     }
 }
 

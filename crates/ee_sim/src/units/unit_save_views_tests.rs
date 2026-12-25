@@ -120,7 +120,7 @@ fn sections_write_with_the_original_overloads() {
     let view = UnitView::from_world_id(&world, u_id).unwrap();
     let write = |key| {
         let mut tape = Tape::default();
-        assert_eq!(section(&world, &view, key).unwrap().write(&mut tape), 0);
+        assert_eq!(section(&world, &view, key).unwrap().write(&mut tape), Ok(()));
         tape.log
     };
     assert_eq!(write(Collection::HeldUnits), [I32(2), U32(21), U32(22)]);
@@ -134,7 +134,7 @@ fn sections_write_with_the_original_overloads() {
 #[test]
 fn a_failed_write_stops_the_loop() {
     let mut f = Tape { fail_at: Some(2), ..Default::default() };
-    assert_eq!(Section::Longs(vec![1, 2, 3]).write(&mut f), 1);
+    assert_eq!(Section::Longs(vec![1, 2, 3]).write(&mut f), Err(ee_base::fs::Error::Native));
     assert_eq!(f.log, [I32(3), I32(1)]);
 }
 #[test]

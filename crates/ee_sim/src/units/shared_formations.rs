@@ -3,7 +3,7 @@
 //! turns it for the others: a path that arrives later lays out its steps with the last order's facing. A save of
 //! active groups has a copy of the formation for each group, which would part them.
 
-use super::save_prim::SaveIo;
+use super::save_prim::{SaveIo, INVALID_RECORD};
 use super::world_save::player_at;
 use crate::formations::units::{
     formation_dereference_in, formation_fields_in, formation_fields_mut_in, formation_new_in, replace_group_in,
@@ -12,6 +12,7 @@ use crate::formations::units::{
 use crate::formations::FormationKind;
 use crate::ids::GroupId;
 use crate::world::{group::GroupKind, World};
+use ee_base::fs;
 
 const NONE: u32 = u32::MAX;
 
@@ -57,46 +58,42 @@ impl SharedFormations {
         Self { formations, groups }
     }
 
-    pub(super) fn save<F: SaveIo + ?Sized>(&self, file: &mut F) -> i32 {
-        self.write(file).err().unwrap_or(0)
-    }
-
-    fn write<F: SaveIo + ?Sized>(&self, file: &mut F) -> Result<(), i32> {
-        done(file.write_ulong(self.formations.len() as u32))?;
+    pub(super) fn save<F: SaveIo + ?Sized>(&self, file: &mut F) -> fs::Result<()> {
+        file.write_ulong(self.formations.len() as u32)?;
         for f in &self.formations {
-            let f = f.as_ref().ok_or(-1)?;
-            done(file.write_ulong(f.kind as u32))?;
+            let f = f.as_ref().ok_or(INVALID_RECORD)?;
+            file.write_ulong(f.kind as u32)?;
             for &value in f.orientation.iter().flatten().chain(&f.center).chain([&f.heading, &f.min_radius]) {
-                done(file.write_float(value))?;
+                file.write_float(value)?;
             }
-            done(file.write_bool(f.b5c))?;
+            file.write_bool(f.b5c)?;
         }
-        done(file.write_ulong(self.groups.len() as u32))?;
+        file.write_ulong(self.groups.len() as u32)?;
         for groups in &self.groups {
-            done(file.write_ulong(groups.len() as u32))?;
+            file.write_ulong(groups.len() as u32)?;
             for index in groups {
-                done(file.write_ulong(index.unwrap_or(NONE)))?;
+                file.write_ulong(index.unwrap_or(NONE))?;
             }
         }
         Ok(())
     }
 
-    pub(super) fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Self, i32> {
+    pub(super) fn load<F: SaveIo + ?Sized>(file: &mut F) -> fs::Result<Self> {
         let mut state = Self::default();
-        for _ in 0..read_word(file)? {
+        for _ in 0..file.read_word()? {
             let mut f = EeFormationFields::default();
-            let kind = FormationKind::from_id(read_word(file)?);
+            let kind = FormationKind::from_id(file.read_word()?);
             let frame = f.orientation.iter_mut().flatten().chain(&mut f.center);
             for value in frame.chain([&mut f.heading, &mut f.min_radius]) {
-                done(file.read_float(value))?;
+                file.read_float(value)?;
             }
-            done(file.read_bool(&mut f.b5c))?;
+            file.read_bool(&mut f.b5c)?;
             state.formations.push(kind.map(|kind| EeFormationFields { kind, ..f }));
         }
-        for _ in 0..read_word(file)? {
+        for _ in 0..file.read_word()? {
             let mut groups = Vec::new();
-            for _ in 0..read_word(file)? {
-                let index = read_word(file)?;
+            for _ in 0..file.read_word()? {
+                let index = file.read_word()?;
                 groups.push((index != NONE).then_some(index));
             }
             state.groups.push(groups);
@@ -147,18 +144,4 @@ impl SharedFormations {
         }
         complete
     }
-}
-
-fn done(status: i32) -> Result<(), i32> {
-    if status == 0 {
-        Ok(())
-    } else {
-        Err(status)
-    }
-}
-
-fn read_word<F: SaveIo + ?Sized>(file: &mut F) -> Result<u32, i32> {
-    let mut value = 0;
-    done(file.read_ulong(&mut value))?;
-    Ok(value)
 }

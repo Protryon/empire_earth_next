@@ -19,6 +19,7 @@
 use crate::game_ids::ResourceType;
 use crate::ids::PlayerHandle;
 use crate::units::save_prim::SaveIo;
+use ee_base::fs;
 
 /// The 31 series in save order, also the scenario and technology numbers
 /// and the label offsets from string 31200. Zero is a real series.
@@ -314,76 +315,43 @@ impl EeUnitsPlayerStats {
 }
 
 /// `Load` after the name: the end time, the count, each series' maximum, flag (dropped) and points.
-pub fn load(stats: &mut EeUnitsPlayerStats, end_time: &mut u32, prim: &mut impl SaveIo) -> i32 {
-    let mut result = prim.read_ulong(end_time);
-    let mut count: u32 = 0;
-    if result == 0 {
-        result = prim.read_ulong(&mut count);
-    }
-    let mut points: u32 = 0;
+pub fn load(stats: &mut EeUnitsPlayerStats, end_time: &mut u32, prim: &mut impl SaveIo) -> fs::Result<()> {
+    prim.read_ulong(end_time)?;
+    let mut count = 0;
+    prim.read_ulong(&mut count)?;
+    let mut points = 0;
     let mut scratch = Series::default();
-    let mut i: u32 = 0;
-    while i < count && result == 0 {
-        let s = stats.series.get_mut(i as usize).unwrap_or(&mut scratch);
-        result = prim.read_ulong(&mut s.max);
-        if result == 0 {
-            result = prim.read_bool(&mut false);
+    for i in 0..count {
+        let series = stats.series.get_mut(i as usize).unwrap_or(&mut scratch);
+        prim.read_ulong(&mut series.max)?;
+        prim.read_bool(&mut false)?;
+        prim.read_ulong(&mut points)?;
+        if prim.remaining_bytes().is_some_and(|n| points as usize > n / 8) {
+            return Err(fs::Error::Native);
         }
-        if result == 0 {
-            result = prim.read_ulong(&mut points);
+        series.points.resize(points as usize, EeUnitsStatPoint::default());
+        for point in &mut series.points {
+            prim.read_ulong(&mut point.value)?;
+            prim.read_ulong(&mut point.time)?;
         }
-        if result == 0 {
-            if prim.remaining_bytes().is_some_and(|n| points as usize > n / 8) {
-                return 1;
-            }
-            s.points.resize(points as usize, EeUnitsStatPoint::default());
-        }
-        let mut p: u32 = 0;
-        while p < points && result == 0 {
-            let s = stats.series.get_mut(i as usize).unwrap_or(&mut scratch);
-            let mut point = s.points.get(p as usize).copied().unwrap_or_default();
-            result = prim.read_ulong(&mut point.value);
-            if result == 0 {
-                result = prim.read_ulong(&mut point.time);
-            }
-            if let Some(slot) = s.points.get_mut(p as usize) {
-                *slot = point;
-            }
-            p += 1;
-        }
-        i += 1;
     }
-    result
+    Ok(())
 }
 
-/// `Save` after the name: the end time, 31, each series' maximum, flag and points.
-pub fn save(stats: &EeUnitsPlayerStats, end_time: u32, prim: &mut impl SaveIo) -> i32 {
-    let mut result = prim.write_ulong(end_time);
-    if result == 0 {
-        result = prim.write_ulong(Statistic::COUNT as u32);
-    }
-    for s in &stats.series {
-        if result != 0 {
-            break;
-        }
-        result = prim.write_ulong(s.max);
-        if result == 0 {
-            result = prim.write_bool(s.keep);
-        }
-        if result == 0 {
-            result = prim.write_ulong(s.points.len() as u32);
-        }
-        for p in &s.points {
-            if result != 0 {
-                break;
-            }
-            result = prim.write_ulong(p.value);
-            if result == 0 {
-                result = prim.write_ulong(p.time);
-            }
+/// The end time, 31, each series' maximum, flag and points, in save order.
+pub fn save(stats: &EeUnitsPlayerStats, end_time: u32, prim: &mut impl SaveIo) -> fs::Result<()> {
+    prim.write_ulong(end_time)?;
+    prim.write_ulong(Statistic::COUNT as u32)?;
+    for series in &stats.series {
+        prim.write_ulong(series.max)?;
+        prim.write_bool(series.keep)?;
+        prim.write_ulong(series.points.len() as u32)?;
+        for point in &series.points {
+            prim.write_ulong(point.value)?;
+            prim.write_ulong(point.time)?;
         }
     }
-    result
+    Ok(())
 }
 
 /// One resource transfer, recorded separately for the sender and recipient.

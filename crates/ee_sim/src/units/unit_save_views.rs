@@ -5,6 +5,7 @@ use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_save::*;
 use crate::world::view::UnitView;
+use ee_base::fs;
 
 /// `(unsigned long)-1`, the original's "no unit" id
 const NONE: u32 = u32::MAX;
@@ -144,68 +145,45 @@ pub(super) fn section(world: &crate::World, u: &UnitView<'_>, index: Collection)
     })
 }
 impl Section {
-    pub(super) fn write(self, file: &mut impl SaveIo) -> i32 {
+    pub(super) fn write(self, file: &mut impl SaveIo) -> fs::Result<()> {
         match self {
-            Section::Ids(v) => {
-                let mut r = file.write_long(v.len() as i32);
-                for id in v {
-                    if r != 0 {
-                        break;
-                    }
-                    r = file.write_ulong(id);
+            Section::Ids(ids) => {
+                file.write_long(ids.len() as i32)?;
+                for id in ids {
+                    file.write_ulong(id)?;
                 }
-                r
             }
-            Section::Longs(v) => {
-                let mut r = file.write_long(v.len() as i32);
-                for x in v {
-                    if r != 0 {
-                        break;
-                    }
-                    r = file.write_long(x as i32);
+            Section::Longs(values) => {
+                file.write_long(values.len() as i32)?;
+                for value in values {
+                    file.write_long(value as i32)?;
                 }
-                r
             }
-            Section::BuildQueue(v) => {
-                let mut r = file.write_long(v.len() as i32);
-                for (tech, flag) in v {
-                    if r != 0 {
-                        break;
-                    }
-                    r = file.write_long(tech as i32);
-                    if r == 0 {
-                        // `unsigned long theSecond = flag` (a long)
-                        r = file.write_ulong(flag as u32);
-                    }
+            Section::BuildQueue(entries) => {
+                file.write_long(entries.len() as i32)?;
+                for (tech, flag) in entries {
+                    file.write_long(tech as i32)?;
+                    file.write_ulong(flag as u32)?;
                 }
-                r
             }
-            Section::Tiles(v) => {
-                let mut r = file.write_ulong(v.len() as u32);
-                for (x, y) in v {
-                    if r != 0 {
-                        break;
-                    }
-                    r = file.write_long(x as i32);
-                    if r == 0 {
-                        r = file.write_long(y as i32);
-                    }
+            Section::Tiles(tiles) => {
+                file.write_ulong(tiles.len() as u32)?;
+                for (x, y) in tiles {
+                    file.write_long(x as i32)?;
+                    file.write_long(y as i32)?;
                 }
-                r
             }
-            Section::Contacts(count, v) => {
-                let mut r = file.write_ulong(count as u32);
-                for id in v {
-                    if r != 0 {
-                        break;
-                    }
-                    r = file.write_ulong(id);
+            Section::Contacts(count, ids) => {
+                file.write_ulong(count as u32)?;
+                for id in ids {
+                    file.write_ulong(id)?;
                 }
-                r
             }
         }
+        Ok(())
     }
 }
+
 #[cfg(test)]
 #[path = "unit_save_views_tests.rs"]
 mod tests;

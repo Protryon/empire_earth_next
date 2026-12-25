@@ -1,7 +1,7 @@
 //! Standalone checkpoints resume a live controller between turns. Keep
 //! deadlines absolute and retain initialized rules which native load takes
 //! from the current database. The roster owns the seat and population data.
-use super::{EeCpFields, Prim, SaveFile, FAILED, OK};
+use super::{EeCpFields, Prim, SaveFile, OK};
 use crate::ids::ClassId;
 use crate::units::save_prim::{NativeFields, Primitive, SaveIo};
 
@@ -42,15 +42,15 @@ macro_rules! copy {
 struct Bytes(Vec<u8>);
 
 impl SaveIo for Bytes {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         match field {
             Primitive::WriteU32(v) => self.0.extend(v.to_le_bytes()),
             Primitive::WriteI32(v) => self.0.extend(v.to_le_bytes()),
             Primitive::WriteF32(v) if v.is_finite() => self.0.extend(v.to_le_bytes()),
             Primitive::WriteBool(v) => self.0.push(v.into()),
-            _ => return FAILED,
+            _ => return Err(ee_base::fs::Error::Failed),
         }
-        OK
+        Ok(())
     }
 }
 

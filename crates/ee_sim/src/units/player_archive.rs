@@ -197,10 +197,10 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
         members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Events, true)
     }
     fn load_offmap(&mut self, _index: u32, record: &mut EeUnitsOffMapInfo) -> i32 {
-        off_map_load(record, self.file.file)
+        off_map_load(record, self.file.file).code()
     }
     fn save_offmap(&mut self, record: EeUnitsOffMapInfo, id: u32) -> i32 {
-        off_map_save_id(&record, id, self.file.file)
+        off_map_save_id(&record, id, self.file.file).code()
     }
     fn load_upgrade(&mut self, index: u32) -> i32 {
         UpgradeRecord {
@@ -296,7 +296,7 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
         if status != OK {
             return status;
         }
-        load_list(&mut entry.1, self.file.file)
+        load_list(&mut entry.1, self.file.file).code()
     }
     fn queue_len(&mut self) -> u32 {
         self.queued.map.len() as u32
@@ -307,6 +307,6 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
     }
     fn save_queue_list(&mut self, index: u32) -> i32 {
         let (_, entry) = self.queued.map.iter().nth(index as usize).expect("queued item");
-        save_list(&entry.1, self.file.file)
+        save_list(&entry.1, self.file.file).code()
     }
 }

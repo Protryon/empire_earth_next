@@ -21,20 +21,19 @@ struct World {
 struct NoFile;
 
 impl SaveIo for NoFile {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         match field {
-            Primitive::ReadI32(_) => 7,
+            Primitive::ReadI32(_) => ee_base::fs::Error::check(7),
             _ => panic!("unexpected town field"),
         }
     }
 }
 impl FilePrims for NoFile {
-    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
-        *read = data.len() as u32;
-        0
+    fn read_bytes(&mut self, data: &mut [u8]) -> ee_base::fs::Result<usize> {
+        Ok(data.len())
     }
-    fn write_bytes(&mut self, _: &[u8], _: &mut u32) -> i32 {
-        0
+    fn write_bytes(&mut self, _: &[u8]) -> ee_base::fs::Result<usize> {
+        Ok(0)
     }
 }
 
@@ -154,10 +153,8 @@ fn the_order_is_the_slots_and_the_primitives_are_the_file() {
     let mut s = TownSplit::new(&mut w);
     s.reorder(PlayerId::GAIA, &[2, 0]);
     assert_eq!(s.h.towns, town_slots([0x30, 0x10]));
-    assert_eq!(s.read_long(&mut 0), 7);
-    let mut read = 0;
-    assert_eq!(s.read_bytes(&mut [0; 4], &mut read), 0);
-    assert_eq!(read, 4);
+    assert_eq!(s.read_long(&mut 0), Err(ee_base::fs::Error::NoMoreFiles));
+    assert_eq!(s.read_bytes(&mut [0; 4]), Ok(4));
 }
 
 #[test]

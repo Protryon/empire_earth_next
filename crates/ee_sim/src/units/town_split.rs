@@ -83,17 +83,17 @@ impl<H: TownSplitHost> TownSplit<H> {
 }
 #[cfg(test)]
 impl<H: TownSplitHost> SaveIo for TownSplit<H> {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         self.h.file().transfer(field)
     }
 }
 #[cfg(test)]
 impl<H: TownSplitHost> FilePrims for TownSplit<H> {
-    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
-        self.h.file().read_bytes(data, read)
+    fn read_bytes(&mut self, data: &mut [u8]) -> ee_base::fs::Result<usize> {
+        self.h.file().read_bytes(data)
     }
-    fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32 {
-        self.h.file().write_bytes(data, written)
+    fn write_bytes(&mut self, data: &[u8]) -> ee_base::fs::Result<usize> {
+        self.h.file().write_bytes(data)
     }
 }
 #[cfg(test)]

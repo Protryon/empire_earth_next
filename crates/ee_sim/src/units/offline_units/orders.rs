@@ -90,14 +90,13 @@ impl Orders {
         file.write_u8(u8::from(self.points.is_some()) | u8::from(self.path_done) << 1 | u8::from(self.arrived) << 2)?;
         let mut writer = Writer(file);
         if let Some(points) = &self.points {
-            let status = dop_save::waypoints(&mut writer, points.len(), |writer, index| {
+            dop_save::waypoints(&mut writer, points.len(), |writer, index| {
                 let point = points[index];
                 let [x, y, z] = point.location;
-                (point_3d_save(&Ge3DPoint { x, y, z }, writer.0).code(), point)
-            });
-            if status != 0 {
-                return Err(Error::Failed);
-            }
+                point_3d_save(&Ge3DPoint { x, y, z }, writer.0)?;
+                Ok(point)
+            })
+            .map_err(|_| Error::Failed)?;
         }
         let mut queues = dop_save::queues(&mut writer, self.timers.len()).map_err(|_| Error::Failed)?;
         match queues.advance(&mut writer, |index| EeUnitsGoalQueue { timer: self.timers[index], ..Default::default() })
@@ -156,14 +155,13 @@ impl Orders {
 /// Use the unit save routines for the waypoint deque and queue slots.
 struct Writer<'a>(&'a mut MemoryBuffer);
 impl SaveIo for Writer<'_> {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         match field {
             Primitive::WriteI32(v) => self.0.write_i32(v),
             Primitive::WriteF32(v) => self.0.write_f32(v),
             Primitive::WriteU32(v) => self.0.write_u32(v),
             _ => Err(Error::Failed),
         }
-        .code()
     }
 }
 impl QueueWriter for Writer<'_> {

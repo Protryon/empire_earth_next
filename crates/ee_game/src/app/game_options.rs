@@ -8,6 +8,7 @@
 //! [`EeAppOptionsLimits`] record filled from gameoptions.yaml and the tables.
 
 use crate::app::save_io::{LoadHost, SaveHost, Text};
+use ee_base::fs;
 use ee_sim::ai::seat::ComputerEngine;
 
 /// The records (ee_sim app options_fields.rs: the world's views read them too).
@@ -46,8 +47,6 @@ pub struct EeAppOptionsLimits {
     /// `EECPEngineChoiceCount()`
     pub engine_choices: u32,
 }
-
-const OK: i32 = 0;
 
 /// The options' constructor (`EEGameOptions()`): random epochs, the rules' map size, wonders and speed, unit limit 50.
 pub fn options_default(l: &EeAppOptionsLimits) -> EeAppOptionsFields {
@@ -137,8 +136,22 @@ pub fn set_defaults(o: &mut EeAppOptionsFields, l: &EeAppOptionsLimits, preferre
     }
 }
 
-/// `EEGameOptionsPlayer::Load`: the slot's fields in file order, the engine choice from 0.251 (renumbered in 0.253),
-/// the loaded type remembered; the first read error.
+/// The slot's fields up to the versioned engine choice.
+fn load_slot<H: LoadHost + ?Sized>(h: &mut H, p: &mut EeAppOptionsPlayerFields, slot: usize) -> fs::Result<()> {
+    h.read_ulong(&mut p.kind)?;
+    h.load_text(Text::Slot(slot))?;
+    h.read_float(&mut p.ping)?;
+    h.read_ulong(&mut p.slot)?;
+    h.read_ulong(&mut p.color)?;
+    h.read_ulong(&mut p.team)?;
+    h.read_ulong(&mut p.starting_citizens)?;
+    h.read_bool(&mut p.is_local)?;
+    h.read_bool(&mut p.is_ready)?;
+    h.read_bool(&mut p.b36)
+}
+
+/// The engine choice follows the slot from 0.251 and changed numbers in 0.253.
+/// Set the transient lobby defaults and remember the kind even on a short read.
 pub fn load_player<H: LoadHost + ?Sized>(
     h: &mut H,
     p: &mut EeAppOptionsPlayerFields,
@@ -146,41 +159,15 @@ pub fn load_player<H: LoadHost + ?Sized>(
     major: u32,
     minor: u32,
     l: &EeAppOptionsLimits,
-) -> i32 {
-    let mut r = h.read_ulong(&mut p.kind);
-    if r == OK {
-        r = h.load_text(Text::Slot(slot));
-    }
-    if r == OK {
-        r = h.read_float(&mut p.ping);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut p.slot);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut p.color);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut p.team);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut p.starting_citizens);
-    }
-    if r == OK {
-        r = h.read_bool(&mut p.is_local);
-    }
-    if r == OK {
-        r = h.read_bool(&mut p.is_ready);
-    }
-    if r == OK {
-        r = h.read_bool(&mut p.b36);
-    }
-    // Lobby choices are transient. A saved computer carries its own difficulty in the player archive.
+) -> fs::Result<()> {
+    let result = load_slot(h, p, slot);
+    p.loaded_type = p.kind as i32;
     p.computer_difficulty = None;
     p.engine = ComputerEngine::Classic;
-    if r == OK && (major > 0 || minor >= 251) {
+    result?;
+    if major > 0 || minor >= 251 {
         let mut number = ComputerEngine::Classic.number();
-        r = h.read_ulong(&mut number);
+        let engine = h.read_ulong(&mut number);
         if major == 0 && minor < 253 {
             // the first AI came before Random then
             let renumbered = match number {
@@ -191,34 +178,23 @@ pub fn load_player<H: LoadHost + ?Sized>(
             number = renumbered.number();
         }
         p.engine = ComputerEngine::among(number, l.engine_choices);
+        engine?;
     }
-    p.loaded_type = p.kind as i32;
-    r
+    Ok(())
 }
 
-/// `EEGameOptionsPlayer::Save`; the first write error.
-pub fn save_player<H: SaveHost + ?Sized>(h: &mut H, p: &EeAppOptionsPlayerFields, slot: usize) -> i32 {
-    let mut r = h.write_ulong(p.kind);
-    if r == OK {
-        r = h.save_text(Text::Slot(slot));
-    }
-    let steps: [&dyn Fn(&mut H) -> i32; 9] = [
-        &|h| h.write_float(p.ping),
-        &|h| h.write_ulong(p.slot),
-        &|h| h.write_ulong(p.color),
-        &|h| h.write_ulong(p.team),
-        &|h| h.write_ulong(p.starting_citizens),
-        &|h| h.write_bool(p.is_local),
-        &|h| h.write_bool(p.is_ready),
-        &|h| h.write_bool(p.b36),
-        &|h| h.write_ulong(p.engine.number()),
-    ];
-    for step in steps {
-        if r == OK {
-            r = step(h);
-        }
-    }
-    r
+pub fn save_player<H: SaveHost + ?Sized>(h: &mut H, p: &EeAppOptionsPlayerFields, slot: usize) -> fs::Result<()> {
+    h.write_ulong(p.kind)?;
+    h.save_text(Text::Slot(slot))?;
+    h.write_float(p.ping)?;
+    h.write_ulong(p.slot)?;
+    h.write_ulong(p.color)?;
+    h.write_ulong(p.team)?;
+    h.write_ulong(p.starting_citizens)?;
+    h.write_bool(p.is_local)?;
+    h.write_bool(p.is_ready)?;
+    h.write_bool(p.b36)?;
+    h.write_ulong(p.engine.number())
 }
 
 /// `EEGameOptions::Load`: the sixteen slots, then the options in file order (saves before 0.200 lack the map name);
@@ -230,47 +206,42 @@ pub fn load<H: LoadHost + ?Sized>(
     major: u32,
     minor: u32,
     l: &EeAppOptionsLimits,
-) -> i32 {
-    let mut r = OK;
+) -> fs::Result<()> {
+    // Old games have no difficulty lock. The variant is validated after
+    // any amount of input, including a failure in an earlier slot.
+    o.lock_difficulty = false;
+    let result = load_options(h, o, players, major, minor, l);
+    if o.variant >= l.variants || !h.variant_known(o.variant) {
+        o.variant = 0;
+    }
+    result
+}
+
+fn load_options<H: LoadHost + ?Sized>(
+    h: &mut H,
+    o: &mut EeAppOptionsFields,
+    players: &mut [EeAppOptionsPlayerFields],
+    major: u32,
+    minor: u32,
+    l: &EeAppOptionsLimits,
+) -> fs::Result<()> {
     for (i, p) in players.iter_mut().enumerate() {
-        if r != OK {
-            break;
-        }
-        r = load_player(h, p, i, major, minor, l);
+        load_player(h, p, i, major, minor, l)?;
     }
-    if r == OK {
-        r = h.read_ulong(&mut o.game_speed);
+    h.read_ulong(&mut o.game_speed)?;
+    h.read_ulong(&mut o.load_type)?;
+    h.read_ulong(&mut o.variant)?;
+    h.read_ulong(&mut o.map_size)?;
+    h.read_long(&mut o.epoch_start)?;
+    h.read_long(&mut o.epoch_end)?;
+    let resources = h.read_ulong(&mut o.resources);
+    if o.resources >= l.resource_levels {
+        o.resources = 0;
     }
-    if r == OK {
-        r = h.read_ulong(&mut o.load_type);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut o.variant);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut o.map_size);
-    }
-    if r == OK {
-        r = h.read_long(&mut o.epoch_start);
-    }
-    if r == OK {
-        r = h.read_long(&mut o.epoch_end);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut o.resources);
-        if o.resources >= l.resource_levels {
-            o.resources = 0;
-        }
-    }
-    if r == OK {
-        r = h.read_ulong(&mut o.unit_limit);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut o.wonders_for_victory);
-    }
-    if r == OK {
-        r = h.read_ulong(&mut o.difficulty);
-    }
+    resources?;
+    h.read_ulong(&mut o.unit_limit)?;
+    h.read_ulong(&mut o.wonders_for_victory)?;
+    h.read_ulong(&mut o.difficulty)?;
     for v in [
         &mut o.victory,
         &mut o.lock_teams,
@@ -281,78 +252,52 @@ pub fn load<H: LoadHost + ?Sized>(
         &mut o.allow_custom_civs,
         &mut o.is_multiplayer,
     ] {
-        if r == OK {
-            r = h.read_bool(v);
-        }
+        h.read_bool(v)?;
     }
-    if r == OK {
-        r = h.load_text(Text::Campaign);
+    h.load_text(Text::Campaign)?;
+    h.load_text(Text::Scenario)?;
+    h.read_ulong(&mut o.campaign_checksum)?;
+    h.read_bool(&mut o.is_scenario_game)?;
+    if major > 0 || minor >= 200 {
+        h.load_text(Text::MapName)?;
     }
-    if r == OK {
-        r = h.load_text(Text::Scenario);
+    if ee_sim::save_versions::EESaveHasLockDifficulty(major, minor) {
+        h.read_bool(&mut o.lock_difficulty)?;
     }
-    if r == OK {
-        r = h.read_ulong(&mut o.campaign_checksum);
-    }
-    if r == OK {
-        r = h.read_bool(&mut o.is_scenario_game);
-    }
-    if r == OK && !(major == 0 && minor < 200) {
-        r = h.load_text(Text::MapName);
-    }
-    // port: Lock Difficulty from 0.287 (an older save's game had none: off)
-    o.lock_difficulty = false;
-    if r == OK && ee_sim::save_versions::EESaveHasLockDifficulty(major, minor) {
-        r = h.read_bool(&mut o.lock_difficulty);
-    }
-    #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
-    let variant = o.variant as u32;
-    if o.variant >= l.variants || !h.variant_known(variant) {
-        o.variant = 0;
-    }
-    r
+    Ok(())
 }
 
 /// `EEGameOptions::Save`: the sixteen slots, then the options (the port's Lock Difficulty last); the first write error.
-pub fn save<H: SaveHost + ?Sized>(h: &mut H, o: &EeAppOptionsFields, players: &[EeAppOptionsPlayerFields]) -> i32 {
-    let mut r = OK;
+pub fn save<H: SaveHost + ?Sized>(
+    h: &mut H,
+    o: &EeAppOptionsFields,
+    players: &[EeAppOptionsPlayerFields],
+) -> fs::Result<()> {
     for (i, p) in players.iter().enumerate() {
-        if r != OK {
-            break;
-        }
-        r = save_player(h, p, i);
+        save_player(h, p, i)?;
     }
-    let steps: [&dyn Fn(&mut H) -> i32; 24] = [
-        &|h| h.write_ulong(o.game_speed),
-        &|h| h.write_ulong(o.load_type),
-        &|h| h.write_ulong(o.variant),
-        &|h| h.write_ulong(o.map_size),
-        &|h| h.write_long(o.epoch_start),
-        &|h| h.write_long(o.epoch_end),
-        &|h| h.write_ulong(o.resources),
-        &|h| h.write_ulong(o.unit_limit),
-        &|h| h.write_ulong(o.wonders_for_victory),
-        &|h| h.write_ulong(o.difficulty),
-        &|h| h.write_bool(o.victory),
-        &|h| h.write_bool(o.lock_teams),
-        &|h| h.write_bool(o.lock_speed),
-        &|h| h.write_bool(o.reveal_map),
-        &|h| h.write_bool(o.cheat_codes),
-        &|h| h.write_bool(o.record_games),
-        &|h| h.write_bool(o.allow_custom_civs),
-        &|h| h.write_bool(o.is_multiplayer),
-        &|h| h.save_text(Text::Campaign),
-        &|h| h.save_text(Text::Scenario),
-        &|h| h.write_ulong(o.campaign_checksum),
-        &|h| h.write_bool(o.is_scenario_game),
-        &|h| h.save_text(Text::MapName),
-        // port: from 0.287
-        &|h| h.write_bool(o.lock_difficulty),
-    ];
-    for step in steps {
-        if r == OK {
-            r = step(h);
-        }
-    }
-    r
+    h.write_ulong(o.game_speed)?;
+    h.write_ulong(o.load_type)?;
+    h.write_ulong(o.variant)?;
+    h.write_ulong(o.map_size)?;
+    h.write_long(o.epoch_start)?;
+    h.write_long(o.epoch_end)?;
+    h.write_ulong(o.resources)?;
+    h.write_ulong(o.unit_limit)?;
+    h.write_ulong(o.wonders_for_victory)?;
+    h.write_ulong(o.difficulty)?;
+    h.write_bool(o.victory)?;
+    h.write_bool(o.lock_teams)?;
+    h.write_bool(o.lock_speed)?;
+    h.write_bool(o.reveal_map)?;
+    h.write_bool(o.cheat_codes)?;
+    h.write_bool(o.record_games)?;
+    h.write_bool(o.allow_custom_civs)?;
+    h.write_bool(o.is_multiplayer)?;
+    h.save_text(Text::Campaign)?;
+    h.save_text(Text::Scenario)?;
+    h.write_ulong(o.campaign_checksum)?;
+    h.write_bool(o.is_scenario_game)?;
+    h.save_text(Text::MapName)?;
+    h.write_bool(o.lock_difficulty)
 }

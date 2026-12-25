@@ -20,6 +20,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::PlayerHandle;
+use ee_base::fs;
 use std::collections::VecDeque;
 
 use crate::units::save_prim::SaveIo;
@@ -386,89 +387,50 @@ impl EeUnitsPlayerEvents {
 }
 
 /// `EEPPlayerEvent::Load`: the source, type, time, flag, location and text, each read stopping at the first error.
-pub(super) fn load_event(e: &mut EeUnitsPlayerEvent, prim: &mut impl SaveIo) -> i32 {
-    let (mut x, mut y): (i32, i32) = (0, 0);
-    let mut r = prim.read_long(&mut x);
-    if r != 0 {
-        return r;
-    }
-    r = prim.read_long(&mut y);
+pub(super) fn load_event(e: &mut EeUnitsPlayerEvent, prim: &mut impl SaveIo) -> fs::Result<()> {
+    let (mut x, mut y) = (0, 0);
+    // The second coordinate publishes the pair even on failure. The
+    // location starts with the source as its seed.
+    prim.read_long(&mut x)?;
+    let source = prim.read_long(&mut y);
     (e.source_x, e.source_y) = (x, y);
-    if r != 0 {
-        return r;
-    }
-    r = prim.read_long(&mut e.kind);
-    if r != 0 {
-        return r;
-    }
-    r = prim.read_float(&mut e.time);
-    if r != 0 {
-        return r;
-    }
-    r = prim.read_bool(&mut e.active);
-    if r != 0 {
-        return r;
-    }
-    r = prim.read_long(&mut x);
-    if r != 0 {
-        return r;
-    }
-    r = prim.read_long(&mut y);
+    source?;
+    prim.read_long(&mut e.kind)?;
+    prim.read_float(&mut e.time)?;
+    prim.read_bool(&mut e.active)?;
+    prim.read_long(&mut x)?;
+    let location = prim.read_long(&mut y);
     (e.x, e.y) = (x, y);
-    if r == 0 {
-        r = prim.read_long(&mut e.text);
-    }
-    r
+    location?;
+    prim.read_long(&mut e.text)
 }
 
-/// `EEPPlayerEventList::Load`: the count, then each event, up to the first read error.
-pub fn load(list: &mut EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
+/// Append only fully read events. Keep that prefix on a failed read.
+pub fn load(list: &mut EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> fs::Result<()> {
     let mut count = 0;
-    let mut r = prim.read_ulong(&mut count);
+    prim.read_ulong(&mut count)?;
     for _ in 0..count {
-        if r != 0 {
-            break;
-        }
-        let mut e = EeUnitsPlayerEvent::default();
-        r = load_event(&mut e, prim);
-        if r == 0 {
-            list.push_loaded(e);
-        }
+        let mut event = EeUnitsPlayerEvent::default();
+        load_event(&mut event, prim)?;
+        list.push_loaded(event);
     }
-    r
+    Ok(())
 }
 
-/// `EEPPlayerEventList::Save`: the count, then each event's words until a write fails.
-pub fn save(list: &EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
-    let mut r = prim.write_ulong(list.events.len() as u32);
+/// The count, then each event's words until a write fails.
+pub fn save(list: &EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> fs::Result<()> {
+    prim.write_ulong(list.events.len() as u32)?;
     for (_, e) in &list.events {
-        if r != 0 {
-            break;
-        }
-        r = prim.write_long(e.source_x);
-        if r == 0 {
-            r = prim.write_long(e.source_y);
-        }
-        if r == 0 {
-            r = prim.write_long(e.kind);
-        }
-        if r == 0 {
-            r = prim.write_float(e.time);
-        }
-        if r == 0 {
-            r = prim.write_bool(e.active);
-        }
-        if r == 0 {
-            r = prim.write_long(e.x);
-        }
-        if r == 0 {
-            r = prim.write_long(e.y);
-        }
-        if r == 0 {
-            r = prim.write_long(e.text);
-        }
+        prim.write_long(e.source_x)?;
+        prim.write_long(e.source_y)?;
+        prim.write_long(e.kind)?;
+        prim.write_float(e.time)?;
+        prim.write_bool(e.active)?;
+        prim.write_long(e.x)?;
+        prim.write_long(e.y)?;
+        prim.write_long(e.text)?;
     }
-    r
+    Ok(())
 }
 
 /// The list retains its playback identity while outside the world during delivery.
@@ -966,8 +928,13 @@ pub fn events_next(events: &mut EeUnitsPlayerEvents) -> Option<[i32; 2]> {
         .filter(|tile| !tile.contains(&crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP))
 }
 
-pub fn events_file(list: &mut EeUnitsPlayerEventList, prim: &mut impl SaveIo, save_it: bool) -> i32 {
-    list.events.as_deref_mut().map_or(0, |events| if save_it { save(events, prim) } else { load(events, prim) })
+pub fn events_file(list: &mut EeUnitsPlayerEventList, prim: &mut impl SaveIo, save_it: bool) -> fs::Result<()> {
+    let Some(events) = list.events.as_deref_mut() else { return Ok(()) };
+    if save_it {
+        save(events, prim)
+    } else {
+        load(events, prim)
+    }
 }
 
 /// TEST ONLY: the capture's digest of the list ([`EeUnitsPlayerEvents::digest`]).

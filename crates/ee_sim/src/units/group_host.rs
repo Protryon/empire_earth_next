@@ -442,14 +442,14 @@ mod live {
                 self.file.remaining_bytes()
             }
 
-            fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
                 self.file.transfer(field)
             }
         }
 
         impl FileOut for SaveFile<'_> {
             fn put(&mut self, item: Item) {
-                match item {
+                let _ = match item {
                     Item::I32(v) => self.write_long(v),
                     Item::U32(v) => self.write_ulong(v),
                     Item::Bool(v) => self.write_bool(v),
@@ -460,27 +460,21 @@ mod live {
         impl FileIn for SaveFile<'_> {
             fn u32(&mut self) -> Result<u32, i32> {
                 let mut v = Default::default();
-                match self.read_ulong(&mut v) {
-                    0 => Ok(v),
-                    error => Err(error),
-                }
+                self.read_ulong(&mut v).map_err(ee_base::fs::Error::code)?;
+                Ok(v)
             }
             fn i32(&mut self) -> Result<i32, i32> {
                 let mut v = Default::default();
-                match self.read_long(&mut v) {
-                    0 => Ok(v),
-                    error => Err(error),
-                }
+                self.read_long(&mut v).map_err(ee_base::fs::Error::code)?;
+                Ok(v)
             }
             fn u16(&mut self) -> Result<u16, i32> {
                 unreachable!("not in a request's record")
             }
             fn bool(&mut self) -> Result<bool, i32> {
                 let mut v = Default::default();
-                match self.read_bool(&mut v) {
-                    0 => Ok(v),
-                    error => Err(error),
-                }
+                self.read_bool(&mut v).map_err(ee_base::fs::Error::code)?;
+                Ok(v)
             }
             fn f32(&mut self) -> Result<f32, i32> {
                 unreachable!("not in a request's record")
@@ -511,7 +505,7 @@ mod live {
         }
 
         /// Decode a complete active-group section before touching the destination.
-        pub fn read_active_groups(file: &mut ee_base::fs::GameFile) -> Result<Vec<Vec<go::SavedGroup>>, i32> {
+        pub fn read_active_groups(file: &mut ee_base::fs::GameFile) -> ee_base::fs::Result<Vec<Vec<go::SavedGroup>>> {
             go::load_all(&mut SaveFile { file })
         }
 

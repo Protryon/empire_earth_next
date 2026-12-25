@@ -412,7 +412,7 @@ pub fn load(
     major: u32,
     minor: u32,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> ee_base::fs::Result<()> {
     let mut c = context(owner, map, file, major, minor);
     map_load(&mut c, major, minor, sim_world)
 }
@@ -425,7 +425,7 @@ pub fn save(
     major: u32,
     minor: u32,
     sim_world: &ee_sim::World,
-) -> i32 {
+) -> ee_base::fs::Result<()> {
     let mut c = context(owner, map, file, major, minor);
     map_save(&mut c, sim_world)
 }
@@ -435,7 +435,7 @@ impl ee_sim::units::save_prim::SaveIo for MapTransfer<'_> {
         ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
     }
 
-    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
         ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
 }

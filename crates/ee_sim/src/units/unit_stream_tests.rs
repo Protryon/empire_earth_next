@@ -22,14 +22,14 @@ impl Tape {
     }
 }
 impl SaveIo for Tape {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-        self.write(match field {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
+        ee_base::fs::Error::check(self.write(match field {
             Primitive::WriteI32(v) => Field::I32(v),
             Primitive::WriteU32(v) => Field::U32(v),
             Primitive::WriteU16(v) => Field::U16(v),
             Primitive::WriteBool(v) => Field::Bool(v),
             Primitive::WriteF32(v) => Field::F32(v),
             unexpected => panic!("unexpected read {unexpected:?}"),
-        })
+        }))
     }
 }

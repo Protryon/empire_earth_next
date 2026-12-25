@@ -197,17 +197,17 @@ fn a_save_loads_back_equal() {
     l.add(&mut h, (1, 2), (3, 4), 1, -1, true);
     l.add(&mut h, (5, 6), NONE, 2, 77, true);
     let mut f = File::default();
-    assert_eq!(save(&l, &mut f), 0);
+    assert_eq!(save(&l, &mut f), Ok(()));
     assert_eq!(f.words.len(), 1 + 2 * 8);
     let mut m = EeUnitsPlayerEvents::default();
-    assert_eq!(load(&mut m, &mut f), 0);
+    assert_eq!(load(&mut m, &mut f), Ok(()));
     let a: Vec<_> = l.events.iter().map(|x| x.1).collect();
     let b: Vec<_> = m.events.iter().map(|x| x.1).collect();
     assert_eq!(a, b);
     // a short file is an error, and the event that it does not hold is left out
     let mut g = File { words: vec![1, 9, 8, 1], at: 0 };
     let mut n = EeUnitsPlayerEvents::default();
-    assert_eq!(load(&mut n, &mut g), 5);
+    assert_eq!(load(&mut n, &mut g), Err(ee_base::fs::Error::AlreadyOpen));
     assert!(n.events.is_empty());
 }
 

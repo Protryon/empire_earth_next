@@ -8,15 +8,11 @@ pub(super) fn load_ghosts<H: WorldHost + ?Sized>(
     has_resources: bool,
     has_kinds: bool,
     sim_world: &mut crate::World,
-) -> i32 {
+) -> fs::Result<()> {
     let has_scale = h.has(SaveFeature::GhostScale);
-    match read_ghosts(h, has_resources, has_kinds, has_scale) {
-        Ok(records) => {
-            h.install_ghosts(records, sim_world);
-            OK
-        }
-        Err(code) => code,
-    }
+    let records = read_ghosts(h, has_resources, has_kinds, has_scale)?;
+    h.install_ghosts(records, sim_world);
+    Ok(())
 }
 
 pub(super) fn read_ghosts(
@@ -24,90 +20,62 @@ pub(super) fn read_ghosts(
     has_resources: bool,
     has_kinds: bool,
     has_scale: bool,
-) -> Result<Vec<EeUnitsWorldGhost>, i32> {
+) -> fs::Result<Vec<EeUnitsWorldGhost>> {
     let mut records = Vec::new();
-    let mut count: u32 = 0;
-    let mut result = h.read_ulong(&mut count);
-    let mut i: u32 = 0;
-    while i < count && result == OK {
+    for _ in 0..h.read_word()? {
         let mut g = EeUnitsWorldGhost::default();
-        result = h.read_ulong(&mut g.id);
-        if result == OK {
-            let mut unit_type = 0;
-            result = h.read_ulong(&mut unit_type);
-            g.unit_type = ClassId::from_record(unit_type as i32);
-        }
-        if result == OK {
-            result = h.read_ulong(&mut g.player);
-        }
-        if result == OK {
-            result = h.read_long(&mut g.hit_points);
-        }
-        if result == OK {
-            result = h.read_long(&mut g.tile_x);
-        }
-        if result == OK {
-            result = h.read_long(&mut g.tile_y);
-        }
-        if result == OK {
-            result = h.read_bool(&mut g.is_built);
-        }
-        for r in 0..4 {
-            for c in 0..4 {
-                if result == OK {
-                    result = h.read_float(&mut g.placement[r][c]);
-                }
-            }
+        h.read_ulong(&mut g.id)?;
+        g.unit_type = ClassId::from_record(h.read_word()? as i32);
+        h.read_ulong(&mut g.player)?;
+        h.read_long(&mut g.hit_points)?;
+        h.read_long(&mut g.tile_x)?;
+        h.read_long(&mut g.tile_y)?;
+        h.read_bool(&mut g.is_built)?;
+        for value in g.placement.iter_mut().flatten() {
+            h.read_float(value)?;
         }
         g.resource_type = u32::MAX;
-        if has_resources && result == OK {
-            result = h.read_ulong(&mut g.resource_type);
-            if result == OK {
-                result = h.read_long(&mut g.resource_amount);
-            }
+        if has_resources {
+            h.read_ulong(&mut g.resource_type)?;
+            h.read_long(&mut g.resource_amount)?;
         }
         g.is_complex = true;
-        if has_kinds && result == OK {
-            result = h.read_bool(&mut g.is_complex);
+        if has_kinds {
+            h.read_bool(&mut g.is_complex)?;
         }
-        if has_scale && g.is_complex && result == OK {
+        if has_scale && g.is_complex {
             let mut scale = 0.;
-            result = h.read_float(&mut scale);
+            h.read_float(&mut scale)?;
             g.model_scale = Some(scale);
         }
         records.push(g);
-        i += 1;
     }
-    if result == OK {
-        Ok(records)
-    } else {
-        Err(result)
-    }
+    Ok(records)
 }
 
 /// `SaveGhosts`: each unit's record (a simple unit: no placement, not built); the writes' results ignored.
 pub(super) fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H, sim_world: &crate::World) {
     let has_scale = h.has(SaveFeature::GhostScale);
     let (units, complex) = h.ghosts(sim_world);
-    h.write_ulong(units.len() as u32);
+    let _ = h.write_ulong(units.len() as u32);
     for (i, &unit) in units.iter().enumerate() {
         let is_complex = i < complex;
         let g = h.ghost_fields(unit, is_complex, sim_world);
-        h.write_ulong(g.id);
-        h.write_ulong(g.unit_type.map_or(u32::MAX, |unit_type| unit_type.raw().into()));
-        h.write_ulong(g.player);
-        h.write_long(g.hit_points);
-        h.write_long(g.tile_x);
-        h.write_long(g.tile_y);
-        h.write_bool(is_complex && g.is_built);
+        let _ = h.write_ulong(g.id);
+        let _ = h.write_ulong(g.unit_type.map_or(u32::MAX, |unit_type| unit_type.raw().into()));
+        let _ = h.write_ulong(g.player);
+        let _ = h.write_long(g.hit_points);
+        let _ = h.write_long(g.tile_x);
+        let _ = h.write_long(g.tile_y);
+        let _ = h.write_bool(is_complex && g.is_built);
         for v in g.placement.into_iter().flatten() {
-            h.write_float(if is_complex { v } else { 0.0 });
+            let _ = h.write_float(if is_complex { v } else { 0.0 });
         }
-        h.write_ulong(g.resource_type);
-        h.write_long(g.resource_amount);
-        h.write_bool(is_complex);
+        let _ = h.write_ulong(g.resource_type);
+        let _ = h.write_long(g.resource_amount);
+        let _ = h.write_bool(is_complex);
         if has_scale && is_complex {
-            h.write_float(g.model_scale.expect("complex ghost model scale"));
+            let _ = h.write_float(g.model_scale.expect("complex ghost model scale"));
         }
     }
 }

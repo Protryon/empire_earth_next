@@ -81,7 +81,7 @@ impl SaveIo for Context<'_> {
         self.file.remaining_bytes()
     }
 
-    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
         self.file.transfer(field)
     }
 }
@@ -100,7 +100,7 @@ impl SaveIo for SaveRecords<'_> {
         self.file.remaining_bytes()
     }
 
-    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
         self.file.transfer(field)
     }
 }
@@ -108,7 +108,7 @@ impl SaveIo for SaveRecords<'_> {
 impl SaveRecords<'_> {
     fn collection(&mut self, collection: Collection) -> i32 {
         let section = self.view.as_ref().and_then(|u| views::section(self.world, u, collection));
-        section.map_or(0, |s| s.write(self))
+        section.map_or(0, |s| s.write(self).code())
     }
 }
 
@@ -156,7 +156,7 @@ pub(super) fn write_section(
     };
     let queues = match resume {
         None => match SavePhase::Begin(&unit.snapshot).advance(&mut writer, &input) {
-            SaveAction::Goals(count) => dop_save::queues(&mut writer, count),
+            SaveAction::Goals(count) => dop_save::queues(&mut writer, count).map_err(ee_base::fs::Error::code),
             SaveAction::Done(0) => return Ok(None),
             SaveAction::Done(status) => return Err(status),
             SaveAction::Path => unreachable!("path follows goal queues"),
@@ -217,7 +217,7 @@ impl Context<'_> {
             crate::astar::pm::PathReply::Goal(goal) => goal,
             _ => None,
         };
-        let r = self.write_bool(goal.is_none());
+        let r = self.write_bool(goal.is_none()).code();
         if r != 0 {
             return r;
         }
@@ -264,7 +264,7 @@ impl Writer for SaveRecords<'_> {
     fn save_citizen_queue(&mut self) -> i32 {
         let queue = self.record.map_or(&[][..], |u| u.complex.citizen_build_queue.as_slice());
         let counts = dop_save::citizen_count(self.world, queue);
-        dop_save::citizens(self, counts, |ctx, slot| dop_save::citizen_id(ctx.world, queue[slot]))
+        dop_save::citizens(self, counts, |ctx, slot| dop_save::citizen_id(ctx.world, queue[slot])).code()
     }
     fn save_waypoints(&mut self) -> i32 {
         let waypoints = self.record.and_then(|u| u.waypoints.as_deref());
@@ -272,21 +272,23 @@ impl Writer for SaveRecords<'_> {
             let p = waypoints.expect("bounded waypoint")[i];
             let [x, y, z] = p.location;
             let pt = ee_base::math::types::Ge3DPoint { x, y, z };
-            (ee_data::value_codecs::point_3d_save(&pt, ctx.file).code(), p)
+            ee_data::value_codecs::point_3d_save(&pt, ctx.file)?;
+            Ok(p)
         })
+        .code()
     }
     fn save_turret_angles(&mut self) -> i32 {
         // The linked graphic can have fewer parts than the allocated angles.
         let model = crate::units::host_fwd::UnitModel::linked(self.world, self.record);
         let count = model.graphics.turret_count(model.handle) as i32;
         let record = self.record;
-        dop_save::turrets(self, count, |i| record.map_or(0., |u| u.complex.turret_angles[i]))
+        dop_save::turrets(self, count, |i| record.map_or(0., |u| u.complex.turret_angles[i])).code()
     }
     fn queue_count(&self) -> usize {
         self.record.map_or(0, |u| u.goal_queue_count())
     }
     fn save_ignored_targets(&mut self, targets: &[EeUnitsIgnoredTarget]) -> i32 {
-        dop_save::ignored(self, targets.len(), |i| targets[i])
+        dop_save::ignored(self, targets.len(), |i| targets[i]).code()
     }
     fn save_projectile_start(&mut self, pt: Ge3DPoint) -> i32 {
         ee_data::value_codecs::point_3d_save(&pt, self.file).code()
@@ -309,7 +311,7 @@ impl Writer for SaveRecords<'_> {
         ee_data::value_codecs::color_save(&c, self.file).code()
     }
     fn save_fire_effect(&mut self, v: u32) -> i32 {
-        self.write_ulong(v)
+        self.write_ulong(v).code()
     }
     fn save_last_map_position(&mut self, pt: Ge3DPoint) -> i32 {
         ee_data::value_codecs::point_3d_save(&pt, self.file).code()
@@ -349,7 +351,7 @@ impl Loader for Context<'_> {
     }
     fn waypoints(&mut self, points: &mut super::waypoints::EeUnitsWaypoints) -> i32 {
         let mut n = 0;
-        let mut r = self.read_long(&mut n);
+        let mut r = self.read_long(&mut n).code();
         for _ in 0..n {
             if r != 0 {
                 break;
@@ -365,9 +367,9 @@ impl Loader for Context<'_> {
                 location: [point.x, point.y, point.z],
                 ..Default::default()
             };
-            r = self.read_float(&mut waypoint.distance);
+            r = self.read_float(&mut waypoint.distance).code();
             if r == 0 {
-                r = self.read_float(&mut waypoint.start_distance);
+                r = self.read_float(&mut waypoint.start_distance).code();
             }
             if r == 0 {
                 points.push_back(waypoint);
@@ -392,8 +394,8 @@ impl Loader for Context<'_> {
             },
         )
     }
-    fn projectile_start(&mut self, pt: &mut Ge3DPoint) -> i32 {
-        ee_data::value_codecs::point_3d_load(self.file).map(|v| *pt = v).code()
+    fn projectile_start(&mut self, pt: &mut Ge3DPoint) -> ee_base::fs::Result<()> {
+        ee_data::value_codecs::point_3d_load(self.file).map(|v| *pt = v)
     }
     fn orientation(&mut self, v: &mut GeOrientation) -> i32 {
         ee_data::value_codecs::orientation_load(self.file).map(|o| *v = o).code()
@@ -407,7 +409,7 @@ impl Loader for Context<'_> {
     fn color(&mut self, c: &mut GeColor) -> i32 {
         ee_data::value_codecs::color_load(self.file).map(|v| *c = v).code()
     }
-    fn last_map_position(&mut self, pt: &mut Ge3DPoint) -> i32 {
-        ee_data::value_codecs::point_3d_load(self.file).map(|v| *pt = v).code()
+    fn last_map_position(&mut self, pt: &mut Ge3DPoint) -> ee_base::fs::Result<()> {
+        ee_data::value_codecs::point_3d_load(self.file).map(|v| *pt = v)
     }
 }

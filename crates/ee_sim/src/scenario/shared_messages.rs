@@ -2,13 +2,14 @@
 //! playing. A local screen can hide a line early, but only a tick or a cinematic transition can remove it.
 //! A voice may be absent on any machine, so its length comes from the host before the first tick.
 
+use ee_base::fs;
 use std::collections::BTreeMap;
 
 use super::elements::EESMDialogMessage;
 use super::lists::ScenarioElementKind;
 use super::store::{ScenarioManager, ScenarioStore};
 use crate::ids::{PlayerId, ScenarioManagerId};
-use crate::units::save_prim::SaveIo;
+use crate::units::save_prim::{SaveIo, INVALID_RECORD};
 use crate::world::World;
 
 /// The original manager stream already saves the text, speaker and sound of every queued line.
@@ -265,62 +266,48 @@ impl SavedMessages {
         Ok(saved)
     }
 
-    pub(crate) fn save<F: SaveIo + ?Sized>(&self, file: &mut F) -> i32 {
-        for word in self.words() {
-            let result = file.write_ulong(word);
-            if result != 0 {
-                return result;
-            }
-        }
-        0
+    pub(crate) fn save<F: SaveIo + ?Sized>(&self, file: &mut F) -> fs::Result<()> {
+        self.words().try_for_each(|word| file.write_ulong(word))
     }
 
-    pub(crate) fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Self, i32> {
-        match word(file)? {
+    pub(crate) fn load<F: SaveIo + ?Sized>(file: &mut F) -> fs::Result<Self> {
+        match file.read_word()? {
             0 => return Ok(Self::default()),
             1 => {}
-            _ => return Err(-1),
+            _ => return Err(INVALID_RECORD),
         }
         let mut voices = BTreeMap::new();
         for _ in 0..pairs(file)? {
-            if voices.insert(word(file)?, word(file)?).is_some() {
-                return Err(-1);
+            if voices.insert(file.read_word()?, file.read_word()?).is_some() {
+                return Err(INVALID_RECORD);
             }
         }
         let mut messages = Vec::new();
         for _ in 0..pairs(file)? {
-            messages.push(Shared { recipients: word(file)?, length_ms: word(file)? });
+            messages.push(Shared { recipients: file.read_word()?, length_ms: file.read_word()? });
         }
-        let playing = match word(file)? {
+        let playing = match file.read_word()? {
             0 => None,
             1 => {
-                let index = word(file)? as usize;
-                let bits = u64::from(word(file)?) | (u64::from(word(file)?) << 32);
+                let index = file.read_word()? as usize;
+                let bits = u64::from(file.read_word()?) | (u64::from(file.read_word()?) << 32);
                 let left_ms = f64::from_bits(bits);
-                let duration = messages.get(index).ok_or(-1)?.length_ms;
+                let duration = messages.get(index).ok_or(INVALID_RECORD)?.length_ms;
                 if !(0.0..=f64::from(duration)).contains(&left_ms) {
-                    return Err(-1);
+                    return Err(INVALID_RECORD);
                 }
                 Some(Playing { index, left_ms })
             }
-            _ => return Err(-1),
+            _ => return Err(INVALID_RECORD),
         };
         Ok(Self(Some(Queue { voices, messages, playing })))
     }
 }
 
-fn word<F: SaveIo + ?Sized>(file: &mut F) -> Result<u32, i32> {
-    let mut value = 0;
-    match file.read_ulong(&mut value) {
-        0 => Ok(value),
-        error => Err(error),
-    }
-}
-
-fn pairs<F: SaveIo + ?Sized>(file: &mut F) -> Result<u32, i32> {
-    let count = word(file)?;
+fn pairs<F: SaveIo + ?Sized>(file: &mut F) -> fs::Result<u32> {
+    let count = file.read_word()?;
     if file.remaining_bytes().is_some_and(|n| count as usize > n / 8) {
-        return Err(-1);
+        return Err(INVALID_RECORD);
     }
     Ok(count)
 }
@@ -344,7 +331,7 @@ mod tests {
     #[test]
     fn save_and_checkpoint_keep_a_partial_tick_and_agree_on_every_byte() {
         let mut file = WordFile::default();
-        assert_eq!(SavedMessages::default().save(&mut file), 0);
+        SavedMessages::default().save(&mut file).unwrap();
         assert_eq!(file.words, [0]);
         assert_eq!(SavedMessages::load(&mut file), Ok(SavedMessages::default()));
         assert_eq!(SavedMessages::default().checkpoint(), None);
@@ -352,7 +339,7 @@ mod tests {
 
         let mut file = WordFile::default();
         let saved = sample();
-        assert_eq!(saved.save(&mut file), 0);
+        saved.save(&mut file).unwrap();
         assert_eq!(SavedMessages::load(&mut file), Ok(saved.clone()));
         assert_eq!(file.at, file.words.len());
         let mut bytes = saved.checkpoint().unwrap();
@@ -365,7 +352,7 @@ mod tests {
         assert!(SavedMessages::from_checkpoint(&bytes).is_err());
         file.words.pop();
         file.at = 0;
-        assert_eq!(SavedMessages::load(&mut file), Err(5));
+        assert_eq!(SavedMessages::load(&mut file), Err(fs::Error::AlreadyOpen));
     }
 
     #[test]
