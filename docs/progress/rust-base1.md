@@ -583,3 +583,16 @@ A read into an existing field can change only the first few bytes. It must leave
 alone. Use `read_word` only when the whole value will be discarded on error. Tests cover a partial
 level, a group member or destination in progress, the three reads of a rule header, and the map sections
 that finish writing after the first error. The order and widths of the fields on disk are unchanged.
+
+## Physics timing and save errors (batch 40)
+
+[Physics](../../crates/ee_game/src/rts/physics.rs) distinguishes a signalled event from a timeout.
+A start returns the timer or the thread it created. A timeout stops the old timer, tries to start a
+new one and waits for a signal before running another tick. A zero millisecond system interval still
+uses the platform minimum. It stays zero in the file.
+
+The physics record and the multiplayer counters return file errors directly. Loading a running game
+always tries to restart the timer. A failed read wins over that attempt, including when the timer
+also fails. The test for a truncated record used to report success after a successful restart.
+The ticker now also rejects a nonpositive or nonfinite duration and a zero tick rate. Timing fields
+are checked together before publishing the rate. The order and widths on disk are unchanged.
