@@ -10,11 +10,11 @@ use ee_base::random::float_to_long;
 
 /// The window's top-left corner: the desktop's centre less half the bitmap, each half `UMFloatToLong`'d (as the
 /// C++'s `int * 0.5f`).
-pub fn start_screen_origin(desktop_width: i32, desktop_height: i32, width: i32, height: i32) -> (i32, i32) {
-    (
-        float_to_long(desktop_width as f32 * 0.5) - float_to_long(width as f32 * 0.5),
-        float_to_long(desktop_height as f32 * 0.5) - float_to_long(height as f32 * 0.5),
-    )
+pub fn start_screen_origin(desktop: [i32; 2], bitmap: [i32; 2]) -> (i32, i32) {
+    let half = |length: i32| float_to_long(length as f32 * 0.5);
+    let [cx, cy] = desktop.map(half);
+    let [x, y] = bitmap.map(half);
+    (cx - x, cy - y)
 }
 
 /// The splash screen: the quit flag its thread polls, the thread.
@@ -73,9 +73,11 @@ mod tests {
 
     #[test]
     fn the_window_is_centred_with_each_half_rounded_to_even() {
-        assert_eq!(start_screen_origin(1920, 1080, 640, 480), (640, 300));
+        assert_eq!(start_screen_origin([1920, 1080], [640, 480]), (640, 300));
         // 1.5 -> 2 and 2.5 -> 2 (lrintf's ties to even)
-        assert_eq!(start_screen_origin(3, 5, 0, 0), (2, 2));
-        assert_eq!(start_screen_origin(100, 100, 5, 3), (48, 48));
+        assert_eq!(start_screen_origin([3, 5], [0, 0]), (2, 2));
+        assert_eq!(start_screen_origin([100, 100], [5, 3]), (48, 48));
+        // Each half is rounded separately, even for an oversized bitmap.
+        assert_eq!(start_screen_origin([3, 3], [5, 7]), (0, -2));
     }
 }
