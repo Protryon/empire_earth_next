@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import center_exits
 import copper_batteries as batteries
+import decision_rolls
 
 march = batteries.march
 log = batteries.cf.audit.LOG
@@ -59,6 +60,14 @@ def trace(lines, seat, group, order, stop, seconds, prices, *, from_order=False)
                       march_ms=start, seconds=seconds, size=len(team),
                       clock="order" if from_order else "departure", observed_ms=end-start,
                       guns=sum(name in march.GUNS for name in team.values()), **stats)
+
+
+def decisions(rows):
+    """Also accept a verified counterfire comparison, skipping games with no changed command."""
+    if rows and "count" not in rows[0]:
+        rows = [dict(row, order_ms=str(at), count="0", draws="")
+                for _, _, at, a, b in decision_rolls.cases(rows, set()) for row in (a, b)]
+    return pairs(rows)
 
 
 def pairs(rows):

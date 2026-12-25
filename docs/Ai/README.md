@@ -40,6 +40,7 @@ to its own [result tables](results/).
 * [Check how long workers wait for help and identify the nearest soldier](CLASSIC_RAID_SUPPORT.md).
 * [Follow a Stone militia chase and see which workers get back to work](CLASSIC_WORKER_PURSUIT.md).
 * [Compare immediate counterattacks with gathering riders under fire](CLASSIC_COUNTERATTACKS.md).
+* [Separate solo charges from reinforcements and replay a siege under heavy escort](CLASSIC_SCREENED_SIEGE.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).

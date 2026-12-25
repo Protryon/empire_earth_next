@@ -75,6 +75,7 @@ class Receipts(unittest.TestCase):
         self.assertEqual((a["selected"], a["accepted"], a["continuing"]), (2,1,None))
         self.assertEqual((b["selected"], b["accepted"], b["continuing"]), (2,1,1))
         self.assertEqual(c.counts([a,b]), dict(responses=2,targets=1,selected=4,selected_one=0,accepted=2,
+                                             unique_selected_one=0,joining=1,
                                              single=2,unique_single=1,first_ms=300,first_order=1))
         self.assertEqual(list(c.orders(lines, 1)), [])
 

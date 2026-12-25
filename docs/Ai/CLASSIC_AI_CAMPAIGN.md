@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+In the [siege response study](CLASSIC_SCREENED_SIEGE.md), 48 of
+68 one-unit orders reinforced a teammate. The reports now count
+one-fighter selections separately. In the AI replay on the fifth
+playtest map a rush killed the Trebuchet in 31 seconds but cost the
+Capitol. Holding the line and allowing shots from close by lost
+one building and kept the Capitol.
+
 In the [ranged escort study](CLASSIC_RANGED_ESCORTS.md), Classic
 marched with a median of two engines and 14 escorts. In the
 10–14 escort band, adding shooters cleared 63 of 88 positions.

@@ -14,11 +14,51 @@ import score
 import counter_orders
 
 
-PANELS = {"trickle": 180, "bronze": 180, "mixed": 195, "town": 210, "stable": 240, "short": 225}
+PANELS = {"trickle": 180, "bronze": 180, "mixed": 195, "town": 210, "stable": 240, "short": 225,
+          "screened": 195, "column": 195}
+
+COLUMN = (s.TREBUCHET,)+(s.CATAPHRACT,)*13+(s.PIKEMAN,)*2+(s.ELEPHANT,)*7
+
+
+def screened(seed):
+    """One gun under different escorts. Keep the same defenders for each pair of policies."""
+    for name, gun, escort, tower, foot, shooter, rider in (
+            ("light", s.GUN, (s.PIKE,)*2, s.TOWER, s.SWORD, s.BOW, s.LANCER),
+            ("bronze", s.GUN, (s.PIKE,)*8+(s.BOW,)*4, s.TOWER, s.SWORD, s.BOW, s.LANCER),
+            ("middle", s.TREBUCHET, (s.PIKEMAN,)*8+(s.LONGBOW,)*4, s.TOWERS[1], s.PIKEMAN, s.LONGBOW, s.KNIGHT),
+            ("column", COLUMN[0], COLUMN[1:],
+             s.TOWER, s.SWORD, s.BOW, s.LANCER)):
+        for gap in (12, 14, 16):
+            for ready in (5, 13):
+                guards = (foot,)*4+(rider,)+(foot, shooter, rider, foot)*2
+                yield s.Battle(name, seed, (gun,)+escort, (tower, s.BARRACKS)+guards,
+                               response="hunt", gap=gap, width=9, arrival_spacing=2,
+                               arrivals=(0,)*ready+(39,)*4+(75,)*4 if ready == 5 else ())
+
+
+def column(seed):
+    """Vary the Bronze guard at equal list cost against the same mixed escort."""
+    forces = {"swords": (s.SWORD, s.SWORD, s.BOW, s.LANCER),
+              "mixed": (s.PIKE, s.SWORD, s.BOW, s.LANCER),
+              "phalanx": (s.PIKE, s.PIKE, s.BOW, s.HORSE),
+              "javelin": (s.PIKE, s.PIKE, s.JAVELIN, s.HORSE)}
+    if len({s.cost(group) for group in forces.values()}) != 1:
+        raise ValueError("unequal guard budgets")
+    for gap in (12, 16):
+        cases = [s.Battle(label, seed, COLUMN, (s.TOWER, s.TOWER, s.BARRACKS)+group*n,
+                          response="hunt", gap=gap, width=9)
+                 for n in (4, 6, 8, 10) for label, group in forces.items()]
+        tiles = tuple(sorted({(x, y) for b in cases for _, _, x, y in b.slots()}))
+        for b in cases:
+            yield replace(b, footprint=tiles)
 
 
 def schedule(panel):
     """Rebuild the small discovery panels and the complete two-seat checks."""
+    if panel in ("screened", "column"):
+        cases = screened(2031) if panel == "screened" else column(2039)
+        return [replace(b, seat=seat, response=policy) for b in cases
+                for policy in ("hunt", "trial") for seat in (1, 2)]
     if panel in ("bronze", "town", "stable"):
         suite, seed = {"bronze": ("reinforcements", 1843), "town": ("town-relief", 1867),
                        "stable": ("stable", 1879)}[panel]
@@ -116,7 +156,7 @@ def charges(root, name):
     return results
 
 
-TOTALS = ("responses accepted single waits solo_checks releases no_receipt release_single release_pair "
+TOTALS = ("responses accepted single selected_one joining waits solo_checks releases no_receipt release_single release_pair "
           "release_trio release_four riders_hit mobile_hitters early_hitters guns_lost lost guards_lost "
           "towers_down rear_kill military_net total_net waiting_guards waiting_buildings").split()
 
@@ -130,7 +170,7 @@ def summarize(pairs, label, name):
                    waited=sum(r["waits"] > 0 for r in rows), contact=len(first),
                    median_hit_ms=median(first) if first else None,
                    **{k: sum(r[k] for r in rows) for k in TOTALS},
-                   defense_gain=sum(gain)*i, median_gain=median(gain)*i,
+                   defense_gain=sum(gain)*i, median_gain=median(gain) if i else 0,
                    better=sum(n > 0 for n in gain)*i, worse=sum(n < 0 for n in gain)*i)
 
 

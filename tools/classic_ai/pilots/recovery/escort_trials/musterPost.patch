@@ -1,0 +1,63 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -648,6 +648,60 @@
+         return a.unit.id < b.unit.id
+     end)
+     local selected = math.min(#available, SIEGE_FORCE)
++    local guard = 0
++    if not ranged and view.era >= ERA.bronze then
++        for _, id in ipairs(visible) do
++            local u = R.unit(id)
++            if u and not u.inside and u.category == "soldier" and not siege_weapon(u)
++                    and near(u, target.x, target.y, 8) and R.class_of(u.type).domain == "land" then
++                guard = guard + 1
++            end
++        end
++    end
++    if guard >= 4 and guard > #troops then
++        local best, post
++        for _, id in ipairs(ai.units{category="building", built=true, near={x,y,18}}) do
++            local b = R.unit(id)
++            if b and b.type:find("b_guard_tower_", 1, true) == 1 and (b.attack or 0) > 0 then
++                local d = R.d2(b.x, b.y, target.x, target.y)
++                if d > 16 and d <= 18*18 and (not best or d < best) then best, post = d, b end
++            end
++        end
++        if post then
++            local t = view.time
++            local last = memory.column_post
++            if not last or t > last.deadline + 30000 then
++                last = {deadline=t+15000}
++                memory.column_post = last
++            end
++            selected = math.min(#available, 6)
++            local ready, incoming, close = 0, {}, false
++            for i = 1, selected do
++                local u = available[i].unit
++                if near(u, target.x, target.y, 3) then close = true end
++                if near(u, post.x, post.y, 4) then
++                    ready = ready+1
++                elseif u.action ~= "attack" and ai.reach(u.x,u.y,post.x,post.y) then
++                    incoming[#incoming+1] = u.id
++                end
++            end
++            if not last.sent and t < last.deadline and not close and ready < 4 then
++                if #incoming == 0 or ai.move(incoming, post.x, post.y, {forced=true}) == "ok" then
++                    local mi = memory.militia or {}
++                    memory.militia = mi
++                    mi.fight = mi.fight or {}
++                    for i = 1, selected do
++                        local id = available[i].unit.id
++                        mi.fight[id] = math.max(mi.fight[id] or 0, t+3500)
++                    end
++                    print(string.format("classic_lua defense.post target=%d tower=%d pool=%d ready=%d called=%d",
++                        target.id, post.id, selected, ready, #incoming))
++                    return
++                end
++            end
++            last.sent = true
++        end
++    end
+     local orders, riders = {}, 0
+     for i = 1, selected do
+         local u = available[i].unit
