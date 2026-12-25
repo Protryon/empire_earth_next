@@ -90,6 +90,9 @@ local function canine(view, memory, ex)
     local dog = "domestic_wolf"
     local id = R.of_type(dog)[1]
     if id then
+        -- The five-second army pass can claim the dog between scout
+        -- checks. Taking it from the engine leaves group orders intact.
+        id = require("classic_lua.army").pool_take(memory, dog) or id
         ex.ids[#ex.ids + 1] = id
         ai.take({id})
         print(string.format("classic_lua scout.dog id=%d", id))

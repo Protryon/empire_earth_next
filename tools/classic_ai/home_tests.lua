@@ -82,6 +82,23 @@ units[dog] = {4}
 records[4] = {type=dog, id=4, action="idle"}
 scout(m)
 assert(taken == 4 and explored == 4 and #m.ex.ids == 1)
+
+-- The army may have added the dog to the town guard while the
+-- explorer was waiting for its next check. Transfer it exactly once.
+local tactics = require("lib.tactics").opts
+local previous = tactics.pool
+tactics.pool = true
+local pool = {role="pool", units={5,4,6}, aims={[4]=121, [5]=33}}
+local waiting = fresh()
+waiting.army = {groups={[2]=pool}}
+taken, explored = nil, nil
+scout(waiting)
+assert(taken == 4 and explored == 4 and #waiting.ex.ids == 1 and waiting.ex.ids[1] == 4)
+assert(#pool.units == 2 and pool.units[1] == 5 and pool.units[2] == 6)
+assert(pool.aims[4] == nil and pool.aims[5] == 33)
+scout(waiting)
+assert(#waiting.ex.ids == 1 and #pool.units == 2)
+tactics.pool = previous
 units[dog], records[4] = nil, nil
 scout(m)
 assert(trained == 1 and #m.ex.ids == 0)

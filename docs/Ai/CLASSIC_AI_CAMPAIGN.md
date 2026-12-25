@@ -17,8 +17,10 @@ the cost of abandoning a barracks to demolish a settlement.
 On [128 fresh pairs](CLASSIC_WEAPON_TARGETS.md#fresh-maps-and-both-sides),
 the targeting and movement changes together saved some workers and
 buildings but lost military value even after dropping any one map.
-The [Canine Scout tests](CLASSIC_DOG_DRAFT.md) separate army
-orders from the route the dog follows when it can explore.
+The [Canine Scout](CLASSIC_DOG_DRAFT.md#both-seats-and-fresh-starts)
+now leaves the army pool when assigned to explore. In 32 new
+openings the AI saw 36 more metal patches by minute 30 and had
+staffed three more by minute 45.
 
 In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 118
 Yellow units near the first wall. Yellow built a siege factory
@@ -611,8 +613,8 @@ sample will measure how often the rule applies.
 
 The [local scout route](CLASSIC_SCOUT_ROUTE.md) found no
 additional iron or gold sites close to town across ten selected
-starts. Fewer sites got workers. Retain ordinary exploration
-for the test of handing off the Canine Scout.
+starts. Fewer sites got workers. Classic retains ordinary exploration
+after handing off the Canine Scout.
 
 In the [Stone tests](CLASSIC_STONE_RESCUES.md), two emergency
 defenders turned one early loss into four games still contested
