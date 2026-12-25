@@ -154,9 +154,6 @@ pub fn command_test(command: Command) -> ButtonTest {
     }
 }
 
-/// The kind of a technology button that casts a calamity. Its cost then decides the test.
-pub const KIND_CALAMITY: i32 = 5;
-
 /// A technology button's test: a calamity with a cost by the selected units' power, anything else `CanProduce`.
 pub fn tech_test(calamity: bool, cost: i32) -> ButtonTest {
     if calamity && cost != 0 {
@@ -279,12 +276,11 @@ pub struct EeScreensTechHelp {
 }
 
 /// `GetHelpString`'s plan for a technology button: `has_class` its class index is a class, `upgrade_named` the
-/// player's upgrade of that class has a name, `calamity_cost` the calamity's cost of a kind 5 node.
+/// player's upgrade of that class has a name, `calamity_cost` the cost of the calamity it casts, 0 for none.
 pub fn tech_help(
     has_class: bool,
     upgrade_named: bool,
     population: i32,
-    kind: i32,
     calamity_cost: i32,
     makes_unit: bool,
     name_id: i32,
@@ -298,7 +294,7 @@ pub fn tech_help(
         } else {
             TechName::Class
         },
-        power: kind == 5 && calamity_cost != 0,
+        power: calamity_cost != 0,
         population: count > 1,
         unit_name: makes_unit && name_id > 0,
     }
@@ -388,13 +384,14 @@ pub struct EeScreensPanelView {
     pub commands: [Option<Command>; 9],
 }
 
-/// One research technology of the class: its button object's position and id, its node's kind, and whether it is
+/// One research technology of the class: its button object's position and id, whether it is
+/// researched as often as it is paid, and whether it is
 /// shown (a position in 0..10000, available, allowed or already queued).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensPanelResearch {
     pub position: i32,
     pub command: i32,
-    pub kind: i32,
+    pub repeatable: bool,
     pub eligible: bool,
 }
 
@@ -426,7 +423,7 @@ pub fn panel_shown(v: &EeScreensPanelView) -> bool {
     panel_gate(v) && v.human
 }
 
-/// `ShowCommands`' layout: the buttons the panel shows and where (a research command of kind 3 takes the next free slot from the first, the original's slot search
+/// `ShowCommands`' layout: the buttons the panel shows and where (a repeatable research command takes the next free slot from the first, the original's slot search
 /// never running in mode 2, where no slot was counted).
 pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]) -> Vec<EeScreensPanelButton> {
     let mut out = Vec::new();
@@ -470,7 +467,7 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
                 continue;
             }
             let index = if r.position < 0 || r.position > 0x5f { 0x5f } else { r.position };
-            if r.command < 0x32 && r.kind == 3 {
+            if r.command < 0x32 && r.repeatable {
                 // `for (unsigned long n = theFreeSlot; ...)`: a slot of -1 searches nothing
                 let mut n = free_slot as u32;
                 while n < 9 {
@@ -544,10 +541,10 @@ mod tests {
         assert_eq!(icon(true, None, 3, false, false, true), Some(ButtonIcon::Pressed));
         assert_eq!(icon(true, Some(Command::Stop), 0, false, true, false), Some(ButtonIcon::Face));
         assert_eq!(command_help_string(Command::Stop), 6004);
-        let help = tech_help(true, false, 2, 5, 40, true, 7);
+        let help = tech_help(true, false, 2, 40, true, 7);
         assert_eq!((help.name, help.power, help.population, help.unit_name), (TechName::Class, true, true, true));
-        assert_eq!(tech_help(false, true, 9, 3, 0, false, 0).name, TechName::Node);
-        assert!(!tech_help(false, true, 9, 3, 0, false, 0).population);
+        assert_eq!(tech_help(false, true, 9, 0, false, 0).name, TechName::Node);
+        assert!(!tech_help(false, true, 9, 0, false, 0).population);
         assert_eq!(
             command_mode(Command::AttackGround),
             Some(EeScreensCommandMode { mode: MouseMode::AttackGround, pointer: Some(PointerShape::AttackGround) })

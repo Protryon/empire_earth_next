@@ -23,7 +23,11 @@ pub(crate) struct Panel {
 }
 
 impl main_group_calls::CommandPanel for Panel {
-    fn node_kind(&self, node: ee_sim::ids::TechNodeId, sim_world: &ee_sim::World) -> i64 {
+    fn node_kind(
+        &self,
+        node: ee_sim::ids::TechNodeId,
+        sim_world: &ee_sim::World,
+    ) -> Option<ee_sim::tech_tree_ids::EETechKind> {
         crate::ui_runtime::uit_direct::sbt_node_kind(node, sim_world)
     }
 }

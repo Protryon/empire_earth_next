@@ -25,7 +25,7 @@ pub enum Creation {
 
 #[derive(Default)]
 pub struct ResearchProperties {
-    pub kind: i32,
+    pub kind: Option<crate::tech_tree_ids::EETechKind>,
     pub hero: bool,
     pub epoch: bool,
     pub bundeswehr: bool,
@@ -56,7 +56,7 @@ impl ResearchProperties {
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
         let bundeswehr =
             world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisites[0].raw() == p.technology);
-        Self { kind: data.fields.kind, hero, bundeswehr, makes_unit: data.fields.makes_unit, epoch: false }
+        Self { kind: data.fields.kind(), hero, bundeswehr, makes_unit: data.fields.makes_unit, epoch: false }
     }
 }
 

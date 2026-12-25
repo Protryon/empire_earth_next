@@ -75,7 +75,7 @@ fn replays_the_cpp_golden() {
                 EeScreensPanelResearch {
                     position,
                     command: l(v[2]),
-                    kind: l(v[3]),
+                    repeatable: v[3] == "3",
                     eligible: (0..10000).contains(&position) && f[0] && (f[1] || f[2]),
                 }
             })
