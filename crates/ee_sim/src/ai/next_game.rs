@@ -5,6 +5,9 @@
 
 #![cfg(not(test))]
 
+mod drops;
+use drops::DropSites;
+
 use super::next_scan::{living, Scan};
 use super::units_bind::{CommandSeat, Seat};
 use crate::astar::cm_query::PathRegion;
@@ -18,6 +21,7 @@ use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player::PlayerMutation;
+use crate::units::uu_tiles::Tile;
 use ee_data::known;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -609,56 +613,14 @@ impl Assignments {
     }
 }
 
-/// `EECPNextReadyDrops`: the player's finished drop sites (food: granaries too), x, y (the centre tile) and half
-/// the size
-#[derive(Default)]
-struct Drops {
-    regular: Vec<i32>,
-    food: Vec<i32>,
-}
-
-fn ready_drops(world: &crate::World, me: PlayerView<'_>) -> Drops {
-    let mut out = Drops::default();
-    for (u, complex) in living(world, me) {
-        let Some(c) = u.class_in(world) else { continue };
-        let t = c.unit_type();
-        if t != known::unit::B_TOWN_CENTER
-            && t != known::unit::B_CAPITOL
-            && t != known::unit::B_SETTLEMENT
-            && t != known::unit::B_GRANARY
-        {
-            continue;
-        }
-        if !complex.is_built() || u.tile_in(world).is_none() {
-            continue;
-        }
-        let half = tile_size(&c) / 2;
-        let (x, y) = xy(&u);
-        let entry = [x.wrapping_add(half), y.wrapping_add(half), half];
-        out.food.extend_from_slice(&entry);
-        if t != known::unit::B_GRANARY {
-            out.regular.extend_from_slice(&entry);
-        }
-    }
-    out
-}
-
 /// The resource section and its trace use the same ordered centres and
 /// finished drop sites. Any placement captures happen after this read.
 fn resources_in(
     world: &crate::World,
     player: PlayerView<'_>,
     me: CpHandle,
-) -> (Drops, Vec<crate::ai::next_resources::Center>) {
-    (ready_drops(world, player), me.centers(world).collect())
-}
-
-/// `EECPNextDropIn`
-fn drop_in(drops: &[i32], x: i32, y: i32, slack: i32) -> bool {
-    drops.as_chunks::<3>().0.iter().any(|d| {
-        let reach = DROP_REACH + slack + d[2];
-        near([x, y], [d[0], d[1]], reach)
-    })
+) -> (DropSites, Vec<crate::ai::next_resources::Center>) {
+    (DropSites::ready(world, player), me.centers(world).collect())
 }
 
 /// `EECPNextUpdateHome`
@@ -767,21 +729,17 @@ fn wood_target<'t>(
     town: (i32, i32),
     first: Option<UnitView<'t>>,
 ) -> Option<UnitView<'t>> {
-    let drops = ready_drops(world, me).regular;
-    if let Some(t) = first {
-        let (x, y) = xy(&t);
-        if drop_in(&drops, x, y, WOOD_SLACK) {
-            return Some(t);
+    let drops = DropSites::ready(world, me);
+    if let Some(tree) = first {
+        if drops.reaches(ResourceType::WOOD, tree.rts_fields().tile_or_far(), WOOD_SLACK) {
+            return Some(tree);
         }
     }
-    let mut order: Vec<(i64, usize)> = (0..drops.len() / 3)
-        .map(|k| (distance_squared([drops[3 * k], drops[3 * k + 1]], town.into()), 3 * k))
-        .collect();
-    order.sort();
+    let order = drops.wood_by_distance(town.into());
     let forests = next_host::Forests::new(world);
-    for &(_, d) in &order {
-        let (dx, dy) = (drops[d], drops[d + 1]);
-        let reach = DROP_REACH + WOOD_SLACK + drops[d + 2];
+    for site in order {
+        let [dx, dy] = site.center;
+        let reach = site.reach(WOOD_SLACK);
         let mut best: Option<UnitView<'t>> = None;
         let mut best_d = 0i64;
         for &id in &s.forests {
@@ -789,7 +747,7 @@ fn wood_target<'t>(
                 continue;
             }
             let (px, py) = forests.point(id, dx, dy, false);
-            let dist = distance_squared([px, py], [dx, dy]);
+            let dist = distance_squared([px, py], site.center);
             if dist > (reach as i64) * (reach as i64) || (best.is_some() && dist >= best_d) {
                 continue;
             }
@@ -907,10 +865,8 @@ fn army_view(world: &crate::World, me: PlayerView<'_>, s: &NextState, v: &mut Vi
 // ---------------------------------------------------------------------------------------------------------------
 // The view (EECPNextBuildView)
 
-struct Place {
-    x: i32,
-    y: i32,
-    reach: i32,
+struct EnemySoldier {
+    tile: Tile,
     strength: i32,
 }
 
@@ -919,10 +875,9 @@ struct Roster {
     assignments: Assignments,
     built: BTreeMap<ClassId, i32>,
     in_production: BTreeMap<ClassId, i32>,
-    drops: Vec<Place>,
-    food_drops: Vec<Place>,
-    towers: Vec<Place>,
-    enemy_soldiers: Vec<Place>,
+    drops: DropSites,
+    towers: Vec<Tile>,
+    enemy_soldiers: Vec<EnemySoldier>,
 }
 
 /// Compare the player's queues, gather goals and military with every visible
@@ -938,7 +893,8 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
     let mut soldiers: BTreeMap<ClassId, Soldiers> = BTreeMap::new();
     let mut in_production: BTreeMap<ClassId, i32> = BTreeMap::new();
     let mut built: BTreeMap<ClassId, i32> = BTreeMap::new();
-    let (mut drops, mut food_drops, mut towers) = (Vec::new(), Vec::new(), Vec::new());
+    let mut drops = DropSites::default();
+    let mut towers = Vec::new();
     // Reuse the ordinary roster scan only while a traced raid is waiting
     // for help. Keep positions out of the script view and saved state.
     let waiting = trace_on(&world.ai_session)
@@ -1003,18 +959,11 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             } else {
                 e.unfinished += 1;
             }
-            let half = tile_size(&k) / 2;
-            let (x, y) = xy(&u);
-            let place = || Place { x: x.wrapping_add(half), y: y.wrapping_add(half), reach: half, strength: 0 };
-            let ut = k.unit_type();
-            if matches!(ut, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL | known::unit::B_SETTLEMENT) {
-                drops.push(place());
-                food_drops.push(place());
-            } else if ut == known::unit::B_GRANARY {
-                food_drops.push(place());
-            }
+            let size = tile_size(&k);
+            let tile = u.rts_fields().tile_or_far();
+            drops.record(k.unit_type(), tile, size);
             if is_tower(&k) {
-                towers.push(place());
+                towers.push(tile.map(|axis| axis.wrapping_add(size / 2)));
             }
         } else if soldier_class(&u, &k) {
             if waiting && world.units().key_of_opt(c.complex_fields().container).is_none() {
@@ -1067,7 +1016,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             let st = strength(&u);
             seen += 1;
             seen_strength = seen_strength.wrapping_add(st);
-            enemy_soldiers.push(Place { x, y, reach: 0, strength: st });
+            enemy_soldiers.push(EnemySoldier { tile: [x, y], strength: st });
             if town.is_none() {
                 continue;
             }
@@ -1111,7 +1060,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
         v.threats.push(th);
     }
 
-    Roster { assignments, built, in_production, drops, food_drops, towers, enemy_soldiers }
+    Roster { assignments, built, in_production, drops, towers, enemy_soldiers }
 }
 
 use crate::ai::units_bind::tech_ops::Price;
@@ -1125,7 +1074,7 @@ struct ViewInputs {
     tree: Option<crate::ids::TechTreeId>,
     saved: &'static str,
     roster: Roster,
-    ready: Drops,
+    ready: DropSites,
     centers: Vec<crate::ai::next_resources::Center>,
 }
 
@@ -1161,8 +1110,7 @@ impl ViewInputs {
     fn sites_in(&self, world: &crate::World, g: &G<'_>, s: &NextState, v: &mut View, limit: i32) {
         let town = self.town;
         let (town_x, town_y) = (v.town_x, v.town_y);
-        let Roster { assignments, drops, food_drops, towers, enemy_soldiers, .. } = &self.roster;
-        let Drops { regular: ready, food: ready_food } = &self.ready;
+        let Roster { assignments, drops, towers, enemy_soldiers, .. } = &self.roster;
         let centers = &self.centers;
         while let Some(center) = centers.get(v.sites.len()) {
             let k = v.sites.len();
@@ -1224,44 +1172,34 @@ impl ViewInputs {
                 }
             }
             for u in &units {
-                let r = u.resource_type().stock_index();
+                let resource = u.resource_type();
+                let r = resource.stock_index();
                 if !resource_left(world, u) || !(0..5).contains(&r) {
                     continue;
                 }
                 let r = r as usize;
                 let (ux, uy) = xy(u);
-                if site.ready[r] == 0 && drop_in(if r == 0 { ready_food } else { ready }, ux, uy, DROP_SLACK) {
+                if site.ready[r] == 0 && self.ready.reaches(resource, [ux, uy], DROP_SLACK) {
                     site.ready[r] = 1;
                 }
-                let list = if r == 0 { food_drops } else { drops };
-                for d in list {
-                    if site.drop[r] != 0 {
-                        break;
-                    }
-                    let reach = DROP_REACH + DROP_SLACK + d.reach;
-                    if near([ux, uy], [d.x, d.y], reach) {
-                        site.drop[r] = 1;
-                    }
+                if site.drop[r] == 0 && drops.reaches(resource, [ux, uy], DROP_SLACK) {
+                    site.drop[r] = 1;
                 }
             }
             site.distance =
                 if town.is_some() { isqrt(distance_squared([site.x, site.y], [town_x, town_y])) } else { 0 };
-            let list = if site.resource == 0 { food_drops } else { drops };
-            for d in list {
-                if site.has_drop != 0 {
-                    break;
-                }
-                let reach = DROP_REACH + d.reach;
-                site.has_drop = near([site.x, site.y], [d.x, d.y], reach) as i32;
+            let tile = [site.x, site.y];
+            // A site without a stock index also uses the regular drop sites.
+            let resource =
+                if site.resource == ResourceType::FOOD.stock_index() { ResourceType::FOOD } else { ResourceType::ANY };
+            if site.has_drop == 0 && drops.reaches(resource, tile, 0) {
+                site.has_drop = 1;
             }
-            for t in towers {
-                if site.has_tower != 0 {
-                    break;
-                }
-                site.has_tower = near([site.x, site.y], [t.x, t.y], TOWER_RANGE) as i32;
+            if site.has_tower == 0 && towers.iter().any(|&tower| near(tile, tower, TOWER_RANGE)) {
+                site.has_tower = 1;
             }
             for e in enemy_soldiers {
-                if near([site.x, site.y], [e.x, e.y], SITE_DANGER_RANGE) {
+                if near(tile, e.tile, SITE_DANGER_RANGE) {
                     site.danger = site.danger.wrapping_add(e.strength);
                 }
             }
@@ -1366,12 +1304,8 @@ impl ViewInputs {
                 if t.tile_in(world).is_some() {
                     (v.wood_x, v.wood_y) = xy(&t);
                     v.wood_distance = isqrt(distance_squared([v.wood_x, v.wood_y], [town_x, town_y]));
-                    for d in &self.roster.drops {
-                        if v.wood_drop != 0 {
-                            break;
-                        }
-                        let reach = DROP_REACH + d.reach;
-                        v.wood_drop = near([v.wood_x, v.wood_y], [d.x, d.y], reach) as i32;
+                    if v.wood_drop == 0 && self.roster.drops.reaches(ResourceType::WOOD, [v.wood_x, v.wood_y], 0) {
+                        v.wood_drop = 1;
                     }
                 }
             }
