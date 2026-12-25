@@ -20,7 +20,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
         let owner = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
         player.rts.slot = 7;
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         let id = ClassId::new(1);
         let mut class = UnitClass::new();
         class.fields.category = EEUnitCategory::kUnitCategoryAirplane;
@@ -110,7 +110,7 @@ fn empty_unit_orders_are_recognized_before_the_next_input() {
     store.update(|w| {
         let mut player = Box::new(Player::new());
         player.rts.slot = 7;
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         w.set_player(PlayerId::new(1).unwrap(), player);
     });
     let mut orders = [

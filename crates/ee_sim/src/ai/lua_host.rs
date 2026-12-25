@@ -1948,8 +1948,12 @@ mod tests {
         use crate::ai::next_state::{NextState, ScriptPlan};
         fn script(world: &crate::World, player: u32) -> LuaHost {
             let mut state = NextState { script: b"seeded".to_vec(), ..Default::default() };
-            let ScriptPlan::Open { seed, .. } = state.plan_script(world.ai_session(), player, world.ai_game_seed, &[])
-            else {
+            let ScriptPlan::Open { seed, .. } = state.plan_script(
+                world.ai_session(),
+                crate::ids::PlayerId::from_index(player as usize).unwrap(),
+                world.ai_game_seed,
+                &[],
+            ) else {
                 panic!("fresh script")
             };
             let mut settings = config(seed);

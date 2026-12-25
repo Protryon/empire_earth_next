@@ -155,7 +155,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
         let mut world = World::new();
         world.skip_handles(first_handle);
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.player_id = id.raw().into();
+        owner.rts.player_id = id;
         owner.lists = Some(Box::default());
         world.set_player(id, owner);
         world

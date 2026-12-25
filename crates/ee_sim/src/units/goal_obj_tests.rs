@@ -680,7 +680,7 @@ fn explore_goal_step_runs_isolated_on_independent_worlds_with_equal_ids() {
             }
             let pid = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.player_id = 1;
+            player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             player.rts.sees_all = true;
             w.set_player(pid, player);
             let cid = crate::ids::ClassId::new(0);

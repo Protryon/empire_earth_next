@@ -99,11 +99,11 @@ impl<'t> PlayerView<'t> {
     }
     /// `player_id` (the index into another player's `enemies`)
     pub fn id(&self) -> u32 {
-        self.player().rts.player_id as u32
+        self.player().raw_id()
     }
-    /// [`PlayerView::id`] by type.
-    pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
-        crate::ids::PlayerId::from_index(self.id() as usize)
+    /// The player’s place in the world.
+    pub fn player_id(&self) -> crate::ids::PlayerId {
+        self.player().player_id()
     }
     /// `slot` (the lobby slot, 0xff none)
     pub fn slot(&self) -> u8 {

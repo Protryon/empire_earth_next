@@ -21,7 +21,7 @@ impl UnitArchive {
             return Err("missing unit seat");
         }
         for (id, seat) in world.players().filter(|(id, _)| self.player.is_none_or(|slot| slot == *id)) {
-            if seat.raw_id() != u32::from(id.raw())
+            if seat.player_id() != id
                 || seat.rts.unit_count != 0
                 || seat.lists.as_deref().is_some_and(|lists| !lists.off_map.is_empty())
                 || seat.objects.first_unit.is_some()

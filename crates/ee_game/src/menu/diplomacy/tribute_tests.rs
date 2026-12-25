@@ -125,7 +125,7 @@ impl Table {
         for index in 1..PLAYERS {
             let id = PlayerId::from_index(index as usize).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.player_id = index;
+            player.rts.player_id = id;
             player.rts.slot = if id == LOCAL { SLOT } else { id.raw() };
             player.fields.tribute_fee = fee;
             player.saved.resource_caps[2..].copy_from_slice(&stock);

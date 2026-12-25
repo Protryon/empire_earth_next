@@ -1143,7 +1143,7 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     let mut world = crate::World::new();
     let other = PlayerId::new(5).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 5;
+    player.rts.player_id = crate::ids::PlayerId::new(5).unwrap();
     world.set_player(other, player);
     let class = ClassId::new(2);
     let mut row = UnitClass::new();

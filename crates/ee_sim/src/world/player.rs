@@ -116,9 +116,9 @@ impl Player {
         Self { computer: Some(Box::new(ComputerPlayer::new())), ..Self::default() }
     }
 
-    /// The player's slot id (`player_id`), if within the valid `0..17` range.
-    pub fn player_id(&self) -> Option<PlayerId> {
-        PlayerId::from_index(self.rts.player_id as usize)
+    /// The player's number, its place in the world.
+    pub fn player_id(&self) -> PlayerId {
+        self.rts.player_id
     }
 
     /// The player's handle, once the player has been named.
@@ -134,9 +134,8 @@ impl Player {
     }
 
     /// Raw `player_id` value.
-    #[allow(clippy::unnecessary_cast)]
     pub fn raw_id(&self) -> u32 {
-        self.rts.player_id as u32
+        self.rts.player_id.raw().into()
     }
 
     /// Whether this player is human-controlled.
@@ -161,8 +160,8 @@ impl Player {
 
     /// Whether this player is allied with `other` (same player, or neither is at war with the other).
     pub fn is_allied_with(&self, other: &Player) -> bool {
-        let my_id = self.rts.player_id as usize;
-        let other_id = other.rts.player_id as usize;
+        let my_id = self.rts.player_id.index();
+        let other_id = other.rts.player_id.index();
         std::ptr::eq(self, other)
             || (my_id < self.saved.enemies.len()
                 && other_id < self.saved.enemies.len()
@@ -197,9 +196,9 @@ mod tests {
     #[test]
     fn player_alliance_check() {
         let mut p1 = Player::new();
-        p1.rts.player_id = 1;
+        p1.rts.player_id = PlayerId::new(1).unwrap();
         let mut p2 = Player::new();
-        p2.rts.player_id = 2;
+        p2.rts.player_id = PlayerId::new(2).unwrap();
         assert!(p1.is_allied_with(&p1));
         assert!(p1.is_allied_with(&p2));
         p1.saved.enemies[2] = 1;

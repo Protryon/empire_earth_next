@@ -14,6 +14,7 @@ use ee_base::random::float_to_long;
 use ee_data::known;
 
 use super::fields::EeCpFields;
+use crate::ids::PlayerId;
 
 pub use ee_data::tables::{EeDataCpBehavior as EeCpBehavior, EE_DATA_CP_BEHAVIORS as EE_CP_BEHAVIORS};
 
@@ -25,7 +26,7 @@ pub fn ai_level(rules: &ee_data::rules::Rules, difficulty: u32) -> i32 {
 
 /// `Init`'s values into `p`: `difficulty` is the lobby's AI level, `cheat_cost` whether the cost cheat is on;
 /// `table` is the behaviour table's [`EE_CP_BEHAVIORS`] records.
-pub fn init(p: &mut EeCpFields, table: &[EeCpBehavior], difficulty: i32, player_id: u32, cheat_cost: bool) {
+pub fn init(p: &mut EeCpFields, table: &[EeCpBehavior], difficulty: i32, player: PlayerId, cheat_cost: bool) {
     struct Values {
         i1: i32,
         i2: i32,
@@ -42,7 +43,7 @@ pub fn init(p: &mut EeCpFields, table: &[EeCpBehavior], difficulty: i32, player_
     p.favorite_sea_type = known::unit::S02_STONE_FRIGATE_WAR_RAFT;
     p.favorite_air_type = known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1;
     p.favorite_space_type = known::unit::SP15_CAPITAL_SHIP;
-    p.seed = (player_id % 10) as i32;
+    p.seed = i32::from(player.raw() % 10);
     p.next_attack_time = 0;
     p.can_attack = true;
     p.is_started = false;

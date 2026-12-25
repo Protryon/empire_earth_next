@@ -24,7 +24,7 @@ fn roster() -> WorldStore {
     let mut world = World::new();
     for (slot, id, other) in [(7, 1, 2), (5, 2, 1)] {
         let mut p = Box::new(Player::new());
-        p.rts.player_id = id;
+        p.rts.player_id = PlayerId::from_index(id as usize).unwrap();
         p.rts.slot = slot;
         p.rts.save_vis_map = false;
         p.saved.enemies[other] = 1;

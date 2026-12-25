@@ -94,7 +94,7 @@ fn copy_from_scales_the_health_fraction() {
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     let mut h = Fixture::new();
     let mut owner = Box::new(Player::new());
-    owner.rts.player_id = 1;
+    owner.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     owner.objects.upgrades = vec![None; 3];
     let [from, to] = [(1, 10), (2, 15)].map(|(idx, max)| {
         let mut class = UnitClass::new();

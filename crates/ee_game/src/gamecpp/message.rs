@@ -276,9 +276,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
         super::world::world_remove_player(owner, false, seat, sim_world);
         super::world::finish_result(owner, loss, sim_world);
     }
-    if u32::from(seat.raw()) == super::records::player_rts(current(sim_world), sim_world).player_id
-        && super::net::global().is_client()
-    {
+    if seat == super::records::player_id(current(sim_world), sim_world) && super::net::global().is_client() {
         wstr::add_chat_text(&wstr::text(IDS_NEW_HOST_ESTABLISHED));
     }
 }
@@ -596,8 +594,8 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
-            let player = PlayerId::from_index(super::records::player_rts(sender, sim_world).player_id as usize);
-            crate::game_log::log_chat(sim_world, player.unwrap_or(PlayerId::GAIA), text);
+            let player = super::records::player_id(sender, sim_world);
+            crate::game_log::log_chat(sim_world, player, text);
         }
         WorldCommand::ShowChat { sender, local, text, observers } => {
             // the sender's chat target's text (an observer's: the observers'), the line

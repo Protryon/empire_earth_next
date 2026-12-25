@@ -217,7 +217,7 @@ impl ActionHost for Host<'_> {
         world.world_record.max_players = count as i32;
     }
     fn local_player(&self, world: &World) -> i32 {
-        crate::gamecpp::player_id(current_player_in(world), world) as i32
+        crate::gamecpp::records::player_id(current_player_in(world), world).raw().into()
     }
     fn map_dimensions(&self, size: u32) -> (i32, i32) {
         crate::gamecpp::options::map_dimensions(size)

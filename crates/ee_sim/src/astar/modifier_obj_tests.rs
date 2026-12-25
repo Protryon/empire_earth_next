@@ -185,9 +185,9 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     let mut world = FakeWorld::default();
     let mut player = Box::new(Player::new());
     let mut enemy = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.saved.enemies[2] = 1;
-    enemy.rts.player_id = 2;
+    enemy.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     let mut arena = crate::World::new();
     world.rts.players[1] = Some(arena.name_player(&mut player));
     world.rts.players[2] = Some(arena.name_player(&mut enemy));

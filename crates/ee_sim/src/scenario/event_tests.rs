@@ -529,7 +529,7 @@ fn only_a_standalone_tree_linked_in_both_directions_can_supply_an_event_actor_by
     let tree = world.tech_mut().new_tree();
     world.tech_mut().tree_fields_mut(tree).player_index = 1;
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.objects.technologies = Some(tree);
     let slot = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(slot, player);
@@ -556,7 +556,7 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     let actor = EventActor::from_tree(&world, tree, None);
     assert_eq!((actor.player_index, actor.player, actor.unit), (5, None, None));
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     let player = world.register_unplaced_player(player);
     world.tech_mut().tree_fields_mut(tree).player = Some(player);
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
@@ -589,7 +589,7 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     let class_handle = world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.objects.technologies = Some(tree);
     player.objects.upgrades = vec![Some(upgrade), Some(upgrade)];
     world.set_player(slot, player);

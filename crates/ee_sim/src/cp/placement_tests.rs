@@ -2,7 +2,7 @@
 //! effects a test sets), shared with `resource_center_tests`.
 
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -123,8 +123,8 @@ impl Fake {
 }
 
 impl PlaceHost for Fake {
-    fn player_id(&mut self) -> u32 {
-        1
+    fn player_id(&mut self) -> PlayerId {
+        PlayerId::new(1).unwrap()
     }
     fn player_handle(&mut self) -> PlayerHandle {
         PlayerHandle::fixture(0x77)
@@ -170,7 +170,7 @@ impl PlaceHost for Fake {
             })
             .collect()
     }
-    fn units_of_type(&mut self, unit_type: ClassId, _player_id: u32, units: &mut Vec<UnitHandle>) {
+    fn units_of_type(&mut self, unit_type: ClassId, _player: PlayerId, units: &mut Vec<UnitHandle>) {
         units.clear();
         for &u in &self.own {
             if self.units[u.raw() - 1].unit_type == unit_type {
@@ -351,7 +351,7 @@ impl PlaceHost for Fake {
         order.sort_by_key(|&i| keys[i]);
         order
     }
-    fn has_area_effect(&mut self, kind: i32, site: super::place_host::AreaSite, _player: u32) -> bool {
+    fn has_area_effect(&mut self, kind: i32, site: super::place_host::AreaSite, _player: PlayerId) -> bool {
         use super::place_host::AreaSite;
         let (tile, size) = match site {
             AreaSite::Unit(u) => (self.unit(u).tile, 1),

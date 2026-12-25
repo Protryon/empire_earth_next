@@ -2,6 +2,8 @@
 //! manifest's entry k), a choice by name, EE_AI_ENGINE's list (TEST ONLY) and the resolve of random at the game's
 //! start from the game's seed and the slot (32-bit arithmetic: the same on every peer and system).
 
+use crate::ids::PlayerId;
+
 /// What plays a computer seat, as the lobby offers it and the game options keep it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ComputerEngine {
@@ -83,14 +85,13 @@ pub fn resolve(
     choice: ComputerEngine,
     seed: u64,
     slot: u64,
-    player_id: u64,
+    player: PlayerId,
     overrides: &[ComputerEngine],
     random: &[bool],
 ) -> ComputerEngine {
     let mut choice = choice;
     if !overrides.is_empty() {
-        let at = if player_id > 0 { player_id - 1 } else { 0 };
-        choice = overrides[(at % overrides.len() as u64) as usize];
+        choice = overrides[player.index().saturating_sub(1) % overrides.len()];
     }
     match choice {
         ComputerEngine::Random => {
@@ -133,15 +134,16 @@ mod tests {
     #[test]
     fn resolve_picks() {
         let random = [true, false, false];
-        assert_eq!(resolve(LISTED(1), 1, 0, 2, &[], &random), LISTED(1));
-        assert_eq!(resolve(LISTED(7), 1, 0, 2, &[], &random), CLASSIC);
-        assert_eq!(resolve(CLASSIC, 1, 0, 2, &[LISTED(2), LISTED(1)], &random), LISTED(1));
-        assert_eq!(resolve(CLASSIC, 1, 0, 1, &[LISTED(2), LISTED(1)], &random), LISTED(2));
+        assert_eq!(resolve(LISTED(1), 1, 0, PlayerId::new(2).unwrap(), &[], &random), LISTED(1));
+        assert_eq!(resolve(LISTED(7), 1, 0, PlayerId::new(2).unwrap(), &[], &random), CLASSIC);
+        assert_eq!(resolve(CLASSIC, 1, 0, PlayerId::new(2).unwrap(), &[LISTED(2), LISTED(1)], &random), LISTED(1));
+        assert_eq!(resolve(CLASSIC, 1, 0, PlayerId::new(1).unwrap(), &[LISTED(2), LISTED(1)], &random), LISTED(2));
         // random: only classic and boom; both come up over the slots
-        let picks: Vec<_> = (0..16).map(|s| resolve(RANDOM, 12345, s, 2, &[], &random)).collect();
+        let picks: Vec<_> =
+            (0..16).map(|s| resolve(RANDOM, 12345, s, PlayerId::new(2).unwrap(), &[], &random)).collect();
         assert!(picks.iter().all(|&p| p == CLASSIC || p == LISTED(0)));
         assert!(picks.contains(&CLASSIC) && picks.contains(&LISTED(0)));
-        assert!((0..16).all(|s| resolve(RANDOM, 7, s, 2, &[], &[]) == CLASSIC));
+        assert!((0..16).all(|s| resolve(RANDOM, 7, s, PlayerId::new(2).unwrap(), &[], &[]) == CLASSIC));
     }
 
     #[test]

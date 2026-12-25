@@ -3,9 +3,8 @@
 //! whatever is here. `next_trace` makes the lines.
 
 use crate::game_ids::ResourceType;
+use crate::ids::PlayerId;
 use std::collections::BTreeMap;
-
-pub(super) const MAX_TRACED: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct LossHit {
@@ -70,7 +69,11 @@ pub(crate) struct Stats {
 
 impl Default for Stats {
     fn default() -> Self {
-        Self { players: vec![Counters::default(); MAX_TRACED].into_boxed_slice(), losses: Vec::new(), next_hash: 0 }
+        Self {
+            players: vec![Counters::default(); PlayerId::MAX_SLOTS].into_boxed_slice(),
+            losses: Vec::new(),
+            next_hash: 0,
+        }
     }
 }
 
@@ -106,13 +109,13 @@ pub fn ai_new_game(world: &mut crate::World) {
     with_stats(world, Stats::reset);
 }
 
-pub(super) fn with_losses<R>(world: &crate::World, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
+pub(super) fn with_losses<R>(world: &crate::World, id: PlayerId, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
     with_stats(world, |stats| {
         let all = &mut stats.losses;
-        if all.len() < 64 {
-            all.resize_with(64, Losses::default);
+        if all.is_empty() {
+            all.resize_with(PlayerId::MAX_SLOTS, Losses::default);
         }
-        let l = &mut all[id];
+        let l = &mut all[id.index()];
         if now < l.time {
             // a new game in the same process
             l.hits.clear();
@@ -124,13 +127,13 @@ pub(super) fn with_losses<R>(world: &crate::World, id: usize, now: i32, f: impl 
     })
 }
 
-pub(super) fn counters<R>(world: &crate::World, id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
-    with_stats(world, |stats| f(&mut stats.players[id as usize]))
+pub(super) fn counters<R>(world: &crate::World, id: PlayerId, f: impl FnOnce(&mut Counters) -> R) -> R {
+    with_stats(world, |stats| f(&mut stats.players[id.index()]))
 }
 
 /// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
-pub(crate) fn trace_income(world: &crate::World, player: u32, resource: ResourceType, amount: i32) {
-    if (player as usize) < MAX_TRACED && (ResourceType::NONE..=ResourceType::IRON).contains(&resource) && amount > 0 {
+pub(crate) fn trace_income(world: &crate::World, player: PlayerId, resource: ResourceType, amount: i32) {
+    if (ResourceType::NONE..=ResourceType::IRON).contains(&resource) && amount > 0 {
         counters(world, player, |c| {
             c.income[resource.index()] = c.income[resource.index()].wrapping_add(amount);
         });
@@ -178,14 +181,12 @@ impl Purchase {
     }
 }
 
-pub(crate) fn trace_spend(world: &crate::World, player: u32, bought: Purchase, cost: &[i32; 5]) {
-    if (player as usize) < MAX_TRACED {
-        counters(world, player, |c| {
-            for (s, &v) in c.spend[bought as usize].iter_mut().zip(cost) {
-                *s = s.wrapping_add(v);
-            }
-        });
-    }
+pub(crate) fn trace_spend(world: &crate::World, player: PlayerId, bought: Purchase, cost: &[i32; 5]) {
+    counters(world, player, |c| {
+        for (s, &v) in c.spend[bought as usize].iter_mut().zip(cost) {
+            *s = s.wrapping_add(v);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -195,8 +196,9 @@ mod tests {
     #[test]
     fn new_game_clears_the_per_game_statics() {
         let mut world = crate::World::new();
-        trace_spend(&world, 5, Purchase::Improvement, &[0, 0, 175, 0, 0]);
-        counters(&world, 5, |c| {
+        let seat = PlayerId::new(5).unwrap();
+        trace_spend(&world, seat, Purchase::Improvement, &[0, 0, 175, 0, 0]);
+        counters(&world, seat, |c| {
             assert_eq!(c.spend[Purchase::Improvement as usize], [0, 0, 175, 0, 0]);
             c.lost[0] = 3;
             c.income[2] = 7;
@@ -204,19 +206,19 @@ mod tests {
             c.profile_sum = 99;
         });
         with_stats(&world, |s| s.next_hash = 20000);
-        with_losses(&world, 5, 1000, |l| {
+        with_losses(&world, seat, 1000, |l| {
             l.next_id = 4;
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
         });
         ai_new_game(&mut world);
-        counters(&world, 5, |c| {
+        counters(&world, seat, |c| {
             assert_eq!(c.spend, [[0; 5]; 8]);
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
         });
         assert_eq!(with_stats(&world, |s| s.next_hash), 0);
         // a later time than before: the "new game" heuristic does not fire, the reset alone cleared them
-        with_losses(&world, 5, 2000, |l| {
+        with_losses(&world, seat, 2000, |l| {
             assert_eq!((l.next_id, l.incidents.len(), l.hits.len()), (0, 0, 0));
         });
     }

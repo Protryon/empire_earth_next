@@ -161,7 +161,7 @@ pub fn nearest_home_first<H: PlaceHost + ?Sized>(h: &mut H, centers: &mut Vec<Ce
 }
 
 /// `EECPBMCenterLess`'s count: the centre's units standing in an area effect of the kind for the player.
-fn center_effect_count<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle, kind: i32, player: u32) -> u32 {
+fn center_effect_count<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle, kind: i32, player: PlayerId) -> u32 {
     let mut n = 0;
     for id in h.center_units(center) {
         let u = h.resolve(id);

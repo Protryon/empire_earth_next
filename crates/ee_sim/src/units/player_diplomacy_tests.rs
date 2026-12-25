@@ -440,9 +440,9 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
         p.lists = Some(Box::<EeUnitsPlayerLists>::default());
         w.register_unplaced_player(p)
     };
-    let (a, b, c) = (add(1, true), add(2, false), add(3, true));
+    let (a, b, c) = (add(seat_id(1), true), add(seat_id(2), false), add(seat_id(3), true));
     let mut old = Box::new(crate::world::Player::new());
-    old.rts.player_id = 1;
+    old.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     old.saved.enemies[2] = 1;
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), old);
     w.player_by_handle_mut(c).unwrap().saved.enemies[2] = 1;

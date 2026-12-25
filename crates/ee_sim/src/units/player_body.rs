@@ -463,7 +463,7 @@ fn passability(flags: u32) -> i32 {
 
 /// `GetTeamIndex()`: the first team holding the player's id (0 none).
 pub(crate) fn team_index(world: &crate::World, p: PlayerHandle) -> usize {
-    let Some(id) = world.player_by_handle(p).and_then(crate::world::Player::player_id) else { return 0 };
+    let Some(id) = world.player_by_handle(p).map(crate::world::Player::player_id) else { return 0 };
     world.teams.iter().position(|members| members.contains(&id)).unwrap_or(0)
 }
 
@@ -504,7 +504,7 @@ pub fn refresh_terrain_visibility(world: &mut crate::World, player: PlayerHandle
     let Some(handle) = crate::world::WorldView::from_world(world).and_then(|v| v.map()).and_then(|m| m.key()) else {
         return;
     };
-    let Some(index) = world.player_by_handle(player).map(|p| p.raw_id() as usize) else { return };
+    let Some(index) = world.player_by_handle(player).map(|p| p.player_id().index()) else { return };
     if let Some(map) = world.map_by_handle_mut(handle) {
         copy_visibility(map, index);
     }
@@ -680,7 +680,7 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
         });
         let mut player = Box::new(crate::world::Player::new());
         player.objects.technologies = Some(tree);
-        player.rts.player_id = 4;
+        player.rts.player_id = PlayerId::new(4).unwrap();
         let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(4).unwrap(), player);
         assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
@@ -757,7 +757,7 @@ fn damage_counts_every_source_but_uses_the_attackers_id_for_combat() {
     let mut world = crate::World::new();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let mut victim = Box::new(crate::world::Player::new());
-    victim.rts.player_id = 1;
+    victim.rts.player_id = PlayerId::new(1).unwrap();
     victim.saved.enemies.fill(0);
     victim.saved.enemies[1] = 1;
     victim.saved.enemies[3] = 1;
@@ -765,7 +765,7 @@ fn damage_counts_every_source_but_uses_the_attackers_id_for_combat() {
     let player = world.name_player(&mut victim);
     world.set_player(PlayerId::new(1).unwrap(), victim);
     let mut attacker = Box::new(crate::world::Player::new());
-    attacker.rts.player_id = 3;
+    attacker.rts.player_id = PlayerId::new(3).unwrap();
     world.set_player(PlayerId::new(2).unwrap(), attacker);
     record_damage(&mut world, player, 0, 11);
     record_damage(&mut world, player, 1, 12);
@@ -848,7 +848,7 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
 fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 3;
+    player.rts.player_id = PlayerId::new(3).unwrap();
     let lists = player.lists.get_or_insert_with(Default::default);
     lists.loaded_ids.push(7);
     lists.wonder_ids.push(9);

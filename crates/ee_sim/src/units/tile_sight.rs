@@ -17,7 +17,7 @@ use crate::World;
 pub(crate) struct VisibleTile(pub Option<TileHandle>);
 
 fn above(tile: &crate::world::map::Tile, player: &crate::world::Player, threshold: u32) -> bool {
-    tile.visibility(player.raw_id() as usize) > threshold || player.rts.sees_all
+    tile.visibility(player.player_id().index()) > threshold || player.rts.sees_all
 }
 
 impl crate::units::player::PlayerQuery for VisibleTile {
@@ -54,7 +54,7 @@ pub(crate) fn sees_tile_in(
     if explored {
         player.is_some_and(|p| above(tile, p, 1))
     } else {
-        tile.visibility(player.map_or(0, |p| p.rts.player_id as usize)) > 1
+        tile.visibility(player.map_or(0, |p| p.rts.player_id.index())) > 1
     }
 }
 
@@ -127,7 +127,7 @@ pub fn sight_rings() -> &'static [Ring; 33] {
 }
 
 fn player_id(world: &World, player: Option<PlayerHandle>) -> usize {
-    world.player_by_handle(player).map_or(0, |p| p.raw_id() as usize)
+    world.player_by_handle(player).map_or(0, |p| p.player_id().index())
 }
 
 fn set_visibility(tile: &mut crate::world::Tile, id: usize, value: u32) {

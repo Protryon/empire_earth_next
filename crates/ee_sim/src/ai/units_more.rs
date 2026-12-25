@@ -1122,7 +1122,7 @@ const LUA_TNONE: i32 = -1;
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let state = StateRef::charged(l, me_handle, COST_CALL);
-    let player = input.actor(l).map_or(0, |me| me.id() as i32);
+    let player = input.actor(l).map_or(0, |me| me.player_id().raw() as i32);
     let kind = l.type_of(1);
     let offline = state.read(|world, _| {
         let ai = LiveNext::existing_in(world, me_handle).map(|seat| seat.apply(|s| s.ai.clone()));
@@ -1257,7 +1257,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         trace_cmd(&g, s, "gate", Some(Refusal::CannotPlace), 0, unit_type, x * 10000 + y);
         return refuse(l, Refusal::CannotPlace);
     }
-    let me_id = g.me.id() as i64;
+    let me_id = g.me.player_id().raw() as i64;
     exec(
         &g,
         s,
@@ -1333,7 +1333,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     s.command().submit(world_ops::GiveTribute {
         from: me_handle,
-        sender: g.me.id() as i32,
+        sender: g.me.player_id().raw() as i32,
         to: target,
         receiver,
         amounts: amount,
@@ -1349,7 +1349,7 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
-    let sender = g.me.id() as i32;
+    let sender = g.me.player_id().raw() as i32;
     let Some((_, Some(cp))) = recipient(input, s, other) else { return refuse(l, Refusal::BadArgument) };
     if !s.read(|world, _| {
         let Some((receiver, objects)) = cp.select_in(world) else { return false };
@@ -1496,8 +1496,8 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !ally && stance != b"enemy" {
         return refuse(l, Refusal::BadArgument);
     }
-    let (Some(sender), Some(target)) = (PlayerId::from_index(g.me.id() as usize), PlayerId::from_index(other as usize))
-    else {
+    let sender = g.me.player_id();
+    let Some(target) = PlayerId::from_index(other as usize) else {
         return refuse(l, Refusal::BadArgument);
     };
     let order = DiplomacyOrder { input, sender, other: target, ally };
@@ -1583,7 +1583,7 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.push_boolean(false);
         return 1;
     };
-    let player = if is_int(l, 4) { int_at(l, 4) } else { g.me.id() as i32 };
+    let player = if is_int(l, 4) { int_at(l, 4) } else { g.me.player_id().raw() as i32 };
     if player < 0
         || !s.read(|world, _| {
             if !valid_order_point(world, &g, (x, y)) {
@@ -1813,7 +1813,7 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some(shore) = shore else { return 1 };
     l.charge(shore as i64 * 9 * COST_SCAN);
     let Some(g) = input.command_seat(l) else { return 1 };
-    let (player, sees_all) = (g.me.id() as usize, g.me.sees_all());
+    let (player, sees_all) = (g.me.player_id().index(), g.me.sees_all());
     // A bounded copy survives Lua allocation errors without owning heap
     // storage or retaining the world's scratch buffer across Lua calls.
     let mut sites = [(0, 0); 512];
@@ -1985,7 +1985,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     l.charge(COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
     let Some(g) = input.command_seat(l) else { return 0 };
-    let me_id = g.me.id() as usize;
+    let me_id = g.me.player_id().index();
     let best = s.read(|world, _| {
         let handle = order_map_in(world, input, standalone)?;
         let map = crate::world::MapView::from_world_handle(world, handle)?;

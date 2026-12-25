@@ -165,9 +165,7 @@ fn installed_classes(
             } else {
                 let Some(class) = unit.unit.unit_class.and_then(|c| world.class(c)) else { return false };
                 let Some(player) = unit.rts.player.and_then(|id| world.player(id)) else { return false };
-                let Some(recipient) =
-                    PlayerId::from_index(player.rts.player_id as usize).and_then(|slot| world.player(slot))
-                else {
+                let Some(recipient) = world.player(player.player_id()) else {
                     return false;
                 };
                 if !installed_upgrade(world, recipient, class.fields.unit_type, e.attribute) {

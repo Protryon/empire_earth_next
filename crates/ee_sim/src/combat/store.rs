@@ -198,7 +198,7 @@ pub fn player_of_in(w: &crate::World, player: Option<PlayerHandle>) -> Option<Ee
         return Some(EeCombatStoredPlayer { id: p.id, enemies: p.enemies });
     }
     let pl = w.player_by_handle(player)?;
-    Some(EeCombatStoredPlayer { id: pl.rts.player_id, enemies: pl.saved.enemies })
+    Some(EeCombatStoredPlayer { id: pl.raw_id(), enemies: pl.saved.enemies })
 }
 
 /// The stats record of a stats object (`EEUnitClassUpgrade*` handle) in `w` (`None` without one).

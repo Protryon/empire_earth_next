@@ -10,7 +10,7 @@ fn a_record_draws_once_after_the_pending_groups() {
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     player.group_lists = Some(crate::units::group_obj::EeUnitsPlayerGroups {
         pending: vec![1, 4, 9].into_iter().map(|n| crate::ids::GroupId::from_parts(n, 1)).collect(),
         ..Default::default()
@@ -111,7 +111,7 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     player.group_lists = Some(Default::default());
     world.set_player(id, player);
     let owner = world.player_key(id);

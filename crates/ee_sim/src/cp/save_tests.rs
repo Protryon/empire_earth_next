@@ -311,7 +311,7 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let new_player = || {
         let mut p = Box::new(crate::world::Player::new_computer());
-        p.rts.player_id = 2;
+        p.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         p.computer_mut().unwrap().fields.lists = Some(Box::default());
         p
     };
@@ -361,7 +361,7 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let make_cp = |land: u16| {
         let mut p = Box::new(crate::world::Player::new_computer());
-        p.rts.player_id = 1;
+        p.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         let f = &mut p.computer_mut().unwrap().fields;
         f.favorite_land_type = ClassId::new(land);
         f.lists = Some(Box::default());

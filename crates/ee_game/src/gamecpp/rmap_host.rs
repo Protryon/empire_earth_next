@@ -184,10 +184,8 @@ impl MapGame for RmapWorld<'_> {
         player.map_or(0, |player| super::records::with_player(player, |p| p.fields.max_starting_citizens, sim_world))
     }
     fn enemies(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, sim_world: &ee_sim::World) -> bool {
-        let id = other.map_or(0, |other| super::records::player_rts(other, sim_world).player_id);
-        player.is_some_and(|player| {
-            super::records::player_saved(player, sim_world).enemies.get(id as usize).copied().unwrap_or(0) != 0
-        })
+        let id = other.map_or(PlayerId::GAIA, |other| super::records::player_id(other, sim_world));
+        player.is_some_and(|player| super::records::player_saved(player, sim_world).enemies[id.index()] != 0)
     }
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.read_input(&[name, b".rmv"].concat())

@@ -602,7 +602,7 @@ impl RouteEdit<'_> {
             edit.points.clone_from(&w.patrol_groups().get(group).expect("live patrol group").points);
             if starting {
                 edit.player =
-                    w.player_by_handle(edit.owner).and_then(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
+                    w.player_by_handle(edit.owner).map(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
             } else {
                 edit.remove = edit.points.len();
             }
@@ -762,13 +762,13 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
             RouteCursor::Lone { owner, at } => {
                 let group = new_group_in(world.patrol_groups_mut());
                 let player =
-                    world.player_by_handle(owner).and_then(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
+                    world.player_by_handle(owner).map(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
                 (Some(group), Resume::Append { at, player })
             }
             RouteCursor::Goal { owner, goal, at } => {
                 let group = super::patrol::group_in(world, goal);
                 let player =
-                    world.player_by_handle(owner).and_then(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
+                    world.player_by_handle(owner).map(crate::world::Player::player_id).unwrap_or(PlayerId::GAIA);
                 (group, Resume::Append { at, player })
             }
             RouteCursor::Ordered { player, command } => {
@@ -781,7 +781,7 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
                     }
                 };
                 let player = crate::world::PlayerView::from_world_handle(world, player)
-                    .and_then(|p| p.player_id())
+                    .map(|p| p.player_id())
                     .unwrap_or(PlayerId::GAIA);
                 (group, Resume::Append { at, player })
             }

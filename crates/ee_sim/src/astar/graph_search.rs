@@ -1794,7 +1794,7 @@ pub(super) mod tests {
         let row = row_sectors(&mut world, 2);
         for slot in [1, 2] {
             let mut player = Box::new(Player::new());
-            player.rts.player_id = u32::from(slot);
+            player.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
             world.set_player(PlayerId::new(slot).unwrap(), player);
         }
         let mut map = Box::new(Map::new(1.));

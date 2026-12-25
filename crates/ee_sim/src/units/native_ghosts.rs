@@ -86,7 +86,7 @@ mod tests {
         let mut world = World::new();
         let owner = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.objects.upgrades.resize(5, None);
         for (index, complex) in [(3, true), (4, false)] {
             let mut class = UnitClass::new();

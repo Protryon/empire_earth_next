@@ -684,7 +684,7 @@ pub(super) fn installed_land_class(
 
 pub(super) fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack: bool) -> bool {
     let Some(owner) = world.player_by_handle(player) else { return false };
-    let Some(seat) = crate::ids::PlayerId::from_index(owner.rts.player_id as usize) else { return false };
+    let seat = owner.player_id();
     let Some(map) = world.map() else { return false };
     let mut count = 0;
     for &id in ids {
@@ -897,7 +897,7 @@ pub(super) fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if points.iter().any(|&(x, y)| !map.terrain.is_valid_tile(x as u32, y as u32)) {
             return Err(Refusal::BadArgument);
         }
-        let Some(seat) = crate::ids::PlayerId::from_index(g.me.id() as usize) else { return Err(Refusal::CannotDo) };
+        let seat = g.me.player_id();
         let capacity = crate::units::group::patrol_slots(world, &state.ids2) * n as u32;
         if !crate::scenario::create::installed_path_points(world, seat, capacity) {
             return Err(Refusal::CannotDo);

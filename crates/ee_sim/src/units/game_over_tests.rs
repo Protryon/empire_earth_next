@@ -31,7 +31,7 @@ fn game() -> World {
     world.install_data(data.into());
     for slot in 1..=2 {
         let mut p = Box::new(Player::new());
-        p.rts.player_id = slot;
+        p.rts.player_id = crate::ids::PlayerId::from_index(slot as usize).unwrap();
         p.kind.kind = if slot == 1 { EeUnitsPlayerKindTag::Human } else { EeUnitsPlayerKindTag::Computer };
         p.saved.end_of_game_count = 3;
         world.set_player(PlayerId::from_index(slot as usize).unwrap(), p);

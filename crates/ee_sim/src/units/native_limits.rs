@@ -81,7 +81,7 @@ mod tests {
         let mut seats = Vec::new();
         for raw in 0..4 {
             let mut p = Box::new(Player::new());
-            p.rts.player_id = raw;
+            p.rts.player_id = PlayerId::new(raw as u8).unwrap();
             p.rts.observer_mode = raw >= 2;
             p.saved.game_result = u32::from(raw == 3);
             p.saved.population_count = 73;

@@ -84,7 +84,7 @@ impl ArchiveTree {
             }
             Self::AfterCopy { player } => {
                 let p = world.player_by_handle(player).expect("loading player");
-                let index = p.rts.player_id as i32;
+                let index = p.raw_id() as i32;
                 let tree = p.objects.technologies.expect("live tech tree");
                 let fields = world.tech_mut().tree_fields_mut(tree);
                 fields.player_index = index;

@@ -420,7 +420,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     let (_, unit) = world.units_mut().insert(item, true);
     assert_eq!(OwnerState::read(&world, world.units().get_by_handle(unit)).flags, Owner::default());
     let mut cp = Box::new(crate::world::Player::new_computer());
-    cp.rts.player_id = 3;
+    cp.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
     cp.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
     cp.computer_mut().unwrap().fields.max_attack_response_range = 27.5;
     world.set_player(id, cp);
@@ -428,7 +428,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     assert!(state.flags.computer && !state.flags.human);
     assert_eq!(state.range, 27.5);
     let mut pending = Box::new(crate::world::Player::new());
-    pending.rts.player_id = 3;
+    pending.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
     pending.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
     world.set_player(id, pending);
     let state = OwnerState::read(&world, world.units().get_by_handle(unit));
@@ -490,7 +490,7 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     let slot = atc::Slot { airport: key.into(), landing: Default::default(), takeoff: [atc::Item::new(id, 0)].into() };
     let controller = world.atcs_mut().insert(atc::EeUnitsAtc { slots: vec![slot], ..Default::default() });
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.objects.air_traffic[0] = Some(controller);
     player.buckets[1].first = Some(plane);
     player.buckets[1].count = 1;
@@ -626,7 +626,7 @@ fn notice_foreign_uses_the_current_owners_and_keeps_active_combat_state() {
     let mut add = |slot| {
         let pid = crate::ids::PlayerId::new(slot).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = slot.into();
+        player.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
         world.set_player(pid, player);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.player = Some(pid);

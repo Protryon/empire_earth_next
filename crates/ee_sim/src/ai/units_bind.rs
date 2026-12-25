@@ -418,7 +418,7 @@ impl<'t> BindingWorld<'t> {
 #[derive(Clone, Copy)]
 struct Actor {
     handle: PlayerHandle,
-    id: u32,
+    id: crate::ids::PlayerId,
     sees_all: bool,
     tree: Option<crate::ids::TechTreeId>,
     enemies: [bool; crate::world::view::EE_WORLD_PLAYER_SLOTS],
@@ -430,7 +430,7 @@ impl Actor {
     fn capture(p: PlayerView<'_>) -> Self {
         Self {
             handle: p.key(),
-            id: p.id(),
+            id: p.player_id(),
             sees_all: p.sees_all(),
             tree: p.tech_tree_id(),
             enemies: std::array::from_fn(|i| p.enemy(i) != 0),
@@ -442,7 +442,7 @@ impl Actor {
     fn key(&self) -> PlayerHandle {
         self.handle
     }
-    fn id(&self) -> u32 {
+    fn player_id(&self) -> crate::ids::PlayerId {
         self.id
     }
     fn sees_all(&self) -> bool {
@@ -461,10 +461,10 @@ impl Actor {
         self.view(world).into_iter().flat_map(move |p| p.units_in(world))
     }
     fn allied(&self, p: &PlayerView<'_>) -> bool {
-        self.handle == p.key() || !self.enemies.get(p.id() as usize).copied().unwrap_or(false)
+        self.handle == p.key() || !self.enemies[p.player_id().index()]
     }
     fn tile_seen(&self, tile: &TileView<'_>) -> bool {
-        tile.visibility(self.id as usize) > 1 || self.sees_all
+        tile.visibility(self.id.index()) > 1 || self.sees_all
     }
 }
 
@@ -533,7 +533,7 @@ impl<'t> CommandSeat<'t> {
     }
 
     fn tile_explored(&self, tile: &TileView<'_>) -> bool {
-        tile.visibility(self.me.id() as usize) > 0 || self.me.sees_all()
+        tile.visibility(self.me.player_id().index()) > 0 || self.me.sees_all()
     }
 
     /// Recheck the attacker after goal callbacks. Friendly units are
@@ -728,7 +728,7 @@ fn centi(v: f32) -> i32 {
 // The state's work for the game
 
 fn tile_seen(me: &PlayerView<'_>, tile: &TileView<'_>) -> bool {
-    tile.visibility(me.id() as usize) > 1 || me.sees_all()
+    tile.visibility(me.player_id().index()) > 1 || me.sees_all()
 }
 
 fn installed_player(world: &crate::World, slot: usize) -> Option<PlayerView<'_>> {

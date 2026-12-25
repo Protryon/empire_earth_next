@@ -339,7 +339,7 @@ fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
 fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 7;
+    player.rts.player_id = crate::ids::PlayerId::new(7).unwrap();
     let handle = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
     assert_eq!(CreationPlayer::Handle(Some(handle)).resolve(&world, None), Some(7));
@@ -399,7 +399,7 @@ fn gaia_placement_requires_the_player_and_uses_its_gameplay_id() {
     let mut world = crate::World::new();
     assert_eq!(CreationPlayer::Gaia.resolve(&world, None), None);
     let mut gaia = Box::new(crate::world::Player::new());
-    gaia.rts.player_id = 23;
+    gaia.rts.player_id = crate::ids::PlayerId::new(13).unwrap();
     world.set_player(crate::ids::PlayerId::from_index(0).unwrap(), gaia);
-    assert_eq!(CreationPlayer::Gaia.resolve(&world, None), Some(23));
+    assert_eq!(CreationPlayer::Gaia.resolve(&world, None), Some(13));
 }

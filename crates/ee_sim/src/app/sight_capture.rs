@@ -151,7 +151,7 @@ pub(crate) fn record_pass(
         return;
     }
     let Some(map) = world.map().and_then(|map| published_map(view, map)) else { return };
-    let id = world.player_by_handle(player).map_or(u32::MAX, |p| p.rts.player_id);
+    let id = world.player_by_handle(player).map_or(u32::MAX, |p| p.raw_id());
     let record = Scope::circle(kind, player, [0.; 5]).capture_sight(map, id);
     owner.commit(tag(b"TSGT"), &record.0);
 }
@@ -202,7 +202,7 @@ impl Scope {
             return;
         }
         let Some(map) = world.map().and_then(|map| published_map(token.view_in(world), map)) else { return };
-        let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.player_id);
+        let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.raw_id());
         let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
         let sight = outer.then(|| self.capture_sight(map, player));
         if let Some(r) = map_record {

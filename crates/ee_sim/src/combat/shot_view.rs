@@ -628,7 +628,7 @@ mod tests {
             let stats_handle = Some(w.register_upgrade(stats));
 
             let mut player = Box::new(Player::new());
-            player.rts.player_id = 1;
+            player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             player.saved.population_count = 50 + seed_offset;
             w.set_player(PlayerId::new(1).unwrap(), player);
 

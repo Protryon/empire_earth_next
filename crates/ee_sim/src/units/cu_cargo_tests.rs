@@ -586,7 +586,7 @@ fn a_hero_slot_tracks_only_the_current_owner_and_a_live_hero_class() {
     let mut world = crate::World::new();
     let player = crate::ids::PlayerId::new(2).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.rts.player_id = 2;
+    owner.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     world.set_player(player, owner);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.player = Some(player);

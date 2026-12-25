@@ -40,7 +40,7 @@ impl Collection {
                 radius = r;
             }
         }
-        let player = unit.rts.player.and_then(|id| world.player(id)).map_or(0, |p| p.rts.player_id as i32);
+        let player = unit.rts.player.and_then(|id| world.player(id)).map_or(0, |p| p.raw_id() as i32);
         let m = &unit.physical_model.location.m;
         let point = Ge2DPoint { x: m[0][3], y: m[1][3] };
         Some((Self { source, radius, point, player }, effects.len()))

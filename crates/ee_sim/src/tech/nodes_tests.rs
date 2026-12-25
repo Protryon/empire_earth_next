@@ -1096,7 +1096,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
             let tree = world.tech_mut().create_player_tree();
             assert!(world.tech_mut().begin_copy(tree).is_none());
             let mut pl = Box::new(Player::new());
-            pl.rts.player_id = 1;
+            pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             pl.fields.jit_manufacturing = false;
             pl.civilization.available_points = points;
             pl.objects.upgrades = vec![None, Some(up_handle)];
@@ -1337,7 +1337,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         world.tech_mut().epochs.count = published_epoch_count;
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
-        pl.rts.player_id = 1;
+        pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         pl.objects.technologies = Some(tree);
         let player_handle = world.name_player(&mut pl);
         world.set_player(slot, pl);

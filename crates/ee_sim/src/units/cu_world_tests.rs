@@ -215,7 +215,7 @@ fn the_sight_moves_or_is_added_and_removed() {
     let player = PlayerId::new(1).unwrap();
     let mut owner = Box::new(Player::new());
     owner.rts.save_vis_map = true;
-    owner.rts.player_id = 1;
+    owner.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     w.set_player(player, owner);
     let handle = w.player_key(player);
     let class = ClassId::new(1);
@@ -262,7 +262,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     let mut add = |index: u8| {
         let player = PlayerId::new(index).unwrap();
         let mut owner = Box::new(Player::new());
-        owner.rts.player_id = u32::from(index);
+        owner.rts.player_id = crate::ids::PlayerId::new(index).unwrap();
         owner.saved.enemies[2] = 1;
         world.set_player(player, owner);
         let class = ClassId::new(u16::from(index));
@@ -392,7 +392,7 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
         area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
         town
     });
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.lists = Some(Box::default());
     player.lists.as_mut().unwrap().towns.extend(towns.map(Some));
     world.set_player(id, player);
@@ -1056,7 +1056,7 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     let mut town = |x| {
         let owner_handle = world.name_player(&mut player);
         let handle = world.towns_mut().alloc_town(owner_handle).1;

@@ -66,7 +66,7 @@ fn create(
 ) -> i64 {
     let player_id = {
         let world = &*sim_world;
-        world.player_id_of_addr(player).and_then(|slot| world.player(slot)).map_or(0, |pl| pl.rts.player_id as i32)
+        world.player_id_of_addr(player).and_then(|slot| world.player(slot)).map_or(0, |pl| pl.raw_id() as i32)
     };
     let Some(unit) = h.create_unit(class, player_id, (x, y), sim_world) else { return 0 };
     h.add_pending(player, sim_world);
@@ -309,7 +309,7 @@ fn completion_runs_after_placement_and_before_grounding() {
     }
     let mut world = ee_sim::World::new();
     let mut p = Box::new(ee_sim::world::Player::new());
-    p.rts.player_id = 2;
+    p.rts.player_id = ee_sim::ids::PlayerId::new(2).unwrap();
     let slot = ee_sim::ids::PlayerId::new(2).unwrap();
     world.set_player(slot, p);
     let player = world.player_key(slot).unwrap();

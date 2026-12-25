@@ -328,7 +328,7 @@ impl Driver {
         world.install_data(SimulationData { world_entries, ..Default::default() }.into());
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
-        pl.rts.player_id = 1;
+        pl.rts.player_id = PlayerId::new(1).unwrap();
         pl.saved.resource_caps[2] = 24;
         pl.fields.heals_units = true;
         pl.saved.heal_timer = 10_000.;

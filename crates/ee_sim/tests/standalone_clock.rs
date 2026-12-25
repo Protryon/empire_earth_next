@@ -207,7 +207,7 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
     let id = PlayerId::new(1).unwrap();
     store.update(|world| {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = ee_sim::ids::PlayerId::new(1).unwrap();
         player.lists = Some(Box::default());
         world.set_player(id, player);
         world.initialize_player_groups(id);

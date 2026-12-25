@@ -348,7 +348,7 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
             emit(entry.has_run.into());
         }
         for (_, player) in world.players() {
-            emit(player.rts.player_id);
+            emit(player.raw_id());
             emit(player.saved.game_result);
             emit(player.statistics.end_time);
         }

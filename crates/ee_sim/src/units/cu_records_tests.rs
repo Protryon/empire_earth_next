@@ -230,7 +230,7 @@ fn stance_uses_the_correct_side_and_skips_unplaced_players() {
     let mut add = |slot: u8| {
         let id = crate::ids::PlayerId::new(slot).unwrap();
         let mut p = Box::new(Player::new());
-        p.rts.player_id = u32::from(slot);
+        p.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
         p.saved.enemies[2] = 7;
         world.set_player(id, p);
         let mut record = Box::new(Unit::new(true));

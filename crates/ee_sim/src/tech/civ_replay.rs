@@ -84,9 +84,7 @@ impl Replay {
                 self.saved_high_ground = Some(player.saved.high_ground_bonus);
             }
             let civ = &player.civilization;
-            let target = if self.kind == Level21 { Some(PlayerId::GAIA) } else { player.player_id() };
-            let Some(target) = target else { return Break(false) };
-            self.target = target;
+            self.target = if self.kind == Level21 { PlayerId::GAIA } else { player.player_id() };
             let list = if self.kind == Deferred { &civ.deferred_upgrades } else { &civ.purchased_upgrades };
             self.remaining = Some(list.as_slice().to_vec().into_iter());
         } else if self.kind == Refresh {
@@ -138,7 +136,7 @@ mod tests {
         let up = CivUpgrade::new;
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.player_id = 3;
+        p.rts.player_id = PlayerId::new(3).unwrap();
         for item in [up(1, 1), up(2, 21), up(3, 2), up(4, 21)] {
             p.civilization.purchased_upgrades.push(item);
         }

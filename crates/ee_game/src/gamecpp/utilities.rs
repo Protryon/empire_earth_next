@@ -214,8 +214,8 @@ pub fn make_click_effect(
         sim_world,
     );
     let local = crate::gamecpp::map::local(sim_world);
-    let id = super::records::player_rts(local, sim_world).player_id;
-    if let Some((handle, player)) = made.zip(PlayerId::from_index(id as usize)) {
+    if let Some(handle) = made {
+        let player = super::records::player_id(local, sim_world);
         super::fx_world::set_local(owner, handle, player, sim_world);
     }
 }

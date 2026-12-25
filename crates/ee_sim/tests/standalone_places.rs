@@ -52,7 +52,7 @@ fn world() -> Rc<WorldStore> {
     }
     for id in [0, 1, 2].map(seat) {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = id.raw().into();
+        player.rts.player_id = id;
         player.rts.slot = id.raw();
         player.lists = Some(Box::default());
         player.saved.resource_caps = [1000; _];

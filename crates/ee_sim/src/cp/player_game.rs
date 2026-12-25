@@ -169,7 +169,7 @@ pub(super) fn controller(world: &crate::World, player: &crate::world::Player) ->
         data: world.data().clone(),
         session: player.ai_session().clone(),
         player: player.handle(),
-        player_id: player.raw_id(),
+        player_id: player.player_id(),
         // Capture is queried only after the world borrow ends.
         capture: false,
     })
@@ -275,11 +275,11 @@ pub(crate) fn construct_at_difficulty(
 ) {
     let data = world.data().clone();
     let pl = world.player_by_handle_mut(player).expect("registered player");
-    let player_id = pl.raw_id();
+    let player_id = pl.player_id();
     let session = pl.ai_session();
     let level = super::init::ai_level(&data.rules, difficulty);
     crate::ai::personality::initialize_trace(session);
-    let cheat = session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, AiCheats::COST);
+    let cheat = session.resolve_switches(data.clone(), warnings).cheat_on(player_id, difficulty, AiCheats::COST);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
     computer.fields.lists = Some(Box::default());
@@ -310,7 +310,7 @@ pub use crate::app::options_fields::is_deathmatch;
 pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, resource: ResourceType, amount: i32) {
     let session = player.ai_session();
     if crate::ai::personality::trace_on(session) {
-        crate::ai::trace_stats::trace_income(world, player.raw_id(), resource, amount);
+        crate::ai::trace_stats::trace_income(world, player.player_id(), resource, amount);
     }
     crate::ai::next_game::next_income_in(player, resource.stock_index(), amount);
 }
@@ -343,7 +343,7 @@ pub(crate) fn can_recount(world: &crate::World, player: &crate::world::Player, r
         || f.active
         || f.population_cap != 0
         || rules.deathmatch
-        || rival_has_wonders(world, player.player_id(), Some(rules))
+        || rival_has_wonders(world, Some(player.player_id()), Some(rules))
     {
         return true;
     }
@@ -385,7 +385,7 @@ impl PlayerMutation for RecountPopulation<'_> {
                 },
                 |r| r.deathmatch,
             ),
-            || rival_has_wonders(world, PlayerId::from_index(ctx.player_id as usize), rules),
+            || rival_has_wonders(world, Some(ctx.player_id), rules),
             || {
                 super::place_world::human_players_in(
                     world,
@@ -406,7 +406,7 @@ impl PlayerMutation for RecountPopulation<'_> {
             },
             || {
                 ctx.session.switches_for(world.data().clone()).cheat_on(
-                    ctx.player_id as u64,
+                    ctx.player_id,
                     super::difficulty::own(player)
                         .map(u32::from)
                         .unwrap_or_else(|| rules.map_or_else(|| lobby_difficulty(world), |r| r.lobby_difficulty)),
@@ -577,11 +577,7 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
         return false;
     }
     let difficulty = rules_difficulty(world, player);
-    player.ai_session().switches_for(world.data().clone()).cheat_on(
-        player.raw_id() as u64,
-        difficulty,
-        AiCheats::EPOCHS,
-    )
+    player.ai_session().switches_for(world.data().clone()).cheat_on(player.player_id(), difficulty, AiCheats::EPOCHS)
 }
 
 /// The computer accepts epoch technologies unconditionally, then applies
@@ -924,7 +920,7 @@ impl DamageTaken {
 
     pub(crate) fn advance_in(&mut self, world: &mut crate::World) -> Option<DamageResponse> {
         let me = crate::ai::CpHandle(self.ctx.player);
-        let id = self.ctx.player_id as u64;
+        let id = self.ctx.player_id;
         for step in self.steps.by_ref() {
             match step {
                 ops::DamageStep::Naval => {
@@ -1007,11 +1003,10 @@ struct Spending {
 
 impl Spending {
     fn start(world: &crate::World, buyer: &crate::world::Player) -> Option<Self> {
-        let id = buyer.raw_id();
+        let id = buyer.player_id();
         let session = buyer.ai_session();
-        (id < 64
-            && crate::ai::personality::trace_on(session)
-            && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
+        (crate::ai::personality::trace_on(session)
+            && session.switches_for(world.data().clone()).experiment(id, "spending"))
         .then(|| Self { owner: super::Owner::Player(buyer.handle()), before: buyer.saved.resource_caps })
     }
 
@@ -1019,7 +1014,7 @@ impl Spending {
         let buyer = self.owner.select_in(world).expect("payment owner");
         let after = buyer.saved.resource_caps;
         let cost = std::array::from_fn(|r| self.before[r + 2].wrapping_sub(after[r + 2]));
-        crate::ai::trace_stats::trace_spend(world, buyer.raw_id(), bought, &cost);
+        crate::ai::trace_stats::trace_spend(world, buyer.player_id(), bought, &cost);
     }
 }
 
@@ -1068,14 +1063,10 @@ pub(crate) fn pay_in(
 ) {
     let trace = if let Some(buyer) = world.player_by_handle(player).filter(|p| p.is_computer()) {
         let epoch = is_node_epoch(world, tech);
-        let id = buyer.raw_id();
+        let id = buyer.player_id();
         let session = buyer.ai_session();
         if epoch
-            && session.switches_for(world.data().clone()).cheat_on(
-                u64::from(id),
-                rules_difficulty(world, buyer),
-                AiCheats::EPOCHS,
-            )
+            && session.switches_for(world.data().clone()).cheat_on(id, rules_difficulty(world, buyer), AiCheats::EPOCHS)
         {
             return;
         }
@@ -1296,7 +1287,7 @@ impl GoalDone {
         }
         Self {
             player: crate::ai::CpHandle(player),
-            slot: owner.raw_id() as i32,
+            slot: owner.player_id().raw().into(),
             unit: world.units().key_of(uid).expect("completed unit"),
             uid,
             scope,
@@ -1461,7 +1452,7 @@ fn trace_start(
     if !crate::ai::personality::trace_on(&ctx.session) {
         return;
     }
-    let id = ctx.player_id as u64;
+    let id = ctx.player_id;
     let (difficulty, cheating, cost100, aggression, extra) = {
         let f = &player.computer().expect("computer player").fields;
         (f.difficulty, i32::from(f.is_cheating), f.scale_cost(100), f.computer_aggression as i32, f.extra_resources)
@@ -1567,7 +1558,7 @@ impl<'t> Update<'t> {
         let player = self.cp.me();
         let cheat = |world: &crate::World, cheat: AiCheats| {
             self.cp.session().switches_for(world.data().clone()).cheat_on(
-                u64::from(self.cp.ctx.player_id),
+                self.cp.ctx.player_id,
                 world.player_by_handle(player).map_or_else(|| lobby_difficulty(world), |p| rules_difficulty(world, p)),
                 cheat,
             )
@@ -1736,7 +1727,7 @@ struct RestoreRoster {
 
 impl RestoreRoster {
     fn new(ctx: &EeCpPlaceCtx, version: (u32, u32), links: ManagerLinks) -> Self {
-        Self { player: ctx.player, seed: ctx.player_id % 10, version, links }
+        Self { player: ctx.player, seed: u32::from(ctx.player_id.raw() % 10), version, links }
     }
 }
 

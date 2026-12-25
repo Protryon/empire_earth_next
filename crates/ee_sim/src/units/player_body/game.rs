@@ -90,7 +90,7 @@ impl RepairStep<'_, '_> {
             }
             RepairCallback::Refresh(route) => {
                 // A loaded player past the slots is about to go: its number is nobody's, who could own the points.
-                let number = sim_world.player_by_handle(player).and_then(|p| p.player_id());
+                let number = sim_world.player_by_handle(player).map(|p| p.player_id());
                 if number.and_then(|id| crate::units::rec::order_player(sim_world, id)).is_some() {
                     route.apply(owner, sim_world);
                 }

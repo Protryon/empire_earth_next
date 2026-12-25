@@ -149,7 +149,7 @@ impl AttackOrders {
                 continue;
             }
             let Some(receiver) = world.player_by_handle(cp.0) else { continue };
-            if cp.0 != target.key() && target.enemy(receiver.raw_id() as usize) != 0 {
+            if cp.0 != target.key() && target.enemy(receiver.player_id().index()) != 0 {
                 orders.enemies.push(cp);
             } else {
                 orders.allies.push(cp);
@@ -222,7 +222,7 @@ fn attacker_id(
         .is_some_and(|p| p.key() == me.key() || (Some(p.key()) != gaia && me.enemy(p.id() as usize) == 0));
     if friendly
         || (a.tile_xy().is_some()
-            && a.tile_in(world).is_some_and(|t| t.visibility(me.id() as usize) > 1 || me.sees_all()))
+            && a.tile_in(world).is_some_and(|t| t.visibility(me.player_id().index()) > 1 || me.sees_all()))
     {
         a.id() as i32
     } else {
@@ -392,7 +392,7 @@ mod tests {
         world.set_player(PlayerId::new(1).unwrap(), receiver);
         world.set_standalone_rate(1, 1.);
         let mut sender = Box::new(Player::new());
-        sender.rts.player_id = 3;
+        sender.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
         let from = world.name_player(&mut sender);
         world.set_player(PlayerId::new(3).unwrap(), sender);
         receive_flare(&mut world, Some(cp.0), Some(from), (11, 12));
@@ -427,7 +427,7 @@ mod tests {
         let mut seats = Vec::new();
         for i in 0..6 {
             let mut p = Box::new(Player::new_computer());
-            p.rts.player_id = i as u32;
+            p.rts.player_id = crate::ids::PlayerId::from_index(i).unwrap();
             p.rts.observer_mode = i == 4;
             if i == 1 {
                 for enemy in [0, 1, 2, 4, 5] {
@@ -472,12 +472,12 @@ mod tests {
         let me = PlayerId::new(1).unwrap();
         let enemy = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
-        player.rts.player_id = 1;
+        player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         player.saved.enemies[2] = 1;
         let cp = CpHandle(world.name_player(&mut player));
         world.set_player(me, player);
         let mut other = Box::new(Player::new());
-        other.rts.player_id = 2;
+        other.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(enemy, other);
         let key = cp.ensure_units(&mut world);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();

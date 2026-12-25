@@ -625,14 +625,16 @@ pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead, sim_world: &ee_sim::Wo
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    let player = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()?.player_id());
+    let player =
+        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map(|p| p.player_id());
     if rec.owner.or(rec.scope.owner).is_some() {
         placement::wall_initialize(&form_wall(call_form(rec)), player)
     }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    let player = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()?.player_id());
+    let player =
+        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map(|p| p.player_id());
     if let Some(owner) = rec.owner.or(rec.scope.owner) {
         placement::gate_initialize(owner, &form_gate(call_form(rec)), player, sim_world)
     }

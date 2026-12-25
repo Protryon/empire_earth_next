@@ -11,6 +11,7 @@
 use crate::ai::lua_host::LuaHost;
 use crate::ai::next_save::{EeAiNextSpot, NextSave, OrderResult, StrategyEvent, PLAYERS, RESOURCES, RING};
 use crate::ai::reflex_times::ReflexTimes;
+use crate::ids::PlayerId;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 pub const THREAT_RANGE: i32 = 9;
@@ -95,9 +96,9 @@ impl LiveNext {
 
     /// The player's slot number and strategy, made when missing. The caller
     /// can read the rest of the world while it edits the strategy.
-    pub(super) fn for_player(world: &mut crate::World, me: super::CpHandle) -> (u32, &Self, &crate::World) {
+    pub(super) fn for_player(world: &mut crate::World, me: super::CpHandle) -> (PlayerId, &Self, &crate::World) {
         let player = world.player_by_handle_mut(me.0).expect("registered player");
-        let id = player.rts.player_id as u32;
+        let id = player.player_id();
         Self::ensure_in(&mut player.computer_mut().expect("computer player").objects);
         let world = &*world;
         (id, Self::existing_in(world, me).expect("strategy made above"), world)
@@ -279,7 +280,7 @@ impl NextState {
     pub(super) fn plan_script(
         &mut self,
         session: &super::Session,
-        id: u32,
+        id: PlayerId,
         game_seed: u32,
         entries: &[crate::ai::manifest::Entry],
     ) -> ScriptPlan {
@@ -303,7 +304,10 @@ impl NextState {
         } else if self.lua.is_some() {
             ScriptPlan::Ready
         } else {
-            ScriptPlan::Open { script: self.bind_script(entries), seed: super::lua_value::seed(game_seed, id) }
+            ScriptPlan::Open {
+                script: self.bind_script(entries),
+                seed: super::lua_value::seed(game_seed, id.raw().into()),
+            }
         }
     }
 
@@ -798,7 +802,7 @@ mod tests {
         }];
         let mut s = NextState::default();
         assert_eq!(
-            s.plan_script(&session, 2, 7, &entries),
+            s.plan_script(&session, PlayerId::new(2).unwrap(), 7, &entries),
             ScriptPlan::Open { script: b"normal".to_vec(), seed: 0x0000_0007_0000_0002 }
         );
         assert_eq!(s.ai, b"default");
@@ -807,16 +811,19 @@ mod tests {
         assert!(s.capabilities.unwrap().sees_all);
         s.assign_ai(b"other");
         assert!(s.capabilities.is_none());
-        assert_eq!(s.plan_script(&session, 1, 0, &entries), ScriptPlan::Open { script: b"normal".to_vec(), seed: 1 });
+        assert_eq!(
+            s.plan_script(&session, PlayerId::new(1).unwrap(), 0, &entries),
+            ScriptPlan::Open { script: b"normal".to_vec(), seed: 1 }
+        );
         s.script.clear();
         assert_eq!(
-            s.plan_script(&session, 1, u32::MAX, &entries),
+            s.plan_script(&session, PlayerId::new(1).unwrap(), u32::MAX, &entries),
             ScriptPlan::Open { script: b"override".to_vec(), seed: 0xffff_ffff_0000_0001 }
         );
         s.failed = true;
-        assert_eq!(s.plan_script(&session, 1, 7, &entries), ScriptPlan::Failed);
+        assert_eq!(s.plan_script(&session, PlayerId::new(1).unwrap(), 7, &entries), ScriptPlan::Failed);
         s.script.clear();
-        assert_eq!(s.plan_script(&session, 2, 7, &entries), ScriptPlan::Missing);
+        assert_eq!(s.plan_script(&session, PlayerId::new(2).unwrap(), 7, &entries), ScriptPlan::Missing);
     }
 
     #[test]

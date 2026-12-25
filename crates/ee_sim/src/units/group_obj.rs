@@ -728,7 +728,7 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     let second = insert(7);
     let id = world.groups_mut().alloc(Group { units: vec![first, second, first], ..Group::default() });
     let mut player = crate::world::Player::new();
-    player.rts.player_id = 3;
+    player.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
     player.objects.active_group = Some(id);
     player.group_lists =
         Some(EeUnitsPlayerGroups { running: vec![GroupId::from_parts(u32::MAX, 1), id], ..Default::default() });

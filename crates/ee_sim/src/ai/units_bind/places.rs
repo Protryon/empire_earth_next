@@ -49,7 +49,7 @@ pub(super) fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         trace_cmd(&g, s, "wall", Some(Refusal::CannotAfford), 0, unit_type, x1);
         return refuse(l, Refusal::CannotAfford);
     }
-    let me_id = g.me.id() as i64;
+    let me_id = g.me.player_id().raw() as i64;
     let m = message(
         GameMessageKind::BuildWall,
         Execution::Selection,
@@ -433,7 +433,7 @@ pub(super) fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let visibility = (me.id() as usize, me.sees_all());
+    let visibility = (me.player_id().index(), me.sees_all());
     let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(map, visibility, [x, y], [sea, land], max))
     else {
         return 0;

@@ -8,7 +8,7 @@ use crate::ai::llm::{Delivery, ReplyReplay, ReplySlot};
 use crate::ai::manifest::Entry;
 use crate::cp::player_game::{ScheduledPlayer, TurnPause};
 use crate::cp::player_ops::{finish_turn, TurnAction};
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, PlayerId};
 use crate::units::world_save::SavedSchedule;
 use crate::world::{game_hooks::TickHost, view::WorldPublication};
 
@@ -115,7 +115,7 @@ fn check_installed(
     starting: bool,
 ) -> Result<(), &'static str> {
     let cp = player.computer().expect("computer seat");
-    if player.raw_id() as usize != slot.index() || slot.index() == 0 {
+    if player.player_id().index() != slot.index() || slot.index() == 0 {
         return Err("AI replay computer slot mismatch");
     }
     if starting && (world.standalone_options.is_none() || world.population_rules.is_none()) {
@@ -289,7 +289,7 @@ impl Tick {
             let micro = cp.fields.active && cp.objects.units_state.is_some() && cp.objects.has_strategy();
             // Check the restored managers again before issuing any command
             // or consuming a reply. A micro-only seat needs no managers.
-            if micro && view.is_none() && (slot.index() == 0 || player.rts.player_id as usize != slot.index()) {
+            if micro && view.is_none() && (slot.index() == 0 || player.rts.player_id.index() != slot.index()) {
                 return Err("AI replay computer slot mismatch");
             }
             if scheduled && schedule.installed {
@@ -363,7 +363,7 @@ enum Phase<'a> {
 pub(crate) enum Advance {
     Work,
     Done,
-    Profile { player: u32, time: u32 },
+    Profile { player: PlayerId, time: u32 },
 }
 
 /// One simulation turn. The game can pause it for external inputs without
@@ -401,8 +401,8 @@ impl<'a> Run<'a> {
         if matches!(self.phase, Phase::Report) {
             let player = self
                 .player
-                .and_then(|seat| seat.read_in(world, |_, (player, _)| player.rts.player_id as u32))
-                .unwrap_or(0);
+                .and_then(|seat| seat.read_in(world, |_, (player, _)| player.player_id()))
+                .unwrap_or(PlayerId::GAIA);
             self.phase = Phase::Commit;
             return Advance::Profile { player, time: self.tick.time };
         }
