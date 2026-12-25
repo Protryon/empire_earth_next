@@ -6,6 +6,7 @@ credited income for the two players. A reference supplies two additional series.
 """
 import argparse
 import csv
+from itertools import zip_longest
 import json
 from pathlib import Path
 import re
@@ -277,6 +278,28 @@ def reuse_game(out, config, previous):
     return None
 
 
+def verify_player_events(log, trace):
+    """Check both independent recordings before accepting a Classic match."""
+    event = re.compile(rb"EE-AI [0-9]+ p([12]) ")
+
+    def events(stream):
+        for line in stream:
+            line = line.removeprefix(b"debugstring ")
+            match = event.match(line)
+            if match:
+                yield match[1], line.rstrip(b"\r\n")
+
+    # Writes can fail in the middle of a long game and then resume.
+    # A final sample and a successful process exit do not prove completeness.
+    seen = set()
+    for i, (a, b) in enumerate(zip_longest(events(log), events(trace)), 1):
+        if a != b:
+            raise ValueError(f"game log and trace disagree at player event {i}")
+        seen.add(a[0])
+    if len(seen) != 2:
+        raise ValueError("expected player events for both Classic controllers")
+
+
 def play(args, *, common=None, verify_at=(), reuse=()):
     out = args.out.resolve()
     out.mkdir(parents=True)
@@ -301,6 +324,8 @@ def play(args, *, common=None, verify_at=(), reuse=()):
     report = None if checkpoints else reuse_game(out, config, reuse)
     if report is None:
         report = simulate(args, out, scripts, checkpoints=checkpoints)
+    with (out / "game.log").open("rb") as log, (out / "trace").open("rb") as trace:
+        verify_player_events(log, trace)
     if args.local_player_limits:
         check_player_limits(out / "game.log")
     head, players, samples, _ = read(out / "game.log")
