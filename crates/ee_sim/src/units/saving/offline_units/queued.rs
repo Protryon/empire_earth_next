@@ -147,6 +147,7 @@ impl QueuedGoals {
             .into_iter()
             .flat_map(|a| a.queued.attacks().chain(a.selections.attacks()))
             .filter_map(|(id, _)| id.player())
+            .chain(prior.into_iter().flat_map(|a| a.past_attacks.seats()))
             .collect::<BTreeSet<_>>();
         for (owner, attack) in self.attacks().chain(archive.selections.attacks()) {
             attack.check_content(world, archive, owner)?;
@@ -171,15 +172,12 @@ impl QueuedGoals {
             let (holds, _) = extra.get_mut(&target).ok_or("goal target not retained")?;
             *holds = holds.checked_sub(1).ok_or("missing target reference")?;
         }
-        let mut counts = BTreeMap::new();
-        for (owner, attack) in self.attacks().chain(groups.attacks()) {
+        for (_, attack) in self.attacks().chain(groups.attacks()) {
             let (_, attackers) = extra.get_mut(&attack.target).expect("counted target");
             let key = ids.resolve(attack.target).map_err(|_| "missing attack target")?;
             if attack.counts_on_target() && world.units().get(key).unwrap().rts.tile_node.is_some() {
                 *attackers = attackers.checked_sub(1).ok_or("missing attacker count")?;
             }
-            let count = counts.entry(owner.player().ok_or("missing attack player")?).or_insert(0i32);
-            *count = count.checked_add(i32::from(attack.player_counted)).ok_or("attack count overflow")?;
         }
         // Native files save num_attackers independently. StartAttack can
         // charge the original target before redirecting the goal to a part.
@@ -192,11 +190,6 @@ impl QueuedGoals {
             if prior != 0 {
                 let idle = rows.get_mut(&id).and_then(|row| row.idle.as_mut()).ok_or("missing attack target state")?;
                 idle.status.set_prior_attackers(prior);
-            }
-        }
-        for (player, count) in counts {
-            if world.player(player).is_none_or(|p| p.fields.num_attacks != count) {
-                return Err("incorrect player attack count");
             }
         }
         Ok(())

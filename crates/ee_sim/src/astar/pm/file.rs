@@ -425,6 +425,20 @@ pub struct SavedGraph {
 }
 
 impl SavedGraph {
+    /// The queue entry and the search machine have distinct owners.
+    /// Restore only the value fields after binding those owners.
+    pub(super) fn restore_fields(&self, node: &mut Node) {
+        let [l04, x, y, l20, l24, l28, l2c, passes, l34] = self.node;
+        node.l04 = l04;
+        node.tile = (x, y);
+        node.l20 = l20;
+        node.l24 = l24;
+        node.l28 = l28;
+        node.l2c = l2c;
+        node.passes = passes;
+        node.l34 = l34;
+    }
+
     pub fn write(&self, w: &mut dyn FileOut) {
         let g = &self.g;
         w.put(Item::I32(self.unit));

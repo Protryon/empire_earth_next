@@ -7,6 +7,7 @@ pub(super) struct Scalars {
     graze_time: u32,
     grow_time: u32,
     growth: Option<u32>,
+    color: Option<[u32; 3]>,
     velocity_floor: u32,
     collision_delay: u32,
     launch_yaw: u32,
@@ -21,10 +22,16 @@ impl Scalars {
             return Err("invalid unit growth or motion");
         }
         let growth = cx.growth.to_bits();
+        let color = [cx.color.red, cx.color.green, cx.color.blue];
+        if !color.into_iter().all(f32::is_finite) {
+            return Err("invalid unit color");
+        }
+        let color = color.map(f32::to_bits);
         Ok(Self {
             graze_time: cx.graze_time,
             grow_time: cx.grow_time,
             growth: base.is_some_and(|bits| bits != growth).then_some(growth),
+            color: base.is_some_and(|bits| [bits; 3] != color).then_some(color),
             velocity_floor: cx.f21c.to_bits(),
             collision_delay: cx.f24c.to_bits(),
             launch_yaw: cx.launch_yaw.to_bits(),
@@ -39,6 +46,9 @@ impl Scalars {
         fields.grow_time = self.grow_time;
         if let Some(bits) = self.growth {
             fields.growth = f32::from_bits(bits);
+        }
+        if let Some(bits) = self.color {
+            [fields.color.red, fields.color.green, fields.color.blue] = bits.map(f32::from_bits);
         }
         fields.f21c = f32::from_bits(self.velocity_floor);
         fields.f24c = f32::from_bits(self.collision_delay);
@@ -61,9 +71,17 @@ impl Scalars {
 
     pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
         let mask = self.mask();
-        // An empty mask was invalid in the original scalar block. Use it
-        // as a prefix only when the native target has an independent count.
-        if self.prior_attackers != 0 {
+        // The existing zero mask introduces a nonzero attacker count.
+        // A zero count there was invalid. Use that pair to distinguish a
+        // color override, followed by the actual count and the same mask.
+        if let Some(color) = self.color {
+            file.write_u8(0)?;
+            file.write_u32(0)?;
+            for bits in color {
+                file.write_u32(bits)?;
+            }
+            file.write_u32(self.prior_attackers)?;
+        } else if self.prior_attackers != 0 {
             file.write_u8(0)?;
             file.write_u32(self.prior_attackers)?;
         }
@@ -88,10 +106,17 @@ impl Scalars {
     pub(super) fn read(file: &mut MemoryBuffer, base: Option<u32>) -> Result<Self> {
         let mut mask = file.read_u8()?;
         let mut prior_attackers = 0;
+        let mut color = None;
         if mask == 0 {
             prior_attackers = file.read_u32()?;
             if prior_attackers == 0 {
-                return Err(Error::Failed);
+                let rgb = [file.read_u32()?, file.read_u32()?, file.read_u32()?];
+                if base.is_none_or(|bits| rgb == [bits; 3]) || !rgb.map(f32::from_bits).into_iter().all(f32::is_finite)
+                {
+                    return Err(Error::Failed);
+                }
+                color = Some(rgb);
+                prior_attackers = file.read_u32()?;
             }
             mask = file.read_u8()?;
         }
@@ -100,6 +125,7 @@ impl Scalars {
             graze_time: next(1)?.unwrap_or_default(),
             grow_time: next(2)?.unwrap_or_default(),
             growth: next(4)?,
+            color,
             velocity_floor: next(8)?.unwrap_or_default(),
             collision_delay: next(16)?.unwrap_or_default(),
             launch_yaw: next(32)?.unwrap_or_default(),
@@ -131,11 +157,39 @@ mod tests {
         let mut cx = EeUnitsComplexUnitFields::default();
         assert_eq!(Scalars::capture(&cx, Some(0)).unwrap(), Scalars::default());
         cx.growth = 1.;
+        [cx.color.red, cx.color.green, cx.color.blue] = [1.; 3];
         assert_eq!(Scalars::capture(&cx, Some(1f32.to_bits())).unwrap(), Scalars::default());
         cx.growth = 0.75;
         assert_eq!(Scalars::capture(&cx, None).unwrap(), Scalars::default());
         cx.f21c = f32::INFINITY;
         assert!(Scalars::capture(&cx, Some(0)).is_err());
+    }
+
+    #[test]
+    fn tint_can_coexist_with_attackers_but_cannot_override_flight_color() {
+        let mut cx = EeUnitsComplexUnitFields::default();
+        [cx.color.red, cx.color.green, cx.color.blue] = [0.2, 0.2, 1.0];
+        cx.growth = 1.0;
+        let base = Some(1f32.to_bits());
+        assert_eq!(Scalars::capture(&cx, None).unwrap(), Scalars::default());
+        let mut saved = Scalars::capture(&cx, base).unwrap();
+        for count in [0, 9, u32::MAX] {
+            saved.prior_attackers = count;
+            let mut file = MemoryBuffer::new(64, true, 1);
+            saved.write(&mut file).unwrap();
+            let bytes = file.contents().to_vec();
+            let read = |bytes: &[u8], default| Scalars::read(&mut MemoryBuffer::over(bytes.into(), 64, true), default);
+            assert_eq!(read(&bytes, base).unwrap(), saved);
+            assert!(read(&bytes, None).is_err());
+            for len in 0..bytes.len() {
+                assert!(read(&bytes[..len], base).is_err());
+            }
+            for bad in [f32::NAN, f32::INFINITY, 1.0] {
+                let mut invalid = bytes.clone();
+                invalid[5..17].copy_from_slice(&bad.to_le_bytes().repeat(3));
+                assert!(read(&invalid, base).is_err());
+            }
+        }
     }
 
     #[test]

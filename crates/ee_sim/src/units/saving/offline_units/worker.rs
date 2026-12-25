@@ -260,7 +260,9 @@ impl Worker {
             EEUnitCategory::kUnitCategoryLandCitizen => self.command.is_none_or(|(kind, _)| {
                 ![
                     kActionUnloadTransport,
+                    kActionTrackEnemyUnit,
                     kActionDead,
+                    kActionDying,
                     kActionFly,
                     kActionContinueToFly,
                     kActionCircle,
@@ -292,7 +294,11 @@ impl Worker {
                 .contains(&kind)
                     || Self::gather_action(kind)
             }),
-            EEUnitCategory::kUnitCategoryBuilding | EEUnitCategory::kUnitCategoryLandPriest => {
+            EEUnitCategory::kUnitCategoryBuilding => {
+                !self.citizen
+                    && self.command.is_none_or(|(kind, _)| matches!(kind, kActionIdle | kActionTrackEnemyUnit))
+            }
+            EEUnitCategory::kUnitCategoryLandPriest => {
                 !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle)
             }
             EEUnitCategory::kUnitCategoryGate => {
@@ -323,6 +329,9 @@ impl Worker {
                                 kActionResourcesRotting,
                                 kActionResourcesDepleting,
                                 kActionUnitRotting,
+                                // Death animations precede rotting on land and at sea.
+                                kActionDying,
+                                kActionCheckRange,
                                 kActionWaitForReload,
                                 kActionFaceEnemyUnit,
                                 kActionLookForEnemies,
@@ -330,7 +339,7 @@ impl Worker {
                             ]
                             .contains(&kind))
                             || (category == EEUnitCategory::kUnitCategoryLand
-                                && kind == kActionShouldIReturnToInitialContactLocation)
+                                && matches!(kind, kActionShouldIReturnToInitialContactLocation | kActionDead))
                             || (category == EEUnitCategory::kUnitCategoryLandTransport
                                 && kind == kActionUnloadTransport)
                     })
@@ -375,7 +384,7 @@ impl Worker {
         if kind == kActionAttackLocation {
             return goal == Some(EEUnitGoalKind::kGoalAttackGround);
         }
-        if kind == kActionAttackEnemyUnit || kind == kActionFaceEnemyUnit {
+        if matches!(kind, kActionAttackEnemyUnit | kActionFaceEnemyUnit | kActionTrackEnemyUnit) {
             return goal == Some(EEUnitGoalKind::kGoalAttackUnit);
         }
         if [kActionInitialAttackState, kActionCheckRange, kActionWaitForReload].contains(&kind) {
@@ -388,6 +397,7 @@ impl Worker {
     fn gather_action(kind: EEUnitActionID) -> bool {
         use EEUnitActionID::*;
         [
+            kActionHasResourceGoal,
             kActionCheckPreviousResource,
             kActionGatherResource,
             kActionMoveToResource,
@@ -406,6 +416,10 @@ impl Worker {
         .into_iter()
         .any(|id| id == kind)
     }
+    pub(super) fn dead(&self) -> bool {
+        matches!(self.command, Some((EEUnitActionID::kActionDead, _)))
+    }
+
     fn rotting(&self) -> bool {
         self.command.is_some_and(|(kind, _)| {
             kind == EEUnitActionID::kActionResourcesRotting || kind == EEUnitActionID::kActionUnitRotting
@@ -425,9 +439,11 @@ impl Worker {
             kActionFaceEnemyUnit,
             kActionLookForEnemies,
             kActionWaitForReload,
+            kActionTrackEnemyUnit,
             kActionTurnToUnitFacing,
             kActionUnitRotting,
             kActionDead,
+            kActionDying,
             kActionClosed,
             kActionOpen,
             kActionOpening,
@@ -841,6 +857,33 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     assert!(ship.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryNaval));
     assert!(!ship.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryLand));
     assert!(!ship.accepts_goal(None));
+}
+
+#[test]
+fn land_death_retains_the_action_before_rotting() {
+    use EEUnitCategory::*;
+    let mut worker = Worker {
+        command: Some((EEUnitActionID::kActionDying, 121)),
+        animation_time: 42,
+        animation_fraction: 0.5,
+        paused: true,
+        ..Default::default()
+    };
+    let mut f = MemoryBuffer::new(256, true, 1);
+    worker.write(&mut f).unwrap();
+    let mut saved = MemoryBuffer::over(f.contents().into(), 256, true);
+    assert_eq!(Worker::read(&mut saved).unwrap(), worker);
+    let class = ClassId::new(326);
+    assert!(worker.accepts_class(class, kUnitCategoryLand));
+    assert!(!worker.accepts_class(class, kUnitCategoryLandTransport));
+    assert!(!worker.accepts_class(class, kUnitCategoryLandCitizen));
+    assert!(!worker.accepts_class(class, kUnitCategoryProjectile));
+    assert!(!worker.accepts_class(class, kUnitCategoryNaval));
+    let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker.clone() };
+    assert!(ship.accepts_class(class, kUnitCategoryNaval));
+    assert!(!ship.accepts_class(class, kUnitCategoryLand));
+    worker.rot_time = 1;
+    assert!(worker.validate().is_err());
 }
 
 #[test]

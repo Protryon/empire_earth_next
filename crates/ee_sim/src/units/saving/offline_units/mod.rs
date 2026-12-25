@@ -23,6 +23,7 @@ mod flight;
 mod group_lists;
 mod group_order;
 
+mod attack_history;
 mod attacks;
 mod selections;
 use selections::Selections;
@@ -53,10 +54,13 @@ mod herds;
 use herds::Herds;
 mod contacts;
 mod models;
+mod moving_parts;
 use active::Activity;
 use contacts::Contacts;
 
 mod install;
+mod lifetime;
+use lifetime::Mark;
 mod roster;
 
 mod ambient;
@@ -90,10 +94,8 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::{BTreeMap, BTreeSet};
 
-const DYING: u32 = u32::from_le_bytes(*b"EUDY");
-// Deletion has already run. These lookup-only rows retain their last
-// terrain coordinate until the final activity or gather reference releases.
-const RETIRED: u32 = u32::from_le_bytes(*b"EEUX");
+// Rows with orbitals or wheels add angles in the shared model's traversal order.
+const MOVING_PARTS: u32 = u32::from_le_bytes(*b"EUMV");
 const AIRPORTS: u32 = u32::from_le_bytes(*b"EEUV");
 // Pending tile search identities only. The turn owns both walker
 // references and the complete search frontier, even under installed weather.
@@ -166,6 +168,7 @@ struct Binding {
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
     model: Option<models::Key>,
+    angles: Option<Box<moving_parts::Angles>>,
     resources: Resources,
     idle: Option<Idle>,
     binding: Binding,
@@ -174,6 +177,7 @@ struct Row {
     node_freed: bool,
     dying: bool,
     retired: bool,
+    ghost_tile: bool,
     hit_points: i32,
     resource: u32,
     amount: i32,
@@ -197,6 +201,7 @@ pub enum MatchUnits {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    past_attacks: attack_history::History,
     airports: Airports,
     walkers: BTreeSet<SavedUnitId>,
     launches: Launches,
@@ -278,6 +283,7 @@ impl UnitArchive {
         }
         if self.player.is_some_and(|id| !seats[id.index()])
             || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+            || self.past_attacks.seats().any(|id| !seats[id.index()])
             || self.herds.seats().any(|id| !seats[id.index()])
             || self.patrols.seats().any(|id| !seats[id.index()])
             || self.selections.seats().any(|id| !seats[id.index()])
@@ -347,12 +353,14 @@ impl UnitArchive {
             return Err("missing unit seat");
         }
         let complete_turn = matches!(links, TurnLinks::Capture);
+        let pending = if complete_turn {
+            crate::astar::pm::land::pending_walkers(world).map_err(|_| "invalid pending search")?
+        } else {
+            BTreeMap::new()
+        };
         let walkers = match links {
-            TurnLinks::Standalone => BTreeSet::new(),
-            TurnLinks::Capture => {
-                crate::astar::pm::land::pending_walkers(world).map_err(|_| "invalid pending tile search")?
-            }
             TurnLinks::BeforeRestore(archive) => archive.walkers.clone(),
+            _ => pending.keys().copied().collect(),
         };
         let activity = Activity::capture(world, player)?;
         let retained = activity.holders();
@@ -405,11 +413,7 @@ impl UnitArchive {
                     return Err("invalid retired unit");
                 }
             } else if ghost {
-                if !u.is_complex_alloc()
-                    || u.tile_node != Some(Default::default())
-                    || r.tile_node != Some(key)
-                    || r.tile.is_some()
-                {
+                if !u.is_complex_alloc() || u.tile_node != Some(Default::default()) || r.tile_node != Some(key) {
                     return Err("invalid retained ghost node");
                 }
             } else if u.tile_node.is_some() {
@@ -520,6 +524,7 @@ impl UnitArchive {
                 id,
                 Row {
                     model: models.capture(world, model)?,
+                    angles: moving_parts::Angles::capture(&mut models, world, u)?,
                     idle,
                     resources: Resources {
                         current: u.complex.gathered_resource.map(linked).transpose()?,
@@ -531,6 +536,7 @@ impl UnitArchive {
                     node_freed: r.is_node_freed,
                     dying: entry.life == UnitLife::Dying,
                     retired,
+                    ghost_tile: ghost && !retired && r.tile.is_some(),
                     hit_points: u.unit.hit_points,
                     resource: u.unit.resource_type.saved(),
                     amount: u.unit.resource_amount,
@@ -546,11 +552,9 @@ impl UnitArchive {
             let (count, _) = extra.get_mut(&target).ok_or("missing last attacker reference")?;
             *count = count.checked_sub(1).ok_or("missing last attacker reference")?;
         }
-        if complete_turn {
-            for walker in &walkers {
-                let (count, _) = extra.get_mut(walker).ok_or("unretained pending walker")?;
-                *count = count.checked_sub(2).ok_or("missing tile search holders")?;
-            }
+        for (walker, holds) in pending {
+            let (count, _) = extra.get_mut(&walker).ok_or("unretained pending walker")?;
+            *count = count.checked_sub(holds).ok_or("missing search holders")?;
         }
         let airports = Airports::capture(world, ids, player)?;
         for target in airports.targets() {
@@ -601,8 +605,14 @@ impl UnitArchive {
             }
         }
         queued.check_counts(world, ids, &selections, extra, &mut rows, player.is_none())?;
+        let past_attacks = attack_history::History::capture(
+            world,
+            queued.attacks().chain(selections.attacks()),
+            player.is_none() && !matches!(links, TurnLinks::Standalone),
+        )?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self {
+            past_attacks,
             airports,
             walkers,
             launches,
@@ -629,7 +639,7 @@ impl UnitArchive {
         if let Some(order) = &archive.placement {
             order.check_footprints(world, &archive.rows)?;
         }
-        archive.check_retired_tiles(world)?;
+        archive.check_detached_tiles(world)?;
         archive.flight_controls(world, false)?;
         Ok(archive)
     }
@@ -642,6 +652,7 @@ impl UnitArchive {
         self.pool.validate(|id| self.rows.get(&id).is_some_and(|row| row.idle.is_some()))?;
         self.activity.validate(self)?;
         self.queued.validate(self)?;
+        self.past_attacks.validate(self)?;
         self.cargo.validate(self)?;
         self.selections.validate(self)?;
         self.patrols.validate(self)?;
@@ -751,85 +762,6 @@ impl UnitArchive {
         Ok(())
     }
 
-    fn check_retired_tiles(&self, world: &World) -> Result<(), &'static str> {
-        for row in self.rows.values().filter(|row| row.retired) {
-            let [x, y] = row.tile;
-            world.map().and_then(|m| m.tile(x.into(), y.into())).ok_or("missing retired unit tile")?;
-        }
-        Ok(())
-    }
-
-    fn validate_ghosts(&self) -> Result<(), &'static str> {
-        let mut ghosts = std::collections::BTreeSet::new();
-        for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
-            let b = &row.binding;
-            if self.player.is_some()
-                || row.valid
-                || row.node_freed
-                || b.indexed
-                || b.stored
-                || b.registered
-                || b.first
-                || b.last
-                || b.next.is_some()
-                || b.previous.is_some()
-                || row.last_attacker().is_some()
-            {
-                return Err("invalid retained ghost");
-            }
-            if row.retired {
-                use crate::unit_ids::EEUnitCategory::{kUnitCategoryProjectile, kUnitCategoryResource};
-                let category = b.class.as_ref().ok_or("classless retired unit")?.category;
-                if row.tile.iter().any(|&v| u16::try_from(v).is_err()) {
-                    return Err("invalid retired coordinates");
-                }
-                if let Some(idle) = &row.idle {
-                    if idle.status.ghost || category != kUnitCategoryProjectile || !self.activity.deactivating(id) {
-                        return Err("invalid retired projectile");
-                    }
-                    // Deactivation owns a reference until the next list transfer.
-                    continue;
-                }
-                if category != kUnitCategoryResource {
-                    return Err("invalid retired resource");
-                }
-            }
-            ghosts.insert(id);
-        }
-        if ghosts.is_empty() {
-            return Ok(());
-        }
-        // An ID lookup is not a holder. Every ghost needs at least one
-        // incoming link that the unit archive itself can reconstruct.
-        // Native gather repair can retain a depleted source until the
-        // next order. It owns the same reference as a live resource.
-        for (owner, target) in self.queued.gather_targets() {
-            if !self.rows[&owner].is_ghost() {
-                ghosts.remove(&target);
-            }
-        }
-        for owner in self.rows.values().filter(|r| !r.is_ghost()) {
-            for id in [owner.resources.current, owner.resources.last].into_iter().flatten() {
-                ghosts.remove(&id);
-            }
-        }
-        for target in self.launches.targets() {
-            ghosts.remove(&target);
-        }
-        for target in self.rows.values().filter_map(Row::last_attacker) {
-            ghosts.remove(&target);
-        }
-        for (owner, attack) in self.queued.attacks().chain(self.selections.attacks()) {
-            if !self.rows[&owner].is_ghost() {
-                ghosts.remove(&attack.target);
-            }
-        }
-        if !ghosts.is_empty() {
-            return Err("unretained ghost");
-        }
-        Ok(())
-    }
-
     /// Once the manager and weather graph are installed, verify the
     /// turn restored the exact pending set and matching lifetime counters.
     pub(super) fn check_walkers(&self, world: &World) -> Result<(), &'static str> {
@@ -837,11 +769,11 @@ impl UnitArchive {
             return Ok(());
         }
         let installed = crate::astar::pm::land::pending_walkers(world).map_err(|_| "invalid restored tile search")?;
-        if installed != self.walkers {
+        if !installed.keys().eq(&self.walkers) {
             return Err("pending tile search roster mismatch");
         }
         let ids = UnitsById::read(world);
-        for &id in &installed {
+        for &id in installed.keys() {
             let key = ids.resolve(id).map_err(|_| "missing restored walker")?;
             let current = &world.units().get(key).ok_or("missing restored walker")?.complex;
             let saved = self.rows[&id].idle.as_ref().ok_or("missing saved walker")?;
@@ -859,12 +791,17 @@ impl UnitArchive {
     /// exactly the saved placement. Terrain content belongs to the caller.
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
-        let current =
-            Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), TurnLinks::Standalone)?;
+        let links = if self.past_attacks.seats().next().is_some() {
+            TurnLinks::BeforeRestore(self)
+        } else {
+            TurnLinks::Standalone
+        };
+        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), links)?;
         if self.player.is_none() {
             self.herds.preflight(world, self, Some(&current.herds))?;
         }
-        if !self.airports.accepts(&current.airports)
+        if self.past_attacks != current.past_attacks
+            || !self.airports.accepts(&current.airports)
             || !self.launches.accepts(&current.launches)
             || !self.citizens.accepts(&current.citizens)
             || !self.parts.accepts(&current.parts)
@@ -877,6 +814,8 @@ impl UnitArchive {
                 current.rows.get(id).is_none_or(|other| {
                     row.dying != other.dying
                         || row.is_ghost() != other.is_ghost()
+                        || row.ghost_tile != other.ghost_tile
+                        || (row.ghost_tile && row.tile != other.tile)
                         || row.retired != other.retired
                         || (row.retired
                             && (row.tile != other.tile || (row.idle.is_some() && self.activity != current.activity)))
@@ -907,7 +846,7 @@ impl UnitArchive {
         let locks = self.production_locks(world)?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
-        let models = models::Plan::resolve(world, &self.rows)?;
+        let mut models = models::Plan::resolve(world, &self.rows)?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
             let key = ids.resolve(id).expect("validated unit identity");
             let u = world.units_mut().get_mut(key).expect("validated unit");
@@ -963,6 +902,12 @@ impl UnitArchive {
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
+    // A hunted animal remains a complex unit after the gatherers exhaust
+    // its food. A worker can still hold it until the load reaches storage.
+    fn spent_food(&self) -> bool {
+        self.hit_points <= 0 && self.amount == 0 && ResourceType::from_saved(self.resource) == ResourceType::FOOD
+    }
+
     fn is_ghost(&self) -> bool {
         self.retired || self.idle.as_ref().is_some_and(|idle| idle.status.ghost)
     }
@@ -976,7 +921,7 @@ impl Row {
         u.rts.is_valid = self.valid;
         u.rts.is_node_freed = self.node_freed;
         u.rts.is_queued_for_delete = self.retired;
-        if self.retired {
+        if self.retired || self.ghost_tile {
             u.rts.tile = Some(crate::ids::TilePos::new(self.tile[0] as u16, self.tile[1] as u16));
         }
         u.unit.hit_points = self.hit_points;
@@ -1063,6 +1008,7 @@ impl Row {
             id,
             Self {
                 model: None,
+                angles: None,
                 binding,
                 idle: None,
                 resources: Resources::default(),
@@ -1071,6 +1017,7 @@ impl Row {
                 node_freed: bits & 32 != 0,
                 dying: false,
                 retired: false,
+                ghost_tile: false,
                 hit_points: file.read_i32()?,
                 resource: file.read_u32()?,
                 amount: file.read_i32()?,
@@ -1092,16 +1039,14 @@ impl UnitArchive {
         });
         let status_count = statuses.clone().count() as u32; // bounded by the checked row count
         let model_count = self.rows.values().filter(|row| row.model.is_some()).count() as u32;
-        let dying = self.rows.iter().filter_map(|(id, row)| row.dying.then_some(id));
-        let dying_count = dying.clone().count() as u32;
-        if dying_count != 0 {
-            file.write_u32(DYING).map_err(|_| "cannot write dying header")?;
+        self.past_attacks.header(&mut file)?;
+        let ghosts = Mark::GhostTile.header(&self.rows, &mut file)?;
+        let moving = self.rows.values().filter(|row| row.angles.is_some()).count() as u32;
+        if moving != 0 {
+            file.write_u32(MOVING_PARTS).map_err(|_| "cannot write moving part header")?;
         }
-        let retired = self.rows.iter().filter_map(|(id, row)| row.retired.then_some(id));
-        let retired_count = retired.clone().count() as u32;
-        if retired_count != 0 {
-            file.write_u32(RETIRED).map_err(|_| "cannot write retired unit header")?;
-        }
+        let dying = Mark::Dying.header(&self.rows, &mut file)?;
+        let retired = Mark::Retired.header(&self.rows, &mut file)?;
         if self.airports.present() {
             file.write_u32(AIRPORTS).map_err(|_| "cannot write airport header")?;
         }
@@ -1251,28 +1196,26 @@ impl UnitArchive {
         if self.airports.present() {
             self.airports.write(&mut file).map_err(|_| "cannot write airports")?;
         }
-        if retired_count != 0 {
-            file.write_u32(retired_count).map_err(|_| "cannot write retired count")?;
-            for id in retired {
-                file.write_u32(id.raw()).map_err(|_| "cannot write retired unit")?;
-            }
+        Mark::Retired.write(&self.rows, retired, &mut file)?;
+        Mark::Dying.write(&self.rows, dying, &mut file)?;
+        if moving != 0 {
+            moving_parts::write(&self.rows, moving, &mut file).map_err(|_| "cannot write moving parts")?;
         }
-        if dying_count != 0 {
-            file.write_u32(dying_count).map_err(|_| "cannot write dying count")?;
-            for id in dying {
-                file.write_u32(id.raw()).map_err(|_| "cannot write dying unit")?;
-            }
-        }
+        Mark::GhostTile.write(&self.rows, ghosts, &mut file)?;
+        self.past_attacks.write(&mut file)?;
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
-        let has_dying = first == DYING;
-        let first = if has_dying { file.read_u32().map_err(|_| "missing dying payload")? } else { first };
-        let has_retired = first == RETIRED;
-        let first = if has_retired { file.read_u32().map_err(|_| "missing retired unit payload")? } else { first };
+        let has_history = first == attack_history::TAG;
+        let first = if has_history { file.read_u32().map_err(|_| "missing attack history payload")? } else { first };
+        let (has_ghost_tiles, first) = Mark::GhostTile.prefix(first, &mut file)?;
+        let has_moving_parts = first == MOVING_PARTS;
+        let first = if has_moving_parts { file.read_u32().map_err(|_| "missing moving part payload")? } else { first };
+        let (has_dying, first) = Mark::Dying.prefix(first, &mut file)?;
+        let (has_retired, first) = Mark::Retired.prefix(first, &mut file)?;
         let has_airports = first == AIRPORTS;
         let first = if has_airports { file.read_u32().map_err(|_| "missing airport payload")? } else { first };
         let has_walkers = first == WALKERS;
@@ -1449,39 +1392,23 @@ impl UnitArchive {
             Airports::default()
         };
         if has_retired {
-            let count = file.read_u32().map_err(|_| "missing retired count")? as usize;
-            if count == 0 || count > rows.len() {
-                return Err("invalid retired count");
-            }
-            let mut last = None;
-            for _ in 0..count {
-                let id = SavedUnitId::new(file.read_u32().map_err(|_| "missing retired ID")?);
-                if last.is_some_and(|prev| prev >= id) {
-                    return Err("invalid retired order");
-                }
-                rows.get_mut(&id).ok_or("unknown retired unit")?.retired = true;
-                last = Some(id);
-            }
+            Mark::Retired.read(&mut rows, &mut file)?;
         }
         if has_dying {
-            let count = file.read_u32().map_err(|_| "missing dying count")? as usize;
-            if count == 0 || count > rows.len() {
-                return Err("invalid dying count");
-            }
-            let mut last = None;
-            for _ in 0..count {
-                let id = SavedUnitId::new(file.read_u32().map_err(|_| "missing dying unit")?);
-                if last.is_some_and(|prior| prior >= id) {
-                    return Err("unordered dying units");
-                }
-                rows.get_mut(&id).ok_or("unknown dying unit")?.dying = true;
-                last = Some(id);
-            }
+            Mark::Dying.read(&mut rows, &mut file)?;
         }
+        if has_moving_parts {
+            moving_parts::read(&mut rows, &mut file).map_err(|_| "invalid moving parts")?;
+        }
+        if has_ghost_tiles {
+            Mark::GhostTile.read(&mut rows, &mut file)?;
+        }
+        let past_attacks = if has_history { attack_history::History::read(&mut file)? } else { Default::default() };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
         let archive = Self {
+            past_attacks,
             airports,
             walkers,
             launches,

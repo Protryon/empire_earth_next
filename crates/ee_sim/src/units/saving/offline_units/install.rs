@@ -49,7 +49,7 @@ impl UnitArchive {
         if self.player.is_none() {
             self.herds.preflight(world, self, None)?;
         }
-        self.check_retired_tiles(world)?;
+        self.check_detached_tiles(world)?;
         let flight_controls = self.flight_controls(world, true)?;
         let locks = self.production_locks(world)?;
         if self.patrols.present() {
@@ -57,6 +57,7 @@ impl UnitArchive {
         }
         self.launches.check_content(world, self)?;
         self.queued.check_content(world, self, None)?;
+        self.past_attacks.check_empty(world)?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
         let prior = super::Selections::capture(
@@ -122,7 +123,7 @@ impl UnitArchive {
             return Err("missing owner list head");
         }
 
-        let models = super::models::Plan::resolve(world, &self.rows)?;
+        let mut models = super::models::Plan::resolve(world, &self.rows)?;
 
         // All recoverable errors precede publication. Each new node links
         // directly to the previous allocation, even if IDs are unordered.
@@ -189,6 +190,7 @@ impl UnitArchive {
                 if self.patrols.present() {
                     self.patrols.apply(world, &ids);
                 }
+                self.past_attacks.install(world);
                 self.selections.restore(world, &ids, &prior);
                 self.cargo.restore(world, &ids, None);
                 self.restore_unit_links(world, &ids, None);

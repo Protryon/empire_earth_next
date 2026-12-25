@@ -7,6 +7,7 @@ use crate::{
     geom::catalog::{ModelCatalog, ModelId},
     world::{unit::UnitPhysicalModel, Unit},
 };
+use crate::{ids::StatsHandle, units::cu_life::GraphicComponents};
 use ee_base::{fs, math::types::Ge3DPoint};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 
@@ -60,6 +61,18 @@ impl Catalog {
         Ok(key)
     }
 
+    /// The displayed animation need not be the shared model whose children move.
+    pub(super) fn parts(
+        &mut self,
+        world: &World,
+        stats: Option<StatsHandle>,
+    ) -> Result<(u64, GraphicComponents), &'static str> {
+        let graphic = world.upgrade(stats).and_then(|u| u.links.model).ok_or("missing moving part graphic")?;
+        let root = world.graphics().main(graphic).ok_or("missing shared model for moving parts")?;
+        let digest = self.identity(world, root)?.digest;
+        Ok((digest, world.graphics().components(graphic)))
+    }
+
     pub(super) fn capture(
         &mut self,
         world: &World,
@@ -74,13 +87,18 @@ impl Catalog {
 
 pub(super) struct Plan {
     bindings: BTreeMap<SavedUnitId, ModelId>,
+    moving: BTreeMap<SavedUnitId, GraphicComponents>,
 }
 
 impl Plan {
     pub(super) fn resolve(world: &World, rows: &BTreeMap<SavedUnitId, Row>) -> Result<Self, &'static str> {
         let mut catalog = Catalog::default();
         let mut bindings = BTreeMap::new();
+        let mut moving = BTreeMap::new();
         for (&id, row) in rows {
+            if let Some(angles) = &row.angles {
+                moving.insert(id, angles.resolve(&mut catalog, world, row.stats(world)?)?);
+            }
             let Some(key) = row.model else { continue };
             let graphic = GraphicObjectHandle::from_media_index(world.data(), key.index);
             let graphic = graphic.ok_or("missing unit graphic")?;
@@ -94,11 +112,18 @@ impl Plan {
             }
             bindings.insert(id, model);
         }
-        Ok(Self { bindings })
+        Ok(Self { bindings, moving })
     }
 
-    pub(super) fn apply(&self, id: SavedUnitId, unit: &mut Unit) {
+    pub(super) fn apply(&mut self, id: SavedUnitId, unit: &mut Unit) {
         unit.physical_model.model = self.bindings.get(&id).copied();
+        if let Some(parts) = self.moving.remove(&id) {
+            let c = &mut unit.complex;
+            c.num_orbitals = parts.orbitals.len() as u32;
+            c.orbitals = parts.orbitals;
+            c.num_wheels = parts.wheels.len() as u32;
+            c.wheels = parts.wheels;
+        }
     }
 }
 

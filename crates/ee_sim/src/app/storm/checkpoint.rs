@@ -381,7 +381,14 @@ fn restore_routes(
                     // Reject invalid land data before graph requests consume
                     // IDs or emit captures. Those requests can reenter.
                     if let Some(bytes) = land {
-                        pm::land::Prepared::read(world, bytes, false)?;
+                        let queued = searches
+                            .iter()
+                            .filter(|search| match search {
+                                Search::Weather { .. } => true,
+                                Search::External(route) => route.pending(),
+                            })
+                            .count();
+                        pm::land::Prepared::read(world, bytes, false)?.check_positions(queued)?;
                     }
                     return Ok(Some(searches));
                 }

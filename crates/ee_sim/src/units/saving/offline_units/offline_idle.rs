@@ -13,7 +13,9 @@ use scalars::Scalars;
 
 // Aircraft store growth with their flight state. The initialization flag
 // implies one for workers. Other idle records begin with positive zero.
-fn growth_base(initial_angle: Option<f32>, flight: Option<&Flight>) -> Option<u32> {
+// Newly created actors start with growth one and white color. Empty
+// records use zero for both. A flight owns its own growth and color.
+fn scalar_base(initial_angle: Option<f32>, flight: Option<&Flight>) -> Option<u32> {
     flight.is_none().then_some(if initial_angle.is_some() { 1f32.to_bits() } else { 0 })
 }
 
@@ -201,7 +203,7 @@ impl Status {
                 None
             },
             scalars: if flags & 128 != 0 {
-                Scalars::read(file, growth_base(idle.initial_angle, idle.flight.as_ref()))?
+                Scalars::read(file, scalar_base(idle.initial_angle, idle.flight.as_ref()))?
             } else {
                 Scalars::default()
             },
@@ -278,7 +280,7 @@ impl Idle {
         let idle = Self {
             status: Status {
                 ghost: false,
-                scalars: Scalars::capture(cx, growth_base(initial_angle, flight.as_ref()))?,
+                scalars: Scalars::capture(cx, scalar_base(initial_angle, flight.as_ref()))?,
                 behavior: cx.behavior.map(|id| Behavior::capture(world, id)).transpose()?,
                 opening: cx.open_fraction.to_bits(),
                 direction: cx.gate_direction,
@@ -371,6 +373,12 @@ impl Idle {
         // Parts checks reciprocal IDs and the independent holder on each side.
         restored.previous_part = cx.previous_part;
         restored.next_part = cx.next_part;
+        // Moving parts check the complete arrays against their shared model
+        // separately. Only the angles are mutable during a match.
+        restored.num_orbitals = cx.num_orbitals;
+        restored.orbitals.clone_from(&cx.orbitals);
+        restored.num_wheels = cx.num_wheels;
+        restored.wheels.clone_from(&cx.wheels);
         // The matching AreaCheckpoint validates every list alias and restores
         // the new handles only after unit installation. No address is encoded.
         if complete_turn {
