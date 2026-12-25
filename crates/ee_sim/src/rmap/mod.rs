@@ -3,8 +3,8 @@
 //! game's passes around the generator's steps (`EERandomMap.cpp`) are `game.rs`, over a host for the map.
 //!
 //! The generator is part of the deterministic game: every float operation is `f32`, in the C++'s order, with no
-//! `libm`, no HashMap iteration and wrapping integers (RUST_PLAN 2.1). `tools/rmap_gate` is the byte-for-byte gate
-//! against digests recorded from the C++ generator.
+//! `libm`, no HashMap iteration and wrapping integers (RUST_PLAN 2.1). The tests in `rmap::golden` compare the
+//! generated maps with digests recorded from the original C++ generator.
 #![allow(clippy::approx_constant, clippy::excessive_precision, clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod clumps;

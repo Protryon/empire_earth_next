@@ -13,6 +13,7 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{ClassId, PlayerId};
 use crate::rmap::generator::aoi_noise;
+use crate::rmap::grid::Cell;
 use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
@@ -482,64 +483,18 @@ impl<'a> Game<'a> {
     }
 
     /// `EERMIsAreaFree`: every cell of the square (clipped to the grid) valid and unclaimed.
-    fn is_area_free(&self, x: u32, y: u32, radius: u32) -> bool {
-        let size = self.valid_tiles.len();
-        let mut left = x.wrapping_sub(radius);
-        let mut right = x.wrapping_add(radius);
-        let mut bottom = y.wrapping_sub(radius);
-        let mut top = y.wrapping_add(radius);
-        if left >= size {
-            left = 0;
-        }
-        if bottom >= size {
-            bottom = 0;
-        }
-        if right >= size {
-            right = size.wrapping_sub(1);
-        }
-        if top >= size {
-            top = size.wrapping_sub(1);
-        }
-        let mut result = true;
-        let mut cx = left;
-        while cx <= right && result {
-            let mut cy = bottom;
-            while cy <= top && result {
-                result = !(self.valid_tiles.get(cx, cy) == 0 || self.claimed_tiles.get(cx, cy) != 0);
-                cy = cy.wrapping_add(1);
-            }
-            cx = cx.wrapping_add(1);
-        }
-        result
+    fn is_area_free(&self, center: Cell, radius: u32) -> bool {
+        center
+            .around(self.valid_tiles.len(), radius)
+            .all(|Cell { x, y }| self.valid_tiles.get(x, y) != 0 && self.claimed_tiles.get(x, y) == 0)
     }
 
-    /// `EERMIsNearEdge`: a corner of the square around the cell off the grid or not valid.
-    fn is_near_edge(&self, x: u32, y: u32, radius: u32) -> bool {
-        let size = self.valid_tiles.len();
-        let left = x.wrapping_sub(radius);
-        let right = x.wrapping_add(1).wrapping_add(radius);
-        let bottom = y.wrapping_sub(radius);
-        let top = y.wrapping_add(1).wrapping_add(radius);
-        !(left < size
-            && right < size
-            && bottom < size
-            && top < size
-            && self.valid_tiles.get(left, bottom) != 0
-            && self.valid_tiles.get(left, top) != 0
-            && self.valid_tiles.get(right, bottom) != 0
-            && self.valid_tiles.get(right, top) != 0)
+    fn is_near_edge(&self, center: Cell, radius: u32) -> bool {
+        !center.corners_fit(self.valid_tiles.len(), radius, |x, y| self.valid_tiles.get(x, y) != 0)
     }
 
-    /// `EERMClaimArea`: the `size` x `size` square from the cell, clipped to the grid.
-    fn claim_area(&self, x: u32, y: u32, size: u32) {
-        let n = self.claimed_tiles.len();
-        for i in 0..size {
-            for j in 0..size {
-                if x.wrapping_add(i) < n && j.wrapping_add(y) < n {
-                    self.claimed_tiles.set(x.wrapping_add(i), j.wrapping_add(y), 1);
-                }
-            }
-        }
+    fn claim_area(&self, origin: Cell, side: u32) {
+        origin.claim(self.claimed_tiles.len(), side, |x, y| self.claimed_tiles.set(x, y, 1));
     }
 
     fn unit_name(&self, unit_type: i32) -> Option<EeRmapGameUnitName> {
@@ -787,7 +742,7 @@ impl<'a> Game<'a> {
                 let Some(entry) = self.unit_name(f.unit_type) else { continue };
                 let y = floor(f.position.y + py) as u32;
                 let x = floor(f.position.x + px) as u32;
-                self.claim_area(x, y, entry.size);
+                self.claim_area(Cell::new(x, y), entry.size);
             }
             for w in self.walls {
                 let start = Point::new(w.start_x as f32 + px + 0.5, w.start_y as f32 + py + 0.5);
@@ -835,7 +790,7 @@ impl<'a> Game<'a> {
         if !(info.unit_count > 0)
             || self.claimed_tiles.get(x, y) != 0
             || !(self.random.generate() <= info.ambient_chance as f32 * HEIGHT_EPSILON)
-            || self.is_near_edge(x, y, if self.is_space_map() { 3 } else { 1 })
+            || self.is_near_edge(Cell::new(x, y), if self.is_space_map() { 3 } else { 1 })
         {
             return;
         }
@@ -1058,11 +1013,12 @@ impl<'a> Game<'a> {
                             let ty = floor(y);
                             let size = class.tile_size as u32;
                             if let Some(tile) = host.interior_tile(tx, ty, sim_world) {
+                                let cell = Cell::new(tx as u32, ty as u32);
                                 if host.class_allows_terrain(entry.unit_class, tile.terrain_type)
-                                    && self.is_area_free(tx as u32, ty as u32, size)
-                                    && !self.is_near_edge(tx as u32, ty as u32, 1)
+                                    && self.is_area_free(cell, size)
+                                    && !self.is_near_edge(cell, 1)
                                 {
-                                    self.claim_area(tx as u32, ty as u32, size);
+                                    self.claim_area(cell, size);
                                     x = tx as f32 + 0.5;
                                     y = ty as f32 + 0.5;
                                     break;
