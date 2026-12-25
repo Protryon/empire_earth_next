@@ -121,3 +121,24 @@ search and save restoration. Each saved location still ends in two signed
 coordinates, x followed by y. A test checks those words with unequal values
 on opposite sides of zero. The fuzz seed generator uses the same constructor
 as the game. The focused runs passed 561 simulation and 36 fuzz tests.
+
+## Combat lines and search bounds (batches 71–73)
+
+A line walk passes its start and end as tile pairs. The capture still writes
+each signed coordinate in x, y order. One test checks every tile of a line
+from (−1, 7) to (2, 7).
+
+Placement, combat and effects now share the inclusive `TileRect` in
+[the tile utilities](../../crates/ee_sim/src/units/searches/uu_tiles.rs).
+A rectangle can be reversed, empty or partly outside the map. Its edges
+stay in the order the caller supplied. Each search decides how to round.
+
+For example, a radius of one around (0.5, −2.25) gives the following bounds.
+
+| Search | Left | Top | Right | Bottom |
+| --- | ---: | ---: | ---: | ---: |
+| Area effect, all edges rounded down | −1 | −4 | 1 | −2 |
+| Nearby units, high edges rounded up | −1 | −4 | 2 | −1 |
+| Units in radius, centre near a tile edge | −1 | −4 | 0 | −3 |
+
+The focused Linux runs passed 449, 809 and 820 tests. They overlap.
