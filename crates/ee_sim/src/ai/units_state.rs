@@ -691,9 +691,9 @@ pub struct UnitsState {
     /// own strength less the remembered enemies', spread over INFLUENCE_SPREAD cells
     pub influence: Vec<i32>,
     // the route's scratch
-    pub g: Vec<i32>,
-    pub from: Vec<i32>,
-    pub open: Vec<u8>,
+    g: Vec<i32>,
+    from: Vec<i32>,
+    open: Vec<u8>,
     // the bindings' scratch (members: a Lua error never skips a destructor)
     pub ids: Vec<i32>,
     pub ids2: Vec<i32>,
@@ -756,6 +756,14 @@ impl Default for UnitsState {
 /// next square can overflow for large coordinates supplied by Lua.
 pub(super) fn whole_tiles(distance_squared: i32) -> i32 {
     distance_squared.max(0).isqrt()
+}
+
+/// Extra movement cost per point of danger in the cell being entered.
+/// A length query ignores both layers.
+#[derive(Clone, Copy, Default)]
+pub(super) struct RouteCosts {
+    pub threat: i32,
+    pub lost: i32,
 }
 
 /// A layer as an optional string argument names it.

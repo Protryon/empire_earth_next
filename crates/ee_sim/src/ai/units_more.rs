@@ -1972,7 +1972,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (w, h) = s.scan(|world, st| {
         st.used = true;
         if land == 0 {
-            land = Areas::in_world(world).map_or(0, |a| i32::from(a.area_near(x, y, sea)));
+            land = Areas::in_world(world).map_or(0, |a| i32::from(a.area_near([x, y], sea)));
         }
         host_ops::map_size(world, true)
     });
@@ -1990,7 +1990,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             while gx < w {
                 let fresh = map.tile(gx as i64, gy as i64).is_some_and(|tile| tile.visibility(me_id) == 0);
                 let skip = !fresh
-                    || i32::from(areas.region(gx, gy, sea)) != land
+                    || i32::from(areas.region([gx, gy], sea)) != land
                     || skip_points[..nskip].iter().any(|p| wrapping_distance_squared([gx, gy], *p) <= grid * grid);
                 if !skip {
                     let score = whole_tiles(wrapping_distance_squared([gx, gy], [x, y]))

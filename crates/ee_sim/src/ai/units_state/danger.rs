@@ -2,7 +2,9 @@
 //! The route's open list pops its distinct (cost, cell) pairs in ascending order whatever the heap, so a
 //! `MinQueue` (crate::order) pops them as `std::pop_heap` with `std::greater` did.
 
-use super::{DangerMark, Layer, Remembered, Trade, UnitsState, DANGER_CELL, INFLUENCE_SPREAD, LOST_MS, MAX_TRADES};
+use super::{
+    DangerMark, Layer, Remembered, RouteCosts, Trade, UnitsState, DANGER_CELL, INFLUENCE_SPREAD, LOST_MS, MAX_TRADES,
+};
 use crate::units::uu_tiles::{wrapping_distance_squared, Tile, TileRect};
 
 impl UnitsState {
@@ -239,21 +241,16 @@ impl UnitsState {
         (max, sum, cells)
     }
 
-    /// `EECPUnitsCellRoute`'s A* over the cells, from (x1, y1) to (x2, y2): 10 a straight step, 14 a diagonal, plus
-    /// `avoid` x the threat and `avoid_lost` x the lost layer of the cell entered; `open(cx, cy)` whether a cell is
-    /// on the start's area (the goal cell always is). The cells of the way end in `ids` (start to goal) -> the cells
-    /// closed, or None: no way.
-    #[allow(clippy::too_many_arguments)]
-    pub fn cell_route(
+    /// A* over the danger cells. Straight steps cost 10 and diagonals
+    /// cost 14 before charging for the destination cell's danger. The goal
+    /// is always open. Lua pays for all expanded cells even on failure.
+    pub(in crate::ai) fn cell_route(
         &mut self,
-        x1: i32,
-        y1: i32,
-        x2: i32,
-        y2: i32,
-        avoid: i32,
-        avoid_lost: i32,
+        [x1, y1]: Tile,
+        [x2, y2]: Tile,
+        costs: RouteCosts,
         mut cell_open: impl FnMut(i32, i32) -> bool,
-    ) -> (bool, i32) {
+    ) -> (Option<i32>, i32) {
         let mut expanded: i32 = 0;
         let w = self.danger_w;
         let h = self.danger_h;
@@ -261,7 +258,7 @@ impl UnitsState {
         let start = (y1 / DANGER_CELL) * w + x1 / DANGER_CELL;
         let goal = (y2 / DANGER_CELL) * w + x2 / DANGER_CELL;
         if start < 0 || start >= n || goal < 0 || goal >= n {
-            return (false, 0);
+            return (None, 0);
         }
         if self.lost.len() as i32 != n {
             self.lost.clear();
@@ -309,8 +306,8 @@ impl UnitsState {
                 }
                 let g = self.g[c as usize]
                     .wrapping_add(s[2])
-                    .wrapping_add(avoid.wrapping_mul(self.threat_or_zero(d)))
-                    .wrapping_add(avoid_lost.wrapping_mul(self.lost[d as usize]));
+                    .wrapping_add(costs.threat.wrapping_mul(self.threat_or_zero(d)))
+                    .wrapping_add(costs.lost.wrapping_mul(self.lost[d as usize]));
                 if self.g[d as usize] >= 0 && self.g[d as usize] <= g {
                     continue;
                 }
@@ -319,11 +316,11 @@ impl UnitsState {
                 let dx = if nx > gx { nx - gx } else { gx - nx };
                 let dy = if ny > gy { ny - gy } else { gy - ny };
                 let hh = 10 * if dx > dy { dx } else { dy } + 4 * if dx < dy { dx } else { dy };
-                heap.push((g + hh, d));
+                heap.push((g.wrapping_add(hh), d));
             }
         }
         if !found {
-            return (false, expanded);
+            return (None, expanded);
         }
         self.ids.clear();
         let mut c = goal;
@@ -332,7 +329,7 @@ impl UnitsState {
             c = self.from[c as usize];
         }
         self.ids.reverse();
-        (true, expanded)
+        (Some(self.g[goal as usize]), expanded)
     }
 
     // the C++ indexed mThreat[d] directly: the layer always has the cells when the route runs (DangerBuild before)

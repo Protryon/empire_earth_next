@@ -329,7 +329,7 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 return None;
             }
             let areas = Areas::in_world(world)?;
-            let start = areas.area_near(x, y, false);
+            let start = areas.area_near([x, y], false);
             if start == 0 {
                 return None;
             }
@@ -353,7 +353,7 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     if let Some((areas, start)) = &land {
                         let pad = i32::from(margin);
                         let extent = -pad..size + pad;
-                        if areas.area_near(tx, ty, false) != *start
+                        if areas.area_near([tx, ty], false) != *start
                             || !extent.clone().all(|dy| extent.clone().all(|dx| explored(tx + dx, ty + dy)))
                         {
                             continue;
