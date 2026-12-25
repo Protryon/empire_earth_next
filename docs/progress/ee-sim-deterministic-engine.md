@@ -27,7 +27,7 @@ the session identity before applying the result. The draw driver is still
 an owner boundary until the remaining observers are ordinary outputs.
 
 The game and [standalone runner](../../crates/ee_sim/examples/standalone_physics.rs)
-use the [shared tick driver](../../crates/ee_sim/src/units/tick_driver.rs).
+use the [shared tick driver](../../crates/ee_sim/src/units/driver/tick_driver.rs).
 Run `cargo run -p ee_sim --example standalone_physics` to exercise three
 4,096-tick comparisons. They use constructed content. Keep the live game,
 campaign and retail save checks in the release run.
@@ -56,7 +56,7 @@ failures shared by both sides. New gameplay features need independent
 assertions as well as a comparison across restoration.
 
 The [two-seat replay](../../crates/ee_sim/examples/support/match_replay.rs)
-uses the [standalone tick](../../crates/ee_sim/src/units/tick_offline.rs)
+uses the [standalone tick](../../crates/ee_sim/src/units/driver/tick_offline.rs)
 after applying the ordered commands. The parent supplies the initial map, roster and Lua
 catalog. At restore, the child decodes the map and roster from the archive. Physics, unit order, strategy, reply state,
 rain and snow, pathfinding and the scenario manager use their simulation
@@ -70,7 +70,7 @@ every byte, including terminal saves in both replays, before handing
 that child's checkpoint to the next process. Supplying the reference save
 at every boundary could conceal accumulated restore errors.
 
-[Server::step](../../crates/ee_sim/src/units/offline_server.rs) drains first-tick
+[Server::step](../../crates/ee_sim/src/units/driver/offline_server.rs) drains first-tick
 repairs, reports skipped diagnostic dumps, delivers previously queued daylight
 actions, accepts a remote batch and runs at most one tick. Keep the server
 with its own store. Supply no new batch until the previous tick debt reaches
@@ -88,7 +88,7 @@ and effect set remain outside its coverage.
 
 At a drained output boundary, save the exact admitted batch, including
 supplemental command fields. A batch may still have ticks to run. The
-[turn section](../../crates/ee_sim/src/units/offline_checkpoint.rs)
+[turn section](../../crates/ee_sim/src/units/driver/offline_checkpoint.rs)
 stores the cursor, delayed daylight, clock and random streams, flight state,
 active casts, area effects, land requests and installed weather routes.
 Version 2 also saves the collision flags, selected unit and sampled period.
@@ -177,7 +177,7 @@ the script hash and land physics before resuming. Keep town references,
 empty routes and unsupported script frames out of accepted archives until
 they have continuation tests.
 
-The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
+The [match archive](../../crates/ee_sim/src/units/driver/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
 The [child process](../../crates/ee_sim/examples/support/process.rs)
 installs identities before restoring casts and shots. The archive carries
@@ -302,7 +302,7 @@ piece is the ability to complete the same work from saved state and inputs.
   Standalone route choice uses the installed roster, last player slot
   and borrowed continent data. Standalone weather can install the path graph from terrain and
   route rain and snow through their first movement.
-* **AI and civilizations.** The [offline turn](../../crates/ee_sim/src/units/tick_ai.rs)
+* **AI and civilizations.** The [offline turn](../../crates/ee_sim/src/units/driver/tick_ai.rs)
   uses a supplied script catalog, resolved civilization choices and replies
   for this tick. The Lua binding holds a weak reference to the owning store.
   Capture the same catalog and file outcomes at the match boundary. Test a

@@ -345,6 +345,7 @@ pub mod tech_cases;
 #[path = "movement/tick.rs"]
 pub mod tick;
 #[cfg(not(test))]
+#[path = "driver/tick_driver.rs"]
 pub mod tick_driver;
 #[path = "sight/tile_sight.rs"]
 pub mod tile_sight;
