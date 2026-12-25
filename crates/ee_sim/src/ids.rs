@@ -203,6 +203,14 @@ impl SavedUnitId {
         self.0
     }
 
+    /// Writes the original 32 bits, including the all-ones value for an absent unit.
+    pub const fn to_record(id: Option<Self>) -> i32 {
+        match id {
+            Some(id) => id.raw() as i32,
+            None => -1,
+        }
+    }
+
     /// Returns the raw high byte (owning player slot).
     pub const fn player_slot(self) -> u8 {
         (self.0 >> 24) as u8
@@ -681,6 +689,17 @@ mod tests {
         let t = TilePos::new(3, 5);
         assert_eq!(t.linear_index(100), 503);
         assert!(TilePos::new(1, 2) < TilePos::new(1, 3));
+    }
+
+    #[test]
+    fn only_all_ones_means_an_absent_unit() {
+        assert_eq!(SavedUnitId::from_record(-1), None);
+        for word in [0, 1, -2, i32::MAX, i32::MIN] {
+            assert_eq!(SavedUnitId::from_record(word).unwrap().raw(), word as u32);
+        }
+        for word in [-1, 0, 1, -2, i32::MAX, i32::MIN] {
+            assert_eq!(SavedUnitId::to_record(SavedUnitId::from_record(word)), word);
+        }
     }
 
     #[test]

@@ -1021,3 +1021,14 @@ two string types see [the string pass](strings.md).
 table that owns the sounds. The loader gets the local player's `PlayerId` from the simulation.
 The command queue takes the caller's action type. Play uses `GameAction` and the test that
 replays recorded calls can still use the numbers from the recording.
+
+## The first blocking unit on a path (batch 52)
+
+A path area and a sector can start on open ground or on a blocking unit. The fill now keeps
+the first blocker as an `Option<EeAStarBlocker>`. A unit can already block a tile before it has
+a saved number. Its wall or gate still has a player, so the optional `SavedUnitId` lives inside
+the blocker with its `PlayerId`.
+
+The area record and the view capture keep the original signed field. All ones means no saved
+number. Zero and the other values with the high bit set round-trip unchanged. The Linux path
+and identity tests passed all 465 cases, including the last player slot and resetting a fill.
