@@ -624,7 +624,7 @@ def net_add_direct(g, name, address):
 # Launch settings from the original two-player exercise. Only unit limit and variant
 # are reported in the game's units instead of the staging list's zero-based index.
 MP_SETTINGS = dict(map_size=1, resources=0, unit_limit=500, epoch_end=14, variant=2, wonders=3)
-MP_ROWS = dict(map_size=6, resources=5, unit_limit=24, epoch_end=16, variant=2, wonders=7)
+MP_ROWS = dict(map_size=6, resources=5, unit_limit=100, epoch_end=16, variant=2, wonders=7)
 
 
 def wait_mp_settings(g):
@@ -640,19 +640,24 @@ def mp_row(key, value):
     return value
 
 
-def mp_row_center(rect, height, count, current, target):
+def mp_list(rect, height, count, current):
     """LobbyCombo puts the list below when it fits, else above or on the roomier side."""
     left, top, width, h = rect
     line = max(h, 12)
     below = height - top - h
     full = line * count + 2
     down = full <= below or (full > top and below >= top)
-    visible = min(count, max(1, ((below if down else top) - 2) // line))
+    visible = min(count, max(1, int(((below if down else top) - 2) // line)))
     first = min(current - visible // 2, count - visible) if current >= visible else 0
-    if not first <= target < first + visible:
-        raise RuntimeError(f'staging row {target} outside visible rows {first}..{first + visible - 1}')
     y = top + h if down else max(0, top - visible * line - 2)
-    return left + width // 2, y + 1 + (target - first) * line + line // 2
+    return range(first, first + visible), (left + width // 2, y + 1 + line // 2, line)
+
+
+def mp_row_center(rect, height, count, current, target):
+    rows, (x, y, line) = mp_list(rect, height, count, current)
+    if target not in rows:
+        raise RuntimeError(f'staging row {target} outside visible rows {rows.start}..{rows.stop - 1}')
+    return x, y + (target - rows.start) * line
 
 
 def choose_mp_row(g, key, count, current, target):
@@ -665,19 +670,25 @@ def choose_mp_row(g, key, count, current, target):
     window = fixture_driver.window_state(g)['window']
     if not rect or not window:
         raise RuntimeError(f'cannot locate {widget} in the staging window')
-    x, y = mp_row_center(rect, window[1], count, current, target)
-    fixture_game.lclick(g, st['form'], x, y, f'select {key}: entry {target}')
+    # The unit limit now runs to 5,000 in steps of 50. If the requested row is
+    # outside the popup, choose its nearest visible edge and reopen around it.
+    rows, _ = mp_list(rect, window[1], count, current)
+    row = min(max(target, rows.start), rows.stop - 1)
+    if abs(row - target) >= abs(current - target):
+        raise RuntimeError(f'cannot reach {key} row {target} from row {current}')
+    x, y = mp_row_center(rect, window[1], count, current, row)
+    fixture_game.lclick(g, st['form'], x, y, f'select {key}: entry {row}')
+    return row
 
 
 def configure_mp_capture(g):
     """Choose the same match on any initial defaults, using the host's actual staging controls."""
     state = g.wait_net(lambda s: MP_SETTINGS.keys() <= s.keys(), 'the LAN launch settings', 30)
     for key, target in MP_SETTINGS.items():
-        if state[key] == target:
-            continue
-        choose_mp_row(g, key, MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
-        state = g.wait_net(lambda s: s.get(key) == target, f'{key} set to {target}', 30)
-        fixture_game.wait_iced_synced(g, f'{key} drawn')
+        while state[key] != target:
+            row = choose_mp_row(g, key, MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
+            state = g.wait_net(lambda s: key in s and mp_row(key, s[key]) == row, f'{key} row {row}', 30)
+            fixture_game.wait_iced_synced(g, f'{key} drawn')
     wait_mp_settings(g)
 
 
