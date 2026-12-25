@@ -4,6 +4,7 @@
 use super::super::group_obj::NO_FORMATION;
 use super::{NativeCatalog, NativeResearch, NativeRoster, NativeTechnologies, StagedPlayer};
 use crate::formations::FormationKind;
+use crate::save_versions::SaveVersion;
 use crate::{
     cp::{file::SaveFile, herd::EeHerdFields},
     game_ids::EEImprovementKind,
@@ -126,7 +127,7 @@ impl NativePlayerState {
     /// player state or cursor advances escape on a rejected group or ID.
     pub fn read(
         bytes: &mut &[u8],
-        version: (u32, u32),
+        version: SaveVersion,
         objects: &NativeCatalog,
         tech: &NativeTechnologies,
         owner: PlayerId,
@@ -210,7 +211,7 @@ impl NativePlayerState {
         let mut herds = Vec::new();
         for _ in 0..file.number()? {
             let mut herd = EeHerdFields::default();
-            if herd.load_saved(version.0, version.1, &mut SaveFile::new(&mut file)) != 0 {
+            if herd.load_saved(version.major, version.minor, &mut SaveFile::new(&mut file)) != 0 {
                 return Err("invalid saved herd");
             }
             herds.push(herd);

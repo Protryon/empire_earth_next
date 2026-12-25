@@ -1089,7 +1089,11 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
 fn world_notify_loaded(major: u32, minor: u32, sim_world: &mut ee_sim::World) {
     for i in 0..num_players(sim_world) {
         if let Some(player) = player(i, sim_world) {
-            ee_sim::units::player_rest::finish_units(sim_world, player, (major, minor));
+            ee_sim::units::player_rest::finish_units(
+                sim_world,
+                player,
+                ee_sim::save_versions::SaveVersion::new(major, minor),
+            );
         }
     }
 }

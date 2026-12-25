@@ -5,6 +5,7 @@ use ee_fuzz::seeds;
 use ee_models::model_store::SharedFrames;
 use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::storage::{Storage, StorageKind};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::units::world_save::{NativeChunks, NativeHeader, NativeRoster, NativeSeats, NativeStart, NativeTerrain};
 
 fn data(name: &str, seeds: Vec<Vec<u8>>, ok: impl Fn(&[u8]) -> Result<(), String>) -> Option<String> {
@@ -24,7 +25,7 @@ fn saved_game_seeds_are_whole() {
         data("save_header", seeds::save_header(), |s| NativeHeader::read(&mut &s[..]).map(drop).map_err(Into::into)),
         data("save_start", seeds::save_start(), |s| {
             let mut rest = s;
-            NativeStart::read(&mut rest, (0, version(s)))?;
+            NativeStart::read(&mut rest, SaveVersion::minor(version(s)))?;
             if rest.is_empty() {
                 Ok(())
             } else {
@@ -34,7 +35,7 @@ fn saved_game_seeds_are_whole() {
         data("save_roster", seeds::save_roster(), |s| {
             let mut rest = s;
             let seats = NativeSeats::read(&mut rest)?;
-            NativeRoster::read(&mut rest, (0, version(s)), seats)?;
+            NativeRoster::read(&mut rest, SaveVersion::minor(version(s)), seats)?;
             if rest.is_empty() {
                 Ok(())
             } else {
@@ -62,7 +63,7 @@ fn saved_game_seeds_are_whole() {
             kinds.into_iter().any(read).then_some(()).ok_or("no kind reads it".into())
         }),
         data("save_effects", seeds::save_effects(), |s| {
-            ee_sim::World::new().restore_native_effects(s, ee_sim::save_versions::CURRENT).map(drop).map_err(Into::into)
+            ee_sim::World::new().restore_native_effects(s, SaveVersion::CURRENT).map(drop).map_err(Into::into)
         }),
         data("ai_blocks", seeds::ai_blocks(), |s| {
             use ee_sim::ai::{lua_value, next_save, next_value, units_save};

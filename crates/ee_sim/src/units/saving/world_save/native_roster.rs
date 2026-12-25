@@ -10,7 +10,6 @@ use crate::{
         timers::{self, Timers},
     },
     ids::{PlayerId, SavedUnitId},
-    save_versions,
     tech::area_effect_save::EeAreaEffectRunning,
     units::{
         group_obj::{self, SavedGroup, SavedPaths},
@@ -150,8 +149,8 @@ pub struct NativeRoster {
 impl NativeRoster {
     /// Continue at the end of [super::NativeStart]. On success the next
     /// block is TileTypes. Leave the input untouched on every error.
-    pub fn read(bytes: &mut &[u8], version: (u32, u32), seats: NativeSeats) -> Result<Self, &'static str> {
-        if !((0, 283)..=save_versions::CURRENT).contains(&version) {
+    pub fn read(bytes: &mut &[u8], version: SaveVersion, seats: NativeSeats) -> Result<Self, &'static str> {
+        if !super::NativeHeader::supports(version) {
             return Err("unsupported native roster version");
         }
         let mut input = NativeFields(bytes);
@@ -160,7 +159,6 @@ impl NativeRoster {
         let regions = OrderSection::Regions.read(&mut input).map_err(|_| "invalid region order")?;
         let mut timers = timers::load_timers(&mut SaveFile::new(&mut input)).1.ok_or("invalid AI timers")?;
         let towns = town_save::load(&mut input, true).map_err(|_| "invalid saved towns")?;
-        let version = SaveVersion::from(version);
         let scale = version.has(SaveFeature::GhostScale);
         let ghosts = read_ghosts(&mut input, true, true, scale).map_err(|_| "invalid ghost list")?;
         let length = input.number()? as usize;
@@ -322,7 +320,7 @@ mod tests {
             let mut data = sample(version, 0x1000001);
             data.extend(b"tiles");
             let mut input = data.as_slice();
-            let roster = NativeRoster::read(&mut input, (0, version), seats()).unwrap();
+            let roster = NativeRoster::read(&mut input, SaveVersion::minor(version), seats()).unwrap();
             assert_eq!(input, b"tiles");
             assert_eq!(roster.tail.messages.checkpoint().is_some(), version >= 304);
             assert!(roster.tail.searches.is_empty() && roster.tail.graphs.is_empty());
@@ -379,7 +377,7 @@ mod tests {
         let data = sample(285, 0x1000001);
         let reject = |bytes: &[u8]| {
             let mut input = bytes;
-            assert!(NativeRoster::read(&mut input, (0, 285), seats()).is_err());
+            assert!(NativeRoster::read(&mut input, SaveVersion::minor(285), seats()).is_err());
             assert_eq!(input, bytes);
         };
         for len in 0..data.len() {

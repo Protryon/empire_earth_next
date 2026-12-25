@@ -5,12 +5,11 @@ use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::{
     app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields},
     ids::PlayerId,
-    save_versions,
     units::save_prim::NativeFields,
 };
 
 pub struct NativeHeader {
-    pub version: (u32, u32),
+    pub version: SaveVersion,
     pub slots: [EeAppOptionsPlayerFields; 16],
     pub options: EeAppOptionsFields,
     pub maximum: usize,
@@ -19,14 +18,20 @@ pub struct NativeHeader {
 }
 
 impl NativeHeader {
+    /// The standalone loader needs a terrain type for every tile. Later
+    /// file layouts may add fields that it cannot skip.
+    pub(super) fn supports(version: SaveVersion) -> bool {
+        version.has(SaveFeature::TileTypes) && version <= SaveVersion::CURRENT
+    }
+
     /// Read after the outer file length. Advances to the first chunk only
     /// after every option, tag and media string has been consumed.
     pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
         let mut file = NativeFields(bytes);
         file.text()?; // name
         file.text()?; // description
-        let version = (file.number()?, file.number()?);
-        if !((0, 283)..=save_versions::CURRENT).contains(&version) {
+        let version = SaveVersion::new(file.number()?, file.number()?);
+        if !Self::supports(version) {
             return Err("unsupported native header version");
         }
         file.text()?; // player names
@@ -78,7 +83,7 @@ impl NativeHeader {
         options.campaign_checksum = file.number()?;
         options.is_scenario_game = file.flag()?;
         file.text()?; // map name
-        if SaveVersion::from(version).has(SaveFeature::LockDifficulty) {
+        if version.has(SaveFeature::LockDifficulty) {
             options.lock_difficulty = file.flag()?;
         }
         let maximum = file.number()? as usize;
@@ -106,6 +111,30 @@ impl NativeHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_native_layouts_with_a_complete_terrain_grid_are_supported() {
+        for minor in 0..=SaveVersion::CURRENT.minor {
+            assert_eq!(NativeHeader::supports(SaveVersion::minor(minor)), minor >= 283);
+        }
+        for version in [
+            SaveVersion::minor(282),
+            SaveVersion::minor(SaveVersion::CURRENT.minor + 1),
+            SaveVersion::new(1, 0),
+            SaveVersion::new(u32::MAX, u32::MAX),
+        ] {
+            let mut data = Vec::new();
+            for _ in 0..2 {
+                data.extend(1u32.to_le_bytes());
+                data.push(0);
+            }
+            data.extend(version.major.to_le_bytes());
+            data.extend(version.minor.to_le_bytes());
+            let mut input = data.as_slice();
+            assert_eq!(NativeHeader::read(&mut input).err(), Some("unsupported native header version"));
+            assert_eq!(input, data);
+        }
+    }
 
     #[test]
     fn saved_options_and_media_determine_the_first_chunk_boundary() {
@@ -149,7 +178,7 @@ mod tests {
         let mut input = data.as_slice();
         let header = NativeHeader::read(&mut input).unwrap();
         assert_eq!(input, b"chunks");
-        assert_eq!(header.version, (0, 283));
+        assert_eq!(header.version, SaveVersion::minor(283));
         assert_eq!(header.options.unit_limit, 1200);
         assert_eq!(header.slots[15].slot, 15);
         assert_eq!(header.slots[15].engine.number(), 7);

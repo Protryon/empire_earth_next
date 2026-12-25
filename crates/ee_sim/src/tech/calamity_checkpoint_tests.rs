@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::CalamityClassHandle;
 use crate::ids::CalamityId;
+use crate::save_versions::SaveVersion;
 use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum};
 use crate::world::{game_hooks::WorldStore, Unit};
 
@@ -241,7 +242,7 @@ fn native_spells_keep_helper_slots_through_missing_units_and_preserve_member_ord
         words(&mut bytes, &[slot, 4, 82, 73, 71, 82, 10 + slot, 19f32.to_bits(), 31f32.to_bits()]);
     }
     words(&mut bytes, &[11]);
-    let decode = |bytes: &[u8]| CalamityCheckpoint::from_native(&world, bytes, (0, 283));
+    let decode = |bytes: &[u8]| CalamityCheckpoint::from_native(&world, bytes, SaveVersion::minor(283));
     for end in 0..bytes.len() {
         assert!(decode(&bytes[..end]).is_err());
     }
@@ -265,7 +266,7 @@ fn native_spells_keep_helper_slots_through_missing_units_and_preserve_member_ord
     let ghost = crate::units::world_save::EeUnitsWorldGhost { id: 73, ..Default::default() };
     bytes.pop();
     crate::units::world_save::install_ghost_records(&mut world, vec![ghost]);
-    let with_dead = CalamityCheckpoint::from_native(&world, &bytes, (0, 283)).unwrap();
+    let with_dead = CalamityCheckpoint::from_native(&world, &bytes, SaveVersion::minor(283)).unwrap();
     assert_eq!(with_dead.orders.len(), 3);
     assert_eq!(with_dead.held_units().collect::<Vec<_>>(), [71, 73, 82].map(SavedUnitId::new));
     archive.restore(&mut world).unwrap();

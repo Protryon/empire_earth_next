@@ -15,7 +15,7 @@ impl NativeSetup {
         let world = &mut self.world;
         let options = world.standalone_options.ok_or("missing native scenario rules")?;
         let speed = world.standalone_speed().ok_or("missing native scenario clock")?;
-        let manager = manager_load_version(world.scenario_mut(), bytes, self.version.into(), LoadSource::SavedGame)
+        let manager = manager_load_version(world.scenario_mut(), bytes, self.version, LoadSource::SavedGame)
             .map_err(|_| "invalid native scenario manager")?;
         let fields = &world.scenario().manager(manager).unwrap().fields;
         if !fields.time.is_finite() || !fields.trigger_timer.is_finite() {
