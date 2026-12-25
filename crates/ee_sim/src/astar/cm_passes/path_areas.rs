@@ -75,7 +75,7 @@ impl PathAreaFill {
         obj.rec.kind = kind;
         create_area(&mut obj.base, AreaType::PathArea, &tiles, p);
         if kind == Some(TileKind::UnitObstacle) {
-            obj.rec.unit_id = st.path_area.owner_id;
+            obj.rec.unit_id = crate::ids::SavedUnitId::to_record(st.path_area.blocker.and_then(|b| b.unit_id));
         }
         PathGeometry::Path(obj)
     }

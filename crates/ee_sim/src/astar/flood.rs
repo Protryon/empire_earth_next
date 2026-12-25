@@ -70,7 +70,7 @@ impl EeAStarFloodState {
             continent: EeAStarContinentFill::default(),
             hill: EeAStarHillFill::default(),
             choke: EeAStarChokeFill::default(),
-            path_area: EeAStarPathAreaFill { owner_id: -1, next_forest_id: 1, check_corners: -1, ..Default::default() },
+            path_area: EeAStarPathAreaFill { next_forest_id: 1, check_corners: -1, ..Default::default() },
             sector: EeAStarPathSectorFill {
                 path_area_storage: None,
                 classify_tiles: false,
@@ -82,8 +82,7 @@ impl EeAStarFloodState {
                 continent_id: 0,
                 category: None,
                 kind: None,
-                unit_id: -1,
-                player_id: 0,
+                blocker: None,
                 wa0: 0,
                 wa2: 0,
                 check_corners: -1,
@@ -385,7 +384,7 @@ impl EeAStarFlood {
                 let a = &mut s.path_area;
                 a.tile_count = 0;
                 a.continent_kind = None;
-                a.owner_id = -1;
+                a.blocker = None;
                 a.continent_id = 0;
                 a.forest_id = 0;
                 a.kind = None;
@@ -394,13 +393,12 @@ impl EeAStarFlood {
             EeAStarFloodKind::PathSector => {
                 let c = &mut s.sector;
                 c.tile_count = 0;
-                c.unit_id = -1;
+                c.blocker = None;
                 c.continent_id = 0;
                 c.category = None;
                 c.path_area_id = 0;
                 c.path_area_kind = None;
                 c.wa0 = 0;
-                c.player_id = 0;
                 c.kind = None;
             }
         }
@@ -788,12 +786,17 @@ mod tests {
     #[test]
     fn finish_resets_the_fill_for_the_next_area() {
         let mut f = EeAStarFlood::new(EeAStarFloodKind::PathSector, 4);
-        f.state.sector.unit_id = 7;
+        f.state.sector.blocker = Some(crate::astar::area_goals::EeAStarBlocker {
+            unit_id: Some(crate::ids::SavedUnitId::new(7)),
+            player_id: crate::ids::PlayerId::new(2).unwrap(),
+            is_gate: true,
+            is_wall: false,
+        });
         f.state.sector.tile_count = 3;
         f.state.sector.tile_bounds = AStarRect { bottom: 2, left: 1, right: 3, top: 0 };
         f.tiles.push(TilePoint { x: 1, y: 1 });
         f.finish(None);
-        assert_eq!(f.state.sector.unit_id, -1);
+        assert_eq!(f.state.sector.blocker, None);
         assert_eq!(f.state.sector.tile_count, 0);
         assert!(f.tiles.is_empty());
         assert_eq!(f.st.dirty, AStarRect { bottom: 2, left: 1, right: 3, top: 0 });

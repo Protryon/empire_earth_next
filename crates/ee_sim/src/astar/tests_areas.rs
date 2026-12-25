@@ -7,7 +7,7 @@ use crate::astar::kinds::{ContinentCategory, TileKind};
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
-use crate::ids::UnitId;
+use crate::ids::{PlayerId, SavedUnitId, UnitId};
 
 /// `rows` (x across, y down): '.' land, '~' deep water, 's' shallow water, '#' cliff, '*' space, 'f' a forest
 /// (resource 1), 'g' gold (resource 3), 'U' a unit obstacle (unit 7, player 2), 'G' a gate (unit 8, player 2), 'W'
@@ -167,35 +167,41 @@ impl AreaView for World {
         self.q.push(format!("blocker {x} {y}"));
         matches!(self.at(x, y), b'U' | b'G' | b'W')
     }
-    fn first_blocker_id(&mut self, x: i32, y: i32) -> i32 {
+    fn first_blocker_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId> {
         self.q.push(format!("blocker# {x} {y}"));
-        self.first_blocker(x, y).unit_id
+        self.first_blocker(x, y)?.unit_id
     }
-    fn first_blocker(&mut self, x: i32, y: i32) -> EeAStarBlocker {
-        let b =
-            |id, gate, wall| EeAStarBlocker { found: true, unit_id: id, player_id: 2, is_gate: gate, is_wall: wall };
+    fn first_blocker(&mut self, x: i32, y: i32) -> Option<EeAStarBlocker> {
+        let b = |id, gate, wall| {
+            Some(EeAStarBlocker {
+                unit_id: Some(SavedUnitId::new(id)),
+                player_id: PlayerId::new(2).unwrap(),
+                is_gate: gate,
+                is_wall: wall,
+            })
+        };
         match self.at(x, y) {
             b'U' => b(7, false, false),
             b'G' => b(8, true, false),
             b'W' => b(9, false, true),
-            _ => EeAStarBlocker { unit_id: -1, ..Default::default() },
+            _ => None,
         }
     }
-    fn first_obstacle_id(&mut self, x: i32, y: i32) -> i32 {
+    fn first_obstacle_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId> {
         self.q.push(format!("obstacle {x} {y}"));
-        self.first_blocker(x, y).unit_id
+        self.first_blocker(x, y)?.unit_id
     }
-    fn own_wall_first(&mut self, x: i32, y: i32, player_id: i32) -> bool {
-        self.q.push(format!("wall {x} {y} {player_id}"));
-        self.at(x, y) == b'W' && player_id == 2
+    fn own_wall_first(&mut self, x: i32, y: i32, player_id: PlayerId) -> bool {
+        self.q.push(format!("wall {x} {y} {}", player_id.raw()));
+        self.at(x, y) == b'W' && player_id.raw() == 2
     }
-    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32 {
-        self.q.push(format!("agate {x} {y} {player_id}"));
-        self.first_blocker(x, y).unit_id
+    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId> {
+        self.q.push(format!("agate {x} {y} {}", player_id.raw()));
+        self.first_blocker(x, y)?.unit_id
     }
-    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32 {
-        self.q.push(format!("sgate {x} {y} {player_id}"));
-        self.first_blocker(x, y).unit_id
+    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId> {
+        self.q.push(format!("sgate {x} {y} {}", player_id.raw()));
+        self.first_blocker(x, y)?.unit_id
     }
     fn live_dock(&mut self, x: i32, y: i32) -> bool {
         self.q.push(format!("dock {x} {y}"));
@@ -210,7 +216,7 @@ impl AreaView for World {
 const MAP: [&[u8]; 7] = [b".......", b".ff.~~.", b".gU.~~.", b"..GW.s.", b".#..sd.", b".**.##.", b"......."];
 
 fn area_fill(mode: Option<PathRegion>) -> EeAStarPathAreaFill {
-    EeAStarPathAreaFill { mode, owner_id: -1, next_forest_id: 5, ..Default::default() }
+    EeAStarPathAreaFill { mode, next_forest_id: 5, ..Default::default() }
 }
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> AStarRect {
@@ -258,7 +264,11 @@ fn area_first_tiles_of_the_other_kinds() {
     {
         let mut f = area_fill(None);
         assert!(path_area_accept(&mut f, &mut v, x, y));
-        assert_eq!((f.kind, f.owner_id, f.player_id, f.check_corners), (kind, owner, 2, 0));
+        let blocker = f.blocker.unwrap();
+        assert_eq!(
+            (f.kind, blocker.unit_id, blocker.player_id.raw(), f.check_corners),
+            (kind, Some(SavedUnitId::new(owner)), 2, 0)
+        );
         assert!(path_area_accept(&mut f, &mut v, x, y)); // the same unit again
     }
     // water by its tile value; shallows on land by theirs
@@ -331,8 +341,7 @@ fn sector_fill(classify: bool) -> EeAStarPathSectorFill {
         continent_id: 0,
         category: None,
         kind: None,
-        unit_id: -1,
-        player_id: 0,
+        blocker: None,
         wa0: 0,
         wa2: 6,
         check_corners: -1,
@@ -386,7 +395,11 @@ fn sector_classify_sets_then_matches_and_marks_stale_tiles() {
     assert_eq!((f.kind, f.wa0), (Some(TileKind::Forest), 6));
     let mut f = sector_fill(true);
     assert!(path_sector_accept(&mut f, &mut v, 2, 3));
-    assert_eq!((f.kind, f.unit_id, f.player_id, f.check_corners), (Some(TileKind::Gate), 8, 2, 0));
+    let blocker = f.blocker.unwrap();
+    assert_eq!(
+        (f.kind, blocker.unit_id, blocker.player_id.raw(), f.check_corners),
+        (Some(TileKind::Gate), Some(SavedUnitId::new(8)), 2, 0)
+    );
     assert!(path_sector_accept(&mut f, &mut v, 2, 3));
     // shallows by the tile flag; a wall of the fill's player
     v.values[3][5] = -3;

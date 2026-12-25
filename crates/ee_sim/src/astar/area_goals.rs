@@ -10,6 +10,7 @@ use crate::astar::kinds::{ContinentCategory, TileKind};
 use crate::astar::modifiers::{contains, ModView};
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
+use crate::ids::{PlayerId, SavedUnitId};
 use std::sync::Arc;
 
 /// A continent at a tile (`EEAIAStarContinentInfo`).
@@ -29,13 +30,33 @@ pub struct EeAStarPathAreaInfo {
 }
 
 /// The first blocking unit of a tile (`EEAIAStarBlocker`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAStarBlocker {
-    pub found: bool,
-    pub unit_id: i32,
-    pub player_id: i32,
+    /// A blocker can be present before it has a saved number.
+    pub unit_id: Option<SavedUnitId>,
+    pub player_id: PlayerId,
     pub is_gate: bool,
     pub is_wall: bool,
+}
+
+impl EeAStarBlocker {
+    fn kind(self) -> TileKind {
+        if self.is_gate {
+            TileKind::Gate
+        } else if self.is_wall {
+            TileKind::Wall
+        } else {
+            TileKind::UnitObstacle
+        }
+    }
+}
+
+fn blocking_unit(blocker: Option<EeAStarBlocker>) -> Option<SavedUnitId> {
+    blocker.and_then(|b| b.unit_id)
+}
+
+fn blocking_player(blocker: Option<EeAStarBlocker>) -> PlayerId {
+    blocker.map_or(PlayerId::GAIA, |b| b.player_id)
 }
 
 /// The area fills' view queries (`ee/EEAIAStarView.h`).
@@ -50,12 +71,12 @@ pub trait AreaView: ModView {
     /// `EEAIHasResourceUnit`: 0, or the resource kind 1..3
     fn resource_kind(&mut self, x: i32, y: i32) -> i32;
     fn has_blocker(&mut self, x: i32, y: i32) -> bool;
-    fn first_blocker_id(&mut self, x: i32, y: i32) -> i32;
-    fn first_blocker(&mut self, x: i32, y: i32) -> EeAStarBlocker;
-    fn first_obstacle_id(&mut self, x: i32, y: i32) -> i32;
-    fn own_wall_first(&mut self, x: i32, y: i32, player_id: i32) -> bool;
-    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32;
-    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32;
+    fn first_blocker_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId>;
+    fn first_blocker(&mut self, x: i32, y: i32) -> Option<EeAStarBlocker>;
+    fn first_obstacle_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId>;
+    fn own_wall_first(&mut self, x: i32, y: i32, player_id: PlayerId) -> bool;
+    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId>;
+    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId>;
     fn live_dock(&mut self, x: i32, y: i32) -> bool;
     fn live_space_dock(&mut self, x: i32, y: i32) -> bool;
 }
@@ -93,9 +114,8 @@ pub struct EeAStarPathAreaFill {
     pub continent_kind: Option<ContinentCategory>,
     /// `kind`
     pub kind: Option<TileKind>,
-    /// `mOwnerID`, `player_id` (the first tile's blocking unit)
-    pub owner_id: i32,
-    pub player_id: i32,
+    /// The first tile's blocking unit and player.
+    pub blocker: Option<EeAStarBlocker>,
     /// `mTileCount`
     pub tile_count: i32,
     /// `mResources1..3`
@@ -235,7 +255,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                     }
                     Some(TileKind::GaiaObstacle) => {
                         if view.resource_kind(x, y) == 0 {
-                            result = view.first_blocker_id(x, y) == fill.owner_id;
+                            result = view.first_blocker_id(x, y) == blocking_unit(fill.blocker);
                         }
                     }
                     Some(TileKind::MapEdge) => result = true,
@@ -264,17 +284,18 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                     }
                     Some(TileKind::UnitObstacle) => {
                         if view.resource_kind(x, y) == 0 {
-                            result = view.first_obstacle_id(x, y) == fill.owner_id;
+                            result = view.first_obstacle_id(x, y) == blocking_unit(fill.blocker);
                         }
                     }
                     Some(TileKind::Wall) => {
                         if view.resource_kind(x, y) == 0 {
-                            result = view.own_wall_first(x, y, fill.player_id);
+                            result = view.own_wall_first(x, y, blocking_player(fill.blocker));
                         }
                     }
                     Some(TileKind::Gate) => {
                         if view.resource_kind(x, y) == 0 {
-                            result = view.area_gate_owner(x, y, fill.player_id) == fill.owner_id;
+                            result = view.area_gate_owner(x, y, blocking_player(fill.blocker))
+                                == blocking_unit(fill.blocker);
                         }
                     }
                     _ => {}
@@ -304,17 +325,10 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                         fill.check_corners = 0;
                         count_resource(&mut fill.resources, resource);
                     } else {
-                        let blocker = view.first_blocker(x, y);
-                        if blocker.found {
-                            fill.owner_id = blocker.unit_id;
-                            fill.kind = Some(TileKind::UnitObstacle);
-                            fill.player_id = blocker.player_id;
+                        if let Some(blocker) = view.first_blocker(x, y) {
+                            fill.blocker = Some(blocker);
+                            fill.kind = Some(blocker.kind());
                             fill.check_corners = 0;
-                            if blocker.is_gate {
-                                fill.kind = Some(TileKind::Gate);
-                            } else if blocker.is_wall {
-                                fill.kind = Some(TileKind::Wall);
-                            }
                         }
                     }
                 }
@@ -373,9 +387,7 @@ pub struct EeAStarPathSectorFill {
     pub continent_id: u16,
     pub category: Option<ContinentCategory>,
     pub kind: Option<TileKind>,
-    /// `unit_id`, `player_id`, `mWA0`, `mWA2`
-    pub unit_id: i32,
-    pub player_id: i32,
+    pub blocker: Option<EeAStarBlocker>,
     pub wa0: u16,
     pub wa2: u16,
     /// out: the machine's `mCheckCorners` as the fill left it (-1: not written)
@@ -423,7 +435,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 if view.resource_kind(x, y) != 0 {
                     return false;
                 }
-                matched = view.first_blocker_id(x, y) == fill.unit_id;
+                matched = view.first_blocker_id(x, y) == blocking_unit(fill.blocker);
             }
             Some(TileKind::MapEdge) => matched = true,
             Some(TileKind::Shallows) | Some(TileKind::ShallowsShore) | Some(TileKind::ShallowsNearShore) => {
@@ -457,10 +469,10 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 if view.resource_kind(x, y) != 0 {
                     return false;
                 }
-                matched = view.first_obstacle_id(x, y) == fill.unit_id;
+                matched = view.first_obstacle_id(x, y) == blocking_unit(fill.blocker);
             }
             Some(TileKind::Wall) => {
-                if view.resource_kind(x, y) != 0 || !view.own_wall_first(x, y, fill.player_id) {
+                if view.resource_kind(x, y) != 0 || !view.own_wall_first(x, y, blocking_player(fill.blocker)) {
                     return false;
                 }
                 matched = true;
@@ -469,7 +481,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 if view.resource_kind(x, y) != 0 {
                     return false;
                 }
-                matched = view.sector_gate_owner(x, y, fill.player_id) == fill.unit_id;
+                matched = view.sector_gate_owner(x, y, blocking_player(fill.blocker)) == blocking_unit(fill.blocker);
             }
             Some(TileKind::Space) => {
                 if terrain != TerrainType::SPACE || view.tile_flag(x, y) != 0 {
@@ -504,17 +516,10 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                     fill.wa0 = fill.wa2;
                     fill.kind = Some(TileKind::Forest);
                 } else {
-                    let blocker = view.first_blocker(x, y);
-                    if blocker.found {
-                        fill.unit_id = blocker.unit_id;
-                        fill.kind = Some(TileKind::UnitObstacle);
-                        fill.player_id = blocker.player_id;
+                    if let Some(blocker) = view.first_blocker(x, y) {
+                        fill.blocker = Some(blocker);
+                        fill.kind = Some(blocker.kind());
                         fill.check_corners = 0;
-                        if blocker.is_gate {
-                            fill.kind = Some(TileKind::Gate);
-                        } else if blocker.is_wall {
-                            fill.kind = Some(TileKind::Wall);
-                        }
                     }
                 }
             }
