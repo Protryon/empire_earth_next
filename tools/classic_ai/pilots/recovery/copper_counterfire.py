@@ -25,6 +25,7 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "turnMiner": ("militia.lua",), "logRiders": ("militia.lua",),
              "earlyChase": ("militia.lua",), "lightTower": ("militia.lua",),
              "oreSlot": ("militia.lua", "units.lua"), "queueSlot": ("militia.lua", "units.lua"),
+             "clearHire": ("units.lua",), "oreSingle": ("units.lua",),
              "steadyIron": ("econ.lua",),
              "stockField": ("units.lua",), "stockWave": ("units.lua",),
              "stoneField": ("econ.lua", "units.lua"), "stoneWave": ("econ.lua", "units.lua"),
@@ -235,6 +236,9 @@ def check_reference(original, anchor, pilot):
 def policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army=False, replace_after=None):
     original = BASELINES[baseline]
     if replace_after:
+        # The live training trials already have the tower dodge on both sides.
+        if baseline == "oreSlot" and trial == "guardHire":
+            original = ("units.lua",)
         # The post-Copper planner trials use the typed departure log on both sides.
         orders = replace_after == "army.lua" and baseline in ("receipt", "crewGuns", "crewLate")
         opening = (baseline in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower", "stockWaveMeet")
@@ -297,6 +301,8 @@ def passive_marker(baseline, trial, modules):
                                                    "idleStep", "oreHead", "oreSingle"):
             return "defense.thin"
         if baseline == "home" and trial in ("oreSlot", "oreStand", "oreSingle"):
+            return "defense.thin"
+        if baseline == "clearHire" and trial in ("clearIdle", "clearSingle"):
             return "defense.thin"
     return None
 

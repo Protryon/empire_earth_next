@@ -1,0 +1,34 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -690,6 +690,31 @@
+         return a.id < b.id
+     end)
+     if idle_only and units[1].queue ~= 0 then return 0 end
++    if q.class == C.citizen and view.era >= ERA.bronze and M.hire_for_jobs(memory)
++        and view.threat_strength > view.army_strength then
++        local open = {}
++        for _, b in ipairs(units) do
++            local offset = (R.class_of(b.type).size or 0) // 2
++            local x, y = b.x + offset, b.y + offset
++            local camped = #ai.seen{enemy=true, armed=true, near={x,y,8}, limit=3} >= 3
++                and #ai.units{category="soldier", near={x,y,10}} == 0
++                and #ai.units{type=T.tower_class(view.era), built=true, near={x,y,7}} == 0
++            if not camped then open[#open+1] = b end
++        end
++        if #open == 0 then
++            -- Keep one replacement on the way while all exits are under fire.
++            if production(view, C.citizen) > 0 then return 0 end
++            count = 1
++        elseif #open < #units then
++            -- Wait for another free line instead of stacking a batch at one center.
++            units = open
++            local idle = 0
++            for _, b in ipairs(units) do
++                if b.queue == 0 then idle = idle + 1 end
++            end
++            count = math.min(count, idle)
++        end
++    end
+     local made, j = 0, 1
+     for _ = 1, count do
+         local code = ai.train(units[j].id, q.class, 1)
