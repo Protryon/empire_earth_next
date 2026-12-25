@@ -20,6 +20,16 @@ def rows(text, **extra):
 
 
 class CensusTests(unittest.TestCase):
+    def test_action_tables_in_class_folder(self):
+        sites = rows('', **{'units/classes/script_names.rs': '''
+            static ACTION_NAMES: [(&[u8], EEUnitActionID); 167] = init();
+            static TRIGGER_NAMES: [(&[u8], EEUnitTriggerID); 250] = init();
+            static OTHER: EEUnitTriggerID = init();
+        '''})
+        self.assertEqual({s['name']: s['category'] for s in sites}, {
+            'ACTION_NAMES': 'immutable', 'TRIGGER_NAMES': 'immutable', 'OTHER': 'ambiguous',
+        })
+
     def test_trait_services_and_declaration_specific_physics_models(self):
         sites = rows('', **{'units/player.rs': """
             static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = init();

@@ -32,6 +32,7 @@ pub mod ag_fields;
 pub mod ag_host;
 pub mod ag_sweep;
 pub mod ai;
+#[path = "classes/animate.rs"]
 pub mod animate;
 pub mod atc;
 pub mod atc_save;
@@ -46,20 +47,35 @@ pub mod calamity;
 pub mod citizen;
 #[path = "goals/citizen_host.rs"]
 pub mod citizen_host;
+#[path = "classes/cls_air.rs"]
 pub mod cls_air;
+#[path = "classes/cls_answers.rs"]
 pub mod cls_answers;
+#[path = "classes/cls_building.rs"]
 pub mod cls_building;
+#[path = "classes/cls_carrier.rs"]
 pub mod cls_carrier;
+#[path = "classes/cls_carrier_host.rs"]
 pub mod cls_carrier_host;
+#[path = "classes/cls_condition.rs"]
 pub mod cls_condition;
+#[path = "classes/cls_dispatch.rs"]
 pub mod cls_dispatch;
+#[path = "classes/cls_host.rs"]
 pub mod cls_host;
+#[path = "classes/cls_level.rs"]
 pub mod cls_level;
+#[path = "classes/cls_level_host.rs"]
 pub mod cls_level_host;
+#[path = "classes/cls_move.rs"]
 pub mod cls_move;
+#[path = "classes/cls_move_host.rs"]
 pub mod cls_move_host;
+#[path = "classes/cls_status.rs"]
 pub mod cls_status;
+#[path = "classes/cls_status_host.rs"]
 pub mod cls_status_host;
+#[path = "classes/cls_transport.rs"]
 pub mod cls_transport;
 pub mod commands;
 pub mod cu_body;
@@ -146,6 +162,7 @@ pub mod host_fwd;
 pub mod improve;
 #[path = "players/improvement.rs"]
 pub mod improvement;
+#[path = "classes/kinds.rs"]
 pub mod kinds;
 pub mod landing;
 #[path = "goals/load/mod.rs"]
@@ -229,6 +246,7 @@ pub mod rts_player_save;
 #[path = "goals/rust_goal/mod.rs"]
 pub mod rust_goal;
 pub mod save_prim;
+#[path = "classes/script.rs"]
 pub mod script;
 pub mod select;
 pub mod selection;
@@ -254,36 +272,59 @@ pub mod turret;
 pub mod u12a_small;
 pub mod uai_cond;
 mod uai_fwd_view;
+#[path = "classes/uc_anim.rs"]
 pub mod uc_anim;
+#[path = "classes/uc_body/mod.rs"]
 pub mod uc_body;
+#[path = "classes/uc_class.rs"]
 pub mod uc_class;
+#[path = "classes/uc_create/mod.rs"]
 pub mod uc_create;
 #[cfg(not(test))]
+#[path = "classes/uc_host_fwd.rs"]
 pub(crate) mod uc_host_fwd;
+#[path = "classes/uc_is.rs"]
 pub mod uc_is;
 #[cfg(test)]
+#[path = "classes/uc_mock.rs"]
 mod uc_mock;
+#[path = "classes/uc_produce.rs"]
 pub mod uc_produce;
+#[path = "classes/uc_rest.rs"]
 pub mod uc_rest;
+#[path = "classes/uc_view.rs"]
 pub(crate) mod uc_view;
+#[path = "classes/uca_air.rs"]
 pub mod uca_air;
+#[path = "classes/ucb_gate.rs"]
 pub mod ucb_gate;
+#[path = "classes/ucb_release.rs"]
 pub mod ucb_release;
 pub mod ucbd_note;
+#[path = "classes/ucg_ground.rs"]
 pub mod ucg_ground;
+#[path = "classes/ucg_sea.rs"]
 pub mod ucg_sea;
+#[path = "classes/uck_dispatch.rs"]
 pub mod uck_dispatch;
+#[path = "classes/uck_kinds.rs"]
 pub mod uck_kinds;
 #[cfg(not(test))]
+#[path = "classes/ucn_noted.rs"]
 pub mod ucn_noted;
+#[path = "classes/ucp_people.rs"]
 pub mod ucp_people;
+#[path = "classes/ucs_impact.rs"]
 pub mod ucs_impact;
+#[path = "classes/ucs_shots.rs"]
 pub mod ucs_shots;
+#[path = "classes/ucx_transports.rs"]
 pub mod ucx_transports;
 #[path = "goals/uh_body.rs"]
 pub mod uh_body;
 pub mod unit_bulk;
 pub mod unit_calls;
+#[path = "classes/unit_class_fields.rs"]
 pub mod unit_class_fields;
 pub mod unit_fields;
 /// (its export is declared in ee/RTSUnit.h; its imports are ee_render's)
@@ -299,9 +340,13 @@ pub mod unit_save_views;
 pub mod unit_sweep;
 #[path = "goals/unload.rs"]
 pub mod unload;
+#[path = "classes/upd_entry.rs"]
 pub mod upd_entry;
+#[path = "classes/update.rs"]
 pub mod update;
+#[path = "classes/update_steps.rs"]
 mod update_steps;
+#[path = "classes/update_views.rs"]
 pub mod update_views;
 #[path = "players/upgrade_media.rs"]
 pub mod upgrade_media;

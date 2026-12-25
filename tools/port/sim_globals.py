@@ -282,7 +282,9 @@ def aliases_in(code):
 REVIEWED_DECLARATIONS = {
     ('src/units/pm/steps.rs', 'MODELS', '[Kind; 12]'): {'Kind'},
     ('src/units/script_names.rs', 'ACTION_NAMES', '[(&[u8], EEUnitActionID); 167]'): {'EEUnitActionID'},
+    ('src/units/classes/script_names.rs', 'ACTION_NAMES', '[(&[u8], EEUnitActionID); 167]'): {'EEUnitActionID'},
     ('src/units/script_names.rs', 'TRIGGER_NAMES', '[(&[u8], EEUnitTriggerID); 250]'): {'EEUnitTriggerID'},
+    ('src/units/classes/script_names.rs', 'TRIGGER_NAMES', '[(&[u8], EEUnitTriggerID); 250]'): {'EEUnitTriggerID'},
 }
 
 

@@ -55,7 +55,7 @@ The repository's six C-style indicators for `units/host.rs` fell from 50 to 6, a
 
 ## Unit action dispatch and capture
 
-The first follow-up pass retired all 17 public `ee_units_ucn_*` functions in [unit action dispatch](../../crates/ee_sim/src/units/ucn_noted.rs). Simulation callers pass `UnitQueries` to keep the dispatch class paired with the unit. Both fields still use numeric handles because a callback can invalidate world records and the dispatch class can differ from the current class. Storage requests now go directly through `StorageRequest`. Combat already uses `AimAt`, so the two unused facing wrappers and their unused lookup were removed.
+The first follow-up pass retired all 17 public `ee_units_ucn_*` functions in [unit action dispatch](../../crates/ee_sim/src/units/classes/ucn_noted.rs). Simulation callers pass `UnitQueries` to keep the dispatch class paired with the unit. Both fields still use numeric handles because a callback can invalidate world records and the dispatch class can differ from the current class. Storage requests now go directly through `StorageRequest`. Combat already uses `AimAt`, so the two unused facing wrappers and their unused lookup were removed.
 
 Boarding, rendezvous and unload queries return coordinates by value. They accept the original coordinates as input because an unsuccessful search can leave all or part of the caller's result unchanged. A failed unload plan discards provisional writes. The gate effect passes borrowed unit and class records to one request that queries pieces 0 and 4 in order. The UCBD capture discriminants, field order and placement of callbacks remain unchanged.
 
@@ -67,7 +67,7 @@ The second pass replaced six active group entry points with [GroupAction](../../
 
 ## Gate orders and pieces
 
-The third pass carries a single [GateOrder](../../crates/ee_sim/src/units/ucb_gate.rs) from either the network decoder or the editor through the construction survey. The network module re-exports the same type. The editor still reads tile, player, technology and direction in editor order. The network decoder still reads technology and direction before the player. No message fields changed.
+The third pass carries a single [GateOrder](../../crates/ee_sim/src/units/classes/ucb_gate.rs) from either the network decoder or the editor through the construction survey. The network module re-exports the same type. The editor still reads tile, player, technology and direction in editor order. The network decoder still reads technology and direction before the player. No message fields changed.
 
 A gate has five indexed pieces. `GatePart` identifies the two posts, two doors and head, and `GatePieces` reserves a slot for each. Construction rotates pieces in tile order (0, 1, 2, 3, 4). Linking and activation follow the chain (4, 0, 3, 1, 2). Missing pieces skip their adjacent links during replacement. The existing tests check exact link, rotation, action and replacement sequences, including broken chains. Creation and replacement carry the dispatch class and unit together as `UnitQueries`. Animation and capture still use the original numeric indices.
 
