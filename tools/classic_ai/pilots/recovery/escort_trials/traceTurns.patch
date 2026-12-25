@@ -1,0 +1,26 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -1162,6 +1162,23 @@
+             done = done + 1
+         end
+         mem.step_next = first + done
++        -- Count hits which reached Classic but did not get a group turn.
++        if siege and view.guard_hits then
++            for k = 0, #all-1 do
++                local g = all[(first + k) % #all + 1]
++                for _, id in ipairs(g.units) do
++                    local by = view.guard_hits[id]
++                    if by then
++                        local t = ai.unit(by)
++                        if t and t.armed and t.type:find("^b_guard_tower_") then
++                            print(string.format("classic_lua fort.rotation id=%d tower=%d group=%d task=%s"
++                                .. " turn=%d served=%d groups=%d at=%d,%d to=%d,%d",
++                                id, by, g.id, g.task, k+1, done, #all, g.cx or -1, g.cy or -1, g.x, g.y))
++                        end
++                    end
++                end
++            end
++        end
+     end
+     if view.time % 30000 < 1000 then
+         for _, g in ipairs(M.all(mem)) do

@@ -323,6 +323,24 @@ def check_pair(left, right, initial, candidate, case, siege_script=None):
     return dict(control_group=expected, trial_group=actual, equal_ticks=n, first_difference_ms=first_ms, **versions)
 
 
+def verified_extension(earlier, current):
+    """Require a longer play of the same case with every prior tick and event intact."""
+    a, b = [duel.copper.read_result(path) for path in (earlier, current)]
+    old = a["setup"]["game_seconds"]
+    if (b["setup"]["game_seconds"] <= old or a["game_ms"] < old*1000
+            or b["game_ms"] < b["setup"]["game_seconds"]*1000
+            or a["setup"] != dict(b["setup"], game_seconds=old)
+            or staged(earlier) != staged(current)):
+        raise ValueError("different or incomplete extension of the assault")
+    short = (earlier/"game.log").read_bytes()
+    if not short or not (current/"game.log").read_bytes().startswith(short):
+        raise ValueError("different assault events before the earlier cutoff")
+    ticks = duel.copper.compare(current, earlier, allow_drift=True, trial_end_ms=a["game_ms"])
+    if not isinstance(ticks, int) or ticks <= 0:
+        raise ValueError("different assault ticks before the earlier cutoff")
+    return ticks
+
+
 def record(args, job):
     case, seed = job
     path = args.out / case / str(seed) if args.score else run(args, seed, case)
@@ -336,6 +354,8 @@ def record(args, job):
             raise ValueError("different game setup")
         control = measure(duel.game_log.path_lines(left / "game.log"), case)
         result.update(check_pair(left, path, control, result, case, args.siege_script))
+    if getattr(args, "earlier", None):
+        result["earlier_ticks"] = verified_extension(args.earlier / case / str(seed), path)
     print(case, seed, "through", result["deep"], "foot lost", result["dead_foot"], flush=True)
     return dict(case=case, seed=seed, seconds=args.seconds, **result)
 
@@ -353,6 +373,7 @@ def main():
     parser.add_argument("--verify-save-at-ms", type=int, nargs="+", default=[], metavar="MS",
                         help="check exact continuation after the scripted setup and sortie")
     parser.add_argument("--reference", type=Path, help="check every game against a matching control directory")
+    parser.add_argument("--earlier", type=Path, help="verify each game's shorter prefix with unchanged scripts")
     parser.add_argument("--seconds", type=int, default=330)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--score", action="store_true", help="measure existing games in place")

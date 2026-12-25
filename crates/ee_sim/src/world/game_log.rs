@@ -58,7 +58,7 @@ pub struct Schedule {
     pub next_sample: u64,
     pub epoch: [i64; MAX_PLAYERS],
     /// Two custom civilizations can share a name with different purchases.
-    pub civ: Vec<(String, Vec<u32>)>,
+    pub civ: Vec<(String, Vec<crate::ids::CivUpgrade>)>,
 }
 
 impl Default for Schedule {

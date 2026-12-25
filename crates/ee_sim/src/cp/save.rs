@@ -26,7 +26,7 @@ use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
-use crate::ids::PlayerHandle;
+use crate::ids::{ClassId, PlayerHandle};
 /// The file transfers x before y, stopping on error. Keep a partially
 /// loaded town, including the value returned by the failing transfer.
 pub(crate) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool) -> i32 {
@@ -83,8 +83,8 @@ pub(super) struct LoadedPlayer {
 }
 
 pub(crate) struct Favorites {
-    types: [u32; 4],
-    history: Vec<(u32, i32)>,
+    types: [ClassId; 4],
+    history: Vec<(ClassId, i32)>,
 }
 
 impl crate::units::player::PlayerMutation for LoadedPlayer {
@@ -179,6 +179,15 @@ impl Prim for u32 {
     }
     fn save(f: &mut SaveFile, v: Self) -> i32 {
         f.write_ulong(v as u32)
+    }
+}
+impl Prim for ClassId {
+    fn load(f: &mut SaveFile, old: Self) -> (i32, Self) {
+        let (r, number) = f.read_ulong(old.raw().into());
+        (r, Self::from_saved(number.cast_signed()))
+    }
+    fn save(f: &mut SaveFile, v: Self) -> i32 {
+        f.write_ulong(v.raw().into())
     }
 }
 impl Prim for f32 {
@@ -415,11 +424,9 @@ pub fn load(
                 return FAILED;
             }
             let history = &mut p.lists_mut().history;
-            history.resize(count as usize, (0, 0));
+            history.resize(count as usize, Default::default());
             for entry in history.iter_mut() {
-                let (rf, first) = f.read_ulong(entry.0 as u32);
-                entry.0 = first as u32;
-                r = rf;
+                (r, entry.0) = Prim::load(f, entry.0);
                 if r == OK {
                     let (rs, second) = f.read_long(entry.1 as i32);
                     entry.1 = second as i32;
@@ -513,12 +520,12 @@ pub fn save(
     if r == OK {
         let history = p.lists().history.clone();
         r = f.write_ulong(history.len() as u32);
-        for (first, second) in history {
+        for (unit_type, epoch) in history {
             if r == OK {
-                r = f.write_ulong(first as u32);
+                r = Prim::save(f, unit_type);
             }
             if r == OK {
-                r = f.write_long(second as i32);
+                r = f.write_long(epoch);
             }
         }
     }

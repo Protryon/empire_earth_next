@@ -788,3 +788,18 @@ December 24, on `rust-sim-message-kinds`.
 - `EndCinematic` is a type that no machine takes from the network (`is_received`).
 - `ee_net` does not know the game's types. Where it looked for one, it asks its host (`msg_goes_while_migrating`) or takes a condition (`pending_local_inputs`).
 - The game log, the captures, the tapes and the checksum of the decisions keep the numbers. `every_message_has_the_bytes_it_had` compares the bytes of one message of every type with those of the build before the messages were values.
+
+## Thirty-first round: the computer player's notes about itself
+
+December 24, on `rust-sim-player-ops`.
+
+| Was | Now |
+| --- | --- |
+| The calls that a capture records (CPEV and PLCE) as `u32` constants in four files, with a `bool` for which of the two records it is | `EventCall` and `PlacementCall`, and `Call` for either (`cp/place_capture.rs`) |
+| An event of a path search as a byte, and the question that a search asks the world as an `i32` | `NoteKind`, `Question` |
+| An event that waits for a unit script as an `i32` in two identical records, its name from a table by number, and its lowest and highest number given to each decode | `UnitEventKind` in one `UnitsEvent`, which the state and its saved block share |
+| What the scan sees an enemy unit as, with -1 for what it passes over | `SeenKind`, `None` |
+| What a payment buys, 0 to 7 | `Purchase`, which has its word in the trace |
+
+- The captures and the saved blocks keep their numbers. `units_block` still writes blocks with an event of no kind, as the original's recording has them, and a decode still refuses them.
+- The events of the strategy scripts (`ViewEvent`) stay numbers for now: a saved block may hold any, and the script then reads "unknown".

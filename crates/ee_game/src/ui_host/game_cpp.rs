@@ -28,7 +28,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{
-    CalamityId, ClassId, LobbySeat, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, TechnologyId,
+    CalamityId, CivUpgrade, ClassId, LobbySeat, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, TechnologyId,
     UnitClassHandle, UnitHandle,
 };
 use ee_sim::tech::calamity_class::TargetKind;
@@ -403,7 +403,6 @@ plain_args!(
     EEImprovementKind,
     CivSource,
     &[u8],
-    &[u32],
     &[PlayerId],
     &[Vec<u8>],
     DataFile,
@@ -422,7 +421,25 @@ impl ShimArg for &mut Vec<u8> {
     }
 }
 
-impl ShimArg for &mut Vec<u32> {}
+/// The upgrades as the fake's record shows them: their numbers.
+#[cfg(test)]
+fn upgrade_numbers(upgrades: &[CivUpgrade]) -> String {
+    format!("{:?}", upgrades.iter().map(|upgrade| upgrade.to_record()).collect::<Vec<_>>())
+}
+
+impl ShimArg for &[CivUpgrade] {
+    #[cfg(test)]
+    fn shown(&self) -> String {
+        upgrade_numbers(self)
+    }
+}
+
+impl ShimArg for &mut Vec<CivUpgrade> {
+    #[cfg(test)]
+    fn shown(&self) -> String {
+        upgrade_numbers(self)
+    }
+}
 
 impl ShimArg for &mut Vec<i32> {}
 
@@ -1128,8 +1145,8 @@ shims! {
     fn pgs_campaign_set_name(name: EeScreensShimText) = es_direct::pgs_campaign_set_name;
     fn pgs_campaign_set_first(name: EeScreensShimText) = es_direct::pgs_campaign_set_first;
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
-    fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_send;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_run;
+    fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrades: &[CivUpgrade]) = civ_direct2::civ_request_send;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: PlayerId, name: EeScreensShimText, upgrades: &[CivUpgrade]) = civ_direct2::civ_request_run;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     @sim_world: &mut ee_sim::World; fn random_map_options() = lobby_form_ffi::random_map_options;
     // EEUserInterface.cpp's (ui_calls.rs)
@@ -1795,7 +1812,7 @@ shims! {
     @sim_world: &ee_sim::World; fn cbh_civ_available(civ: CivSource) -> i32 = civ_direct::cbh_civ_available;
     @sim_world: &ee_sim::World; fn cbh_civ_unchanged(civ: CivSource) -> bool = civ_direct::cbh_civ_unchanged;
     @sim_world: &ee_sim::World; fn cbh_civ_max(civ: CivSource) -> i32 = civ_direct::cbh_civ_max;
-    @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: CivSource, out: &mut Vec<u32>) = civ_direct::cbh_civ_purchased;
+    @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: CivSource, out: &mut Vec<CivUpgrade>) = civ_direct::cbh_civ_purchased;
     @sim_world: &ee_sim::World; fn cbh_civ_name(civ: CivSource, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
     @sim_world: &ee_sim::World; fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
@@ -1904,7 +1921,7 @@ shims! {
     fn civl_directory(user: bool, out: EeScreensShimOut) = civ_direct2::civl_directory;
     fn civl_file(directory: EeScreensShimText, name: EeScreensShimText, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civl_file;
     fn civl_message(text: EeScreensShimText) = civ_direct2::civl_message;
-    fn civl_capture(name: EeScreensShimText, user: bool, result: i32, civ_name: EeScreensShimText, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
+    fn civl_capture(name: EeScreensShimText, user: bool, result: i32, civ_name: EeScreensShimText, upgrades: &[CivUpgrade], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
     // the status button's bodies (hud_more.rs, UI lane round 13)
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
     fn uh_translate(text: EeScreensShimText, id: Option<u32>, out: EeScreensShimOut) = str_direct::uh_translate;
