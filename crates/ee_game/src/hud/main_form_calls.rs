@@ -832,16 +832,25 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         self.c.hud_send(&hud_sends::attack_ground(at));
     }
     fn send_load_garrison(&mut self, world: &mut World) {
-        self.c.md_send_load_garrison(self.rec, world);
+        let units = self.targets(world);
+        if let (Some(picked), Some(first)) = (units.picked_id(), units.first_complex_id()) {
+            self.c.hud_send(&hud_sends::load_garrison(picked, first));
+        }
     }
     fn send_unload(&mut self, tile: [i32; 2], world: &mut World) {
-        self.c.md_send_unload(self.rec, tile, world);
+        if let Some(first) = self.targets(world).first_complex_id() {
+            self.c.hud_send(&hud_sends::unload(first, tile));
+        }
     }
     fn send_heal(&mut self, world: &mut World) {
-        self.c.md_send_heal(self.rec, world);
+        if let Some(picked) = self.targets(world).picked_complex_id() {
+            self.c.hud_send(&hud_sends::heal(picked));
+        }
     }
     fn send_convert(&mut self, queued: bool, world: &mut World) {
-        self.c.md_send_convert(self.rec, queued, world);
+        if let Some(picked) = self.targets(world).picked_complex_id() {
+            self.c.hud_send(&hud_sends::convert(picked, queued));
+        }
     }
     fn send_rally(&mut self, at: [f32; 2], target: Option<SavedUnitId>, queued: bool, world: &mut World) {
         if let Some(building) = self.targets(world).first_complex_id() {

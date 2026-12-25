@@ -415,6 +415,9 @@ impl<'a> Targets<'a, '_> {
     pub(crate) fn picked_id(&self) -> Option<SavedUnitId> {
         SavedUnitId::from_record(self.picked()?.id() as i32)
     }
+    pub(crate) fn picked_complex_id(&self) -> Option<SavedUnitId> {
+        Some(SavedUnitId::new(self.picked_complex()?.id()))
+    }
     pub(crate) fn first_complex_id(&self) -> Option<SavedUnitId> {
         Some(SavedUnitId::new(self.first()?.complex_unit()?.id()))
     }

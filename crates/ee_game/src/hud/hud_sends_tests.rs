@@ -116,3 +116,16 @@ fn a_point_target_is_distinct_from_unit_zero() {
         assert_eq!(air.values, [ActionValue::Point(at), int(9), int(signed), int(1)]);
     }
 }
+
+#[test]
+fn mouse_target_numbers_keep_the_high_bit() {
+    let first = SavedUnitId::new(0xffff_fffe);
+    let picked = SavedUnitId::new(0x8000_0001);
+    let part = int(2_147_483_649);
+    let parent = int(4_294_967_294);
+    assert_eq!(load_garrison(picked, first), Msg { kind: Kind::LoadGarrison, values: vec![part, parent, int(0)] });
+    assert_eq!(unload(first, [-7, 8]), Msg { kind: Kind::UnloadTransport, values: vec![parent, int(-7), int(8)] });
+    assert_eq!(heal(picked), Msg { kind: Kind::HealUnit, values: vec![part] });
+    assert_eq!(convert(picked, false), Msg { kind: Kind::AttackUnit, values: vec![part, int(0), int(1)] });
+    assert_eq!(convert(picked, true), Msg { kind: Kind::AttackUnit, values: vec![part, int(1), int(1)] });
+}

@@ -1766,10 +1766,6 @@ shims! {
     @sim_world: &ee_sim::World; fn md_damage(rec: &FormCallHead, family: FamilyId, column: i64) -> f32 = uit_direct::md_damage;
     @sim_world: &ee_sim::World; fn md_is_caster(rec: &FormCallHead) -> bool = uit_direct::md_is_caster;
     @sim_world: &mut ee_sim::World; fn md_can_convert(rec: &FormCallHead, unit: i64) -> (bool, Option<bool>) = screen_actions::md_can_convert;
-    @sim_world: &ee_sim::World; fn md_send_load_garrison(rec: &FormCallHead) = hud_controls::md_send_load_garrison;
-    @sim_world: &ee_sim::World; fn md_send_unload(rec: &FormCallHead, tile: [i32; 2]) = hud_controls::md_send_unload;
-    @sim_world: &ee_sim::World; fn md_send_heal(rec: &FormCallHead) = hud_controls::md_send_heal;
-    @sim_world: &ee_sim::World; fn md_send_convert(rec: &FormCallHead, shielded: bool) = hud_controls::md_send_convert;
     @sim_world: &mut ee_sim::World; fn md_order_at_none(x: f32, y: f32) = uit_globals::md_order_at_none;
     @sim_world: &mut ee_sim::World; fn md_order_at_picked(rec: &FormCallHead, x: f32, y: f32) = screen_actions::md_order_at_picked;
     @sim_world: &mut ee_sim::World; fn md_order_at_complex(rec: &FormCallHead, x: f32, y: f32) = screen_actions::md_order_at_complex;

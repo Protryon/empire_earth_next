@@ -121,8 +121,6 @@ fn the_mouse_modes_actions() {
     assert_eq!(calls(|h, world| h.switch_ui_state(MouseMode::Unload, world)), "mf_set_ui_state(form, Unload)");
     assert_eq!(calls(|h, world| h.cancel_placement(world)), "mf_has_wall(form)\nmf_gate_cancel(form)");
     assert_eq!(calls(|h, world| h.add_event([7, 8], 5, world)), "player_add_event([7, 8], 5)");
-    assert_eq!(calls(|h, world| h.send_unload([7, 8], world)), "md_send_unload(form, [7, 8])");
-    assert_eq!(calls(|h, world| h.send_convert(true, world)), "md_send_convert(form, true)");
     assert_eq!(
         calls(|h, world| h.show_order(AT, OrderTarget::PickedComplex, world)),
         "md_has_picked(form)\nmd_order_at_none(1.0, 2.0)"
@@ -347,4 +345,33 @@ fn unit_and_parent(world: &mut World, part: u32, parent: u32) -> (ee_sim::ids::U
     child.unit.complex_unit = Some(complex);
     let (unit, _) = world.units_mut().insert(child, false);
     (unit, complex)
+}
+
+#[test]
+fn garrison_uses_the_part_but_heal_and_conversion_follow_its_parent() {
+    let mut f = Fake::default();
+    run(&mut f, |h, world| {
+        let (first, _) = unit_and_parent(world, 1, 25);
+        let (picked, parent) = unit_and_parent(world, 0, 91);
+        h.rec.o.first = Some(first);
+        h.rec.o.picked = Some(picked);
+        h.send_load_garrison(world);
+        h.send_unload([7, -8], world);
+        h.send_heal(world);
+        h.send_convert(true, world);
+        world.units_mut().remove(parent).unwrap();
+        h.send_heal(world);
+        h.send_convert(false, world);
+        h.rec.o.first = None;
+        h.send_load_garrison(world);
+        h.send_unload([7, 8], world);
+    });
+    let unit = SavedUnitId::new;
+    let orders = [
+        hud_sends::load_garrison(unit(0), unit(25)),
+        hud_sends::unload(unit(25), [7, -8]),
+        hud_sends::heal(unit(91)),
+        hud_sends::convert(unit(91), true),
+    ];
+    assert_eq!(f.calls(), orders.map(|order| format!("hud_send({order:?})")).join("\n"));
 }

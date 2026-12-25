@@ -196,6 +196,24 @@ pub(crate) fn rally(building: SavedUnitId, at: [f32; 2], target: Option<SavedUni
     Msg { kind: Kind::SetRallyGoal, values }
 }
 
+/// Load uses the picked part directly. Heal and conversion target
+/// the part's parent. These messages use unsigned unit numbers.
+pub(crate) fn load_garrison(picked: SavedUnitId, first: SavedUnitId) -> Msg {
+    Msg { kind: Kind::LoadGarrison, values: vec![int(picked.raw().into()), int(first.raw().into()), int(0)] }
+}
+
+pub(crate) fn unload(first: SavedUnitId, [x, y]: [i32; 2]) -> Msg {
+    Msg { kind: Kind::UnloadTransport, values: vec![int(first.raw().into()), int(x.into()), int(y.into())] }
+}
+
+pub(crate) fn heal(picked: SavedUnitId) -> Msg {
+    Msg { kind: Kind::HealUnit, values: vec![int(picked.raw().into())] }
+}
+
+pub(crate) fn convert(picked: SavedUnitId, queued: bool) -> Msg {
+    Msg { kind: Kind::AttackUnit, values: vec![int(picked.raw().into()), int(queued.into()), int(1)] }
+}
+
 pub(crate) fn attack_ground([x, y]: [f32; 2]) -> Msg {
     Msg { kind: Kind::AttackGround, values: vec![float(x), float(y)] }
 }
