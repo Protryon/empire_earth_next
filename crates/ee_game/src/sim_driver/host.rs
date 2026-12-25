@@ -186,7 +186,7 @@ pub trait Game: Send + Sync {
     fn engine_choice(&self, name: &str) -> Option<ComputerEngine>;
     fn engine_ids(&self) -> Vec<String>;
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
-    fn write(&self, stream: i32, bytes: &[u8], flush: bool);
+    fn write(&self, output: super::stdio::Output, bytes: &[u8]);
     fn tick_hook(&self, owner: &crate::sim_world::WorldCell);
     fn quit(&self, code: i32) -> !;
     fn unit_value(
@@ -401,8 +401,8 @@ impl Game for CppGame {
             None
         }
     }
-    fn write(&self, stream: i32, bytes: &[u8], flush: bool) {
-        super::stdio::write(stream, bytes, flush)
+    fn write(&self, output: super::stdio::Output, bytes: &[u8]) {
+        super::stdio::write(output, bytes)
     }
     fn tick_hook(&self, owner: &crate::sim_world::WorldCell) {
         owner.set_tick_hook(Box::new(super::ffi::sim_driver_tick_dump));

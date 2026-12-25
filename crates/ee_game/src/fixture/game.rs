@@ -401,7 +401,7 @@ pub fn debug_line(text: &[u8]) -> Vec<u8> {
 
 /// set_debug_handler's handler: the line on the C library's stderr, flushed.
 fn debug_to_stderr(text: &std::ffi::CStr) {
-    crate::sim_driver::stdio::write(2, &debug_line(text.to_bytes()), true);
+    crate::sim_driver::stdio::write(crate::sim_driver::stdio::Output::Stderr, &debug_line(text.to_bytes()));
 }
 
 /// gEEMessageExecutedTestHook (EEPhysics::DrainInput, the world's write lock held): an input message before (phase
