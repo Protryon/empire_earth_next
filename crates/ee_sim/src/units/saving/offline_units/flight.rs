@@ -3,6 +3,7 @@
 //! by seat and traffic type, never by the source arena key.
 use super::UnitArchive;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::units::atc::ControllerSlot;
 use crate::{
     ids::AtcId,
     world::{unit_fields::EeUnitsComplexUnitFields as Fields, Unit, UnitClass},
@@ -123,8 +124,8 @@ impl Flight {
             weight: f.read_i32()?,
         })
     }
-    pub(super) fn uses_control(&self, index: u8) -> bool {
-        self.traffic == i32::from(index) + 1
+    pub(super) fn controller(&self) -> Option<ControllerSlot> {
+        ControllerSlot::from_type(self.traffic)
     }
     pub(super) fn valid(&self, category: EEUnitCategory) -> bool {
         domain(category).is_some()
@@ -132,9 +133,7 @@ impl Flight {
             && self.heading.is_finite()
             && self.growth.is_finite()
             && self.color.into_iter().all(f32::is_finite)
-            && (!landable(category)
-                || ((1..=crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC as i32).contains(&self.traffic)
-                    && self.weight >= 0))
+            && (!landable(category) || (self.controller().is_some() && self.weight >= 0))
     }
 }
 impl UnitArchive {
@@ -181,7 +180,7 @@ impl UnitArchive {
             if !landable(binding.category) {
                 continue;
             }
-            let id = owner.objects.air_traffic[flight.traffic as usize - 1].ok_or("missing air traffic controller")?;
+            let id = flight.controller().and_then(|slot| slot.get(owner)).ok_or("missing air traffic controller")?;
             let total = totals.entry(id).or_default();
             *total = total.checked_add(flight.weight).ok_or("aircraft weight overflow")?;
         }

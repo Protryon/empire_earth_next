@@ -3,15 +3,12 @@
 use super::{BTreeMap, BTreeSet, FsFile, FsWrite, MemoryBuffer, PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
 use crate::{
     ids::AtcId,
-    units::{
-        atc::{Item, Listed, RequestKind, Slot},
-        player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC,
-    },
+    units::atc::{ControllerSlot, Item, Listed, RequestKind, Slot},
 };
 use ee_base::fs::{self, Error::Failed};
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Airports(BTreeMap<(PlayerId, u8), Vec<Airport>>);
+pub(super) struct Airports(BTreeMap<(PlayerId, ControllerSlot), Vec<Airport>>);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Airport {
@@ -74,7 +71,8 @@ impl Airports {
                 if control.max_cargo != capacity {
                     return Err("airport capacity mismatch");
                 }
-                saved.0.insert((seat, index as u8), slots);
+                let slot = ControllerSlot::from_index(index).expect("player controller index");
+                saved.0.insert((seat, slot), slots);
             }
         }
         Ok(saved)
@@ -90,8 +88,8 @@ impl Airports {
 
     pub(super) fn validate(&self, archive: &UnitArchive) -> Result<(), &'static str> {
         let mut seen = BTreeSet::new();
-        for (&(seat, index), slots) in &self.0 {
-            if archive.player.is_some() || index as usize >= EE_UNITS_PLAYER_AIR_TRAFFIC {
+        for (&(seat, controller), slots) in &self.0 {
+            if archive.player.is_some() {
                 return Err("invalid airport controller");
             }
             let mut capacity = 0i32;
@@ -108,7 +106,7 @@ impl Airports {
                     }
                     if id != slot.id
                         && (row.binding.class.as_ref().is_none_or(|class| !super::flight::landable(class.category))
-                            || idle.flight.as_ref().is_none_or(|flight| !flight.uses_control(index)))
+                            || idle.flight.as_ref().is_none_or(|flight| flight.controller() != Some(controller)))
                     {
                         return Err("invalid queued aircraft");
                     }
@@ -128,11 +126,8 @@ impl Airports {
         archive: &UnitArchive,
         totals: &mut BTreeMap<AtcId, i32>,
     ) -> Result<(), &'static str> {
-        for (&(seat, index), slots) in &self.0 {
-            let key = world
-                .player(seat)
-                .and_then(|p| p.objects.air_traffic[index as usize])
-                .ok_or("missing airport controller")?;
+        for (&(seat, controller), slots) in &self.0 {
+            let key = world.player(seat).and_then(|p| controller.get(p)).ok_or("missing airport controller")?;
             totals.entry(key).or_default();
             for slot in slots {
                 let class = archive.rows[&slot.id]
@@ -143,7 +138,7 @@ impl Airports {
                     .ok_or("missing airport class")?;
                 let c = &class.fields;
                 if !c.is_air_base()
-                    || c.air_traffic_type != i32::from(index) + 1
+                    || ControllerSlot::from_type(c.air_traffic_type) != Some(controller)
                     || c.transport_capacity != slot.capacity
                 {
                     return Err("incompatible airport definition");
@@ -154,11 +149,11 @@ impl Airports {
     }
 
     pub(super) fn restore(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
-        for (&(seat, index), rows) in &self.0 {
-            if prior.is_some_and(|p| p.0.contains_key(&(seat, index))) {
+        for (&(seat, controller), rows) in &self.0 {
+            if prior.is_some_and(|p| p.0.contains_key(&(seat, controller))) {
                 continue;
             }
-            let key = world.player(seat).unwrap().objects.air_traffic[index as usize].unwrap();
+            let key = controller.get(world.player(seat).unwrap()).unwrap();
             let mut retain = |id| {
                 let unit = ids.resolve(id).expect("installed air traffic member");
                 world.units_mut().add_holder(unit).unwrap();
@@ -180,9 +175,9 @@ impl Airports {
 
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> fs::Result<()> {
         f.write_u32(self.0.len() as u32)?;
-        for (&(seat, index), slots) in &self.0 {
+        for (&(seat, controller), slots) in &self.0 {
             f.write_u8(seat.raw())?;
-            f.write_u8(index)?;
+            f.write_u8(controller.index())?;
             f.write_u32(slots.len() as u32)?;
             for row in slots {
                 f.write_u32(row.id.raw())?;
@@ -208,7 +203,10 @@ impl Airports {
             return Err(Failed);
         }
         for _ in 0..count {
-            let key = (PlayerId::new(f.read_u8()?).ok_or(Failed)?, f.read_u8()?);
+            let key = (
+                PlayerId::new(f.read_u8()?).ok_or(Failed)?,
+                ControllerSlot::from_index(usize::from(f.read_u8()?)).ok_or(Failed)?,
+            );
             let n = f.read_u32()? as usize;
             if n == 0 || saved.0.last_key_value().is_some_and(|(&last, _)| last >= key) {
                 return Err(Failed);

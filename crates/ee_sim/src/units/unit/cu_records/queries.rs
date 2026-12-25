@@ -415,9 +415,9 @@ impl Query {
             Self::AtcCargoRoom(other) => {
                 return selected(other)
                     .and_then(|cls| {
-                        let slot = usize::try_from(i64::from(cls.fields.air_traffic_type) - 1).ok()?;
+                        let slot = crate::units::atc::ControllerSlot::from_type(cls.fields.air_traffic_type)?;
                         let owner = world.player_by_handle(rec::player_key_in(world, source()?.rts.player))?;
-                        let control = owner.objects.air_traffic.get(slot).copied().flatten()?;
+                        let control = slot.get(owner)?;
                         let atc = world.atcs().get(control)?;
                         Some(i64::from(atc.max_cargo.wrapping_sub(atc.used_cargo)))
                     })

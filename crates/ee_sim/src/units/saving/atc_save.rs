@@ -55,13 +55,12 @@ pub(super) struct Snapshot {
     used_cargo: i32,
 }
 
-pub(super) struct AirTraffic(pub usize);
+pub(super) struct AirTraffic(pub super::atc::ControllerSlot);
 
 impl super::player::PlayerQuery for AirTraffic {
     type Output = Snapshot;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Snapshot {
-        let id =
-            world.player_by_handle(player).and_then(|p| p.objects.air_traffic[self.0]).expect("player air traffic");
+        let id = world.player_by_handle(player).and_then(|p| self.0.get(p)).expect("player air traffic");
         let control = world.atcs().get(id).expect("live air traffic");
         Snapshot::capture(control, |listed| {
             listed.live().and_then(|unit| world.units().get(unit)).map_or(0, |u| u.rts.unit_id)
@@ -190,7 +189,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.objects.air_traffic[0] = Some(control);
         let player = world.register_unplaced_player(p);
-        let snapshot = AirTraffic(0).read(&world, Some(player));
+        let snapshot = AirTraffic(crate::units::atc::ControllerSlot::from_index(0).unwrap()).read(&world, Some(player));
         drop(world);
         let mut f = File::default();
         assert_eq!(snapshot.save(&mut f), Ok(()));
