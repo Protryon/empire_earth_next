@@ -381,7 +381,7 @@ fn poll(
     }
     let mut selection = super::boxsel::snapshot(worker, sim_world);
     super::orders::watch(worker, sim_world);
-    selection.push_str(&worker.fixture_orders.snapshot());
+    selection.push_str(&worker.fixture.orders.snapshot());
     let stack = crate::iced_ui::fixture_navigation();
     let top = stack.last().copied();
     let form_id = top.map_or(0, ScreenId::number);
@@ -640,7 +640,7 @@ fn execute(
         hold_release();
         result = super::boxsel::start_hold(seq, line, screen, worker, sim_world);
     } else if op == "dragrelease" && on_form {
-        result = super::boxsel::release_hold(seq);
+        result = worker.fixture.boxes().release(seq);
     } else if op == "cast" && five && on_form && b > 0 && c < 1000 {
         std::thread::spawn(move || super::cast::run(worker, b as i64, c as i64));
         result = "cast-started";

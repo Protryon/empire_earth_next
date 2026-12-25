@@ -90,10 +90,7 @@ pub fn msg_select_units(
     let ids = super::picker::pick_ids(session, &rectangle, super::picker::PickScope::Owned(current), class, sim_world);
     let owner = super::records::player_id(crate::gamecpp::map::local(sim_world), sim_world);
     let packets = selection_packets(&ids, owner.raw().into(), kind);
-    if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
-        let ids: Vec<i64> = packets.iter().flat_map(|(_, bytes)| select_ids(bytes)).map(i64::from).collect();
-        crate::fixture::boxsel::lasso(&ids);
-    }
+    session.fixture.lasso(packets.iter().flat_map(|(_, bytes)| select_ids(bytes)).map(i64::from));
     // Editor actions re-pick from the rectangle and must run exactly once.
     let mut messages = packets.iter().map(|(mode, data)| {
         let mut msg = selection_record(*mode, data, class);

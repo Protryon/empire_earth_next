@@ -584,7 +584,7 @@ pub(super) fn message(
 ) {
     use crate::gamecpp::mrecord::field;
     let kind = crate::lle::nemsg::message_type(msg);
-    let mut state = fixture_owner.fixture_orders.lock();
+    let mut state = fixture_owner.fixture.orders.lock();
     let Some(s) = state.as_deref_mut() else { return };
     if !s.phase.pending() || !local {
         return;
@@ -1072,7 +1072,7 @@ fn centre_and_choose(kind: OrderKind, (x, y): (i64, i64), worker: &'static crate
 /// tile (at most 60 s); then the group halted where it stands, the camera centred on the resource and the plan chosen
 /// again from the new view.
 fn scout(kind: OrderKind, plan: &mut OrderPlan, worker: &'static crate::sim_world::WorldCell) {
-    worker.fixture_orders.note("scouting");
+    worker.fixture.orders.note("scouting");
     let (target, (x, y)) = (plan.scout, plan.scout_at);
     let worker_id = plan.units[0];
     let units = plan.units.clone();
@@ -1159,13 +1159,13 @@ fn scout(kind: OrderKind, plan: &mut OrderPlan, worker: &'static crate::sim_worl
     }
     next.scout = -1;
     *plan = next;
-    worker.fixture_orders.note("-");
+    worker.fixture.orders.note("-");
 }
 
 /// Repair with none of the player's buildings in view: the camera centred on the building home_building found and the
 /// plan chosen again from the new view.
 fn home(kind: OrderKind, plan: &mut OrderPlan, worker: &'static crate::sim_world::WorldCell) {
-    worker.fixture_orders.note("home");
+    worker.fixture.orders.note("home");
     let mut next = centre_and_choose(kind, plan.home_at, worker);
     if next.target < 0 {
         next.refusal = Some("home-no-pick"); // not a skip: the driver fails the step with this note
@@ -1173,7 +1173,7 @@ fn home(kind: OrderKind, plan: &mut OrderPlan, worker: &'static crate::sim_world
     next.home = -1;
     let homed = next.refusal.is_none();
     *plan = next;
-    worker.fixture_orders.note(if homed { "homed" } else { "-" }); // kept through the verdict: the driver logs it
+    worker.fixture.orders.note(if homed { "homed" } else { "-" }); // kept through the verdict: the driver logs it
 }
 
 /// The group selected (EEMSelectTheseUnits unless it already is) -> whether the UI's selection matches.
@@ -1316,9 +1316,9 @@ fn send_order(
             break;
         }
         host::sleep_ms(100);
-        phase = worker.fixture_orders.active(|s| s.phase);
+        phase = worker.fixture.orders.active(|s| s.phase);
     }
-    let others = worker.fixture_orders.active(|s| s.others.clone());
+    let others = worker.fixture.orders.active(|s| s.others.clone());
     diag(&format!(
         "click kind {kind}: phase {}; the local player's other messages meanwhile:{}",
         phase.number(),
@@ -1364,7 +1364,7 @@ fn retry_plan(
     button: &mut Point,
     worker: &'static crate::sim_world::WorldCell,
 ) -> Option<&'static str> {
-    worker.fixture_orders.note("retry");
+    worker.fixture.orders.note("retry");
     let at = if plan.target >= 0 { worker.command(|sim_world| target_tile(plan.target, sim_world)) } else { None };
     let next = if let Some(at) = at {
         centre_and_choose(kind, at, worker)
@@ -1397,7 +1397,7 @@ fn retry_plan(
             None => return Some("no-button"),
         }
     }
-    worker.fixture_orders.note("retried"); // kept through the verdict: the driver logs it
+    worker.fixture.orders.note("retried"); // kept through the verdict: the driver logs it
     None
 }
 
@@ -1409,7 +1409,7 @@ fn refused(orders: &Orders, kind: OrderKind, seq: u64, note: &str) {
 fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) {
     // the clicks go into the mouse device, which drops them all while the window is without the focus
     if ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended()) {
-        refused(&worker.fixture_orders, kind, seq, "mouse-suspended");
+        refused(&worker.fixture.orders, kind, seq, "mouse-suspended");
         return;
     }
     let mut plan = choose_locked(kind, worker);
@@ -1431,7 +1431,7 @@ fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) 
         home(kind, &mut plan, worker);
     }
     if let Some(refusal) = plan.refusal {
-        refused(&worker.fixture_orders, kind, seq, refusal);
+        refused(&worker.fixture.orders, kind, seq, refusal);
         return;
     }
     if plan.damage >= 0 {
@@ -1447,7 +1447,7 @@ fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) 
         is_selected = selected(worker, &plan.units);
     }
     if !is_selected {
-        refused(&worker.fixture_orders, kind, seq, "not-selected");
+        refused(&worker.fixture.orders, kind, seq, "not-selected");
         return;
     }
     host::sleep_ms(800); // the group panel shows the selection's buttons
@@ -1456,12 +1456,12 @@ fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) 
         match crate::iced_ui::fixture_command_center(command) {
             Some(b) => button = b,
             None => {
-                refused(&worker.fixture_orders, kind, seq, "no-button");
+                refused(&worker.fixture.orders, kind, seq, "no-button");
                 return;
             }
         }
     }
-    worker.fixture_orders.active(|s| {
+    worker.fixture.orders.active(|s| {
         s.kind_type = Some(kind.message());
         s.phase = Phase::Waiting;
     });
@@ -1470,13 +1470,13 @@ fn run(seq: u64, kind: OrderKind, worker: &'static crate::sim_world::WorldCell) 
     if phase.pending() {
         // no message: once more from a fresh view (the hook stays armed: a late message counts)
         retry = retry_plan(kind, &mut plan, &mut button, worker);
-        phase = worker.fixture_orders.active(|s| s.phase);
+        phase = worker.fixture.orders.active(|s| s.phase);
         if phase.pending() && retry.is_none() {
             phase = send_order(kind, &mut plan, button, worker);
         }
     }
     if phase.pending() {
-        worker.fixture_orders.refuse(retry.unwrap_or("no-message"));
+        worker.fixture.orders.refuse(retry.unwrap_or("no-message"));
         host::stderr(&format!(
             "TEST UI order-refused order control {kind} value 0 on form 0 (seq {seq}, top form 0)\n"
         ));
@@ -1496,7 +1496,7 @@ pub fn start(
     if !host::state(worker, sim_world).can_order() {
         return "rejected";
     }
-    let Some(running) = worker.fixture_orders.begin(seq, kind) else { return "order-busy" };
+    let Some(running) = worker.fixture.orders.begin(seq, kind) else { return "order-busy" };
     std::thread::spawn(move || {
         run(seq, kind, worker);
         drop(running);
@@ -1559,7 +1559,7 @@ pub fn pick_select(
 /// attack action lasts for one step of the simulation, so a poll finds the unit reloading (only after a shot does it
 /// wait for that); a shot in the air is a unit of its own, with a ground goal.
 pub fn watch(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let mut state = fixture_owner.fixture_orders.lock();
+    let mut state = fixture_owner.fixture.orders.lock();
     let Some(s) = state.as_deref_mut() else { return };
     let attack = s.kind == OrderKind::AttackGround;
     if !(attack || s.kind == OrderKind::Move) || s.phase != Phase::Judged {

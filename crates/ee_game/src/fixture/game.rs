@@ -19,9 +19,8 @@ pub fn install_reports() {
     crate::sim_driver::fault::install("EE-AOC");
 }
 
-/// The hooks that tell the fixture of box selections and of the messages the physics executes.
+/// Observe the inputs that the physics thread executes in this game.
 pub fn install_hooks(owner: &WorldCell) {
-    super::boxsel::LASSO_ON.store(true, std::sync::atomic::Ordering::SeqCst);
     owner.set_message_hook(message_hook);
 }
 
