@@ -7,6 +7,7 @@
 // the original's tests read as it wrote them (`!(a < b)` is not `a >= b` for a NaN)
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::field_reassign_with_default)]
 
+use crate::save_versions::{SaveFeature, SaveVersion};
 mod movement;
 mod saved;
 mod states;
@@ -253,7 +254,7 @@ impl EeHerdFields {
         rdu!(chase_time);
         rdu!(lc8);
         // port (0.254): the area's tiles (RepairPointers)
-        if r == 0 && crate::save_versions::EESaveHasLiveState(major, minor) {
+        if r == 0 && SaveVersion::new(major, minor).has(SaveFeature::LiveState) {
             let (r2, n) = file.read_ulong(0);
             r = r2;
             let mut tiles = Vec::new();
@@ -1098,7 +1099,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let bounds = self.h.area_create(
             HerdTerritory::Restore {
                 fields: self.f,
-                keep_continent: crate::save_versions::EESaveHasContinentRegions(major, minor),
+                keep_continent: SaveVersion::new(major, minor).has(SaveFeature::ContinentRegions),
             },
             sim_world,
         );

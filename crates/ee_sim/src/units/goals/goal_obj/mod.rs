@@ -5,6 +5,7 @@
 mod call;
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::save_versions::SaveVersion;
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
@@ -568,7 +569,7 @@ pub(super) enum GoalLinks {
     SavedHeal,
     SavedLoad(EEUnitGoalKind),
     SavedPatrol,
-    SavedUnload { snapshot: Option<super::unload::Unload>, version: super::dop_repair::Version },
+    SavedUnload { snapshot: Option<super::unload::Unload>, version: SaveVersion },
 }
 impl GoalLinks {
     /// Resume the queue walk in the same borrow for orders that only
@@ -577,7 +578,7 @@ impl GoalLinks {
     pub(super) fn repair_queued(
         world: &mut World,
         goal: impl Into<Option<GoalId>>,
-        version: super::dop_repair::Version,
+        version: SaveVersion,
     ) -> Option<i32> {
         #[cfg(test)]
         if !world.goals().executes_orders() {

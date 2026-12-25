@@ -13,6 +13,7 @@ use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::save_versions::LoadSource;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
@@ -462,13 +463,13 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
         return r;
     }
     r = cx.set_with(|fields| load_versions(&mut rd, fields, major, minor, r), sim_world);
-    if r == 0 && crate::save_versions::EESaveHasBlockingUnit(major, minor) {
+    if r == 0 && SaveVersion::new(major, minor).has(SaveFeature::BlockingUnit) {
         r = rd.value();
         if r == 0 {
             rd.host.link(Link::BlockingUnit, rd.value as u32, sim_world);
         }
     }
-    if r == 0 && crate::save_versions::EESaveHasUnitRoll(major, minor) {
+    if r == 0 && SaveVersion::new(major, minor).has(SaveFeature::UnitRoll) {
         r = chain!(
             rd_float!(sim_world, rd, cx, roll),
             rd_bool!(sim_world, rd, cx, is_packed),
@@ -525,7 +526,7 @@ fn load_versions(
     if (major != 0 || minor >= 0xf5) && r == 0 {
         r = rd_ulong!(local, rd, cx, u32c);
     }
-    if !crate::save_versions::EESaveHasPushImmunity(major, minor) {
+    if !SaveVersion::new(major, minor).has(SaveFeature::PushImmunity) {
         put!(local, cx, push_immune_until, 0);
     } else if r == 0 {
         r = rd_ulong!(local, rd, cx, push_immune_until);
@@ -809,7 +810,7 @@ impl RecordUpdate<PoseTarget> for SavedPose {
         // resume there. Scenarios and older saves still initialize such a unit to idle.
         if action == EEUnitActionID::kActionInvalid as u32
             && source == LoadSource::SavedGame
-            && crate::save_versions::EESaveHasRunningState(major, minor)
+            && SaveVersion::new(major, minor).has(SaveFeature::RunningState)
         {
             record.complex.command = None;
             record.pending_load_refs_mut().no_command = true;

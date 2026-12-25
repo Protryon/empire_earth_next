@@ -16,7 +16,7 @@ use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::ids::{MapHandle, PlayerHandle, TechnologyId, UnitHandle, UnitId};
-use ee_sim::save_versions::*;
+use ee_sim::save_versions::{SaveFeature, SaveVersion};
 use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::units::group_host::{groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
@@ -45,16 +45,15 @@ pub struct EePWorldHelperFields {
 struct PwCtx<'a> {
     owner: &'a crate::sim_world::WorldCell,
     file: &'a mut GameFile,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     tile_types: Option<Vec<i32>>,
     /// A scenario file has these records too, but its players start with the rules of the civilizations chosen for them.
     saved_game: bool,
 }
 
 impl<'a> PwCtx<'a> {
-    fn new(file: &'a mut GameFile, major: u32, minor: u32, owner: &'a crate::sim_world::WorldCell) -> Self {
-        Self { file, major, minor, owner, tile_types: None, saved_game: true }
+    fn new(file: &'a mut GameFile, version: SaveVersion, owner: &'a crate::sim_world::WorldCell) -> Self {
+        Self { file, version, owner, tile_types: None, saved_game: true }
     }
 }
 
@@ -128,10 +127,11 @@ pub(super) fn load(
 ) -> fs::Result<()> {
     let _ = super::teams::load(std::sync::Arc::make_mut(&mut saved.teams), major, minor, file);
     load_fields(&mut saved.fields, major, minor, file);
-    if EESaveHasLiveState(major, minor) {
-        let mut ctx = PwCtx::new(file, major, minor, destination.owner);
+    let version = SaveVersion::new(major, minor);
+    if version.has(SaveFeature::LiveState) {
+        let mut ctx = PwCtx::new(file, version, destination.owner);
         ctx.saved_game = matches!(destination.source, ee_sim::save_versions::LoadSource::SavedGame);
-        saved.pending_replants = read_replants(&mut ctx, (major, minor))?;
+        saved.pending_replants = read_replants(&mut ctx, version)?;
         load_live(&mut ctx, sim_world)?;
         saved.tile_types = ctx.tile_types;
     }
@@ -222,12 +222,13 @@ pub(super) fn save(
 ) -> fs::Result<()> {
     let _ = super::teams::save(&saved.teams, file);
     save_fields(saved.fields, file);
-    if EESaveHasLiveState(major, minor) {
+    let version = SaveVersion::new(major, minor);
+    if version.has(SaveFeature::LiveState) {
         let Some(source) = source else {
             return Err(Error::Failed);
         };
-        let mut ctx = PwCtx::new(file, major, minor, source);
-        if EESaveHasPendingReplants(major, minor) {
+        let mut ctx = PwCtx::new(file, version, source);
+        if version.has(SaveFeature::PendingReplants) {
             write_replants(&mut ctx, &source.farms.pending_replants())?;
         }
         save_live(&mut ctx, sim_world);
@@ -259,34 +260,6 @@ pub(super) fn restore_world(saved: SavedWorld, sim_world: &mut ee_sim::World) ->
     staged.herd_id_counter = f.herd_id_counter as i16;
     staged.using_carbon = f.using_carbon;
     std::sync::Arc::unwrap_or_clone(saved.teams)
-}
-
-fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
-    match feature {
-        SaveFeature::RunningState => EESaveHasRunningState,
-        SaveFeature::RegionOrder => EESaveHasRegionOrder,
-        SaveFeature::ExperimentTimers => EESaveHasExperimentTimers,
-        SaveFeature::Towns => EESaveHasTowns,
-        SaveFeature::TownAreas => EESaveHasTownAreas,
-        SaveFeature::Ghosts => EESaveHasGhosts,
-        SaveFeature::GhostResources => EESaveHasGhostResources,
-        SaveFeature::GoalGhosts => EESaveHasGoalGhosts,
-        SaveFeature::ContinentRegions => EESaveHasContinentRegions,
-        SaveFeature::ResourceState => EESaveHasResourceState,
-        SaveFeature::PlayerUnitOrder => EESaveHasPlayerUnitOrder,
-        SaveFeature::PathSearches => EESaveHasPathSearches,
-        SaveFeature::ActiveGroups => EESaveHasActiveGroups,
-        SaveFeature::GraphSearches => EESaveHasGraphSearches,
-        SaveFeature::TechAllowed => EESaveHasTechAllowed,
-        SaveFeature::TileTypes => EESaveHasTileTypes,
-        SaveFeature::GhostScale => EESaveHasGhostScale,
-        SaveFeature::PlayerRules => EESaveHasPlayerRules,
-        SaveFeature::SharedFormations => EESaveHasSharedFormations,
-        SaveFeature::ImprovedStats => EESaveHasImprovedStats,
-        SaveFeature::TextureLayers => EESaveHasTextureLayers,
-        SaveFeature::Mods => EESaveHasModState,
-        SaveFeature::SharedMessages => EESaveHasSharedMessages,
-    }
 }
 
 /// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: ee_sim area_effect_save.rs); None for
@@ -481,8 +454,8 @@ impl ee_sim::units::save_prim::SaveIo for PwCtx<'_> {
     }
 }
 impl WorldHost for PwCtx<'_> {
-    fn has(&self, feature: SaveFeature) -> bool {
-        predicate(feature)(self.major, self.minor)
+    fn version(&self) -> SaveVersion {
+        self.version
     }
     fn load_part(&mut self, section: WorldPart, town_areas: bool, sim_world: &mut ee_sim::World) -> fs::Result<()> {
         Error::check(part(self, true, section, town_areas, sim_world))
@@ -666,7 +639,7 @@ fn tree_ids(
     (tree, ids)
 }
 
-/// 0.282 (EESaveHasTechAllowed): per player, the sorted ids of its tech nodes that are not allowed (EETechTreeNode::
+/// 0.282 (TechAllowed): per player, the sorted ids of its tech nodes that are not allowed (EETechTreeNode::
 /// is_allowed false); they go back at the first tick, after the load's own passes.
 fn save_tech_allowed(file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
     let roster = super::records::PublishedWorld::from_world(sim_world);
@@ -784,7 +757,7 @@ mod tests {
         assert_eq!(io.write_u32(1), Ok(()));
         assert_eq!(io.write_i32(3), Ok(()));
         file.with_state(|f| f.set_position(0, 0).unwrap());
-        let mut ctx = PwCtx::new(file.file(), 0, 283, crate::sim_world::cell());
+        let mut ctx = PwCtx::new(file.file(), SaveVersion::minor(283), crate::sim_world::cell());
         assert_eq!(ctx.load_part(WorldPart::TileTypes, false, &mut world), Ok(()));
         assert_eq!(terrain_runs(&world, staged).1, [(1, 9)]);
         assert!(world.fixups.is_empty());
@@ -805,7 +778,7 @@ mod tests {
             let io = file.file();
             assert_eq!((io.write_i32(size), io.write_i32(size * size), io.write_i32(3)), (Ok(()), Ok(()), Ok(())));
             file.with_state(|f| f.set_position(0, 0).unwrap());
-            let mut ctx = PwCtx::new(file.file(), 0, 283, crate::sim_world::cell());
+            let mut ctx = PwCtx::new(file.file(), SaveVersion::minor(283), crate::sim_world::cell());
             assert_eq!(ctx.load_part(WorldPart::TileTypes, false, &mut world), loaded, "{size}");
             assert_eq!(ctx.tile_types.is_some(), loaded.is_ok(), "{size}");
         }
@@ -816,7 +789,7 @@ mod tests {
         let destination = crate::sim_world::WorldCell::isolated();
         let other = crate::sim_world::WorldCell::isolated();
         let mut file = super::super::persistent::MemFile::new(1, 1);
-        let mut ctx = PwCtx::new(file.file(), 0, 283, &destination);
+        let mut ctx = PwCtx::new(file.file(), SaveVersion::minor(283), &destination);
         destination.command(|sim_world| ctx.after_load_ai_schedule(SavedSchedule::default(), sim_world));
         let empty = |owner: &crate::sim_world::WorldCell| {
             owner.inspect(std::panic::Location::caller(), |world| world.fixups.is_empty())
@@ -835,7 +808,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let source = crate::sim_world::WorldCell::isolated();
         let mut file = super::super::persistent::MemFile::new(1, 1);
-        let ctx = PwCtx::new(file.file(), 0, 283, &source);
+        let ctx = PwCtx::new(file.file(), SaveVersion::minor(283), &source);
         assert!(std::ptr::eq(ctx.owner, &source));
         let _ = ctx.timers(sim_world);
         assert!(source.inspect(std::panic::Location::caller(), |world| world.fixups.is_empty()));
@@ -869,7 +842,7 @@ mod tests {
             sim_world.active_casts.activate_order(record, &class);
         }
         let mut file = super::super::persistent::MemFile::new(1, 1);
-        let ctx = PwCtx::new(file.file(), 0, 301, crate::sim_world::cell());
+        let ctx = PwCtx::new(file.file(), SaveVersion::minor(301), crate::sim_world::cell());
         assert_eq!(ctx.ghosts(sim_world), (vec![caster, tree], 1));
         let first = ctx.ghost_fields(caster, true, sim_world);
         assert_eq!((first.id, first.hit_points, first.is_complex, first.is_built), (40, -5, true, true));
@@ -934,11 +907,12 @@ mod tests {
             (ImprovedStats, 300),
             (Mods, 301),
             (TextureLayers, 302),
+            (SharedMessages, 304),
         ] {
             let mut file = super::super::persistent::MemFile::new(1, 1);
-            let mut ctx = PwCtx::new(file.file(), 0, minor - 1, crate::sim_world::cell());
+            let mut ctx = PwCtx::new(file.file(), SaveVersion::minor(minor - 1), crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");
-            ctx.minor = minor;
+            ctx.version = SaveVersion::minor(minor);
             assert!(ctx.has(feature), "{feature:?}");
         }
     }

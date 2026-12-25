@@ -1,6 +1,7 @@
 //! The goals' actions by number, and the call into a goal.
 
 use super::*;
+use crate::save_versions::{SaveFeature, SaveVersion};
 
 /// Goal bodies shared by unit and combat kinds. Kind identifiers remain
 /// part of saved games. These requests never cross the file boundary.
@@ -193,9 +194,7 @@ pub(in crate::units) fn run_record_in(
 ) -> i64 {
     let owner = h.owner;
     let version = args.version();
-    if dispatch.1 == Some(EEUnitGoalKind::kGoalHealUnit)
-        && !crate::save_versions::EESaveHasHealGoals(version.0, version.1)
-    {
+    if dispatch.1 == Some(EEUnitGoalKind::kGoalHealUnit) && !SaveVersion::from(version).has(SaveFeature::HealGoals) {
         return run_kind_in(h, dispatch, goal, args, io, sim_world);
     }
     if dispatch.0 == GoalAction::Save {

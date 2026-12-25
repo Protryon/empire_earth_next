@@ -2,6 +2,7 @@
 //! binding saved unit IDs, rebasing timers or running any script. The
 //! destination must still resolve the named engine against its manifest.
 use super::{NativeCatalog, NativeHeader, NativePlayerState, NativeRoster, NativeSeats, NativeTechnologies};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::{
     ai::{manifest, next_save, next_value, units_state::UnitsState},
     cp::{
@@ -210,7 +211,7 @@ impl NativeComputer {
             }
             Some(state)
         };
-        let own_difficulty = if crate::save_versions::EESaveHasComputerDifficulty(major, minor) {
+        let own_difficulty = if SaveVersion::new(major, minor).has(SaveFeature::ComputerDifficulty) {
             let [value] = file.take().ok_or("truncated computer difficulty")?;
             (value != u8::MAX).then_some(value)
         } else {

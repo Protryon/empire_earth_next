@@ -3,6 +3,7 @@
 //! destructor, retain a target, refresh the active links or start an action.
 
 use super::{NativeComplex, NativeOrder};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     ids::{SavedUnitId, UnitId},
@@ -141,7 +142,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
             attack.target = Some(super::native_target(world, SavedUnitId::new(target), false)?);
             let restore = crate::combat::goal_attack::RestoreAttack {
                 goal: Some(goal),
-                live: crate::save_versions::EESaveHasLiveState(version.0, version.1),
+                live: SaveVersion::from(version).has(SaveFeature::LiveState),
             };
             if restore.publish(world, attack) != 0 {
                 return Err("unresolved native attack target");

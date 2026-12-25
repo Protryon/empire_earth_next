@@ -3,6 +3,7 @@
 
 use crate::ids::TechnologyId;
 use crate::ids::{BehaviorId, GoalId, UnitHandle, UnitId};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind as Goal;
@@ -13,17 +14,11 @@ use crate::world::Unit;
 const TECH_LIMIT: i32 = 200000;
 const PHYSICS_ACTION_REPAIRED: u32 = 3;
 
-#[derive(Copy, Clone)]
-pub(super) struct Version {
-    pub(super) major: u32,
-    pub(super) minor: u32,
-}
-
 pub(super) struct BeginRepair(pub (u32, u32));
 
 pub struct PendingRepair {
     pub(super) unit: UnitHandle,
-    version: Version,
+    version: SaveVersion,
     phase: RepairPhase,
 }
 
@@ -48,7 +43,7 @@ impl RecordUpdate for BeginRepair {
             RestoreLinks.apply(world, unit)
         };
         let (major, minor) = self.0;
-        Some(PendingRepair { unit, version: Version { major, minor }, phase })
+        Some(PendingRepair { unit, version: SaveVersion { major, minor }, phase })
     }
 }
 
@@ -192,7 +187,7 @@ fn research_post(world: &crate::World, unit: UnitHandle) -> Option<crate::world:
 fn repair_wonder(
     world: &crate::World,
     handle: UnitHandle,
-    version: Version,
+    version: SaveVersion,
 ) -> Option<super::player_units::wonders::Pending> {
     let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
     let tech = class.and_then(|c| c.fields.technology);
@@ -209,9 +204,8 @@ fn repair_wonder(
     Some(super::player_units::wonders::Pending::added(player, handle, loading))
 }
 
-fn wonder_timer(version: Version, kind: Option<EETechKind>, hp: i32, built: bool) -> Option<bool> {
-    (kind == Some(EETechKind::kTechKindWonder) && hp > 0 && built)
-        .then_some(!(version.major == 0 && version.minor < 0xe2))
+fn wonder_timer(version: SaveVersion, kind: Option<EETechKind>, hp: i32, built: bool) -> Option<bool> {
+    (kind == Some(EETechKind::kTechKindWonder) && hp > 0 && built).then_some(version >= SaveVersion::minor(0xe2))
 }
 
 #[cfg(not(test))]
@@ -222,20 +216,20 @@ pub(super) fn restored_behavior(
     (major, minor): (u32, u32),
 ) -> Option<BehaviorId> {
     let index = unit.pending_load_refs().map_or(0, |p| p.behavior);
-    behavior(Version { major, minor }, index, unit.complex.behavior, class.and_then(|c| c.links.behavior), |i| {
+    behavior(SaveVersion { major, minor }, index, unit.complex.behavior, class.and_then(|c| c.links.behavior), |i| {
         crate::world::unit_fields::behavior_id_from_index(world, i)
     })
 }
 
 fn behavior(
-    version: Version,
+    version: SaveVersion,
     index: u32,
     current: Option<BehaviorId>,
     class: Option<BehaviorId>,
     lookup: impl Fn(usize) -> Option<BehaviorId>,
 ) -> Option<BehaviorId> {
     let restored = match index {
-        3 | 4 if !crate::save_versions::EESaveHasLiveState(version.major, version.minor) => None,
+        3 | 4 if !version.has(SaveFeature::LiveState) => None,
         0..8 => lookup(index as usize),
         _ => current.filter(|id| (0..8).any(|k| lookup(k) == Some(*id))),
     };
@@ -248,7 +242,7 @@ fn behavior(
 #[derive(Clone, Copy)]
 pub(super) struct Repaired {
     goal: Option<GoalId>,
-    version: Version,
+    version: SaveVersion,
     classed: bool,
     primary: bool,
     success: bool,
@@ -266,11 +260,11 @@ enum FollowUp {
 impl Repaired {
     /// The native staging pass requires a class and rejects failed repairs.
     pub(super) fn native(goal: Option<GoalId>, (major, minor): (u32, u32), primary: bool) -> Self {
-        Self { goal, version: Version { major, minor }, classed: true, primary, success: true }
+        Self { goal, version: SaveVersion { major, minor }, classed: true, primary, success: true }
     }
 
     fn follow_up(self, kind: Goal) -> FollowUp {
-        if self.success && kind == Goal::kGoalAttackUnit && self.version.major == 0 && self.version.minor < 0xe0 {
+        if self.success && kind == Goal::kGoalAttackUnit && self.version < SaveVersion::minor(0xe0) {
             FollowUp::RestoreAttacker
         } else if !self.classed {
             FollowUp::None
@@ -324,7 +318,7 @@ impl RecordUpdate for Repaired {
 /// The active queue can change during every goal callback. Keep only
 /// positions across calls, including the failure flag for the current queue.
 struct GoalRepairs {
-    version: Version,
+    version: SaveVersion,
     phase: RepairPhase,
     queue: usize,
     index: usize,
@@ -334,7 +328,7 @@ struct GoalRepairs {
 }
 
 impl GoalRepairs {
-    fn new(version: Version, phase: RepairPhase) -> Self {
+    fn new(version: SaveVersion, phase: RepairPhase) -> Self {
         Self { version, phase, queue: 0, index: 0, failed: false, status: 0, auto: false }
     }
     fn repaired(
@@ -431,7 +425,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
         if !classed {
             return GoalWork::Classless;
         }
-        let allow_ghosts = crate::save_versions::EESaveHasGhosts(walk.version.major, walk.version.minor);
+        let allow_ghosts = walk.version.has(SaveFeature::Ghosts);
         let (missing_transport, references) = AfterGoals { status: walk.status, allow_ghosts }.apply(world, unit);
         GoalWork::Ready { missing_transport, references }
     }
@@ -460,7 +454,7 @@ pub(super) fn stage_effects(
     auto: bool,
 ) -> Result<(), &'static str> {
     use super::cu_world::EffectWork;
-    let version = Version { major, minor };
+    let version = SaveVersion { major, minor };
     let mut tail = RepairTail::begin(world, unit, version);
     while let Some(work) = tail.advance(world, unit, version, auto) {
         match work {
@@ -476,14 +470,13 @@ pub(super) fn stage_effects(
 }
 
 impl RepairTail {
-    fn begin(world: &mut crate::World, unit: UnitHandle, version: Version) -> Self {
+    fn begin(world: &mut crate::World, unit: UnitHandle, version: SaveVersion) -> Self {
         use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
         let record = world.units().get_by_handle(unit).expect("live effect owner");
         if record.unit.hit_points < 1 {
             return Self::Expired(AreaLinks::clear_unit(world, unit, UnitEffectList::Generated));
         }
-        let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)
-            .then_some(record.complex.num_area_effects);
+        let saved = version.has(SaveFeature::RunningState).then_some(record.complex.num_area_effects);
         Self::Live(crate::units::cu_world::UnitEffects::rebuild(Some(unit)), saved)
     }
 
@@ -491,7 +484,7 @@ impl RepairTail {
         &mut self,
         world: &mut crate::World,
         unit: UnitHandle,
-        version: Version,
+        version: SaveVersion,
         auto: bool,
     ) -> Option<TailWork> {
         use crate::units::{cu_world::EffectWork, dop_records::RecordEdit, goals};
@@ -531,7 +524,7 @@ impl RepairTail {
         None
     }
 
-    fn finish(world: &mut crate::World, unit: UnitHandle, version: Version) {
+    fn finish(world: &mut crate::World, unit: UnitHandle, version: SaveVersion) {
         use crate::units::{dop_records::RecordEdit, rec};
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;

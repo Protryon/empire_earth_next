@@ -3,8 +3,8 @@ use crate::ids::AreaEffectId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 
-const OLD: Version = Version { major: 0, minor: 0xd0 };
-const NEW: Version = Version { major: 1, minor: 0 };
+const OLD: SaveVersion = SaveVersion { major: 0, minor: 0xd0 };
+const NEW: SaveVersion = SaveVersion { major: 1, minor: 0 };
 
 #[test]
 fn classless_units_forget_links_orders_and_pending_cargo_but_keep_held_slots() {
@@ -60,7 +60,7 @@ fn old_saves_drop_harass_and_prefer_class_behavior_to_default() {
 fn repair_restores_live_built_wonders_and_starts_timers_only_for_old_saves() {
     let wonder = Some(EETechKind::kTechKindWonder);
     assert_eq!(wonder_timer(OLD, wonder, 1, true), Some(false));
-    assert_eq!(wonder_timer(Version { major: 0, minor: 0xe2 }, wonder, 1, true), Some(true));
+    assert_eq!(wonder_timer(SaveVersion { major: 0, minor: 0xe2 }, wonder, 1, true), Some(true));
     assert_eq!(wonder_timer(NEW, wonder, 1, true), Some(true));
     assert_eq!(wonder_timer(NEW, wonder, 0, true), None);
     assert_eq!(wonder_timer(NEW, wonder, 1, false), None);

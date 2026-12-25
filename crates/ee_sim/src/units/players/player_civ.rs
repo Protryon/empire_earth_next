@@ -5,6 +5,7 @@
 //! ([`civ_free`]).
 
 use crate::ids::{CivPower, CivUpgrade, ClassId};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::wide_text::WideText;
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
@@ -129,7 +130,7 @@ impl EeGameCivFields {
         } else {
             self.name.load(f)?;
         }
-        if crate::save_versions::EESaveHasReplacedUnits(major, minor) {
+        if SaveVersion::new(major, minor).has(SaveFeature::ReplacedUnits) {
             for _ in 0..f.read_u32()? {
                 let (old, new) = (f.read_i32()?, f.read_i32()?);
                 self.replaced_units.extend(crate::tech::traits::ReplacedUnit::from_numbers(old, new));

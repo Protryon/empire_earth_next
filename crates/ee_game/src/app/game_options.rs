@@ -10,6 +10,7 @@
 use crate::app::save_io::{LoadHost, SaveHost, Text};
 use ee_base::fs;
 use ee_sim::ai::seat::ComputerEngine;
+use ee_sim::save_versions::{SaveFeature, SaveVersion};
 
 /// The records (ee_sim app options_fields.rs: the world's views read them too).
 pub use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -261,7 +262,7 @@ fn load_options<H: LoadHost + ?Sized>(
     if major > 0 || minor >= 200 {
         h.load_text(Text::MapName)?;
     }
-    if ee_sim::save_versions::EESaveHasLockDifficulty(major, minor) {
+    if SaveVersion::new(major, minor).has(SaveFeature::LockDifficulty) {
         h.read_bool(&mut o.lock_difficulty)?;
     }
     Ok(())
