@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// Borrow only for the entry update or the snapshot needed to build a screen.
+#[cfg(not(test))]
+pub(crate) fn with_built_in_campaigns<R>(f: impl FnOnce(&mut crate::menu::menus::CampaignCatalog) -> R) -> R {
+    mailbox(|m| f(&mut m.built_in_campaigns))
+}
+
 /// Borrow the campaign selection for a local read or write. Copy out any
 /// inputs before calling the host or performing file I/O.
 #[cfg(not(test))]

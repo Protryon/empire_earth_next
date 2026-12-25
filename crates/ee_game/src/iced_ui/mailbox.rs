@@ -159,6 +159,10 @@ pub(super) struct Mailbox {
     /// the game settings form's model (the UI thread's, read by the fixture's poll: `with_settings`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) settings: crate::menu::settings_model::SettingsControls,
+    /// The four built-in entries persist across picker openings, separately from
+    /// the selected campaign and its difficulty.
+    #[cfg(not(test))]
+    pub(super) built_in_campaigns: crate::menu::menus::CampaignCatalog,
     /// the campaign scenario selection screen's manager (the campaign chosen and its texts: `campaign_form_manager`),
     /// from its first use until the UI manager goes, as the form that held it lived
     #[cfg(not(test))]

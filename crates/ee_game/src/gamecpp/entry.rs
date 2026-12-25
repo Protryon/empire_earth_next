@@ -325,14 +325,11 @@ fn host_or_join(
     push_main_menu(sim_world);
     // the main menu's Multiplayer (its screen has no form: the menus' event over a host without one)
     #[cfg(not(test))]
-    crate::menu::menus_ffi::MENUS.with(|state| {
-        crate::menu::menus::execute(
-            &mut crate::menu::menus_ffi::Form::model(),
-            state,
-            crate::menu::menus::MenuCommand::Multiplayer,
-            sim_world,
-        )
-    });
+    crate::menu::menus_ffi::run_command(
+        &mut crate::menu::menus_ffi::Form::model(),
+        crate::menu::menus::MenuCommand::Multiplayer,
+        sim_world,
+    );
     super::post_action(super::game_actions_cpp_host::GameAction::new_with(ActionKind::Join, |action| {
         action.join = join;
         action.data.player_name = player_c.to_bytes().to_vec();

@@ -144,6 +144,8 @@ struct SliderLabel {
 /// The form's controls' state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SettingsControls {
+    /// Installed once with these controls, including their list of output devices.
+    pub(crate) form: crate::menu::settings_form::SettingsForm,
     /// By their numbers on the form: its table can have rows that the game doesn't name.
     pub controls: BTreeMap<u32, SettingsControl>,
     /// The tab groups' enabled state .

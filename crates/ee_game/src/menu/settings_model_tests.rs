@@ -195,3 +195,16 @@ fn the_form_has_its_music_again_after_a_game_that_ended_under_it() {
     m.open_event = Some(SettingsEvent::OpenInMenu);
     assert_eq!((m.opening(), &m.music[..]), (Some(SettingsEvent::OpenInMenu), FORM_MUSIC));
 }
+
+#[test]
+fn reopening_preserves_device_order_only_in_the_existing_model() {
+    let mut settings = model();
+    settings.form.output_devices = vec![b"Desk".to_vec(), b"Headset".to_vec()];
+    settings.form.in_game = true;
+    settings.open_event = Some(SettingsEvent::OpenInMenu);
+    assert_eq!(settings.opening(), Some(SettingsEvent::OpenInMenu));
+    assert_eq!(settings.form.output_devices, [b"Desk".to_vec(), b"Headset".to_vec()]);
+    let fresh = model();
+    assert!(!fresh.form.in_game);
+    assert!(fresh.form.output_devices.is_empty());
+}
