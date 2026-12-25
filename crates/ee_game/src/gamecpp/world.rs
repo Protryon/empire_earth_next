@@ -336,7 +336,8 @@ fn repair_loaded_player(
 }
 
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's
-/// units killed, its alliances, pending units and media moved to the copy.
+/// units killed, its alliances, pending units and media moved to the copy. The original killed the units after the
+/// load.
 fn world_replace_player(
     owner: &crate::sim_world::WorldCell,
     index: u32,
@@ -361,6 +362,9 @@ fn world_replace_player(
         sim_world,
     );
     super::mem_file_rewind(file);
+    // (the copy's units have the numbers of these: none of them may be left when the copy loads)
+    ee_sim::units::player_roster::make_way(owner, replaced, sim_world);
+    drop_queued(owner, sim_world);
     super::player_archive::load_base(
         owner,
         replacement,
@@ -372,8 +376,6 @@ fn world_replace_player(
         },
         sim_world,
     );
-    ee_sim::units::player_roster::kill_all(owner, replaced, sim_world);
-    drop_queued(owner, sim_world);
     let players: Vec<_> = (0..num_players(sim_world)).filter_map(|i| player(i, sim_world)).collect();
     ee_sim::units::player_lists::transfer_allies(sim_world, &players, replaced, replacement);
     let tech = set_player(owner, index as i32, replacement, pb::TreeBinding::Bind, sim_world);

@@ -491,6 +491,18 @@ pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: PlayerH
     change_roster(owner, player, Action::BeginKills, sim_world);
 }
 
+/// Kill every unit of a player whose units come back as copies with the same numbers.
+///
+/// The units that wait to join the player join it first. They have places on the map already, and would stay there with
+/// nobody to take them off. The queues of units to start and stop know a unit by its number alone, so they are settled
+/// here, while the numbers still name the dead: later the copies would give up the holders that the dead have there.
+#[cfg(not(test))]
+pub fn make_way(owner: &dyn crate::world::game_hooks::GameWorld, player: PlayerHandle, sim_world: &mut crate::World) {
+    super::player_units::add_pending_units(owner, player, false, true, sim_world);
+    kill_all(owner, player, sim_world);
+    crate::app::active::update_active_units(owner, sim_world);
+}
+
 #[cfg(not(test))]
 pub fn remove_killed_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
