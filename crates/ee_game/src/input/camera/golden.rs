@@ -272,7 +272,6 @@ fn golden_camera() {
                     event = Some(Kind::Camera(CameraEvent::Grab(VIEWS[g])));
                 } else if name != "null" {
                     w.out.push("  dummy run".into());
-                    w.out.push("  result 0".into());
                 }
             }
             "newgrab" => {
