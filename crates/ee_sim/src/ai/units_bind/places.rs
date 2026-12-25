@@ -114,7 +114,7 @@ pub(super) fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     let Some((id, d, half, bx, by)) = best else { return 0 };
     l.push_integer(id as i64);
-    l.push_integer(isqrt_up(d) as i64);
+    l.push_integer(whole_tiles(d) as i64);
     l.push_integer((bx + half) as i64);
     l.push_integer((by + half) as i64);
     4

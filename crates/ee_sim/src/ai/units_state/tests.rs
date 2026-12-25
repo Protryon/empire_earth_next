@@ -1,6 +1,16 @@
 use super::*;
 
 #[test]
+fn distances_round_down_even_when_the_next_square_overflows() {
+    for q in [i32::MIN, -1, 0, 1, 2, 8, 9, 10, 46_340 * 46_340 - 1, 46_340 * 46_340, i32::MAX] {
+        let distance = i64::from(whole_tiles(q));
+        let squared = i64::from(q.max(0));
+        assert!(distance >= 0 && distance * distance <= squared);
+        assert!((distance + 1) * (distance + 1) > squared);
+    }
+}
+
+#[test]
 fn a_unit_whose_goal_is_gone_is_not_idle() {
     assert_eq!(goal_word(None), c"idle");
     assert_eq!(goal_word(Some(Some(EEUnitGoalKind::kGoalPatrol))), c"patrol");

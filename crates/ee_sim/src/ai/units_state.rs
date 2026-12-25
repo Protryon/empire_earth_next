@@ -752,13 +752,11 @@ impl Default for UnitsState {
     }
 }
 
-/// The integer square root as the C++ counted it up (`while ((d + 1) * (d + 1) <= q) d++`).
-pub fn isqrt_up(q: i32) -> i32 {
-    let mut d: i32 = 0;
-    while (d + 1) * (d + 1) <= q {
-        d += 1;
-    }
-    d
+/// Whole tiles from a signed, 32-bit squared distance. A negative
+/// wrapped square gave zero in the original search. Counting up to the
+/// next square can overflow for large coordinates supplied by Lua.
+pub(super) fn whole_tiles(distance_squared: i32) -> i32 {
+    distance_squared.max(0).isqrt()
 }
 
 /// A layer as an optional string argument names it.
