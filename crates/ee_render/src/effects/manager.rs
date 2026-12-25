@@ -243,7 +243,7 @@ mod tests {
 
     #[derive(Clone, Debug, Default)]
     struct Fx {
-        kind: i32,
+        kind: GraphicKind,
         handle: u32,
         saved: bool,
         refs: i32,
@@ -254,7 +254,7 @@ mod tests {
         repair: Option<Stop>,
         above: bool,
         /// a step creates an effect of this kind
-        spawns: Option<i32>,
+        spawns: Option<GraphicKind>,
     }
 
     /// Effects by address; a log of every call, in order.
@@ -279,7 +279,7 @@ mod tests {
 
     impl ManagerHost for Host {
         fn kind(&mut self, e: EffectId) -> GraphicKind {
-            GraphicKind(self.fx[&e].kind)
+            self.fx[&e].kind
         }
         fn handle(&mut self, e: EffectId) -> u32 {
             self.fx[&e].handle
@@ -329,10 +329,10 @@ mod tests {
             self.fx[&e].above
         }
         fn new_loaded(&mut self, kind: GraphicKind, _sim_world: &ee_sim::World) -> Option<EffectId> {
-            if kind.0 == 0x11 || kind.0 as u32 > 0x47 {
+            if !kind.loadable() {
                 return None;
             }
-            Some(self.new_fx(Fx { kind: kind.0, saved: true, ..Fx::default() }))
+            Some(self.new_fx(Fx { kind, saved: true, ..Fx::default() }))
         }
         fn load<F: FileIo>(&mut self, e: EffectId, file: &mut F, _sim_world: &mut ee_sim::World) -> Result<()> {
             let f = self.fx.get_mut(&e).unwrap();
@@ -358,11 +358,11 @@ mod tests {
         std::iter::successors(s.0.head(), |&e| s.0.next(e)).collect()
     }
 
-    fn made(s: &mut Plain, h: &mut Host, kind: i32, sim_world: &mut ee_sim::World) -> EffectId {
+    fn made(s: &mut Plain, h: &mut Host, kind: GraphicKind, sim_world: &mut ee_sim::World) -> EffectId {
         let e = h.new_fx(Fx { kind, saved: true, ..Fx::default() });
         let p = ee_sim::world::effect_store::plan(
             ee_sim::world::effect_store::EffectEntry::Placed,
-            ee_sim::world::graphic_effects::GraphicKind(kind),
+            kind,
             true,
             false,
             false,
@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(h.log, vec![format!("unsaved {a:?}"), format!("setup {a:?}")]);
         assert!(!h.fx[&a].saved);
         assert_eq!(h.fx[&a].refs, 2);
-        let b = made(&mut s, &mut h, 6, sim_world);
+        let b = made(&mut s, &mut h, GraphicKind::IMPACT, sim_world);
         assert_eq!(h.fx[&b].handle, 2);
         assert_eq!(list(&s), vec![b, a]);
     }
@@ -412,7 +412,7 @@ mod tests {
         let fx = h.new_fx(Fx { set_up: Some(Stop::Unseen), ..Fx::default() });
         assert_eq!(create(&mut s, &mut h, fx, true, Some(12), None, sim_world), (Err(Stop::Unseen), 12));
         assert_eq!(s.0.find(12), Some(fx));
-        let next = made(&mut s, &mut h, 5, sim_world);
+        let next = made(&mut s, &mut h, GraphicKind::FIRE, sim_world);
         assert_eq!(h.fx[&next].handle, 13);
         s.0.queue_destroy(12);
         assert_eq!(destroy_queued(&mut s, &mut h, sim_world), 3);
@@ -425,11 +425,11 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        let a = made(&mut s, &mut h, 4, sim_world);
-        let b = made(&mut s, &mut h, 5, sim_world);
-        let c = made(&mut s, &mut h, 6, sim_world);
+        let a = made(&mut s, &mut h, GraphicKind::EXPLOSION, sim_world);
+        let b = made(&mut s, &mut h, GraphicKind::FIRE, sim_world);
+        let c = made(&mut s, &mut h, GraphicKind::IMPACT, sim_world);
         h.fx.get_mut(&b).unwrap().step = Some(Stop::Ended);
-        h.fx.get_mut(&c).unwrap().spawns = Some(8);
+        h.fx.get_mut(&c).unwrap().spawns = Some(GraphicKind::LIGHTNING);
         // the queue: a's handle, a handle with no effect, no handle
         s.0.queue_destroy(1);
         s.0.queue_destroy(40);
@@ -472,10 +472,10 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        let a = made(&mut s, &mut h, 4, sim_world);
-        let b = made(&mut s, &mut h, 5, sim_world);
-        let c = made(&mut s, &mut h, 6, sim_world);
-        let d = made(&mut s, &mut h, 7, sim_world);
+        let a = made(&mut s, &mut h, GraphicKind::EXPLOSION, sim_world);
+        let b = made(&mut s, &mut h, GraphicKind::FIRE, sim_world);
+        let c = made(&mut s, &mut h, GraphicKind::IMPACT, sim_world);
+        let d = made(&mut s, &mut h, GraphicKind::IMPACT_BLOOD, sim_world);
         h.fx.get_mut(&a).unwrap().repair = Some(Stop::Ended);
         h.fx.get_mut(&b).unwrap().above = true;
         h.fx.get_mut(&c).unwrap().repair = Some(Stop::NothingShown);
@@ -511,9 +511,9 @@ mod tests {
         use crate::effects::{state, storm};
         let mut store = Plain(EffectStore::new());
         let mut host = Host::default();
-        made(&mut store, &mut host, 4, sim_world);
+        made(&mut store, &mut host, GraphicKind::EXPLOSION, sim_world);
         store.0.set_last_handle(2);
-        made(&mut store, &mut host, 6, sim_world);
+        made(&mut store, &mut host, GraphicKind::IMPACT, sim_world);
         store.0.queue_destroy(1);
         let tiles = vec![[1, 2], [3, 4], [1, 2]];
         for (rain, graphic_id, kind) in [(true, 0x54, GraphicKind::RAIN), (false, 0xac, GraphicKind::SNOW)] {
@@ -561,9 +561,9 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        let a = made(&mut s, &mut h, 4, sim_world);
-        let b = made(&mut s, &mut h, 0x3b, sim_world);
-        let c = made(&mut s, &mut h, 6, sim_world);
+        let a = made(&mut s, &mut h, GraphicKind::EXPLOSION, sim_world);
+        let b = made(&mut s, &mut h, GraphicKind::MULTI_EFFECT, sim_world);
+        let c = made(&mut s, &mut h, GraphicKind::IMPACT, sim_world);
         assert!(!h.fx[&b].saved);
         h.fx.get_mut(&a).unwrap().data = 11;
         h.fx.get_mut(&c).unwrap().data = 33;
@@ -596,7 +596,7 @@ mod tests {
         let l = list(&t);
         assert_eq!(
             l.iter().map(|e| (g.fx[e].kind, g.fx[e].handle, g.fx[e].data)).collect::<Vec<_>>(),
-            vec![(6, 3, 33), (4, 1, 11)]
+            vec![(GraphicKind::IMPACT, 3, 33), (GraphicKind::EXPLOSION, 1, 11)]
         );
         assert_eq!((t.0.find(1), t.0.find(3)), (Some(l[1]), Some(l[0])));
         assert_eq!((t.0.destroyed_len(), t.0.destroyed_at(0), t.0.destroyed_at(1)), (2, 9, 2));
@@ -627,7 +627,7 @@ mod tests {
         let mut h = Host::default();
         assert_eq!(load(&mut s, &mut h, &mut file(items2.clone()), SaveVersion::minor(0xc8), sim_world), Ok(()));
         let got: Vec<_> = list(&s).iter().map(|e| (h.fx[e].kind, h.fx[e].handle)).collect();
-        assert_eq!(got, vec![(4, 7), (4, 6)]);
+        assert_eq!(got, vec![(GraphicKind::EXPLOSION, 7), (GraphicKind::EXPLOSION, 6)]);
         assert_eq!(s.0.last_handle(), 7);
         assert_eq!(s.0.destroyed_len(), 0);
         // later saves keep the handles
@@ -635,7 +635,7 @@ mod tests {
         let mut h = Host::default();
         assert_eq!(load(&mut s, &mut h, &mut file(items2), SaveVersion::minor(0xc9), sim_world), Ok(()));
         let got: Vec<_> = list(&s).iter().map(|e| (h.fx[e].kind, h.fx[e].handle)).collect();
-        assert_eq!(got, vec![(4, 9), (4, 0)]);
+        assert_eq!(got, vec![(GraphicKind::EXPLOSION, 9), (GraphicKind::EXPLOSION, 0)]);
         // an effect's failed load: it is still added, and the load stops there
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
@@ -669,8 +669,8 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        made(&mut s, &mut h, 4, sim_world);
-        made(&mut s, &mut h, 5, sim_world);
+        made(&mut s, &mut h, GraphicKind::EXPLOSION, sim_world);
+        made(&mut s, &mut h, GraphicKind::FIRE, sim_world);
         // the first effect's kind write fails; the second's succeed: the save goes on to the queue
         let mut f = TypedFile { fail_at: Some(2), ..TypedFile::default() };
         assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), Ok(()));

@@ -365,12 +365,15 @@ fn is_segment_in_frustum(v: &GeViewport, start: Ge3DPoint, end: Ge3DPoint) -> bo
         || both_below(&v.bottom_plane))
 }
 
+/// The first material slot for each texture, including repeated cliff textures.
+pub(super) type MaterialIndex = HashMap<Option<AnimatedTextureId>, u32>;
+
 /// The builder of one frame's plan: the C++'s locals and the mesh members it appends to.
 struct Builder<'a> {
     mesh: &'a GeVisibleInput<'a>,
     viewport: &'a GeViewport,
     plan: VisiblePlan,
-    material_map: HashMap<Option<AnimatedTextureId>, u32>,
+    material_map: &'a mut MaterialIndex,
     side: usize,
     first_cliff_material: u32,
 }
@@ -390,13 +393,11 @@ impl Builder<'_> {
     /// The material of a texture: the first list entry with it, else a new one (`mTerrainMaterialMap.find`, then
     /// the insert and `Reference()` the C++ does for a new entry).
     fn material_of(&mut self, texture: Option<AnimatedTextureId>) -> u32 {
-        if let Some(&index) = self.material_map.get(&texture) {
-            return index;
-        }
-        let index = self.plan.materials.len() as u32;
-        self.material_map.insert(texture, index);
-        self.plan.materials.push(texture);
-        index
+        *self.material_map.entry(texture).or_insert_with(|| {
+            let index = self.plan.materials.len() as u32;
+            self.plan.materials.push(texture);
+            index
+        })
     }
 
     /// A material list entry without the map's first-wins lookup (the cliff materials: `insert` keeps an earlier
@@ -728,6 +729,17 @@ fn track_space_edges(t: &mut EdgeTrack, m: &GeVisibleInput<'_>, x: i32, y: i32) 
 /// # Safety
 /// `input` describes a live mesh (its rows, planes, texture sets and cliff textures).
 pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport, orthographic: bool) -> VisiblePlan {
+    build_visible_plan(input, viewport, orthographic, &mut MaterialIndex::new())
+}
+
+/// Leave the lookup used for building polygons available for draw ordering.
+pub(super) fn build_visible_plan(
+    input: &GeVisibleInput<'_>,
+    viewport: &GeViewport,
+    orthographic: bool,
+    material_map: &mut MaterialIndex,
+) -> VisiblePlan {
+    material_map.clear();
     let side = input.side as usize;
     let cliffs = input.space_cliff_textures;
     let mut plan = VisiblePlan {
@@ -762,7 +774,7 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
     plan.bottom_left_y = min.1 as u32;
     plan.tile_width = max.0.wrapping_sub(min.0) as u32;
     plan.tile_height = max.1.wrapping_sub(min.1) as u32;
-    let mut b = Builder { mesh: input, viewport, plan, material_map: HashMap::new(), side, first_cliff_material: 0 };
+    let mut b = Builder { mesh: input, viewport, plan, material_map, side, first_cliff_material: 0 };
     // the untextured material first, then (space maps) one per cliff texture
     b.push_material(None);
     b.first_cliff_material = b.plan.materials.len() as u32;

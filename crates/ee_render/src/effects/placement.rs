@@ -5,6 +5,7 @@
 //! This is simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random
 //! numbers are drawn in a fixed order and count, and the f32 operations keep their order.
 
+use crate::effects::decal::DecalKind;
 use crate::effects::effect::{with_record, EffectId};
 use crate::effects::reads::{EffectScope, GraphicEffectId};
 use ee_data::known;
@@ -125,7 +126,7 @@ fn scatter(rng: &EffectRandom, e: &DecalEffect, at: &mut Ge3DPoint) -> bool {
 
 /// `AmbientFindNear`: the first battlefield decal (kind 0x32) of type `kind` within 0.05 of `at` in the
 /// manager's list (compared in double, as the original's literals were).
-fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_sim::World) -> Option<EffectId> {
+fn find_near<H: DecalHost>(h: &mut H, kind: DecalKind, at: &Ge3DPoint, sim_world: &ee_sim::World) -> Option<EffectId> {
     let near = |d: &EffectRecord| {
         let EffectState::Decal(d) = &d.own else { return false };
         if d.kind != kind {
@@ -159,7 +160,7 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DP
             return;
         }
         if i == 0 {
-            if let Some(near) = find_near(h, 0, &at, sim_world) {
+            if let Some(near) = find_near(h, DecalKind::SHELL_HOLE, &at, sim_world) {
                 if !scatter(h.rng(), &v, &mut at) {
                     h.renew(near);
                     continue;
@@ -363,6 +364,21 @@ mod tests {
         assert_eq!(h.placed, [(1, scattered), (1, spread)]);
         assert_eq!(h.rng.random_seed(), check.seed);
         assert_eq!(other.rng.random_seed(), 1);
+    }
+
+    #[test]
+    fn a_shell_hole_never_renews_a_different_decal_at_the_same_spot() {
+        for kind in [DecalKind(1), DecalKind(2), DecalKind(-1)] {
+            let mut world = ee_sim::World::new();
+            let mut h = log(vec![fx(1.0, 1, 0)]);
+            let mut decal = EffectRecord::new(GraphicKind::DECAL);
+            own_mut!(decal, Decal).kind = kind;
+            own_mut!(decal, Decal).age = 0.5;
+            h.decals.push(decal);
+            impact(&mut h, id(1), &Ge3DPoint::default(), &mut world);
+            assert_eq!(h.placed.len(), 1);
+            assert_eq!(own!(h.decals[0], Decal).age, 0.5);
+        }
     }
 
     #[test]

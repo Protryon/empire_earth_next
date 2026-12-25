@@ -208,16 +208,15 @@ pub fn placement_lines(
     vp: &GeViewport,
     orthographic: bool,
     size: i32,
-    tile_x: i32,
-    tile_y: i32,
+    [tile_x, tile_y]: [i32; 2],
     heights: &[[f32; PLACEMENT_GRID]; PLACEMENT_GRID],
     usable: &[[bool; PLACEMENT_GRID]; PLACEMENT_GRID],
-) -> Vec<PlacementLine> {
-    let mut lines = Vec::new();
-    if size >= PLACEMENT_GRID as i32 {
-        return lines;
+    mut emit: impl FnMut(PlacementLine),
+) {
+    if !(1..PLACEMENT_GRID as i32).contains(&size) {
+        return;
     }
-    let half = if size % 2 == 0 { size as f32 * 0.5 } else { (size - 1) as f32 * 0.5 };
+    let half = (size / 2) as f32;
     let left = tile_x as f32 - half;
     let top = tile_y as f32 - half;
     // the edge from corner (j, x) one tile along x (`along_x`) or along y
@@ -231,7 +230,7 @@ pub fn placement_lines(
         } else {
             screen_point(vp, orthographic, Ge3DPoint { x: line_x, y: line_y + 1.0, z: heights[ju][xu + 1] })
         };
-        lines.push(PlacementLine { blocked, start, end });
+        emit(PlacementLine { blocked, start, end });
     };
     for x in 0..=size {
         for j in 0..=size {
@@ -244,33 +243,19 @@ pub fn placement_lines(
             push(false, j, x, false);
         }
     }
-    let mut rows = [[false; PLACEMENT_GRID]; PLACEMENT_GRID];
-    let mut columns = [[false; PLACEMENT_GRID]; PLACEMENT_GRID];
-    let cells_side = size.max(0) as usize;
-    for x in 0..cells_side {
-        for j in 0..cells_side {
-            if usable[j][x] {
-                continue;
+    // A boundary separates one blocked cell from a usable cell or the
+    // outside of the footprint. Shared edges of two blocked cells cancel.
+    let side = size as usize;
+    for y in 0..=side {
+        for x in 0..=side {
+            if x < side && (y > 0 && !usable[x][y - 1]) != (y < side && !usable[x][y]) {
+                push(true, x as i32, y as i32, true);
             }
-            rows[j][x] ^= true;
-            rows[j][x + 1] ^= true;
-            columns[j][x] ^= true;
-            columns[j + 1][x] ^= true;
+            if y < side && (x > 0 && !usable[x - 1][y]) != (x < side && !usable[x][y]) {
+                push(true, x as i32, y as i32, false);
+            }
         }
     }
-    for x in 0..=size {
-        for j in 0..=size {
-            let (ju, xu) = (j as usize, x as usize);
-            if rows[ju][xu] && j != size {
-                push(true, j, x, true);
-            }
-            if !columns[ju][xu] || x == size {
-                continue;
-            }
-            push(true, j, x, false);
-        }
-    }
-    lines
 }
 
 /// `kLabelBottom`: the top of the main game form's bottom strip over the window's height (548 / 768).
@@ -401,7 +386,9 @@ mod tests {
         let heights = [[0.0f32; PLACEMENT_GRID]; PLACEMENT_GRID];
         let mut usable = [[true; PLACEMENT_GRID]; PLACEMENT_GRID];
         let lines = |size, usable: &[[bool; PLACEMENT_GRID]; PLACEMENT_GRID]| {
-            placement_lines(&vp, false, size, 10, 10, &heights, usable)
+            let mut lines = Vec::new();
+            placement_lines(&vp, false, size, [10, 10], &heights, usable, |line| lines.push(line));
+            lines
         };
         let outline = lines(3, &usable);
         assert_eq!(outline.len(), 12);
@@ -414,7 +401,13 @@ mod tests {
         // two blocked neighbours: the edge between them is not drawn
         usable[2][1] = false;
         assert_eq!(lines(3, &usable).len(), 12 + 6);
-        assert_eq!(lines(0, &usable).len(), 0);
+        assert!(lines(i32::MIN, &usable).is_empty());
+        assert!(lines(0, &usable).is_empty());
+        let checker = std::array::from_fn(|i| std::array::from_fn(|j| (i + j) % 2 != 0));
+        let dense = lines(11, &checker);
+        assert_eq!(dense.len(), 44 + 61 * 4);
+        assert!(dense[..44].iter().all(|line| !line.blocked));
+        assert!(dense[44..].iter().all(|line| line.blocked));
         assert_eq!(lines(12, &usable).len(), 0);
         assert_eq!(lines(11, &[[false; PLACEMENT_GRID]; PLACEMENT_GRID]).len(), 44 + 44);
     }

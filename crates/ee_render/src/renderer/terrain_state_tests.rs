@@ -72,7 +72,7 @@ fn media_rows_fill_mirrored_columns_and_clear_missing_slots() {
 #[test]
 fn a_new_state_has_the_default_water_and_its_registered_sets() {
     let mut r = TerrainRender::new();
-    assert_eq!(r.water_animation_period, 80);
+    assert_eq!(r.water_timing.period, 80);
     assert_eq!(r.water_color(), [1.0; 3]);
     assert_eq!(r.register_texture_set(Some(texture_set(1, 1))), TextureSetId(0));
     assert_eq!(r.register_texture_set(None), TextureSetId(1));
@@ -107,8 +107,7 @@ fn the_water_state_reads_the_set_and_recolours_underwater_points() {
     assert_eq!(r.water_animation, [100, 101, 102, 110, 111, 112].map(tex));
     let index = terrain_mesh::water_color_index(0.5, -0.5, 3);
     assert_eq!(terrain.point(x, y).color_table_index as u32, colors[index as usize]);
-    let grid = terrain_water::water_texture_indices(6);
-    assert_eq!(r.water_texture_indices[5 * WATER_GRID + 7], grid[5][7]);
+    assert!(r.water_texture_indices.iter().copied().eq(terrain_water::water_texture_indices(6)));
 }
 
 fn viewport() -> GeViewport {
@@ -134,17 +133,21 @@ fn a_frame_lists_its_materials_by_texture() {
         }
     }
     r.update_visible_terrain(&terrain, &v, false);
-    assert!(!r.terrain_materials.is_empty() && r.plan().num_visible_tiles > 0);
-    assert_eq!(r.terrain_materials, r.plan().materials);
+    assert!(!r.plan().materials.is_empty() && r.plan().num_visible_tiles > 0);
     assert_eq!(r.visible_rows().len(), r.plan().rows.len());
     assert!(!r.visible_rows().is_empty());
     assert_eq!(r.visible_bottom_left(), (r.plan().bottom_left_x, r.plan().bottom_left_y));
     // the map: one entry per texture, in id order, at its first index
+    let mut expected = HashMap::new();
+    for (i, &texture) in r.plan().materials.iter().enumerate() {
+        expected.entry(texture).or_insert(i as u32);
+    }
     let entries = r.material_map_in_order().to_vec();
+    assert_eq!(entries.iter().copied().collect::<HashMap<_, _>>(), expected);
     let keys: Vec<u64> = entries.iter().map(|&(t, _)| TextureOrder::Id.key(t)).collect();
     assert!(!entries.is_empty() && keys.windows(2).all(|w| w[0] < w[1]));
     for &(t, i) in &entries {
-        assert_eq!(r.terrain_materials.iter().position(|&m| m == t), Some(i as usize));
+        assert_eq!(r.plan().materials.iter().position(|&m| m == t), Some(i as usize));
     }
     // the fog of war writes the visible points' visibility
     r.update_fog_of_war(&terrain, true);
@@ -152,9 +155,15 @@ fn a_frame_lists_its_materials_by_texture() {
     let TileRow { y, first, .. } = r.visible_rows()[0];
     let (x0, y0) = r.visible_bottom_left();
     assert_eq!(r.point_visibility(first as u32 - x0, y as u32 - y0), Some(1.0));
-    // the next frame rebuilds the lists
+    // The next frame cannot inherit an old material, even if the previous
+    // plan is still held by the renderer.
+    let previous = r.plan().clone();
+    r.material_index.insert(tex(12345), 345);
+    r.terrain_map.push((tex(12345), 345));
     r.update_visible_terrain(&terrain, &v, false);
     assert_eq!(r.material_map_in_order(), entries);
+    assert_eq!(previous.materials, r.plan().materials);
+    assert!(r.material_index.is_empty());
 }
 
 #[test]
@@ -166,13 +175,40 @@ fn the_water_animation_steps_by_whole_periods() {
     r.water_materials = vec![None; 2];
     let mut clock = WaterClock::At(1000);
     r.update_water_animation(&mut clock, 1099);
-    assert_eq!(r.water_animation_frame, 0, "not a whole period yet");
+    assert_eq!(r.water_timing.frame, 0, "not a whole period yet");
     r.update_water_animation(&mut clock, 1350);
-    assert_eq!(r.water_animation_frame, 1, "three periods over two frames");
+    assert_eq!(r.water_timing.frame, 1, "three periods over two frames");
     assert_eq!(clock, WaterClock::At(1300));
     // each material shows frame (frame + i) % 2 of the set's row 1 (its slot: row 1 % height 1)
     assert_eq!(r.water_textures(), [tex(110), tex(100)]);
     assert_eq!(r.water_animation, [tex(110), tex(100)]);
+}
+
+#[test]
+fn empty_or_paused_water_preserves_the_frame_and_the_shared_clock() {
+    let (mut r, mut terrain) = render(2, 2);
+    terrain.register_color_set(&[1]);
+    let mut clock = WaterClock::At(1000);
+    let missing = r.register_texture_set(None);
+    r.set_global_water_state(&mut terrain, missing, 0, 80, 1.0);
+    r.water_timing.frame = 1;
+    r.update_water_animation(&mut clock, 1500);
+    assert_eq!(clock, WaterClock::At(1000));
+    assert_eq!(r.water_timing.frame, 1);
+    assert!(r.water_animation.is_empty());
+
+    let set = r.register_texture_set(Some(texture_set(2, 1)));
+    r.set_global_water_state(&mut terrain, set, 0, 0, 1.0);
+    clock = WaterClock::Restarted;
+    let before = r.water_animation.clone();
+    r.update_water_animation(&mut clock, 1500);
+    assert_eq!(clock, WaterClock::Restarted);
+    assert_eq!(r.water_timing.frame, 1);
+    assert_eq!(r.water_animation, before);
+    r.set_global_water_state(&mut terrain, set, 0, 100, 1.0);
+    r.update_water_animation(&mut clock, 1550);
+    assert_eq!(clock, WaterClock::At(1500));
+    assert_eq!(r.water_timing.frame, 1);
 }
 
 #[test]
@@ -185,11 +221,11 @@ fn a_restarted_water_animation_runs_from_time_and_frame_zero() {
     // a history: the shared clock at 1050 and this map's frame at 1
     let mut scene = crate::renderer::scene_state::SceneView::default();
     scene.terrain_water = WaterClock::At(1050);
-    r.water_animation_frame = 1;
+    r.water_timing.frame = 1;
     scene.restart_terrain_water();
     r.update_water_animation(&mut scene.terrain_water, 1350);
     // 13 periods from 0 over two frames, whatever came before
-    assert_eq!(r.water_animation_frame, 1);
+    assert_eq!(r.water_timing.frame, 1);
     assert_eq!(scene.terrain_water, WaterClock::At(1300));
 }
 

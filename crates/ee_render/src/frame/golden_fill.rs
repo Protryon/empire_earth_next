@@ -169,7 +169,7 @@ fn live_map_objects_are_placed_sized_and_swayed_as_the_cpp() {
             let u = &f.units[&source];
             let class = w.classes[u.class];
             let stats = w.upgrades[u.stats];
-            let (x, y) = object_place(source as i32, class.tile as i32, u.tile.0 as i32, u.tile.1 as i32);
+            let (x, y) = object_place(source as i32, class.tile as i32, [u.tile.0 as i32, u.tile.1 as i32]);
             assert_eq!((hex(&t[2]).to_bits(), hex(&t[3]).to_bits()), (x.to_bits(), y.to_bits()), "{t:?}");
             let mut scale = stats.scale;
             scale *= object_scale(source as i32);

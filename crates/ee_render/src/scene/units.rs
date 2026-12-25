@@ -427,12 +427,22 @@ fn draw_placement(x: &mut DrawList, s: &UnitsScene, g: &RenderGhost) {
     }
     let (start, end) = (s.grid_phase, s.grid_phase + 3.0);
     let vp = s.viewport();
-    let batch: Vec<_> = placement_lines(&vp, s.orthographic, u.grid_size, g.tile_x, g.tile_y, &g.heights, &g.usable)
-        .into_iter()
-        .map(|l| DrawnLine { color: if l.blocked { BAR_BACK_COLOR } else { BAR_COLOR }, start: l.start, end: l.end })
-        .collect();
-    for chunk in batch.chunks(LINE_BATCH) {
-        x.screen_lines(chunk, start, end);
+    let mut batch = [DrawnLine::default(); LINE_BATCH];
+    let mut used = 0;
+    placement_lines(&vp, s.orthographic, u.grid_size, [g.tile_x, g.tile_y], &g.heights, &g.usable, |line| {
+        batch[used] = DrawnLine {
+            color: if line.blocked { BAR_BACK_COLOR } else { BAR_COLOR },
+            start: line.start,
+            end: line.end,
+        };
+        used += 1;
+        if used == LINE_BATCH {
+            x.screen_lines(&batch, start, end);
+            used = 0;
+        }
+    });
+    if used != 0 {
+        x.screen_lines(&batch[..used], start, end);
     }
 }
 

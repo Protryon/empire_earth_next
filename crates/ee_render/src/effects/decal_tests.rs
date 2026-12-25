@@ -70,12 +70,14 @@ fn the_decal_sets_up_grows_fades_and_ages() {
         assert_eq!(effect(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
     assert!(h.calls.contains(&"queue Ground".to_string()));
+    own_mut!(r, Decal).kind = DecalKind(-17);
     let mut f = TypedFile::default();
     assert_eq!(file(false, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
     let mut back = EffectRecord::new(GraphicKind::DECAL);
     h.media = Some(Error::Failed);
     // the media's result is ignored
     assert_eq!(file(true, &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(own!(back, Decal).kind, DecalKind(-17));
     assert_eq!(
         (own!(back, Decal).size, own!(back, Decal).age, own!(back, Decal).hidden),
         (2.0, own!(r, Decal).age, 0.0)

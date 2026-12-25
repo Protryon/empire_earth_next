@@ -484,10 +484,10 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
         }
     }
     if let Some(water) = db_media::terrain_get(water_set.0 as i32) {
-        let color_type = crate::gamecpp::records::terrain_record(water).color_type;
-        let color_set = terrain_type_color_set(color_type);
-        let period = crate::gamecpp::records::terrain_record(water).water_animation_period as i64;
-        let level = -(map.rts.f1955f4 * (crate::gamecpp::records::terrain_record(water).water_depth as f64 as f32));
+        let record = crate::gamecpp::records::terrain_record(water);
+        let color_set = terrain_type_color_set(record.color_type);
+        let period = record.water_animation_period as i64;
+        let level = -(map.rts.f1955f4 * (record.water_depth as f64 as f32));
         render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
     }
     map.terrain.set_color_table(&colors);

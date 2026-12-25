@@ -151,7 +151,7 @@ pub fn fill_object_fields<H: FillHost>(
     let size = tile_size(class);
     let stats = unit.stats().expect("a unit's stats");
     let (tile_x, tile_y) = unit.tile_or_far();
-    let (x, y) = object_place(id as i32, size, tile_x as i32, tile_y as i32);
+    let (x, y) = object_place(id as i32, size, [tile_x as i32, tile_y as i32]);
     out.location[0] = x;
     out.location[1] = y;
     out.location[2] = host.mesh_z(out.location[0], out.location[1]);

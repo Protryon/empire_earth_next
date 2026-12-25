@@ -15,7 +15,7 @@ use std::sync::Arc;
 use crate::renderer::terrain::{PointFacts, PointRect, Ripple, TerrainPoints, WindowUpload};
 use crate::renderer::terrain_visible::{self, GeVisibleInput, TextureOrder, VisiblePlan};
 use crate::renderer::terrain_volume::TileRow;
-use crate::renderer::terrain_water::{self, WATER_GRID};
+use crate::renderer::terrain_water::{self, WaterAnimation, WATER_GRID};
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
@@ -139,16 +139,16 @@ pub struct TerrainRender {
     water_texture_indices: Vec<u32>,
     /// `mTerrainMaterialMap` (texture -> first list index) in its order, and the textures.
     terrain_map: Vec<(Option<AnimatedTextureId>, u32)>,
-    terrain_materials: Vec<Option<AnimatedTextureId>>,
+    /// Scratch space reused for each visible plan, drained into the draw order.
+    material_index: terrain_visible::MaterialIndex,
     /// `mWaterAnimationMaterialList`'s textures (one per water frame) and `mWaterMaterialList`'s.
     water_animation: Vec<Option<AnimatedTextureId>>,
     water_materials: Vec<Option<AnimatedTextureId>>,
     space_cliff_textures: Vec<Option<AnimatedTextureId>>,
     visible_water_percentage: f32,
     visible_space_percentage: f32,
-    water_animation_frame: u32,
+    water_timing: WaterAnimation,
     global_water_set: TextureSetId,
-    water_animation_period: u32,
     /// TEST ONLY (`EE_SIM_CAPTURE` set, as the colour fractal's seed): the textures ordered by rank, not id
     /// ([`TextureOrder::Ranked`]), so a tile's base layer and the materials' draw order are the same every run.
     pinned_texture_order: bool,
@@ -167,15 +167,14 @@ impl TerrainRender {
             terrain_visibility: vec![0.0; SIDE * SIDE],
             water_texture_indices: vec![0; WATER_GRID * WATER_GRID],
             terrain_map: Vec::new(),
-            terrain_materials: Vec::new(),
+            material_index: HashMap::new(),
             water_animation: Vec::new(),
             water_materials: Vec::new(),
             space_cliff_textures: Vec::new(),
             visible_water_percentage: 0.0,
             visible_space_percentage: 0.0,
-            water_animation_frame: 0,
+            water_timing: WaterAnimation { period: 80, frame: 0 },
             global_water_set: TextureSetId(0),
-            water_animation_period: 80,
             pinned_texture_order: !cfg!(test) && std::env::var_os("EE_SIM_CAPTURE").is_some(),
             plan: Arc::default(),
         }
@@ -244,7 +243,7 @@ impl TerrainRender {
         scale: f32,
     ) {
         self.global_water_set = set_id;
-        self.water_animation_period = period;
+        self.water_timing.period = period;
         self.water_animation.clear();
         let set = self.texture_sets.get(set_id.0 as usize).and_then(Option::as_ref);
         let (width, height) = set.map_or((0, 0), TerrainTextureSet::size);
@@ -255,10 +254,8 @@ impl TerrainRender {
                 }
             }
         }
-        let grid = terrain_water::water_texture_indices(height.wrapping_mul(width) as i32);
-        for (dst, src) in self.water_texture_indices.chunks_mut(WATER_GRID).zip(grid.iter()) {
-            dst.copy_from_slice(src);
-        }
+        self.water_texture_indices.clear();
+        self.water_texture_indices.extend(terrain_water::water_texture_indices(height.wrapping_mul(width) as i32));
         terrain.set_water_colors(ee_sim::terrain::ColorSetId(color_id), scale);
     }
 
@@ -271,17 +268,9 @@ impl TerrainRender {
     /// advance the water frame, and every water material shows its new frame.
     pub fn update_water_animation(&mut self, clock: &mut WaterClock, now: u32) {
         let frames = self.water_animation.len() as u32;
-        let (last, from) = match *clock {
-            WaterClock::At(last) => (last, self.water_animation_frame),
-            WaterClock::Restarted => (0, 0),
-        };
-        let Some((frame, new_last)) =
-            terrain_water::water_animation_step(now, last, self.water_animation_period, from, frames)
-        else {
+        let Some(frame) = self.water_timing.advance(clock, now, frames) else {
             return;
         };
-        self.water_animation_frame = frame;
-        *clock = WaterClock::At(new_last);
         let set = self.texture_sets.get(self.global_water_set.0 as usize).and_then(Option::as_ref);
         for i in 0..frames {
             let index = frame.wrapping_add(i) % frames;
@@ -324,18 +313,13 @@ impl TerrainRender {
             side: SIDE as u32,
             order,
         };
-        let plan = terrain_visible::update_visible_terrain(&input, viewport, orthographic);
+        let plan = terrain_visible::build_visible_plan(&input, viewport, orthographic, &mut self.material_index);
         terrain.set_visible_tile_count(plan.num_visible_tiles);
         // the lists rebuilt (the water list from the animation frames)
-        self.water_materials = self.water_animation.clone();
-        // the terrain materials: the plan's textures in order (the map keeps a repeated texture's first index); the map
-        // runs in the draw order: by id, or by rank when the order is pinned
-        self.terrain_materials.clone_from(&plan.materials);
-        let mut first = HashMap::new();
-        for (k, &texture) in plan.materials.iter().enumerate() {
-            first.entry(texture).or_insert(k as u32);
-        }
-        self.terrain_map = first.into_iter().collect();
+        self.water_materials.clone_from(&self.water_animation);
+        // Each texture draws at the first slot assigned while building the plan.
+        self.terrain_map.clear();
+        self.terrain_map.extend(self.material_index.drain());
         self.terrain_map.sort_by_key(|&(texture, _)| (order.key(texture), TextureOrder::Id.key(texture)));
         self.plan = Arc::new(plan);
         terrain.set_visible_window(ee_sim::terrain::field::VisibleWindow {

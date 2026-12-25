@@ -156,11 +156,20 @@ pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &GraphicFacts, x: &m
     x.sprite(kind, &p.draw_position, color, p.yaw, size, (1.0 - p.draw_age) * opacity, p.brightness, g.alpha_ref);
 }
 
+/// The decal subtype comes from graphic parameter one. Preserve unknown
+/// signed values from mods and older saves. Only zero renews a shell hole.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DecalKind(pub i32);
+
+impl DecalKind {
+    pub const SHELL_HOLE: Self = Self(0);
+}
+
 /// `EEE2DBattlefieldAmbient`'s state (a ground decal: shell holes, blood stains).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EffectAmbient {
     /// `kind`: the graphic effect's int param 1 (saved)
-    pub kind: u32,
+    pub kind: DecalKind,
     /// the corners are not level (saved)
     pub on_slope: bool,
     /// `center` (saved)
@@ -184,7 +193,7 @@ pub struct EffectAmbient {
 impl Default for EffectAmbient {
     fn default() -> EffectAmbient {
         EffectAmbient {
-            kind: 0,
+            kind: DecalKind::SHELL_HOLE,
             on_slope: false,
             center: Ge3DPoint::default(),
             corners: [Ge3DPoint::default(); 4],
@@ -221,7 +230,7 @@ pub fn ambient_new<G: ParticleGround>(
 ) {
     a.age = 0.0;
     a.hidden = 0.0;
-    a.kind = n.int_param1 as u32;
+    a.kind = DecalKind(n.int_param1);
     a.size = n.start_size + rng.random() * (n.size - n.start_size);
     a.center = at;
     let h = a.size * 0.5;
@@ -288,7 +297,7 @@ pub fn load_ambient<F: FileIo>(r: &mut EffectOf<'_, EffectAmbient>, f: &mut F) -
         load_transformation(f, &mut a.transformation)?;
         a.age = f.read_f32()?;
         a.center = load_point(f)?;
-        a.kind = f.read_i32()? as u32;
+        a.kind = DecalKind(f.read_i32()?);
         a.rotation = f.read_f32()?;
         a.size = f.read_f32()?;
         a.on_slope = f.read_i32()? != 0;
@@ -308,7 +317,7 @@ pub fn save_ambient<F: FileIo>(r: &EffectOf<'_, EffectAmbient>, f: &mut F) -> Re
     save_transformation(f, &a.transformation)?;
     f.write_f32(a.age)?;
     save_point(f, &a.center)?;
-    f.write_i32(a.kind as i32)?;
+    f.write_i32(a.kind.0)?;
     f.write_f32(a.rotation)?;
     f.write_f32(a.size)?;
     f.write_i32(a.on_slope as i32)?;

@@ -20,7 +20,7 @@ const RING_SEGMENTS: f32 = 50.0;
 pub(crate) const RING_POINTS: usize = 0x33;
 
 /// A map object's place: off its tiles' centre by an eighth of its size in x by `id % 3` and in y by `id / 3 % 3`.
-pub fn object_place(id: i32, size: i32, tile_x: i32, tile_y: i32) -> (f32, f32) {
+pub fn object_place(id: i32, size: i32, [tile_x, tile_y]: [i32; 2]) -> (f32, f32) {
     let x = (id % 3 - 1).wrapping_mul(size) as f32 * 0.125 + size as f32 * 0.5 + tile_x as f32;
     let y = (id / 3 % 3 - 1).wrapping_mul(size) as f32 * 0.125 + size as f32 * 0.5 + tile_y as f32;
     (x, y)
@@ -108,11 +108,11 @@ mod tests {
 
     #[test]
     fn objects_sit_in_their_tiles_and_jitter_by_id() {
-        assert_eq!(object_place(0, 2, 10, 20), (10.75, 20.75));
-        assert_eq!(object_place(4, 2, 10, 20), (11.0, 21.0));
-        assert_eq!(object_place(8, 4, 0, 0), (2.5, 2.5));
+        assert_eq!(object_place(0, 2, [10, 20]), (10.75, 20.75));
+        assert_eq!(object_place(4, 2, [10, 20]), (11.0, 21.0));
+        assert_eq!(object_place(8, 4, [0, 0]), (2.5, 2.5));
         // the C++'s truncating remainder for a negative id
-        assert_eq!(object_place(-1, 4, 0, 0), (1.0, 1.5));
+        assert_eq!(object_place(-1, 4, [0, 0]), (1.0, 1.5));
         assert_eq!(object_scale(0), 1.0);
         assert_eq!(object_scale(10), 10.0 * 0.025 + 1.0);
         assert_eq!(object_scale(-1), (u32::MAX % 11) as f32 * 0.025 + 1.0);
