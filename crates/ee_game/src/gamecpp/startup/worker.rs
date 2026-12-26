@@ -234,6 +234,7 @@ pub fn open(
         ee_web_sim::Host {
             interface: crate::iced_ui::worker::interface(cell, seat.is_some()),
             terrain: terrain::snapshot,
+            tables: crate::gamecpp::database::data,
             civilizations: match_civilizations,
             diplomacy: crate::iced_ui::worker::diplomacy,
         },

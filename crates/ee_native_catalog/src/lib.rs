@@ -88,6 +88,24 @@ impl Catalog {
 impl Catalog {
     /// Read the trusted installation once. Save bytes are handled separately by NativeSession.
     pub fn read(root: &std::path::Path) -> Self {
+        Self::load(root, None)
+    }
+
+    /// Restore a game with the tables and mod settings that initialized its UI.
+    /// The game keeps its button rows alive. Their keys must be in place when
+    /// the class and technology loaders bind portraits and production commands.
+    pub fn for_game(root: &std::path::Path, tables: &SimulationData) -> Self {
+        let mut data = tables.clone();
+        // Graphics belong to the old world. The private checkpoint world
+        // installs a new graphics table before it resolves the class links.
+        data.media.clear();
+        for (_, media) in &mut data.animals {
+            *media = 0;
+        }
+        Self::load(root, Some(data))
+    }
+
+    fn load(root: &std::path::Path, tables: Option<SimulationData>) -> Self {
         use ee_data::{
             content::{text_extension, Content},
             spec::find_table,
@@ -109,17 +127,6 @@ impl Catalog {
         let mut compile = |name: &[u8]| content.compile(find_table(name).unwrap()).unwrap();
         let objects = world_save::NativeCatalog::decode(&compile(b"dbobjects")).unwrap();
         let tech = world_save::NativeTechnologies::decode(&compile(b"dbtechtree")).unwrap();
-        let mut data = SimulationData::default();
-        data.install_world_entries(&compile(b"dbworld")).unwrap();
-        data.install_targeting(&compile(b"dbaiunittargeting")).unwrap();
-        data.install_hit_factors(&compile(b"dbweapontohit")).unwrap();
-        data.install_class_inputs(&compile(b"dbunitbehavior"), &compile(b"dbupgrade"), &compile(b"dbanimals")).unwrap();
-        data.install_computer_inputs(
-            &compile(b"dbcpbehavior"),
-            &std::fs::read(root.join("db/gameoptions.yaml")).unwrap(),
-        )
-        .unwrap();
-        data.install_game_variants(&compile(b"dbgamevariant")).unwrap();
         let calamities = compile(b"dbcalamity");
         let graphics = compile(b"dbgraphics");
         let sound_rows = compile(b"dbsounds");
@@ -131,7 +138,24 @@ impl Catalog {
         let sets = compile(b"dbunitset");
         let powers = compile(b"dbcivpowers");
         let categories = compile(b"dbcivilization");
-        data.rules.load(&mut content).unwrap();
+        let data = if let Some(tables) = tables {
+            tables
+        } else {
+            let mut data = SimulationData::default();
+            data.install_world_entries(&compile(b"dbworld")).unwrap();
+            data.install_targeting(&compile(b"dbaiunittargeting")).unwrap();
+            data.install_hit_factors(&compile(b"dbweapontohit")).unwrap();
+            data.install_class_inputs(&compile(b"dbunitbehavior"), &compile(b"dbupgrade"), &compile(b"dbanimals"))
+                .unwrap();
+            data.install_computer_inputs(
+                &compile(b"dbcpbehavior"),
+                &std::fs::read(root.join("db/gameoptions.yaml")).unwrap(),
+            )
+            .unwrap();
+            data.install_game_variants(&compile(b"dbgamevariant")).unwrap();
+            data.rules.load(&mut content).unwrap();
+            data
+        };
         let data = Arc::new(data);
         let mut scripts = UnitScripts::default();
         #[cfg(test)]

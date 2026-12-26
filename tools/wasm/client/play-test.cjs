@@ -241,6 +241,15 @@ async function main(url, out, ...args) {
         assert.ok((await iced.state(page)).count > 1);
         await page.mouse.move(640, 330);
         await page.mouse.wheel(0, -120);
+        // Even the first selection after a fresh load must have a rendered
+        // face. Account for the time it takes to fetch a missing atlas.
+        const portrait = await iced.control(page, "portrait");
+        await page.waitForFunction(([x,y,w,h]) => {
+            const layer = document.querySelector("#hud");
+            const sx = layer.width / layer.clientWidth, sy = layer.height / layer.clientHeight;
+            const data = layer.getContext("2d").getImageData((x+5)*sx,(y+5)*sy,(w-10)*sx,(h-10)*sy).data;
+            return new Set(new Uint32Array(data.buffer)).size > 64;
+        }, portrait.bounds);
         await capture("selection");
         await menu();
         await iced.click(page, "resign");

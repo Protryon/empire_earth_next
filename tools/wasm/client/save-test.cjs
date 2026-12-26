@@ -21,6 +21,24 @@ async function main(url, ...args) {
                 {ticks: 130}, {ticks: 210}, {ticks: 200}];
             const sample = ({ pt, checksum, inputs, players, actors }) =>
                 [pt, checksum, inputs, players.map(p => p.population), actors.map(a => [a.id, a.class, a.pos, a.hp])];
+            // The simulation checksum cannot detect lost portrait or action
+            // links. Compare the actual form on both sides of the checkpoint.
+            async function hud(game) {
+                const faces = [];
+                for (const selected of [[16777216], [16777217], [16777217,16777218]]) {
+                    const {interface:{snapshot}} = await game.step({interface:{size:[1216,768],selected}});
+                    const portrait = snapshot.controls.find(c => c.control === 42)?.button_icon_id;
+                    const buttons = snapshot.controls.filter(c => c.button_icon_id != null)
+                        .map(c => [c.control,c.button_icon_id,c.disabled]);
+                    const units = snapshot.unit_icon_bar.slots.map(c => c.button_id);
+                    if (!Number.isInteger(portrait) || portrait < 0 || !units.length || buttons.length < 2) {
+                        throw Error("Missing selection pictures for " + selected);
+                    }
+                    faces.push({portrait, buttons, units});
+                }
+                return faces;
+            }
+            const originalHud = await hud(first);
             const before = [sample(start.frame)], after = [];
             for (const command of commands) before.push(sample((await first.step(command)).frame));
             first.stop();
@@ -33,11 +51,13 @@ async function main(url, ...args) {
             if (JSON.stringify(start.terrain) !== JSON.stringify(loaded.terrain)) {
                 throw Error("Terrain materials changed on restore");
             }
+            const restoredHud = await hud(second);
             after.push(sample(loaded.frame));
             for (const command of commands) after.push(sample((await second.step(command)).frame));
             second.stop();
-            return { before, after, size: start.checkpoint.byteLength };
+            return { before, after, originalHud, restoredHud, size: start.checkpoint.byteLength };
         });
+        assert.deepEqual(result.restoredHud, result.originalHud, "selection or command pictures changed after load");
         assert.deepEqual(result.after, result.before);
         console.log("PASS", result.size, "bytes, identical in a fresh worker through tick", result.before.at(-1)[0]);
 

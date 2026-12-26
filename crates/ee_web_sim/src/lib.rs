@@ -48,6 +48,7 @@ pub struct Negotiation {
 /// Operations that need the live manifest, localization or Iced.
 pub struct Host {
     pub interface: Interface,
+    pub tables: fn() -> std::sync::Arc<ee_data::tables::SimulationData>,
     pub terrain: fn(&ee_sim::World) -> ee_web_api::Terrain,
     pub civilizations: fn(&ee_sim::World) -> Civilizations,
     pub diplomacy: fn(&ee_sim::World, PlayerId, ee_web_api::Diplomacy) -> Result<Negotiation, &'static str>,
@@ -96,7 +97,7 @@ impl Game {
                 return None;
             }
             s.restore(|| {
-                let catalog = Catalog::read(root);
+                let catalog = Catalog::for_game(root, &(host.tables)());
                 let mut world = catalog.world();
                 world.world_record.unit_improvements_allowed = true;
                 catalog.ai.install(&mut world, seed);
