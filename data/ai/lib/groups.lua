@@ -354,17 +354,27 @@ local function priority(task, kind, dist, t)
     return nil
 end
 
--- [attack.c] the known defences near a tile (for the leash): their tile, range (centi) and attack
+-- Building memory refreshes once a second. A tower can already see
+-- the approaching group before its first entry reaches that list.
 local function defences_near(x, y, r, margin)
     margin = margin or M.LEASH_MARGIN
-    local out = {}
-    for _, m in ipairs(ai.memory{buildings = true, near = {x, y, r}}) do
-        if not is_wall(m.type) and string.sub(m.type, 1, 2) ~= "aa" then
-            local c = ai.class(m.type)
-            if c ~= nil and (c.attack or 0) > 0 and (c.range or 0) > 100 then
-                out[#out + 1] = {x = m.x, y = m.y, r = c.range // 100 + margin}
-            end
+    local out, visible = {}, {}
+    local area = {x, y, r}
+    local function add(u, stats)
+        if not is_wall(u.type) and string.sub(u.type, 1, 2) ~= "aa"
+                and stats and (stats.attack or 0) > 0 and (stats.range or 0) > 100 then
+            out[#out + 1] = {x = u.x, y = u.y, r = stats.range // 100 + margin}
         end
+    end
+    for _, id in ipairs(ai.seen{enemy=true, category="building", armed=true, near=area}) do
+        local u = ai.unit(id)
+        if u then
+            visible[id] = true
+            add(u, u)
+        end
+    end
+    for _, m in ipairs(ai.memory{buildings=true, near=area}) do
+        if not visible[m.id] then add(m, ai.class(m.type)) end
     end
     return out
 end
@@ -389,8 +399,12 @@ local function cover(defs, x, y)
     return n
 end
 
--- the known enemy towers (armed buildings in the memory) near a tile
-local function tower_near(x, y, r)
+-- A raid avoids armed buildings near its destination.
+-- Reuse a single sight check across all the spots for this decision.
+local function tower_near(x, y, r, visible)
+    for _, u in ipairs(visible) do
+        if near(u.x, u.y, x, y, r) then return true end
+    end
     local t = ai.memory{buildings = true, near = {x, y, r}}
     for _, m in ipairs(t) do
         local c = ai.class(m.type)
@@ -826,11 +840,16 @@ function M.raid_place(view, mem, player, not_x, not_y, from)
         return from == nil or ai.reach(from[1], from[2], x, y)
     end
     local spots = (mem.gspots or {})[player]
-    if spots ~= nil then
+    if spots ~= nil and next(spots) then
+        local visible = {}
+        for _, id in ipairs(ai.seen{enemy = true, category = "building", armed = true}) do
+            local u = ai.unit(id)
+            if u then visible[#visible + 1] = u end
+        end
         local best = nil
         for _, k in ipairs(ai.keys(spots)) do
             local s = spots[k]
-            if not (near(s.x, s.y, not_x, not_y, M.ARRIVE)) and not tower_near(s.x, s.y, M.TOWER_AVOID)
+            if not (near(s.x, s.y, not_x, not_y, M.ARRIVE)) and not tower_near(s.x, s.y, M.TOWER_AVOID, visible)
                     and (best == nil or s.t > best.t) and ok(s.x, s.y) then
                 best = s
             end

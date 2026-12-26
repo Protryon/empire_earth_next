@@ -1,10 +1,20 @@
 # Classic AI campaign
 
+Classic [checks visible defenses](CLASSIC_TOWER_SIGHT.md) before
+relying on remembered building locations and ranges. Across 16 paired
+games it lost 406 fewer workers and improved military exchange by
+32,240 resources. Both medians were zero. Both versions won twice
+and lost three times. The new version took ten fewer towers.
+Across four rolls each on the first four affected maps, the
+coverage change alone cost 248 more workers and three wins.
+Follow the army after the first breach and check when local defenders
+should divert a returning army to a distant mine.
+
 [Intercepting enemy cavalry](CLASSIC_CAVALRY_CONTACTS.md) saved 34
 guns in 72 battles with a trailing battery. The order changed in
 only one of 16 full games. In the follow-up, Classic saw 71 of 72
 towers about a second before its group orders could read them
-from memory. Check live tower coverage before loosening pursuit.
+from memory. Keep the existing limit on pursuit.
 
 From Copper on, Classic prefers [a settlement near active metal
 miners](CLASSIC_MINE_TOWNS.md) when upgrading to a Town Center.

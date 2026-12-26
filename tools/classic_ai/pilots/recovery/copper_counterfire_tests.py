@@ -15,6 +15,15 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_isolate_tower_visibility_at_raid_selection(self):
+        files = ("lib/groups.lua",)
+        self.assertEqual(cf.policies("sightNow", "spotNow", files, 0, False, False), (files, files))
+        for modules, count in [(files, 1), (("army.lua",), 0), (files+("siege.lua",), 0)]:
+            with self.assertRaisesRegex(ValueError, "destination check"):
+                cf.policies("sightNow", "spotNow", modules, count, False, False)
+        self.assertEqual(cf.policies("sightNow", "reuseGap", ("siege.lua",), 0, False, False),
+                         (files, files+("siege.lua",)))
+
     def test_only_ranged_targeting_changes_on_top_of_rally(self):
         controller = ("lib/groups.lua",)
         self.assertEqual(cf.policies("nearCrew", "nearFocus", controller, 0, False, False),
