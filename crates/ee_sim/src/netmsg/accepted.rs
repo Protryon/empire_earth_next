@@ -186,7 +186,8 @@ pub(super) fn pay_from_held(world: &mut World, from: PlayerHandle, resource: Res
     let mut paid = amount.min(*held);
     // A capped click followed by the last affordable unit can truncate
     // the fee twice. The original form can be one unit short of floor(total * fee).
-    let limit = u64::from(*held) + 1;
+    let reserved = u64::from(*held);
+    let limit = reserved + u64::from(amount <= *held && cost(amount) == reserved + 1);
     if cost(paid) > limit {
         let mut high = paid;
         paid = 0;

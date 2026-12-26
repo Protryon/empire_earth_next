@@ -943,6 +943,12 @@ fn a_tribute_pays_and_gives_back_only_what_its_form_holds() {
     assert_eq!(food(&world), [28, 495]);
     stock(&mut world, ResourceType::FOOD, 138, 1);
     assert_eq!(food(&world), [28, 495]);
+    // A capped click and a final additional unit have already paid both
+    // truncated fees. Charging the total fee again would lose one unit.
+    stock(&mut world, ResourceType::FOOD, 27, 0);
+    assert!(pay(&mut world, 20));
+    assert_eq!(food(&world), [1, 515]);
+    assert!(!pay(&mut world, 1));
 }
 
 #[test]
