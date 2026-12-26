@@ -97,6 +97,7 @@ to its own [result tables](results/).
 ## Fishing, farms and docks
 
 * [Check whether unfinished fields can actually be staffed and when new granaries receive food](CLASSIC_FARM_CAPACITY.md).
+* [Test guard tower placement near busy granaries after a raid](CLASSIC_FIELD_TOWERS.md).
 * [Follow berry settlements from the building order to the first food delivery](CLASSIC_BERRY_SETTLEMENTS.md).
 * [Check granary planting across two simulator builds](CLASSIC_FIELD_REPLAY.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).

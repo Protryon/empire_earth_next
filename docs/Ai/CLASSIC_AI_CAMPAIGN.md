@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+Classic now considers a [tower beside a working granary](CLASSIC_FIELD_TOWERS.md)
+after a nearby attack if a pending tower has no other site. On four
+draws of the game five opening, nearby citizen deaths fell from
+73 to 42. Nine affected Low maps gained two wins but deposited
+3.2% less and lost more citizens across the whole town. Recheck
+when the extra stone and builder time pay off on quieter maps.
+
 In the [raid and siege study](CLASSIC_RAID_ENGINES.md), 124 of
 150 retreats on local strength included an armed tower. Of 73 raids
 with at least 30 members, none left an available gun behind. Of 82

@@ -598,6 +598,68 @@ local function crew_tower_site(view, memory, class, request)
 end
 
 
+-- Use an already requested tower for the largest unprotected farm
+-- crew. A named mine guard or a planned gate still has first choice.
+local function field_tower_site(view, memory, class)
+    local alarm = memory.army and memory.army.field_alarm
+    if not alarm or class ~= T.tower_class(view.era) or view.era < ERA.copper
+        or memory.t.deathmatch or memory.t.island or memory.t.planets then return end
+    local tx, ty = R.town(view)
+    if not tx then return end
+    local info = ai.class(class)
+    local range = tower_layout_range(info)
+    if range < 4 then return end
+    local spacing = T.b(memory, "tower_spacing_k") * range // 1000
+    local offset = (info.size or 0) // 2
+    local half = (R.class_of(C.granary).size or 0) // 2
+    local reach = math.max(range, (info.range or 0) // 100)
+    local farm = memory.civ and memory.civ.farm_type or C.farm
+    local best, fields
+    for _, id in ipairs(R.of_type(C.granary)) do
+        local g = R.unit(id)
+        if alarm[id] and view.time < alarm[id] and g and g.built and R.in_claim(view, memory, g.x, g.y)
+                and not M.tower_near(view, g.x + half - offset, g.y + half - offset, reach * reach)
+                and not R.danger_at(memory, g.x, g.y) and not R.enemy_near(g.x, g.y) then
+            local crew = {}
+            for _, fid in ipairs(ai.units{type = farm, built = true, near = {g.x, g.y, 3}}) do
+                local f = R.unit(fid)
+                if f and f.built and math.abs(f.x-g.x) <= 2 and math.abs(f.y-g.y) <= 2
+                    and R.gatherers(fid) > 0 then
+                    crew[#crew+1] = f
+                end
+            end
+            if #crew >= 4 and (not fields or #crew > #fields) then
+                best, fields = g, crew
+            end
+        end
+    end
+    if not best then return end
+    -- Use current range for coverage and base range for spacing.
+    -- Prefer a short walk from town when two sites cover the same crew.
+    local sx, sy, covered, distance = nil, nil, 3
+    for _, d in ipairs({{3,0}, {-3,0}, {0,3}, {0,-3}, {3,2}, {-3,2}, {3,-2}, {-3,-2},
+                        {2,3}, {-2,3}, {2,-3}, {-2,-3}, {4,0}, {-4,0}, {0,4}, {0,-4}}) do
+        local x, y = best.x + half + d[1] - offset, best.y + half + d[2] - offset
+        if x >= 0 and y >= 0 then
+            local n, dd = 0, d2(x, y, tx, ty)
+            for _, f in ipairs(fields) do
+                if d2(x + offset, y + offset, f.x + half, f.y + half) <= reach * reach then n = n + 1 end
+            end
+            if (n > covered or n == covered and distance and dd < distance)
+                    and not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y)
+                    and not R.danger_at(memory, x, y) and not M.stalled_site(view, memory, class, x, y)
+                    and ai.reach(tx, ty, x, y) and ai.find_site(class, x, y, {max=0, margin=false}) then
+                sx, sy, covered, distance = x, y, n, dd
+            end
+        end
+    end
+    if sx then
+        print(string.format("classic_lua tower.fields granary=%d at=%d,%d workers=%d covered=%d site=%d,%d until=%d",
+            best.id, best.x, best.y, #fields, covered, sx, sy, alarm[best.id]))
+        return sx, sy, math.min(2, #fields-4)
+    end
+end
+
 -- FindTowerSite: an island map's coasts first; then the centres with a drop site, the active ones nearest the town
 -- first; then the gates; then the choke points by the towns
 local function find_tower_site(view, memory, class)
@@ -995,6 +1057,29 @@ function M.find_site(view, memory, class)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- One farmer may take several minutes to finish a tower. Help only
+-- with spare local citizens. Keep the miners and woodcutters at work.
+local function help_tower(view, memory, x, y, builder, count)
+    local farm = memory.civ and memory.civ.farm_type or C.farm
+    local nearby = {}
+    for _, u in ipairs(M.available_citizens()) do
+        local dd = d2(x, y, u.x, u.y)
+        if u.id ~= builder and dd <= 36 and ai.reach(u.x, u.y, x, y) then
+            local target = u.action == "gather" and u.target and R.unit(u.target)
+            if u.action == "idle" or target and target.type == farm then
+                nearby[#nearby+1] = {id=u.id, score=dd + (u.action == "idle" and 0 or 50)}
+            end
+        end
+    end
+    table.sort(nearby, function(a,b)
+        if a.score ~= b.score then return a.score < b.score end
+        return a.id < b.id
+    end)
+    local ids = {builder}
+    for i = 1, math.min(#nearby, count) do ids[i+1] = nearby[i].id end
+    return ids
+end
+
 -- StartBuilding: a site and a builder; -> whether the request is done
 
 local DROP_WITHOUT_BUILDER = {}
@@ -1007,7 +1092,7 @@ local function start_building(view, memory, req, epoch_queue)
     if #avail == 0 then
         return false
     end
-    local x, y, fid = req.x, req.y, nil
+    local x, y, fid, help = req.x, req.y, nil, nil
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true end
@@ -1018,6 +1103,7 @@ local function start_building(view, memory, req, epoch_queue)
             x, y = exposed_gate(view, memory, class)
         end
         if not x then x, y, fid = M.find_site(view, memory, class) end
+        if not x and not req.guard then x, y, help = field_tower_site(view, memory, class) end
     end
     if x == nil then
         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
@@ -1058,9 +1144,12 @@ local function start_building(view, memory, req, epoch_queue)
         if fid ~= nil then
             ai.repair({w.id}, fid)
         else
-            local code, reason, n, id = ai.build({w.id}, class, x, y)
-            if code ~= "ok" then
-                return false
+            local ids = help and help > 0 and help_tower(view, memory, x, y, w.id, help) or {w.id}
+            local code, reason, n, id = ai.build(ids, class, x, y)
+            if code ~= "ok" then return false end
+            if #ids > 1 then
+                for i = 2, #ids do used(ids[i]) end
+                print(string.format("classic_lua tower.crew id=%d n=%d builders=%s", id, n, table.concat(ids, ",")))
             end
         end
         return true
