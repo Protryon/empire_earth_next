@@ -87,7 +87,12 @@ function M.find_site(class, x, y, opts)
     local b = M.memo("find_site_budget", function()
         return {n = 0}
     end)
-    if b.n >= FIND_SITE_MAX then
+    -- Scoring the eight farm plots costs up to 179,000 instructions
+    -- per search. A blocked granary can need nine searches. Leave
+    -- time for walls, research and the army, then use the ordinary
+    -- site retry on the next building pass.
+    if b.n >= FIND_SITE_MAX or (opts and opts.farms and require("lib.groups").over_share(700)) then
+        b.n = FIND_SITE_MAX
         b.spent = true
         return nil
     end

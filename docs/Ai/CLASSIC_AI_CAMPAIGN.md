@@ -1,5 +1,20 @@
 # Classic AI campaign
 
+Classic now [defers expensive granary searches](../../data/ai/classic_lua/resource.lua)
+when the player has already used more than 70% of the turn's
+instruction budget. A blocked site on map 2869, seat one, in a
+woodcutting trial at 107m29s triggered nine searches. They consumed
+roughly 960,000 of two million instructions. A later tower check
+then exceeded the limit. A radius-30 search can cost 178,808
+instructions including the call. The existing 16-call limit alone
+couldn't prevent this.
+
+The [queue tests](../../tools/classic_ai/granary_queue_tests.lua)
+check a partial four-plot result, a retry with eight plots, and
+interruption before testing the tight footprint. A partial search
+keeps the request, its wood reservation and the current claim
+radius. The following building pass can try it first.
+
 Classic [stopped and restarted the same gathering job](CLASSIC_GATHER_RESETS.md)
 9,177 times after Copper across 24 maps. In 58 controlled ten-minute
 tests those repeated stops cut production from 2,580 resources to
