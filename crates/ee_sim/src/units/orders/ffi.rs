@@ -244,8 +244,8 @@ pub fn unit_order(
             commands::build_unit(h, player, g, technology, x, y, queued, sim_world)
         }
         BuildWall { technology, start, end } => group::build_wall(h, player, g, technology, start, end, sim_world),
-        CastCalamity { caster, target, x, y, technology } => {
-            commands::cast_calamity(h, player, g, caster, target, x, y, technology, sim_world)
+        CastCalamity { caster, target, tile, technology } => {
+            commands::cast_calamity(h, player, g, caster, target, tile, technology, sim_world)
         }
         ClearAirportCommands => rally::clear_airport_commands(h, g, sim_world),
         DropoffResource { target } => group::dropoff_resource(h, player, g, target, sim_world),

@@ -8,7 +8,7 @@ use crate::ids::{ClassId, PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::group::{unit_type, world_complex_unit, world_unit};
-use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, Formation, GroupRef, Host, EE_UNIT_ID_NONE};
 use ee_data::known;
 
 fn is_granary(unit_type: ClassId) -> bool {
@@ -391,20 +391,6 @@ pub fn smart_farmers(
     host.finish_pending_group(player, group, sim_world);
 }
 
-/// A new cast goal for the unit (`new EEUGCastCalamity(unit, target, x, y, technology, true)`).
-fn cast_goal(
-    host: &mut impl Host,
-    unit: u32,
-    target: u32,
-    x: i32,
-    y: i32,
-    technology: TechnologyId,
-    sim_world: &mut crate::World,
-) -> Option<GoalHandle> {
-    let spec = EeGoalSpec::Cast { caster: unit, target, tile: [x, y], technology, b1c: true };
-    host.goal_new(&spec, sim_world)
-}
-
 /// `EEMCastCalamity::Execute`: the caster is the complex unit with the id, alive; the technology's node and calamity
 /// class are the sender's; the target is the unit with the id (none for -1).
 /// - Class 0x12: when the caster can cast at the tile (`CanCastAt(.., true, target) == 0`), a new active group of the
@@ -424,8 +410,7 @@ pub fn cast_calamity(
     selection: GroupRef,
     caster: SavedUnitId,
     target: Option<SavedUnitId>,
-    x: i32,
-    y: i32,
+    tile: [i32; 2],
     technology: TechnologyId,
     sim_world: &mut crate::World,
 ) {
@@ -439,7 +424,8 @@ pub fn cast_calamity(
         .filter(|&target| world_unit(host, target, sim_world).is_some())
         .map_or(EE_UNIT_ID_NONE, SavedUnitId::raw);
     let mut ids = Vec::new();
-    let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class, technology, scope };
+    let request = |unit, scope| CastRequest { unit, target, tile, class, technology, scope };
+    let cast = |caster| EeGoalSpec::Cast { caster, target, tile, technology, b1c: true };
     // every selected caster takes a copy of this cast
     if kind == Some(EECalamityEnum::kCalamitySpecialAttack) {
         if !matches!(
@@ -454,9 +440,8 @@ pub fn cast_calamity(
         host.group_split_calamity_casters(group, class, player, technology, target, sim_world);
         host.group_ids(group, &mut ids, sim_world);
         if !ids.is_empty() {
-            let goal = cast_goal(host, caster, target, x, y, technology, sim_world);
-            let units = ids.clone();
-            for unit in units {
+            let goal = host.goal_new(&cast(caster), sim_world);
+            for unit in ids {
                 host.group_remove_unit(group, unit, sim_world);
                 host.unit_clear_goals(unit, sim_world);
                 if let Some(copy) = goal.as_ref().and_then(|g| host.goal_clone(g, sim_world)) {
@@ -484,7 +469,7 @@ pub fn cast_calamity(
                 break;
             };
             if casts {
-                if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
+                if let Some(goal) = host.goal_new(&cast(unit), sim_world) {
                     host.unit_set_goal(unit, goal, sim_world);
                 }
                 let action = if unit_type(host, unit, sim_world) == Some(known::unit::B_CAPITOL)
@@ -506,7 +491,7 @@ pub fn cast_calamity(
             host.cast_member(player, request(OrderMember::Slot(selection, i), CastScope::All), sim_world)
         {
             if casts {
-                if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
+                if let Some(goal) = host.goal_new(&cast(unit), sim_world) {
                     host.unit_set_goal(unit, goal, sim_world);
                 }
                 host.unit_start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
@@ -892,7 +877,7 @@ mod tests {
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
-        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, [5, 6], TechnologyId::new(900), sim_world);
         let none = EE_UNIT_ID_NONE;
         assert_eq!(
             host.calls,
@@ -932,8 +917,7 @@ mod tests {
             r(S),
             SavedUnitId::new(caster),
             Some(SavedUnitId::new(0x0100_0001)),
-            5,
-            6,
+            [5, 6],
             TechnologyId::new(900),
             sim_world,
         );
@@ -961,7 +945,7 @@ mod tests {
         host.cast_at.insert(caster, 0);
         host.fills.insert(0, vec![a, b]);
         host.mobile = vec![b];
-        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, [5, 6], TechnologyId::new(900), sim_world);
         assert_eq!(
             host.calls,
             vec![
@@ -984,7 +968,7 @@ mod tests {
         let mut host = host_with(&[a]);
         host.units.insert(caster, complex(caster));
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamitySpecialAttack), false));
-        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, [5, 6], TechnologyId::new(900), sim_world);
         assert_eq!(host.calls.len(), 2);
     }
 
@@ -994,13 +978,13 @@ mod tests {
         let caster = 0x0100_0009;
         // no caster, a dead caster, no class
         let mut host = host_with(&[]);
-        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, [5, 6], TechnologyId::new(900), sim_world);
         assert!(host.calls.is_empty());
         host.units.insert(caster, EeUnitRecord { hit_points: 0, ..complex(caster) });
-        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, [5, 6], TechnologyId::new(900), sim_world);
         assert!(host.calls.is_empty());
         host.units.insert(caster, complex(caster));
-        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, [5, 6], TechnologyId::new(900), sim_world);
         assert_eq!(host.calls, vec![Call::CalamityOf(900)]);
         // a selected unit out of its list: its hit points read on the object
         let a = 0x0100_0001;
@@ -1008,7 +992,7 @@ mod tests {
         host.groups.insert(0x10, vec![a]);
         host.units.insert(caster, complex(caster));
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
-        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, [5, 6], TechnologyId::new(900), sim_world);
         assert_eq!(host.calls[3], Call::ObjectHitPoints(a));
         assert_eq!(host.calls.len(), 5);
     }

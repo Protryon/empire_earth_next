@@ -146,7 +146,13 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     let p = w.register_unplaced_player(player(Some(up)));
     let attack = EEImprovementKind::kImprovementAttack;
     let order = ImprovementOrder { unit_type: ClassId::new(2), kind: attack };
-    assert_eq!(UpgradeStats(order.unit_type).read(&w, Some(p)), Some([11, 13, 15, 18]));
+    let limits = |w: &crate::World| UpgradeStats(order.unit_type).read(w, Some(p));
+    assert_eq!(limits(&w), Some(UpgradeLimits { capacity: Capacity::Flight(13), hit_points: 18 }));
+    for no_flight in [0, -1] {
+        w.class_mut(order.unit_type).unwrap().fields.flight_time = no_flight;
+        assert_eq!(limits(&w), Some(UpgradeLimits { capacity: Capacity::Power(15), hit_points: 18 }));
+    }
+    w.class_mut(order.unit_type).unwrap().fields.flight_time = 11;
     assert_eq!(UpgradeLevel(order).read(&w, Some(p)), Some(3));
     let (address, q) = Quote(order).read(&w, Some(p)).unwrap();
     assert_eq!(address, None);

@@ -74,10 +74,19 @@ pub fn max_hit_points(
     }
 }
 
-/// Attributes 6 and 10: a unit's hit points (or flight time) kept in proportion to the new maximum,
-/// `(float)UMCeil((float)value / oldMaximum * newMaximum)`; the caller casts it toward zero.
-pub fn rescale(value: i32, old_maximum: u32, new_maximum: i32) -> f32 {
-    um_ceil(value as f32 / old_maximum as f32 * new_maximum as f32) as f32
+/// The prior maximum is read as an unsigned word. The replacement
+/// comes from the signed attribute calculation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MaximumChange {
+    pub old: u32,
+    pub new: i32,
+}
+
+impl MaximumChange {
+    /// Preserve the intermediate float round trip used by EVHP.
+    pub fn rescale(self, value: i32) -> f32 {
+        um_ceil(value as f32 / self.old as f32 * self.new as f32) as f32
+    }
 }
 
 /// Attribute 23: the player's population limit bonus plus the offset.
@@ -307,56 +316,50 @@ pub struct EeTechUnitView {
     pub carried: bool,
 }
 
-/// Which walk of `ApplyEventAttribute` a unit is in (`unit_step`).
-#[repr(u32)]
+/// Stats whose current values follow an upgrade's new maximum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeTechUnitWalk {
-    /// The player's units, for the hit point rescale (built ones only).
-    HitPoints = 0,
-    /// The pending units, for the hit point rescale (the built test at the write).
-    PendingHitPoints,
-    /// The player's or the pending units, for the flight time rescale.
+pub enum ScaledStat {
+    HitPoints,
     FlightTime,
 }
 
-/// One unit of a rescale walk: whether it is rescaled (`EVHP`), whether the new value is written, and the value.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeTechUnitStep {
-    pub rescaled: bool,
-    pub applies: bool,
-    pub pad: [u8; 2],
-    /// `rescale`'s amount.
-    pub amount: f32,
-    /// The amount's C cast (the value written).
-    pub value: i32,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rescale {
+    pub stat: ScaledStat,
+    pub unit_type: ClassId,
+    pub maximum: MaximumChange,
 }
 
-/// One unit of the maximum hit point or flight time rescale (`ApplyEventAttribute`, attributes 6 and 9): the unit
-/// of `class_type` qualifies as the C++'s loop tests it, its value in proportion to the new maximum.
-pub fn unit_step(
-    walk: EeTechUnitWalk,
-    unit: &EeTechUnitView,
-    class_type: ClassId,
-    old_maximum: u32,
-    new_maximum: i32,
-) -> EeTechUnitStep {
-    let EeTechUnitView { complex, built, .. } = *unit;
-    let skip = match walk {
-        EeTechUnitWalk::HitPoints => unit.unit_type != class_type || !(unit.hit_points > 0) || (complex && !built),
-        EeTechUnitWalk::PendingHitPoints => unit.unit_type != class_type || !(unit.hit_points > 0),
-        EeTechUnitWalk::FlightTime => unit.unit_type != class_type || !(unit.hit_points > 0) || !complex,
-    };
-    if skip {
-        return EeTechUnitStep::default();
+/// A recorded EVHP value. Pending construction and exhausted aircraft
+/// can emit the record even when the effect leaves the unit unchanged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RescaledValue {
+    pub change: Rescale,
+    pub before: i32,
+    pub amount: f32,
+    pub applies: bool,
+}
+
+impl Rescale {
+    /// The live hit-point walk skips unfinished buildings. The pending
+    /// walk visits them and checks completion only at the write.
+    pub fn step(self, unit: &EeTechUnitView, pending: bool) -> Option<RescaledValue> {
+        if unit.unit_type != self.unit_type || unit.hit_points <= 0 {
+            return None;
+        }
+        let (before, applies) = match self.stat {
+            ScaledStat::HitPoints => {
+                let ready = !unit.complex || unit.built;
+                if !pending && !ready {
+                    return None;
+                }
+                (unit.hit_points, ready)
+            }
+            ScaledStat::FlightTime if unit.complex => (unit.flight_time, unit.flight_time > 0),
+            ScaledStat::FlightTime => return None,
+        };
+        Some(RescaledValue { change: self, before, amount: self.maximum.rescale(before), applies })
     }
-    let current = if walk == EeTechUnitWalk::FlightTime { unit.flight_time } else { unit.hit_points };
-    let amount = rescale(current, old_maximum, new_maximum);
-    let applies = match walk {
-        EeTechUnitWalk::HitPoints => unit.hit_points > 0,
-        EeTechUnitWalk::PendingHitPoints => unit.hit_points > 0 && (!complex || built),
-        EeTechUnitWalk::FlightTime => unit.flight_time > 0,
-    };
-    EeTechUnitStep { rescaled: true, applies, pad: [0; 2], amount, value: crate::tech::ftol(amount) }
 }
 
 /// The line of sight walk (attribute 3): the units of the class's type turn their sight off and on.
@@ -466,11 +469,12 @@ mod tests {
 
     #[test]
     fn rescaling_keeps_the_proportion_rounded_up() {
-        assert_eq!(rescale(50, 100, 120), 60.0);
-        assert_eq!(rescale(33, 100, 120), 40.0); // 39.6 -> 40
-        assert_eq!(rescale(1, 3, 2), 1.0); // 0.6666 -> 1
-        assert_eq!(rescale(0, 100, 120), 0.0);
-        assert_eq!(rescale(7, 10, 15).to_bits(), 11.0f32.to_bits()); // 10.5: lrintf 10, then up
+        assert_eq!(MaximumChange { old: 100, new: 120 }.rescale(50), 60.0);
+        assert_eq!(MaximumChange { old: 100, new: 120 }.rescale(33), 40.0); // 39.6 -> 40
+        assert_eq!(MaximumChange { old: 3, new: 2 }.rescale(1), 1.0); // 0.6666 -> 1
+        assert_eq!(MaximumChange { old: 100, new: 120 }.rescale(0), 0.0);
+        assert_eq!(MaximumChange { old: 10, new: 15 }.rescale(7).to_bits(), 11.0f32.to_bits());
+        // 10.5: lrintf 10, then up
     }
 
     #[test]
@@ -532,65 +536,34 @@ mod tests {
         assert_eq!(effect_handler(true, Kind::from_id(3), false, 0, true), H::UnknownKind);
     }
     #[test]
-    fn rescale_walks_take_the_units_the_cpp_loops_take() {
-        let unit = |unit_type, hit_points, flight_time, of: EeTechUnitView| EeTechUnitView {
-            unit_type,
-            hit_points,
-            flight_time,
-            ..of
+    fn rescale_walks_record_and_apply_at_distinct_stages() {
+        let hp = Rescale {
+            stat: ScaledStat::HitPoints,
+            unit_type: ClassId::new(7),
+            maximum: MaximumChange { old: 100, new: 150 },
         };
-        let plain = EeTechUnitView::default();
-        let complex = EeTechUnitView { complex: true, ..plain };
-        let built = EeTechUnitView { built: true, ..complex };
-        // a built unit of the class: rescaled 50 of 100 -> 150, written
-        let s = unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 50, 0, built), ClassId::new(7), 100, 150);
-        assert!(s.rescaled && s.applies);
-        assert_eq!((s.amount, s.value), (rescale(50, 100, 150), crate::tech::ftol(rescale(50, 100, 150))));
-        // another class, a dead unit, an unbuilt complex unit: not visited
-        assert!(
-            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(8), 50, 0, built), ClassId::new(7), 100, 150)
-                .rescaled
-        );
-        assert!(
-            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 0, 0, built), ClassId::new(7), 100, 150)
-                .rescaled
-        );
-        assert!(
-            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 50, 0, complex), ClassId::new(7), 100, 150)
-                .rescaled
-        );
-        // a pending unbuilt unit is rescaled but not written
-        let s = unit_step(
-            EeTechUnitWalk::PendingHitPoints,
-            &unit(ClassId::new(7), 50, 0, complex),
-            ClassId::new(7),
-            100,
-            150,
-        );
-        assert!(s.rescaled && !s.applies);
-        // a plain (not complex) pending unit is written
-        assert!(
-            unit_step(
-                EeTechUnitWalk::PendingHitPoints,
-                &unit(ClassId::new(7), 50, 0, plain),
-                ClassId::new(7),
-                100,
-                150
-            )
-            .applies
-        );
-        // flight time: complex units only, written while it flies
-        let s =
-            unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, complex), ClassId::new(7), 600, 900);
-        assert!(s.rescaled && s.applies);
-        assert_eq!(s.value, crate::tech::ftol(rescale(300, 600, 900)));
-        assert!(
-            !unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 0, complex), ClassId::new(7), 600, 900)
-                .applies
-        );
-        assert!(
-            !unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, plain), ClassId::new(7), 600, 900)
-                .rescaled
+        let flight = Rescale { stat: ScaledStat::FlightTime, maximum: MaximumChange { old: 600, new: 900 }, ..hp };
+        let plain = EeTechUnitView { unit_type: hp.unit_type, hit_points: 50, flight_time: 300, ..Default::default() };
+        let unfinished = EeTechUnitView { complex: true, ..plain };
+        let built = EeTechUnitView { built: true, ..unfinished };
+        for pending in [false, true] {
+            assert!(hp.step(&plain, pending).unwrap().applies);
+            let point = hp.step(&built, pending).unwrap();
+            assert_eq!(point, RescaledValue { change: hp, before: 50, amount: 75., applies: true });
+            assert!(flight.step(&plain, pending).is_none());
+            let time = flight.step(&unfinished, pending).unwrap();
+            assert_eq!(time, RescaledValue { change: flight, before: 300, amount: 450., applies: true });
+            let depleted = EeTechUnitView { flight_time: 0, ..built };
+            assert!(!flight.step(&depleted, pending).unwrap().applies);
+            for change in [hp, flight] {
+                assert!(change.step(&EeTechUnitView { hit_points: 0, ..built }, pending).is_none());
+                assert!(change.step(&EeTechUnitView { unit_type: ClassId::new(8), ..built }, pending).is_none());
+            }
+        }
+        assert!(hp.step(&unfinished, false).is_none());
+        assert_eq!(
+            hp.step(&unfinished, true),
+            Some(RescaledValue { change: hp, before: 50, amount: 75., applies: false })
         );
     }
 

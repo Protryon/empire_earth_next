@@ -25,10 +25,10 @@ use std::sync::{
 };
 
 use crate::app::capture_record::Record;
-use crate::ids::{ButtonHandle, GraphicObjectHandle};
+use crate::ids::{ButtonHandle, GraphicObjectHandle, SavedUnitId};
 use crate::tech::effects::{
-    self, ClassAttributeOp, EeTechEffectHandler, EeTechEffectValues, EeTechUnitView, EeTechUnitWalk, EffectAttribute,
-    PlayerAttribute,
+    self, ClassAttributeOp, EeTechEffectHandler, EeTechEffectValues, EeTechUnitView, EffectAttribute, MaximumChange,
+    PlayerAttribute, Rescale, RescaledValue, ScaledStat,
 };
 use crate::tech::nodes::{ActiveTree, BoundTree, PlayerTechnology};
 use crate::tech::tree::ResearchResult;
@@ -49,7 +49,7 @@ pub use roster::{
     ClassMedia, ClassTarget, ConversionSource, ConversionWalk, EventClass, EventMedia, EventRoster, EventTargets,
     EventUnit, GroupClass,
 };
-use roster::{Rescale, RosterWalk, TargetUnit};
+use roster::{RosterWalk, TargetUnit};
 #[cfg(test)]
 use run::{apply_class, tag, ClassTargetInput};
 use run::{Ev, Refresh};
@@ -184,7 +184,7 @@ pub trait EventEffects {
 /// area-effect updates, and conversions with their flags.
 pub enum WalkRecord {
     Sight { effect: i32, unit_type: ClassId, enabled: bool },
-    Rescale { effect: i32, unit_type: ClassId, flight: bool, pending: bool, old: u32, new: i32 },
+    Rescale { effect: i32, change: Rescale, pending: bool },
     Area { effect: i32, unit_type: ClassId },
     Conversion { effect: i32, from: ClassId, flags: i32, to: ClassId },
 }
@@ -192,8 +192,18 @@ impl WalkRecord {
     fn fields(self) -> [i32; 5] {
         match self {
             Self::Sight { effect, unit_type, enabled } => [i32::from(enabled), effect, unit_type.raw().into(), 0, 0],
-            Self::Rescale { effect, unit_type, flight, pending, old, new } => {
-                [2 + i32::from(flight) * 2 + i32::from(pending), effect, unit_type.raw().into(), old as i32, new]
+            Self::Rescale { effect, change, pending } => {
+                let walk = match change.stat {
+                    ScaledStat::HitPoints => 2,
+                    ScaledStat::FlightTime => 4,
+                };
+                [
+                    walk + i32::from(pending),
+                    effect,
+                    change.unit_type.raw().into(),
+                    change.maximum.old as i32,
+                    change.maximum.new,
+                ]
             }
             Self::Area { effect, unit_type } => [6, effect, unit_type.raw().into(), 0, 0],
             Self::Conversion { effect, from, flags, to } => [7, effect, from.raw().into(), flags, to.raw().into()],
@@ -506,8 +516,8 @@ impl EvHost for EeScenarioEvGame<'_> {
     fn unit_walk(&mut self, record: WalkRecord) {
         self.unit_steps.commit(&self.recording, record.fields());
     }
-    fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32) {
-        crate::tech::capture_rec::capture_rescale(&self.recording, what, unit, value, old, new, amount);
+    fn rescale(&mut self, unit: SavedUnitId, value: RescaledValue) {
+        crate::tech::capture_rec::capture_rescale(&self.recording, unit, value);
     }
     fn units_of_type(&mut self, unit_type: ClassId, index: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
         crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index, sim_world)

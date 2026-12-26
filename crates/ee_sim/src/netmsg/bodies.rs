@@ -237,7 +237,7 @@ pub enum Order {
     BuildUnit { technology: TechnologyId, x: i64, y: i64, queued: bool },
     BuildGate(GateOrder),
     BuildWall { technology: TechnologyId, start: (f32, f32), end: (f32, f32) },
-    CastCalamity { caster: SavedUnitId, target: Option<SavedUnitId>, x: i32, y: i32, technology: TechnologyId },
+    CastCalamity { caster: SavedUnitId, target: Option<SavedUnitId>, tile: [i32; 2], technology: TechnologyId },
     ClearAirportCommands,
     DropoffResource { target: SavedUnitId },
     Explore,
@@ -626,8 +626,7 @@ pub fn decode_order(m: &Record<'_>, message_type: Kind) -> Option<Order> {
         Kind::CastCalamity => Order::CastCalamity {
             caster: m.unit(1),
             target: m.unit_or_none(2),
-            x: m.i32(3),
-            y: m.i32(4),
+            tile: [m.i32(3), m.i32(4)],
             technology: m.technology(5),
         },
         Kind::ClearAirportCommands => Order::ClearAirportCommands,
@@ -710,8 +709,9 @@ impl Order {
             Self::PathTo { x, y, facing, .. } => point([x, y]) && facing.abs() <= LARGEST_FACING,
             Self::BuildWall { start, end, .. } => point(start.into()) && point(end.into()),
             Self::BuildUnit { x, y, .. } | Self::UnloadTransport { x, y } => is_near_tile([x, y]),
-            Self::BuildGate(GateOrder { tile, .. }) => is_near_tile(tile.map(i64::from)),
-            Self::CastCalamity { x, y, .. } => is_near_tile([x, y].map(i64::from)),
+            Self::BuildGate(GateOrder { tile, .. }) | Self::CastCalamity { tile, .. } => {
+                is_near_tile(tile.map(i64::from))
+            }
             _ => true,
         }
     }

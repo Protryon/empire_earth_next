@@ -1071,7 +1071,7 @@ mod tests {
                             assert_eq!((u.complex.u0dc.x, u.complex.u0dc.y), (8., 9.));
                             let p = world.player_mut(slot).unwrap();
                             p.objects.air_traffic[0] = Some(second);
-                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), handle, 8, 9, 0);
+                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), handle, [8, 9], 0);
                         }
                     },
                 )

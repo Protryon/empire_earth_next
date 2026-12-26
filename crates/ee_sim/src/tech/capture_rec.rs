@@ -239,16 +239,22 @@ fn civilization_tree(world: &crate::World, player: Option<PlayerHandle>) -> Vec<
 #[cfg(not(test))]
 pub(crate) fn capture_rescale(
     owner: &capture::Recording,
-    what: i32,
-    unit: u32,
-    value: i32,
-    old_maximum: u32,
-    new_maximum: i32,
-    amount: f32,
+    unit: crate::ids::SavedUnitId,
+    value: super::effects::RescaledValue,
 ) {
+    owner.commit(tag(b"EVHP"), &rescale_bytes(unit, value).0);
+}
+
+fn rescale_bytes(unit: crate::ids::SavedUnitId, value: super::effects::RescaledValue) -> Bytes {
     let mut r = Bytes::default();
-    r.i32(what as i64).u32(unit).i32(value as i64).u32(old_maximum).i32(new_maximum as i64).f32(amount);
-    owner.commit(tag(b"EVHP"), &r.0);
+    let scale = value.change;
+    r.i32(i64::from(scale.stat == super::effects::ScaledStat::FlightTime))
+        .u32(unit.raw())
+        .i32(value.before.into())
+        .u32(scale.maximum.old)
+        .i32(scale.maximum.new.into())
+        .f32(value.amount);
+    r
 }
 
 /// CALC: class, caster, target, location, player and creation status.
@@ -501,6 +507,20 @@ impl CivilizationFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rescale_record_keeps_the_unsigned_old_maximum_and_the_signed_replacement() {
+        use crate::tech::effects::{MaximumChange, Rescale, RescaledValue, ScaledStat};
+        let unit = crate::ids::SavedUnitId::new(0x8000_0001);
+        for (stat, kind) in [(ScaledStat::HitPoints, 0), (ScaledStat::FlightTime, 1)] {
+            let maximum = MaximumChange { old: u32::MAX, new: -20 };
+            let change = Rescale { stat, unit_type: ClassId::new(7), maximum };
+            let before = 1 << 30;
+            let value = RescaledValue { change, before, amount: maximum.rescale(before), applies: true };
+            let bytes = rescale_bytes(unit, value);
+            assert_eq!(words(&bytes.0), [kind, i32::MIN + 1, before, -1, -20, (-5.0f32).to_bits() as i32]);
+        }
+    }
 
     #[test]
     fn the_apply_halves_of_a_player_who_does_not_play() {

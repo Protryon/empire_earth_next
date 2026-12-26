@@ -4,6 +4,7 @@ use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use crate::units::player::{ImprovementOrder, Node};
 use crate::units::player_stats::EeUnitsPlayerStats;
+use crate::units::player_upgrades::UpgradeLimits;
 use ee_data::known;
 
 /// A player's world: its units by address (1..), their order, the tech nodes (id -> node kind, made class), the
@@ -24,8 +25,8 @@ struct World {
     pending: Vec<i32>,
     log: Vec<String>,
     /// the upgrade's values before and after its level change, the complex units' flight time and power
-    upgrade: Option<[i32; 4]>,
-    changed: Option<[i32; 4]>,
+    upgrade: Option<UpgradeLimits>,
+    changed: Option<UpgradeLimits>,
     values: (i32, i32),
 }
 
@@ -199,8 +200,8 @@ impl PlayerHost for World {
     fn class(&mut self, t: ClassId) -> Option<crate::units::player::Class> {
         Some(crate::units::player::Class { hero: self.heroes.contains(&t), ..Default::default() })
     }
-    fn upgrade_values(&mut self, _: ClassId) -> Option<[i32; 4]> {
-        self.upgrade
+    fn has_upgrade_stats(&mut self, _: ClassId) -> bool {
+        self.upgrade.is_some()
     }
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<ClassId>> {
         self.upgrades.get(slot).copied()
@@ -227,14 +228,14 @@ impl PlayerHost for World {
     fn upgrade_hit_points(&mut self, i: usize, value: f32) {
         self.log.push(format!("hp {i} {value}"));
     }
-    fn change_level(&mut self, order: ImprovementOrder, delta: i32) -> Option<(i32, i32)> {
+    fn change_level(&mut self, order: ImprovementOrder, delta: i32) -> Option<StatChange> {
         let [kind, improvement] = order.words();
-        let [base, flight, power, hp] = self.upgrade?;
-        let capacity = (improvement == 8).then_some(if base > 0 { flight } else { power });
+        let before = self.upgrade?;
+        let capacity = (improvement == 8).then_some(before.capacity.maximum());
         self.log.push(format!("level {kind} {improvement} {delta}"));
         self.upgrade = self.changed;
         if let Some(old) = capacity.filter(|&v| v != 0) {
-            let target = Capacity::from_stats(self.changed.unwrap_or_default());
+            let target = self.changed.map_or(Capacity::Power(0), |stats| stats.capacity);
             let (key, value) = match target {
                 Capacity::Flight(_) => ("flight", self.values.0),
                 Capacity::Power(_) => ("power", self.values.1),
@@ -245,7 +246,8 @@ impl PlayerHost for World {
                 }
             }
         }
-        (improvement == 9 && hp != 0).then_some((hp, self.changed.unwrap_or_default()[3]))
+        (improvement == 9 && before.hit_points != 0)
+            .then_some(StatChange { old: before.hit_points, new: self.changed.map_or(0, |stats| stats.hit_points) })
     }
     fn unit_info(&mut self, unit: UnitHandle) -> EeUnitsPlayerUnit {
         self.units[unit.raw() - 1]
@@ -659,8 +661,12 @@ fn the_share_bonus_entry_changes_every_present_player() {
 #[test]
 fn an_improvement_rescales_the_units_of_its_type() {
     let sim_world = &mut crate::World::new();
-    let mut w =
-        World { upgrade: Some([0, 0, 40, 100]), changed: Some([0, 0, 50, 120]), values: (0, 30), ..Default::default() };
+    let mut w = World {
+        upgrade: Some(UpgradeLimits { capacity: Capacity::Power(40), hit_points: 100 }),
+        changed: Some(UpgradeLimits { capacity: Capacity::Power(50), hit_points: 120 }),
+        values: (0, 30),
+        ..Default::default()
+    };
     let mut a = complex(1, unit(ClassId::new(0x90)));
     a.hit_points = 50;
     a.built = true;
@@ -678,7 +684,7 @@ fn an_improvement_rescales_the_units_of_its_type() {
     assert_eq!(w.log, ["level 144 9 1", "hit_points 1 60"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
-    w.upgrade = Some([0, 0, 40, 100]);
+    w.upgrade = Some(UpgradeLimits { capacity: Capacity::Power(40), hit_points: 100 });
     r.run(&mut w, |p| {
         p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementFlightTimeOrPower), true, sim_world)
     });
@@ -686,8 +692,8 @@ fn an_improvement_rescales_the_units_of_its_type() {
     // A flying class rescales the remaining flight time and leaves power alone.
     w.log.clear();
     w.values = (8, 30);
-    w.upgrade = Some([1, 12, 40, 100]);
-    w.changed = Some([1, 20, 50, 120]);
+    w.upgrade = Some(UpgradeLimits { capacity: Capacity::Flight(12), hit_points: 100 });
+    w.changed = Some(UpgradeLimits { capacity: Capacity::Flight(20), hit_points: 120 });
     r.run(&mut w, |p| {
         p.apply_improvement(&crate::units::player::UnusedWorld, order(kImprovementFlightTimeOrPower), false, sim_world)
     });
