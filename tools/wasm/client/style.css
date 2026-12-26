@@ -104,6 +104,19 @@ dialog h2{margin:0 0 4px}
 dl{margin:0 0 16px;font-size:14px;line-height:1.85}
 dt{float:left;color:var(--gold)}dd{margin-left:31%}
 #close-help{width:100%}
+#archive{width:min(94vw,600px)}
+#archive-status,#slots p{font-size:14px;color:var(--gold)}
+#archive-status:empty{display:none}
+#save-as,#slots article{display:flex;align-items:end;gap:8px}
+#save-as label{flex:1;min-width:0}
+#save-name{font:inherit;color:inherit;font-size:16px;display:block;background:#0b161c;border:1px solid #65717a;border-radius:3px;width:100%;padding:11px 9px;margin-top:5px}
+#slots{overflow:auto;max-height:47dvh;padding:3px;display:grid;gap:10px}
+#slots article{align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px}
+#slots .slot{display:grid;gap:3px;flex:1;text-align:left;min-width:0}
+#slots .slot strong,#slots .slot span{overflow-wrap:anywhere}
+#slots .slot span{color:var(--muted);font-size:12px}
+#slots article button:not(.slot){font-size:13px;padding:.5em}
+@media(max-width:510px){#slots article{display:grid;grid-template-columns:1fr 1fr}#slots .slot{grid-column:1/-1}}
 @media(max-width:850px){
     #lobby{padding:5vh 3vw}#banner{font-size:12px}
     #epoch{display:none}#clock{font-size:12px}

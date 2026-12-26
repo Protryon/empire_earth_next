@@ -18,6 +18,9 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 - Click or box-select citizens and right-click terrain or resources. Choose a building
   button and left-click to place it. Select the Capitol to train citizens. Hold Shift to
   train five. Click current production to cancel, or click an entry to remove it from the queue.
+- The age button shows your progress at a Capitol or town center. The gold up arrow on
+  a building or technology means it counts toward the next age. For example, build a
+  settlement and a barracks, then gather food to advance from Prehistoric to Stone Age.
 - Right-click a drop site to return resources. Use Garrison explicitly to add a citizen
   to a building. Right-click a transport to board it. Use Unload to pick a landing point.
 - Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
@@ -32,8 +35,12 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   the selection. Tap a digit twice to center. Production and unit commands use the database keys
   shown on their buttons. Delete removes one unit and Shift+Delete removes the selection.
 - Use F1 for controls, F3 to pause and F10 or Esc for the menu. F4 saves in IndexedDB on the
-  current browser origin. Shift+F4 loads that save with confirmation.
-  Keep the same host and port to continue a game. The next save replaces the local slot.
+  current browser origin. Shift+F4 loads that quick save with confirmation. Saved games lets
+  you add named saves, which quick saves leave intact. Camera, selection, follow mode and
+  control groups are kept with each game. Continue opens the most recent compatible save.
+- To play on another device or origin, export a game from Saved games. Choose Open file
+  from the launcher's Saved games dialog on the same game build. The `.eeweb` file contains
+  a browser checkpoint and input history. Opening it leaves existing browser saves intact.
 - Original textures load first. Enable 4x in the launcher or game menu to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
@@ -47,10 +54,13 @@ python -I tools/wasm/client.py verify
 python -I tools/wasm/client.py test --all-maps
 ```
 
-The default test drives commands, economy, AI, fog, game results and checkpoint recovery in
+The default test drives commands, economy, age advancement, AI, fog, game results and checkpoint recovery in
 Chromium. It clicks the actual interface with both graphics backends, toggles 4x, saves,
 reloads and continues. `--all-maps` additionally compares each opening and its first three
-turns to the desktop trace. Screenshots and generated data stay in `build/wasm-client`.
+turns to the desktop trace. Add `--full-matches` to play two complete games through victory
+and defeat, record their orders, then replay them against the same starts on the native
+simulation. Every batch must match on ticks, clock, inputs, checksum and outcome. Screenshots
+and generated data stay in `build/wasm-client`.
 Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
 maps and catalog together after changing data, scripts or the simulation format.
 
