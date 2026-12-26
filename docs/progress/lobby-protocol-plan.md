@@ -16,7 +16,7 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
     game/transfer/control, and the JSON control messages `peerJoined`/`peerLeft`/`keepAlive` (the frame's peer is the
     peer the message is about).
   - `config`: the `lobby` block of `config.yaml` (`server`, `allow_insecure_loopback`, `ca_file`) with its defaults
-    (LAN only) and checks: https only; http only to 127.0.0.0/8 or ::1 and only when allowed (a name such as
+    (the play Worker for new installs, LAN only for an explicit empty server) and checks: https only; http only to 127.0.0.0/8 or ::1 and only when allowed (a name such as
     `localhost` is not trusted); no credentials, query or fragment. Not yet wired into the game's settings store (P2).
   - `openapi`: the document derived with utoipa 6; `tests/openapi_spec.rs` compares it with `docs/lobby/openapi.yaml`
     as values and lists every difference; `tests/constraints.rs` keeps the schema's literal limits equal to the code's;
@@ -195,7 +195,7 @@ Internet play through one central service, reached only over HTTPS:
 
 ```yaml
 lobby:
-  server: https://lobby.example.org     # the service; empty: no Internet play (LAN only)
+  server: https://play.eenext.workers.dev/ # default when omitted, empty string for LAN only
   allow_insecure_loopback: false        # http:// only for 127.0.0.1/::1 (tests, local servers)
   ca_file: ""                           # an extra CA (a self-hosted server with a private CA)
 ```
@@ -264,8 +264,8 @@ Each phase is its own merge, with tests; nothing changes LAN play.
 ## The owner's decisions (2026-12-16)
 
 1. **No guest play.** Accounts only.
-2. **No default server yet.** The shipped `config.yaml` leaves `lobby.server` empty (LAN only) until a deployment
-   exists (P7).
+2. **Default deployment** (updated 2026-12-25). New installations use `https://play.eenext.workers.dev/`
+   for `lobby.server`. Existing URLs and explicit empty strings (LAN only) are preserved.
 3. **Email is required** on every account. SMTP is optional in the server: with it, the server verifies addresses
    and sends password resets; without it, addresses are stored unverified and an admin resets passwords with the
    server's command line.

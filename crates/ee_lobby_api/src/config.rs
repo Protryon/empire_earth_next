@@ -2,7 +2,7 @@
 //!
 //! ```yaml
 //! lobby:
-//!   server: https://lobby.example.org     # the service; empty: no Internet play (LAN only)
+//!   server: https://play.eenext.workers.dev/ # an explicit empty string keeps LAN only
 //!   allow_insecure_loopback: false        # http:// only for 127.0.0.1/::1 (tests, local servers)
 //!   ca_file: ""                           # an extra CA (a self-hosted server with a private CA)
 //! ```
@@ -17,8 +17,12 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
+/// Used for new desktop installations and omitted `lobby.server` keys.
+/// An explicit empty value stays LAN-only, including older installations.
+pub const DEFAULT_SERVER: &str = "https://play.eenext.workers.dev/";
+
 /// The `lobby` block of `config.yaml`, as written (every key optional).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LobbyConfig {
     /// The lobby service's URL; empty: no Internet play (LAN only).
@@ -27,6 +31,12 @@ pub struct LobbyConfig {
     pub allow_insecure_loopback: bool,
     /// An extra CA certificate (PEM) to trust, for a self-hosted server with a private CA; empty: none.
     pub ca_file: String,
+}
+
+impl Default for LobbyConfig {
+    fn default() -> Self {
+        Self { server: DEFAULT_SERVER.to_owned(), allow_insecure_loopback: false, ca_file: String::new() }
+    }
 }
 
 /// The lobby settings the client uses.
@@ -132,9 +142,11 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_lan_only() {
+    fn defaults_to_play_but_allows_lan_only() {
         let settings = LobbyConfig::default().settings().unwrap();
-        assert_eq!(settings, LobbySettings { server: None, ca_file: None });
+        assert_eq!(settings.server.unwrap().as_str(), "https://play.eenext.workers.dev/");
+        assert_eq!(settings.ca_file, None);
+        assert_eq!(server("", false), Ok(None));
         assert_eq!(server("   ", false), Ok(None));
     }
 
@@ -192,6 +204,9 @@ mod tests {
         // every key may be left out
         let partial: ConfigYaml = serde_saphyr::from_str("lobby:\n  allow_insecure_loopback: true\n").unwrap();
         assert_eq!(partial.lobby, LobbyConfig { allow_insecure_loopback: true, ..Default::default() });
+
+        let lan: ConfigYaml = serde_saphyr::from_str("lobby:\n  server: \"\"\n").unwrap();
+        assert!(lan.lobby.settings().unwrap().server.is_none());
 
         // a misspelt key is an error, not a silent default
         assert!(serde_saphyr::from_str::<ConfigYaml>("lobby:\n  sever: https://x.org\n").is_err());

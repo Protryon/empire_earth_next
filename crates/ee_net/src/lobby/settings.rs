@@ -3,7 +3,7 @@
 //!
 //! ```yaml
 //! lobby:
-//!   server: ""                      # the service's URL; empty: no Internet play (LAN only, the default)
+//!   server: https://play.eenext.workers.dev/ # an explicit empty string keeps LAN only
 //!   allow_insecure_loopback: false  # http:// only to 127.0.0.1/::1 (tests, local servers)
 //!   ca_file: ""                     # an extra CA (PEM) for a self-hosted server with a private CA
 //! ```
@@ -13,7 +13,7 @@
 use std::fmt;
 
 use ee_base::plat_core::config;
-use ee_lobby_api::{ConfigError, LobbyConfig, LobbySettings};
+use ee_lobby_api::{config::DEFAULT_SERVER, ConfigError, LobbyConfig, LobbySettings};
 
 /// The block's name in `config.yaml`.
 pub const BLOCK: &str = "lobby";
@@ -57,7 +57,7 @@ fn boolean(key: &'static str, value: &str) -> Result<bool, SettingsError> {
 pub fn config_from(mut get: impl FnMut(&str) -> Option<String>) -> Result<LobbyConfig, SettingsError> {
     let allow = get(ALLOW_INSECURE_LOOPBACK).unwrap_or_default();
     Ok(LobbyConfig {
-        server: get(SERVER).unwrap_or_default(),
+        server: get(SERVER).unwrap_or_else(|| DEFAULT_SERVER.to_owned()),
         allow_insecure_loopback: boolean(ALLOW_INSECURE_LOOPBACK, &allow)?,
         ca_file: get(CA_FILE).unwrap_or_default(),
     })
@@ -85,7 +85,7 @@ fn stored(key: &str) -> Option<String> {
 /// every missing setting, so the file shows them); a refused block is reported on stderr and gives LAN only.
 pub fn read() -> LobbySettings {
     if stored(SERVER).is_none() {
-        config::set_string(BLOCK.as_bytes(), SERVER.as_bytes(), b"");
+        config::set_string(BLOCK.as_bytes(), SERVER.as_bytes(), DEFAULT_SERVER.as_bytes());
     }
     if stored(ALLOW_INSECURE_LOOPBACK).is_none() {
         config::set_bool(BLOCK.as_bytes(), ALLOW_INSECURE_LOOPBACK.as_bytes(), false);
@@ -111,8 +111,14 @@ mod tests {
     }
 
     #[test]
-    fn missing_keys_are_lan_only() {
-        assert_eq!(from(&[]), Ok(lan_only()));
+    fn new_install_uses_the_cloudflare_lobby() {
+        assert_eq!(from(&[]).unwrap().server.unwrap().as_str(), "https://play.eenext.workers.dev/");
+        assert_eq!(from(&[(CA_FILE, "")]), LobbyConfig::default().settings().map_err(SettingsError::Config));
+    }
+
+    #[test]
+    fn explicit_empty_server_preserves_lan_only() {
+        assert_eq!(from(&[(SERVER, " ")]), Ok(lan_only()));
         assert_eq!(from(&[(SERVER, ""), (ALLOW_INSECURE_LOOPBACK, "false"), (CA_FILE, "")]), Ok(lan_only()));
     }
 
