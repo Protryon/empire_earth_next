@@ -8,6 +8,10 @@ Yellow's recorded income supports 35 grenadiers. With an idle barracks
 and 24 troops, it starts one while saving for WWI. This isolates the
 decision. The original 2v1 has not been replayed.
 
+The [Bronze funding tests](CLASSIC_DARK_FUNDING.md) follow the
+cost of this rule through a long defense. They compare five ways
+to limit replacements while saving for Dark.
+
 ## The standing order
 
 From Bronze through Industrial, the [land recruit rule](CLASSIC_LAND_RECRUITS.md)

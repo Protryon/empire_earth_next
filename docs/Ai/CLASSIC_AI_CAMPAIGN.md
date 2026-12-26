@@ -7,6 +7,12 @@ versions lost five. After five minutes the first affected armies
 had lost 30 fewer members but killed 19 fewer workers. After 30
 minutes they had taken 26 more structures and lost nearly every gun.
 
+In eight towns that stayed in Bronze, [reserving gold and iron for
+Dark](CLASSIC_DARK_FUNDING.md) let six advance but doubled losses
+from two to four. Those towns were already short of occupied mines
+ten minutes before requesting the advance. Keep replacing troops
+and test access to more metal.
+
 Classic can [equip a second waiting army](CLASSIC_SECOND_BATTERY.md)
 while the first two guns are in the field. Across 12 comparisons on
 three affected maps, the groups killed 119 workers in 30 minutes

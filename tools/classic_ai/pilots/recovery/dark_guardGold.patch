@@ -1,0 +1,12 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -994 +994,8 @@
+-            if live and live.producible and not live.obsolete and live.affordable
++            local save = false
++            if view.era == ERA.bronze and field >= 12 and memory.civ and memory.civ.advancing then
++                local share, goal = M.reserve_share(view, memory)
++                if share == 1000 and goal then
++                    save = (o.price.gold or 0) > 0 and stock.gold - o.price.gold < (goal.gold or 0)
++                end
++            end
++            if not save and live and live.producible and not live.obsolete and live.affordable

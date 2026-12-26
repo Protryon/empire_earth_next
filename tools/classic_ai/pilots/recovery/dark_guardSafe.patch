@@ -1,0 +1,34 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -956,0 +957,29 @@
++-- A field force of twelve buys time to save for Dark. Estimate
++-- the wait in units of recent income. Only hold a standing purchase
++-- if it would push back the arrival of the last required resource.
++local function delays_dark(view, memory, field, stock, price)
++    if view.era ~= ERA.bronze or field < 12 or view.threat_strength > 0
++            or not memory.civ or not memory.civ.advancing then
++        return false
++    end
++    local share, goal = M.reserve_share(view, memory)
++    if share ~= 1000 or not goal then return false end
++    local gap, rate = 0, 1
++    for _, r in ipairs(RES) do
++        local need = (goal[r] or 0) - stock[r]
++        if need > 0 then
++            local income = view.income[r] or 0
++            if income <= 0 then return false end
++            if need * rate > gap * income then gap, rate = need, income end
++        end
++    end
++    for _, r in ipairs(RES) do
++        local cost = price[r] or 0
++        if cost > 0 and (goal[r] or 0) > 0
++                and (goal[r] - stock[r] + cost) * rate > gap * (view.income[r] or 0) then
++            return true
++        end
++    end
++    return false
++end
++
+@@ -994,0 +1024 @@
++                and not delays_dark(view, memory, field, stock, o.price)
