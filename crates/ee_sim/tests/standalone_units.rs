@@ -784,6 +784,47 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
 }
 
 #[test]
+fn an_obstacle_is_retained_independently_of_collision_list_membership() {
+    for contact in [false, true] {
+        let (mut source, [actor, obstacle, _]) = complex_roster(false);
+        source.units_mut().get_mut(actor).unwrap().complex.blocking_unit = Some(obstacle);
+        assert!(UnitArchive::capture(&source).is_err());
+        source.units_mut().add_holder(obstacle).unwrap();
+        if contact {
+            let peer = source.units().key_of(obstacle).unwrap();
+            source.units_mut().get_mut(actor).unwrap().add_contact_head(peer);
+            source.units_mut().add_holder(obstacle).unwrap();
+        }
+        assert!(UnitArchive::capture_player(&source, seat()).is_err());
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let (mut dest, [walker, target, _]) = complex_roster(true);
+        assert_ne!(actor, walker);
+        for _ in 0..2 {
+            archive.restore(&mut dest).unwrap();
+            let unit = dest.units().get(walker).unwrap();
+            assert_eq!(unit.complex.blocking_unit, Some(target));
+            assert_eq!(unit.contacts().len(), usize::from(contact));
+            assert_eq!(dest.units().holders(target), Some(2 + u32::from(contact)));
+            assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        }
+        let (mut fresh, player, _, _) = content(true);
+        fresh.set_player(seat(), player);
+        archive.install(&mut fresh).unwrap();
+        assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+        if !contact {
+            // The single target precedes the empty contact-list count.
+            let end = bytes.len();
+            for bad in [1, 7] {
+                let mut malformed = bytes.clone();
+                malformed[end - 8..end - 4].copy_from_slice(&SavedUnitId::from_parts(seat(), bad).raw().to_le_bytes());
+                assert!(UnitArchive::decode(&malformed).is_err());
+            }
+        }
+    }
+}
+
+#[test]
 fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edge() {
     fn fixture(reverse: bool) -> (World, UnitId, [UnitId; 2]) {
         let (mut world, [_, actor]) = roster(reverse, true);
@@ -1009,6 +1050,64 @@ fn citizen_build_targets_preserve_slot_order_gaps_repeated_holders_and_shift() {
     assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
     source.units_mut().release_holder(b);
     assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn a_bomb_rebinds_its_projectile_motion_and_retains_the_launcher_once() {
+    use ee_sim::{
+        unit_ids::EEUnitActionID::kActionAdvance,
+        units::{pm, script},
+    };
+    const SHOT: ClassId = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    const LAUNCHER: ClassId = known::unit::INF10_SAS_EXPLOSIVE_EXPERT;
+    fn content_for_bomb(world: &mut World) {
+        let mut shot = UnitClass::new();
+        shot.fields.category = EEUnitCategory::kUnitCategoryBomb;
+        shot.fields.unit_type = SHOT;
+        shot.fields.is_complex = 1;
+        shot.fields.is_projectile = true;
+        shot.links.physics_model = Some(pm::Kind::Projectile);
+        let mut commands = Box::<script::Script>::default();
+        commands.actions.insert(kActionAdvance, Box::new(script::Action::new(kActionAdvance)));
+        shot.links.ai_script = Some(commands.install(world, b"bomb movement"));
+        world.unit_classes_mut().insert(SHOT, shot);
+        let mut launcher = UnitClass::new();
+        launcher.fields.unit_type = LAUNCHER;
+        launcher.fields.category = EEUnitCategory::kUnitCategoryLand;
+        world.unit_classes_mut().insert(LAUNCHER, launcher);
+    }
+
+    let (mut source, [shot, _, actor]) = complex_roster(false);
+    content_for_bomb(&mut source);
+    let action = script::class_action(&source, source.class(SHOT).unwrap(), kActionAdvance).unwrap();
+    let bomb = source.units_mut().get_mut(shot).unwrap();
+    bomb.unit.unit_class = Some(SHOT);
+    bomb.complex.command = Some(action);
+    bomb.complex.launcher_class = Some(LAUNCHER);
+    bomb.complex.flight_time = 48;
+    bomb.complex.owner = Some(actor);
+    source.units_mut().add_holder(actor).unwrap();
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+
+    let (mut dest, player, _, _) = content(true);
+    dest.set_player(seat(), player);
+    content_for_bomb(&mut dest);
+    dest.class_mut(SHOT).unwrap().links.physics_model = Some(pm::Kind::Missile);
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.units().is_empty());
+    dest.class_mut(SHOT).unwrap().links.physics_model = Some(pm::Kind::Projectile);
+    archive.install(&mut dest).unwrap();
+    let id = |seq| dest.units().id_by_saved(SavedUnitId::from_parts(seat(), seq)).unwrap();
+    let (shot, actor) = (id(1), id(3));
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        let bomb = &dest.units().get(shot).unwrap().complex;
+        assert_eq!(script::registered_command(&dest, bomb.command), Some(kActionAdvance));
+        assert_eq!((bomb.owner, bomb.launcher_class, bomb.flight_time), (Some(actor), Some(LAUNCHER), 48));
+        assert_eq!(dest.units().holders(actor), Some(2));
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
 }
 
 #[test]
@@ -1422,6 +1521,37 @@ fn check_dead_attacker(dying: bool) {
         bytes
     };
     assert_eq!(UnitArchive::decode(&retired(&source)).err(), Some("unretained retired attacker"));
+    let destination = || {
+        let (mut target, mut owner, _, upgrade) = content(true);
+        soldier_class(&mut target);
+        owner.objects.upgrades.resize(92, None);
+        owner.objects.upgrades[91] = Some(upgrade.unwrap());
+        target.set_player(seat(), owner);
+        terrain(&mut target);
+        target
+    };
+    if dying {
+        use ee_sim::{app::active::update_active_units, world::game_hooks::WorldStore};
+
+        // A unit removed during this batch can still be on Update
+        // (two holds) and Deactivate (one) even without a victim.
+        let mut bytes = b"EUDYEEUXEEU5".to_vec();
+        bytes.extend(UnitArchive::capture(&source).unwrap().encode().unwrap());
+        for word in [1, saved.raw(), 0, 1, saved.raw(), 1, saved.raw(), 1, saved.raw()] {
+            bytes.extend(word.to_le_bytes());
+        }
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut target = destination();
+        archive.install(&mut target).unwrap();
+        archive.restore(&mut target).unwrap();
+        let handle = UnitLookup::Live.resolve_in(&target, saved.raw());
+        assert_eq!(target.units().get_by_handle(handle).unwrap().reference_count, 3);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        let store = WorldStore::new(target);
+        store.update(|w| update_active_units(&store, w));
+        store.inspect(|w| assert!(UnitLookup::Live.resolve_in(w, saved.raw()).is_none()));
+    }
+
     source.units_mut().get_mut(victim).unwrap().complex.last_attacker = Some(soldier);
     source.units_mut().add_holder(soldier);
     source.units_mut().get_mut(soldier).unwrap().complex.is_commandable = true;
@@ -1433,12 +1563,7 @@ fn check_dead_attacker(dying: bool) {
     let bytes = retired(&source);
     let archive = UnitArchive::decode(&bytes).unwrap();
 
-    let (mut target, mut owner, _, upgrade) = content(true);
-    soldier_class(&mut target);
-    owner.objects.upgrades.resize(92, None);
-    owner.objects.upgrades[91] = Some(upgrade.unwrap());
-    target.set_player(seat(), owner);
-    terrain(&mut target);
+    let mut target = destination();
     archive.install(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
     let victim = SavedUnitId::from_parts(seat(), 2);

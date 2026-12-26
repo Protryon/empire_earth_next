@@ -18,8 +18,17 @@ use std::collections::BTreeSet;
 pub(super) struct Production {
     balance: [i32; 5],
     heroes: i32,
-    current: Option<Job>,
+    current: Option<(Job, Permission)>,
     queue: Vec<(Job, i32)>,
+}
+
+// A site already paid for can still be under construction after its
+// technology stops accepting new orders. The player's tree owns the bit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Permission {
+    Normal = 1,
+    ExistingSite = 2,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +135,15 @@ impl Job {
         self.flags & 16 != 0
     }
 
+    fn building(&self, world: &World) -> bool {
+        self.flags & 1 != 0
+            && !self.locked()
+            && self
+                .product
+                .and_then(|id| world.class(id))
+                .is_some_and(|unit| unit.fields.category == EEUnitCategory::kUnitCategoryBuilding)
+    }
+
     fn write(&self, file: &mut MemoryBuffer) -> fs::Result<()> {
         for value in [self.technology.raw(), ClassId::to_record(self.product), self.kind, self.duration] {
             file.write_i32(value)?;
@@ -181,14 +199,21 @@ impl Production {
         use crate::unit_ids::EEUnitCategory;
         // A citizen constructing a paid building carries its technology
         // in current_research. Its placement queue is stored separately.
-        category == EEUnitCategory::kUnitCategoryBuilding
-            || (category == EEUnitCategory::kUnitCategoryLandCitizen
-                && self.queue.is_empty()
-                && self.current.as_ref().is_some_and(|job| job.flags & 1 != 0))
+        match category {
+            EEUnitCategory::kUnitCategoryBuilding => !matches!(self.current, Some((_, Permission::ExistingSite))),
+            EEUnitCategory::kUnitCategoryLandCitizen => {
+                self.queue.is_empty()
+                    && self.current.as_ref().is_some_and(|(job, _)| job.flags & 1 != 0 && !job.locked())
+            }
+            _ => false,
+        }
     }
 
-    fn jobs(&self) -> impl Iterator<Item = &Job> {
-        self.current.iter().chain(self.queue.iter().map(|(job, _)| job))
+    fn jobs(&self) -> impl Iterator<Item = (&Job, Permission)> {
+        self.current
+            .iter()
+            .map(|(job, permission)| (job, *permission))
+            .chain(self.queue.iter().map(|(job, _)| (job, Permission::Normal)))
     }
 
     pub(super) fn collect_locks(
@@ -196,7 +221,7 @@ impl Production {
         owner: PlayerId,
         locks: &mut BTreeSet<(PlayerId, TechnologyId)>,
     ) -> Result<(), &'static str> {
-        for job in self.jobs().filter(|job| job.locked()) {
+        for (job, _) in self.jobs().filter(|(job, _)| job.locked()) {
             if !locks.insert((owner, job.technology)) {
                 return Err("duplicate exclusive research");
             }
@@ -216,10 +241,14 @@ impl Production {
             world.class(unit.unit.unit_class.ok_or("classless producer")?).ok_or("unknown producer")?.fields.unit_type;
         let resolve = |technology| {
             let (node, job) = Job::resolve(world, owner, kind, technology)?;
-            if world.tech().fields(node).is_allowed == job.locked() {
+            let permission = if world.tech().fields(node).is_allowed != job.locked() {
+                Permission::Normal
+            } else if job.building(world) {
+                Permission::ExistingSite
+            } else {
                 return Err("invalid paid production permission");
-            }
-            Ok(job)
+            };
+            Ok((job, permission))
         };
         let current = current.map(resolve).transpose()?;
         let mut queue = Vec::new();
@@ -227,7 +256,10 @@ impl Production {
             if !matches!(entry.flag, 0 | 1) {
                 return Err("invalid production flag");
             }
-            queue.push((resolve(entry.technology)?, entry.flag));
+            let (job, Permission::Normal) = resolve(entry.technology)? else {
+                return Err("unavailable queued building");
+            };
+            queue.push((job, entry.flag));
         }
         Ok(Some(Box::new(Self {
             balance: std::array::from_fn(|i| seat.saved.resource_caps[i + 2]),
@@ -237,7 +269,7 @@ impl Production {
         })))
     }
     pub(super) fn apply(&self, fields: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
-        if let Some(job) = &self.current {
+        if let Some((job, _)) = &self.current {
             fields.current_research = Some(job.technology);
         }
         fields.build_queue = self
@@ -251,9 +283,11 @@ impl Production {
             file.write_i32(value)?;
         }
         file.write_i32(self.heroes)?;
-        file.write_u8(u8::from(self.current.is_some()))?;
-        if let Some(job) = &self.current {
+        if let Some((job, permission)) = &self.current {
+            file.write_u8(*permission as u8)?;
             job.write(file)?;
+        } else {
+            file.write_u8(0)?;
         }
         file.write_u32(self.queue.len().try_into().map_err(|_| Error::Failed)?)?;
         for (job, flag) in &self.queue {
@@ -270,7 +304,8 @@ impl Production {
         let heroes = file.read_i32()?;
         let current = match file.read_u8()? {
             0 => None,
-            1 if !cleared => Some(Job::read(file)?),
+            1 if !cleared => Some((Job::read(file)?, Permission::Normal)),
+            2 if !cleared => Some((Job::read(file)?, Permission::ExistingSite)),
             _ => return Err(Error::Failed),
         };
         let mut queue = Vec::new();
@@ -302,7 +337,7 @@ impl UnitArchive {
             if jobs.balance != seat.saved.resource_caps[2..] || jobs.heroes != seat.fields.num_heroes_in_production {
                 return Err("production ledger mismatch");
             }
-            for saved in jobs.jobs() {
+            for (saved, permission) in jobs.jobs() {
                 let (node, live) = Job::resolve(world, owner, kind, saved.technology)?;
                 if &live != saved {
                     return Err("production definition mismatch");
@@ -311,8 +346,13 @@ impl UnitArchive {
                     if !locks.insert(node) {
                         return Err("shared production tree between seats");
                     }
-                } else if !world.tech().fields(node).is_allowed {
-                    return Err("production unavailable");
+                } else {
+                    let allowed = world.tech().fields(node).is_allowed;
+                    match permission {
+                        Permission::Normal if allowed => {}
+                        Permission::ExistingSite if !allowed && live.building(world) => {}
+                        _ => return Err("production permission mismatch"),
+                    }
                 }
             }
         }

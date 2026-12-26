@@ -201,7 +201,7 @@ impl UnitArchive {
             }
             if row.retired {
                 use crate::unit_ids::EEUnitCategory::{
-                    kUnitCategoryAmbient, kUnitCategoryProjectile, kUnitCategoryResource,
+                    kUnitCategoryAmbient, kUnitCategoryBomb, kUnitCategoryProjectile, kUnitCategoryResource,
                 };
                 let category = b.class.as_ref().ok_or("classless retired unit")?.category;
                 if row.tile.iter().any(|&v| u16::try_from(v).is_err()) {
@@ -209,7 +209,9 @@ impl UnitArchive {
                 }
                 let remains = row.remains();
                 match (category, &row.idle) {
-                    (kUnitCategoryProjectile, Some(idle)) if !idle.status.ghost && self.activity.deactivating(id) => {
+                    (kUnitCategoryProjectile | kUnitCategoryBomb, Some(idle))
+                        if !idle.status.ghost && self.activity.deactivating(id) =>
+                    {
                         // Deactivation owns a reference until the next list transfer.
                         continue;
                     }
@@ -221,8 +223,11 @@ impl UnitArchive {
                             && row.hit_points == 0
                             && ResourceType::from_saved(row.resource) == ResourceType::NONE => {}
                     _ if remains == Some(Remains::Fighter) => {
-                        // A victim may still name the dead attacker after
-                        // its removal from the arena's live index.
+                        // A dying combatant can leave the live index one
+                        // batch before its update and deactivation holds drain.
+                        if row.dying && self.activity.deactivating(id) {
+                            continue;
+                        }
                         fallen.insert(id);
                         continue;
                     }
@@ -236,8 +241,8 @@ impl UnitArchive {
         if ghosts.is_empty() && fallen.is_empty() {
             return Ok(());
         }
-        // Only a victim's last-attacker link can justify a fallen fighter.
-        // In particular a resource link or a fog image cannot stand in for it.
+        // After deactivation, only a victim's last-attacker link can
+        // justify a fallen fighter. A fog image alone is insufficient.
         for target in self.rows.values().filter_map(Row::last_attacker) {
             fallen.remove(&target);
             ghosts.remove(&target);
