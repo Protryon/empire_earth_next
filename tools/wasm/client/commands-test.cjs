@@ -45,6 +45,8 @@ async function play({start, test}) {
             for (const unit of owned(32, 480, 41)) {
                 const {bar, size} = unit.marks;
                 if (!(bar[2] > unit.pos[2] && size > 0)) throw Error("Missing unit bar tag or selection size");
+                const texture = unit.class === 41 ? "sha_capital_01t" : "sha_unitdefault_00t";
+                if (unit.shadow?.texture !== texture || !(unit.shadow.size > 0)) throw Error("Wrong starting shadow");
             }
             const clear = await preview("place", 1069, workers, [45, 51]);
             const blocked = await preview("place", 1069, workers, [48, 54]);

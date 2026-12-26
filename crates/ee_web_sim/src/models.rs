@@ -9,16 +9,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) fn stem(input: &[u8]) -> String {
+    let file = std::str::from_utf8(input)
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    file.strip_suffix(".sst").unwrap_or(&file).to_string()
+}
+
 pub fn names(files: &[Box<[u8]>], anim: usize) -> (String, String) {
-    fn stem(input: &[u8]) -> String {
-        let file = std::str::from_utf8(input)
-            .unwrap_or_default()
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        file.strip_suffix(".sst").unwrap_or(&file).to_string()
-    }
     let variant = |slot: usize, base: usize| {
         let value = files.get(slot).filter(|n| !n.is_empty()).unwrap_or(&files[base]);
         stem(value)

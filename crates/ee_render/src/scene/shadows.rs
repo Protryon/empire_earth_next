@@ -16,10 +16,7 @@ use crate::scene::mesh::MeshVertex;
 use crate::scene::quads::TexCoord;
 use ee_sim::geom::model_handle::ModelHandle;
 
-/// `kShadowHeight`: the shadows' lift over the ground (.rdata).
-const SHADOW_HEIGHT: f32 = 0.01;
-/// `kShadowFade`: a unit's shadow shrinks by this per unit of height (.rdata).
-const SHADOW_FADE: f32 = 0.1;
+use ee_base::texture::shadow::{unit_shadow_scale, CORNERS, SHADOW_HEIGHT, TRIANGLES};
 
 /// One placed object's shadow (`EERenderLists::mShadows2`: its texture key and `EERenderShadow`).
 #[derive(Clone, Copy, Debug)]
@@ -69,13 +66,12 @@ pub struct ShadowGround<'a> {
 pub fn create_shadow_model(x: &mut DrawList) -> DrawnModel {
     let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "StaticShadow", 1);
     x.model_reference(model);
-    let corners = [(-0.5, 0.5, 0.0, 0.0), (0.5, 0.5, 1.0, 0.0), (-0.5, -0.5, 0.0, 1.0), (0.5, -0.5, 1.0, 1.0)];
     let mut vertices = [MeshVertex::default(); 4];
-    for (v, &(px, py, u, w)) in vertices.iter_mut().zip(corners.iter()) {
+    for (v, &(px, py, u, w)) in vertices.iter_mut().zip(CORNERS.iter()) {
         v.point = Some(Ge3DPoint { x: px, y: py, z: 0.0 });
         v.coord = Some(TexCoord { u, v: w });
     }
-    x.store_mesh(model, &vertices, &[Some([0, 3, 1]), Some([0, 2, 3])]);
+    x.store_mesh(model, &vertices, &TRIANGLES.map(Some));
     x.material_ranges(model, 2, 4);
     x.model_normals(model);
     x.model_bounds(model);
@@ -133,14 +129,7 @@ fn draw_unit_shadows(
         t.m[0][3] = m[0][3];
         t.m[1][3] = m[1][3];
         t.m[2][3] = SHADOW_HEIGHT + u.ground_z;
-        let mut fade = 1.0 - (m[2][3] - u.ground_z) * SHADOW_FADE;
-        // `min(1.0f, theFade)` (the macro: `1 < fade ? 1 : fade`)
-        if 1.0 < fade {
-            fade = 1.0;
-        }
-        // a unit 10 or more units above the ground casts no shadow (a negative scale would mirror it)
-        if fade > 0.0 {
-            let scale = u.scale / u.class_scale * u.shadow_scale * fade;
+        if let Some(scale) = unit_shadow_scale(u.scale, u.class_scale, u.shadow_scale, m[2][3], u.ground_z) {
             let Some(model) = u.model else {
                 x.placed(quad, u.texture, &t, scale, u.opacity);
                 continue;

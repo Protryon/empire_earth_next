@@ -11,6 +11,9 @@ use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES as PARTS
 use std::sync::{Arc, OnceLock};
 
 pub const GRAPHIC_NAMES: usize = 32;
+/// After the base files and the animation pairs, the shadow model and texture.
+pub const SHADOW_MODEL: usize = 30;
+pub const SHADOW_TEXTURE: usize = 31;
 
 /// One row of the database table.
 pub struct GraphicDefinition {

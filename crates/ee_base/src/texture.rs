@@ -1,4 +1,6 @@
-//! Texture filtering shared by the native and streamed renderers.
+//! Texture primitives shared by the native and streamed renderers.
+pub mod shadow;
+
 /// `UMFloatToLong`: round to nearest, ties to even (x87 `fistp` / `lrintf` in the default mode). An unrepresentable
 /// value gives the x87 "integer indefinite", `i32::MIN` (x86-64 `lrintf` too; only garbage colours reach this).
 #[inline]

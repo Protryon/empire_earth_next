@@ -147,8 +147,19 @@ pub struct UnitMarks {
     pub object: bool,
 }
 
+/// The graphic's ground texture, its size and the unit class's base scale.
+/// Static objects use the square at its given size, without a heading or height fade.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Shadow {
+    pub texture: String,
+    pub size: f32,
+    pub class_scale: Option<f32>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Actor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<Shadow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marks: Option<UnitMarks>,
     pub id: u32,

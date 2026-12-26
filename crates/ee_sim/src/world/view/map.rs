@@ -53,10 +53,29 @@ impl<'t> MapView<'t> {
     pub fn visibility_words(&self) -> usize {
         self.map.words_per_tile()
     }
+    /// Static objects between two trees on the same diagonal omit their shadow.
+    pub fn object_shadow(&self, world: &crate::World, x: i64, y: i64) -> bool {
+        !tile_has_tree(world, self.tile(x - 1, y - 1)) || !tile_has_tree(world, self.tile(x + 1, y + 1))
+    }
     /// `GetTile(x, y)`: None off the map (the unsigned compare) or where the map has no tile
     pub fn tile(&self, x: i64, y: i64) -> Option<TileView<'t>> {
         self.map.tile(x, y).map(TileView::from_tile)
     }
+}
+
+/// `GetTileHasTree`: whether a unit on the tile (none off the map) is of a tree class.
+pub fn tile_has_tree(world: &crate::World, tile: Option<TileView<'_>>) -> bool {
+    let mut result = false;
+    if let Some(tile) = tile {
+        for unit in tile.units_in(world) {
+            if result {
+                break;
+            }
+            // a node of no unit: the C++ would read through NULL; the game's nodes always hold a unit
+            result = unit.and_then(|u| u.class_in(world)).is_some_and(|c| c.tree());
+        }
+    }
+    result
 }
 
 /// A map tile (`Tile`; its handle names the map and the tile's index in it).

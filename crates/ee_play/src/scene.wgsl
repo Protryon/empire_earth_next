@@ -16,6 +16,11 @@ struct Output {
     return o;
 }
 
+// Original soft shadows have alpha below the opaque model cutout.
+@fragment fn shadow(i: Output) -> @location(0) vec4<f32> {
+    return textureSample(picture, sampling, i.uv) * i.tint;
+}
+
 @fragment fn fs(i: Output) -> @location(0) vec4<f32> {
     let texel = textureSampleBias(picture, sampling, i.uv, levels.x);
     if (texel.a < 0.35) { discard; }

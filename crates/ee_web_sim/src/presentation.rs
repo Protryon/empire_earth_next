@@ -152,6 +152,24 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         let row = world.graphics().lookup(graphic);
         let scale = if is_complex { model.scale } else { view.stats().map_or(1., |s| s.scale()) };
         let resource = unit.unit.resource_type.stock_index();
+        let kind = world.class(class);
+        let shadow = kind.and_then(|c| {
+            let size = c.fields.shadow_scale;
+            if size <= 0. || unit.unit.hit_points <= 0 || c.fields.category == Category::kUnitCategorySubmergedNaval {
+                return None;
+            }
+            let file = &row?.definition.names[ee_sim::geom::graphic_store::SHADOW_TEXTURE];
+            if file.is_empty()
+                || !is_complex && !ee_sim::world::MapView::from_map(map).object_shadow(world, x.into(), y.into())
+            {
+                return None;
+            }
+            Some(ee_web_api::Shadow {
+                texture: crate::models::stem(file),
+                size,
+                class_scale: is_complex.then_some(c.fields.scale),
+            })
+        });
         let marks = if is_complex || resource >= 0 {
             use ee_base::math::types::Ge3DPoint;
             use ee_hud::unit_marks::{object_bar_point, unit_bar_point};
@@ -161,7 +179,6 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             } else {
                 object_bar_point(Ge3DPoint::new(pos[0], pos[1], pos[2]), tag, scale)
             };
-            let kind = world.class(class);
             Some(ee_web_api::UnitMarks {
                 bar: [anchor.x, anchor.y, anchor.z],
                 size: kind.map_or(0., |c| c.fields.selection_size),
@@ -227,6 +244,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             pos,
             yaw: model.location.yaw(),
             scale,
+            shadow,
             marks,
             frame: model.frame,
             action: unit.complex.current_physics_action,
