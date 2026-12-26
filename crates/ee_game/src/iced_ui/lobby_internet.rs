@@ -295,6 +295,7 @@ impl Assets {
         Assets { skin: LobbySkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
     }
 
+    #[cfg(not(target_os = "unknown"))]
     pub fn load() -> Result<Assets, String> {
         Ok(Assets { skin: LobbySkinAssets::load()?, fonts: LobbyFonts::installed() })
     }

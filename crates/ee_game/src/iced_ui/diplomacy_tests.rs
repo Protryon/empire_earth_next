@@ -134,6 +134,7 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
                 tributes: [100, 0, 0, 200, 0],
                 computer: None,
                 chosen: None,
+                default_name: false,
                 color: None,
             },
             OpponentRow {
@@ -148,6 +149,7 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
                 tributes: [0, 0, 0, 0, 0],
                 computer: None,
                 chosen: None,
+                default_name: false,
                 color: None,
             },
         ],
@@ -242,14 +244,30 @@ fn update_actions_dispatch_valid_diplomacy_events() {
     assert_eq!(d.update(Message::Cancel), Some(Action::Event(DiplomacyEvent::Cancel)));
 }
 
+/// A computer that the game named goes by its AI, also after another one is chosen in its menu. One with a name of its
+/// own keeps it, even if that is "Computer".
+#[test]
+fn only_a_computer_that_the_game_named_goes_by_its_ai() {
+    let snap = computer_snapshot(true);
+    let choice = |engine| Some(ComputerChoice { engine, difficulty: Some(2) });
+    let label = |name: &str, default_name, chosen| {
+        snap.name_label(&OpponentRow { name: name.into(), default_name, chosen, ..snap.rows[1].clone() })
+    };
+    let (classic, age_of_ai) = (choice(ComputerEngine::Classic), choice(ComputerEngine::Listed(1)));
+    assert_eq!(label("Počítač", true, classic), "Classic (Hard)");
+    assert_eq!(label("Počítač", true, age_of_ai), "Age of AI (Hard)");
+    assert_eq!(label("Computer", false, classic), "Computer (Hard)");
+    assert_eq!(label("Napoleon", false, classic), "Napoleon (Hard)");
+}
+
 /// port: the sample with Napoleon the classic computer at Medium, the menu's AIs (the classic at each difficulty, Age
 /// of AI at Hard), the changes allowed or not.
 fn computer_snapshot(computer_changes: bool) -> Snapshot {
     let mut snap = sample_snapshot(false);
     snap.difficulties = ["Easy", "Medium", "Hard"].map(String::from).to_vec();
     snap.computer_ais = vec![
-        ComputerAi { engine: ComputerEngine::Classic, name: None, difficulties: vec![0, 1, 2] },
-        ComputerAi { engine: ComputerEngine::Listed(1), name: Some("Age of AI".into()), difficulties: vec![2] },
+        ComputerAi { engine: ComputerEngine::Classic, name: "Classic".into(), difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: ComputerEngine::Listed(1), name: "Age of AI".into(), difficulties: vec![2] },
     ];
     snap.computer_changes = computer_changes;
     snap.rows[1].computer = Some(ComputerChoice { engine: ComputerEngine::Classic, difficulty: Some(1) });

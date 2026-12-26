@@ -80,7 +80,7 @@ fn selection_text(s: Option<u32>) -> String {
 /// The save's body: the game's save chunks (each written as WriteSaveGameChunks writes it) -> one line per chunk:
 /// its tag, length and hash. The header (the date, the time) is not written.
 pub fn save_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
-    let version = gc::persist_save::game_version(sim_world);
+    let version = ee_sim::save_versions::SaveVersion::CURRENT;
     for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);

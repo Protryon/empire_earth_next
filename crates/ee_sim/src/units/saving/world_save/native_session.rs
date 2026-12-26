@@ -5,6 +5,7 @@ use super::super::native_store::session_store;
 use super::{NativeSetup, Phase};
 use crate::{
     app::storm::StormSchedule,
+    ids::{NetSlot, PlayerId},
     scenario::round::{OfflineInputs, OfflineRound},
     units::tick_driver::offline::{Batch, MatchArchive, RestoredBatch, Scripts, Server, Step, Turn},
     world::game_hooks::WorldStore,
@@ -200,6 +201,29 @@ impl Drop for NativeSession {
 }
 
 impl NativeSetup {
+    /// Reattach both human controllers before the first batch of a two-seat
+    /// match. Ordinary offline loading restores only the host slot. Both
+    /// peers keep that same host as the scenario's local player, even when
+    /// the presentation follows the guest.
+    pub fn into_duel(mut self) -> Result<(NativeSession, [PlayerId; 2]), &'static str> {
+        let host = self.pending.seats.local;
+        let mut guest = None;
+        for (id, player) in self.world.players() {
+            if id == PlayerId::GAIA {
+                continue;
+            }
+            if !player.is_human() || player.rts.observer_mode || (id != host && guest.replace(id).is_some()) {
+                return Err("duel requires exactly two active human players");
+            }
+        }
+        let guest = guest.ok_or("missing duel opponent")?;
+        if self.world.player(host).is_none_or(|p| p.rts.slot != NetSlot::Host.raw()) {
+            return Err("missing duel host");
+        }
+        self.world.player_mut(guest).ok_or("missing duel guest")?.rts.slot = NetSlot::Client(0).raw();
+        Ok((self.into_session(Default::default())?, [host, guest]))
+    }
+
     /// Consume a candidate returned by NativeChunks::prepare. Pending
     /// effects replay once, before accepting the first command batch.
     /// Default inputs use the installed terrain, rules and population.

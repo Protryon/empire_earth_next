@@ -20,6 +20,8 @@ pub struct Options {
     pub no_human_defeat: bool,
     /// `--keep-human`: off
     pub human_out: bool,
+    /// Generate a headless starting position with two human controllers.
+    pub two_humans: bool,
     /// the JSON report ("" or "-": stdout)
     pub report: String,
     /// the EE-AI lines ("" stdout)
@@ -96,6 +98,7 @@ impl Default for Options {
             pt_rate: 40,
             no_human_defeat: true,
             human_out: true,
+            two_humans: false,
             report: String::new(),
             trace: String::new(),
             log: String::new(),
@@ -342,6 +345,7 @@ pub fn game_option(args: &[String], index: &mut usize, o: &mut Options, make_dir
         "--human-defeat" => o.no_human_defeat = false,
         "--no-human-defeat" => o.no_human_defeat = true,
         "--keep-human" => o.human_out = false,
+        "--two-humans" => o.two_humans = true,
         "--flare" => match seconds_player(a, &v) {
             Ok((ms, p)) => (o.flare_ms, o.flare_player) = (ms, p),
             Err(e) => return Taken::Bad(e),
@@ -374,6 +378,20 @@ pub fn game_option(args: &[String], index: &mut usize, o: &mut Options, make_dir
 }
 
 fn local_seat(o: &mut Options) -> Result<(), String> {
+    if o.two_humans {
+        if !o.local_ai.is_empty()
+            || !o.load_save.is_empty()
+            || !o.scenario.is_empty()
+            || !o.campaign.is_empty()
+            || !o.editor_script.is_empty()
+        {
+            return Err("--two-humans requires a new random map without a local AI".into());
+        }
+        // Reserve one opposing slot on the random map form. Assign both humans before creating the world.
+        o.computers = 1;
+        o.human_out = false;
+        o.no_human_defeat = false;
+    }
     if !o.opponent_civ.is_empty() && (o.local_ai.is_empty() || o.computers != 1) {
         return Err("--opponent-civ needs --local-ai and --ai 1".into());
     }
@@ -652,6 +670,7 @@ pub const USAGE: &str =
 own code without window, rendering or sound, as fast as the CPU allows, and writes a JSON report.
   --seed N               the start seed (default 2)
   --ai N                 computer opponents, 1..7 (default 2)
+  --two-humans           create a two-human opening for a lockstep game, without starting a computer player
   --local-ai NAME        play the local seat with this engine in a new random map, with normal defeat
   --opponent-civ NAME    fix the premade opponent civilization by file name with --local-ai and --ai 1
   --local-civ FILE       select a keyed .civ for --local-ai using the game's civilization budget
@@ -730,7 +749,7 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
   --games FILE           several games in a row in this process, one a line: the line's game options over the
                          command line's (# comments; \"...\" quotes). Game options: --seed --ai --map-size
                          --map-type --difficulty --lobby --engine --game-seconds --sample-seconds --wall-timeout
-                         --human-defeat --keep-human --flare --volcano --report --trace --log and
+                         --human-defeat --keep-human --two-humans --flare --volcano --report --trace --log and
                          --err FILE (the game's stderr), --out DIR (DIR/report.json, trace.txt, err.txt),
                          --id NAME (the markers' name). The rest (--set --cheats --personality --ai-trace
                          --pt-rate --autosave-ms --data --config --port-offset) holds for every game. stderr gets

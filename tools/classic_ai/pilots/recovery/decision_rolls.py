@@ -19,6 +19,7 @@ HOOKS = {"train": ("units.lua", recruit.LINE),
          "demand": ("econ.lua", "local function split_by_demand(view, memory)\n"),
          "build": ("build.lua", "function M.update(view, memory)\n"),
          "siege": ("militia.lua", "function M.counter_siege(view, memory)\n"),
+         "battery": ("siege.lua", "function M.battery(g, recs, view)\n"),
          "forest": ("resource.lua", "local function safer_tree(view, memory, unit, first, tx, ty)\n"),
          "march": ("army.lua", "    G.step(view, a, U.tree_work(view), classic_land, "
                    "classic_land and not TAC.opts.siege and SIEGE)\n"),
@@ -184,6 +185,10 @@ def alter(body, hook, time, n):
         print("classic_lua decision.roll draws=" .. table.concat(draws,","))
     end
 """ % (clock, time, n)
+    if hook == HOOKS["battery"][1]:
+        # Each group sees the same view on this update. Draw just once,
+        # even if several groups have siege equipment.
+        text = text.replace("memory.test_draw", "view.test_draw")
     return body.replace(hook.encode(), (hook+text).encode())
 
 

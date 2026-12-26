@@ -120,6 +120,7 @@ impl PostGameHost for FakePostGameHost {
 fn sample_texts(victory: bool) -> Texts {
     let p1 = PlayerStats {
         name: "Caesar".into(),
+        human: true,
         colour: [0.2, 0.45, 0.9],
         team: 1,
         result: 1,
@@ -133,6 +134,7 @@ fn sample_texts(victory: bool) -> Texts {
     };
     let p2 = PlayerStats {
         name: "Alexander".into(),
+        human: true,
         colour: [0.85, 0.2, 0.2],
         team: 2,
         result: 2,
@@ -776,4 +778,31 @@ fn signed_summary_bar_metrics_never_fill_or_award_star_for_negative_scores() {
     let losses = BarColumnRange { min: 0, max: 10, prefer_low: true };
     assert_eq!(losses.metrics(0), (0.0, true));
     assert_eq!(losses.metrics(10), (1.0, false));
+}
+
+#[test]
+fn a_computer_s_ai_difficulty_and_number_fit_the_name_column() {
+    theme::load_test_fonts();
+    let mut screen = PostGameScreen::new(Assets::synthetic(), sample_texts(true));
+    let (top, bottom) = player_row_y(0);
+    let whole = |screen: &PostGameScreen, size: Size| {
+        let tk = screen.text_layout(size);
+        let rect = theme::scale_frac_rect([0.0929, top, 0.2385, bottom], size);
+        let face = tk.font(screen.name_font(&tk, size), rect, 0.0).unwrap();
+        let player = &screen.texts.players[0];
+        face.measure(&(player.name.clone() + &player.team_label())) as f32 <= rect.width - 4.0
+    };
+    let small = Size::new(800.0, 600.0);
+    // the names of people alone keep the form's own font
+    let own = screen.font(Control::PlayerName(0));
+    assert_eq!(screen.name_font(&screen.text_layout(small), small), own);
+    for name in ["Classic (Medium) #1", "Age of AI (Hard) #2", "Age of AI (Medium) #12"] {
+        let player = &mut screen.texts.players[0];
+        (player.name, player.human, player.team) = (name.into(), false, 0);
+        assert!(whole(&screen, small), "{name}");
+        screen.texts.players[0].team = 2;
+        for size in [Size::new(1024.0, 768.0), Size::new(1280.0, 720.0), Size::new(1920.0, 1080.0)] {
+            assert!(whole(&screen, size), "{name} {size:?}");
+        }
+    }
 }

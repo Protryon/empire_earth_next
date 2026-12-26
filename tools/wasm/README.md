@@ -54,13 +54,38 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   control groups are kept with each game. Use **Single Player** and **Play Saved Game** to load one.
 - To play on another device or origin, select a game in **Play Saved Game** and press Ctrl+S
   to export. At the title screen, use **Single Player**, **Play Saved Game**, Ctrl+O to open
-  that file in the same build, or drop it on the title screen. The `.eeweb` file contains
+  that file, or drop it on the title screen. Updates can still load the game when the opening
+  is unchanged and Rust verifies the saved simulation state. The `.eeweb` file contains
   a browser checkpoint and input history. Opening it leaves existing browser saves intact.
 - Original textures load first. Enable 4x in Game Settings or the game menu to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
 - The rendering backend is shown in the pause menu. WebGPU is preferred and WebGL 2 is the
   fallback. Append `?renderer=gl` to force the fallback. Use HTTPS or loopback.
+
+## Play another browser
+
+Open [the hosted client](https://play.eenext.workers.dev/) in two browsers. Choose **Multiplayer** and
+enter your player names. One player hosts a game. The host and game names appear in the public list
+even for password-protected games. Share any password privately. The second player selects the game,
+joins and clicks **Ready**. The host then clicks **Start Game**.
+
+Both the game list and the staging room use the desktop Iced screens. The host can change the map
+and starting epoch. Changing either clears the guest's ready flag. There are 60 two-human starts.
+The relay orders both players' commands and compares their simulation checksums every six ticks.
+F3 pauses or resumes both players. Quitting or disconnecting ends the session. To concede, use
+**Resign**. These matches have no saves or reconnect. Desktop clients use a separate lobby.
+
+For local multiplayer, use Wrangler in place of `client.py serve` after building the client.
+The Python server only handles static files.
+
+```powershell
+npm.cmd ci --prefix tools/wasm --no-audit --no-fund
+tools/wasm/node_modules/.bin/wrangler.cmd dev --local --config tools/wasm/wrangler.jsonc --port 8795
+```
+
+Open [the local Worker](http://127.0.0.1:8795/) or test it from another terminal with
+`node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client`.
 
 ## Verify a build
 
@@ -80,25 +105,46 @@ transport and Prophet scenarios. Every batch must match on ticks, clock, inputs,
 checksum and outcome. Screenshots
 and generated data stay in `build/wasm-client`.
 Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
-maps and catalog together after changing data, scripts or the simulation format. A map build
+maps, duels and catalog together after changing data, scripts or the simulation format. A map build
 checks the generator binary, data, arguments, opening and trace hashes and reuses matching outputs.
 To update an older checkout, run one complete build to include the UI tables and all openings.
 
-## Static hosting
+## Continuous deployment
+
+The [GitHub workflow](../../.github/workflows/wasm.yml) builds changes to the game, data or browser tools on
+`rust`. A running build finishes before the newest queued one starts. The job builds the native map generator,
+both WASM modules and the full static site. It tests the lobby in workerd, runs the Chromium suite, plays a
+two-browser match through a local Worker and checks the deployment with a Wrangler dry run.
+The [asset fetcher](fetch_assets.py) downloads the browser subset of the project's pinned releases.
+It verifies SHA-256 digests even when restoring the cache. Run it once on a clean checkout, then pass
+`--data build/wasm-source` to `client.py build` to use the same inputs as the runner.
+
+Only `rust` can deploy through the `wasm-production` GitHub environment. Set its two secrets
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for the account that owns `play`.
+Use a dedicated token with Workers Scripts Edit access. Without credentials the workflow stops after
+the dry run. The publish step passes the credentials to Wrangler. [The live check](check_live.py)
+checks the lobby revision and compares the runtime, manifests and sample game data against the tested files.
+Run `python -I tools/wasm/check_live.py` from a checkout containing the published build to repeat it.
+
+## Cloudflare hosting
 
 Only `build/wasm-client/site` is served. Keep game data out of Git. The [Wrangler configuration](wrangler.jsonc)
-points to the built site. It contains no server script. The simulation, its Lua AI and the rendering
+serves static files directly. Only `/api/*` goes to the [lobby Worker](lobby/index.js).
+One SQLite Durable Object lists rooms for each build and another manages each game's WebSockets.
+The simulation, its Lua AI and the rendering
 all run on the player's computer. `verify` checks file types, asset hashes, referenced files and
 the [free static limits](https://developers.cloudflare.com/workers/platform/limits/) of 20,000 files and 25 MiB per file.
 [Static requests are free](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/).
-The hosting setup needs no R2 bucket. A deployment would distribute the installed game media.
+The lobby uses [Workers](https://developers.cloudflare.com/workers/platform/limits/) and
+[Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) quotas.
+The free plan has daily limits. No R2 bucket is needed. A deployment distributes the installed game media.
 Check distribution rights before publishing.
 
 The following local check uses Wrangler's dry run. It doesn't publish.
 
 ```powershell
-npm.cmd install --prefix build/wasm-tools/cloudflare --no-audit --no-fund --no-save wrangler@4.177.0
-build/wasm-tools/cloudflare/node_modules/.bin/wrangler.cmd deploy --dry-run --config tools/wasm/wrangler.jsonc --outdir build/wasm-client/dry-run
+npm.cmd ci --prefix tools/wasm --no-audit --no-fund
+tools/wasm/node_modules/.bin/wrangler.cmd deploy --dry-run --config tools/wasm/wrangler.jsonc --outdir build/wasm-client/dry-run
 ```
 
 Deploy the complete generated site as one version. The build records a revision of the runtime,

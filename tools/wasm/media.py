@@ -71,6 +71,27 @@ def epoch_names(data):
     return [strings[str(i)] for i in range(30145, 30160)]
 
 
+def lobby_pack(data, root):
+    """One lazy request for the installed lobby skin, outside the skirmish startup set."""
+    body = bytearray()
+    files = {}
+    for folder in ("Images", "Icons", "Skin"):
+        directory = data / "WONLobby Resources" / folder
+        for path in sorted(directory.iterdir(), key=lambda p: p.name.lower()):
+            if path.suffix.lower() in {".png", ".jpg"}:
+                name = f"{folder}/{path.name}".lower()
+                if name in files:
+                    raise ValueError(f"Ambiguous lobby image {name}")
+                blob = path.read_bytes()
+                files[name] = [len(body), len(blob)]
+                body.extend(blob)
+    name = hashlib.sha256(body).hexdigest() + ".pack"
+    target = root / name
+    if not target.exists() or target.stat().st_size != len(body):
+        target.write_bytes(body)
+    return dict(name=name, bytes=len(body), files=files)
+
+
 def build(data, high, site):
     db = data / "db"
     root = site / "assets"
@@ -115,7 +136,7 @@ def build(data, high, site):
     # UiDb::load compiles these same text tables for the native screens.
     tables = {name: (db / f"{name}.csv").read_text(encoding="utf-8")
               for name in ("dbuiforms", "dbuifonts", "dbuicontrols", "dbuicontrolevents")}
-    ui = dict(strings=strings, tables=tables)
+    ui = dict(strings=strings, tables=tables, lobby=lobby_pack(data, root))
     if "button3" in samples:
         ui["click"] = publish(root / "audio", samples["button3"])["sha256"]
     doc = dict(objects=objects, tech=tech, images=images, buttons=bindings, command_icons=command_icons, ui=ui)

@@ -35,10 +35,13 @@ MAPS = [
 OPPONENTS = {"ageofai": "Age of AI", "classic_lua": "Classic"}
 
 
-def settings(data):
+def settings(data, duel=False):
     epochs = media.epoch_names(data)
     for code, title, kind, seed in MAPS:
         for age, label in enumerate(epochs):
+            if duel:
+                yield dict(key=f"duel-{code}-{age}", title=title, kind=kind, seed=seed, age=age, epoch=label)
+                continue
             for difficulty in ("Medium", "Easy", "Hard"):
                 base = code if age == 0 and difficulty == "Medium" else f"{code}-{age}-{difficulty.lower()}"
                 for engine, opponent in OPPONENTS.items():
@@ -82,9 +85,10 @@ def scenarios(stage, exe, parts, choices):
     for index, item in enumerate(choices):
         folder = OUT / "maps" / item["key"]
         folder.mkdir(parents=True, exist_ok=True)
+        seats = (["--ai", "1", "--keep-human", "--human-defeat", "--seed", str(item["seed"]), "--engine", item["engine"]]
+                 if "engine" in item else ["--two-humans", "--seed", str(item["seed"])])
         args = [
-            "--ai", "1", "--keep-human", "--human-defeat", "--seed", str(item["seed"]), "--engine", item["engine"],
-            "--cheats", "none", "--difficulty", item["difficulty"], "--map-size", "Tiny", "--map-type", item["kind"],
+            *seats, "--cheats", "none", "--difficulty", item.get("difficulty", "Medium"), "--map-size", "Tiny", "--map-type", item["kind"],
             "--lobby", f"183=#{item['age']}", "--game-seconds", "6",
         ]
         save, trace = folder / "start.ees", folder / "full.txt"
@@ -139,19 +143,19 @@ def packs(data):
     return blocks
 
 
-def catalog(stage, url, exe):
+def catalog(stage, url, exe, generate):
     data = stage / "Data"
     if url != "./assets/" and (urlsplit(url).scheme != "https" or not url.endswith("/")):
         raise SystemExit("--assets needs an HTTPS directory URL ending in /")
-    maps = []
-    choices = list(settings(data))
-    parts = packs(data)
-    if exe is not None:
-        scenarios(stage, exe, parts, choices)
-    for item in choices:
-        blob = (OUT / "maps" / item["key"] / "start.ees").read_bytes()
-        maps.append(dict(**item, name=publish(blob, "ees"), bytes=len(blob)))
-    doc = dict(assets=url, maps=maps, parts=parts)
+    doc = dict(assets=url, parts=packs(data))
+    for group in ("maps", "duels"):
+        choices = list(settings(data, duel=group == "duels"))
+        if group in generate:
+            scenarios(stage, exe, doc["parts"], choices)
+        doc[group] = []
+        for item in choices:
+            blob = (OUT / "maps" / item["key"] / "start.ees").read_bytes()
+            doc[group].append(dict(**item, name=publish(blob, "ees"), bytes=len(blob)))
     (SITE / "match.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 
@@ -163,28 +167,37 @@ def compare_matches(data, exe):
     """Re-run exactly the browser orders against the same opening on native Rust."""
     for key in ("valley-0-easy.upgrades", "valley-5-easy.gates", "valley-12-easy.flight",
                 "valley-12-easy.transport", "valley-5-easy.prophet", "valley-0-easy", "valley"):
-        turns = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
-        save = OUT / "maps" / key.partition(".")[0] / "start.ees"
-        print(f"+ {exe} {data} {save}", flush=True)
-        with subprocess.Popen([exe, data, save], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as game:
-            try:
-                for index, turn in enumerate(turns):
-                    game.stdin.write(json.dumps(turn["request"]).encode() + b"\n")
-                    game.stdin.flush()
-                    reply = json.loads(game.stdout.readline())
-                    if "error" in reply:
-                        raise SystemExit(f"{key} turn {index}: {reply['error']}")
-                    frame = reply["frame"]
-                    for field in ("pt", "ms", "inputs", "checksum", "result"):
-                        if turn[field] != frame[field]:
-                            raise SystemExit(f"{key} turn {index} at PT {turn['pt']}, {field}: "
-                                             f"browser {turn[field]!r}, native {frame[field]!r}")
-            finally:
-                game.stdin.close()
-        if game.returncode:
-            raise SystemExit(f"Native worker failed ({game.returncode})")
-        end = turns[-1]["result"] or f"PT {turns[-1]['pt']}"
-        print(f"PASS {key} desktop/browser agreement for {len(turns)} samples through {end}", flush=True)
+        compare_trace(data, exe, key)
+    for seat in (0, 1):
+        compare_trace(data, exe, "duel-valley-0", seat)
+
+
+def compare_trace(data, exe, key, seat=None):
+    turns = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
+    save = OUT / "maps" / key.partition(".")[0] / "start.ees"
+    args = [exe, data, save] + ([] if seat is None else [str(seat)])
+    print("+", *args, flush=True)
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as game:
+        try:
+            for index, turn in enumerate(turns):
+                game.stdin.write(json.dumps(turn["request"]).encode() + b"\n")
+                game.stdin.flush()
+                reply = json.loads(game.stdout.readline())
+                if "error" in reply:
+                    raise SystemExit(f"{key} turn {index}: {reply['error']}")
+                frame = reply["frame"]
+                if seat is not None:
+                    turn["result"] = turn["results"][seat]
+                for field in ("pt", "ms", "inputs", "checksum", "result"):
+                    if turn[field] != frame[field]:
+                        raise SystemExit(f"{key} turn {index} at PT {turn['pt']}, {field}: "
+                                         f"browser {turn[field]!r}, native {frame[field]!r}")
+        finally:
+            game.stdin.close()
+    if game.returncode:
+        raise SystemExit(f"Native worker failed ({game.returncode})")
+    end = turns[-1]["result"] or f"PT {turns[-1]['pt']}"
+    print(f"PASS {key} desktop/browser agreement for {len(turns)} samples through {end}", flush=True)
 
 
 def server(port):
@@ -218,7 +231,7 @@ def main():
     parser.add_argument("--upscale", type=Path, help="optional Textures-4x directory")
     parser.add_argument("--data", default="open")
     parser.add_argument("--exe", type=Path, help="existing native ee-sim used for generating starts")
-    parser.add_argument("--only", nargs="+", choices=["worker", "maps", "catalog", "media", "page", "shell"])
+    parser.add_argument("--only", nargs="+", choices=["worker", "maps", "duels", "catalog", "media", "page", "shell"])
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.action == "build":
@@ -228,34 +241,34 @@ def main():
         ASSETS.mkdir(parents=True, exist_ok=True)
         # A partial build can populate missing files but must never write through a link.
         list(static_site.inventory(SITE))
-        parts = set(args.only or ("worker", "maps", "catalog", "media", "page", "shell"))
+        parts = set(args.only or ("worker", "maps", "duels", "catalog", "media", "page", "shell"))
         if "worker" in parts:
             build_worker()
-        if parts & {"maps", "catalog", "media"}:
+        if parts & {"maps", "duels", "catalog", "media"}:
             stage = sim.prepare(args.data, "web-client")
             exe = None
-            if "maps" in parts:
+            if parts & {"maps", "duels"}:
                 exe = args.exe
                 if exe is None:
                     probe.command("cargo", "build", "--locked", "-p", "ee_game", "--bin", "ee-sim")
                     exe = probe.cargo_target() / "debug" / ("ee-sim.exe" if os.name == "nt" else "ee-sim")
                 exe = exe.resolve(strict=True)
-            if parts & {"maps", "catalog"}:
-                catalog(stage, args.assets, exe)
+            if parts & {"maps", "duels", "catalog"}:
+                catalog(stage, args.assets, exe, parts)
             if "media" in parts:
                 data = stage / "Data"
                 media.build(data, media.upscale_dir(data, sim.main_checkout(), args.upscale), SITE)
         if "page" in parts:
             build_page()
         if "shell" in parts:
-            for name in ["index.html", "style.css", "host.js", "ui.js", "network.js", "saves.js", "worker.js", "_headers"]:
+            for name in ["index.html", "style.css", "host.js", "ui.js", "multiplayer.js", "network.js", "saves.js", "worker.js", "_headers"]:
                 shutil.copyfile(HERE / "client" / name, SITE / name)
             shutil.copyfile(HERE / "site/decode-worker.js", SITE / "decode-worker.js")
         print(SITE)
         complete = all((SITE / name).is_file() for name in static_site.SHELL)
         if complete:
             static_site.seal(SITE)
-        if not args.only or (complete and parts & {"maps", "catalog", "media"}):
+        if not args.only or (complete and parts & {"maps", "duels", "catalog", "media"}):
             static_site.verify(SITE, archive=True)
     elif args.action == "verify":
         verify()
@@ -265,7 +278,7 @@ def main():
             site.serve_forever()
     else:
         verify()
-        tests = [("worker", []), ("network", []), ("controls", []), ("commands", []),
+        tests = [("worker", []), ("duel", []), ("network", []), ("controls", []), ("commands", []),
                  ("age", []), ("save", []), ("setup", []), ("mobile", []), ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:
             tests.append(("maps", []))

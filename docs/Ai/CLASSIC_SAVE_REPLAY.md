@@ -329,3 +329,43 @@ for at, ms, seat, got in [(276000, 276180, 2, "15/0/0/0/0"),
     assert rows[0].startswith("EE-GAME 0 p0 start ") and rows.index(drop) < rows.index(sample)
 PY
 ```
+
+## Changing the other seat after a save
+
+An experiment about the defender can reveal a problem with the
+attacker. On map 2773 the defender sent five riders into a group
+of 29. The attackers destroyed a wall and lost track of the gap
+while fighting the riders. Replaying a different defense also
+changed which units reached the wall. We needed to test the
+attacker against the original five riders.
+
+[The local trial runner](../../tools/classic_ai/local_trial.py)
+now distinguishes two seats. `--control-seat` identifies the player
+whose scripts were changed when making the save. It defaults to
+`--candidate-seat`, the player to change in this trial. For example,
+keep a seat-two economy experiment and change only seat one's siege
+script. Use the same executable, data, working tree and logging
+options as the original duel. The trial directory must be new.
+
+```bash
+python3 -IB tools/classic_ai/local_trial.py "$trial" \
+    --exe "$exe" --source "$source" --at-ms "$requested_ms" \
+    --control-seat 2 --control "$saved_overlay" \
+    --candidate-seat 1 --candidate "$new_siege"
+```
+
+If the duel used a common `--incumbent`, pass it here too. The
+runner verifies the original seat and script hashes against the
+checkpoint. It checks the final manifest and both players' scripts
+before starting the simulation. A replacement must change the
+selected player and leave the other player unchanged. Shared AI
+files stay in place. An experiment with a private `lib/groups.lua`
+continues to use a seat-specific module.
+
+[Matched replay scoring](../../tools/classic_ai/pilots/recovery/replay_panel.py)
+checks the save against its uninterrupted control, then checks
+the scripts, events preceding the decision, random draws and
+observation clocks in each branch. A game that ends in victory
+can have a different end time. Both games must finish every
+requested observation window. A short time limit on just one
+branch still invalidates the comparison.

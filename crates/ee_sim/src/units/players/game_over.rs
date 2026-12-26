@@ -5,7 +5,7 @@
 use super::player_rest::{GameResult, ResultChange};
 use crate::app::teams_ffi;
 use crate::ids::{PlayerHandle, PlayerId, ScenarioManagerId};
-use crate::world::{PlayerView, WorldView};
+use crate::world::{PlayerView, UnitView, WorldView};
 use crate::World;
 use ee_data::known;
 
@@ -277,8 +277,15 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
         !super::player_views::land_building(&class)
             || (u.is_built()
                 && matches!(class.unit_type(), known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL)
-                && *train.get_or_insert_with(|| can_train(world, p)))
+                && (trains_citizen(&u) || *train.get_or_insert_with(|| can_train(world, p))))
     })
+}
+
+/// Whether a citizen is in production or queued here: it is paid for already, so it saves its player as surely as the
+/// price of a new one does.
+fn trains_citizen(u: &UnitView<'_>) -> bool {
+    let citizen = Some(known::tech::CITIZEN);
+    u.current_research() == citizen || (0..u.build_queue_len()).any(|i| u.build_queue_technology(i) == citizen)
 }
 
 /// The countdown's winning entry, sorted by time and then by player.

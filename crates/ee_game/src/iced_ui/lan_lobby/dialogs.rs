@@ -126,6 +126,7 @@ impl LanLobbyScreen {
 
         // Password input (subtle/transparent when empty, always probed for tests & password entry)
         let pw_field = text_input("", &f.password)
+            .secure(true)
             .on_input(Message::CreatePasswordChanged)
             .on_submit(Message::ConfirmCreateGame)
             .size(lbl_px)
@@ -135,7 +136,7 @@ impl LanLobbyScreen {
         layers.push(place_design(
             [470.0, 416.0, 639.0, 434.0],
             size,
-            ProbeWrap::new("lan_create_password", f.password.clone(), pw_field),
+            ProbeWrap::new("lan_create_password", String::new(), pw_field),
         ));
 
         // Bottom centered buttons (`OptionButtons.png`): Create Game / Cancel
@@ -202,11 +203,7 @@ impl LanLobbyScreen {
             .font(normal())
             .padding([2.0 * sy, 4.0 * sx])
             .style(browser::black_input_style);
-        layers.push(place_design(
-            input_rect,
-            size,
-            ProbeWrap::new("lan_join_password", self.join_password.clone(), field),
-        ));
+        layers.push(place_design(input_rect, size, ProbeWrap::new("lan_join_password", String::new(), field)));
 
         let ok_btn: Element<'_, Message, R> =
             self.option_button(t.ok.clone(), sx, sy).on_press(Message::ConfirmJoin).into();

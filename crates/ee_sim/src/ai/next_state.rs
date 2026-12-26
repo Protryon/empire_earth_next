@@ -112,6 +112,17 @@ impl LiveNext {
         objects.strategy.as_ref()
     }
 
+    /// A computer player's AI id (empty: none yet, or a human).
+    pub(crate) fn ai_of(player: &crate::world::Player) -> Vec<u8> {
+        let state = player.computer().and_then(|cp| Self::existing(&cp.objects));
+        state.map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn give_ai(player: &mut crate::world::Player, ai: &[u8]) {
+        Self::ensure_in(&mut player.computer_mut().expect("computer player").objects).apply(|s| s.ai = ai.to_vec());
+    }
+
     pub(super) fn existing_in(world: &crate::World, me: super::CpHandle) -> Option<&Self> {
         let (_, objects) = crate::cp::Selection::select_in(me, world).expect("registered computer player");
         Self::existing(objects)

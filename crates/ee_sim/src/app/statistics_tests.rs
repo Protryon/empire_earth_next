@@ -294,3 +294,58 @@ fn negative_military_score_stays_signed_and_sorts_below_zero() {
     let order: Vec<usize> = r.records.iter().map(|x| x.slot).collect();
     assert_eq!(order, vec![0, 2, 1]);
 }
+
+/// The computer's stored name comes from a game in another language; the mark, not the text, tells who gave it.
+#[test]
+fn the_history_shows_the_ai_of_a_computer_that_the_game_named() {
+    use crate::ai::next_state::LiveNext;
+    fn ai_name(id: &[u8]) -> Option<Vec<u8>> {
+        (id == b"ageofai").then(|| b"Age of AI".to_vec())
+    }
+    let mut world = crate::World::new();
+    world.shared.ai_name.set(ai_name).unwrap();
+    world.lobby_options.fields.difficulty = 1;
+    let seats: [(&[u8], bool, &[u8]); 5] = [
+        ("Počítač".as_bytes(), true, b"ageofai"),
+        (b"Napoleon", false, b"ageofai"),
+        (b"Computer", false, b"ageofai"),
+        (b"Computer", true, b"unlisted"),
+        (b"World", false, b""),
+    ];
+    let players: Vec<_> = (0u8..)
+        .zip(seats)
+        .map(|(slot, (name, default_name, ai))| {
+            let mut player = Box::new(crate::world::Player::new_computer());
+            player.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+            player.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
+            player.rts.slot = slot;
+            player.names.name = crate::wide_text::WideText::from_bytes(name);
+            let objects = &mut player.computer_mut().unwrap().objects;
+            objects.default_name = default_name;
+            objects.own_difficulty = (slot < 3).then_some(2);
+            LiveNext::give_ai(&mut player, ai);
+            Some(world.register_unplaced_player(player))
+        })
+        .collect();
+    let settings = ScoreSettings {
+        current: 0,
+        is_scenario: false,
+        starting_resources: [0; 5],
+        default_name: Some(b"Computer"),
+        recording: Default::default(),
+    };
+    let scores = ScoreSheet::capture(&world, &players, settings).calculate(&mut world);
+    let history =
+        scores.publish(&mut world, &players, ArchiveSettings { teams: [0; 16], recording: Default::default() });
+    let shown = |slot| {
+        let record = history.records.iter().find(|r| r.tail.slot == slot).unwrap();
+        (record.name.as_slice(), record.difficulty, record.suffix)
+    };
+    assert_eq!(shown(0), (&b"Age of AI"[..], Some(2), Some(1)));
+    assert_eq!(shown(1), (&b"Napoleon"[..], None, None));
+    assert_eq!(shown(2), (&b"Computer"[..], None, Some(2)), "a name without the mark stays, even this one");
+    assert_eq!(shown(3), (&b"Computer"[..], Some(1), Some(3)), "an AI without a name, at the game's difficulty");
+    for (&player, (name, ..)) in players.iter().zip(seats) {
+        assert_eq!(world.player_by_handle(player).unwrap().names.name.bytes(), name, "the stored name");
+    }
+}

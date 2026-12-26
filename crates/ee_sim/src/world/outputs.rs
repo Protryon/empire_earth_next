@@ -404,7 +404,7 @@ impl crate::World {
             return;
         };
         self.outputs.push(Output::WonderStarted {
-            player: player.names.name.bytes_vec(),
+            player: self.shared.shown_name(player),
             name_id: class.fields.name_string_id,
         });
     }

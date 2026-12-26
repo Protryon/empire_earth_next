@@ -15,7 +15,6 @@ pub mod fs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod input;
 /// The JPEG decoder (libjpeg 6b's, in Rust; moved from ee_won_gui).
-#[cfg(not(target_os = "unknown"))]
 pub mod jpeg;
 /// The low-level engine's named constants (input codes, error codes, file origins, music transitions).
 #[cfg(not(target_os = "unknown"))]

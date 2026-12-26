@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="theme-color" content="#101a22">
-    <title>Empire Earth · Skirmish</title>
+    <title>Empire Earth · The Art of Conquest</title>
     <link rel="stylesheet" href="style.css">
     <link rel="icon" href="data:,">
     <script type="module" src="host.js"></script>
@@ -12,6 +12,8 @@
 <body>
     <main id="lobby">
         <canvas id="front" tabindex="0" aria-label="Empire Earth"></canvas>
+        <input id="keyboard" aria-label="Game text entry" tabindex="-1" autocomplete="off"
+               autocapitalize="off" autocorrect="off" spellcheck="false">
         <div id="loading" class="panel">
             <progress id="progress" max="100"></progress>
             <p id="status" role="status">Loading Empire Earth…</p>

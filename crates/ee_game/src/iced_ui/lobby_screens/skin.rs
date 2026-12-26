@@ -10,7 +10,9 @@ mod combo;
 mod frames;
 mod panels;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_os = "unknown"))]
+use std::path::PathBuf;
 
 use ee_iced::{Element, ProbeWrap, Rgba, UiRenderer};
 use iced_core::layout::{self, Layout};

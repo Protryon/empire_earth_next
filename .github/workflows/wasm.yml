@@ -1,0 +1,165 @@
+name: WASM on Cloudflare
+on:
+  push:
+    branches: [rust]
+    paths:
+      - ".github/workflows/wasm.yml"
+      - ".cargo/**"
+      - "Cargo.*"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "data/**"
+      - "tools/wasm/**"
+      - "tools/fetch_posix.py"
+      - "tools/open_data.py"
+      - "tools/sim.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Let a running publish finish. Only the newest queued build needs to follow it.
+concurrency:
+  group: wasm-production
+  cancel-in-progress: false
+
+jobs:
+  credentials:
+    if: github.repository == 'Protryon/empire_earth_next' && github.ref == 'refs/heads/rust'
+    runs-on: ubuntu-24.04
+    environment:
+      name: wasm-production
+      deployment: false
+    outputs:
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      - id: mode
+        run: |
+          echo "publish=${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}" >> "$GITHUB_OUTPUT"
+
+  game:
+    needs: credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment:
+      name: wasm-production
+      url: https://play.eenext.workers.dev/
+      deployment: ${{ needs.credentials.outputs.publish == 'true' }}
+    env:
+      CARGO_BUILD_JOBS: "3"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "32"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER: tools/wasm/node_modules/.bin/wrangler
+      SDK_COMMIT: 8a318c8b9a41a21936328f0fdff3498d46b7b518
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tools/wasm/package-lock.json
+
+      - name: Native simulator and browser prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld pkg-config libasound2-dev mesa-vulkan-drivers libvulkan1
+          npm ci --prefix tools/wasm --no-audit --no-fund
+          node tools/wasm/node_modules/playwright-core/cli.js install --with-deps chromium --only-shell
+          rustup target add wasm32-unknown-unknown wasm32-unknown-emscripten
+
+      - name: Cache SDK, tools and data downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/wasm-downloads
+            build/wasm-tools/emsdk
+            toolchain/dl
+          key: wasm-tools-${{ runner.os }}-${{ env.SDK_COMMIT }}-${{ hashFiles('tools/wasm/fetch_assets.py', 'tools/fetch_posix.py') }}
+
+      - name: Install pinned WebAssembly tools
+        run: |
+          sdk=build/wasm-tools/emsdk
+          mkdir -p build/wasm-tools/bin
+          if [[ ! -d "$sdk/.git" ]]; then
+            git init -q "$sdk"
+            git -C "$sdk" fetch --depth 1 https://github.com/emscripten-core/emsdk.git "$SDK_COMMIT"
+            git -C "$sdk" checkout -q --detach "$SDK_COMMIT"
+          fi
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$SDK_COMMIT"
+          python -I "$sdk/emsdk.py" install 7.0.5
+          python -I "$sdk/emsdk.py" activate 7.0.5
+          file=wasm-bindgen-0.2.100-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.100/$file.tar.gz" -o build/bindgen.tgz
+          echo "63d6a38deb65bd7023c02bdf382ab66b0d2c0241c8582fd3413b5a808b8aeb5b  build/bindgen.tgz" | sha256sum -c -
+          tar -xzf build/bindgen.tgz --strip-components=1 -C build/wasm-tools/bin "$file/wasm-bindgen"
+          python -I tools/fetch_posix.py fonts
+
+      - name: Stage verified browser assets
+        run: python -I tools/wasm/fetch_assets.py
+
+      - name: Cache Rust dependencies and unchanged starts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            build/rust
+            build/client-target
+            build/wasm-client/maps
+          key: wasm-cargo-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: |
+            wasm-cargo-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+
+      - name: Build Rust, Lua, both WebAssembly modules and all openings
+        run: |
+          cargo build --release --locked -p ee_game --bin ee-sim
+          python -I tools/wasm/client.py build --exe build/rust/release/ee-sim --data "$PWD/build/wasm-source"
+
+      - name: Test lobby access, disconnects and synchronized turns in workerd
+        working-directory: tools/wasm
+        run: node node_modules/vitest/vitest.mjs run
+
+      - name: Test the complete site in Chromium
+        run: python -I tools/wasm/client.py test
+
+      - name: Play a two-browser game through the Cloudflare relay
+        run: |
+          "$WRANGLER" dev --config tools/wasm/wrangler.jsonc --local --ip 127.0.0.1 --port 8795 \
+            --no-show-interactive-dev-session --no-live-reload > build/worker.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl --fail --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8795/api/rooms -o /dev/null || {
+            tail -n 30 build/worker.log
+            exit 1
+          }
+          node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client
+
+      - name: Check the deployment bundle
+        run: |
+          "$WRANGLER" deploy --config tools/wasm/wrangler.jsonc --dry-run --strict --outdir build/wasm-client/dry-run
+          python -I tools/wasm/client.py verify
+
+      - name: Report a build without production credentials
+        if: needs.credentials.outputs.publish != 'true'
+        run: echo "::warning::Build and dry run only. Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in wasm-production to publish."
+
+      - name: Publish to Cloudflare
+        if: needs.credentials.outputs.publish == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          "$WRANGLER" deploy --config tools/wasm/wrangler.jsonc --strict --keep-vars --message "rust $GITHUB_SHA"
+
+      - name: Verify the live deployment
+        if: needs.credentials.outputs.publish == 'true'
+        run: python -I tools/wasm/check_live.py

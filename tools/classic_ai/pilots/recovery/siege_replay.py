@@ -18,27 +18,29 @@ MODULE, HOOK = rolls.HOOKS["siege"]
 EVENTS = frozenset(("next.cmd", "next.print", "hit", "deposit", "unit.death", "building.lost"))
 
 
-def module(arms, src, policy, seat, start, count):
+def module(arms, src, policy, seat, start, count, *, decision="siege"):
     if not policy.isalnum() or not policy.isascii():
         raise ValueError("invalid policy name")
     directory = arms / f"rng{policy}00"
     if not directory.is_dir():
         raise ValueError("unknown policy")
-    file = directory / MODULE
-    contents = file.read_bytes() if file.is_file() else rolls.source(src, seat, MODULE)
+    name, hook = rolls.HOOKS[decision]
+    file = directory / name
+    contents = file.read_bytes() if file.is_file() else rolls.source(src, seat, name)
     if count:
-        return f"{policy}At{start}R{count}", rolls.alter(contents, HOOK, start, count)
+        return f"{policy}At{start}R{count}", rolls.alter(contents, hook, start, count)
     return policy, contents
 
 
-def prepare(arms, src, policy, seat, start, count):
+def prepare(arms, src, policy, seat, start, count, *, decision="siege"):
     """Use the same policy directory for the replay and its full-game check."""
-    arm, contents = module(arms, src, policy, seat, start, count)
-    data = {MODULE: contents}
+    arm, contents = module(arms, src, policy, seat, start, count, decision=decision)
+    name, _ = rolls.HOOKS[decision]
+    data = {name: contents}
     # A full game needs the control's other overlays too, such as the
-    # Copper marker. Only the militia script may change after loading.
+    # Copper marker. Only the selected script may change after loading.
     for path in (arms / f"rng{policy}00").glob("*.lua"):
-        if path.name != MODULE:
+        if path.name != name:
             data[path.name] = path.read_bytes()
             if data[path.name] != rolls.source(src, seat, path.name):
                 raise ValueError(f"unexpected change in {path.name}")
@@ -108,11 +110,11 @@ def outcome(lines, seat, start, end, gun, prices):
                                          "enemy_military", "enemy_guns", "enemy_sites", "enemy_citizens")})
 
 
-def check_modules(src, run, seat, code):
+def check_modules(src, run, seat, code, *, decision="siege"):
     for player in (1, 2):
         expected = rolls.cf.audit.verified_modules(src / "scripts", player)
         if player == seat:
-            expected[MODULE] = sha256(code).hexdigest()
+            expected[rolls.HOOKS[decision][0]] = sha256(code).hexdigest()
         if rolls.cf.audit.verified_modules(run / "scripts", player) != expected:
             raise ValueError("unexpected script change")
 

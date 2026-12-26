@@ -437,7 +437,7 @@ impl GameResult {
         let announcement = {
             // Like the original name lookup, only installed slots supply names.
             let installed = world.player_id_of_addr(player).and_then(|id| world.player(id));
-            let name = installed.map(|p| p.names.name.bytes_vec()).unwrap_or_default();
+            let name = installed.map(|p| world.shared.shown_name(p)).unwrap_or_default();
             if pl.is_human() {
                 name
             } else {

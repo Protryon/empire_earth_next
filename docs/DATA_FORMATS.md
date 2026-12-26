@@ -2689,7 +2689,7 @@ and the scenario editor's lists, `EEGameState::Create`, `EERandomMap`, `EEToHitT
 
 (`unit_limit` and `wonders_for_victory` are block mappings in the file.) `defeat_without_recovery` (new) defeats a
 player who cannot come back: no citizens, no other mobile units, and no finished town centre or capitol with a
-citizen's cost in stock, whatever other buildings are left. `false` keeps the original rule (every vital unit and finished vital building gone,
+citizen in production or queued, or a citizen's cost in stock, whatever other buildings are left. `false` keeps the original rule (every vital unit and finished vital building gone,
 `EEPlayer::mEndOfGameCount`). Scenarios keep the original rule. The counts of the lists replace the
 original's limits (map size < 6, speed < 4, difficulty < 3); an out-of-range option falls back to the default entry
 (difficulty: the first). The damage table by difficulty is computed at the lookup (the scale x the base table) instead

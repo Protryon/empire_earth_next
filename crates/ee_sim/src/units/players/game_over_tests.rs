@@ -260,6 +260,62 @@ fn recovery_uses_the_citizen_price_without_spending_the_players_resources() {
 }
 
 #[test]
+fn a_paid_citizen_in_training_keeps_a_player_without_food_in_the_game() {
+    let mut world = game();
+    let tech = world.tech_mut();
+    let global = tech.global_tree();
+    tech.grow_epochs(global, 1);
+    let tree = tech.create_player_tree();
+    tech.grow_epochs(tree, 1);
+    let epoch = tech.tree_fields(tree).epochs()[0];
+    let node = tech.new_node(false);
+    let data = tech.new_data();
+    tech.fields_mut(node).tree = Some(tree);
+    tech.fields_mut(node).data = Some(data);
+    let row = tech.data_mut(data).unwrap();
+    row.fields.id = known::tech::CITIZEN;
+    row.fields.costs = [0, 0, 0, 15, 0, 0, 0];
+    tech.index_database_node(epoch, 0, node);
+    let p = seat(&mut world, 1);
+    p.objects.technologies = Some(tree);
+    p.saved.resource_caps[3] = 14;
+    let class_id = ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.unit_type = known::unit::B_CAPITOL;
+    class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+    class.fields.is_vital = true;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    unit.unit.hit_points = 1;
+    unit.unit.unit_class = Some(class_id);
+    unit.complex.is_built = true;
+    let (capitol, handle) = world.units_mut().insert(unit, true);
+    world.units_mut().get_mut(capitol).unwrap().unit.complex_unit = Some(capitol);
+    seat(&mut world, 1).objects.first_unit = Some(handle);
+    let mut recovers = |current, queue: &[crate::ids::TechnologyId], is_built| {
+        let complex = &mut world.units_mut().get_mut(capitol).unwrap().complex;
+        complex.current_research = current;
+        complex.build_queue = queue.iter().map(|&t| crate::units::cu_records::production_entry(t, 0)).collect();
+        complex.is_built = is_built;
+        can_recover(&world, player(&world, id(1)).unwrap())
+    };
+    let citizen = known::tech::CITIZEN;
+    let other = crate::ids::TechnologyId::new(citizen.raw() + 1);
+    assert!(!recovers(None, &[], true), "nothing paid for and no food for a citizen");
+    assert!(recovers(Some(citizen), &[], true), "a citizen in production");
+    assert!(!recovers(Some(other), &[other], true), "only another unit");
+    assert!(recovers(Some(other), &[other, citizen], true), "a queued citizen");
+    assert!(!recovers(Some(citizen), &[citizen], false), "an unfinished capitol trains nobody");
+    assert!(recovers(Some(citizen), &[], true));
+    let mut data = world.data.as_ref().clone();
+    data.rules.game_options.defeat_without_recovery = true;
+    world.install_data(data.into());
+    finish(&mut VictoryCheck::new(input()), &mut world);
+    assert_ne!(seat(&mut world, 1).saved.game_result, LOST as u32);
+}
+
+#[test]
 fn the_winning_wonder_is_the_counts_by_time_then_player() {
     let mut world = game();
     teams_ffi::clear_in(&mut world);

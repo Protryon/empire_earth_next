@@ -15,10 +15,7 @@ use ee_sim::save_versions::{SaveFeature, SaveVersion};
 /// The records (ee_sim app options_fields.rs: the world's views read them too).
 pub use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
-/// Stock game-wide population limits for settings and network lobbies that run
-/// before the world's rules are loaded. Keep in sync with dbworld rows 26 and 27.
-pub const DEFAULT_UNIT_LIMIT: u32 = 2_000;
-pub const MAX_UNIT_LIMIT: u32 = 5_000;
+pub use ee_data::player::{DEFAULT_UNIT_LIMIT, MAX_UNIT_LIMIT};
 
 /// The colour each lobby slot starts with. Colour 9 appears twice, as in the original's table.
 pub const DEFAULT_PLAYER_COLORS: [i32; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15];

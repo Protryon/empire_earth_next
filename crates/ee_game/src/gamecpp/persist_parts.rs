@@ -251,6 +251,12 @@ fn load_player(
             }
         });
     }
+    if version.has(SaveFeature::DefaultNames) {
+        let default_name = file.read_bool()?;
+        if let Some(cp) = sim_world.player_by_handle_mut(cp.player_handle()).and_then(|p| p.computer_mut()) {
+            cp.objects.default_name = default_name;
+        }
+    }
     Ok(StagedPlayer { player, script })
 }
 
@@ -314,15 +320,13 @@ pub(super) fn save_players(
             bytes
         };
         write_block(file, &bytes)?;
-        // port: the computer's own difficulty (Load: from 0.286)
-        let own = {
-            let world = &*sim_world;
-            world
-                .player_by_handle(cp.player_handle())
-                .and_then(|p| p.computer())
-                .and_then(|cp| cp.objects.own_difficulty)
-        };
+        // port: the computer's own difficulty (Load: from 0.286), and whether the game named it (from 0.305)
+        let objects = sim_world.player_by_handle(cp.player_handle()).and_then(|p| p.computer()).map(|cp| &cp.objects);
+        let (own, default_name) = objects.map_or((None, false), |o| (o.own_difficulty, o.default_name));
         file.write_u8(own.unwrap_or(PP_NO_DIFFICULTY))?;
+        if version.has(SaveFeature::DefaultNames) {
+            file.write_bool(default_name)?;
+        }
     }
     Ok(())
 }

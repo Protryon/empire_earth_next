@@ -73,6 +73,8 @@ pub struct NativeComputer {
     pub units: Option<Box<[u8]>>,
     /// From 0.286, the seat may override the match difficulty.
     pub own_difficulty: Option<u8>,
+    /// From 0.305: the game named this player.
+    pub default_name: bool,
 }
 
 struct Pending {
@@ -213,6 +215,7 @@ impl NativeComputer {
         } else {
             None
         };
+        let default_name = version.has(SaveFeature::DefaultNames) && file.flag()?;
         *bytes = file.0;
         Ok(Self {
             fields,
@@ -224,6 +227,7 @@ impl NativeComputer {
             strategy_len,
             units,
             own_difficulty,
+            default_name,
         })
     }
 }
@@ -289,6 +293,15 @@ mod tests {
             let mut input = saved.as_slice();
             let loaded = NativeComputer::read(&mut input, SaveVersion::minor(minor), sim_world).unwrap();
             assert_eq!(loaded.own_difficulty, expected);
+            assert!(!loaded.default_name);
+            assert_eq!(input, &[99]);
+        }
+        for default_name in [false, true] {
+            let mut saved = data[..data.len() - 1].to_vec();
+            saved.extend([u8::MAX, default_name.into(), 99]);
+            let mut input = saved.as_slice();
+            let loaded = NativeComputer::read(&mut input, SaveVersion::CURRENT, sim_world).unwrap();
+            assert_eq!((loaded.own_difficulty, loaded.default_name), (None, default_name));
             assert_eq!(input, &[99]);
         }
         // After 0.292 an unsampled controller may still carry just EENU.
