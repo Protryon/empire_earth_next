@@ -32,6 +32,7 @@ pub struct Camera {
     pub size: Point,
     pub focus: World,
     pub zoom: f32,
+    min_zoom: f32,
     pub angle: f32,
     sin: f32,
     cos: f32,
@@ -41,11 +42,22 @@ impl Default for Camera {
     fn default() -> Self {
         let angle = FRAC_PI_4;
         let (sin, cos) = angle.sin_cos();
-        Self { size: [1024., 600.], focus: [0.; 3], zoom: 82., angle, sin, cos }
+        Self { size: [1024., 600.], focus: [0.; 3], zoom: 82., min_zoom: 22., angle, sin, cos }
     }
 }
 
 impl Camera {
+    /// Scale the original field of view. Projection uses pixels per tile,
+    /// so twice the visible distance is half as many pixels per tile.
+    pub fn maximum_zoom_out(&mut self, percent: u32) {
+        self.min_zoom = 44. * 100. / percent.clamp(100, 300) as f32;
+        self.set_zoom(self.zoom);
+    }
+
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom.clamp(self.min_zoom, 210.);
+    }
+
     pub fn turn(&mut self, radians: f32) {
         self.angle += radians;
         (self.sin, self.cos) = self.angle.sin_cos();
@@ -117,7 +129,7 @@ impl Camera {
 
     pub fn wheel(&mut self, terrain: &Terrain, p: Point, steps: f32) {
         let before = self.pick(terrain, p);
-        self.zoom = (self.zoom * (steps * 0.16).exp()).clamp(22., 210.);
+        self.set_zoom(self.zoom * (steps * 0.16).exp());
         let after = self.pick(terrain, p);
         self.jump(terrain, [self.focus[0] + before[0] - after[0], self.focus[1] + before[1] - after[1]]);
     }
@@ -126,6 +138,23 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn zoom_out_preference_limits_wheel_and_restored_zoom() {
+        let terrain = Terrain { side: 32, ground: vec![0; 1024], height: vec![0.; 1024] };
+        let mut c = Camera::default();
+        for percent in [100, 200, 300] {
+            c.maximum_zoom_out(percent);
+            c.wheel(&terrain, [512., 300.], -100.);
+            assert_eq!(c.zoom, 4400. / percent as f32);
+            c.wheel(&terrain, [512., 300.], 100.);
+            assert_eq!(c.zoom, 210.);
+            c.set_zoom(1.);
+            assert_eq!(c.zoom, 4400. / percent as f32);
+        }
+        c.maximum_zoom_out(100);
+        assert_eq!(c.zoom, 44.);
+    }
+
     #[test]
     fn pointer_stays_on_the_same_tile_through_zoom_and_rotation() {
         let terrain = Terrain { side: 32, ground: vec![0; 1024], height: vec![0.25; 1024] };

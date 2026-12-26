@@ -148,11 +148,34 @@ impl Game {
     fn advance(&mut self, ticks: u8, batches: &[(PlayerId, &[Order])]) -> Result<Vec<String>, String> {
         let mut notes = Vec::new();
         let mut packets = Vec::new();
+        let mut next_speed = None;
         // Both copies resolve the same commands against the same pre-turn
         // world. Neither an order nor the viewing perspective can set its sender.
         for &(player, orders) in batches {
             for order in orders {
                 self.sequence = self.sequence % 254 + 1;
+                if matches!(order.kind.as_str(), "speed-up" | "speed-down") {
+                    // The operating system clock continues at 40 Hz. Only a verified simulation
+                    // message changes the game clock. Never accept speed edits from a relay peer.
+                    if self.duel.is_none() {
+                        self.session.inspect(|world| {
+                            use ee_sim::netmsg::bodies::GameSpeed;
+                            if world.game_options.fields.lock_speed {
+                                return;
+                            }
+                            let speed = next_speed.unwrap_or_else(|| GameSpeed::current(world));
+                            let next = GameSpeed::key(world, speed, order.kind == "speed-up");
+                            if let Ok(commands) = orders::Packet::speed(world, player, next, self.sequence) {
+                                packets.extend(commands);
+                                next_speed = Some(next);
+                                if next != speed {
+                                    notes.push(GameSpeed::notice(next));
+                                }
+                            }
+                        });
+                    }
+                    continue;
+                }
                 match self.session.inspect(|world| orders::encode(world, player, order, self.sequence)) {
                     Ok(commands) => packets.extend(commands),
                     Err(note) if player == self.viewer => notes.push(note.to_string()),

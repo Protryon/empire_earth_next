@@ -86,6 +86,32 @@ impl GameSpeed {
         (record.message_type == Kind::GameSpeed).then(|| Self(record.f32(1)))
     }
 
+    /// The rate driving the clock, including a changed rate in an offline game.
+    pub fn current(world: &crate::World) -> f32 {
+        world.standalone_speed().unwrap_or(world.rts_record.game_speed)
+    }
+
+    /// Both HUDs step toward the corresponding end of the installed speed table.
+    pub fn step(current: f32, faster: bool, step: f32, limit: f32) -> f32 {
+        if faster && current + step <= limit {
+            current + step
+        } else if !faster && current - step >= limit {
+            current - step
+        } else {
+            current
+        }
+    }
+
+    pub fn key(world: &crate::World, current: f32, faster: bool) -> f32 {
+        use ee_data::world_constants::EEWorldConstant::kWorldGameSpeedStep;
+        let step = world.data.entry(kWorldGameSpeedStep as u32).float_value;
+        Self::step(current, faster, step, Self::range(&world.data)[usize::from(faster)])
+    }
+
+    pub fn notice(speed: f32) -> String {
+        format!("Game speed: {speed:.1}x")
+    }
+
     /// The lowest and the highest speed of the players' speed keys: the world table's range, whose end is the rules'
     /// last speed when they have any.
     pub fn range(data: &ee_data::tables::SimulationData) -> [f32; 2] {

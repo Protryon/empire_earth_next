@@ -107,6 +107,10 @@ impl Client {
         self.game.camera.pan(&self.game.terrain, x, y);
         self.game.dirty = true;
     }
+    pub fn zoom_limit(&mut self, percent: u32) {
+        self.game.camera.maximum_zoom_out(percent);
+        self.game.dirty = true;
+    }
     pub fn zoom(&mut self, x: f32, y: f32, steps: f32) {
         self.game.camera.wheel(&self.game.terrain, [x, y], steps);
         self.game.dirty = true;

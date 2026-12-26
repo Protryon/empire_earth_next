@@ -36,7 +36,7 @@ impl Game {
         let Ok(view) = serde_json::from_str::<View>(saved) else { return false };
         let side = self.terrain.side as f32;
         if !view.focus.iter().all(|x| (0.0..=side).contains(x))
-            || !(22.0..=210.0).contains(&view.zoom)
+            || !(44. / 3.0..=210.0).contains(&view.zoom)
             || !view.angle.is_finite()
         {
             return false;
@@ -57,7 +57,7 @@ impl Game {
         self.follow = view.follow.filter(|id| self.selected.contains(id));
         self.show_health = view.health;
         self.camera.turn(view.angle - self.camera.angle);
-        self.camera.zoom = view.zoom;
+        self.camera.set_zoom(view.zoom);
         self.camera.jump(&self.terrain, view.focus);
         self.dirty = true;
         true

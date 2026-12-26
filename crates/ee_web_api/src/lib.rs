@@ -169,6 +169,10 @@ pub struct Frame {
     pub shortcuts: Shortcuts,
     pub pt: u32,
     pub ms: i32,
+    #[serde(default)]
+    pub speed: f32,
+    #[serde(default)]
+    pub speed_locked: bool,
     pub checksum: u32,
     pub inputs: u32,
     pub local: u8,

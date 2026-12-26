@@ -459,6 +459,12 @@ impl Game {
     }
 
     pub fn action(&mut self, action: &str, value: u32, mods: Modifiers) {
+        if matches!(action, "speed-up" | "speed-down") {
+            if !self.frame.speed_locked && self.frame.result.is_empty() && self.orders.len() < 64 {
+                self.orders.push(Order { kind: action.to_owned(), ..Default::default() });
+            }
+            return;
+        }
         if action == "turn-gate" && self.intent == "gate" {
             self.gate_direction = self.gate_direction % 4 + 1;
             self.dirty = true;

@@ -243,6 +243,8 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         choices,
         abilities,
         local: local.raw(),
+        speed: ee_sim::netmsg::bodies::GameSpeed::current(world),
+        speed_locked: world.game_options.fields.lock_speed,
         actors,
         cargo,
         players: seats(world, local),

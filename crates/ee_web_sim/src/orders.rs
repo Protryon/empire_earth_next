@@ -26,6 +26,20 @@ impl Packet {
         Self { slot, kind, fast, fields: [0; EE_NETMSG_RECORD_BYTES], list: Vec::new() }
     }
 
+    // Commands with no unit target also need the sender's fast-selection id.
+    fn player(slot: u8, command: Command, sequence: u8) -> Result<Vec<Self>, &'static str> {
+        let fields = command.fixed_fields().ok_or("Invalid order fields")?;
+        Ok(vec![
+            Self::new(slot, Kind::UnselectAllUnits, sequence),
+            Self { fields, ..Self::new(slot, command.kind, sequence) },
+        ])
+    }
+
+    pub fn speed(world: &World, player: PlayerId, speed: f32, sequence: u8) -> Result<Vec<Self>, &'static str> {
+        let slot = world.player(player).ok_or("Missing player")?.rts.slot;
+        Self::player(slot, Command::new(Kind::GameSpeed, &[speed.into()]), sequence)
+    }
+
     pub fn civilization_timer(notice: ee_sim::units::physics_tick::CivNotice) -> Self {
         use ee_sim::{ids::NetSlot, units::physics_tick::CivNotice};
         let mut packet = Self::new(NetSlot::Host.raw(), Kind::CivTimerExpired, 0);
@@ -262,11 +276,7 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
 pub fn encode(world: &World, me: PlayerId, order: &Order, sequence: u8) -> Result<Vec<Packet>, &'static str> {
     let slot = world.player(me).ok_or("Missing player")?.rts.slot;
     if order.kind == "resign" {
-        // Even a resignation must carry the sender's last fast-selection id.
-        return Ok(vec![
-            Packet::new(slot, Kind::UnselectAllUnits, sequence),
-            Packet::new(slot, Kind::Resign, sequence),
-        ]);
+        return Packet::player(slot, Command::new(Kind::Resign, &[]), sequence);
     }
     let mut select = Packet::new(slot, Kind::SelectTheseUnits, sequence);
     let mut active = Vec::new();

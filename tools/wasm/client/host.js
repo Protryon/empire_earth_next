@@ -13,7 +13,7 @@ const front = $("front");
 const empty = new Uint8Array();
 const controls = new Set();
 let config, root, scenario, driver, worker, disposeDecoder, state, module, opening, run = 0;
-let busy = false, paused = false, speed = 1, saving = false, settled = false, needsHud = false;
+let busy = false, paused = false, saving = false, settled = false, needsHud = false;
 let lastTime = 0, debt = 0, hudTime = 0, shown = 0;
 let dragFrom, pressed, confirmAction, toastTimer, frontEnd;
 let prefs, volume, lastDraw = 0, nextAuto = 0;
@@ -199,6 +199,7 @@ function applyPreferences(settings, persist = false) {
         remember("settings", JSON.stringify(values));
         if ((values.window_mode === 0) !== Boolean(document.fullscreenElement)) fullscreen();
         driver?.high(Boolean(values.texture_resolution));
+        driver?.zoom_limit(settings.zoom);
         if (state) {
             resize();
             panelDirty = true;
@@ -364,7 +365,6 @@ function resize() {
 
 async function begin(map, save, duel = false) {
     shutdown(duel);
-    speed = 1;
     const token = run;
     scenario = map;
     canvas.setAttribute("aria-label", [map.title, map.opponent, map.difficulty].filter(Boolean).join(" \u00b7 "));
@@ -449,6 +449,7 @@ async function begin(map, save, duel = false) {
         if (token !== run) { view.free(); return; }
         hud = panel;
         driver = view;
+        driver.zoom_limit(prefs.zoom);
         show();
     } catch (e) { if (token === run) failure(e); }
 }
@@ -482,7 +483,7 @@ function loop(time, token) {
         const elapsed = Math.max(0, Math.min(time - lastTime, 200));
         lastTime = time;
         const active = !frontEnd.running && !document.hidden && !settled;
-        if (!lobby.playing && active && !paused) debt = Math.min(250, debt + elapsed * speed);
+        if (!lobby.playing && active && !paused) debt = Math.min(250, debt + elapsed);
         if (!lobby.playing && !busy && !settled) {
             const ticks = !active || paused ? 0 : Math.min(10, Math.floor(debt / 25));
             if (ticks || driver.has_orders() || saving === "requested") {
@@ -861,7 +862,7 @@ window.addEventListener("keydown", e => {
         else notify("No quick save");
     } else if (key === "Delete" || key === "Backspace") action("delete", 0, e);
     else if (!lobby.playing && (key === "NumpadAdd" || key === "NumpadSubtract")) {
-        speed = Math.max(0.5, Math.min(4, speed * (key === "NumpadAdd" ? 2 : 0.5)));
+        action(key === "NumpadAdd" ? "speed-up" : "speed-down");
     } else if (driver.key(key, e.shiftKey, ctrl, e.altKey)) refresh();
     else if (key === "Backquote" && !ctrl && !e.altKey) controls.add(e.shiftKey ? "reverse" : key);
     else return;

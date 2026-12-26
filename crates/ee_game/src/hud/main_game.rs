@@ -227,17 +227,11 @@ fn change_speed<H: MainGameHost + ?Sized>(h: &mut H, faster: bool, sim_world: &m
     }
     let speed = h.game_speed(sim_world);
     let step = h.speed_entry(SpeedEntry::Step, sim_world);
-    let mut delta = 0.0f32;
-    if faster {
-        if speed + step <= h.speed_entry(SpeedEntry::Highest, sim_world) {
-            delta = step;
-        }
-    } else if speed - step >= h.speed_entry(SpeedEntry::Lowest, sim_world) {
-        delta = -step;
-    }
-    h.send(MainGameMessage::GameSpeed(speed + delta), sim_world);
-    if delta != 0.0 {
-        let text = format!("Game speed: {:.1}x", speed + delta);
+    let limit = if faster { SpeedEntry::Highest } else { SpeedEntry::Lowest };
+    let next = ee_sim::netmsg::bodies::GameSpeed::step(speed, faster, step, h.speed_entry(limit, sim_world));
+    h.send(MainGameMessage::GameSpeed(next), sim_world);
+    if next != speed {
+        let text = ee_sim::netmsg::bodies::GameSpeed::notice(next);
         crate::gamecpp::wstr::add_chat_text(text.as_bytes());
     }
 }

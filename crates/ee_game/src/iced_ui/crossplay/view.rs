@@ -239,7 +239,10 @@ impl View {
             (next.assets.take(), next.frame.take(), next.paused, next.finished, next.error.take())
         };
         if let Some(assets) = assets {
-            self.game = Some(Game::new(assets))
+            let mut game = Game::new(assets);
+            let zoom = crate::gamecpp::global_objects::with_settings(|s| s.maximum_zoom_out);
+            game.camera.maximum_zoom_out(zoom as u32);
+            self.game = Some(game)
         }
         if self.paused != paused {
             self.paused = paused;

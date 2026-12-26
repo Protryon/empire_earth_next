@@ -60,6 +60,7 @@ impl Game {
         let selected = self.active().map(|a| self.describe(a));
         json!({
             "pt":self.frame.pt,"ms":self.frame.ms,"checksum":self.frame.checksum,"inputs":self.frame.inputs,
+            "speed":self.frame.speed,"speed_locked":self.frame.speed_locked,"zoom":self.camera.zoom,
             "local":self.frame.local,"player":me,"epoch":self.technology(me.map_or(0,|s|s.epoch)),"result":self.frame.result,
             "selected":selected,"count":self.selected.len(),"mode":self.mode_text(),"intent":self.intent,
             "idle":self.frame.shortcuts.idle_workers.len(),"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
