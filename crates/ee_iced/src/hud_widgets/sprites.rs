@@ -1,6 +1,7 @@
 //! The skin's pictures: a tiled one, and the button made of them.
 
 use super::*;
+use crate::skin::TileCache;
 
 /// Draws `handle` stretched or tiled (`across` x `down`) across its layout bounds, clipped cleanly to `bounds`.
 pub struct TiledSprite {
@@ -55,6 +56,13 @@ impl TiledSprite {
 }
 
 impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<TileCache>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(TileCache::default())
+    }
+
     fn size(&self) -> Size<Length> {
         Size::new(self.width, self.height)
     }
@@ -95,23 +103,35 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
         let cols = if self.across <= 1.0 { 1 } else { ((rect_w / stride_x).floor() as u32 + 1).clamp(1, 64) };
         let rows = if self.down <= 1.0 { 1 } else { ((rect_h / stride_y).floor() as u32 + 1).clamp(1, 64) };
 
-        for row in 0..rows {
-            let fy = bounds.y + row as f32 * stride_y;
-            let y0 = fy.round();
-            let y1 = (fy + tile_h).round() + 1.0;
-            if y1 <= y0 {
-                continue;
-            }
-            for col in 0..cols {
-                let fx = bounds.x + col as f32 * stride_x;
-                let x0 = fx.round();
-                let x1 = (fx + tile_w).round() + 1.0;
-                if x1 <= x0 {
-                    continue;
-                }
-                let tile_rect = Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-                let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(true);
-                renderer.draw_image(picture, tile_rect, clip);
+        // Use the very same edge for the end of one span and the start
+        // of the next, including at half-pixel boundaries.
+        let tiles = (0..rows).flat_map(|row| {
+            let y = (bounds.y + row as f32 * stride_y).round();
+            let height = (bounds.y + (row + 1) as f32 * stride_y).round() - y;
+            (0..cols).filter_map(move |col| {
+                let x = (bounds.x + col as f32 * stride_x).round();
+                let width = (bounds.x + (col + 1) as f32 * stride_x).round() - x;
+                (width > 0. && height > 0.).then_some(Rectangle { x, y, width, height })
+            })
+        });
+        let x = bounds.x.round();
+        let y = bounds.y.round();
+        let target = Rectangle {
+            x,
+            y,
+            width: (bounds.x + bounds.width).round() - x,
+            height: (bounds.y + bounds.height).round() - y,
+        };
+        let cache = _tree.state.downcast_ref::<TileCache>();
+        if let Some(frame) = cache.fit(&self.handle, self.filter, target, [self.across, self.down], tiles.clone()) {
+            renderer.draw_image(image::Image::new(frame).filter_method(self.filter).snap(true), target, clip);
+        } else {
+            for tile in tiles {
+                renderer.draw_image(
+                    image::Image::new(self.handle.clone()).filter_method(self.filter).snap(true),
+                    tile,
+                    clip,
+                );
             }
         }
     }

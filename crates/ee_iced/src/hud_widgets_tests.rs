@@ -46,6 +46,36 @@ fn sprite_button_emits_left_right_and_shift_clicks() {
 }
 
 #[test]
+fn fractional_tile_counts_have_no_transparent_columns_or_overdraw() {
+    use iced_core::{Font, Pixels, Theme};
+    use iced_tiny_skia::Renderer;
+    // The top strip ends partway through its last repeat. At these
+    // widths the 126-pixel source alternates between adjacent rounded spans.
+    for (width, scale) in [(1024, 1.), (1280, 1.), (1024, 1.25)] {
+        let handle = image::Handle::from_rgba(126, 35, [255u8, 255, 255, 128].repeat(126 * 35));
+        let view: Element<'_, (), Theme, Renderer> =
+            TiledSprite::tiled(handle, 12.6984, 1.).width(width as f32).height(22.).into();
+        let mut renderer = Renderer::new(Font::DEFAULT, Pixels(16.));
+        let size = Size::new(width as f32 + 40., 32.);
+        let mut ui = iced_runtime::UserInterface::build(view, size, Default::default(), &mut renderer);
+        ui.draw(&mut renderer, &Theme::Dark, &renderer::Style { text_color: Color::WHITE }, mouse::Cursor::Unavailable);
+        let w = (size.width * scale) as u32;
+        let h = (size.height * scale) as u32;
+        let mut pixels = tiny_skia::Pixmap::new(w, h).unwrap();
+        let mut mask = tiny_skia::Mask::new(w, h).unwrap();
+        let viewport = iced_graphics::Viewport::with_physical_size(Size::new(w, h), scale);
+        renderer.draw(&mut pixels.as_mut(), &mut mask, &viewport, &[Rectangle::with_size(size)], Color::BLACK);
+        let inside = pixels.pixel(10, 12).unwrap().red();
+        assert!(inside > 90);
+        for x in 1..(width as f32 * scale) as u32 - 1 {
+            let c = pixels.pixel(x, 12).unwrap().red();
+            assert!(c.abs_diff(inside) <= 1, "strip {width} scale {scale}, column {x} is {c} instead of {inside}");
+        }
+        assert_eq!(pixels.pixel(w - 4, 12).unwrap().red(), 0);
+    }
+}
+
+#[test]
 fn flare_is_drawn_over_the_minimap_and_clipped_at_its_edge() {
     use iced_core::{Font, Pixels, Theme};
     use iced_tiny_skia::Renderer;

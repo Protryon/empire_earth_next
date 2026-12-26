@@ -20,6 +20,35 @@ use crate::probe::ProbeTag;
 #[cfg(any(test, target_os = "unknown"))]
 mod raster;
 
+/// The GPU samples tiled sprites directly. Software rendering needs
+/// one raster so adjacent stretched spans have a common origin.
+#[derive(Default)]
+pub(crate) struct TileCache {
+    #[cfg(any(test, target_os = "unknown"))]
+    tiles: raster::Tiles,
+}
+
+impl TileCache {
+    pub(crate) fn fit(
+        &self,
+        handle: &image::Handle,
+        filter: image::FilterMethod,
+        bounds: Rectangle,
+        repeat: [f32; 2],
+        tiles: impl Iterator<Item = Rectangle>,
+    ) -> Option<image::Handle> {
+        #[cfg(any(test, target_os = "unknown"))]
+        {
+            self.tiles.fit(handle, filter, bounds, repeat, tiles)
+        }
+        #[cfg(not(any(test, target_os = "unknown")))]
+        {
+            let _ = (handle, filter, bounds, repeat, tiles);
+            None
+        }
+    }
+}
+
 /// An RGBA picture (rows top first, 4 bytes a pixel).
 ///
 /// A texture from a pack (`Data/Textures-4x`, docs/DATA_FORMATS.md "Texture packs") has two sizes: its pixels
