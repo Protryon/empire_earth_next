@@ -73,3 +73,22 @@ impl Command {
         matches!(self, Self::Start | Self::Cancel | Self::CycleColor { .. })
     }
 }
+
+/// The final entry on the starting epoch menu is Random.
+pub fn first_end_epoch(start: u32, count: u32) -> u32 {
+    if start < count {
+        start
+    } else {
+        0
+    }
+}
+
+/// The original player colour control wraps in either direction.
+pub fn next_colour(colour: u32, back: bool) -> u32 {
+    match (colour, back) {
+        (0..15, false) => colour + 1,
+        (_, false) => 0,
+        (0, true) => 15,
+        (_, true) => colour - 1,
+    }
+}

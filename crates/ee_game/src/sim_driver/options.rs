@@ -22,6 +22,8 @@ pub struct Options {
     pub human_out: bool,
     /// Generate a headless starting position with two human controllers.
     pub two_humans: bool,
+    pub export_setup: String,
+    pub desktop_defaults: bool,
     /// the JSON report ("" or "-": stdout)
     pub report: String,
     /// the EE-AI lines ("" stdout)
@@ -99,6 +101,8 @@ impl Default for Options {
             no_human_defeat: true,
             human_out: true,
             two_humans: false,
+            export_setup: String::new(),
+            desktop_defaults: false,
             report: String::new(),
             trace: String::new(),
             log: String::new(),
@@ -284,7 +288,8 @@ pub enum Taken {
     Bad(String),
 }
 
-const WITH_VALUE: [&str; 21] = [
+const WITH_VALUE: [&str; 22] = [
+    "--export-setup",
     "--seed",
     "--ai",
     "--map-size",
@@ -346,6 +351,8 @@ pub fn game_option(args: &[String], index: &mut usize, o: &mut Options, make_dir
         "--no-human-defeat" => o.no_human_defeat = true,
         "--keep-human" => o.human_out = false,
         "--two-humans" => o.two_humans = true,
+        "--export-setup" => o.export_setup = absolute(&v),
+        "--desktop-defaults" => o.desktop_defaults = true,
         "--flare" => match seconds_player(a, &v) {
             Ok((ms, p)) => (o.flare_ms, o.flare_player) = (ms, p),
             Err(e) => return Taken::Bad(e),
@@ -670,6 +677,8 @@ pub const USAGE: &str =
 own code without window, rendering or sound, as fast as the CPU allows, and writes a JSON report.
   --seed N               the start seed (default 2)
   --ai N                 computer opponents, 1..7 (default 2)
+  --export-setup FILE    write the desktop Random Map form before applying driver settings
+  --desktop-defaults     use the desktop presets with only --engine and --lobby overrides
   --two-humans           create a two-human opening for a lockstep game, without starting a computer player
   --local-ai NAME        play the local seat with this engine in a new random map, with normal defeat
   --opponent-civ NAME    fix the premade opponent civilization by file name with --local-ai and --ai 1

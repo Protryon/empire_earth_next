@@ -71,6 +71,13 @@ impl Driver {
                 && LobbySeat::all().take(VISIBLE_SEATS).all(|seat| filled(LobbyControl::PlayerType(seat)))
                 && [LobbyControl::MapSize, LobbyControl::MapType, LobbyControl::Difficulty].into_iter().all(filled)
         });
+        #[cfg(not(test))]
+        if !options.export_setup.is_empty() {
+            let data = session_cell.command(crate::sim_driver::sim_host::desktop_setup);
+            if let Err(e) = std::fs::write(&options.export_setup, data) {
+                self.fail(&format!("--export-setup: {e}"));
+            }
+        }
         let mut choice = |name: &str| {
             if let Some(engine) = self.game.engine_choice(name) {
                 return Ok(engine.number() as i32);

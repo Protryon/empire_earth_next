@@ -23,17 +23,7 @@ pub(super) fn check_start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_s
     }
     let start = options::start_check(o.load_type, load_ok, o.multiplayer, &slots);
     for problem in start.problems {
-        message_string(
-            h,
-            match problem {
-                StartProblem::NeedHuman => string_ids::IDS_YOU_NEED_AT_LEAST_1_HUMAN,
-                StartProblem::OnePlayerMultiplayer => string_ids::IDS_YOU_CANT_PLAY_GAME_WITH_ONLY_ONE_PLAYER,
-                StartProblem::OnePlayer => string_ids::IDS_YOU_CANT_PLAY_GAME_WITH_ONLY_ONE_PLAYER_274F,
-                StartProblem::SameColour => string_ids::IDS_ONE_OR_MORE_PLAYERS_HAVE_SAME,
-                StartProblem::SameTeam => string_ids::IDS_ALL_PLAYERS_CANT_BE_ON_SAME,
-                StartProblem::NotReady => string_ids::IDS_CANT_START_GAME_UNTIL_ALL_PLAYERS,
-            },
-        );
+        message_string(h, problem.message());
     }
     start.result
 }

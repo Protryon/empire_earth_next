@@ -58,12 +58,7 @@ pub(super) fn change_colour<H: LobbyHost + ?Sized>(
     let mut p = lobby_player(h, seat, sim_world);
     p.r.color = {
         let colour = &mut s.borrow_mut().colours[seat.index()];
-        *colour = match (*colour, up) {
-            (0..15, true) => *colour + 1,
-            (_, true) => 0,
-            (0, false) => 15,
-            (_, false) => *colour - 1,
-        };
+        *colour = crate::lobby::setup::next_colour(*colour, !up);
         *colour
     };
     player_info(h, SlotField::Colour, p.r.slot, p.r.color, sim_world);

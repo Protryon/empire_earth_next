@@ -637,3 +637,55 @@ fn check_box_labels_start_past_the_box_at_every_window_width() {
         }
     }
 }
+
+#[test]
+fn a_worker_receives_the_same_form_and_rechecks_its_choices() {
+    use super::selection::Defaults;
+    use crate::lobby::start::StartProblem;
+    let defaults = Defaults {
+        snapshot: sample_snapshot(),
+        engines: vec![Some("classic_lua".into()), None, Some("ageofai".into())],
+        speeds: vec![1., 1.5, 2., 2.5],
+        colors: std::array::from_fn(|i| player_rgb(i as u32)),
+    };
+    let json = serde_json::to_vec(&defaults).unwrap();
+    let read: Defaults = serde_json::from_slice(&json).unwrap();
+    assert_eq!(read.snapshot, defaults.snapshot);
+    assert!(read.validate());
+    let mut chosen = read.snapshot.selection(read.color());
+    assert!(read.apply(&chosen).unwrap().check_start().is_ok());
+    chosen.players[1].line = 2;
+    assert_eq!(read.apply(&chosen).unwrap().check_start(), Err(StartProblem::OnePlayer));
+    chosen.players[5].line = 1;
+    chosen.players[5].engine = 2;
+    chosen.players[5].citizens = 20;
+    chosen.players[5].team = 1;
+    chosen.players[0].team = 1;
+    let view = read.apply(&chosen).unwrap();
+    assert_eq!(view.check_start(), Err(StartProblem::SameTeam));
+    assert_eq!(view.slots[5].kind, PlayerKind::Computer);
+    assert_eq!(view.slots[5].citizens, 19);
+    assert_eq!(view.slots[5].engine, 2);
+    chosen.players[5].citizens = 0;
+    assert!(read.apply(&chosen).is_none());
+    chosen.players[5].citizens = 1;
+    chosen.choices[option_place(Choice::MapType).unwrap()] = u32::MAX;
+    assert!(read.apply(&chosen).is_none());
+}
+
+#[test]
+fn changing_the_start_rebuilds_the_end_list_and_keeps_an_absolute_epoch() {
+    let mut view = sample_snapshot();
+    let end = Choice::EpochEnd;
+    let start = Choice::EpochStart;
+    view.select_line(start, 1).unwrap();
+    assert_eq!(view.option(end).unwrap().options, ["Stone Age", "Space Age"]);
+    assert_eq!(view.selected(end), Some(1));
+    view.select_line(end, 0).unwrap();
+    view.select_line(start, 2).unwrap();
+    assert_eq!(view.option_text(end), Some("Space Age"));
+    assert!(view.select_line(end, 1).is_none());
+    view.select_line(start, 3).unwrap();
+    assert_eq!(view.option(end).unwrap().options.len(), 3);
+    assert_eq!(view.selected(end), Some(2));
+}

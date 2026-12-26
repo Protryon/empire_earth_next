@@ -43,6 +43,27 @@ pub(crate) fn rule_long(n: &ee_data::rules::RuleNumber) -> u32 {
     }
 }
 
+/// Resolve speed exactly once for both a new game and the setup screen's exported speed list.
+pub(crate) fn speed_factor(speed: u32) -> f32 {
+    // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
+    let rules = option_rules();
+    let speeds = rules.speeds.len() as u32;
+    let speed = if speed < speeds { speed } else { rules.speed_default as u32 };
+    {
+        let n = crate::gamecpp::database::data().rules.game_options.speeds[speed as usize].factor;
+        if n.world_row < 0 {
+            n.float
+        } else {
+            let e = crate::gamecpp::database::data().entry(n.world_row as u32);
+            if n.world_value == 0 {
+                e.float_value
+            } else {
+                e.float_value2
+            }
+        }
+    }
+}
+
 /// `EEGameOptionsDefaults`: what the constructors read (the rules and the epoch count only: the global options are
 /// made before the tables, the variants and the AI manifest exist).
 fn defaults(epochs: i32) -> EeAppOptionsLimits {
