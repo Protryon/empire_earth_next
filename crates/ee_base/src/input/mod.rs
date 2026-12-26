@@ -23,6 +23,7 @@ mod golden_keyboard;
 pub mod hotkey;
 pub mod system;
 
+use crate::math::um::indefinite::lrintf as lrintf_long;
 use std::collections::VecDeque;
 
 /// A failed entity lookup (`GetEntity`'s `kErrorBeyondEnd`): the index is past the device's table, or the device
@@ -247,19 +248,6 @@ pub(crate) mod event {
     pub(crate) const MOUSE_DOWN: u32 = 14;
     pub(crate) const MOUSE_UP: u32 = 15;
     pub(crate) const MOUSE_WHEEL: u32 = 16;
-}
-
-/// `(long)lrintf(value)` on x86-64: round half to even; out of range, the conversion's indefinite value (the most
-/// negative `long`: 32-bit on Windows, 64-bit on LP64 systems). (arm64 saturates instead: a wheel of more than
-/// 17 million notches, which no device reports.)
-pub(crate) fn lrintf_long(value: f32) -> i32 {
-    let rounded = value.round_ties_even();
-    let limit = (i32::MAX as f32).abs(); // 2^31 or 2^63, exact as a float
-    if rounded >= -limit && rounded < limit {
-        rounded as i32
-    } else {
-        i32::MIN
-    }
 }
 
 /// A window event the devices read (`ISHandleEvent`'s cases).

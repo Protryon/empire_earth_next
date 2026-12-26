@@ -1,4 +1,4 @@
-//! The engine's float helpers (`LowLevelEngineCore.h`, `UMath.cpp`): `UMFloatToLong`, the floors, and the lookup-table
+//! The engine's float helpers (`LowLevelEngineCore.h`, `UMath.cpp`): `UMFloatToLong`, rounding, and the lookup-table
 //! trigonometry `UMCos`, `UMArcCos`, `UMArcTan`, `UMArcTan2`, `UMTan`, `UMQuadraticEquation`. The simulation calls them
 //! everywhere, so every operation is `f32` (or `f64` where the C++ is `double`) in the C++'s order (RUST_PLAN 2.1).
 //!
@@ -67,14 +67,61 @@ pub fn lrintf(value: f32) -> i32 {
     }
 }
 
-/// `UMFloor`: rounds to nearest, then steps down when that went up.
+/// The stepping comparison uses a float, including after a conversion
+/// overflow. An integer cast or f32::ceil would change the boundary cases.
+#[inline]
+fn step_up(value: f32, nearest: i32) -> i32 {
+    if (nearest as f32) < value {
+        nearest.wrapping_add(1)
+    } else {
+        nearest
+    }
+}
+
+#[inline]
+fn step_down(value: f32, nearest: i32) -> i32 {
+    if (nearest as f32) > value {
+        nearest.wrapping_sub(1)
+    } else {
+        nearest
+    }
+}
+
+/// `UMCeil` using the Windows runtime's [`lrintf`].
+#[inline]
+pub fn ceil(value: f32) -> i32 {
+    step_up(value, lrintf(value))
+}
+
+/// `UMFloor` using the Windows runtime's [`lrintf`].
 #[inline]
 pub fn floor(value: f32) -> i32 {
-    let result = lrintf(value);
-    if result as f32 > value {
-        result.wrapping_sub(1)
-    } else {
-        result
+    step_down(value, lrintf(value))
+}
+
+/// Routines that use the x86 integer indefinite value on conversion
+/// failure. The distinction from [`super::lrintf`] matters for inputs
+/// outside the 32-bit range and for non-finite inputs.
+pub mod indefinite {
+    /// Round to nearest with ties to even. A failed conversion yields i32::MIN.
+    #[inline]
+    pub fn lrintf(value: f32) -> i32 {
+        let rounded = super::rint(value);
+        if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
+            rounded as i32
+        } else {
+            i32::MIN
+        }
+    }
+
+    #[inline]
+    pub fn ceil(value: f32) -> i32 {
+        super::step_up(value, lrintf(value))
+    }
+
+    #[inline]
+    pub fn floor(value: f32) -> i32 {
+        super::step_down(value, lrintf(value))
     }
 }
 
@@ -339,6 +386,40 @@ mod tests {
         ];
         for (bits, want) in ucrt {
             assert_eq!(lrintf(f32::from_bits(bits)), want, "{bits:08x}");
+        }
+    }
+
+    #[test]
+    fn both_rounding_rules_agree_on_fractions_and_exact_endpoints() {
+        for (value, low, high) in [
+            (-3.5, -4, -3),
+            (-2.5, -3, -2),
+            (-f32::from_bits(1), -1, 0),
+            (-0.0, 0, 0),
+            (f32::from_bits(1), 0, 1),
+            (2.5, 2, 3),
+            (3.5, 3, 4),
+            (16_777_216.0, 16_777_216, 16_777_216),
+            (-2_147_483_648.0, i32::MIN, i32::MIN),
+            (2_147_483_648.0, i32::MIN, i32::MIN + 1),
+        ] {
+            assert_eq!((floor(value), ceil(value)), (low, high));
+            assert_eq!((indefinite::floor(value), indefinite::ceil(value)), (low, high));
+        }
+    }
+
+    #[test]
+    fn a_failed_conversion_steps_from_the_expected_runtime_result() {
+        for value in [f32::from_bits(0x4f00_0001), f32::INFINITY] {
+            assert_eq!((lrintf(value), floor(value), ceil(value)), (0, 0, 1));
+            assert_eq!(indefinite::lrintf(value), i32::MIN);
+            assert_eq!((indefinite::floor(value), indefinite::ceil(value)), (i32::MIN, i32::MIN + 1));
+            assert_eq!((floor(-value), ceil(-value)), (-1, 0));
+            assert_eq!((indefinite::floor(-value), indefinite::ceil(-value)), (i32::MAX, i32::MIN));
+        }
+        for value in [f32::NAN, -f32::NAN] {
+            assert_eq!((floor(value), ceil(value)), (0, 0));
+            assert_eq!((indefinite::floor(value), indefinite::ceil(value)), (i32::MIN, i32::MIN));
         }
     }
 
