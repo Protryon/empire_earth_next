@@ -45,8 +45,10 @@ def example(extra=()):
     return case, rows
 
 
-def delayed():
-    case = s.Battle("siege", 1, (s.GUN,), (s.TOWER, s.HORSE, s.HORSE), response="hunt", arrivals=(0, 6))
+def delayed(worker=False):
+    front = "citizen" if worker else s.HORSE
+    case = s.Battle("siege", 1, (s.GUN,), (s.TOWER, front, s.HORSE),
+                    response="hunt", arrivals=(0, 6), repair=worker)
     token = case.settings()["token"]
     rows = ["EE-AI 50 p0 sim hash units=2/ab"]
     for p in (1, 2):
@@ -75,10 +77,33 @@ def delayed():
                  "EE-AI 7200 p2 next next.print classic_lua siege.respond target=10 type=gun_siege04_catapult "
                  "sent=1 cavalry=1 selected=1 continuing=0 eligible=1",
                  pulse(8400,1,roster[1]), pulse(8400,2,roster[2][::2]), "EE-AI 10100 p0 sim hash units=3/ab"])
+    if worker:
+        index = next(i for i, row in enumerate(rows) if "4200 p1" in row)
+        rows[index:index+2] = [
+            "EE-AI 3400 p1 combat hit source=10 victim=11 owner=2 hp=100",
+            "EE-AI 4000 p2 next next.cmd repair n=1 first=12 a=11 result=ok",
+            "EE-AI 4000 p2 next next.print battle.repair tower=11 hp=1350 n=1",
+            "EE-AI 4200 p1 combat hit source=10 victim=12 owner=2 hp=65",
+            "EE-AI 4200 p2 next next.death id=12 unit=citizen killer=1:gun_siege04_catapult:s",
+        ]
     return case, rows
 
 
 class Encounter(unittest.TestCase):
+    def test_repair_marker_requires_a_worker_order_and_civilian_losses_are_separate(self):
+        b, lines = delayed(worker=True)
+        result = score.trace(lines, b, "match0", 11000)
+        self.assertEqual((result["crew"], result["repair_orders"], result["crew_lost"]), (1, 1, 1))
+        self.assertEqual((result["guards"], result["guards_lost"], result["military_net"]), (1, 0, 0))
+        self.assertEqual((result["restored_min"], result["total_net"]), (0, s.cost(["citizen"])))
+        for old, new in (("first=12", "first=11"), ("a=11 result=ok", "a=11 result=fail"),
+                         ("tower=11", "tower=12"), ("hp=1350", "hp=0"),
+                         ("4200 p1", "4190 p1"), ("unit=citizen", "unit=rider")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                score.trace([row.replace(old, new) for row in lines], b, "match0", 11000)
+        with self.assertRaises(ValueError):
+            score.trace([line for line in lines if "battle.repair" not in line], b, "match0", 11000)
+
     def test_reinforcement_after_initial_guard_dies(self):
         b, lines = delayed()
         result = score.trace(lines, b, "match0", 11000)

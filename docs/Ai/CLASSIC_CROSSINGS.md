@@ -103,13 +103,15 @@ totals negative. These numbers describe only games with an opening.
 ## Recheck the maneuvers
 
 Use the [profile-guided simulator](CLASSIC_GUIDED_BUILDS.md) whose
-SHA-256 starts with `c43b19697b56`. Set `sim` to that executable,
-`out` to an empty directory and `report` to this checkout, all
-absolute. For the isolated test use the siege script from
-`3559de1051` in both arms before applying the patch to the pilot.
-In a temporary copy of this report's checkout, restore
-`data/ai` from that revision and run the battle tools there. Keep the map assets available as for the
-[battle harness](CLASSIC_BATTLES.md).
+SHA-256 starts with `c43b19697b56`. Set `sim` to that executable
+and `out` to an empty directory, both absolute. In a temporary copy
+of this report's checkout restore `data/ai` from `3559de1051`.
+Set `report` to the absolute path of **that copy** and run these
+commands there. The battle tools locate their data relative to
+the scripts. Keep map assets available as for the
+[battle harness](CLASSIC_BATTLES.md). Replaying all 608 fights
+with that exact AI tree reproduced all ten result tables byte
+for byte.
 
 ```bash
 set -euo pipefail

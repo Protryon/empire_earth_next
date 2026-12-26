@@ -52,11 +52,14 @@ def max_hp(name, epoch):
     return hp
 
 
-def heartbeat(total, parts, seat, roster, dead, epoch):
+def heartbeat(total, parts, seat, roster, dead, epoch, crew_hp=None):
     live = {i for i, u in roster.items() if u[0] == seat and i not in dead}
     units = [tuple(map(int, item.split(":"))) for part in parts for item in part.split(",") if item]
     require(len(units) == total == len(live) and {u[0] for u in units} == live, "death log and roster disagree")
-    require(all(len(u) == 4 and 0 < u[1] <= max_hp(roster[u[0]][1], epoch) for u in units),
+    def limit(i):
+        name = roster[i][1]
+        return crew_hp if name == "citizen" and crew_hp else max_hp(name, epoch)
+    require(all(len(u) == 4 and 0 < u[1] <= limit(u[0]) for u in units),
             "invalid survivor state")
     return units
 
@@ -91,6 +94,8 @@ def trace(lines, battle, engine, end):
     splash, lethal = [], {}
     costs = Counter()
     riders, moves, receipt = {}, {}, None
+    repair_order = None
+    crew_stats = None
     first_order, contact, unrelated = None, None, []
     for raw in lines:
         line = raw.removeprefix("debugstring ").partition(" |")[0].rstrip()
@@ -134,8 +139,17 @@ def trace(lines, battle, engine, end):
                 else:
                     require(not orders, "late unit")
                 base = objects()[name]
-                require(int(data["hp"]) == int(data["max"]) == max_hp(name, battle.epoch) and
-                        int(data["attack"]) == int(base["mAttack"]) and
+                stats = int(data["max"]), int(data["attack"])
+                expected = max_hp(name, battle.epoch), int(base["mAttack"])
+                if name == "citizen":
+                    # The civilization and starting age have already
+                    # upgraded these workers. Compare their exact stats
+                    # across the whole crew and every paired deployment.
+                    require(seat != battle.seat and stats[0] >= expected[0] and stats[1] >= expected[1],
+                            "invalid repair worker")
+                    crew_stats = crew_stats or stats
+                    expected = crew_stats
+                require(int(data["hp"]) == stats[0] and stats == expected and
                         int(data["range"]) == round(100*float(base["mRange"])), "unexpected health, attack or range")
                 roster[i] = (seat, name, int(data["x"]), int(data["y"]))
             elif tag == "battle.go":
@@ -145,6 +159,15 @@ def trace(lines, battle, engine, end):
                     opening = roster.copy()
                 orders[seat] = data["policy"]
                 releases[seat] = t
+            elif tag == "battle.repair":
+                tower = int(data["tower"])
+                require(repair_order == (t, seat, data["tower"], data["n"])
+                        and roster[tower][0] == seat and roster[tower][1] in TOWERS and tower not in deaths
+                        and 0 < int(data["hp"]) < max_hp(roster[tower][1], battle.epoch),
+                        "missing or invalid tower repair order")
+                repair_order = None
+                costs["repairs"] += 1
+                events.append(line)
             elif tag == "battle.rider":
                 i, target, side = (int(data[k]) for k in ("id", "target", "side"))
                 require(seat != battle.seat and orders[seat] in WINGS and i not in riders and i not in deaths
@@ -169,6 +192,12 @@ def trace(lines, battle, engine, end):
                 items.append(data["units"])
             else:
                 raise ValueError(f"invalid deployment or unexpected marker {tag}")
+        elif code == "next.cmd" and words and words[0] == "repair":
+            require(battle.repair and seat != battle.seat and seat in orders and repair_order is None
+                    and roster[int(data["first"])][:2] == (seat, "citizen") and int(data["first"]) not in deaths
+                    and 0 < int(data["n"]) <= battle.defense.count("citizen"), "unexpected repair crew")
+            if data["result"] == "ok":
+                repair_order = t, seat, data["a"], data["n"]
         elif code == "next.cmd" and words and words[0] in ("attack", "move"):
             require(seat in orders, "order before deployment")
             if seat != battle.seat:
@@ -230,14 +259,21 @@ def trace(lines, battle, engine, end):
                 if contact is None:
                     contact = t
             events.append(line)
-        elif code in ("unit.death", "building.lost"):
+        elif code in ("unit.death", "building.lost", "next.death"):
             i = int(data["id"])
             if i not in roster:
                 continue
             require(len(orders) == 2 and i not in deaths and roster[i][:2] == (seat, data["unit"]),
                     "premature, duplicate or mismatched loss")
             require((code == "building.lost") == (roster[i][1] in BUILDINGS), "wrong loss category")
-            deaths[i] = (t, int(data["last"]))
+            if code == "next.death":
+                # Citizens have a killer class but no last attacker ID.
+                # Use the exact hit at death, never a nearby fighter.
+                source = next((src for ms, src, victim, _ in reversed(hits) if ms == t and victim == i), 0)
+                require(data["unit"] == "citizen" and (source or i in lethal), "missing lethal citizen hit")
+            else:
+                source = int(data["last"])
+            deaths[i] = (t, source)
             if data.get("killer", "").startswith("0:"):
                 unrelated.append(t)
             events.append(line)
@@ -248,7 +284,8 @@ def trace(lines, battle, engine, end):
         for key, existing in present.items():
             live_before[key].update(roster.keys()-existing)
     require(len(pulses) == 2 and all(0 <= end-t < 6500 for t in pulses.values()), "missing final pulse")
-    sample = [(key[0], heartbeat(count, items, key[1], roster, live_before[key], battle.epoch))
+    sample = [(key[0], heartbeat(count, items, key[1], roster, live_before[key], battle.epoch,
+                                crew_stats[0] if crew_stats else None))
               for key, (count, items) in chunks.items()]
     require(checks and 0 <= checks[0][0] < 1000 and 0 <= end-checks[-1][0] < 11000, "incomplete hash trace")
     # The death record retains the last hostile attacker or zero. A
@@ -259,7 +296,11 @@ def trace(lines, battle, engine, end):
         require(last == 0 or (last in roster and roster[last][0] != roster[victim][0]),
                 "outside killer on friendly loss")
         deaths[victim] = (stamp, source)
+    require(repair_order is None, "missing repair marker")
     row = summarize(battle, roster, hits, deaths, unrelated, end)
+    if "citizen" in battle.defense:
+        row["repair_orders"] = costs["repairs"]
+        opening = opening, crew_stats
     for side, prefix in ((battle.seat, "own"), (3-battle.seat, "defense")):
         row[prefix+"_damage"] = sum(hp for _, a, _, hp in splash if roster[a][0] == side)
         row[prefix+"_lethal"] = sum(roster[i][0] == side for i in lethal)
@@ -313,7 +354,8 @@ def summarize(b, roster, hits, deaths, unrelated, end):
     towers = {i for i in enemy if by_type[i] in TOWERS}
     walls = {i for i in enemy if by_type[i] in WALLS}
     back = {i for i in enemy if by_type[i] == BARRACKS}
-    guards = enemy - towers - walls - back
+    crew = {i for i in enemy if by_type[i] == "citizen"}
+    guards = enemy - towers - walls - back - crew
     fallen = set(deaths)
 
     def last(ids):
@@ -345,7 +387,17 @@ def summarize(b, roster, hits, deaths, unrelated, end):
     def formation(side):
         return " ".join(f"{k}*{n}" for k,n in Counter(side).items())
 
-    return dict(label=b.label, seed=b.seed, epoch=b.epoch, seat=b.seat, facing=b.facing, gap=b.gap, width=b.width,
+    extra = {}
+    if crew:
+        # A tower that absorbs more than its initial health must have
+        # recovered at least the difference. Exclude any friendly fire.
+        damage = Counter()
+        for _, src, victim, hp in hits:
+            if src in own and victim in towers:
+                damage[victim] += hp
+        extra.update(crew=len(crew), crew_lost=len(crew & fallen),
+                     restored_min=sum(max(0, damage[i]-max_hp(by_type[i], b.epoch)) for i in towers))
+    return dict(**extra, label=b.label, seed=b.seed, epoch=b.epoch, seat=b.seat, facing=b.facing, gap=b.gap, width=b.width,
                 order=b.order, response=b.response, unit=b.attack[0], opposing=b.defense[0],
                 attacking=formation(b.attack), defending=formation(b.defense),
                 weight=vs["counter_weight"], percent=vs["family_pct"], start=cost(b.attack),
@@ -358,7 +410,7 @@ def summarize(b, roster, hits, deaths, unrelated, end):
                 towers_down=len(towers & fallen), walls_down=len(walls & fallen), lost=len(own & fallen),
                 guns_lost=len(guns & fallen), guards_lost=len(guards & fallen), own_cost=own_cost,
                 guards_cost=foe_cost, structures_cost=loss(built),
-                military_net=foe_cost-own_cost, total_net=foe_cost+loss(built)-own_cost,
+                military_net=foe_cost-own_cost, total_net=foe_cost+loss(built)+loss(crew)-own_cost,
                 tower_to_escort=sum(h for _, a, v, h in hits if a in towers and v in own-guns),
                 tower_to_gun=sum(h for _, a, v, h in hits if a in towers and v in guns),
                 guards_to_gun=sum(h for _, a, v, h in hits if a in guards and v in guns),
@@ -422,6 +474,11 @@ def score(root, *, quiet=False):
         except (ValueError, KeyError, OSError) as exc:
             raise ValueError(f"{folder}: {exc}") from exc
         rows.append(dict(index=i) | row)
+    if any("crew" in row for row in rows):
+        # A replay file can mix encounters with and without workers.
+        for row in rows:
+            if "crew" not in row:
+                row.update(crew=0, crew_lost=0, repair_orders=0, restored_min=0)
     csv_file(root / "engagements.csv", rows)
     csv_file(root / "matchups.csv", [matchup(a, b) for a in WEAPONS for b in WEAPONS])
     if not quiet:

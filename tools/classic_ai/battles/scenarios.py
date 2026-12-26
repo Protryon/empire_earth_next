@@ -134,6 +134,7 @@ class Battle:
     footprint: tuple = ()
     arrivals: tuple = ()
     arrival_spacing: int = 1
+    repair: bool = False
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -144,8 +145,17 @@ class Battle:
             raise ValueError("unsupported map, separation or frontage")
         if not self.attack or not self.defense or max(len(self.attack), len(self.defense)) > MAX_SIDE:
             raise ValueError(f"expected 1 to {MAX_SIDE} units on each side")
-        if set(self.attack) - set(TROOPS) or set(self.defense) - set(WEAPONS):
+        if set(self.attack) - set(TROOPS) or set(self.defense) - set(WEAPONS) - {"citizen"}:
             raise ValueError("unsupported land roster")
+        crew = self.defense.count("citizen")
+        if type(self.repair) is not bool or (self.repair and not crew):
+            raise ValueError("expected a repair crew")
+        if crew:
+            field = [u for u in self.defense if u not in BUILDINGS]
+            if (self.response != "hunt" or not set(self.defense).intersection(TOWERS)
+                    or not set(field).intersection(TROOPS)
+                    or any(u == "citizen" and t for u, t in zip(field, self.arrivals))):
+                raise ValueError("workers must start beside a guarded tower")
         if self.start_epoch is not None and (type(self.start_epoch) is not int
                                              or not self.minimum_epoch <= self.start_epoch < len(EPOCHS)):
             raise ValueError("starting epoch does not support these troops")
@@ -227,12 +237,14 @@ class Battle:
             row.pop("arrivals")
         if self.arrival_spacing == 1:
             row.pop("arrival_spacing")
+        if not self.repair:
+            row.pop("repair")
         return row
 
     def encounter(self):
         """Labels and unused extra frontage do not give an identical fight another vote."""
         return (self.seed, self.epoch, self.seat, self.gap, self.facing, self.footprint,
-                tuple(self.slots()), self.arrivals, self.order, self.response)
+                tuple(self.slots()), self.arrivals, self.order, self.response, self.repair)
 
     def settings(self):
         orders = [self.order, self.response]
@@ -241,6 +253,8 @@ class Battle:
                     behind=7 if BARRACKS in self.defense else 0)
         if self.footprint:
             spec["footprint"] = self.footprint
+        if self.repair:
+            spec["repair"] = 1
         if self.arrivals:
             spec["units"] = [(p, u, x, y, t * 1000) for p, u, x, y, t in self.deployment()]
         spec["token"] = hashlib.sha256(json.dumps(self.record(), sort_keys=True).encode()).hexdigest()[:16]
