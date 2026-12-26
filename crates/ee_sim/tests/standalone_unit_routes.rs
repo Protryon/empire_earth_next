@@ -171,6 +171,7 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"CheckRange".as_slice(),
         b"InitialAttackState",
         b"TurnToFaceHealee",
+        b"HealUnit",
         b"MoveToResource",
         b"GatherResource",
         b"FindStorage",
@@ -875,6 +876,113 @@ fn active_ground_attack_rebinds_script_and_target_point() {
     let mut bad = bytes;
     *bad.last_mut().unwrap() &= !64;
     assert!(UnitArchive::decode(&bad).is_err());
+}
+
+#[test]
+fn a_full_turn_rebinds_a_heal_emitter_only_to_its_patient() {
+    use ee_sim::{
+        units::{
+            goal_calls,
+            goals::{unit_set_goal_in, QueueEntry},
+            script,
+            tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
+        },
+        world::{
+            effects::{EffectPlace, EffectRequest},
+            game_hooks::WorldStore,
+            graphic_effects::EffectRow,
+        },
+    };
+    fn definitions(roster: &Roster, skip: u32) -> World {
+        let mut world = prepared_after(skip);
+        world.take_player(owner());
+        roster.install(&mut world).unwrap();
+        worker_content(&mut world, true);
+        world.set_standalone_rate(4, 1.);
+        let graphics = world.shared.graphic_effects.clone();
+        graphics.replace(vec![
+            None,
+            Some(EffectRow {
+                fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3a, duration: 2000, ..Default::default() },
+                linked: [0; 3],
+                object: None,
+            }),
+        ]);
+        world.class_mut(ClassId::new(18)).unwrap().links.heal_effect = Some(graphics.id(1).unwrap());
+        drop(world.take_outputs());
+        world
+    }
+    let mut source = definitions(
+        &Roster {
+            seats: vec![Seat::computer(owner(), Default::default()), Seat::human(victim_id().player().unwrap())],
+            teams: Vec::new(),
+        },
+        0,
+    );
+    source.start_offline_projectiles();
+    let actor = add_actor(&mut source);
+    let game = issue_attack(source, actor);
+    let (healer, patient) = game.inspect(|world| {
+        (world.units().key_of(actor).unwrap(), world.units().get_by_saved(victim_id()).unwrap().key().unwrap())
+    });
+    let heal = game.update(|world| goal_calls::heal_in(&game, false, patient, world));
+    let handle = game.update(|world| {
+        unit_set_goal_in(&game, healer, QueueEntry { index: 0, goal: Some(heal) }, false, world);
+        let class = world.class(ClassId::new(18)).unwrap();
+        let command = script::class_action(world, class, script::action_id(b"HealUnit")).unwrap();
+        let graphic_effect = class.links.heal_effect;
+        let request = |unit| EffectRequest {
+            graphic_effect,
+            place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        let wrong = world.create_effect(request(healer)).handle;
+        let live = world.create_effect(request(patient)).handle;
+        assert!(!live.is_none() && live != wrong);
+        let cx = &mut world.units_mut().get_mut(actor).unwrap().complex;
+        cx.command = Some(command);
+        cx.heal_effect.value = wrong.0;
+        drop(world.take_outputs());
+        assert!(world.checkpoint_projectiles().is_err());
+        world.units_mut().get_mut(actor).unwrap().complex.heal_effect.value = live.0;
+        assert!(UnitArchive::capture(world).is_err());
+        live
+    });
+    let save = |store: &WorldStore, server: &Server| {
+        MatchArchive::save(
+            store,
+            server,
+            MatchSections { units: MatchUnits::All, terrain: false, ai: false, round: None },
+        )
+    };
+    let bytes = save(&game, &Server::default()).unwrap();
+    let projectiles = game.inspect(|w| w.checkpoint_projectiles().unwrap());
+    assert_eq!(&projectiles[..4], b"PRJ4");
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let mut dest = definitions(&archive.roster, 20);
+    archive.units.as_ref().unwrap().install(&mut dest).unwrap();
+    let new_healer = dest.units().id_by_saved(saved()).unwrap();
+    let new_patient = dest.units().id_by_saved(victim_id()).unwrap();
+    assert_ne!(dest.units().key_of(new_healer), Some(healer));
+    let mut invalid = projectiles.clone();
+    let offsets: Vec<_> =
+        invalid.windows(4).enumerate().filter_map(|(i, b)| (b == saved().raw().to_le_bytes()).then_some(i)).collect();
+    // The newer patient emitter names the healer. The second ID
+    // is the old emitter's attachment, which has no healer.
+    assert_eq!(offsets.len(), 2);
+    let i = offsets[0];
+    invalid[i..i + 4].copy_from_slice(&victim_id().raw().to_le_bytes());
+    assert!(dest.restore_projectiles(&invalid).is_err());
+    assert_eq!(dest.units().get(new_healer).unwrap().complex.heal_effect.value, 0);
+    assert_eq!(dest.units().holders(new_patient), Some(2));
+    let target = WorldStore::new(dest);
+    let server = archive.restore_turn(&target, None).unwrap();
+    target.inspect(|world| {
+        assert_eq!(world.units().get(new_healer).unwrap().complex.heal_effect.value, handle.0);
+        assert_eq!(world.units().holders(new_patient), Some(3));
+        assert_eq!(world.units().holders(new_healer), Some(2));
+        assert_eq!(world.checkpoint_projectiles().unwrap(), projectiles);
+    });
+    assert_eq!(save(&target, &server).unwrap(), bytes);
 }
 
 #[test]

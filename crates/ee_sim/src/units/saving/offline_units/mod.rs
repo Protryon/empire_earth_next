@@ -9,8 +9,8 @@
 //! Local, network and hot-key groups preserve selection order and formation sharing.
 //! Group checkpoints preserve running and pending orders, reservations and
 //! the finished list through the removal pass. Group path requests require
-//! the full match turn, as do generated and affecting area links. Live
-//! healing, conversion and fire graphic handles remain unsupported.
+//! the full match turn, as do generated and affecting area links and heal
+//! emitters. Conversion and fire graphic handles remain unsupported.
 //! Full archives retain pooled slot ownership and the free lists used by later creations.
 //! Aircraft and airports require the matching controller slots on
 //! their destination seat. Their weight is charged once during installation.

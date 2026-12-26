@@ -411,6 +411,9 @@ impl Idle {
         // The matching AreaCheckpoint validates every list alias and restores
         // the new handles only after unit installation. No address is encoded.
         if complete_turn {
+            // The projectile section verifies the emitter against the
+            // current heal goal and rebinds its logical handle.
+            restored.heal_effect = cx.heal_effect;
             restored.area_effects.clone_from(&cx.area_effects);
             restored.affecting_area_effects.clone_from(&cx.affecting_area_effects);
         }
