@@ -79,13 +79,9 @@ pub(in super::super) fn poll() {
             if state.staging.as_ref().is_some_and(|room| room.game.id == session.game) {
                 let outgoing = {
                     let mut chat = session.chat.lock();
-                    let before = chat.received;
-                    for line in state.staging_chat.iter().filter(|line| line.seq >= before) {
-                        chat.received = line.seq.saturating_add(1);
-                        if line.line.from.presence == ee_lobby_api::Presence::InGame && chat.incoming.len() < 32 {
-                            chat.incoming.push((line.line.from.name.clone(), line.line.text.clone()));
-                        }
-                    }
+                    let mut next = chat.received;
+                    state.match_chat(&mut next, &mut chat.incoming);
+                    chat.received = next;
                     std::mem::take(&mut chat.outgoing)
                 };
                 for (text, team_only) in outgoing {

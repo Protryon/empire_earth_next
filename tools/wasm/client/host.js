@@ -8,7 +8,7 @@ import { catalog, compile } from "./network.js";
 
 const $ = id => document.getElementById(id);
 const canvas = $("world"), overlay = $("hud");
-let hud, onHud = false, panelDirty = false, messages = [];
+let hud, onHud = false, panelDirty = false;
 const front = $("front");
 const empty = new Uint8Array();
 const controls = new Set();
@@ -176,12 +176,10 @@ function formatTime(ms) {
     return Math.floor(seconds / 60).toString().padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
 }
 
-function notify(text) {
+function notify(text, name = "", mine = false) {
     clearTimeout(toastTimer);
     if (text && hud && state) {
-        messages.push(text);
-        if (messages.length > 7) messages.shift();
-        hud.message("", text, performance.now());
+        hud.message(name, text, mine, performance.now());
         panelDirty = true;
     }
     // Visually clipped live region for screen readers. The Iced HUD draws this line.
@@ -258,7 +256,7 @@ async function boot() {
             busy = true;
             worker.postMessage(JSON.stringify(request));
         },
-        chat: (name, text) => notify(name + " - " + text),
+        chat: (name, text, mine) => notify(text, name, mine),
         notice: frontNotice,
         disconnected(message) {
             if (settled) return;
@@ -325,7 +323,6 @@ function shutdown(keepRoom = false) {
     touches.clear();
     click = single = null;
     onHud = panelDirty = false;
-    messages = [];
     delete overlay.dataset.controls;
     delete canvas.dataset.state;
     delete canvas.dataset.paused;
@@ -534,7 +531,8 @@ function drawHud(now) {
     for (const event of JSON.parse(update)) {
         if (event === "menu") menu();
         if (event === "disband") action("disband");
-        if (event === "messages") tell(messages.join("\n") || "No messages");
+        if (event === "messages" || event === "chat") menu(event);
+        if (event === "flare") notify("No allied players in this game.");
     }
 }
 
@@ -580,6 +578,7 @@ function frontAction(event) {
     }
     switch (event.open) {
         case "save": case "load": case "restore": case "back": fileAction(event); break;
+        case "messages": menu("messages"); break;
         case "resume": resume(); break;
         case "toggle": pause(!paused); resume(); break;
         case "resign": resume(); action("resign"); pause(false); break;
@@ -624,7 +623,9 @@ function menu(which = "pause") {
     if (which === "help") return tell("Select units with a click or box. Right-click for orders. Shift queues orders. Tab cycles idle citizens, H finds a town centre, and comma cycles idle military. Ctrl + a digit saves a group.\n\nF3 pauses. F4 saves. Shift+F4 loads. Esc opens the game menu. In Play Saved Game press Ctrl+O to open a file or Ctrl+S to export a selection.");
     if (which === "end") return tell(state.result + "\n" + state.epoch + " · " + formatTime(state.ms), shutdown);
     showOverGame();
-    frontEnd.ui.pause(paused, lobby.playing);
+    if (which === "messages") frontEnd.ui.history(hud);
+    else if (which === "chat") frontEnd.ui.chat_input();
+    else frontEnd.ui.pause(paused, lobby.playing);
 }
 
 function resume() {
@@ -851,6 +852,7 @@ window.addEventListener("keydown", e => {
         else menu();
     } else if (key === "F1") menu("help");
     else if (key === "F10") menu();
+    else if ((key === "Enter" || key === "NumpadEnter") && lobby.playing && !e.altKey) menu("chat");
     else if (key === "F3") pause(!paused);
     else if (key === "F4" && !e.altKey && !ctrl) {
         if (lobby.playing) notify("Saving is available in single player.");

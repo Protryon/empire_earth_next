@@ -226,6 +226,8 @@ pub mod hud {
 
 #[cfg(target_os = "unknown")]
 pub mod iced_ui {
+    pub mod chat_input;
+    pub mod chat_log;
     mod drop_list;
     pub mod file_picker;
     pub mod hud;
@@ -264,6 +266,8 @@ pub mod iced_ui {
 
 #[cfg(target_os = "unknown")]
 pub mod menu {
+    #[path = "chat/events.rs"]
+    pub mod chat;
     pub mod command;
     pub mod main_game_options;
     pub(crate) mod numbers;

@@ -172,8 +172,9 @@ export function multiplayer(ui, config, art, hooks) {
 
     function step(kind = "", status = 0, payload = null) {
         try {
-            const {call, start} = JSON.parse(ui.lobby_step(kind, status, JSON.stringify(payload)));
+            const {call, start, chat} = JSON.parse(ui.lobby_step(kind, status, JSON.stringify(payload)));
             if (call) execute(call);
+            if (game) for (const line of chat) hooks.chat(...line);
             if (entered && start && !game) game = connect(start, hooks, fail);
         } catch (e) { fail(e); }
     }

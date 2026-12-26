@@ -156,6 +156,7 @@ impl BrowserUi {
             OptionsEvent::LoadSavedGame => "restore",
             OptionsEvent::SaveGame => "save",
             OptionsEvent::Settings => "settings",
+            OptionsEvent::PreviousMessages => "messages",
             _ => {
                 self.dialog("This mode requires the desktop game.".to_owned(), Response::Message);
                 return Some(json!({"click":true}));
@@ -171,6 +172,7 @@ impl BrowserUi {
         match self.screen {
             ScreenId::Settings => self.change_settings(ee_game::iced_ui::settings::Message::Cancel),
             ScreenId::LobbyInternet | ScreenId::LobbyDialogs | ScreenId::LobbyStaging => self.lobby_escape(),
+            ScreenId::ChatInput | ScreenId::ChatLog => Some(json!({"open":"resume"})),
             ScreenId::PauseMenu => self.options(OptionsEvent::ReturnToGame),
             ScreenId::LoadSave | ScreenId::InGameLoad | ScreenId::SaveGame => Some(json!({"open":"back"})),
             ScreenId::SinglePlayer => {

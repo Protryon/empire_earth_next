@@ -12,9 +12,11 @@ use iced_widget::{container, text_input, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::chat::{ChatEvent, ChatInputView};
+use crate::menu::chat::ChatEvent;
+#[cfg(not(target_os = "unknown"))]
+use crate::menu::chat::ChatInputView;
 
-pub(crate) const INPUT_ID: &str = "chat_input";
+pub const INPUT_ID: &str = "chat_input";
 
 crate::menu::menu_event::screen_events! {
     /// The form's controls beside the recipients' radio buttons, by their `dbuicontrols` numbers.
@@ -48,6 +50,11 @@ pub enum Recipient {
 
 impl Recipient {
     pub const ALL: [Recipient; 4] = [Recipient::Allies, Recipient::All, Recipient::Enemies, Recipient::Custom];
+
+    /// Tab follows the order of the four radio buttons.
+    pub fn cycled(self, backwards: bool) -> Self {
+        Self::ALL[(self.index() + if backwards { 3 } else { 1 }) % 4]
+    }
 
     pub const fn key(self) -> &'static str {
         match self {
@@ -122,17 +129,24 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn localized(mut string: impl FnMut(u32) -> String, recipient: Recipient) -> Self {
+        Self {
+            title: string(string_ids::IDS_MENU_CHAT),
+            radio_labels: [
+                string_ids::IDS_MENU_ALLIES,
+                string_ids::IDS_MENU_ALL,
+                string_ids::IDS_MENU_ENEMIES,
+                string_ids::IDS_MENU_CUSTOM,
+            ]
+            .map(string),
+            recipient,
+            ..Self::default()
+        }
+    }
+
     /// Reads labels, initial edit text, observer flag, and active recipient radio from `host`.
+    #[cfg(not(target_os = "unknown"))]
     pub(crate) fn read(host: &mut impl ChatInputView, sim_world: &mut ee_sim::World) -> Snapshot {
-        let mut string =
-            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(string_ids::IDS_MENU_CHAT, sim_world);
-        let radio_labels = [
-            string(string_ids::IDS_MENU_ALLIES, sim_world),
-            string(string_ids::IDS_MENU_ALL, sim_world),
-            string(string_ids::IDS_MENU_ENEMIES, sim_world),
-            string(string_ids::IDS_MENU_CUSTOM, sim_world),
-        ];
         let text = String::from_utf8_lossy(&host.typed()).into_owned();
         let is_observer = host.observer(sim_world);
         let recipient = [Recipient::Allies, Recipient::Enemies, Recipient::Custom]
@@ -140,7 +154,11 @@ impl Snapshot {
             .find(|&recipient| host.checked(recipient))
             .unwrap_or(Recipient::All);
 
-        Snapshot { title, radio_labels, text, recipient, is_observer }
+        Snapshot {
+            text,
+            is_observer,
+            ..Self::localized(|id| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned(), recipient)
+        }
     }
 }
 
@@ -225,6 +243,13 @@ impl ChatInputDialog {
 
     pub fn recipient(&self) -> Recipient {
         self.snapshot.recipient
+    }
+
+    /// Lobby matches use the same channel and limit on both hosts.
+    pub fn lobby_line(&self) -> Option<(String, bool)> {
+        let text: String = self.text().trim().chars().take(256).collect();
+        let team_only = matches!(self.recipient(), Recipient::Allies | Recipient::Custom);
+        (!text.is_empty()).then_some((text, team_only))
     }
 
     /// Processes a widget message and returns actions for the UI thread.

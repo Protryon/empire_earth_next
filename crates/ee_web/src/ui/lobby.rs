@@ -3,7 +3,7 @@
 use super::{BrowserUi, Message, ScreenId};
 use ee_game::{
     iced_ui::{
-        lobby_dialogs as dialogs, lobby_internet as internet,
+        chat_input, lobby_dialogs as dialogs, lobby_internet as internet,
         lobby_screens::{
             backend::{LobbyAction, LobbyBackend},
             duel::Profile,
@@ -36,6 +36,7 @@ pub(super) struct Lobby {
     scale: f32,
     previous_dialog: Option<Dialog>,
     room_id: Option<String>,
+    received: u64,
     room_tab: stage::StagingTab,
     view_room: bool,
     lock_text: String,
@@ -62,6 +63,7 @@ impl Lobby {
             resources,
             previous_dialog: None,
             room_id: None,
+            received: 0,
             view_room: true,
             scale: 1.,
             room_tab: Default::default(),
@@ -106,6 +108,7 @@ impl Lobby {
             let staging = state.staging.as_ref().ok_or("Missing staging room")?;
             let fresh = self.room_id.as_deref() != Some(staging.game.id.as_str());
             if fresh {
+                self.received = 0;
                 self.room_id = Some(staging.game.id.to_string());
                 self.room_tab = stage::StagingTab::GameOptions;
                 self.view_room = true;
@@ -232,6 +235,8 @@ impl BrowserUi {
             _ => {}
         }
         let (screen, start) = lobby.poll()?;
+        let mut chat = Vec::new();
+        lobby.model.state().match_chat(&mut lobby.received, &mut chat);
         let call = lobby.client().next_request();
         if kind == "open"
             || matches!(self.screen, ScreenId::LobbyDialogs | ScreenId::LobbyInternet | ScreenId::LobbyStaging)
@@ -241,11 +246,27 @@ impl BrowserUi {
             }
             self.canvas.dirty = true;
         }
-        Ok(json!({"call":call,"start":start}).to_string())
+        Ok(json!({"call":call,"start":start,"chat":chat}).to_string())
     }
 }
 
 impl BrowserUi {
+    pub(super) fn chat_message(&mut self, message: chat_input::Message) -> Option<Value> {
+        let form = &mut self.forms.as_mut()?.chat;
+        for action in form.update(message) {
+            if let chat_input::Action::Event(event) = action {
+                if event == ee_game::menu::chat::ChatEvent::Send {
+                    if let Some((text, team_only)) = form.lobby_line() {
+                        self.lobby.as_mut()?.model.backend_mut().send(LobbyAction::StagingChat { text, team_only });
+                        return Some(json!({"open":"resume","lobby":true}));
+                    }
+                }
+                return Some(json!({"open":"resume"}));
+            }
+        }
+        None
+    }
+
     pub(super) fn lobby_escape(&mut self) -> Option<Value> {
         let lobby = self.lobby.as_mut()?;
         if lobby.dialogs.is_some() {

@@ -47,6 +47,28 @@ async function main(url, out) {
             await iced.match(c.p, "player.resources.0", "^" + (food - 50) + "$");
         }
         console.log("Both seats trained a citizen");
+        // In-game messages use the same lobby service as the desktop HUD.
+        // Open the editor both ways, change channels, cancel and send again.
+        await iced.hud(guest.p, "chat");
+        await guest.wait("chat_input");
+        await guest.p.keyboard.press("Tab");
+        await guest.p.keyboard.press("Shift+Tab");
+        await guest.p.keyboard.press("Escape");
+        await guest.p.waitForSelector("#front", {state:"hidden"});
+        await guest.p.keyboard.press("Enter");
+        await guest.wait("chat_input");
+        await guest.p.waitForFunction(() => JSON.parse(document.querySelector("#front").dataset.controls).focused);
+        await guest.p.keyboard.type("Hello from the map");
+        await guest.p.keyboard.press("Enter");
+        for (const c of clients) {
+            await c.p.waitForFunction(() => document.getElementById("notice").textContent === "Hello from the map");
+            await iced.hud(c.p, "messages");
+            await c.wait("close");
+            await c.shot("messages");
+            await c.click("close");
+            await c.p.waitForSelector("#front", {state:"hidden"});
+        }
+        console.log("PASS in-game chat and previous messages in both HUDs");
         for (const c of clients) {
             await c.p.keyboard.press("Tab");
             const b = await c.p.locator("#world").boundingBox();

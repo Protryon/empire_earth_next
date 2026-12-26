@@ -41,11 +41,22 @@ pub struct Texts {
     pub lines: Vec<String>,
 }
 
+/// Use the original log markers for local, remote and system messages.
+pub(crate) fn line(sender: &[u8], text: &[u8], mine: bool) -> Vec<u8> {
+    if sender.is_empty() {
+        [b"  - ".as_slice(), text].concat()
+    } else if mine {
+        [b"  <".as_slice(), sender, b"> ", text].concat()
+    } else {
+        [b"  [".as_slice(), sender, b"] ", text].concat()
+    }
+}
+
 impl Texts {
     /// The strings and the log's lines from its label in the screen's model (`log`, as the
     /// open event `menu::chat::open_log` wrote it: a line per entry; `centered`: the empty log's centred
     /// "no chat messages", which the view draws from `empty_message`).
-    pub(crate) fn localized(mut string: impl FnMut(u32) -> String, log: &[u8], centered: bool) -> Texts {
+    pub fn localized(mut string: impl FnMut(u32) -> String, log: &[u8], centered: bool) -> Texts {
         let title = string(string_ids::IDS_PREVIOUS_MESSAGES);
         let close_label = string(string_ids::IDS_CLOSE_7BDA);
         let empty_message = string(string_ids::IDS_NO_CHAT_MESSAGES);
@@ -62,6 +73,7 @@ impl Texts {
 }
 
 /// The screen event of the dialog's control `control` (its form's control index: the fixture's `click`): Close.
+#[cfg(not(target_os = "unknown"))]
 pub(crate) fn control_event(control: u32) -> Option<ChatLogEvent> {
     (control == Control::Close.number()).then_some(ChatLogEvent::Close)
 }

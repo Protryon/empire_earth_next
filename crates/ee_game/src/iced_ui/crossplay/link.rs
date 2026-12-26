@@ -68,7 +68,7 @@ impl Display {
 #[derive(Default)]
 pub(in crate::iced_ui) struct Chat {
     pub received: u64,
-    pub incoming: Vec<(String, String)>,
+    pub incoming: Vec<(String, String, bool)>,
     pub outgoing: Vec<(String, bool)>,
 }
 

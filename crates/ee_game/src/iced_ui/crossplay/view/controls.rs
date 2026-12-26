@@ -130,6 +130,8 @@ impl View {
         if matches!(key, Key::Named(Named::Escape)) && !repeat {
             if self.dialog.is_some() {
                 self.answer(false);
+            } else if self.reading {
+                self.reading = false;
             } else if self.composing {
                 self.composing = false;
             } else if self.menu {
@@ -150,7 +152,15 @@ impl View {
             }
             return true;
         }
+        if self.reading {
+            return true;
+        }
         if self.composing {
+            if matches!(key, Key::Named(Named::Tab)) {
+                let next = self.chat.recipient().cycled(self.controls.modifiers.shift());
+                self.chat.update(crate::iced_ui::chat_input::Message::SelectRecipient(next));
+                return false;
+            }
             return true;
         }
         if let Key::Named(Named::F3) = key {
@@ -214,7 +224,7 @@ impl View {
                     }
                     true
                 }
-                Event::Mouse(e) if !self.menu && !self.composing && self.dialog.is_none() => {
+                Event::Mouse(e) if !self.menu && !self.composing && !self.reading && self.dialog.is_none() => {
                     self.game.as_mut().is_some_and(|game| self.controls.mouse(game, point, e))
                 }
                 _ => true,
@@ -227,7 +237,7 @@ impl View {
                 }
             }
         }
-        if self.dialog.is_none() && !self.composing && !self.menu {
+        if self.dialog.is_none() && !self.composing && !self.reading && !self.menu {
             if let Some(game) = &mut self.game {
                 self.controls.point(game, pointer);
             }

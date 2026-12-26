@@ -8,8 +8,8 @@ mod settings;
 
 use canvas::Canvas;
 use ee_game::iced_ui::{
-    file_picker, main_menu, modal_dialog, pause_menu, random_map, save_game, single_player, theme, ui_db::UiDb,
-    ScreenId,
+    chat_input, chat_log, file_picker, main_menu, modal_dialog, pause_menu, random_map, save_game, single_player,
+    theme, ui_db::UiDb, ScreenId,
 };
 use ee_game::lobby::setup::{Choice, Command};
 use ee_game::menu::command::MenuCommand;
@@ -34,6 +34,8 @@ enum Message {
     LobbyDialog(ee_game::iced_ui::lobby_dialogs::Message),
     Staging(ee_game::iced_ui::lobby_staging::Message),
     Settings(ee_game::iced_ui::settings::Message),
+    Chat(chat_input::Message),
+    History(chat_log::Message),
     Main(main_menu::Message),
     Single(single_player::Message),
     Setup(random_map::Message),
@@ -45,6 +47,8 @@ enum Message {
 
 struct Forms {
     lobby_button: ee_iced::ButtonSkin,
+    chat: chat_input::ChatInputDialog,
+    history: chat_log::ChatLogDialog,
     main: main_menu::MainMenu,
     single: single_player::SinglePlayer,
     setup: random_map::RandomMap,
@@ -138,6 +142,8 @@ impl BrowserUi {
             let kind = file_picker::FilePickerKind::LoadGame;
             Ok(Forms {
                 lobby_button: theme::load_gold_button_skin()?,
+                chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(&self.db)?, Default::default()),
+                history: chat_log::ChatLogDialog::new(chat_log::Assets::load(&self.db)?, Default::default()),
                 pause: pause_menu::PauseMenu::new(
                     pause_menu::Assets::load(&self.db)?,
                     pause_menu::Texts::skirmish(text, false),
@@ -183,6 +189,8 @@ impl BrowserUi {
             if let Some(lobby) = &mut self.lobby {
                 lobby.scale(self.scale);
             }
+            forms.chat.set_render_scale(self.scale);
+            forms.history.set_render_scale(self.scale);
             forms.setup.set_render_scale(self.scale);
             forms.settings.set_render_scale(self.scale);
             forms.pause.set_render_scale(self.scale);
@@ -212,6 +220,14 @@ impl BrowserUi {
         if down && self.popup.is_some() && virtual_key == 13 {
             if let Some(event) = self.answer(true) {
                 self.pending.push(event);
+                self.canvas.dirty = true;
+            }
+            return;
+        }
+        if down && virtual_key == 9 && self.screen == ScreenId::ChatInput && self.popup.is_none() {
+            if let Some(forms) = &mut self.forms {
+                let next = forms.chat.recipient().cycled(flags & 1 != 0);
+                forms.chat.update(chat_input::Message::SelectRecipient(next));
                 self.canvas.dirty = true;
             }
             return;
@@ -258,6 +274,8 @@ impl BrowserUi {
         let mut layers = Vec::new();
         if self.screen != ScreenId::Hud {
             let element = match self.screen {
+                ScreenId::ChatInput => forms.chat.view(size).map(Message::Chat),
+                ScreenId::ChatLog => forms.history.view(size).map(Message::History),
                 ScreenId::PauseMenu => {
                     forms.pause.set_pointer_rest(elapsed, self.canvas.position);
                     forms.pause.view(size).map(Message::Pause)
@@ -289,7 +307,8 @@ impl BrowserUi {
                 ScreenId::RandomMap => forms.setup.view(size).map(Message::Setup),
                 _ => return Err("Unknown menu".into()),
             };
-            layers.push(Layer { key: self.screen, initial_focus: None, element });
+            let initial_focus = (self.screen == ScreenId::ChatInput).then_some(chat_input::INPUT_ID);
+            layers.push(Layer { key: self.screen, initial_focus, element });
         }
         if self.popup.is_some() {
             layers.push(Layer {
@@ -384,6 +403,11 @@ impl BrowserUi {
         let forms = self.forms.as_mut()?;
         let command = match message {
             Message::Internet(_) | Message::LobbyDialog(_) | Message::Staging(_) => return self.lobby_message(message),
+            Message::Chat(msg) => return self.chat_message(msg),
+            Message::History(msg) => {
+                forms.history.update(msg)?;
+                return Some(json!({"open":"resume","click":true}));
+            }
             Message::Pause(msg) => {
                 let command = forms.pause.update(msg)?;
                 return self.options(command);

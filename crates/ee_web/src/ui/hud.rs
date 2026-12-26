@@ -2,7 +2,7 @@
 //! drags outside the live form's hit rectangles.
 use super::{theme, BrowserUi, Canvas, ScreenId};
 use crate::page::Client;
-use ee_game::iced_ui::{hud, play_hud::PlayHud};
+use ee_game::iced_ui::{chat_input, hud, play_hud::PlayHud};
 use ee_iced::{Layer, Rgba};
 use iced_core::{Point, Rectangle, Size};
 use std::collections::HashSet;
@@ -11,6 +11,23 @@ use web_sys::CanvasRenderingContext2d;
 
 #[wasm_bindgen]
 impl BrowserUi {
+    pub fn chat_input(&mut self) {
+        if let Some(forms) = &mut self.forms {
+            forms.chat.set_snapshot(chat_input::Snapshot::localized(
+                |id| self.strings.get(&id).cloned().unwrap_or_default(),
+                forms.chat.recipient(),
+            ));
+            self.show(ScreenId::ChatInput);
+        }
+    }
+
+    pub fn history(&mut self, hud: &BrowserHud) {
+        if let Some(forms) = &mut self.forms {
+            forms.history.set_texts(hud.hud.previous_messages(|id| self.strings.get(&id).cloned().unwrap_or_default()));
+            self.show(ScreenId::ChatLog);
+        }
+    }
+
     /// Pictures arrive as compressed and verified assets, just like the menu skins.
     pub fn game_hud(
         &mut self,
@@ -76,8 +93,8 @@ impl BrowserHud {
         self.canvas.dirty = true;
         Ok(())
     }
-    pub fn message(&mut self, name: String, text: String, now: f64) {
-        self.hud.message(name, text, now as u64);
+    pub fn message(&mut self, name: String, text: String, mine: bool, now: f64) {
+        self.hud.receive(name, text, mine, now as u64);
         self.canvas.dirty = true;
     }
     pub fn hit(&self, x: f32, y: f32) -> bool {

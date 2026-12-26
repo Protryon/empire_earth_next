@@ -28,6 +28,7 @@ pub struct PlayHud {
     menu: &'static str,
     selection: Vec<u32>,
     chat: Vec<ChatLine>,
+    history: std::collections::VecDeque<String>,
 }
 
 impl PlayHud {
@@ -41,11 +42,13 @@ impl PlayHud {
             menu: "",
             selection: Vec::new(),
             chat: Vec::new(),
+            history: Default::default(),
         }
     }
 
     pub fn reset(&mut self) {
         self.chat.clear();
+        self.history.clear();
         self.selection.clear();
         self.units.clear();
         self.marked.clear();
@@ -55,10 +58,25 @@ impl PlayHud {
         self.screen.set_snapshot(Default::default());
     }
 
+    pub fn previous_messages(&self, string: impl FnMut(u32) -> String) -> super::chat_log::Texts {
+        let mut texts = super::chat_log::Texts::localized(string, &[], true);
+        texts.lines.extend(self.history.iter().cloned());
+        texts
+    }
+
     pub fn message(&mut self, name: String, text: String, now: u64) {
+        self.receive(name, text, false, now);
+    }
+
+    pub fn receive(&mut self, name: String, text: String, mine: bool, now: u64) {
         if text.is_empty() {
             return;
         }
+        if self.history.len() >= 100 {
+            self.history.pop_front();
+        }
+        let line = super::chat_log::line(name.as_bytes(), text.as_bytes(), mine);
+        self.history.push_back(String::from_utf8_lossy(&line).into_owned());
         if self.chat.len() >= Control::CHAT_LINES as usize {
             self.chat.remove(0);
         }
@@ -141,6 +159,8 @@ impl PlayHud {
                 Control::MiniMap => ("map", 0),
                 Control::CancelMode => ("cancel", 0),
                 Control::Chat => ("chat", 0),
+                Control::PreviousMessages => ("messages", 0),
+                Control::Flare => ("flare", 0),
                 Control::Idle(IdleUnit::Citizen) => ("idle", 0),
                 Control::Idle(IdleUnit::Military) => ("military", 0),
                 Control::SavedGroup(n) => ("group", n),

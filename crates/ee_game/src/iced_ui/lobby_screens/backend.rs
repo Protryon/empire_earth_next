@@ -89,6 +89,19 @@ pub struct LobbyState {
 }
 
 impl LobbyState {
+    /// Deliver each lobby game line to the HUD once. A staging-room conversation
+    /// from before the launch stays in staging, including after a reconnect.
+    pub fn match_chat(&self, next: &mut u64, lines: &mut Vec<(String, String, bool)>) {
+        let before = *next;
+        for line in self.staging_chat.iter().filter(|line| line.seq >= before) {
+            *next = line.seq.saturating_add(1);
+            let from = &line.line.from;
+            if from.presence == ee_lobby_api::Presence::InGame && lines.len() < 32 {
+                lines.push((from.name.clone(), line.line.text.clone(), self.me() == Some(&from.id)));
+            }
+        }
+    }
+
     pub fn for_game(&self, game: &GameSummary) -> Option<&Identity> {
         super::duel::choose(self.identity.as_ref(), self.duel.as_deref(), game.identity.as_ref())
     }

@@ -2,7 +2,7 @@
 //! The view never borrows a world. Only the simulation thread advances it.
 use super::{
     super::{
-        chat_input, hud,
+        chat_input, chat_log, hud,
         mailbox::{mailbox, ScreenMessage as Message},
         modal_dialog as modal, pause_menu,
         play_hud::{Intent, PlayHud},
@@ -38,7 +38,6 @@ enum Dialog {
     Result,
     Confirm(OptionsEvent),
     Disband,
-    Notice,
 }
 
 pub(in crate::iced_ui) struct View {
@@ -58,7 +57,8 @@ pub(in crate::iced_ui) struct View {
     paused: bool,
     ended: bool,
     last: Instant,
-    recent: Vec<String>,
+    log: chat_log::ChatLogDialog,
+    reading: bool,
     probes: bool,
     icons: HashSet<String>,
 }
@@ -78,20 +78,6 @@ fn pause_text(paused: bool) -> pause_menu::Texts {
     labels
 }
 
-fn chat_text() -> chat_input::Snapshot {
-    chat_input::Snapshot {
-        title: text(string_ids::IDS_MENU_CHAT),
-        radio_labels: [
-            string_ids::IDS_MENU_ALLIES,
-            string_ids::IDS_MENU_ALL,
-            string_ids::IDS_MENU_ENEMIES,
-            string_ids::IDS_MENU_CUSTOM,
-        ]
-        .map(text),
-        ..Default::default()
-    }
-}
-
 impl View {
     pub(in crate::iced_ui) fn new(session: Arc<Session>, db: &UiDb) -> Result<Self, String> {
         let hud = PlayHud::new(hud::Assets::load(db)?);
@@ -105,7 +91,7 @@ impl View {
             images: Default::default(),
             hud,
             pause: pause_menu::PauseMenu::new(pause_menu::Assets::load(db)?, pause_text(false)),
-            chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(db)?, chat_text()),
+            chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(db)?, Default::default()),
             modal: modal::ModalDialogScreen::new(modal::Assets::load(db)?, Default::default()),
             strings,
             controls: Default::default(),
@@ -115,7 +101,8 @@ impl View {
             paused: false,
             ended: false,
             last: Instant::now(),
-            recent: Vec::new(),
+            log: chat_log::ChatLogDialog::new(chat_log::Assets::load(db)?, Default::default()),
+            reading: false,
             icons: Default::default(),
             probes: std::env::var_os("EE_TEST_UI").is_some(),
         };
@@ -191,11 +178,11 @@ impl View {
             }
             Intent::Disband => self.prompt(Dialog::Disband, "Disband selected units?".into()),
             Intent::Messages => {
-                let messages = self.recent.join("\n");
-                self.prompt(Dialog::Notice, if messages.is_empty() { "No messages.".to_owned() } else { messages });
+                self.log.set_texts(self.hud.previous_messages(text));
+                self.reading = true;
             }
             Intent::Chat => {
-                self.chat.set_snapshot(chat_text());
+                self.chat.set_snapshot(chat_input::Snapshot::localized(text, self.chat.recipient()));
                 self.composing = true;
             }
             Intent::Flare => self.hud.message(String::new(), "No allied players in this game.".to_owned(), clock()),
@@ -225,17 +212,17 @@ impl View {
                     }
                 }
             }
+            Message::ChatLog(msg) => {
+                if self.log.update(msg).is_some() {
+                    self.reading = false;
+                }
+            }
             Message::ChatInput(msg) => {
                 for action in self.chat.update(msg) {
                     if let chat_input::Action::Event(event) = action {
                         if event == ChatEvent::Send {
-                            let text = self.chat.text().trim().chars().take(256).collect::<String>();
-                            if !text.is_empty() {
-                                let team = matches!(
-                                    self.chat.recipient(),
-                                    chat_input::Recipient::Allies | chat_input::Recipient::Custom
-                                );
-                                self.session.chat.lock().outgoing.push((text, team));
+                            if let Some(line) = self.chat.lobby_line() {
+                                self.session.chat.lock().outgoing.push(line);
                             }
                         }
                         self.composing = false;
@@ -268,7 +255,7 @@ impl View {
                     self.dialog = None;
                 }
             }
-            if self.controls.focused && self.dialog.is_none() && !self.menu && !self.composing {
+            if self.controls.focused && self.dialog.is_none() && !self.menu && !self.composing && !self.reading {
                 let dt = self.last.elapsed().as_secs_f32().min(0.1);
                 self.controls.move_camera(game, dt);
             }
@@ -284,15 +271,12 @@ impl View {
         }
         self.last = Instant::now();
         let lines = std::mem::take(&mut self.session.chat.lock().incoming);
-        for (name, line) in lines {
-            if self.recent.len() >= 8 {
-                self.recent.remove(0);
-            }
-            self.recent.push(format!("{name} - {line}"));
-            self.hud.message(name, line, clock());
+        for (name, line, mine) in lines {
+            self.hud.receive(name, line, mine, clock());
         }
         if !self.ended && (error.is_some() || finished) {
             self.ended = true;
+            self.reading = false;
             self.menu = false;
             self.composing = false;
             let result =
@@ -385,7 +369,7 @@ impl View {
                 self.controls.hit = self.hud.screen.hit_rects(size);
                 self.hud.screen.set_pointer(
                     pointer,
-                    !self.menu && !self.composing && self.dialog.is_none(),
+                    !self.menu && !self.composing && !self.reading && self.dialog.is_none(),
                     size,
                     clock(),
                 );
@@ -403,6 +387,15 @@ impl View {
                     key: ScreenId::PauseMenu,
                     initial_focus: None,
                     element: self.pause.view::<ee_iced::Renderer>(size).map(Message::PauseMenu),
+                });
+            }
+            if self.reading {
+                self.log.set_render_scale(target.scale());
+                drawn.push(ScreenId::ChatLog);
+                layers.push(Layer {
+                    key: ScreenId::ChatLog,
+                    initial_focus: None,
+                    element: self.log.view::<ee_iced::Renderer>(size).map(Message::ChatLog),
                 });
             }
             if self.composing {
