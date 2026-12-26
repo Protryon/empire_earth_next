@@ -1,0 +1,57 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -1668,2 +1668,31 @@
+         plan_battery(view, target, sel)
++        if view.era <= ERA.middle then
++            local function count(list,src)
++                local totals={}
++                for _,t in pairs(list) do totals[t]=(totals[t]or 0)+1 end
++                local entries={}
++                for _,t in ipairs(ai.keys(totals)) do
++                    entries[#entries+1]=t..":"..totals[t]
++                end
++                for i=1,math.max(1,#entries),5 do
++                    local spec=#entries==0 and "-" or table.concat(entries,",",i,math.min(i+4,#entries))
++                    print(string.format("classic_lua fort.intel player=%d era=%d src=%s n=%d part=%d types=%s",
++                        target,view.era,src,#list,i,spec))
++                end
++            end
++            local held,seen,contacts,brief,live={},{},{},{},{}
++            for _,u in ipairs(sel.held)do held[#held+1]=u.type end
++            for _,m in ipairs(ai.memory{player=target,category="soldier",armed=true,since=view.time-300000})do
++                seen[#seen+1]=m.type
++                if m.seen>=view.time-120000 then contacts[#contacts+1]=m.type end
++                if m.seen>=view.time-30000 then brief[#brief+1]=m.type end
++            end
++            local ids=ai.seen{player=target,category="soldier",armed=true}
++            if #ids>0 then
++                local rows=ai.get(ids,{"type"})
++                for _,t in pairs(rows.type)do live[#live+1]=t end
++            end
++            count(held,"held");count(sel.slots,"want")
++            count(seen,"five");count(contacts,"two");count(brief,"half");count(live,"now")
++        end
+     end
+@@ -2942,2 +2971,22 @@
+             elseif g.phase == "task" and #g.units > 0 then
++                if g.mission==2 and not g.air and not g.sea and g.task=="attack" and g.cx and g.cy and g.enemy
++                    and not g.intel_logged and view.era>=ERA.bronze and view.era<=ERA.renaissance then
++                    local ids=ai.seen{player=g.enemy,armed=true,category="soldier",near={g.cx,g.cy,16}}
++                    if #ids>=3 then
++                        local cols=ai.get(ids,{"type"})
++                        local totals={}
++                        for i=1,#ids do
++                            local t=cols.type[i]
++                            if t then totals[t]=(totals[t]or 0)+1 end
++                        end
++                        local entries={}
++                        for _,t in ipairs(ai.keys(totals))do entries[#entries+1]=t..":"..totals[t] end
++                        for i=1,#entries,5 do
++                            local spec=table.concat(entries,",",i,math.min(i+4,#entries))
++                            print(string.format("classic_lua fort.intel player=%d era=%d src=contact id=%d x=%d y=%d n=%d part=%d types=%s",
++                                g.enemy,view.era,g.id,g.cx,g.cy,#ids,i,spec))
++                        end
++                        g.intel_logged=true
++                    end
++                end
+                 -- (EECPASGLand: a sub-group whose fight is over goes idle and is given a task again)

@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Try responding to the defenders on contact. In [544 battles with
+guards seen in real games](CLASSIC_GUARD_SIGHTINGS.md), choosing an
+escort from two minutes of sightings gained 60 resources on average
+over fixed spears. Without one map the gain was eight. The first
+contact came about five minutes after the typical order.
+
 Check the age gap before crediting an escort change. On
 [74 live marches](CLASSIC_MARCH_ESCORTS.md), the attacker led in
 epochs on every Trebuchet and Basilisk attack. At equal ages the
