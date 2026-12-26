@@ -1521,6 +1521,37 @@ fn check_dead_attacker(dying: bool) {
         bytes
     };
     assert_eq!(UnitArchive::decode(&retired(&source)).err(), Some("unretained retired attacker"));
+    let destination = || {
+        let (mut target, mut owner, _, upgrade) = content(true);
+        soldier_class(&mut target);
+        owner.objects.upgrades.resize(92, None);
+        owner.objects.upgrades[91] = Some(upgrade.unwrap());
+        target.set_player(seat(), owner);
+        terrain(&mut target);
+        target
+    };
+    if dying {
+        use ee_sim::{app::active::update_active_units, world::game_hooks::WorldStore};
+
+        // A unit removed during this batch can still be on Update
+        // (two holds) and Deactivate (one) even without a victim.
+        let mut bytes = b"EUDYEEUXEEU5".to_vec();
+        bytes.extend(UnitArchive::capture(&source).unwrap().encode().unwrap());
+        for word in [1, saved.raw(), 0, 1, saved.raw(), 1, saved.raw(), 1, saved.raw()] {
+            bytes.extend(word.to_le_bytes());
+        }
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut target = destination();
+        archive.install(&mut target).unwrap();
+        archive.restore(&mut target).unwrap();
+        let handle = UnitLookup::Live.resolve_in(&target, saved.raw());
+        assert_eq!(target.units().get_by_handle(handle).unwrap().reference_count, 3);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        let store = WorldStore::new(target);
+        store.update(|w| update_active_units(&store, w));
+        store.inspect(|w| assert!(UnitLookup::Live.resolve_in(w, saved.raw()).is_none()));
+    }
+
     source.units_mut().get_mut(victim).unwrap().complex.last_attacker = Some(soldier);
     source.units_mut().add_holder(soldier);
     source.units_mut().get_mut(soldier).unwrap().complex.is_commandable = true;
@@ -1532,12 +1563,7 @@ fn check_dead_attacker(dying: bool) {
     let bytes = retired(&source);
     let archive = UnitArchive::decode(&bytes).unwrap();
 
-    let (mut target, mut owner, _, upgrade) = content(true);
-    soldier_class(&mut target);
-    owner.objects.upgrades.resize(92, None);
-    owner.objects.upgrades[91] = Some(upgrade.unwrap());
-    target.set_player(seat(), owner);
-    terrain(&mut target);
+    let mut target = destination();
     archive.install(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
     let victim = SavedUnitId::from_parts(seat(), 2);
