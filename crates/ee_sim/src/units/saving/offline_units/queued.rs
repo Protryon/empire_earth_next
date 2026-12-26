@@ -114,6 +114,18 @@ impl QueuedGoals {
         })
     }
 
+    pub(super) fn current_garrisons(&self) -> impl Iterator<Item = (SavedUnitId, &Manifest)> {
+        self.queues.iter().filter_map(|(&(id, _), entries)| {
+            let entry = entries.first()?;
+            match &entry.body {
+                Body::Boarding(order) if entry.current && entry.base.kind == EEUnitGoalKind::kGoalLoadGarrison => {
+                    Some((id, order))
+                }
+                _ => None,
+            }
+        })
+    }
+
     pub(super) fn gather_targets(&self) -> impl Iterator<Item = (SavedUnitId, SavedUnitId)> + '_ {
         self.queues.iter().flat_map(|(&(owner, _), entries)| {
             entries
