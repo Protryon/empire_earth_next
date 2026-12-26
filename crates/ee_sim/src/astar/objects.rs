@@ -982,9 +982,8 @@ impl HerdSnapshot {
             ended_members: (!due && fields.state == 0xb).then(|| {
                 fields
                     .lists
-                    .units
-                    .iter()
-                    .filter_map(|&id| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live))
+                    .member_ids()
+                    .filter_map(|id| world.unit_ids.resolve(id.raw(), crate::units::ffi::UnitLookup::Live))
                     .collect()
             }),
         })

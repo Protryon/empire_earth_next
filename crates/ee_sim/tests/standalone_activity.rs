@@ -858,7 +858,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
             herd.bounds2.top = -2;
         }
         let herd = world.areas_mut().herd_fields_mut(first).unwrap();
-        herd.lists.units = vec![A, B];
+        herd.lists.units = vec![Some(SavedUnitId::new(A)), Some(SavedUnitId::new(B))];
         herd.leader = Some(SavedUnitId::new(B));
         herd.target = Some(SavedUnitId::new(A));
         for id in [A, B] {
@@ -922,7 +922,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
             assert_eq!((first.id, world.areas().herd_fields(handles[1]).unwrap().id), (21, 13));
             assert_eq!(first.player.live(), world.player_key(slot()));
             assert_eq!((first.leader, first.target), (Some(SavedUnitId::new(B)), Some(SavedUnitId::new(A))));
-            assert_eq!(first.lists.units, [A, B]);
+            assert_eq!(first.lists.units, [Some(SavedUnitId::new(A)), Some(SavedUnitId::new(B))]);
             for id in [A, B] {
                 let unit = world.units().get_by_saved(SavedUnitId::new(id)).unwrap();
                 assert_eq!(unit.complex.herd, handles[0]);
@@ -931,6 +931,10 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         assert_eq!(save(target), bytes);
     }
     source.update(|w| {
+        let earlier = w.areas_mut().herd_fields_mut(old).unwrap().lists.units[0].take();
+        assert!(UnitArchive::capture(w).is_err());
+        w.areas_mut().herd_fields_mut(old).unwrap().lists.units[0] = earlier;
+        assert!(UnitArchive::capture(w).is_ok());
         let key = w.units().id_by_saved(SavedUnitId::new(A)).unwrap();
         w.units_mut().release_holder(key);
         assert!(UnitArchive::capture(w).is_err());

@@ -35,9 +35,8 @@ fn herd_has(world: &crate::World, herd: HerdHandle, unit: UnitHandle) -> bool {
     world.areas().herd_fields(herd).is_some_and(|fields| {
         fields
             .lists
-            .units
-            .iter()
-            .any(|&id| super::ffi::resolve_unit_in(world, id).is_some_and(|member| member.key() == Some(unit)))
+            .member_ids()
+            .any(|id| super::ffi::resolve_unit_in(world, id.raw()).is_some_and(|member| member.key() == Some(unit)))
     })
 }
 

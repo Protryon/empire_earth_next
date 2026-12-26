@@ -879,7 +879,7 @@ fn a_player_whose_load_ended_early_releases_no_units() {
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap().herds = vec![None, Some(herd)];
     let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
-    fields.lists.units = vec![1];
+    fields.lists.units = vec![Some(crate::ids::SavedUnitId::new(1))];
     fields.leader = Some(crate::ids::SavedUnitId::new(1));
     fields.target = fields.leader;
     let player = world.register_unplaced_player(owner);

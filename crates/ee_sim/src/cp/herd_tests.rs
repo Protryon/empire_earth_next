@@ -88,8 +88,9 @@ impl World {
 }
 
 impl World {
-    fn lookup(&self, id: u32) -> Option<UnitHandle> {
-        self.units.iter().find(|(_, u)| u.saved == Some(SavedUnitId::new(id))).map(|(&p, _)| p)
+    fn lookup(&self, id: Option<SavedUnitId>) -> Option<UnitHandle> {
+        let id = id?;
+        self.units.iter().find(|(_, u)| u.saved == Some(id)).map(|(&p, _)| p)
     }
     fn hull_bounds(&mut self) -> EeHerdRect {
         let xs = self.hull.iter().map(|t| t.0 as i32);
@@ -136,7 +137,7 @@ impl HerdHost for World {
     fn unit(&mut self, u: Option<UnitHandle>, _sim_world: &crate::World) -> EeHerdUnit {
         self.units[&u.unwrap()]
     }
-    fn member(&mut self, id: u32, _sim_world: &crate::World) -> Member {
+    fn member(&mut self, id: Option<SavedUnitId>, _sim_world: &crate::World) -> Member {
         let handle = self.lookup(id);
         let Some(u) = handle.and_then(|h| self.units.get(&h)) else { return Member::default() };
         Member {
@@ -171,15 +172,13 @@ impl HerdHost for World {
         if let TargetQuery::Ships(_) = query {
             return Targets::Keep;
         }
-        if let Some(target) =
-            fields.target.and_then(|id| self.lookup(id.raw())).filter(|_| !matches!(query, TargetQuery::Rest))
-        {
+        if let Some(target) = self.lookup(fields.target).filter(|_| !matches!(query, TargetQuery::Rest)) {
             self.dereference(target, sim_world);
         }
         if matches!(query, TargetQuery::Rest | TargetQuery::Disengage) {
             return Targets::Grazers(fields.lists.units.iter().map(|&id| self.lookup(id)).collect());
         }
-        Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(id), 0.))))
+        Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(Some(SavedUnitId::new(id))), 0.))))
     }
     fn area_create(&mut self, territory: HerdTerritory<'_>, _sim_world: &mut crate::World) -> EeHerdRect {
         let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
@@ -214,7 +213,13 @@ impl HerdHost for World {
             .collect();
         Some((tiles, self.units[&unit]))
     }
-    fn stand(&mut self, _: UnitHandle, tile: EeHerdPoint, _: &[u32], _sim_world: &crate::World) -> bool {
+    fn stand(
+        &mut self,
+        _: UnitHandle,
+        tile: EeHerdPoint,
+        _: &[Option<SavedUnitId>],
+        _sim_world: &crate::World,
+    ) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
         checks.push(tile.x);
         checks.len() == 15
@@ -291,7 +296,7 @@ impl HerdTickHost for World {
     fn formation(
         &mut self,
         plan: Formation,
-        ids: &[u32],
+        ids: &[Option<SavedUnitId>],
         sim_world: &mut crate::World,
     ) -> (Vec<Option<UnitHandle>>, Vec<Slot>) {
         let units = if matches!(plan, Formation::MoveTo { .. }) {
@@ -301,7 +306,7 @@ impl HerdTickHost for World {
         };
         let center = match plan {
             Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
-            Formation::Chase { target_id } => self.position(self.lookup(target_id.raw()), sim_world),
+            Formation::Chase { target_id } => self.position(self.lookup(Some(target_id)), sim_world),
             Formation::Surround { target } => self.position(Some(target), sim_world),
         };
         self.formation_center = [center.x, center.y, center.z];
@@ -317,7 +322,7 @@ impl HerdTickHost for World {
     ) -> Option<Grazing> {
         walk.check = None;
         while let Some(id) = walk.next_id(fields) {
-            let unit = self.lookup(id).unwrap();
+            let unit = self.lookup(Some(id)).unwrap();
             let u = self.units[&unit];
             if walk.due(fields, &u) {
                 let area = self.graze_checks.is_some().then_some(AreaRef::Pathing(AreaHandle::fixture(77)));
@@ -366,7 +371,7 @@ fn record() -> EeHerdFields {
 }
 
 fn units_of(f: &EeHerdFields) -> Vec<u32> {
-    f.lists.units.to_vec()
+    f.lists.units.iter().map(|id| id.unwrap().raw()).collect()
 }
 
 fn free(_f: &EeHerdFields) {}
@@ -512,6 +517,37 @@ fn loading_a_large_territory_rebuilds_the_hull_without_drawing_another_margin() 
     assert_eq!(w.hull, [(3, 4), (5, 6)]);
     assert_eq!(f.bounds2, saved);
     assert_eq!(w.asked.len(), before);
+}
+
+#[test]
+fn missing_members_keep_their_slots_but_do_not_end_grazing() {
+    let mut fields = record();
+    let zero = Some(SavedUnitId::new(0));
+    let high = Some(SavedUnitId::new(0x8100_0001));
+    fields.lists.units = vec![zero, None, high, None];
+    let mut walk = GrazingWalk { remaining: fields.lists.units.len(), time: 0, check: None, prefer_young: None };
+    assert_eq!(walk.next_id(&fields), high);
+    assert_eq!(walk.next_id(&fields), zero);
+    assert_eq!(walk.next_id(&fields), None);
+    let version = SaveVersion::minor(300);
+    let mut bytes = test_file::Bytes::default();
+    let mut world = crate::World::new();
+    let members = [0, 0x8100_0001].map(|id| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.unit_id = id;
+        let (_, member) = world.units_mut().insert(unit, false);
+        (id, member)
+    });
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&members, false);
+    let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
+    *world.areas_mut().herd_fields_mut(herd).unwrap() = fields;
+    let saved = SavedHerd::read(&world, Some(herd));
+    assert_eq!(saved.write(version, &mut test_file::file(&mut bytes)), 0);
+    bytes.at = 0;
+    let mut decoded = record();
+    assert_eq!(decoded.load_saved(version, &mut test_file::file(&mut bytes)), 0);
+    // Native saves encode unresolved roster entries as zero.
+    assert_eq!(decoded.lists.units, [zero, zero, high, zero]);
 }
 
 #[test]
@@ -722,11 +758,14 @@ fn a_herd_bodys_changes_merge_over_a_nested_write() {
     let before = EeHerdFields { state: 2, ..Default::default() };
     let mut after = before.clone();
     after.state = 7;
-    after.lists.units.push(42);
+    after.lists.units.push(Some(SavedUnitId::new(42)));
     let mut stored = before.clone();
     stored.is_active = !before.is_active;
     stored.merge_changed(&before, after);
-    assert_eq!((stored.state, stored.is_active, stored.lists.units.as_slice()), (7, !before.is_active, &[42][..]));
+    assert_eq!(
+        (stored.state, stored.is_active, stored.lists.units.as_slice()),
+        (7, !before.is_active, &[Some(SavedUnitId::new(42))][..])
+    );
 }
 
 #[test]

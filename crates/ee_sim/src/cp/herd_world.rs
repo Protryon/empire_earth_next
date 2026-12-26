@@ -55,12 +55,12 @@ use crate::units::rec::order_terrain;
 
 /// Saved herd IDs can resolve to shadowed units during reload. Missing IDs
 /// keep their place, including when a prey list is read after releasing a target.
-struct SavedMember(u32);
+struct SavedMember(Option<SavedUnitId>);
 
 impl Selection for SavedMember {
     type Matched<'w> = &'w crate::world::Unit;
     fn select_in(self, w: &crate::World) -> Option<Self::Matched<'_>> {
-        crate::units::ffi::resolve_unit_in(w, self.0)
+        crate::units::ffi::resolve_unit_in(w, self.0?.raw())
     }
 }
 
@@ -84,7 +84,7 @@ impl From<&crate::world::Unit> for super::herd::Member {
     }
 }
 
-struct HerdMembers<'a>(&'a [u32]);
+struct HerdMembers<'a>(&'a [Option<SavedUnitId>]);
 
 impl Selection for HerdMembers<'_> {
     /// A member that is gone keeps its place.
@@ -108,9 +108,8 @@ impl PreySearch {
         fields: &super::herd::EeHerdFields,
         data: &ee_data::tables::SimulationData,
     ) -> Self {
-        let leader = fields
-            .leader
-            .and_then(|id| SavedMember(id.raw()).handle_in(world))
+        let leader = SavedMember(fields.leader)
+            .handle_in(world)
             .or_else(|| fields.lists.units.first().and_then(|&id| SavedMember(id).handle_in(world)));
         let mut herds = Vec::new();
         if let Some(owner) = fields.player.live().and_then(|p| super::Owner::Installed(p).select_in(world)) {
@@ -216,7 +215,7 @@ fn units_in_rect(
 }
 
 enum Region<'a> {
-    Grazers(&'a [u32]),
+    Grazers(&'a [Option<SavedUnitId>]),
     Ships { search: ShipSearch, continent: u16, bounds: EeHerdRect },
     Prey { hunter: Option<HerdHandle>, search: PreySearch },
 }
@@ -282,7 +281,7 @@ impl<'a> PlayerMutation for TargetSearch<'a> {
                         Region::Prey { hunter, search: PreySearch::begin(world, hunter, fields, data) }
                     }
                 };
-                let Some(old) = fields.target.and_then(|id| SavedMember(id.raw()).select_in(world)) else {
+                let Some(old) = SavedMember(fields.target).select_in(world) else {
                     return Break(region.scan(world));
                 };
                 if matches!(&region, Region::Ships { search: ShipSearch::Chase, .. })
@@ -327,7 +326,7 @@ fn stand_nodes<'a>(
     w: &'a crate::World,
     mover: &crate::world::Unit,
     pos: crate::ids::TilePos,
-    members: &[u32],
+    members: &[Option<SavedUnitId>],
 ) -> Option<impl Iterator<Item = (Option<UnitHandle>, bool)> + 'a> {
     let tile = w.map()?.tile_at_pos(pos)?;
     let units = w.units();
@@ -448,7 +447,7 @@ fn vulnerable(w: &crate::World, u: crate::world::UnitView<'_>, ammo: i32) -> boo
 pub(super) fn counter_attack(
     world: &crate::World,
     member: &super::herd::EeHerdUnit,
-    ids: &[u32],
+    ids: &[Option<SavedUnitId>],
 ) -> Option<(UnitHandle, Vec<Option<UnitHandle>>)> {
     if member.attack <= 0 {
         return None;
@@ -484,7 +483,7 @@ impl Selection for RestoredMember {
 
 fn restore_link(world: &mut crate::World, saved: Option<SavedUnitId>, herd: Option<HerdHandle>) -> Option<SavedUnitId> {
     let id = RestoredMember(saved?).select_in(world)?;
-    if let Some(key) = SavedMember(id.raw()).handle_in(world).and_then(|h| world.units().id_of_handle(h)) {
+    if let Some(key) = SavedMember(Some(id)).handle_in(world).and_then(|h| world.units().id_of_handle(h)) {
         let _ = world.units_mut().add_holder(key);
         if herd.is_some() {
             world.units_mut().get_mut(key).unwrap().complex.herd = herd;
@@ -505,10 +504,10 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: Option<HerdHandle>,
         f.radius_squared = a.herd_radius.wrapping_mul(a.herd_radius);
     }
     for saved in f.lists.units.iter_mut().rev() {
-        *saved = SavedUnitId::to_record(restore_link(world, SavedUnitId::from_record(*saved as i32), herd)) as u32;
+        *saved = restore_link(world, *saved, herd);
     }
     f.lists.units.retain(|&id| SavedMember(id).handle_in(world).is_some());
-    if let Some(unit) = f.lists.units.first().and_then(|&id| crate::units::ffi::resolve_unit_in(world, id)) {
+    if let Some(unit) = f.lists.units.first().and_then(|&id| SavedMember(id).select_in(world)) {
         let actual = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.animal_id);
         if animal.is_none_or(|a| a.animal_id != actual) {
             f.animal = world.data().animal_handle(actual);
@@ -774,7 +773,7 @@ fn circle_radius(draw: f32) -> f32 {
 /// Publish the centre before choosing a radius. Draw in this edit only
 /// when the original session is still active and no callback must run.
 enum CirclePlacement<'a> {
-    Start(super::herd::Formation, &'a [u32], &'a SharedWorld),
+    Start(super::herd::Formation, &'a [Option<SavedUnitId>], &'a SharedWorld),
     Resume(Circle, f32),
 }
 
@@ -813,7 +812,7 @@ impl PlayerMutation for CirclePlacement<'_> {
                     }
                     Formation::Chase { target_id } => {
                         let units = members();
-                        let target = SavedMember(target_id.raw()).handle_in(w);
+                        let target = SavedMember(Some(target_id)).handle_in(w);
                         (units, position(target))
                     }
                     Formation::Surround { target } => {

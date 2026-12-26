@@ -7,7 +7,7 @@ use crate::{
         cm_io,
         world_view::{search_terrain, search_terrain_mut},
     },
-    cp::herd::{EeHerdFields, NO_UNIT},
+    cp::herd::EeHerdFields,
     ids::{AreaRef, HerdHandle},
     units::obj_fields::ImageLink,
 };
@@ -82,7 +82,7 @@ fn handles(world: &World, owner: PlayerId) -> &[Option<HerdHandle>] {
 impl Group {
     fn targets(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
         let f = &self.fields;
-        f.lists.units.iter().copied().filter(|&id| id != NO_UNIT).map(SavedUnitId::new).chain(f.leader).chain(f.target)
+        f.lists.member_ids().chain(f.leader).chain(f.target)
     }
 
     fn check(&self, world: &World, archive: &UnitArchive) -> Result<(), &'static str> {
@@ -93,8 +93,9 @@ impl Group {
         if world.data().animal_fields(h).map(animal) != Some(self.animal) {
             return Err("different herd animal");
         }
-        for &raw in &self.fields.lists.units {
-            let row = &archive.rows[&SavedUnitId::new(raw)];
+        for &member in &self.fields.lists.units {
+            let id = member.ok_or("missing herd member")?;
+            let row = archive.rows.get(&id).ok_or("invalid herd member")?;
             let class = row.binding.class.as_ref().and_then(|c| world.class(c.id)).ok_or("missing herd class")?;
             if class.fields.animal_id as u32 != self.fields.animal_id {
                 return Err("different herd class");
@@ -144,10 +145,11 @@ impl Herds {
                 }
                 let data = world.data().animal_fields(f.animal).ok_or("missing herd animal")?;
                 for &member in &f.lists.units {
+                    let member = member.ok_or("missing herd member")?;
                     if links.insert(member, handle).is_some() {
                         return Err("duplicate herd member");
                     }
-                    let u = crate::units::ffi::resolve_unit_in(world, member).ok_or("missing herd member")?;
+                    let u = crate::units::ffi::resolve_unit_in(world, member.raw()).ok_or("missing herd member")?;
                     if u.unit
                         .unit_class
                         .and_then(|id| world.class(id))
@@ -168,7 +170,7 @@ impl Herds {
             }
         }
         if seen.len() != world.areas().herd_count()
-            || world.units().iter().any(|(_, u)| u.complex.herd != links.get(&u.rts.unit_id).copied())
+            || world.units().iter().any(|(_, u)| u.complex.herd != links.get(&SavedUnitId::new(u.rts.unit_id)).copied())
         {
             return Err("inconsistent herd links");
         }
@@ -200,7 +202,7 @@ impl Herds {
                 // growth pass recounts the young at the next herd update.
                 || f.num_young < 0
                 || (f.num_young > f.max_units && f.num_young as usize > f.lists.units.len())
-                || f.leader.is_some_and(|leader|!f.lists.units.contains(&leader.raw()))
+                || f.leader.is_some_and(|leader| !f.lists.units.contains(&Some(leader)))
             {
                 return Err("inconsistent herd record");
             }
@@ -210,8 +212,9 @@ impl Herds {
                     return Err("invalid herd target");
                 }
             }
-            for &raw in &f.lists.units {
-                if SavedUnitId::new(raw).player() != Some(group.owner) || !members.insert(raw) {
+            for &member in &f.lists.units {
+                let id = member.ok_or("invalid herd member")?;
+                if id.player() != Some(group.owner) || !members.insert(id) {
                     return Err("invalid herd member");
                 }
             }
@@ -280,8 +283,8 @@ impl Herds {
                 *slot += 1;
                 h
             };
-            for &raw in &group.fields.lists.units {
-                let key = ids.resolve(SavedUnitId::new(raw)).unwrap();
+            for id in group.fields.lists.member_ids() {
+                let key = ids.resolve(id).unwrap();
                 world.units_mut().get_mut(key).unwrap().complex.herd = handle;
             }
         }
@@ -336,8 +339,8 @@ impl Herds {
                 file.write_u32(v)?;
             }
             file.write_u32(f.lists.units.len() as u32)?;
-            for &raw in &f.lists.units {
-                file.write_u32(raw)?;
+            for &id in &f.lists.units {
+                file.write_u32(id.ok_or(Failed)?.raw())?;
                 file.write_u8(0)?;
             }
             file.write_u32(u32::try_from(group.area.len()).map_err(|_| Failed)?)?;
@@ -402,8 +405,8 @@ impl Herds {
             let n = file.read_u32()? as usize;
             remaining = remaining.checked_sub(n).ok_or(Failed)?;
             for _ in 0..n {
-                let id = file.read_u32()?;
-                f.lists.units.push(id);
+                let id = SavedUnitId::from_record(file.read_i32()?).ok_or(Failed)?;
+                f.lists.units.push(Some(id));
                 // Older checkpoints name the media that the animal held here.
                 if file.read_u8()? > 3 {
                     return Err(Failed);

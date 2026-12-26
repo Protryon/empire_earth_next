@@ -2,6 +2,10 @@ use super::*;
 use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
 
+fn roster<const N: usize>(ids: [u32; N]) -> [Option<SavedUnitId>; N] {
+    ids.map(|id| SavedUnitId::from_record(id as i32))
+}
+
 #[test]
 fn herd_draws_observe_reseeds_and_never_charge_a_replacement_session() {
     use crate::world::game_hooks::TestOwner;
@@ -223,7 +227,7 @@ fn disengage_resolves_after_release_but_applies_to_the_pre_shuffle_roster() {
     world.units_mut().set_holders(id, 1);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old), (8, first)], false);
     let mut fields = crate::cp::herd::EeHerdFields { target: Some(SavedUnitId::new(7)), ..Default::default() };
-    fields.lists.units = vec![8, 9];
+    fields.lists.units = roster([8, 9]).to_vec();
     let data = world.data().clone();
     let start = |query| TargetSearch::Begin { hunter: None, fields: &fields, data: &data, query };
     let Break((Targets::Grazers(units), _)) = start(TargetQuery::Rest).apply_in(&mut world) else {
@@ -264,7 +268,7 @@ fn prey_search_keeps_the_leader_but_rechecks_the_roster_after_final_release() {
     record.animal_id = 2;
     record.animal = 1;
     record.continent = 4;
-    record.lists.units = vec![10];
+    record.lists.units = roster([10]).to_vec();
     let mut player = Box::new(crate::world::Player::new());
     player.lists.get_or_insert_default().herds = vec![Some(prey)];
     let fields = crate::cp::herd::EeHerdFields {
@@ -285,7 +289,7 @@ fn prey_search_keeps_the_leader_but_rechecks_the_roster_after_final_release() {
     let Continue((release, region)) = start().apply_in(&mut w) else { panic!("last holder") };
     drop(release);
     w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, far), (9, near), (10, far)], false);
-    w.areas_mut().herd_fields_mut(prey).unwrap().lists.units = vec![10, 9];
+    w.areas_mut().herd_fields_mut(prey).unwrap().lists.units = roster([10, 9]).to_vec();
     let Break((second, notes)) = TargetSearch::Resume(region).apply_in(&mut w) else { panic!("resume once") };
     notes.commit();
     assert_eq!(second, Targets::Prey(Some(near)));
@@ -318,7 +322,7 @@ fn join_and_retaliation_read_the_live_roster_before_callbacks() {
     animal.rts.tile_xy = Some([4, 5]);
     let (_, unit) = w.units_mut().insert(animal, false);
     w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
-    let ids = &[7, 8];
+    let ids = &roster([7, 8]);
     let (tiles, mut member) = GrazeTimers::Joined { unit, time: 456, ids }.apply_in(&mut w).unwrap();
     assert_eq!((member.graze_time, member.last_attacker), (456, Some(target)));
     assert_eq!(tiles, [crate::cp::herd::EeHerdPoint::default(), crate::cp::herd::EeHerdPoint::new(4, 5)]);
@@ -392,7 +396,8 @@ fn leaving_checks_the_live_queue_and_floors_negative_coordinates() {
     let (id, unit) = w.units_mut().insert(animal, false);
     assert_eq!(exit_state_in(&w, Some(unit)), ExitState::NeedsGoal);
     w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
-    let mut walk = crate::cp::herd::ExitWalk::new(&[7, 7]);
+    let entries = roster([7, 7]);
+    let mut walk = crate::cp::herd::ExitWalk::new(&entries);
     assert_eq!(walk.next_unit(&w), Some(Some(unit)));
     let location = EeUnitsLocationGoal { location: [-0.25, 0.5, 0.], ..Default::default() };
     w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(location));
@@ -467,7 +472,8 @@ fn only_chase_keeps_the_circle_and_moves_never_request_a_draw() {
     assert_eq!(w.units().get(id).unwrap().complex.herd, Some(HerdHandle::fixture(42)));
     assert_eq!(w.gameplay_seed(), seed);
     w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target)], false);
-    let quiet = CirclePlacement::Start(Formation::Surround { target }, &[7], &session);
+    let entries = roster([7]);
+    let quiet = CirclePlacement::Start(Formation::Surround { target }, &entries, &session);
     let (members, slots) = quiet.apply_in(&mut w).break_value().unwrap();
     assert_eq!(members, [Some(target)]);
     assert_eq!(slots.len(), 1);
@@ -476,7 +482,7 @@ fn only_chase_keeps_the_circle_and_moves_never_request_a_draw() {
     expected.generate();
     assert_eq!(w.gameplay_seed(), expected.seed());
     let foreign = crate::World::new().shared.clone();
-    let stale = CirclePlacement::Start(Formation::Surround { target }, &[7], &foreign);
+    let stale = CirclePlacement::Start(Formation::Surround { target }, &entries, &foreign);
     let deferred = stale.apply_in(&mut w).continue_value().unwrap();
     assert_eq!(w.gameplay_seed(), expected.seed());
     formation_dereference_in(&mut w, deferred.handle);
@@ -485,7 +491,7 @@ fn only_chase_keeps_the_circle_and_moves_never_request_a_draw() {
         [(Formation::Surround { target }, false), (Formation::Chase { target_id: SavedUnitId::new(7) }, true)]
     {
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target)], false);
-        let start = CirclePlacement::Start(plan, &[7], &session);
+        let start = CirclePlacement::Start(plan, &entries, &session);
         let pending = start.apply_in(&mut w).continue_value().unwrap();
         let circle = pending.handle;
         assert_eq!(pending.retain, keep);
@@ -514,7 +520,7 @@ fn native_missing_leader_uses_finished_hp_and_keeps_first_tie_and_saved_leader()
     let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
     fields.leader = None;
     fields.animal = 1;
-    fields.lists.units = vec![31, 18, 9];
+    fields.lists.units = roster([31, 18, 9]).to_vec();
     let [weak, first, tied] = [(31, 1.0f32, 10), (18, 0.5, 80), (9, 1.0, 40)].map(|(id, fraction, max)| {
         let mut member = Box::new(crate::world::Unit::new(true));
         member.rts.unit_id = id;
@@ -556,14 +562,14 @@ fn native_herd_restores_saved_territory_and_each_member_hold() {
         continent: 4,
         ..Default::default()
     };
-    saved.lists.units = vec![17, 42];
+    saved.lists.units = roster([17, 42]).to_vec();
     saved.lists.loaded_tiles = Some(vec![EeHerdPoint::new(5, 6), EeHerdPoint::new(6, 6)]);
     let area = stage_native(&mut world, &saved).unwrap();
     assert_eq!(crate::astar::cm_io::area_tile_count_in(&world, area), 2);
     link_native(&mut world, area).unwrap();
     let herd = world.areas().herd_fields(area).unwrap();
     assert!(herd.is_active);
-    assert_eq!(herd.lists.units, [17]);
+    assert_eq!(herd.lists.units, roster([17]));
     assert_eq!(
         (herd.leader, herd.target, herd.num_young, herd.continent),
         (Some(SavedUnitId::new(17)), Some(SavedUnitId::new(17)), 1, 4)
@@ -587,7 +593,7 @@ fn roster_repair_resolves_player_and_drops_missing_members_before_media() {
         leader: Some(SavedUnitId::new(42)),
         ..Default::default()
     };
-    f.lists.units = vec![42, u32::MAX, 13];
+    f.lists.units = roster([42, u32::MAX, 13]).to_vec();
     restore_roster(&mut world, Some(HerdHandle::fixture(37)), &mut f);
     assert_eq!(f.player, crate::units::obj_fields::ImageLink::to(world.player_key(slot)));
     assert_eq!((f.animal, f.radius_squared, f.leader), (1, 81, None));
@@ -603,14 +609,16 @@ fn saved_member_selection_observes_shadowing_and_retains_empty_slots() {
     let generations = [(42, prior), (42, current)];
     w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
     let mut fields = crate::cp::herd::EeHerdFields { leader: None, ..Default::default() };
-    fields.lists.units = vec![42, 7];
+    fields.lists.units = roster([42, 7]).to_vec();
     let search = PreySearch::begin(&w, None, &fields, w.data());
     assert_eq!(search.leader, Some(current));
     w.units_mut().get_by_handle_mut(current).unwrap().unit.hit_points = 47;
     w.units_mut().get_by_handle_mut(prior).unwrap().unit.hit_points = 16;
-    let member = |world: &crate::World| super::super::herd::Member::from(SavedMember(42).select_in(world).unwrap());
+    let member = |world: &crate::World| {
+        super::super::herd::Member::from(SavedMember(Some(SavedUnitId::new(42))).select_in(world).unwrap())
+    };
     assert_eq!(member(&w).hit_points, 47);
-    let ids = [0xffff_ffff, 42, 7, 42];
+    let ids = roster([u32::MAX, 42, 7, 42]);
     assert_eq!(HerdMembers(&ids).select_in(&w), Some(vec![None, Some(current), None, Some(current)]));
     w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, true);
     assert_eq!(HerdMembers(&ids).select_in(&w), Some(vec![None, Some(prior), None, Some(prior)]));
@@ -654,16 +662,19 @@ fn tile_checks_keep_prepend_order_and_exempt_held_members() {
     let pos = crate::ids::TilePos::new(0, 0);
     w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(42, member)], false);
     assert_eq!(
-        stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
+        stand_nodes(&w, w.units().get(id).unwrap(), pos, &roster([42])).map(|nodes| nodes.collect::<Vec<_>>()),
         Some(vec![(Some(member), true), (None, false)])
     );
     w.units_mut().get_mut(other).unwrap().complex.holder = Some(id);
     assert_eq!(
-        stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
+        stand_nodes(&w, w.units().get(id).unwrap(), pos, &roster([42])).map(|nodes| nodes.collect::<Vec<_>>()),
         Some(vec![(Some(member), false), (None, false)])
     );
     w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::ROCK);
-    assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()), None);
+    assert_eq!(
+        stand_nodes(&w, w.units().get(id).unwrap(), pos, &roster([42])).map(|nodes| nodes.collect::<Vec<_>>()),
+        None
+    );
     w.units_mut().get_mut(id).unwrap().complex.last_attacker = Some(other);
     let mut info = crate::cp::herd::EeHerdUnit::default();
     unit_record(&w, crate::world::UnitView::from_world_handle(&w, handle).unwrap(), &mut info);
