@@ -267,6 +267,7 @@ impl Worker {
                     kind,
                     kActionDying
                         | kActionShouldIFollowEnemyUnit
+                        | kActionShouldIReturnToInitialContactLocation
                         | kActionCheckBuildSiteVisibility
                         | kActionCheckRepairSiteAccessibility
                         | kActionTaskSmartCitizen
@@ -287,20 +288,20 @@ impl Worker {
                     kActionOpen,
                     kActionOpening,
                     kActionClosing,
-                    kActionShouldIReturnToInitialContactLocation,
                 ]
                 .contains(&kind)
             }),
-            // An impacted projectile can outlive its flight for the class's
-            // UnitRotting countdown. Its motion record still belongs to the projectile.
+            // Impact can run a death animation and either countdown before
+            // the final action. These steps still use projectile physics.
             EEUnitCategory::kUnitCategoryProjectile => {
                 !self.citizen
-                    && self
-                        .command
-                        .is_none_or(|(kind, _)| [kActionAdvance, kActionUnitRotting, kActionDead].contains(&kind))
+                    && self.command.is_none_or(|(kind, _)| {
+                        [kActionAdvance, kActionDying, kActionResourcesRotting, kActionUnitRotting, kActionDead]
+                            .contains(&kind)
+                    })
             }
             EEUnitCategory::kUnitCategoryNavalCitizen => self.command.is_none_or(|(kind, _)| {
-                if matches!(kind, kActionRepathAroundObstacle | kActionTurnToUnitFacing) {
+                if matches!(kind, kActionRepathAroundObstacle | kActionTurnToUnitFacing | kActionDying) {
                     return self.citizen;
                 }
                 [
@@ -361,6 +362,7 @@ impl Worker {
                                 // Death animations precede rotting on land and at sea.
                                 kActionDying,
                                 kActionCheckRange,
+                                kActionAttackEnemyUnit,
                                 kActionWaitForReload,
                                 kActionFaceEnemyUnit,
                                 kActionShouldIFollowEnemyUnit,
@@ -374,7 +376,6 @@ impl Worker {
                                     kActionShouldIReturnToInitialContactLocation
                                         | kActionDead
                                         | kActionReacquireGoal
-                                        | kActionAttackEnemyUnit
                                         | kActionTurnToFaceHealee
                                         | kActionHealUnit
                                         | kActionReacquireEnemyUnit
@@ -962,11 +963,14 @@ fn land_death_retains_the_action_before_rotting() {
     citizen.write(&mut file).unwrap();
     let mut bytes = MemoryBuffer::over(file.contents().into(), 256, true);
     assert_eq!(Worker::read(&mut bytes).unwrap(), citizen);
-    assert!(!worker.accepts_class(class, kUnitCategoryProjectile));
+    assert!(worker.accepts_class(ClassId::new(378), kUnitCategoryProjectile));
+    assert!(!citizen.accepts_class(known::unit::FEMALE_CITIZEN, kUnitCategoryProjectile));
     assert!(!worker.accepts_class(class, kUnitCategoryNaval));
     let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker.clone() };
     assert!(ship.accepts_class(class, kUnitCategoryNaval));
     assert!(!ship.accepts_class(class, kUnitCategoryLand));
+    assert!(!ship.accepts_class(class, kUnitCategoryNavalCitizen));
+    assert!(Worker { citizen: true, ..ship }.accepts_class(ClassId::new(365), kUnitCategoryNavalCitizen));
     worker.rot_time = 1;
     assert!(worker.validate().is_err());
 }
@@ -1063,6 +1067,7 @@ fn transition_commands_need_their_actor_and_current_goal() {
         (kActionHealUnit, kUnitCategoryLand, false, kGoalHealUnit),
         (kActionTurnToFaceHealee, kUnitCategoryLand, false, kGoalHealUnit),
         (kActionAttackEnemyUnit, kUnitCategoryLand, false, kGoalAttackUnit),
+        (kActionAttackEnemyUnit, kUnitCategoryNaval, false, kGoalAttackUnit),
         (kActionPickedUpLoadableUnits, kUnitCategoryBuilding, false, kGoalLoadGarrison),
         (kActionReacquireEnemyUnit, kUnitCategoryLand, false, kGoalAttackUnit),
         (kActionReacquireEnemyUnit, kUnitCategoryLandCitizen, true, kGoalAttackUnit),
@@ -1076,7 +1081,10 @@ fn transition_commands_need_their_actor_and_current_goal() {
         assert!(worker.validate().is_ok());
         assert!(worker.accepts_class(id, category));
         assert!(!worker.accepts_class(id, kUnitCategoryGate));
-        assert!(!worker.accepts_class(id, kUnitCategoryNaval));
+        assert!(!worker.accepts_class(id, kUnitCategoryProjectile));
+        if category != kUnitCategoryNaval {
+            assert!(!worker.accepts_class(id, kUnitCategoryNaval));
+        }
         assert!(worker.accepts_goal(Some(goal)));
         assert!(!worker.accepts_goal(None));
         if action != kActionRepathAroundObstacle {
