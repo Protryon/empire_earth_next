@@ -310,3 +310,58 @@ tapes matched in both builds. Across 540 attempts, 81 passed before
 the repair and 129 afterwards. The other 411 rejected the checkpoint.
 This sampling test kept the original session running after each check.
 Only the separate resume tests replace the running session.
+
+## Repeated portable restarts at batch 214
+
+With the scripts from `147a6bf9e0`, the reader at `a303d75ab2` replaced the
+session every 32 advancing batches. All 528 restarts across twelve batch
+140 saves matched the remaining input up to the next checkpoint or the
+end of the tape. The twelve final checkpoints were also installed in
+fresh sessions. All 540 checkpoints saved back to identical bytes.
+The tapes matched over 17,142 communications ticks and ended at physics
+tick 43,204. The same check passed on twelve saves from batch 180.
+
+| Save time | Tapes | Advancing batches per tape | Restarts per tape | Final round trips per tape |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 s | 6 | 1,943 | 60 | 1 |
+| 1,900 s | 6 | 914 | 28 | 1 |
+
+To exercise the same interval on other builds, record seed 2 with
+matching data and use one name for the six profiles.
+
+```sh
+python3 -I tools/sim_oracle.py saveload restart-sample --data build/data-root \
+  --settings oracle,calamity,late,space,next,plains-medium-3ai --seeds 2 \
+  --at 1000,1900 --jobs 2 --input-tape
+for setting in oracle late space next calamity plains-medium-3ai; do
+  python3 -I tools/sim_oracle.py native restart-sample --data build/data-root \
+    --setting "$setting" --release --through-end --checkpoint-every 32 \
+    --resume-portable || exit 1
+done
+```
+
+The earlier 81 and 129 counts above covered capture and decode only.
+The two save times come from the same six games in each build.
+A follow-up checked capture and decode after **every** advancing batch
+in each of the six saves from 1,000 s in batch 140. Of 11,658 attempts,
+11,537 succeeded. All 121 rejections fell between sampled
+positions. The calamity recording alone had eight failures in the
+movement check, including batches 230 through 232. Four more positions
+had detached units without a recognized owner.
+
+- [Unit lifetimes](../../crates/ee_sim/src/units/saving/offline_units/lifetime.rs)
+  follow references to removed workers, ships, trees and storage buildings.
+  A worker may be finishing a job or switching to the next one. A blocker
+  can survive outside the collision list. Group orders, terrain images and
+  spells can each retain a unit after its live index entry disappears.
+- [Wall sites](../../crates/ee_sim/src/units/saving/offline_units/sites.rs)
+  keep their search order in an optional `EUSI` section. A paid site can
+  stay under construction when the player can no longer place a new one.
+- The [projectile section](../../crates/ee_sim/src/world/effect_store/projectile_checkpoint.rs)
+  uses `PRJ4` for a heal emitter with a healer and a patient. The reader
+  still accepts `PRJ1` through `PRJ3`. A bomb can be its own launcher
+  when a calamity creates it that way. A unit in transit via Time Warp
+  or teleport keeps its place in the traversal order if it still has one.
+- The top bit of the disable reason carries the special attack flag.
+  Older portable readers may reject these new records. The native save
+  comparisons exercise a separate format.

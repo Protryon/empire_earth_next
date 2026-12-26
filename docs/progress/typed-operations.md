@@ -905,3 +905,20 @@ tile coordinates can be negative along a volcano's rim. Each world query
 now takes its own arguments and returns its own answer. The cursor uses
 the same decision as the command. The action and CCAS records keep the
 numbers zero, one and two.
+
+## Effects, airport controllers and rally slots (through batch 214)
+
+[Decal IDs](../../crates/ee_render/src/effects/decal.rs) keep the sign
+of the recorded integer. Graphics, area effects and decals each have their
+own type. The capture and its reader still agree on the numeric fields.
+
+An [airport controller slot](../../crates/ee_sim/src/units/movement/atc_slot.rs)
+comes from a one-based class field. The allowed values are one through
+four. Takeoff and clearing the queue use the first slot for a missing
+class. An existing class with type zero has no controller. Negative and
+oversized values cannot index a player's array.
+
+[Rally orders](../../crates/ee_sim/src/units/orders/rally.rs) and the code
+that releases a plane now share the slots for fighters, bombers, other
+aircraft and paratroopers. Landing and takeoff requests keep their kind
+as they enter the controller and when the controller is restored.

@@ -476,3 +476,44 @@ The comparisons below used `15c3d6ad83` and `c6fe02302c` with the scripts from
   including transfer and reload of a 251,288-byte save.
 - Of 27 steady views, 26 matched exactly. The later volcano view had a
   maximum channel difference of seven and passed its crater check.
+
+## Batches 181 through 214
+
+The [terrain renderer](typed-interfaces.md#terrain-buffers-and-placement-edges-batches-181-through-184)
+reuses its material list. [Airport controllers](typed-operations.md#effects-airport-controllers-and-rally-slots-through-batch-214)
+and rally orders keep their types through saving. The [survey](../idiomatic.md)
+at `b79eb58aea` found 120 functions with three or more plain integer
+parameters, down from 126 at batch 180. Numeric dispatch fell from 131 to
+119. The count of explicit unsafe blocks remained at 40.
+
+The [portable restart test](ee-sim-native-replay.md#repeated-portable-restarts-at-batch-214)
+now loads the final checkpoint into a fresh session as well. At an interval
+of 32 advancing batches all 528 restarts and 12 final round trips passed
+on the twelve older saves. Repeating the test on the twelve batch 180 saves
+gave the same result. Checking every batch of the six older 1,000 s
+saves found 121 rejections in 11,658 attempts between them.
+
+Both game profiles linked on Linux after merging the concurrent Classic
+changes. All eight live cases passed again. The Linux gate passed
+10,833 tests with ten ignored. Clippy passed on
+Linux and for the Windows and macOS targets. With the original scripts and
+a portable restart after 128 advancing batches, the merged reader matched
+all twelve batch 180 recordings to the end, covering 17,142 ticks.
+
+The following comparisons used `a303d75ab2` and `15c3d6ad83` with the scripts
+from `147a6bf9e0` on both sides.
+
+- Six games matched for 18,516 ticks and 30,508 decisions. Two late
+  games agreed for another 2,744 ticks. All 19 AI binding games matched
+  on 24,317,732 events. Ten captures matched on 1,083 digests.
+- All twelve saves loaded in each direction, matching 34,284 ticks.
+  The input tapes agreed on 18,516 advancing batches and 12 save markers.
+- All 28 scenarios and eight live cases passed. The editor replay agreed
+  on 9,358 lines. The Internet game passed all 18 stages including transfer
+  and reload of a 262,018-byte save.
+- Both machines agreed at every tick of six password LAN games. The first
+  two pairs each matched 23 of 25 lobby images. With launch order reversed
+  24 matched. Each difference was a single blinking caret, one pixel wide
+  by fifteen high. Both builds showed both states of the host caret.
+- Of 27 steady views, 26 matched exactly. The later volcano view had a
+  maximum channel difference of seven and passed its crater check.

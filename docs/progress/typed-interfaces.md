@@ -282,3 +282,15 @@ order. In twelve alternating trials of 65,536 tiles, one to four layers
 each, the median fell from 7.30 to 2.45 ms. The test times triangle
 selection and list construction only. It excludes drawing and the rest of
 a game frame.
+
+## Terrain buffers and placement edges (batches 181 through 184)
+
+[Water animation](../../crates/ee_render/src/renderer/terrain_water.rs)
+keeps its last tick and current frame if the period is zero or the texture
+set has no frames. A normal step keeps the remainder of a period, even
+across a clock wrap. The 33 by 33 texture grid still draws in the same
+order from a fresh generator. It now fills the destination directly.
+
+The terrain builder reuses material storage and keeps the first index of
+each material when keys repeat. [Placement edges](../../crates/ee_render/src/scene/unit_marks.rs)
+travel in draw batches. Tile coordinates stay paired through the preview.
