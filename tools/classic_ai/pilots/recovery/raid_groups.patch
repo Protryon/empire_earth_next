@@ -1,0 +1,31 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -968,6 +968,28 @@
+             end
+         end
+         if enemy * 2 > str * 3 then
++            if g.role == "raid" and not g.sea and view.epoch >= 3 then
++                local fire, buildings, towers, guns, near_guns, committed = 0, 0, 0, 0, 0, 0
++                for _, id in ipairs(foes) do
++                    local u = ai.unit(id)
++                    if u and u.category == "building" then
++                        fire = fire + u.hp * (u.attack or 0)
++                        buildings = buildings + 1
++                        if string.sub(u.type,1,14) == "b_guard_tower_" then towers = towers + 1 end
++                    end
++                end
++                local siege_types = require("lib.tactics").SIEGE
++                for _, u in ipairs(recs) do
++                    if siege_types[u.type] then
++                        guns = guns + 1
++                        if near(u.x,u.y,cx,cy,12) then near_guns = near_guns + 1 end
++                        if M.committed[u.id] then committed = committed + 1 end
++                    end
++                end
++                print(string.format("classic_lua raid.balance id=%d at=%d,%d goal=%d,%d n=%d guns=%d near=%d committed=%d"
++                    .. " own=%d enemy=%d fixed=%d sites=%d towers=%d", g.id,cx,cy,g.x,g.y,#recs,guns,near_guns,
++                    committed,str,enemy,fire,buildings,towers))
++            end
+             g.task = "retreat"
+             g.x, g.y = home_x, home_y
+             g.way_t = 0

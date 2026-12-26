@@ -52,6 +52,7 @@ to its own [result tables](results/).
 * [Trade infantry for archers at fixed cost and compare home guards against four assaults](CLASSIC_GUARD_MIX.md).
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
 * [Check the home guard and the roster actually sent on a raid](CLASSIC_RAID_MUSTER.md).
+* [Find where the siege went and which raided mines changed hands](CLASSIC_RAID_ENGINES.md).
 * [Refill infantry, cavalry and gun targets after losses](CLASSIC_STANDING_FORCE.md).
 * [Keep land recruitment moving when the preferred unit needs a siege factory](CLASSIC_LAND_RECRUITS.md).
 * [Collect the first two siege weapons and track the escort through upgrades](CLASSIC_SIEGE_MUSTER.md).

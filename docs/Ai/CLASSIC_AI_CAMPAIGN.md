@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+In the [raid and siege study](CLASSIC_RAID_ENGINES.md), 124 of
+150 retreats on local strength included an armed tower. Of 73 raids
+with at least 30 members, none left an available gun behind. Of 82
+contacts near an enemy's active mine, six led to new assignments
+that delivered metal to our stores within ten minutes.
+
 The [Copper budget trials](CLASSIC_BRONZE_BUDGET.md) bought up to
 four or eight extra soldiers while saving for Bronze. Four hires
 cut early worker deaths from 485 to 326 on eight Low maps over four
