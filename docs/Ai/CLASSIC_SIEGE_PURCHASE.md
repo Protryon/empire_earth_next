@@ -3,6 +3,8 @@
 Classic now uses the purchase tested below. See the
 [additional 16 maps and weapon losses](CLASSIC_SIEGE_RELEASE.md)
 for the decision and the cost of protecting the guns.
+An [additional allowance](CLASSIC_SECOND_BATTERY.md) now covers a
+second waiting army when the town already has two weapons.
 
 In [the fourth playtest](CLASSIC_GAME_4_WALLS.md), Yellow kept a
 Siege Factory for much of the game and never trained a unit there.

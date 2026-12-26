@@ -194,4 +194,69 @@ assert(calls==3 and state.waiting[CAT]==2, "losses must not reset the allowance"
 v.epoch, v.era=4,ERA.dark
 update()
 assert(calls==4 and state.waiting[CAT]==1 and state.prepaid==1 and state.prepay_epoch==4)
+-- A second formed column may need guns while the first pair is still in the field.
+local units, get = ai.units, ai.get
+local live, g, roster
+function ai.units(q)
+    if q.type ~= CAT then return units(q) end
+    local ids = {}
+    for i=1,math.min(q.limit or live, live) do ids[i]=100+i end
+    return ids
+end
+function ai.get(ids, fields)
+    if ids ~= g.units then return get(ids, fields) end
+    assert(table.concat(fields, " ")=="id player type inside")
+    return roster
+end
+local function column()
+    battery()
+    live, v.army_count, m.me = 2, 32, 1
+    state.prepay_epoch, state.prepaid = v.epoch, 2
+    g = {id=5, role="army", phase="wait", mission=2, deadline=600000,
+        slots={{asked=true, c=CAT}, {asked=true, c=CAT}}, units={}}
+    m.army = {groups={[5]=g}}
+    roster = {id={}, player={}, type={}, inside={}}
+    for i=1,8 do
+        g.units[i], roster.id[i], roster.player[i], roster.type[i] = i, i, m.me, "spear"
+    end
+end
+for _, change in ipairs({
+    function() live=1 end, function() live=4 end, function() v.army_count=31 end,
+    function() m.army=nil end, function() g.role="guard" end, function() g.phase="go" end,
+    function() g.mission=1 end, function() g.air=true end, function() g.sea=true end,
+    function() g.spaceship=true end, function() g.units[8]=nil end, function() g.slots=nil end,
+    function() g.slots={{c=CAT}} end, function() g.slots={{asked=true,c=TREB}} end,
+    function() roster.id[8]=nil end, function() roster.id[8]=roster.id[1] end,
+    function() roster.player[1]=2 end, function() roster.inside[1]=88 end,
+    function() roster.type[3]=TREB end, function() state.prepaid=4 end,
+    function() factory.queued={4028} end, function() workers=11 end,
+    function() v.population_cap=57 end, function() costs.food=1 end,
+}) do
+    column()
+    change()
+    update()
+    assert(calls==0 and not g.gun_collect_until and state.waiting[CAT]==2)
+end
+column()
+accept=false
+update()
+assert(calls==1 and state.prepaid==2 and not g.gun_collect_until and state.waiting[CAT]==2)
+accept=true
+update()
+assert(calls==2 and made[1]==CAT and state.prepaid==3 and g.gun_collect_until==360000)
+assert(logs[1]:find("fort.next id=5 n=8 name="..CAT.." have=2 paid=3"))
+assert(state.req[4][1].n==1 and state.waiting[CAT]==1)
+v.time=340000
+update()
+assert(calls==2 and state.prepaid==3 and g.gun_collect_until==360000)
+factory.queue, factory.producing, live=0,nil,3
+update()
+assert(calls==3 and made[2]==CAT and state.prepaid==4 and g.gun_collect_until==400000)
+assert(#state.req[4]==0 and state.waiting[CAT]==0)
+column()
+-- A unit already supporting this attack need not be bought again.
+g.units[9], roster.id[9], roster.player[9], roster.type[9]=101,101,1,CAT
+update()
+assert(calls==0 and state.prepaid==2)
+
 say("Classic siege purchases and advance checks passed")

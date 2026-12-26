@@ -862,14 +862,42 @@ local function wall_gun(view, memory, um, room)
         goal and goal.iron or 0))
 end
 
+-- A formed attack can be waiting for its first gun while other
+-- groups hold the town's first two. Count each surviving unit once,
+-- even while an upgraded ID still forwards to its replacement.
+local function unarmed_column(view, memory, guns)
+    if view.army_count < 32 or not memory.army or not memory.army.groups then return end
+    for _, g in ipairs(require("lib.groups").all(memory.army)) do
+        if g.role == "army" and g.phase == "wait" and g.mission == 2 and not g.sea and not g.air
+                and not g.spaceship and #g.units >= 8 and g.slots then
+            for _, sl in ipairs(g.slots) do
+                if sl.asked and guns[sl.c] then
+                    local cols = ai.get(g.units, {"id", "player", "type", "inside"})
+                    local ready, seen = 0, {}
+                    for i = 1, #g.units do
+                        local id = cols.id[i]
+                        if id and not seen[id] and cols.player[i] == memory.me and not cols.inside[i] then
+                            if guns[cols.type[i]] then ready = 0; break end
+                            seen[id], ready = true, ready + 1
+                        end
+                    end
+                    if ready >= 8 then return g, sl.c, ready end
+                    break
+                end
+            end
+        end
+    end
+end
+
 -- Let the first two requested engines compete with the age reserve.
+-- Two more can serve another attack when the first two are in the field.
 -- Pay from real stock at an idle factory, never from food. A rejected
 -- order must keep its place in the queue and leave the allowance intact.
 local function start_battery(view, memory, um, room, workers)
     if view.era < ERA.bronze or view.era > ERA.middle or view.army_count < 12 or room < 3
         or workers < RECOVERY or view.time < (um.prepay_at or 0) or not M.hire_for_jobs(memory) then return end
     local paid = um.prepay_epoch == view.epoch and um.prepaid or 0
-    if paid >= 2 then return end
+    if paid >= 4 then return end
 
     local guns = require("lib.tactics").SIEGE
     local classes, pending = ai.keys(guns)
@@ -879,14 +907,19 @@ local function start_battery(view, memory, um, room, workers)
     if not pending then return end
     local have = 0
     for _, name in ipairs(classes) do
-        have = have + #ai.units{type = name, limit = 2}
-        if have >= 2 or M.in_production(view, name) then return end
+        have = have + #ai.units{type = name, limit = 4}
+        if have >= 4 or M.in_production(view, name) then return end
     end
+    local group, requested, count
+    if have >= 2 then
+        group, requested, count = unarmed_column(view, memory, guns)
+        if not group then return end
+    elseif paid >= 2 then return end
 
     for e = 1, view.epoch + 1 do
         local list = um.req[e]
         for i, q in ipairs(list) do
-            if guns[q.class] and q.n > 0 then
+            if guns[q.class] and q.n > 0 and (not requested or requested == q.class) then
                 local t = M.class_tech(view, q.class)
                 local live = t and ai.techs{id = t.id}[1]
                 if live and live.producible and not live.obsolete and live.affordable
@@ -895,6 +928,11 @@ local function start_battery(view, memory, um, room, workers)
                     if q.n == 0 then table.remove(list, i) end
                     um.prepay_at, um.prepay_epoch, um.prepaid = view.time + 40000, view.epoch, paid + 1
                     um.gun_next = view.time + 180000
+                    if group then
+                        group.gun_collect_until = view.time + 60000
+                        print(string.format("classic_lua fort.next id=%d n=%d name=%s have=%d paid=%d",
+                            group.id, count, q.class, have, paid + 1))
+                    end
                     print(string.format("classic_lua fort.prepaid name=%s age=%d paid=%d have=%d army=%d",
                         q.class, view.epoch, paid + 1, have, view.army_count))
                     return true
