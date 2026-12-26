@@ -365,3 +365,13 @@ had detached units without a recognized owner.
 - The top bit of the disable reason carries the special attack flag.
   Older portable readers may reject these new records. The native save
   comparisons exercise a separate format.
+
+#### Every batch of the twelve older saves
+
+At `a303d75ab2` capture and decode succeeded at 16,955 of 17,142
+positions. The six saves from 1,900 s repeat part of the same games.
+Together the twelve recordings had 187 rejections, including 66 repeats
+of the same failure in the same game at the same communications time.
+All 121 distinct failures came between the successful 32-batch samples.
+The every-batch count here covers capture and decode. The 32-batch
+test also installed the records in a fresh session and resumed play.

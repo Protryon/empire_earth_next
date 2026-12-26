@@ -517,3 +517,25 @@ from `147a6bf9e0` on both sides.
   by fifteen high. Both builds showed both states of the host caret.
 - Of 27 steady views, 26 matched exactly. The later volcano view had a
   maximum channel difference of seven and passed its crater check.
+
+### With the 64-bit game keys and browser crate
+
+At `9bd2a6d59c` the workspace includes `ee_web_probe`. Its one function
+with three or more plain integer parameters brings the total to 121.
+The count of signatures containing `u64` rose from 565 to 630 with the wider keys.
+The other two interface counts stayed at 119 and 103.
+
+We compared this merge with `b79eb58aea` on the same game data. All six
+games still agreed on 18,516 ticks and 30,508 decisions. The two late
+games matched for 2,744 ticks. The editor replay matched on 9,358 lines.
+All 28 scenario checks and eight live cases passed. Loading each build's
+twelve saves in the other matched all 34,284 ticks. We also checked
+the twelve older batch 180 saves with their original scripts. The
+portable restart after 128 batches still matched all 17,142 ticks.
+
+Both game profiles linked. The Linux gate passed 10,848 tests with
+ten ignored. Clippy passed on Linux and for the Windows and macOS
+targets. Under Node, the WebAssembly identity checks passed 104
+tests and the wider check passed 5,733 with 1 ignored.
+These suites overlap. The wider check leaves 13 tests that require
+OS threads and two exact Lua heap comparisons to the desktop suite.
