@@ -95,7 +95,7 @@ impl Map {
 #[test]
 fn runs_preserve_every_opaque_pixel_and_bound_the_output() {
     let mut bytes = [0, 0, 0, 255].repeat(SIDE * SIDE);
-    for (i, pixel) in bytes.chunks_exact_mut(4).skip(255).take(500).enumerate() {
+    for (i, pixel) in bytes.as_chunks_mut::<4>().0.iter_mut().skip(255).take(500).enumerate() {
         pixel[1] = i as u8;
     }
     let mut image = Image { runs: Image::pack(&bytes), ..Default::default() };

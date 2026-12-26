@@ -9,6 +9,8 @@ publish.workspace = true
 crate-type = ["rlib"]
 
 [dependencies]
+# The camera pitch curve uses the same double-precision pow on all hosts.
+libm = "0.2.15"
 libc = "0.2.191"
 # png.rs: the textures' and pictures' PNG files (inflate, unfiltering, de-interlacing)
 png = "0.18.1"

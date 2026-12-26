@@ -147,9 +147,8 @@ impl HudCanvas {
     }
 
     pub fn key(&mut self, client: &mut Client, code: &str, flags: u8, released: bool, online: bool) -> String {
-        let mut events = Vec::new();
         let mods = ee_play::game::Modifiers { shift: flags & 1 != 0, ctrl: flags & 2 != 0 };
-        if self.hud.key(&mut client.game, code, mods, flags & 4 != 0, released, online, &mut events) {
+        if let Some(events) = self.hud.key(&mut client.game, code, mods, flags & 4 != 0, released, online) {
             serde_json::to_string(&events).unwrap()
         } else {
             String::new()

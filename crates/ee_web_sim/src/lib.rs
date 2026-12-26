@@ -54,6 +54,7 @@ pub struct Negotiation {
 
 /// Operations that need the live manifest, localization or Iced.
 pub struct Host {
+    pub engines: &'static [Entry],
     pub interface: Interface,
     pub tables: fn() -> std::sync::Arc<ee_data::tables::SimulationData>,
     pub terrain: fn(&ee_sim::World) -> ee_web_api::Terrain,
@@ -65,7 +66,6 @@ pub struct Game {
     host: Host,
     report: Option<ScoreReport>,
     final_frame: Option<Box<ee_web_api::Frame>>,
-    engines: &'static [Entry],
     civilizations: Civilizations,
     models: models::Library,
     session: NativeSession,
@@ -86,7 +86,6 @@ impl Game {
     /// directly, or reconstruct the same game from its seed and command log.
     pub fn start(
         root: &Path,
-        engines: &'static [Entry],
         seed: u32,
         checkpoint: Option<&[u8]>,
         seat: Option<u8>,
@@ -136,7 +135,6 @@ impl Game {
             host,
             final_frame: None,
             models: models::Library::new(&root.join("Models"))?,
-            engines,
             civilizations,
             session,
             viewer: me,
@@ -305,8 +303,11 @@ impl Game {
             let header = TickHeader { inputs: messages.len() as u32, ticks, speed_divisor: 40 };
             let mut batch = Some(Batch { header, messages: &mut messages, ticks_per_second: 40, cheats_enabled });
             for _ in 0..ticks.max(1) {
-                let scripts =
-                    Scripts { catalog: self.engines, civilizations: &self.civilizations, replies: &mut self.replies };
+                let scripts = Scripts {
+                    catalog: self.host.engines,
+                    civilizations: &self.civilizations,
+                    replies: &mut self.replies,
+                };
                 // Supplementary fields belong to the input batch, which runs
                 // once even when the host advances several ticks at a time.
                 let fields = if batch.is_some() { supplements.as_slice() } else { &[] };
