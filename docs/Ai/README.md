@@ -24,6 +24,7 @@ to its own [result tables](results/).
 * [Equip a second army while the first two guns are in the field](CLASSIC_SECOND_BATTERY.md).
 * [Rally the idle escort around the guns and test ranged focus fire](CLASSIC_SIEGE_PURSUIT.md).
 * [Intercept incoming cavalry and measure time from tower sighting to memory](CLASSIC_CAVALRY_CONTACTS.md).
+* [Choose who should turn back after an enemy hits a siege weapon](CLASSIC_BATTERY_RESCUE.md).
 * [Use current tower ranges and read the odds behind a militia response](CLASSIC_TOWER_SIGHT.md).
 * [Trace metal income and test saving for Dark while replacing the army](CLASSIC_DARK_FUNDING.md).
 * [Measure which settlement should become a Town Center](CLASSIC_MINE_TOWNS.md).

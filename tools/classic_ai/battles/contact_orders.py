@@ -74,8 +74,10 @@ def panel(name, directory):
     return entries
 
 
-def schedule(entries, trial):
-    return [replace(b, order="groups") if trial else b for _, b in entries]
+def schedule(entries, trial, *, order="groups"):
+    if order not in ("groups", "pilot"):
+        raise ValueError("expected a group or siege controller")
+    return [replace(b, order=order) if trial else b for _, b in entries]
 
 
 def source(root, cases, controller=None, *, seconds=420):
@@ -83,13 +85,21 @@ def source(root, cases, controller=None, *, seconds=420):
     actual = [scout.s.Battle.read(row) for row in json.loads((root/"cases.json").read_text())]
     if not cases or config["seconds"] != seconds or actual != cases:
         raise ValueError("different deployment or combat window")
-    recorded = config["harness"].pop("trial_groups.lua", None)
-    if controller is None:
-        if recorded is not None or (root/"trial_groups.lua").exists():
-            raise ValueError("unexpected pilot in control")
-    elif (recorded != hashlib.sha256(controller.read_bytes()).hexdigest()
-          or (root/"trial_groups.lua").read_bytes() != controller.read_bytes()):
-        raise ValueError("unexpected group orders")
+    expected = {"classic": None, "groups": "trial_groups.lua", "pilot": "trial_siege.lua"}
+    order = cases[0].order
+    if order not in expected or any(case.order != order for case in cases):
+        raise ValueError("different controllers in one deployment")
+    name = expected[order]
+    if (name is None) != (controller is None):
+        raise ValueError("missing or unexpected controller")
+    for file in ("trial_groups.lua", "trial_siege.lua", "trial_militia.lua"):
+        if file != name and (file in config["harness"] or (root/file).exists()):
+            raise ValueError("unexpected pilot in comparison")
+    if name:
+        code = controller.read_bytes()
+        if (config["harness"].pop(name, None) != hashlib.sha256(code).hexdigest()
+                or (root/name).read_bytes() != code):
+            raise ValueError("unexpected group orders" if order == "groups" else "unexpected siege orders")
     config.pop("jobs", None)
     return config
 
@@ -110,9 +120,9 @@ def compare(entries, base, trial):
                    **{k: a[k] for k in MEASURES}, **{"new_"+k: b[k] for k in MEASURES})
 
 
-def report(entries, control, trial, controller, seconds=420):
+def report(entries, control, trial, controller, seconds=420, *, order="groups"):
     old = source(control, schedule(entries, False), seconds=seconds)
-    new = source(trial, schedule(entries, True), controller, seconds=seconds)
+    new = source(trial, schedule(entries, True, order=order), controller, seconds=seconds)
     if old != new:
         raise ValueError("different simulators, scripts or maps")
     scores = [scout.score.score(d, quiet=True) for d in (control, trial)]

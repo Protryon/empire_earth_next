@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+[Rescue orders](CLASSIC_BATTERY_RESCUE.md) still call up to four
+nearby escorts. Sending everyone cost 14 extra guns in 72 staged
+attacks. Requiring rescuers to be within weapon range plus two tiles
+saved one gun and 27 other soldiers in 408 attacks. Track the
+original group in full games as well as the later economy.
+
 Classic [checks visible defenses](CLASSIC_TOWER_SIGHT.md) before
 relying on remembered building locations and ranges. Across 16 paired
 games it lost 406 fewer workers and improved military exchange by
