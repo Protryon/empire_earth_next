@@ -434,6 +434,7 @@ def summarize(b, roster, hits, deaths, unrelated, end):
                 guards_to_gun=sum(h for _, a, v, h in hits if a in guards and v in guns),
                 gun_to_tower=sum(h for _, a, v, h in hits if a in guns and v in towers),
                 gun_to_wall=sum(h for _, a, v, h in hits if a in guns and v in walls),
+                gun_to_rear=sum(h for _, a, v, h in hits if a in guns and v in back),
                 gun_to_guard=sum(h for _, a, v, h in hits if a in guns and v in guards),
                 tower_kills=sum(deaths[i][1] in towers for i in own & fallen),
                 dealt=sum(h for _, a, v, h in hits if a in own and v in enemy),

@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+Classic now [rallies escorts to their guns](CLASSIC_SIEGE_PURSUIT.md)
+and concentrates ranged fire on defenders. In 22 paired games it
+took 128 towers against 89 and won five games against two. Both
+versions lost five. After five minutes the first affected armies
+had lost 30 fewer members but killed 19 fewer workers. After 30
+minutes they had taken 26 more structures and lost nearly every gun.
+
 Classic can [equip a second waiting army](CLASSIC_SECOND_BATTERY.md)
 while the first two guns are in the field. Across 12 comparisons on
 three affected maps, the groups killed 119 workers in 30 minutes

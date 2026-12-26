@@ -86,9 +86,14 @@ which tower attacks to abandon.
 4. **Resupply a siege in groups.** The disabled [mass module](../../data/ai/ageofai/mass.lua)
    can hold distant reinforcements for five soldiers, then three after
    two minutes, then release the rest after four. It also limits how
-   far a soldier can chase away from the formation. Test that on the
-   way to an existing battery. Measure arrivals together, the time the
-   guns are unprotected, and whether the next group makes it through.
+   far a soldier can chase away from the formation. In
+   [544 matched fights](CLASSIC_SIEGE_PURSUIT.md), rallying free
+   escorts to their own guns saved 393 attackers. Classic now pairs
+   that order with ranged focus fire. Together they saved 592.
+   Giving a gun the same pursuit limit as a soldier cost the attack
+   firepower.
+   Next test the arrival of reinforcements while the original escort
+   is still alive.
    On [74 actual marches](CLASSIC_MARCH_ESCORTS.md), the 11 groups
    with the smallest escorts relative to their guns lost 29 of 30
    weapons. Every one was at the same epoch as the opponent or

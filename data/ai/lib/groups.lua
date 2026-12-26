@@ -502,9 +502,26 @@ local function candidates(g, cx, cy, radius)
     return out
 end
 
+-- Limit new pursuits by a land attack with ranged siege. The guns
+-- can trail the center of a wide group. Use the live battery's
+-- position and leave an explicit formation order in charge.
+local function chase_limit(g, recs, siege)
+    if g.tether or not siege or g.task ~= "attack" or g.mission ~= 2 or g.sea or g.air then
+        return g.tether, g.tether_x, g.tether_y
+    end
+    local guns, x, y = 0, 0, 0
+    local weapon = require("lib.tactics").SIEGE
+    for _, u in ipairs(recs) do
+        if weapon[u.type] then
+            guns, x, y = guns + 1, x + u.x, y + u.y
+        end
+    end
+    if guns > 0 then return 6, x // guns, y // guns, weapon end
+end
+
 -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
 -- never take a ship or boat. Returns the members fighting, and whether a land target exists
-local function fight(g, recs, cands)
+local function fight(g, recs, cands, siege)
     -- A target running into cover can still have a live attack order.
     -- Only cancel the raid's own pursuit, using the soldier's current id.
     local protected = cands.protected
@@ -533,11 +550,14 @@ local function fight(g, recs, cands)
     local taken = {}
     local fire = {}   -- [lib.tactics FOCUS] the attack the group's members aim at each target this step
     local hurts = {}
+    local tether, tx, ty, weapon = chase_limit(g, recs, siege)
+    local waiting
     for _, u in ipairs(recs) do
       if M.committed[u.id] then
         fighting = fighting + 1
       else
         local ranged = (u.range or 0) >= 150
+        local limited = false
         local aim = g.aims[u.id]
         local keep = nil
         if aim ~= nil then
@@ -556,15 +576,20 @@ local function fight(g, recs, cands)
             local reach = (u.range or 0) // 100 + 3
             -- [mass.c] TETHER (g.tether, the pack at g.tether_x/y; army_mass 16): no target more than tether tiles
             -- from the pack unless within the unit's own range + 2; 128: buildings only
-            local tether = g.tether
             local treach = (u.range or 0) // 100 + 2
             for _, c in ipairs(cands) do
                 local skip = c.u.category == "air" and d2(u.x, u.y, c.u.x, c.u.y) > reach * reach
-                if not skip and tether ~= nil and (not g.tether_buildings or c.kind == "building" or c.kind == "tower" or c.kind == "wall")
-                        and d2(c.u.x, c.u.y, g.tether_x, g.tether_y) > tether * tether
+                if not skip and tether ~= nil and (g.tether or not weapon[u.type])
+                        and (not g.tether_buildings or c.kind == "building" or c.kind == "tower" or c.kind == "wall")
+                        and d2(c.u.x, c.u.y, tx, ty) > tether * tether
                         and d2(c.u.x, c.u.y, u.x, u.y) > treach * treach then
                     skip = true
                     g.tethered = (g.tethered or 0) + 1
+                    limited = not g.tether
+                    if limited and g.tethered == 1 then
+                        print(string.format("classic_lua fort.cover id=%d gun_at=%d,%d member=%d target=%d at=%d,%d",
+                            g.id, tx, ty, u.id, c.u.id, c.u.x, c.u.y))
+                    end
                 end
                 if not skip and ram and (c.kind == "building" or c.kind == "tower" or c.kind == "wall") then
                     for _, s in ipairs(cands) do
@@ -586,7 +611,7 @@ local function fight(g, recs, cands)
                 end
                 if not skip and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
                     local s = c.p * 10000 + isqrt(d2(u.x, u.y, c.u.x, c.u.y)) * 10
-                    if g.focus then
+                    if g.focus or (weapon and ranged and c.kind == "soldier") then
                         -- [lib.tactics FOCUS] a target the group already fires at, while that fire is short of
                         -- FOCUS_HITS x its hit points, first (FOCUS_PULL tiles' worth); then the most hurt
                         local f = fire[c.u.id] or 0
@@ -618,13 +643,23 @@ local function fight(g, recs, cands)
             fighting = fighting + 1
         else
             g.aims[u.id] = nil
+            if limited then
+                waiting = waiting or {}
+                if d2(u.x, u.y, tx, ty) > 4 then
+                    waiting[#waiting + 1] = u.id
+                end
+            end
         end
       end
     end
     for _, tid in ipairs(ai.keys(by_target)) do
         ai.attack(by_target[tid], tid)
     end
-    return fighting, land
+    if fighting > 0 and waiting and #waiting > 0 and ai.time() >= (g.cover_t or 0) then
+        ai.move(waiting, tx, ty, {forced=true})
+        g.cover_t = ai.time() + 4000
+    end
+    return fighting, land, waiting
 end
 
 -- the units not fighting that stand within SHIP_AVOID of a seen warship walk out of its reach
@@ -993,7 +1028,7 @@ local function group_step(g, view, mem, full_post, siege)
         end
     end
     if siege and follow_order(g, siege.escort(g, recs, mem, cands, view)) then return end
-    local fighting, land = fight(g, recs, cands)
+    local fighting, land, waiting = fight(g, recs, cands, siege)
     if fighting > 0 then
         set_state(g, "fighting")
         -- Other escorts can still advance to meet the sortie.
@@ -1008,7 +1043,9 @@ local function group_step(g, view, mem, full_post, siege)
                 others = true
             end
         end
-        if others then
+        -- The fallback walk includes shooters. Leave their attacks
+        -- intact when a soldier has held back from a distant target.
+        if others and not waiting then
             -- A fleet can fire at a shore target. Sending its members
             -- to the target's land tile cancels their attacks.
             if land == nil then

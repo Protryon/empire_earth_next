@@ -15,6 +15,21 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_only_ranged_targeting_changes_on_top_of_rally(self):
+        controller = ("lib/groups.lua",)
+        self.assertEqual(cf.policies("nearCrew", "nearFocus", controller, 0, False, False),
+                         (controller, controller))
+        for name, files, n in (("nearFocus", controller, 1), ("nearCrew", controller, 0),
+                               ("nearFocus", ("army.lua",), 0)):
+            with self.assertRaisesRegex(ValueError, "ranged focus"):
+                cf.policies("nearCrew", name, files, n, False, False)
+        a = b"if g.focus then"
+        b = b'if g.focus or (weapon and ranged and c.kind == "soldier") then'
+        cf.ranged_focus(a, b)
+        for x, y in ((a, a), (a, b+b" "), (a+a, b+b), (b, b)):
+            with self.assertRaisesRegex(ValueError, "ranged focus"):
+                cf.ranged_focus(x, y)
+
     def test_no_move_allows_only_the_planned_point_on_the_same_task_and_roster(self):
         common = "EE-AI 77 p1 next next.print classic_lua army."
         old = [common+"task id=11 mission=2 territory at=65,71 units=1 | w=10",

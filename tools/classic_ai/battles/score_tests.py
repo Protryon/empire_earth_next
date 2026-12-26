@@ -252,6 +252,10 @@ class Encounter(unittest.TestCase):
         r = score.summarize(case, roster, hits, deaths, [], 8000)
         self.assertEqual((r["outcome"], r["clear_ms"], r["breach_ms"], r["rear_ms"]), ("clear",5000,6000,None))
         self.assertEqual((r["gun_to_tower"],r["gun_to_wall"],r["rear_damage"]), (25,10,20))
+        self.assertEqual(r["gun_to_rear"], 20)
+        mixed = score.summarize(s.Battle("siege", 2, (s.GUN,s.PIKE), case.defense),
+                                roster | {5:(1,s.PIKE)}, hits+[(7010,5,4,9)], deaths, [], 8000)
+        self.assertEqual((mixed["gun_to_rear"], mixed["rear_damage"]), (20, 29))
         self.assertEqual((r["total_net"], r["military_net"]), (185,0))
         with self.assertRaisesRegex(ValueError, "other units"):
             score.summarize(case, roster, hits, deaths, [6500], 8000)
