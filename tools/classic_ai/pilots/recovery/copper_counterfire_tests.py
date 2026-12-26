@@ -104,6 +104,13 @@ class Combat(unittest.TestCase):
         self.assertIsNone(marker("lightTower", "other", ("units.lua",)))
         self.assertIsNone(marker("other", "oreStand", ("units.lua",)))
 
+    def test_bronze_defense_keeps_the_parent_farm_policy(self):
+        self.assertEqual(cf.policies("safePlots", "bronzeSpare", ["units.lua"], 0, True, False),
+                         (("econ.lua",), ("econ.lua", "units.lua")))
+        for modules, offset in ((["units.lua"], 1), (["econ.lua"], 0), (["militia.lua"], 0)):
+            with self.assertRaises(ValueError):
+                cf.policies("safePlots", "bronzeSpare", modules, offset, True, False)
+
     def test_stone_treatment_keeps_the_parent_worker_policy(self):
         files = ("units.lua",)
         for base, tag, original in (("home", "stockField", ()), ("steadyIron", "stoneGuard", ("econ.lua",))):
