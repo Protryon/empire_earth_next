@@ -56,7 +56,7 @@ async function main(url, out, ...args) {
         if (!args.includes("--autosave")) return;
 
         await iced.start(p);
-        await p.waitForFunction(() => document.querySelector("#epoch").textContent.includes("Prehistoric"));
+        await iced.match(p, "epoch", "Prehistoric");
         await p.keyboard.press("F4");
         await p.waitForFunction(()=>document.querySelector("#notice")?.textContent.startsWith("Saved"));
         await p.keyboard.press("Escape");
@@ -67,8 +67,8 @@ async function main(url, out, ...args) {
         await iced.widget(p,"save_name","Keep this");
         await click("save");
         await p.waitForSelector("#lobby", {state:"hidden"});
-        await p.click("#speed");
-        await p.click("#speed");
+        await p.keyboard.press("NumpadAdd");
+        await p.keyboard.press("NumpadAdd");
         const first = await p.waitForFunction(async () => {
             const {list} = await import("./saves.js");
             return (await list()).find(s => s.slot.startsWith("auto:"))?.slot;

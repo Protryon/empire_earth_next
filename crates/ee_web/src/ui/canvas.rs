@@ -60,7 +60,7 @@ impl Canvas {
         self.session.push_at([Event::Mouse(event)], position);
     }
 
-    pub fn key(&mut self, virtual_key: u32, text: &str, flags: u8, down: bool, repeat: bool) {
+    pub fn modifiers(&mut self, flags: u8) -> Modifiers {
         let mut modifiers = Modifiers::empty();
         for flag in [Modifiers::SHIFT, Modifiers::CONTROL, Modifiers::ALT, Modifiers::GUI] {
             if flags & flag.bits() != 0 {
@@ -69,6 +69,11 @@ impl Canvas {
         }
         self.session
             .push(Event::Keyboard(iced_core::keyboard::Event::ModifiersChanged(ee_iced::events::modifiers(modifiers))));
+        modifiers
+    }
+
+    pub fn key(&mut self, virtual_key: u32, text: &str, flags: u8, down: bool, repeat: bool) {
+        let modifiers = self.modifiers(flags);
         let key = KeyEvent { scan_code: 0, virtual_key, repeat, modifiers };
         let event = if down { input::Event::KeyDown(key) } else { input::Event::KeyUp(key) };
         if let Some(event) = ee_iced::events::to_iced(&event) {

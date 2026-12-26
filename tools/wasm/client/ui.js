@@ -10,14 +10,24 @@ export async function menus(canvas, assets, games, root, player, action, failed)
             for (let col = 1; col <= w; col++) names.push(prefix + "_" + row + "_" + col);
         }
     }
-    await Promise.all(names.map(async name => {
+    async function picture(name, target) {
         const {width, height, original: file} = assets.images[name];
         const url = root + "/original/" + file.sha256 + ".png";
         const pixels = await read(url, "default", async response => decode_texture(
             new Uint8Array(await response.arrayBuffer()), file.sha256, file.bytes, width, height));
-        ui.picture(name, width, height, 1, pixels);
-    }));
+        if (target) target.icon(name, width, height, pixels);
+        else ui.picture(name, width, height, 1, pixels);
+    }
+    await Promise.all(names.map(name => picture(name)));
     ui.ready();
+    // Load the frame once on starting the first match. Unit and command
+    // textures are requested only when their controls first become visible.
+    const {hud, tables} = assets.ui;
+    let panel;
+    async function loadHud(canvas) {
+        await Promise.all(hud.map(name => picture(name)));
+        return ui.game_hud(canvas.getContext("2d"), tables.dbuiback, tables.dbuicontrols, tables.dbbuttons);
+    }
     let running = false, token = 0, uiScale = 0;
     const keyboard = document.getElementById("keyboard");
     function render(time) {
@@ -142,6 +152,10 @@ export async function menus(canvas, assets, games, root, player, action, failed)
     };
     return {
         ui,
+        hud(canvas) {
+            return panel ??= loadHud(canvas).catch(error => { panel = undefined; throw error; });
+        },
+        picture,
         get running() { return running; },
         scale(percent) {
             uiScale = percent;

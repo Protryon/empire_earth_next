@@ -100,7 +100,7 @@ def build(data, high, site):
     sounds = {r["id"]: leaf(r["mSampleName"]) for r in entries(db / "dbsounds.csv")}
     (root / "audio").mkdir(exist_ok=True)
     buttons = list(entries(db / "dbbuttons.csv"))
-    icons = {r["id"]: leaf(r["mFileName"]).removesuffix(".sst") for r in buttons}
+    button_id = {r["id"]: int(r["row"]) for r in buttons}
     strings = {r["id"]: r["text"] for r in entries(data / "lang/en/strings.csv") if r["id"] != "0"}
 
     def sample(key):
@@ -110,36 +110,38 @@ def build(data, high, site):
             return publish(root / "audio", path)["sha256"]
         return ""
 
-    def icon(row):
-        key = icons.get(row["mButton"], "")
-        return key if key in images else ""
-
     hotkeys = {r["id"]: int(r["mKey"]) for r in entries(db / "dbuihotkey.csv") if r["mKey"] != "4294967295"}
     bindings = {r["row"]: hotkeys.get(r["mHotKey"], 0) for r in buttons if int(r["row"]) < 50}
-    command_icons = {r["row"]: icons[r["id"]] for r in buttons if int(r["row"]) < 50 and icons[r["id"]] in images}
     objects, names = {}, {}
     for row in entries(db / "dbobjects.csv"):
         label = strings.get(row["mNameStringID"]) or re.sub(r"^(b\s+|[A-Za-z]+\d+ - )", "", row["mName"])
         names[row["id"]] = label
         objects[row["row"]] = dict(
-            name=label, icon=icon(row), family=row["mFamily"], tiles=int(row["mTileSize"] or 1),
+            name=label, icon=button_id.get(row["mButton"]), family=row["mFamily"], tiles=int(row["mTileSize"] or 1),
             building=row["mCategory"] in ("2", "19", "21", "24", "25", "29", "30", "32"), mobile=float(row["mMaxVelocity"] or 0) > 0,
             select=sample(row["mSelectionSound1"]), confirm=sample(row["mAcknowledgeSound1"]),
             create=sample(row["mCreationSound"]),
         )
-    tech = {str(i): dict(name=name, icon="", button=True, hotkey=hotkeys.get("a_key", 0))
+    epochs = (db / "epochs.yaml").read_text(encoding="utf-8")
+    epoch_buttons = re.findall(r"^    mButton: (\w+)", epochs, re.MULTILINE)
+    tech = {str(i): dict(name=name, icon=button_id[epoch_buttons[i]], button=True, hotkey=hotkeys.get("a_key", 0))
             for i, name in enumerate(epoch_names(data))}
     for row in entries(db / "dbtechtree.csv"):
         label = strings.get(row["mNameID"]) or names.get(row["mUnitClass"]) or row["label"]
-        tech[row["mID"]] = dict(name=label, icon=icon(row), button=row["mButton"] != "whoops",
+        tech[row["mID"]] = dict(name=label, icon=button_id.get(row["mButton"]), button=row["mButton"] != "whoops",
                                 hotkey=hotkeys.get(row["mHotKey"], 0))
     # UiDb::load compiles these same text tables for the native screens.
     tables = {name: (db / f"{name}.csv").read_text(encoding="utf-8")
-              for name in ("dbuiforms", "dbuifonts", "dbuicontrols", "dbuicontrolevents")}
-    ui = dict(strings=strings, tables=tables, lobby=lobby_pack(data, root))
+              for name in ("dbuiforms", "dbuifonts", "dbuicontrols", "dbuicontrolevents", "dbuiback", "dbbuttons")}
+    hud = {"dither", "unit improvements_01", "unit improvements_02", "unit upgrades_03"}
+    for table, fields in [("dbuiback", ["mTextureFile"]), ("dbuicontrols", ["mNormalFileName", "mPressedFileName"])]:
+        for row in entries(db / f"{table}.csv"):
+            if row["mFormID"] == "scott_main_game_form":
+                hud.update(leaf(row[k]).removesuffix(".sst") for k in fields if row[k])
+    ui = dict(strings=strings, tables=tables, hud=sorted(hud), lobby=lobby_pack(data, root))
     if "button3" in samples:
         ui["click"] = publish(root / "audio", samples["button3"])["sha256"]
-    doc = dict(objects=objects, tech=tech, images=images, buttons=bindings, command_icons=command_icons, ui=ui)
+    doc = dict(objects=objects, tech=tech, images=images, buttons=bindings, ui=ui)
     (site / "media.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 

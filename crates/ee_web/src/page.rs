@@ -13,7 +13,7 @@ use web_sys::HtmlCanvasElement;
 
 #[wasm_bindgen]
 pub struct Client {
-    game: Game,
+    pub(crate) game: Game,
     gpu: Gpu,
     textures: Textures,
 }
@@ -68,19 +68,13 @@ impl Client {
         self.textures.stats().into()
     }
     pub fn hud(&self) -> String {
-        self.game.hud(&self.textures.root)
+        self.game.hud()
     }
     pub fn notice(&mut self) -> String {
         std::mem::take(&mut self.game.notice)
     }
     pub fn sound(&mut self) -> String {
         std::mem::take(&mut self.game.sound)
-    }
-    pub fn minimap(&self) -> Vec<u8> {
-        self.game.minimap()
-    }
-    pub fn viewport(&self) -> Vec<f32> {
-        self.game.viewport()
     }
     pub fn high(&mut self, enabled: bool) {
         self.textures.select(enabled);

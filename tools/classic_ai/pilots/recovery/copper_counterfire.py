@@ -31,7 +31,8 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "oreSlot": ("militia.lua", "units.lua"), "queueSlot": ("militia.lua", "units.lua"),
              "clearHire": ("units.lua",), "oreSingle": ("units.lua",), "visibleSingle": ("units.lua",),
              "lineTwo": ("units.lua",), "visibleFree": ("units.lua",), "freeFoot": ("units.lua",),
-             "steadyIron": ("econ.lua",), "fieldLine": ("army.lua", "units.lua"),
+             "steadyIron": ("econ.lua",), "safePlots": ("econ.lua",),
+             "fieldLine": ("army.lua", "units.lua"),
              "escortRatio": ("army.lua", "units.lua"),
              "swapCrew": ("army.lua", "units.lua"), "shipPair": ("army.lua", "units.lua"),
              "swapEarly": ("army.lua", "units.lua", "siege.lua"),
@@ -318,6 +319,7 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
             and tuple(modules) == ("civ.lua", "units.lua"))
         or (baseline == "stoneColumn" and trial in ("stoneShielded", "stoneCredit", "stoneResponse")
             and tuple(modules) == ("units.lua",))
+        or (baseline == "safePlots" and tuple(modules) == ("units.lua",))
         or stone_receipt(baseline, trial, modules) or stone_screen(baseline, trial, modules)
         or (tuple(modules) == ("resource.lua",) and (baseline, trial) in (
             ("home", "stoneTrees"), ("stockWave", "waveTrees"), ("stockWaveMeet", "meetTrees"))))

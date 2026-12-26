@@ -2,6 +2,7 @@
 //! carrying a request to browser storage or the simulation cross into JS.
 mod canvas;
 mod dialogs;
+mod hud;
 mod lobby;
 mod settings;
 mod setup;
