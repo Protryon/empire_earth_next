@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Classic now [brings small armies home](CLASSIC_TOWER_RECALL.md)
+when a building hits them and they lack siege support. In 32 matched
+replays, the groups lost 49 soldiers in five minutes against 293
+before. The risk is pulling back within reach of workers. On seven
+new contacts, the groups killed six workers instead of 43.
+
 Lua can now read the simulator's [weapon multipliers](CLASSIC_WEAPON_FACTORS.md).
 Classic can compare the cost of reinforcements against their damage to
 specific targets. Age of AI already requests this information when

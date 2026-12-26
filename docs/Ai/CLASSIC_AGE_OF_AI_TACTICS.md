@@ -58,6 +58,10 @@ which tower attacks to abandon.
    [separate rule for the source of incoming fire](https://github.com/Grille/Empire-Earth-Age-of-AI/blob/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai/armies.c#L464-L492)
    is disabled. The [simulator](../../crates/ee_sim/src/ai/units_state/danger.rs)
    already remembers bad trades for about 20 game minutes.
+   Classic now [reacts to building fire](CLASSIC_TOWER_RECALL.md)
+   when a small army has no siege support. This saved soldiers in
+   every one of 32 short comparisons. The cost on new maps was
+   leaving some productive worker raids unfinished.
 3. **Give a mine raid a specific job.** The port's [detachments](../../data/ai/ageofai/detach.lua)
    distinguish a quick attack on miners, reconnaissance and a force
    that can stay to secure the site. The switch `mine_raids` is off.

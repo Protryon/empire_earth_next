@@ -6,20 +6,54 @@ import sys
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (0, 2, 3)]
 import battery_transfers as transfers
-import worker_orders
+from retreat_audit import fingerprint
 
 march = transfers.march
 rolls = transfers.decision_rolls
 PAIRS = (("home", "townGoal"), ("helpBattery", "helpTown"))
 
 
+def latest_roster(lines, seat, group, departure, time):
+    """A group can drop a member before its upgraded ID appears in the death log."""
+    header = f" p{seat} next next.print group id={group} "
+    roster = f" p{seat} next next.print group.roster id={group} "
+    stamp, count, units = None, 0, []
+    for line in lines:
+        if header not in line and roster not in line:
+            continue
+        ms = int(line.split()[1])
+        if not departure <= ms < time:
+            continue
+        data = march.cf.play.KV(line.partition(" |")[0])
+        if header in line:
+            if data["task"] == "attack":
+                stamp, count, units = ms, int(data["units"]), []
+        elif ms == stamp:
+            units.extend(data["units"].split(","))
+    if stamp is None:
+        return None
+    if len(units) != count or len(set(units)) != count:
+        raise ValueError("incomplete or duplicate attack roster")
+    return units
+
+
 def survivors(lines, seat, group, departure, team, time):
     """Allow a new destination in the field only for an independently verified roster."""
+    if iter(lines) is lines:
+        lines = list(lines)
     # Upgrades replace a unit's ID in place. Overwrite that slot without
     # sorting the formation or appending upgraded troops to its tail.
     prior = (line for line in lines if "army.swap " in line and int(line.split()[1]) <= time)
     classes, original = march.members_after_upgrades(prior, seat, group, departure, team)
     slots = {original[uid]: (uid, name) for uid, name in classes.items()}
+    roster = latest_roster(lines, seat, group, departure, time)
+    if roster is not None:
+        # Preserve original slots across upgrades on either side of the snapshot.
+        live = [original.get(uid) for uid in roster]
+        active = set(live)
+        slots = {uid: pair for uid, pair in slots.items() if uid in active}
+        if list(slots) != live:
+            raise ValueError("unrecognized or reordered members in attack roster")
     for ms, player, verb, _, data in march.escort.events(lines, time):
         if ms >= departure and player == seat and verb in ("unit.death", "next.death"):
             slots.pop(original.get(data["id"]), None)
@@ -33,7 +67,10 @@ def survivors(lines, seat, group, departure, team, time):
     if len(candidates) != 1:
         raise ValueError("need exactly one receipt for the surviving column")
     order = candidates[0]
-    worker_orders.selection([(time, "move", order["ids"], list(map(int, members)))], time, "move", order)
+    # An attack can be down to one soldier. The first ID was checked above.
+    if (order["result"] != "ok" or int(order["n"]) != len(members)
+            or fingerprint(map(int, members)) != order["ids"]):
+        raise ValueError(f"selection disagrees with command receipt at {time}")
     return members
 
 

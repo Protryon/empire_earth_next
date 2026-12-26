@@ -61,6 +61,38 @@ class Objectives(unittest.TestCase):
         with self.assertRaises(ValueError):
             objectives.column(records, 1, 800)
 
+    def test_completed_roster_restores_dropped_slot_before_an_upgrade(self):
+        team = dict.fromkeys(("11", "12", "13"), "spear")
+        prefix = "EE-AI 650 p1 next next.print "
+        records = [
+            prefix + "group id=20 task=attack units=2 | w=1",
+            prefix + "group.roster id=20 home=4,5 units=11 | w=1",
+            prefix + "group.roster id=20 home=4,5 units=13 | w=1",
+            "EE-AI 700 p1 next next.print classic_lua army.swap id=20 old=13 new=14 type=pike | w=1",
+            "EE-AI 800 p1 next next.cmd move n=2 first=11 ids="
+            + objectives.fingerprint([11, 14]) + " result=ok | w=1",
+        ]
+        def surviving(lines):
+            return objectives.survivors(iter(lines), 1, 20, 555, team, 800)
+        self.assertEqual(list(surviving(records).items()), [("11", "spear"), ("14", "pike")])
+        for invalid in (records[:2] + records[3:], records[:2] + records[1:2] + records[3:],
+                        records[:1] + records[2:0:-1] + records[3:]):
+            with self.assertRaises(ValueError):
+                surviving(invalid)
+        for old, new in (("units=13", "units=42"), (" 650 ", " 800 "),
+                         ("units=2 ", "units=3 "), ("ids=", "ids=ff")):
+            with self.assertRaises(ValueError):
+                surviving([s.replace(old, new) for s in records])
+
+    def test_one_survivor_still_needs_a_matching_receipt(self):
+        receipt = "EE-AI 800 p1 next next.cmd move n=1 first=11 ids={} result=ok | w=1"
+        def read(uid):
+            lines = [receipt.format(objectives.fingerprint([uid]))]
+            return objectives.survivors(lines, 1, 20, 555, {"11": "spear"}, 800)
+        self.assertEqual(read(11), {"11": "spear"})
+        with self.assertRaises(ValueError):
+            read(12)
+
     def test_needs_a_real_territory_change(self):
         for at in ("45,81", "-1,52", "4"):
             with self.assertRaises(ValueError):

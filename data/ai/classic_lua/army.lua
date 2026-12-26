@@ -2838,6 +2838,30 @@ local function clear_dock(g)
     end
 end
 
+-- Pull a small territory force out of armed building fire. Keep a
+-- breach attempt together while it has its own artillery, ram or
+-- Sampson in the field. A hit elsewhere cannot recall this group.
+function M.tower_shot(view, memory, g)
+    if not view.guard_hits or not memory.t or g.phase ~= "task" or g.task ~= "attack" or g.mission ~= 2
+        or g.sea or g.air or g.spaceship or g.crossing or not g.cx or view.town_x < 0
+        or view.era < ERA.copper or view.era > ERA.industrial
+        or memory.t.deathmatch or memory.t.island or memory.t.planets
+        or #g.units > 16 or d2(g.cx, g.cy, view.town_x, view.town_y) <= GUARD_RADIUS^2 then return end
+    for _, id in ipairs(g.units) do
+        if view.guard_hits[id] then
+            local cols = ai.get(g.units, {"type", "inside", "player"})
+            local me = ai.me()
+            for i, name in pairs(cols.type) do
+                if not cols.inside[i] and cols.player[i] == me then
+                    local kind = cls(name).ai_kind
+                    if TAC.SIEGE[name] or kind == KIND_SIEGE or kind == KIND_ARTILLERY then return end
+                end
+            end
+            return id
+        end
+    end
+end
+
 local function update_groups(view, memory)
     local mem = army(memory)
     -- (the transports the crossings hold, for the ferries)
@@ -2853,7 +2877,27 @@ local function update_groups(view, memory)
         if g.role == "army" and g.air then
             air_update(view, memory, g)
         elseif g.role == "army" then
-            if g.phase == "wait" then
+            local hit = M.tower_shot(view, memory, g)
+            if hit then
+                print(string.format("classic_lua army.recall id=%d n=%d hit=%d by=%d at=%d,%d", g.id, #g.units,
+                    hit, view.guard_hits[hit], g.cx, g.cy))
+                -- Walk home in legs. A stalled formation gets a direct
+                -- order to the town after three minutes.
+                g.phase, g.phase_t = "recover", view.time
+                g.direct_home_t = view.time + 3 * 60000
+                G.retreat(view, mem, g)
+            elseif g.phase == "recover" then
+                if g.task ~= "retreat" or view.time >= g.phase_t + 5 * 60000 then
+                    print(string.format("classic_lua army.returned id=%d n=%d ms=%d home=%d",
+                        g.id, #g.units, view.time - g.phase_t, g.task == "defend" and 1 or 0))
+                    if g.task == "defend" then
+                        -- Leave room for a replacement before sending another raid.
+                        mem.cover_n, mem.cover_until = #g.units, view.time + 10 * 60000
+                    end
+                    -- On timeout release the soldiers without cancelling their walk.
+                    G.disband(mem, g, g.task == "retreat")
+                end
+            elseif g.phase == "wait" then
                 if #g.slots == 0 then
                     g.phase, g.phase_t = "gather", view.time
                 elseif g.sea and not g.dock_checked and g.state == "arrived" and #g.units > 0 then
@@ -4615,6 +4659,11 @@ local function raid_step(view, memory)
     -- the claim already matches our entire army.
     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
     local n = math.min(o.max, available - o.keep, x and 7 or o.max)
+    if view.time < (a.cover_until or 0) then
+        -- Keep the usual minimum party size, even with a larger reserve.
+        n = math.min(n, available - a.cover_n)
+        if n < o.min - o.keep then return end
+    end
     if n <= 0 then return end
     for k = available, n + 1, -1 do ids[k] = nil end
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
