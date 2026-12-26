@@ -14,6 +14,9 @@ const MAGIC: u32 = u32::from_le_bytes(*b"PRJ1");
 const ATTACHED: u32 = u32::from_le_bytes(*b"PRJ2");
 // PRJ3 keeps the generated geometry and the last pose installed on the unit.
 const FIELDS: u32 = u32::from_le_bytes(*b"PRJ3");
+// PRJ4 records the optional healer of each emitter. Its patient is
+// already retained by the attachment. The healer owns no extra unit hold.
+const HEALING: u32 = u32::from_le_bytes(*b"PRJ4");
 const NONE: u32 = u32::MAX;
 
 struct UnitKeys(BTreeMap<SavedUnitId, Option<UnitId>>);
@@ -80,6 +83,24 @@ impl Definition {
     }
 }
 
+/// A heal action can later cancel the emitter it started on its target.
+/// Check the live goal and graphic before associating the two records.
+fn check_healer(world: &crate::World, healer: UnitId, patient: UnitId, graphic: GraphicEffectId) -> Result<()> {
+    let unit = world.units().get(healer).ok_or(Error::Failed)?;
+    let command = crate::units::script::registered_command(world, unit.complex.command);
+    let Some(crate::world::GoalKind::Heal(goal)) = world.goals().kind_state(unit.complex.goal_state) else {
+        return Err(Error::Failed);
+    };
+    let effect = unit.unit.unit_class.and_then(|id| world.class(id)).and_then(|class| class.links.heal_effect);
+    if command != Some(crate::unit_ids::EEUnitActionID::kActionHealUnit)
+        || effect != Some(graphic)
+        || world.units().id_of_handle(goal.target) != Some(patient)
+    {
+        return Err(Error::Failed);
+    }
+    Ok(())
+}
+
 struct Restored {
     binding: Binding,
     handle: u32,
@@ -105,7 +126,17 @@ impl crate::World {
         let mut file = MemoryBuffer::new(256, true, 1);
         let extended = session.holders.values().any(|h| h.binding.keeps_unit || h.binding.attachment.is_some());
         let fields = session.holders.values().any(|h| matches!(h.binding.attachment, Some(Attachment::Farm(Some(_)))));
-        file.write_u32(if fields {
+        let mut healers = BTreeMap::new();
+        for (id, unit) in units.iter() {
+            let handle = unit.complex.heal_effect.value;
+            if !matches!(handle, 0 | NONE) && healers.insert(handle, id).is_some() {
+                return Err(Error::Failed);
+            }
+        }
+        let healing = !healers.is_empty();
+        file.write_u32(if healing {
+            HEALING
+        } else if fields {
             FIELDS
         } else if extended {
             ATTACHED
@@ -146,7 +177,7 @@ impl crate::World {
                 (None, None, kind) if GraphicKind(kind).is_area_icon() => (),
                 (None, Some(Attachment::Glow), 0xd) => (),
                 (None, Some(Attachment::Farm(field)), 0x29) => {
-                    if fields {
+                    if fields || healing {
                         file.write_bool(field.is_some())?;
                         if let Some(field) = field {
                             file.write_bool(field.installed_on(self, held.attachment).is_some())?;
@@ -158,6 +189,17 @@ impl crate::World {
                     file.write_f32(*time)?;
                     file.write_bool(definition.fields.flag2)?;
                     file.write_bool(definition.fields.ends_with_unit_or_duration)?;
+                    if healing {
+                        let owner = match healers.remove(&handle) {
+                            Some(healer) if !held.binding.keeps_unit => {
+                                check_healer(self, healer, held.attachment, held.graphic)?;
+                                ids.save(units, healer)?
+                            }
+                            Some(_) => return Err(Error::Failed),
+                            None => NONE,
+                        };
+                        file.write_u32(owner)?;
+                    }
                 }
                 (None, Some(Attachment::Damage { finished, children }), 0x3e) => {
                     file.write_f32(definition.fields.param2)?;
@@ -181,6 +223,9 @@ impl crate::World {
             }
             walk = store.next(key);
         }
+        if !healers.is_empty() {
+            return Err(Error::Failed);
+        }
         file.write_u32(u32::try_from(store.destroyed_len()).map_err(|_| Error::Failed)?)?;
         for &handle in &store.destroyed {
             file.write_u32(handle)?;
@@ -199,7 +244,7 @@ impl crate::World {
         let format = file.read_u32()?;
         let extended = match format {
             MAGIC => false,
-            ATTACHED | FIELDS => true,
+            ATTACHED | FIELDS | HEALING => true,
             _ => return Err(Error::Failed),
         };
         let last = file.read_u32()?;
@@ -213,6 +258,7 @@ impl crate::World {
         let mut pending = Vec::new();
         let mut handles = BTreeSet::new();
         let mut farms = BTreeMap::new();
+        let mut healers = BTreeMap::new();
         let mut counts = BTreeMap::new();
         let mut resolve = |raw| {
             let key = ids.resolve(units, raw)?;
@@ -240,7 +286,7 @@ impl crate::World {
             let visual = match definition.fields.kind {
                 0xd if extended => Some(Attachment::Glow),
                 0x29 if extended => {
-                    let field = if format == FIELDS && file.read_bool()? {
+                    let field = if matches!(format, FIELDS | HEALING) && file.read_bool()? {
                         if file.read_bool()? {
                             let owner = units.get(attachment).and_then(|u| u.unit.complex_unit).ok_or(Error::Failed)?;
                             let pm = &units.get(owner).ok_or(Error::Failed)?.physical_model;
@@ -261,6 +307,21 @@ impl crate::World {
                         || file.read_bool()? != definition.fields.ends_with_unit_or_duration
                     {
                         return Err(Error::Failed);
+                    }
+                    if format == HEALING {
+                        let raw = file.read_u32()?;
+                        if raw != NONE {
+                            // Resolve without charging another projectile hold.
+                            let healer = ids.resolve(units, raw)?;
+                            if keeps_unit
+                                || handle == NONE
+                                || units.get(healer).is_none_or(|u| u.complex.heal_effect.value != 0)
+                                || healers.insert(healer, handle).is_some()
+                            {
+                                return Err(Error::Failed);
+                            }
+                            check_healer(self, healer, attachment, definition.graphic)?;
+                        }
                     }
                     Some(Attachment::Emitter { time })
                 }
@@ -304,7 +365,7 @@ impl crate::World {
         for _ in 0..file.read_u32()? {
             session.store.queue_destroy(file.read_u32()?);
         }
-        if file.position() as usize != bytes.len() {
+        if file.position() as usize != bytes.len() || (format == HEALING && healers.is_empty()) {
             return Err(Error::Failed);
         }
         // Admission prepends, so build the list from its oldest record.
@@ -331,6 +392,9 @@ impl crate::World {
                 Some(EffectHandle(r.handle)),
                 r.projectile,
             );
+        }
+        for (healer, handle) in healers {
+            self.units_mut().get_mut(healer).expect("validated healer").complex.heal_effect.value = handle;
         }
         session.store.set_last_handle(last);
         session.store.activate(&self.shared.effect_handles);
