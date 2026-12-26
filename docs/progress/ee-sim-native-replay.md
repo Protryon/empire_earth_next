@@ -130,6 +130,26 @@ All eight seed-2 saves reached PT 43,204 after a first-batch restore
 at `1bd31cc0da`. This covers one checkpoint position in each tape.
 A later save can introduce different active orders and retained units.
 
+For a wider sample, use `--checkpoint-every` with a positive interval.
+The runner checks every multiple of the interval and checks the final
+batch once, even on a short last interval. For example, over 65 batches
+with an interval of 32 it checks batches 32, 64 and 65.
+
+```sh
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root \
+  --setting oracle --at 1900 --release --through-end --checkpoint-every 32
+```
+
+This counts captures and decodes. If one fails, the runner reports the
+save path, batch and communications tick, continues checking the tape and
+fails the run after reporting all selected saves. Any replay mismatch
+still stops the test immediately. Add `--resume-portable` to rebuild the
+session at each interval that has another batch to play. The runner
+checks the final batch by capturing and decoding only. A failed reload
+stops the test because later batches would use the wrong session.
+Use `--checkpoint-at` on its own with `--resume-portable` to isolate
+one of the reported positions.
+
 The optional `--release` flag uses optimized code. Build it separately from
 other large Rust jobs on a memory-constrained machine. The debug runner
 checks the same fields.
