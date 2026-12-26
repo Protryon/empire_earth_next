@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+Classic now [reuses a visible breach](CLASSIC_PUSH_OPENINGS.md) when
+a town push changes targets across the same wall. This saved a median
+of 40 seconds in 156 staged assaults with identical total losses.
+One of four selected full games changed. Across four repeats of that
+push, the original troops killed 180 enemy workers instead of 50
+and lost 35 troops instead of three in the first five minutes.
+
 [Rescue orders](CLASSIC_BATTERY_RESCUE.md) still call up to four
 nearby escorts. Sending everyone cost 14 extra guns in 72 staged
 attacks. Requiring rescuers to be within weapon range plus two tiles
@@ -13,8 +20,8 @@ games it lost 406 fewer workers and improved military exchange by
 and lost three times. The new version took ten fewer towers.
 Across four rolls each on the first four affected maps, the
 coverage change alone cost 248 more workers and three wins.
-Follow the army after the first breach and check when local defenders
-should divert a returning army to a distant mine.
+Check when local defenders should divert a returning army to a
+distant mine.
 
 [Intercepting enemy cavalry](CLASSIC_CAVALRY_CONTACTS.md) saved 34
 guns in 72 battles with a trailing battery. The order changed in

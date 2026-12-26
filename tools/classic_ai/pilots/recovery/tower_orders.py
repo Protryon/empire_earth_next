@@ -1,4 +1,4 @@
-"""Compare Classic orders on first sight of a tower, including timing-only changes."""
+"""Compare matched Classic defense and attack orders, including timing-only changes."""
 import argparse
 from collections import Counter
 import csv
@@ -58,9 +58,8 @@ def window(entries, until):
     return dict(result, exchange=result["enemy_military"]-result["military"])
 
 
-def measure(root, seed, seat, at, a, b, counts, periods=(120, 300, 900, 1800), *, decision="march"):
-    prices = losses.exchange.prices()
-    ships = losses.classes(losses.exchange.TREE.with_name("dbobjects.csv"))
+def checked_pairs(root, seed, seat, at, a, b, counts, *, decision="march"):
+    """The same command on the same update must change in every repeat."""
     pairs = rolls.load_pairs(root, seed, seat, at, a, b, counts, 12000, decision=decision)
     initial = None
     for n, pair in pairs.items():
@@ -71,10 +70,18 @@ def measure(root, seed, seat, at, a, b, counts, periods=(120, 300, 900, 1800), *
         if initial is not None and initial != order:
             raise ValueError("the draws changed the decision itself")
         initial = order
-        ledgers = []
-        for run, score, source in zip(runs, scores, (a, b), strict=True):
+        for score, source in zip(scores, (a, b), strict=True):
             if not n and any(str(score[k]) != source[k] for k in support.FINAL):
                 raise ValueError("different anchor outcome")
+        yield n, pair, scores, order
+
+
+def measure(root, seed, seat, at, a, b, counts, periods=(120, 300, 900, 1800), *, decision="march"):
+    prices = losses.exchange.prices()
+    ships = losses.classes(losses.exchange.TREE.with_name("dbobjects.csv"))
+    for n, pair, scores, order in checked_pairs(root, seed, seat, at, a, b, counts, decision=decision):
+        ledgers = []
+        for (_, run, _), score in zip(pair, scores, strict=True):
             lines = (run.path / "game.log").read_text().splitlines()
             ledgers.append(costs(lines, seat, at, score, prices, ships))
         stop = min(int(s["sample_ms"]) for s in scores)
@@ -100,6 +107,8 @@ def main():
     parser.add_argument("tables", nargs="+", type=Path)
     parser.add_argument("--counts", type=int, nargs="+", default=[0])
     parser.add_argument("--prepare", type=Path)
+    parser.add_argument("--policies", nargs=2, default=["home", "sightNow"], metavar=("BASE", "TRIAL"))
+    parser.add_argument("--decision", choices=("march", "screen"), default="march")
     args = parser.parse_args()
     counts = args.counts
     if counts[0] != 0 or len(set(counts)) != len(counts) or any(n not in range(11) for n in counts):
@@ -109,13 +118,13 @@ def main():
         with table.open(newline="") as f:
             games.extend(csv.DictReader(f))
     for seed, seat, at, a, b in rolls.cases(games, set()):
-        if (a["policy"], b["policy"]) != ("home", "sightNow"):
-            raise ValueError("expected a sighting test")
+        if [a["policy"], b["policy"]] != args.policies:
+            raise ValueError("unexpected policies for this comparison")
         root = Path(f"{args.root}{seat}")
         if args.prepare:
-            rolls.prepare(args.prepare, rolls.plan(root, seed, seat, at, a, b, counts, 12000, decision="march"))
+            rolls.prepare(args.prepare, rolls.plan(root, seed, seat, at, a, b, counts, 12000, decision=args.decision))
         else:
-            rows.extend(measure(root, seed, seat, at, a, b, counts))
+            rows.extend(measure(root, seed, seat, at, a, b, counts, decision=args.decision))
     if not args.prepare:
         if not rows:
             parser.error("no decisions with follow-up")
