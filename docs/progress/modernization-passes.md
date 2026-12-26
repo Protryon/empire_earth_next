@@ -622,3 +622,19 @@ tick as the research order. In the original 224-tick interval
 the workers deposited 15 food. With research the stock fell from
 1,130 to 23. Without it the stock rose to 1,145. Both runs confirm
 the displayed cost of 1,122. The immediate balance was eight food.
+
+### Shared cargo orders and browser commands
+
+At `421dd87627` both platforms use the same orders for taking a
+passenger off a transport and launching a parked aircraft. The
+simulation, data and 48 starting saves stayed the same. All
+48 browser openings matched desktop. The browser and the native
+worker agreed on 157 samples across upgrades, gates, flights,
+transport and spells, plus 219 samples over a victory and a
+defeat. The airport test restored a parked fighter, launched it
+and selected it in flight. The browser also handled missing and
+corrupt files, retries and a changed build.
+
+Linux passed 10,866 tests with ten ignored. Both game profiles
+linked and all eight live cases passed. Clippy passed in the Linux
+workspace and on the affected crates for Windows and macOS.
