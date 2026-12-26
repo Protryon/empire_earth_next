@@ -174,8 +174,7 @@ pub fn game_port() -> u16 {
 
 /// This machine's address on the LAN: its first adapter's that is not a loopback one (0: none).
 pub fn local_host() -> u32 {
-    ee_base::net_info::adapters_ipv4()
-        .unwrap_or_default()
+    ee_base::net_info::recent_adapters_ipv4()
         .into_iter()
         .map(|(_, address, _)| u32::from(address))
         .find(|&host| host != 0 && host >> 24 != 127)
