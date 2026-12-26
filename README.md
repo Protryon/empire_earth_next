@@ -14,9 +14,9 @@ Open the game with WebGPU or WebGL 2. The browser uses the desktop game's Iced m
 in-game controls. On a phone, rotate to landscape for more room.
 
 - **Play solo** by choosing **Single Player**, **Play Random Map**, then **Start Game**.
-- **Play a friend** by opening **Multiplayer** in both browsers. One person hosts a game. The other
-  joins and selects **Ready**. The host can then start. Game and host names are public, even
-  when you set a password.
+- **Play a friend** by choosing **Multiplayer** in both browsers. Select **Play as Guest** for a
+  temporary nickname, or log in with a lobby account. One person selects **Host Game**. The other
+  joins and selects **Ready**. Game and host names are public, even for password-protected games.
 - **Go fullscreen** with Alt+Enter or F11, or select **Display: Full Screen** in **Game Settings**.
   Esc leaves fullscreen.
 
@@ -69,7 +69,8 @@ There is no aim to stay compatible with the original's data files, saved games o
   Random picks between the two.
 - **Movies:** none. The game skips them, as the original did when a movie file was missing.
 - **Online** games use the [Cloudflare lobby](tools/wasm/README.md#desktop-internet-lobby) by default
-  on new desktop installs. If an older `config.yaml` has `server: ""` under `lobby`, remove that line
+  on new desktop installs. Its **Play as Guest** button works without an account.
+  If an older `config.yaml` has `server: ""` under `lobby`, remove that line
   to use `https://play.eenext.workers.dev/`. An empty server keeps LAN-only play. You can also specify
   a self-hosted `ee_lobby_server`. LAN and Direct Connect games use a lobby that the host runs in the game.
 - **UI:** every screen is drawn with [iced](https://iced.rs). The original's toolkit is gone, and an old `ui_iced` block in

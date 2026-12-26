@@ -23,10 +23,8 @@ const ENTRY_CHUNK: usize = 0x800;
 const NET_DB: &CStr = c"Data\\Db\\";
 const NET_TAI: &CStr = c"Data\\Unit AI Scripts\\";
 const NET_MODELS: &CStr = c"Data\\Models\\";
-/// The commit this game was built from (build.rs: `git rev-parse HEAD`, or `unknown` without a checkout).
-pub(crate) const ENTRY_COMMIT: &str = env!("EE_GIT_COMMIT");
 
-/// Stands in for the executable in the lobby checksum: the build's commit folded to 32 bits (FNV-1a over its
+/// Stands in for the executable in the lobby checksum: the crate version and commit folded to 32 bits (FNV-1a over its
 /// text). The executable's bytes differ by architecture and by link, so an arm64 build and an x86_64 build of one
 /// source could never join; the commit is the same on every platform, and builds of different commits refuse each
 /// other with no constant to bump. Uncommitted changes do not change it.
@@ -182,7 +180,7 @@ pub fn entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &c
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
     // the same on every platform. The data files are what still have to match, but not in the headless
     // simulation, which meets only its own server: reading them all takes a third of a second.
-    let mut checksum = entry_lobby_code(ENTRY_COMMIT);
+    let mut checksum = entry_lobby_code(crate::identity::BUILD);
     if !ee_base::plat_core::sim::SIM_MODE.get() {
         checksum = checksum.wrapping_add(data_checksum());
     }
@@ -218,14 +216,13 @@ fn data_checksum() -> u32 {
     checksum
 }
 
-/// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the build's commit and the lobby checksum
+/// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the crate version, the commit and the lobby checksum
 /// the LAN compares (the commit, the db, the AI scripts, the models), as eight hex digits. The mods' sum is apart from
 /// it, so that a refusal can say which of the two differs.
 pub fn lobby_identity(build: &BuildIdentity) -> ee_lobby_api::Identity {
     let mods = crate::mods::active().checksum;
     let checksum = build.checksum.wrapping_sub(mods);
-    let mods = Some(mods).filter(|&sum| sum != 0).map(|sum| format!("{sum:08x}"));
-    ee_lobby_api::Identity { build: ENTRY_COMMIT.to_owned(), data: format!("{checksum:08x}"), mods }
+    crate::identity::multiplayer(format!("{checksum:08x}"), mods)
 }
 
 /// A command line's command: the first argument token (lowered) starts with it (EEIsCommand).
@@ -710,8 +707,8 @@ mod tests {
         let b = "f6d283f42b8a0e1c3d5f7a9b2c4e6f8a0b1c2d3f";
         assert_ne!(entry_lobby_code(a), entry_lobby_code(b));
         // build.rs sets the commit: 40 hex digits in a checkout, `unknown` without one
-        let hex = ENTRY_COMMIT.len() >= 40 && ENTRY_COMMIT.bytes().all(|c| c.is_ascii_hexdigit());
-        assert!(ENTRY_COMMIT == "unknown" || hex);
+        let hex = crate::identity::COMMIT.len() >= 40 && crate::identity::COMMIT.bytes().all(|c| c.is_ascii_hexdigit());
+        assert!(crate::identity::COMMIT == "unknown" || hex);
     }
 
     #[test]

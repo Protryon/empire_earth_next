@@ -8,7 +8,7 @@ use ee_lobby_api::{
 };
 
 use super::action::{FileData, LobbyNotice, LobbyProblem};
-use super::lan::LanMember;
+use super::LanMember;
 
 /// The most chat entries kept (the oldest go first).
 pub const CHAT_LIMIT: usize = 500;

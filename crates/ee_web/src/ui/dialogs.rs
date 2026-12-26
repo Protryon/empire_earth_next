@@ -170,8 +170,7 @@ impl BrowserUi {
         }
         match self.screen {
             ScreenId::Settings => self.change_settings(ee_game::iced_ui::settings::Message::Cancel),
-            ScreenId::LanLobby => self.lobby_escape(),
-            ScreenId::LobbyStaging => Some(json!({"open":"leaveRoom","click":true})),
+            ScreenId::LobbyInternet | ScreenId::LobbyDialogs | ScreenId::LobbyStaging => self.lobby_escape(),
             ScreenId::PauseMenu => self.options(OptionsEvent::ReturnToGame),
             ScreenId::LoadSave | ScreenId::InGameLoad | ScreenId::SaveGame => Some(json!({"open":"back"})),
             ScreenId::SinglePlayer => {

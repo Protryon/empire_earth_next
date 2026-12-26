@@ -137,11 +137,11 @@ jobs:
             --no-show-interactive-dev-session --no-live-reload > build/worker.log 2>&1 &
           pid=$!
           trap 'kill "$pid" || true' EXIT
-          curl --fail --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8795/api/rooms -o /dev/null || {
+          curl --fail --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8795/v1/info -o /dev/null || {
             tail -n 30 build/worker.log
             exit 1
           }
-          cargo test --locked -p ee_lobby_edge -p ee_lobby_rooms
+          cargo test --locked -p ee_lobby_api -p ee_lobby_edge -p ee_lobby_rooms -p ee_web_api
           cargo test --locked -p ee_lobby_edge --test desktop -- --ignored
           node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client
 

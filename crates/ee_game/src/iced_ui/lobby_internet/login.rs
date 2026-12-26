@@ -271,6 +271,18 @@ impl<'a> LobbyLoginView<'a> {
             ),
         ));
 
+        // This optional service action occupies the original, unused Lost
+        // Username position. A blank username requests a generated nickname.
+        if s.snapshot.guest_login && s.snapshot.connection_status == ConnectionStatus::Connected {
+            let guest =
+                self.screen.option_button(&t.play_as_guest, sx, sy).translucent(true).on_press(Message::SubmitGuest);
+            layers.push(place_design(
+                ly.btn_lost_username,
+                size,
+                maybe_probe("lobby_login_guest", t.play_as_guest.clone(), guest.into()),
+            ));
+        }
+
         // the announcements again (from the new account's form: the way back to the login)
         let motd_btn: Element<'a, Message, R> = self
             .screen

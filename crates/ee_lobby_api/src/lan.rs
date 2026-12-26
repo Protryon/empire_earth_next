@@ -50,6 +50,14 @@ pub fn check_lan_name(field: &'static str, value: &str) -> Result<(), Validation
     Ok(())
 }
 
+/// Who a LAN session stands for ([`LanSession`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanMember {
+    pub id: Id,
+    pub name: String,
+    pub game_id: Id,
+}
+
 /// The session a LAN join opens: the bearer token for this game's lobby, and the member it stands for. It has no
 /// refresh token and lasts until the player leaves the game or the lobby ends.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

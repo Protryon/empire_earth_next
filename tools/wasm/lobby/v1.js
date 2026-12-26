@@ -8,7 +8,7 @@ import {change, launchSecrets} from "./games.js";
 import {setRoom, social, summary} from "./social.js";
 
 const minute = 60_000;
-const info = {name:"Empire Earth Next", apiVersion:"1", minClientVersion:"0.1.0", passwordResetByEmail:false};
+const info = {name:"Empire Earth Next", apiVersion:"1", minClientVersion:"0.1.0", passwordResetByEmail:false, guestLogin:true};
 const short = new Set(["accounts", "guests", "games", "rooms", "session"]);
 const mail = new Set(["email-verifications", "password-resets", "password-resets/confirmations",
     "accounts/me/verification-mail"]);

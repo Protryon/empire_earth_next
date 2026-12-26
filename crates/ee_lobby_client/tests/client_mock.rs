@@ -427,8 +427,11 @@ fn the_handle_serves_a_polling_caller() {
 }
 
 #[test]
-fn settings_without_a_server_are_refused() {
-    let settings = LobbyConfig::default().settings().unwrap();
+fn settings_default_to_play_and_an_explicitly_empty_server_is_lan_only() {
+    let default = LobbyConfig::default().settings().unwrap();
+    assert_eq!(default.server.as_ref().unwrap().as_str(), ee_lobby_api::config::DEFAULT_SERVER);
+    assert!(LobbyClient::new(&default, VERSION).is_ok());
+    let settings = LobbyConfig { server: String::new(), ..Default::default() }.settings().unwrap();
     assert!(matches!(LobbyClient::new(&settings, VERSION), Err(ClientError::NotConfigured)));
     let missing_ca = LobbyConfig {
         server: "https://lobby.example.org".into(),

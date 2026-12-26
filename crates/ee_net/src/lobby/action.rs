@@ -9,8 +9,10 @@ use ee_lobby_api::game::GameListQuery;
 use ee_lobby_api::{
     CreateAccount, CreateGame, CreateRoom, GameMode, GameSettings, Id, JoinGame, ProblemCode, Report, SlotPatch,
 };
+#[cfg(not(target_os = "unknown"))]
 use ee_lobby_client::client::ClientError;
 
+#[cfg(not(target_os = "unknown"))]
 use super::lan::{LanHost, LanJoinRequest};
 
 /// A password, never printed (`Debug` shows `***`).
@@ -75,6 +77,10 @@ pub enum LobbyAction {
         name: String,
         password: Secret,
         remember: bool,
+    },
+    /// A temporary Internet session on a lobby offering guest play.
+    Guest {
+        name: String,
     },
     /// Creates an account and signs in with it.
     CreateAccount {
@@ -155,8 +161,10 @@ pub enum LobbyAction {
     /// The host starts the game; the launch arrives as `LobbyState::launch`.
     Launch,
     /// LAN mode: hosts a LAN game (starts the pocket lobby, signs in to it, announces it on discovery).
+    #[cfg(not(target_os = "unknown"))]
     HostLan(LanHost),
     /// LAN mode: joins a found or typed LAN game by LAN name.
+    #[cfg(not(target_os = "unknown"))]
     JoinLan(LanJoinRequest),
 }
 
@@ -203,7 +211,7 @@ pub enum ActionKind {
 impl LobbyAction {
     pub fn kind(&self) -> ActionKind {
         match self {
-            Self::SignIn { .. } => ActionKind::SignIn,
+            Self::SignIn { .. } | Self::Guest { .. } => ActionKind::SignIn,
             Self::CreateAccount { .. } => ActionKind::CreateAccount,
             Self::Resume => ActionKind::Resume,
             Self::SignOut => ActionKind::SignOut,
@@ -231,7 +239,9 @@ impl LobbyAction {
             Self::ShareFile { .. } => ActionKind::ShareFile,
             Self::GameChat { .. } => ActionKind::GameChat,
             Self::Launch => ActionKind::Launch,
+            #[cfg(not(target_os = "unknown"))]
             Self::HostLan(_) => ActionKind::HostLan,
+            #[cfg(not(target_os = "unknown"))]
             Self::JoinLan(_) => ActionKind::JoinLan,
         }
     }
@@ -277,6 +287,7 @@ impl LobbyProblem {
     }
 }
 
+#[cfg(not(target_os = "unknown"))]
 impl From<ClientError> for LobbyProblem {
     fn from(error: ClientError) -> Self {
         match error {

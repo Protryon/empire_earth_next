@@ -20,16 +20,30 @@
 //!   as the sign-in (L4), and the `lan:` block of `config.yaml`.
 
 mod action;
+#[cfg(any(test, target_os = "unknown"))]
+pub mod browser;
+#[cfg(target_os = "unknown")]
+pub use browser::LobbyService;
+#[cfg(not(target_os = "unknown"))]
 pub mod discovery;
+#[cfg(not(target_os = "unknown"))]
 pub mod lan;
+#[cfg(not(target_os = "unknown"))]
 mod remember;
 pub mod seats;
+#[cfg(not(target_os = "unknown"))]
 mod service;
+#[cfg(not(target_os = "unknown"))]
 pub mod settings;
 mod state;
+#[cfg(target_os = "unknown")]
+pub use ee_lobby_api::lan::LanMember;
 
 pub use action::{ActionKind, FileData, LobbyAction, LobbyNotice, LobbyProblem, Secret};
+#[cfg(not(target_os = "unknown"))]
 pub use lan::{LanHost, LanJoinRequest, LanMember, LanSetup};
+#[cfg(not(target_os = "unknown"))]
 pub use remember::RememberStore;
+#[cfg(not(target_os = "unknown"))]
 pub use service::LobbyService;
 pub use state::{ChatEntry, ChatPlace, Connection, CurrentRoom, Download, LobbyState, CHAT_LIMIT};

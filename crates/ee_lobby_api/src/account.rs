@@ -159,6 +159,22 @@ pub struct RefreshGrant {
     pub client_version: String,
 }
 
+/// Optional Internet guest login. An empty name asks the server to choose one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct GuestLogin {
+    pub name: String,
+}
+
+/// The server marks the display name and supplies a temporary identity.
+/// No password, refresh token or mail address is required for the session.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestSession {
+    pub access_token: String,
+    pub expires_in: u32,
+    pub account: Account,
+}
+
 /// A signed-in session.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -198,6 +214,7 @@ redacted_debug!(VerifyEmail, token: secret);
 redacted_debug!(RequestPasswordReset, email: shown);
 redacted_debug!(ResetPassword, token: secret, new_password: secret);
 redacted_debug!(RefreshGrant, refresh_token: secret, client_version: shown);
+redacted_debug!(GuestSession, access_token: secret, expires_in: shown, account: shown);
 redacted_debug!(Session, access_token: secret, expires_in: shown, refresh_token: secret, account: shown);
 
 impl std::fmt::Debug for SignIn {

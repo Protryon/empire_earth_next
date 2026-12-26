@@ -233,7 +233,17 @@ impl ActiveMods {
             let (stem, _) = name.rsplit_once('.')?;
             Some(stem.replace('/', "\\").into_bytes())
         });
-        let mut scripts = loaded.scripts.as_ref().map(ee_mods::Scripts::identity).unwrap_or_default();
+        // A startup-only mod has settings too, even when none of the mods
+        // registered handlers and the loader has no Scripts object to keep.
+        let mut scripts = if let Some(scripts) = &loaded.scripts {
+            scripts.identity()
+        } else {
+            let mut settings = Vec::new();
+            for running in &loaded.running {
+                running.info.append_simulation_settings(&mut settings);
+            }
+            settings
+        };
         let computers: Vec<_> = loaded.running.iter().filter_map(|m| m.computers.clone()).collect();
         scripts.extend(computers.iter().flat_map(ee_mods::Computers::identity));
         Self {
@@ -414,8 +424,15 @@ mod tests {
         assert_eq!(mods.maps(), ["LAKE", "Hills"]);
         assert!(mods.string_id("Lake_Title").is_some() && mods.string_id("no_title").is_none());
         assert_eq!(run().checksum, mods.checksum);
+        assert!(mods.scripts.is_none());
+        put("one/config.ini", "[Fast]\nType=toggle\nStartup=1\nDefault=0\n");
+        let defaults = run().checksum;
+        put("one.ini", "[Settings]\nFast=1\n");
+        assert_ne!(defaults, run().checksum, "startup settings must match even without handlers");
+        put("one.ini", "[Settings]\nFast=0\n");
+        assert_eq!(defaults, run().checksum, "an explicit default is the same setting");
         put("two/Data/Random Map Scripts/Common/Water.rmv", "// two");
-        assert_ne!(run().checksum, mods.checksum);
+        assert_ne!(run().checksum, defaults);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

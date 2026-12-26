@@ -72,6 +72,7 @@ impl BrowserUi {
     pub fn settings(&mut self, stored: &str, fullscreen: bool) -> Result<(), JsValue> {
         let mut state = serde_json::from_str::<InitialState>(stored).map_err(|e| e.to_string())?;
         state.window_mode = usize::from(!fullscreen);
+        self.settings_return = self.screen;
         state.in_game = self.screen == ScreenId::PauseMenu;
         if let Some(forms) = &mut self.forms {
             forms.settings.set_texts(texts(&self.strings, state));
@@ -104,8 +105,10 @@ impl BrowserUi {
                 if action.control == Id::Ok {
                     event["preferences"] = preferences(state);
                 }
-                let screen = if state.in_game { ScreenId::PauseMenu } else { ScreenId::MainMenu };
-                self.show(screen);
+                self.show(self.settings_return);
+                if matches!(self.settings_return, ScreenId::LobbyInternet | ScreenId::LobbyStaging) {
+                    event["lobby"] = json!(true);
+                }
                 Some(event)
             }
             Id::RestoreDefaults => Some(json!({"open":"defaults","click":click})),

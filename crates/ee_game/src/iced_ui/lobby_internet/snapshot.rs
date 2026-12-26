@@ -125,6 +125,7 @@ pub struct LobbyGameRow {
     pub status: GameStatus,
     pub ping_ms: Option<u16>,
     pub join_allowed: bool,
+    pub mismatch: Option<crate::identity::Mismatch>,
     pub has_password: bool,
 }
 
@@ -214,6 +215,7 @@ pub struct LobbyInternetSnapshot {
     pub server_news: String,
     pub username: String,
     pub is_logged_in: bool,
+    pub guest_login: bool,
     pub tou_text: String,
     /// the create account form's rules
     pub account_rules: AccountRules,
@@ -251,6 +253,7 @@ impl Default for LobbyInternetSnapshot {
             server_news: String::new(),
             username: String::new(),
             is_logged_in: false,
+            guest_login: false,
             tou_text: String::new(),
             account_rules: AccountRules::Won,
             rooms: Vec::new(),
@@ -306,6 +309,7 @@ impl LobbyInternetSnapshot {
             server_news: host.server_news(),
             username: host.username(),
             is_logged_in,
+            guest_login: false,
             tou_text: host.tou_text(),
             account_rules: AccountRules::Won,
             rooms,

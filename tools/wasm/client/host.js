@@ -15,7 +15,7 @@ const controls = new Set();
 let config, root, scenario, driver, worker, disposeDecoder, state, module, opening, run = 0;
 let busy = false, paused = false, speed = 1, saving = false, settled = false, needsHud = false;
 let lastTime = 0, debt = 0, hudTime = 0, shown = 0;
-let dragFrom, pressed, confirmAction, toastTimer, frontEnd, messageTimeout;
+let dragFrom, pressed, confirmAction, toastTimer, frontEnd;
 let prefs, volume, lastDraw = 0, nextAuto = 0;
 let media, saveKey, lobby;
 const progress = $("progress");
@@ -93,7 +93,6 @@ function requestSave(target) {
     if (saving || !state || settled) return;
     destination = target;
     saving = "requested";
-    if (fileMode) frontNotice("Saving…");
 }
 
 function namedSave(value) {
@@ -167,6 +166,7 @@ function notify(text) {
         hud.message("", text, performance.now());
         panelDirty = true;
     }
+    // Visually clipped live region for screen readers. The Iced HUD draws this line.
     $("notice").textContent = text;
     $("notice").hidden = !text;
     toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3000);
@@ -203,10 +203,11 @@ function autosave() {
     requestSave({slot, name:"Auto " + scenario.title + " " + formatTime(state.ms)});
 }
 
+// Once the Iced runtime has started, it also owns errors in menus.
+// The standalone HTML alert is reserved for a failure to start Iced.
 function frontNotice(text) {
-    clearTimeout(messageTimeout);
-    $("setup-message").textContent = text;
-    messageTimeout = setTimeout(() => { $("setup-message").textContent = ""; }, 4500);
+    if (frontEnd) tell(text);
+    else $("setup-message").textContent = text;
 }
 
 async function boot() {
@@ -296,8 +297,7 @@ function decoderBridge(wasm) {
 function failure(error) {
     console.error(error);
     shutdown();
-    clearTimeout(messageTimeout);
-    $("setup-message").textContent = String(error.message || error).slice(-550);
+    frontNotice(String(error.message || error).slice(-550));
 }
 
 function shutdown(keepRoom = false) {

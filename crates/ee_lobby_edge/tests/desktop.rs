@@ -74,7 +74,10 @@ async fn protocol(a: &LobbyClient, b: &LobbyClient) -> Result<()> {
 
     // A scenario crosses more than one SQLite chunk, a changed setting
     // clears ready, and only a complete download re-enables it.
-    let data = vec![42; 600_000];
+    // Every parallel test needs its own hash for the post-game deletion check.
+    let mut data = vec![42; 600_000];
+    let prefix = game.as_str().as_bytes();
+    data[..prefix.len()].copy_from_slice(prefix);
     let hash = a.upload_file(&game, data.clone()).await?;
     assert!(b.has_file(&hash).await?);
     let patch = GameSettings { file: Some(hash.clone()), file_name: Some("test.scn".into()), ..Default::default() };
@@ -144,5 +147,23 @@ async fn desktop_to_desktop() -> Result<()> {
     let result = tokio::time::timeout(Duration::from_secs(20), protocol(&a, &b)).await;
     b.delete_account(password).await?;
     a.delete_account(password).await?;
+    result?
+}
+
+#[tokio::test]
+#[ignore = "needs the local play Worker"]
+async fn temporary_players_use_the_same_desktop_client() -> Result<()> {
+    let a = client();
+    let b = client();
+    assert!(a.server_info().await?.guest_login);
+    let first = a.sign_in_guest("").await?;
+    let second = b.sign_in_guest("").await?;
+    assert_ne!(first.id, second.id);
+    assert!(first.name.starts_with("~Guest") && second.name.starts_with("~Guest"));
+    assert!(a.refresh_token().is_none() && b.refresh_token().is_none());
+    let result = tokio::time::timeout(Duration::from_secs(20), protocol(&a, &b)).await;
+    b.sign_out().await?;
+    a.sign_out().await?;
+    assert!(!a.is_signed_in() && !b.is_signed_in());
     result?
 }

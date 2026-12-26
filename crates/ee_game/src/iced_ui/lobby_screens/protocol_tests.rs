@@ -35,6 +35,7 @@ fn server() -> Server {
             terms_of_use: Some("Be nice.".into()),
             terms_version: Some(3),
             password_reset_by_email: false,
+            guest_login: false,
             lan: None,
         },
         email_reset: false,
@@ -148,6 +149,29 @@ fn signed_out_shows_the_login_with_the_servers_motd_and_lobby_rules() {
     assert!(!snap.is_logged_in);
     l.backend_mut().state.connection = Connection::NoServer;
     assert_eq!(l.internet_snapshot(wi::Texts::default()).connection_status, wi::ConnectionStatus::Disconnected);
+}
+
+#[test]
+fn only_lobbies_offering_guests_send_a_temporary_login() {
+    let mut l = lobby(signed_out());
+    let mut s = screen(&mut l);
+    drive(&mut l, &mut s, vec![wi::Message::SubmitGuest]);
+    assert!(l.backend().sent.is_empty());
+    l.backend_mut().state.server.as_mut().unwrap().info.guest_login = true;
+    let mut s = screen(&mut l);
+    drive(
+        &mut l,
+        &mut s,
+        vec![
+            wi::Message::LoginUsernameChanged("Visitor".into()),
+            wi::Message::LoginPasswordChanged("not for the guest".into()),
+            wi::Message::ToggleRememberPassword,
+            wi::Message::SubmitGuest,
+        ],
+    );
+    assert_eq!(l.backend().sent, vec![LobbyAction::Guest { name: "Visitor".into() }]);
+    assert!(s.login_form().password.is_empty());
+    assert!(!s.login_form().remember_password);
 }
 
 #[test]
@@ -341,6 +365,8 @@ fn games_host_join_password_and_identity_mismatch() {
     let mut l = lobby(b);
     let snap = l.internet_snapshot(wi::Texts::default());
     assert!(snap.games[0].join_allowed && !snap.games[2].join_allowed);
+    assert_eq!(snap.games[0].mismatch, None);
+    assert_eq!(snap.games[2].mismatch, Some(crate::identity::Mismatch::Build));
     l.internet_action(wi::Action::JoinGame { game_id: snap.games[0].id, game_name: String::new() });
     l.internet_action(wi::Action::JoinGame { game_id: snap.games[1].id, game_name: String::new() });
     l.dialogs_action(lobby_dialogs::Action::SubmitPassword("pw".into()));

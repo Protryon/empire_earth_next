@@ -11,11 +11,31 @@ async function main(url, out) {
     const name = "Duel " + randomUUID().slice(0, 8);
     const password = randomUUID().slice(0, 10);
     const errors = [];
+    const accounts = [];
+    // Test accounts are never reused. Keep the independent setup session
+    // only to remove the account on success, error, or a browser crash.
+    async function setup(p, prefix) {
+        const name = prefix + randomUUID().slice(0, 7);
+        const password = "t1" + randomUUID().slice(0, 12);
+        const endpoint = new URL("/v1/accounts", url).href;
+        const created = await p.request.post(endpoint, {data:{
+            name, email:name + "@example.invalid", password, acceptTermsVersion:0,
+        }});
+        assert.equal(created.status(), 201);
+        const {accessToken} = await created.json();
+        accounts.push(async () => {
+            const removed = await p.request.delete(endpoint + "/me", {
+                headers:{Authorization:"Bearer " + accessToken}, data:{password},
+            });
+            assert.equal(removed.status(), 204);
+        });
+        return {name, password};
+    }
     async function player(n) {
         const p = await browser.newPage({viewport:{width:1024,height:768}});
         p.setDefaultTimeout(50000);
         p.on("pageerror", e => errors.push(e.message));
-        p.on("console", e => {if (e.type()==="error") console.error(n,e.text().slice(-260));});
+        p.on("console", e => {if (e.type()==="error") console.error(n,e.text().replace(/ticket=\w+/g,"ticket=...").slice(-260));});
         await p.addInitScript(n => localStorage.setItem("ee.name", n), n);
         await p.goto(url + "?renderer=gl");
         const click = async (k,l) => {
@@ -38,28 +58,42 @@ async function main(url, out) {
             const s = document.querySelector("#world").dataset.match;
             return s && JSON.parse(s).pt >= pt;
         },pt);
+        // The public smoke test only needs temporary identities. Locally
+        // include a real password login opposite a guest.
+        const registered = n === "Blue" && new URL(url).hostname === "127.0.0.1" && !process.env.EE_TEST_GUESTS;
+        const account = registered ? await setup(p, n) : {name:n + randomUUID().slice(0, 7)};
         await click("multiplayer");
-        await wait("lan_host");
-        return {p,click,wait,input,shot,state,at};
+        await input("lobby_login_username", account.name);
+        if (registered) {
+            await input("lobby_login_password", account.password);
+            await click("lobby_login_submit");
+        } else await click("lobby_login_guest");
+        const name = registered ? account.name : "~" + account.name;
+        await wait("lobby_game_host");
+        await wait(null, name);
+        assert.equal(await p.evaluate(() => localStorage.getItem("ee.lobby.refresh") !== null), false);
+        return {p,click,wait,input,shot,state,at,name};
     }
     const clients = [];
     try {
         const host = await player("Blue");
         clients.push(host);
-        await host.click("lan_host");
-        await host.input("lan_create_name", name);
-        await host.input("lan_create_password", password);
-        await host.click("lan_create_confirm");
+        await host.click("lobby_game_host");
+        await host.input("lobby_create_name", name);
+        await host.click("lobby_create_password_mode");
+        await host.input("lobby_create_password", password);
+        await host.click("lobby_create_ok");
         await host.wait("ws_launch");
         console.log("Hosted a private game");
         const guest = await player("Red");
         clients.push(guest);
+        await guest.click("lobby_game_refresh");
         await guest.click(null,name);
-        await guest.click("lan_join");
-        await guest.input("lan_join_password",password);
-        await guest.click("lan_join_confirm");
+        await guest.click("lobby_game_join");
+        await guest.input("lobby_password_input",password);
+        await guest.click("lobby_password_ok");
         await guest.wait("ws_ready", "Ready");
-        await host.wait("ws_user_1","Red");
+        await host.wait("ws_user_1", guest.name);
         await guest.input("ws_chat_input", "Ready to play");
         await guest.click("ws_chat_send");
         await guest.click("ws_ready");
@@ -115,7 +149,9 @@ async function main(url, out) {
         }
         throw error;
     } finally {
+        const cleanup = await Promise.allSettled(accounts.map(remove => remove()));
         await browser.close();
+        for (const result of cleanup) if (result.status === "rejected") throw result.reason;
     }
 }
 main(...process.argv.slice(2)).catch(e => {console.error(e);process.exitCode=1;});

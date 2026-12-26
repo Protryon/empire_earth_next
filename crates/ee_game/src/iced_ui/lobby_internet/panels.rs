@@ -211,10 +211,10 @@ impl<'a> InternetLobbyView<'a> {
                     .width(Length::FillPortion(2))
                     .clip(true),
                 container(self.screen.paragraph(
-                    t.game_status(game.status),
+                    game.mismatch.map_or_else(|| t.game_status(game.status), |reason| t.mismatch_label(reason)),
                     LobbyFontId::Bold,
                     sy,
-                    game.status.color(),
+                    if game.mismatch.is_some() { GameStatus::Full.color() } else { game.status.color() },
                     status_width,
                     false
                 ))

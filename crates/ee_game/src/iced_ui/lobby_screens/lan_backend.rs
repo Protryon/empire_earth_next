@@ -74,6 +74,7 @@ pub fn map_lan_action(
         LobbyAction::JoinGame { .. }
         | LobbyAction::Retry
         | LobbyAction::SignIn { .. }
+        | LobbyAction::Guest { .. }
         | LobbyAction::CreateAccount(_)
         | LobbyAction::RefreshRooms
         | LobbyAction::JoinRoom { .. }
