@@ -33,6 +33,7 @@ to its own [result tables](results/).
 * [Follow the university budget from Copper to Bronze in the player seat](CLASSIC_BRONZE_MATERIALS.md).
 * [Trace replacement spearmen and the citizens they defended in Stone](CLASSIC_STONE_DEFENDERS.md).
 * [Keep replacing land troops when a lone miner cannot fund the next age](CLASSIC_MINE_RESERVES.md).
+* [Spend spare income on soldiers while saving for Bronze](CLASSIC_BRONZE_BUDGET.md).
 * [Choose a safer idle center for new citizens and follow their first deliveries](CLASSIC_HIRING_CENTERS.md).
 * [Replace a lost barracks and follow the first new spearmen into combat](CLASSIC_BARRACKS_RECOVERY.md).
 * [Test short mine dodges and measure the time a raider spends chasing one worker](CLASSIC_MINER_DEFENSE.md).

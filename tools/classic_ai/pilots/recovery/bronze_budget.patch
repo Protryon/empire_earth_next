@@ -1,0 +1,83 @@
+--- a/data/ai/classic_lua/units.lua
++++ b/data/ai/classic_lua/units.lua
+@@ -781,9 +781,68 @@
+         for k, q in ipairs(list) do
+             if try_defender(view, memory, q, goal, slow) then
+                 q.n = q.n - 1
+                 if q.n == 0 then table.remove(list, k) end
+-                return
++                return true
++            end
++        end
++    end
++end
++
++-- Buy a few existing orders when a small army has a long wait
++-- for Bronze. Leave the limiting resource alone. Spend other inputs
++-- only if the advance should have them back at least one period early.
++local function copper_defense(view, memory, um)
++    local limit = math.min(view.population_cap // 4, 32)
++    if view.era ~= ERA.copper or view.army_count >= limit
++        or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
++        or (um.reserve_hires or 0) >= 4 or view.time < (um.defense_next or 0)
++        or M.workers(view, memory) < RECOVERY then return end
++    local share, goal = M.reserve_share(view, memory)
++    if not goal or share ~= 1000 then return end
++    local queued = M.military_in_production_now(view)
++    if queued >= 4 or queued + view.army_count >= limit then return end
++    local stock = ai.stock()
++    local wait, slow = 0, nil
++    for _, r in ipairs(RES) do
++        local gap, rate = (goal[r] or 0) - stock[r], view.income[r] or 0
++        if gap > 0 then
++            local lag = rate > 0 and math.min(12000, gap * 1000 // rate) or 12000
++            if lag > wait then wait, slow = lag, r end
++        end
++    end
++    if wait <= 3000 then return end
++    local function fits(cost)
++        if stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return false end
++        if not draws_on(stock, cost, 1, goal, 1000) then return false end
++        for _, r in ipairs(RES) do
++            local price = cost[r] or 0
++            if price > 0 then
++                local left = stock[r] - price
++                local short = (goal[r] or 0) - left
++                if left < 0 or short * 1000 > (view.income[r] or 0) * (wait - 1000) then return false end
++            end
++        end
++        return true
++    end
++    for e=1, view.epoch + 1 do
++        local list = um.req[e]
++        for i, q in ipairs(list) do
++            local c = R.class_of(q.class)
++            if q.n > 0 and c.category == "soldier" and c.domain == "land"
++                and require("classic_lua.army").favorite_land_ok(q.class) and fits(M.cost(q.class)) then
++                local t = M.class_tech(view, q.class)
++                local now = t and ai.techs{id=t.id}[1]
++                if now and now.producible and not now.obsolete and now.affordable
++                    and start_production(view, memory, q, 1, true) == 1 then
++                    q.n = q.n - 1
++                    if q.n == 0 then table.remove(list, i) end
++                    um.reserve_hires = (um.reserve_hires or 0) + 1
++                    um.defense_next = view.time + 5000
++                    print(string.format("classic_lua bronze.cover class=%s tech=%d army=%d threat=%d slow=%s lag=%d paid=%d",
++                        q.class, t.id, view.army_count, view.threat_strength, slow, wait, um.reserve_hires))
++                    return
++                end
+             end
+         end
+     end
+ end
+@@ -1097,9 +1156,9 @@
+                 end
+             end
+         end
+     end
+-    if room > 0 then relief(view, memory, um) end
++    if room > 0 and not relief(view, memory, um) then copper_defense(view, memory, um) end
+     wall_gun(view, memory, um, room)
+ end
+
+ return M
