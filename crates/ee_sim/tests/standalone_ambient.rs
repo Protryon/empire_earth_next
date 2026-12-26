@@ -135,7 +135,11 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         (kUnitCategoryNavalCitizen, Domains::SEA, Some(Kind::Naval), kActionAdvance),
         (kUnitCategoryLand, Domains::LAND, Some(Kind::Land), kActionUnitRotting),
         (kUnitCategoryLand, Domains::LAND, Some(Kind::Land), kActionShouldIReturnToInitialContactLocation),
+        (kUnitCategoryLandCitizen, Domains::LAND, Some(Kind::Land), kActionShouldIReturnToInitialContactLocation),
         (kUnitCategoryProjectile, Domains::NONE, Some(Kind::Projectile), kActionAdvance),
+        (kUnitCategoryProjectile, Domains::NONE, Some(Kind::Projectile), kActionDying),
+        (kUnitCategoryProjectile, Domains::NONE, Some(Kind::Projectile), kActionResourcesRotting),
+        (kUnitCategoryNavalCitizen, Domains::SEA, Some(Kind::Naval), kActionDying),
     ] {
         let kind = action;
         let configure = |world: &mut World, condition: EEUnitTriggerID| {
@@ -172,7 +176,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             cx.angular_velocity.yaw = 0.5;
         }
         if model.is_some() {
-            cx.is_citizen = category == kUnitCategoryNavalCitizen;
+            cx.is_citizen = matches!(category, kUnitCategoryNavalCitizen | kUnitCategoryLandCitizen);
             cx.collision_radius = 0.25;
             cx.animation_time = 875;
             cx.unit_variables = vec![0, 10, 2];
@@ -253,6 +257,8 @@ fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
     assert_eq!(script::registered_command(&target, restored.command), Some(EEUnitActionID::kActionUnitRotting));
     assert_ne!(restored.command, source.units().get_by_saved(ID).unwrap().complex.command);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
-    let invalid = projectile(actor(b"arrow", EEUnitActionID::kActionResourcesRotting, 1000));
+    let invalid = projectile(actor(b"arrow", EEUnitActionID::kActionResourcesRotting, 4001));
+    assert!(UnitArchive::capture(&invalid).is_err());
+    let invalid = projectile(actor(b"arrow", EEUnitActionID::kActionHealUnit, 0));
     assert!(UnitArchive::capture(&invalid).is_err());
 }
