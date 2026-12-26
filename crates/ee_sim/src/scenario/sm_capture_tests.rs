@@ -802,16 +802,17 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     });
     let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
     header.rts.players[2] = Some(handle);
+    let request = SetAttribute { attribute: u32::MAX, mode: i32::MIN, amount: -17 };
     let mut table =
         Table { manager: Some(manager), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| player_attribute(&mut table, p(2), 1, 2, 3, 9, SaveVersion::default(), sim_world));
+        .update(|sim_world| player_attribute(&mut table, p(2), request, 9, SaveVersion::default(), sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| player_attribute(&mut table, p(1), 1, 2, 3, 9, SaveVersion::default(), sim_world));
-    assert_eq!(&words(&table.committed[0])[..8], &[2, 1, 2, 3, 9, 91, 1, 72]);
-    assert_eq!(&words(&table.committed[1])[..7], &[1, 1, 2, 3, 9, 91, 0]);
+        .update(|sim_world| player_attribute(&mut table, p(1), request, 9, SaveVersion::default(), sim_world));
+    assert_eq!(&words(&table.committed[0])[..8], &[2, u32::MAX, 0x8000_0000, (-17i32) as u32, 9, 91, 1, 72]);
+    assert_eq!(&words(&table.committed[1])[..7], &[1, u32::MAX, 0x8000_0000, (-17i32) as u32, 9, 91, 0]);
     assert!(matches!(table.files.saved.as_slice(),
         [CaptureSave::Groups(p), CaptureSave::Element(ScenarioElementKind::Effects, a),
         CaptureSave::Element(ScenarioElementKind::Effects, b)] if (*p, *a, *b) == (handle, pending, pending)
@@ -839,9 +840,16 @@ fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| effect(&mut table, pending, false, 8, SaveVersion::default(), sim_world));
-    crate::scenario::world_views::fixture_scene(None)
-        .owner()
-        .update(|sim_world| player_attribute(&mut table, p(3), 1, 2, 3, 9, SaveVersion::default(), sim_world));
+    crate::scenario::world_views::fixture_scene(None).owner().update(|sim_world| {
+        player_attribute(
+            &mut table,
+            p(3),
+            SetAttribute { attribute: 1, mode: 2, amount: 3 },
+            9,
+            SaveVersion::default(),
+            sim_world,
+        )
+    });
     let tags: Vec<_> = table.committed.iter().map(|r| r.tag).collect();
     assert_eq!(tags, [tag(b"SMTK"), tag(b"SMEX"), tag(b"SMEW"), tag(b"SMPA")]);
     assert_eq!(&words(&table.committed[0])[4..], &[7, 91]);

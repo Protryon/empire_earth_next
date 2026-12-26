@@ -579,7 +579,6 @@ pub mod game {
         sim_world: &mut crate::World,
     ) {
         use crate::scenario::player::{Plan, SetAttribute};
-        let SetAttribute { attribute, mode, amount } = request;
         let seed = scene.capturing().then(|| scene.seed(sim_world));
         let mut run = || match request.plan(sim_world, scene.view(sim_world), player) {
             Plan::Skip => {}
@@ -596,7 +595,7 @@ pub mod game {
         };
         run();
         if let Some(s) = seed {
-            cap::capture_player_attribute(scene, player, attribute, mode, amount, s, SaveVersion::CURRENT, sim_world)
+            cap::capture_player_attribute(scene, player, request, s, SaveVersion::CURRENT, sim_world)
         }
     }
 

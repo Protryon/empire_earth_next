@@ -3,6 +3,7 @@
 
 #![cfg(not(test))]
 
+use super::player::SetAttribute;
 use crate::ids::ClassId;
 use crate::ids::PlayerId;
 use crate::save_versions::SaveVersion;
@@ -127,18 +128,15 @@ pub(crate) fn capture_effect(
 }
 
 /// SMPA.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn capture_player_attribute(
     scene: ScenarioContext<'_>,
     player: PlayerId,
-    attribute: u32,
-    mode: i32,
-    amount: i32,
+    request: SetAttribute,
     seed: u32,
     version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
-    sm_capture::player_attribute(&mut Game::new(scene), player, attribute, mode, amount, seed, version, sim_world);
+    sm_capture::player_attribute(&mut Game::new(scene), player, request, seed, version, sim_world);
 }
 
 /// SMTK (the texts as byte slices).

@@ -9,6 +9,7 @@
 //! C++ did).
 
 use super::condition::PlayerCapture;
+use super::player::SetAttribute;
 use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::ClassId;
@@ -859,22 +860,19 @@ pub(super) fn round_in(
 }
 
 /// SMPA: a Set Player Attribute (`player` an index into `players`).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn player_attribute<W: CaptureWorld>(
     w: &mut W,
     player: PlayerId,
-    attribute: u32,
-    mode: i32,
-    amount: i32,
+    request: SetAttribute,
     seed: u32,
     version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     let mut r = R::new(w, b"SMPA");
     r.i32(player.raw().into());
-    r.u32(attribute);
-    r.i32(mode);
-    r.i32(amount);
+    r.u32(request.attribute);
+    r.i32(request.mode);
+    r.i32(request.amount);
     r.u32(seed);
     let now = r.seed(sim_world);
     r.u32(now);
