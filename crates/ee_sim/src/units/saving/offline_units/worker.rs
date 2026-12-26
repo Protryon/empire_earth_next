@@ -268,6 +268,7 @@ impl Worker {
                     kActionDying
                         | kActionShouldIFollowEnemyUnit
                         | kActionCheckBuildSiteVisibility
+                        | kActionCheckRepairSiteAccessibility
                         | kActionTaskSmartCitizen
                         | kActionReacquireEnemyUnit
                         | kActionRepathAroundObstacle
@@ -299,7 +300,7 @@ impl Worker {
                         .is_none_or(|(kind, _)| [kActionAdvance, kActionUnitRotting, kActionDead].contains(&kind))
             }
             EEUnitCategory::kUnitCategoryNavalCitizen => self.command.is_none_or(|(kind, _)| {
-                if kind == kActionRepathAroundObstacle {
+                if matches!(kind, kActionRepathAroundObstacle | kActionTurnToUnitFacing) {
                     return self.citizen;
                 }
                 [
@@ -316,7 +317,14 @@ impl Worker {
             EEUnitCategory::kUnitCategoryBuilding => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
-                        matches!(kind, kActionIdle | kActionTrackEnemyUnit | kActionPickedUpLoadableUnits)
+                        matches!(
+                            kind,
+                            kActionIdle
+                                | kActionTrackEnemyUnit
+                                | kActionPickedUpLoadableUnits
+                                | kActionDying
+                                | kActionUnitRotting
+                        )
                     })
             }
             EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategoryLandPriest => {
@@ -365,6 +373,10 @@ impl Worker {
                                     kind,
                                     kActionShouldIReturnToInitialContactLocation
                                         | kActionDead
+                                        | kActionReacquireGoal
+                                        | kActionAttackEnemyUnit
+                                        | kActionTurnToFaceHealee
+                                        | kActionHealUnit
                                         | kActionReacquireEnemyUnit
                                         | kActionRepathAroundObstacle
                                 ))
@@ -392,8 +404,11 @@ impl Worker {
             kActionRepairBuilding
             | kActionMoveToRepairSite
             | kActionWaitForBuildSiteToClear
-            | kActionCheckBuildSiteVisibility
+            | kActionCheckRepairSiteAccessibility
             | kActionTaskSmartCitizen => goal == Some(kGoalBuildRepair),
+            // The order can change before the worker finishes its previous command.
+            kActionCheckBuildSiteVisibility => matches!(goal, Some(kGoalBuildRepair | kGoalLocation)),
+            kActionMoveToStorage if goal == Some(kGoalBuildRepair) => self.citizen && self.ship.is_none(),
             kActionLoadIntoContainer
             | kActionReacquireLoadContainer
             | kActionWaitForTransport
@@ -408,7 +423,7 @@ impl Worker {
             kActionInitialAttackState | kActionCheckRange | kActionWaitForReload => {
                 matches!(goal, Some(kGoalAttackGround | kGoalAttackUnit))
             }
-            kActionTurnToFaceHealee => goal == Some(kGoalHealUnit),
+            kActionTurnToFaceHealee | kActionHealUnit => goal == Some(kGoalHealUnit),
             kActionRepathAroundObstacle => goal.is_some(),
             other if Self::gather_action(other) => goal == Some(kGoalGather),
             _ => true,
@@ -497,6 +512,8 @@ impl Worker {
             kActionInitialAttackState,
             kActionCheckRange,
             kActionTurnToFaceHealee,
+            kActionHealUnit,
+            kActionCheckRepairSiteAccessibility,
             kActionRepairBuilding,
             kActionMoveToRepairSite,
             kActionWaitForBuildSiteToClear,
@@ -1039,7 +1056,13 @@ fn transition_commands_need_their_actor_and_current_goal() {
     use EEUnitGoalKind::*;
     for (action, category, citizen, goal) in [
         (kActionCheckBuildSiteVisibility, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionCheckBuildSiteVisibility, kUnitCategoryLandCitizen, true, kGoalLocation),
+        (kActionCheckRepairSiteAccessibility, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionMoveToStorage, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
         (kActionTaskSmartCitizen, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionHealUnit, kUnitCategoryLand, false, kGoalHealUnit),
+        (kActionTurnToFaceHealee, kUnitCategoryLand, false, kGoalHealUnit),
+        (kActionAttackEnemyUnit, kUnitCategoryLand, false, kGoalAttackUnit),
         (kActionPickedUpLoadableUnits, kUnitCategoryBuilding, false, kGoalLoadGarrison),
         (kActionReacquireEnemyUnit, kUnitCategoryLand, false, kGoalAttackUnit),
         (kActionReacquireEnemyUnit, kUnitCategoryLandCitizen, true, kGoalAttackUnit),
@@ -1061,7 +1084,34 @@ fn transition_commands_need_their_actor_and_current_goal() {
         }
         if category == kUnitCategoryLandCitizen {
             let wrong = Worker { citizen: false, ..worker };
-            assert!(!wrong.accepts_class(id, category));
+            if action == kActionMoveToStorage {
+                assert!(!wrong.accepts_goal(Some(goal)));
+            } else {
+                assert!(!wrong.accepts_class(id, category));
+            }
         }
     }
+}
+
+#[test]
+fn ship_turns_and_building_deaths_keep_the_correct_motion_fields() {
+    use EEUnitActionID::*;
+    use EEUnitCategory::*;
+    let id = ClassId::new(24);
+    for (kind, category) in [
+        (kActionDying, kUnitCategoryBuilding),
+        (kActionUnitRotting, kUnitCategoryBuilding),
+        (kActionReacquireGoal, kUnitCategoryLand),
+    ] {
+        let worker = Worker { command: Some((kind, 1)), ..Default::default() };
+        assert!(worker.validate().is_ok() && worker.accepts_class(id, category));
+        assert!(!Worker { citizen: true, ..worker }.accepts_class(id, category));
+    }
+    let ship = Some(ShipMotion { water_state: 2, bob_phase: 0.5 });
+    let turn = Worker { command: Some((kActionTurnToUnitFacing, 1)), citizen: true, ship, ..Default::default() };
+    assert!(turn.validate().is_ok() && turn.accepts_class(id, kUnitCategoryNavalCitizen));
+    assert!(!turn.accepts_class(id, kUnitCategoryLandCitizen));
+    let carry = Worker { command: Some((kActionMoveToStorage, 1)), ..turn };
+    assert!(carry.accepts_goal(Some(EEUnitGoalKind::kGoalGather)));
+    assert!(!carry.accepts_goal(Some(EEUnitGoalKind::kGoalBuildRepair)));
 }
