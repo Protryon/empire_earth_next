@@ -15,8 +15,8 @@ async function main(url) {
             try {
                 await game.send({scenario: "valley-0-easy"});
                 let frame;
-                const turn = async (...orders) => {
-                    ({frame} = await game.step({ticks: frame ? 224 : 0, orders}));
+                const step = async (ticks, ...orders) => {
+                    ({frame} = await game.step({ticks, orders}));
                     if (frame.notices.length) throw Error(frame.notices.join(", "));
                 };
                 const age = id => {
@@ -24,7 +24,8 @@ async function main(url) {
                     if (choices.length !== 1) throw Error("Expected one age button, found " + choices.length);
                     return choices[0];
                 };
-                await turn();
+                const turn = (...orders) => step(224, ...orders);
+                await step(0);
                 const workers = frame.shortcuts.idle_workers;
                 const capitol = frame.shortcuts.town_centers;
                 const start = age(1);
@@ -39,8 +40,11 @@ async function main(url) {
                 await turn({kind: "context", units: workers, at: patch.pos.slice(0, 2), target: patch.id});
                 const food = () => frame.players.find(p => p.human).resources[0];
                 for (let i = 0; i < 70 && food() < ready.price[0]; i++) await turn();
+                // Charge the order before any of the foragers can deposit more food.
                 const stock = food();
-                await turn({kind: "research", tech: 1, units: capitol});
+                const orderedAt = frame.pt;
+                await step(0, {kind: "research", tech: 1, units: capitol});
+                if (frame.pt !== orderedAt) throw Error("Unexpected research step duration");
                 const spent = stock - food();
                 const epoch = () => frame.players.find(p => p.human).epoch;
                 for (let i = 0; i < 18 && epoch() === 0; i++) await turn();
