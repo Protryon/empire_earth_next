@@ -7,9 +7,10 @@ first soldier's retreat. These decisions need separate tests. The first is about
 what to shoot at. The second is about honoring a move the army has
 already ordered.
 
-Keep testing the gun order and the independent withdrawals in complete
-Classic games. In the staged battles they work well together. The
-extra caution against a repairing tower has little support.
+The [full game checks](CLASSIC_ESCORT_RETREATS.md) support independent
+withdrawals, now the default. The gun order remains under test. In
+the staged battles they work well together. The extra caution against
+a repairing tower has little support.
 
 ## What the orders do
 

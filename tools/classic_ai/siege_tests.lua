@@ -354,6 +354,116 @@ assert(g.state == "moving" and orders[2].forced and orders[2].target > 16)
 g.task = "defend"
 assert(not S.passed(g, side, view.time) and not S.raid_goal(g, view.time))
 
+-- Two towers can hit different escorts during one update. Cover
+-- each soldier behind the gun relative to the tower that hit him.
+local function crossed_fire()
+    reset()
+    tower(20, 17)
+    tower(21, 10).y = 17
+    view.guard_hits = {[2]=20, [3]=21}
+end
+
+local function take_cover()
+    S.escort(g, army, mem, {{kind="soldier"}}, view)
+end
+
+crossed_fire()
+take_cover()
+assert(orders[2] and orders[2].forced and orders[2].target == 7 and orders[2].y == 10,
+    "a hit from the second tower cancelled the first withdrawal")
+assert(orders[3] and orders[3].forced and orders[3].target == 10 and orders[3].y == 7)
+assert(G.committed[2] and G.committed[3] and not next(g.aims))
+assert(not orders[1] and not orders[4] and not G.committed[1])
+
+-- Switching towers mid-retreat must respect both the earlier move
+-- and its own expiry. A soldier hit by both gets just one order.
+crossed_fire()
+view.guard_hits[3] = nil
+take_cover()
+next_step(4000)
+army[2].action, army[2].tx, army[2].ty = "move", 7, 10
+view.guard_hits = {[3]=21}
+take_cover()
+assert(not orders[2] and G.committed[2] and orders[3].forced)
+next_step(4000)
+take_cover()
+assert(not G.committed[2] and G.committed[3] and orders[3].forced)
+next_step(4000)
+take_cover()
+assert(not g.shelter and not next(orders))
+
+crossed_fire()
+take_cover()
+next_step(1000)
+view.guard_hits = {[2]=21}
+take_cover()
+assert(orders[2].target == 10 and orders[2].y == 7 and orders[3].target == 10)
+
+-- A hidden, out-of-reach or unanswerable second tower cannot
+-- cancel an otherwise valid retreat from the first one.
+for _, change in ipairs({
+    function() actors[21] = nil end,
+    function() actors[21].player = 3 end,
+    function() actors[21].range = 800 end,
+    function() ai.reach = function(_, _, _, y) return y == 10 end end,
+    function() ai.move = function(ids, x, y, opt)
+        if y == 7 then return "fail" end
+        return record("move", ids, x, y, opt.forced)
+    end end,
+}) do
+    crossed_fire()
+    local move, reach = ai.move, ai.reach
+    change()
+    take_cover()
+    assert(orders[2].forced and G.committed[2] and not G.committed[3] and not orders[3])
+    ai.move, ai.reach = move, reach
+end
+
+-- An in-progress withdrawal from a save made with a single tower.
+crossed_fire()
+g.shelter = {gx=g.x, gy=g.y, task=g.task, gun=1, id=20, x=7, y=10,
+             until_ms=view.time+8000, waiting={[2]=true}}
+view.guard_hits = {[3]=21}
+take_cover()
+assert(orders[2].target == 7 and orders[3].target == 10)
+
+-- A hit from the first tower at its old deadline starts fresh.
+crossed_fire()
+view.guard_hits[3] = nil
+take_cover()
+next_step(4000)
+view.guard_hits = {[3]=21}
+take_cover()
+next_step(4000)
+view.guard_hits = {[4]=20}
+take_cover()
+assert(not G.committed[2] and not orders[2] and orders[3].forced and orders[4].forced)
+
+
+-- The gun's movement can put the first post too far away to use.
+-- Keep any other post that still lies within the return distance.
+crossed_fire()
+take_cover()
+next_step(1000)
+army[1].x, army[1].y = 16, 7
+take_cover()
+assert(not G.committed[2] and not orders[2] and G.committed[3] and orders[3].forced)
+
+-- A different task or a new lead weapon ends the old withdrawals.
+for _, change in ipairs({
+    function() g.x = g.x + 1 end,
+    function() g.task = "push" end,
+    function() army[1].id = 18 end,
+    function() G.committed[1] = true end,
+}) do
+    crossed_fire()
+    take_cover()
+    next_step(1000)
+    change()
+    take_cover()
+    assert(not g.shelter and not next(orders) and not G.committed[2] and not G.committed[3])
+end
+
 -- The first wall is still open three minutes later. A foundation
 -- on the same tile is a new obstacle. Fog does not refresh the timer.
 reset()

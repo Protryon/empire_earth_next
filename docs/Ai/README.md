@@ -53,7 +53,8 @@ to its own [result tables](results/).
 * [Refill infantry, cavalry and gun targets after losses](CLASSIC_STANDING_FORCE.md).
 * [Keep land recruitment moving when the preferred unit needs a siege factory](CLASSIC_LAND_RECRUITS.md).
 * [Collect the first two siege weapons and track the escort through upgrades](CLASSIC_SIEGE_MUSTER.md).
-* [Keep firing under overlapping tower fire and test active repairs](CLASSIC_CROSSFIRE.md)
+* [Keep both escorts moving to safety when two towers fire](CLASSIC_ESCORT_RETREATS.md).
+* [Keep firing under overlapping tower fire and test active repairs](CLASSIC_CROSSFIRE.md).
 * [Move a column through a new wall opening and test the cost of bringing the escort](CLASSIC_CROSSINGS.md).
 * [Send home cavalry around an approaching escort](CLASSIC_CAVALRY_FLANK.md).
 * [Follow a requested battery from the factory to the first five minutes of fighting](CLASSIC_ARMY_MARCH.md).
