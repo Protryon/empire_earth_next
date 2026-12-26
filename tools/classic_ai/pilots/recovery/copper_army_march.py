@@ -13,7 +13,7 @@ GUNS = {"gun_siege13_paladin_cannon", "gun_siege10_howitzer_cannon", "gun_siege0
         "gun_siege07_basilisk_cannon", "gun_siege06_trebuchet", "gun_siege04_catapult"}
 
 
-def decisions(lines, seat):
+def decisions(lines, seat, *, prefixes=("army.", "fort.mix ")):
     tag = f" p{seat} next next.print classic_lua "
     for line in lines:
         if tag not in line:
@@ -22,7 +22,7 @@ def decisions(lines, seat):
         if not e or not e[5].startswith("classic_lua "):
             raise ValueError("bad army log")
         body = e[5].partition(" |")[0].removeprefix("classic_lua ")
-        if body.startswith(("army.", "fort.mix ")):
+        if body.startswith(prefixes):
             yield int(e[1]), body, cf.play.KV(body)
 
 
@@ -119,19 +119,23 @@ def members_after_upgrades(lines, seat, group, start, team):
     classes = dict(team)
     members = {uid: uid for uid in team}
     active = set(members)
-    swaps = (line for line in lines if " army.swap " in line)
-    for ms, body, data in decisions(swaps, seat):
-        if ms < start or not body.startswith("army.swap ") or data["id"] != str(group):
+    swaps = (line for line in lines if ".swap " in line)
+    for ms, body, data in decisions(swaps, seat, prefixes=("army.swap ", "party.swap ", "push.swap ")):
+        if ms < start or data["id"] != str(group):
             continue
         old, new = data["old"], data["new"]
         if old not in members:
             continue  # Joined the group after it marched.
+        # Army logs carry the upgraded class. Raid and push logs carry
+        # only the ID change. Keep their kill credit without guessing
+        # a class for the weapon-specific counters.
+        name = data.get("type", "")
         if (old not in active or new in members or not new.isdecimal() or int(new) < 1
-                or data["type"] in ("", "-")):
+                or name == "-" or (body.startswith("army.swap ") and not name)):
             raise ValueError("inconsistent upgrade in the departure roster")
         active.remove(old)
         active.add(new)
-        classes[new] = data["type"]
+        classes[new] = name
         members[new] = members[old]
     return classes, members
 

@@ -39,6 +39,18 @@ class Breaches(unittest.TestCase):
         with self.assertRaises(ValueError):
             breach.surviving(lines + [death, death.replace("id=13", "id=11")], 1, 30, anchor)
 
+    def test_raids_and_pushes_keep_upgraded_guns_and_kill_credit(self):
+        for role in ("party", "push"):
+            swap = note(20, f"{role}.swap id=2 old=11 new=13")
+            lines = [self.raid.replace("party", role), swap, self.volley.replace("gun=11", "gun=13"), self.lost]
+            _, order, team, sent = breach.assignment(lines, 1, 30)
+            self.assertEqual(order["gun"], "13")
+            lines.append("EE-AI 31 p2 cp unit.death unit=horse id=29 last=13")
+            fight = breach.march.fight(lines, 1, team, 31, 50, {"horse": 110}, group=2, departed=sent)
+            self.assertEqual(fight["killed"], 110)
+            with self.assertRaises(ValueError):
+                breach.assignment(lines + [swap], 1, 30)
+
     def test_ambiguous_or_unmatched_dispatch_is_rejected(self):
         for changes in ([self.raid, self.raid], [self.march, self.raid],
                         [self.march.replace("at=1", "at=2")], [self.raid.replace("n=2", "n=3")],

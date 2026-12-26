@@ -43,6 +43,14 @@ fight or economy on the same clock. `aligned_targets` counts distinct
 subsequent wall and gate targets on either axis within ten tiles.
 It does not infer the attacker's visibility.
 
+The roster check follows `army.swap`, `party.swap` and `push.swap`.
+Only the army record names the new unit class. The other two still
+identify the original soldier. An earlier count missed upgraded
+attackers on 2764. Over 260 seconds that push killed 32 workers and
+destroyed 14 completed buildings in each arm. Correcting the credit
+changed four rows across the two observation windows. All paired
+differences and map totals stayed the same.
+
 Four encounters changed. Repeat those with zero, one, five and ten
 extra random draws on the first battery update after the wall falls.
 Use the same draws in each pair. The extra draws measure sensitivity within the same encounter.
