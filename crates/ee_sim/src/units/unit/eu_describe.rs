@@ -1,25 +1,14 @@
-//! `EEUnit::Describe` and `DescribeLong` (the units' lane, round 9; were EEUnit.cpp): the debug texts. Units round 22:
-//! the texts are made here and appended to the caller's `UWideString` using owned class names.
+//! Unit diagnostics for Describe and DescribeLong. Both use the per-player
+//! sequence number and the signed tile captured with the rest of the unit.
 
 use crate::game_ids::ResourceType;
-use crate::ids::ClassId;
-
-/// `RTSUnit::Describe` (`long` false) or `DescribeLong`'s text: the id's low 24 bits and the tile (were ee_game rts
-/// units.rs's).
-pub fn rts_text(id: u32, x: i32, y: i32, long: bool) -> String {
-    let id = id & 0xff_ffff;
-    if long {
-        format!("UnitID:{id}\nTile:({x},{y})\n")
-    } else {
-        format!("uid {id}, at {x},{y}:")
-    }
-}
+use crate::ids::{ClassId, SavedUnitId};
 
 /// The fields the texts show.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct DescribeFields {
-    pub id: u32,
-    pub tile: (i32, i32),
+    pub id: SavedUnitId,
+    pub tile: [i32; 2],
     pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub unit_type: ClassId,
@@ -33,9 +22,10 @@ pub struct DescribeFields {
 /// `Describe(text)`'s text: the base text, the resource type and amount, the class type and the hit points (the
 /// `%ld`s of the C++, the unsigned members as signed).
 pub fn describe_text(f: &DescribeFields) -> String {
+    let [x, y] = f.tile;
     format!(
-        "{}res {} / {}:obj {}:hp {}:",
-        rts_text(f.id, f.tile.0, f.tile.1, false),
+        "uid {}, at {x},{y}:res {} / {}:obj {}:hp {}:",
+        f.id.sequence(),
         f.resource_type.raw(),
         f.resource_amount,
         f.unit_type.raw(),
@@ -46,11 +36,9 @@ pub fn describe_text(f: &DescribeFields) -> String {
 /// `DescribeLong(text)`'s text: a simple unit's header, the base long text, a simple unit's class, the resource (if
 /// any) and the health.
 pub fn describe_long_text(f: &DescribeFields) -> String {
-    let mut s = String::new();
-    if !f.complex {
-        s.push_str("\n======] SIMPLE UNIT [======\n");
-    }
-    s.push_str(&rts_text(f.id, f.tile.0, f.tile.1, true));
+    let header = if f.complex { "" } else { "\n======] SIMPLE UNIT [======\n" };
+    let [x, y] = f.tile;
+    let mut s = format!("{header}UnitID:{}\nTile:({x},{y})\n", f.id.sequence());
     if !f.complex {
         s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type.raw(), f.class_name));
     }
@@ -68,8 +56,8 @@ impl DescribeFields {
         let class = unit.unit.unit_class.and_then(|id| w.class(id));
         let complex = unit.unit.complex_unit.is_some();
         Self {
-            id: unit.rts.unit_id,
-            tile: unit.rts.tile_or_far().into(),
+            id: SavedUnitId::new(unit.rts.unit_id),
+            tile: unit.rts.tile_or_far(),
             resource_type: unit.unit.resource_type,
             resource_amount: unit.unit.resource_amount,
             hit_points: unit.unit.hit_points,
@@ -87,17 +75,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn off_map_diagnostics_keep_the_sequence_and_both_signed_coordinates() {
+        let w = crate::World::new();
+        let mut unit = crate::world::Unit::new(false);
+        unit.rts.unit_id = 0x81ff_fffe;
+        unit.rts.tile_xy = None;
+        let fields = DescribeFields::read(&w, &unit, true);
+        assert_eq!(fields.id, SavedUnitId::new(0x81ff_fffe));
+        assert!(describe_text(&fields).starts_with("uid 16777214, at -10000,-10000:"));
+        assert!(describe_long_text(&fields).contains("UnitID:16777214\nTile:(-10000,-10000)\n"));
+    }
+
+    #[test]
     fn the_texts_are_the_sprintfs() {
         let f = DescribeFields {
-            id: 0x0300_0012,
-            tile: (4, -1),
+            id: SavedUnitId::new(0x0300_0012),
+            tile: [4, -1],
             resource_type: ResourceType::GOLD,
             resource_amount: 7,
             unit_type: ClassId::new(42),
             hit_points: 3,
             max_hit_points: 8,
             class_name: "Rock".into(),
-            ..Default::default()
+            complex: false,
+            has_resource: false,
         };
         assert_eq!(describe_text(&f), "uid 18, at 4,-1:res 5 / 7:obj 42:hp 3:");
         let simple = "\n======] SIMPLE UNIT [======\nUnitID:18\nTile:(4,-1)\nObject Type and Name: 42, Rock\n";

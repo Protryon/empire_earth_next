@@ -8,6 +8,7 @@ use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::units::goals;
 use crate::units::{goal_obj, rust_goal::GoalAction, script, unit_queries::UnitQueries};
+use crate::world::unit_fields::EeUnitsTilePoint;
 
 /// Snapshot the fixed fields of the dump from the same world as its two text sections.
 fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::unit_bulk::EeUnitsComplexDumpIn {
@@ -291,11 +292,11 @@ impl UnitDump {
 
 /// `Describe(text)`'s own text after the base unit's: the action (`"act %s:"`, with a command), the collision state
 /// (`"coll %d"`) and tile (`" / tile(%ld,%ld)"`, when colliding), `":"` and the velocity (`"vel %.4f:"`).
-pub fn describe_text(action: Option<&str>, collision: u16, tile: (i32, i32), velocity: f32) -> String {
+pub fn describe_text(action: Option<&str>, collision: u16, tile: EeUnitsTilePoint, velocity: f32) -> String {
     let mut s = action.map_or(String::new(), |a| format!("act {a}:"));
     s.push_str(&format!("coll {collision}"));
     if collision != 0 {
-        s.push_str(&format!(" / tile({},{})", tile.0, tile.1));
+        s.push_str(&format!(" / tile({},{})", tile.x, tile.y));
     }
     s.push_str(&format!(":vel {:.4}:", f64::from(velocity)));
     s
@@ -306,7 +307,7 @@ pub fn describe_text(action: Option<&str>, collision: u16, tile: (i32, i32), vel
 pub struct Description {
     base: crate::units::eu_describe::DescribeFields,
     action: Option<EEUnitActionID>,
-    tile: (i32, i32),
+    tile: EeUnitsTilePoint,
     collision_state: u16,
     velocity: f32,
     goal: Option<GoalId>,
@@ -322,7 +323,7 @@ impl Description {
                 crate::world::UnitView::from_world_id(world, unit)
                     .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type())
             }),
-            tile: (cx.collision_tile.x, cx.collision_tile.y),
+            tile: cx.collision_tile,
             collision_state: cx.collision_state,
             velocity: cx.velocity,
             goal: cx.goal_state,
@@ -531,8 +532,8 @@ mod tests {
 
     #[test]
     fn describe_text_is_the_sprintfs() {
-        assert_eq!(describe_text(Some("Idle"), 0, (3, 4), 1.5), "act Idle:coll 0:vel 1.5000:");
-        assert_eq!(describe_text(None, 2, (3, -4), 0.25), "coll 2 / tile(3,-4):vel 0.2500:");
+        assert_eq!(describe_text(Some("Idle"), 0, EeUnitsTilePoint { x: 3, y: 4 }, 1.5), "act Idle:coll 0:vel 1.5000:");
+        assert_eq!(describe_text(None, 2, EeUnitsTilePoint { x: 3, y: -4 }, 0.25), "coll 2 / tile(3,-4):vel 0.2500:");
     }
 
     #[test]
