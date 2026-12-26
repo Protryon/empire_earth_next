@@ -459,7 +459,7 @@ impl UnitArchive {
             held.capture(world, ids, id, &u.complex)?;
             citizens.capture(world, ids, id, &u.complex.citizen_build_queue)?;
             parts.capture(world, ids, id, key, &u.complex)?;
-            contacts.capture(world, ids, id, u.contacts())?;
+            contacts.capture(world, ids, id, u)?;
             if entry.holders > holders || u.complex.num_attackers != 0 {
                 extra.insert(id, (entry.holders - holders, u.complex.num_attackers));
             }

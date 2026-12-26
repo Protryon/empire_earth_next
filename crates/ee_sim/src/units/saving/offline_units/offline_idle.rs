@@ -365,6 +365,8 @@ impl Idle {
         let mut restored = idle.fields(cx.command);
         // Each counted attacker must match a retained target in the complete goal archive.
         restored.last_attacker = cx.last_attacker;
+        // The collision section rebinds the obstacle by saved unit ID.
+        restored.blocking_unit = cx.blocking_unit;
         restored.num_attackers = cx.num_attackers;
         // Counted construction goals restore this field once per participating worker.
         restored.num_builders = cx.num_builders;
