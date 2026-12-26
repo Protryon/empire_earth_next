@@ -14,23 +14,18 @@ impl BrowserUi {
     pub fn chat_input(&mut self, client: &Client, online: bool) {
         if let Some(forms) = &mut self.forms {
             forms.audience = online.then(|| chat_input::Audience::duel(&client.game.frame));
-            forms.chat.set_snapshot(chat_input::Snapshot::localized(
-                |id| self.strings.get(&id).cloned().unwrap_or_default(),
-                forms.chat.recipient(),
-            ));
+            forms.chat.set_snapshot(chat_input::Snapshot::localized(super::language::text, forms.chat.recipient()));
             self.show(ScreenId::ChatInput);
         }
     }
 
     pub fn local_line(&self, client: &mut Client, text: &str) -> Vec<String> {
-        chat_input::ChatInputDialog::local_line(&mut client.game, text, |id| {
-            self.strings.get(&id).map(|s| s.as_bytes().to_vec()).unwrap_or_default()
-        })
+        chat_input::ChatInputDialog::local_line(&mut client.game, text, |id| super::language::text(id).into_bytes())
     }
 
     pub fn history(&mut self, hud: &HudCanvas) {
         if let Some(forms) = &mut self.forms {
-            forms.history.set_texts(hud.hud.previous_messages(|id| self.strings.get(&id).cloned().unwrap_or_default()));
+            forms.history.set_texts(hud.hud.previous_messages(super::language::text));
             self.show(ScreenId::ChatLog);
         }
     }
@@ -57,7 +52,7 @@ impl BrowserUi {
             Ok((
                 remote::Session::new(
                     hud::Assets::from_bytes(&self.db, backs.as_bytes(), controls.as_bytes(), buttons.as_bytes())?,
-                    |id| self.strings.get(&id).cloned().unwrap_or_default(),
+                    super::language::text,
                 ),
                 hud::dialogs::View::new(&self.db)?,
             ))

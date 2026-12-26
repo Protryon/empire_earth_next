@@ -44,7 +44,8 @@ def expected_files(match, media):
     expected = {}
     if "maps" in match or "duels" in match or not match.get("setup"):
         raise SystemExit("Expected the desktop setup form and no saved openings")
-    for item in match["parts"]:
+    languages = match.get("languages", {})
+    for item in [*match["parts"], *languages.get("translations", {}).values(), *languages.get("fonts", {}).values()]:
         if not item["name"].endswith(".pack"):
             raise SystemExit("Expected a data pack")
         expected[item["name"]] = item.get("bytes")

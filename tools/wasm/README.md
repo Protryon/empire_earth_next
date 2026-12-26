@@ -24,6 +24,11 @@ Pick the map type, starting epoch, difficulty and the computer's AI in Game Setu
 The title, single-player, setup, settings and pause screens, confirmations, save dialog, file pickers
 and in-game HUD use the desktop game's Iced views, layout, art, text and events.
 The game starts with the same choices as a fresh desktop installation, including Classic AI.
+To switch languages, choose **Game Settings** → **Interface** → **Language**, press **OK**,
+then reload the page. The browser remembers your choice on that device. The game and lobby
+use the same 11 translations as desktop. Korean and Chinese fonts download only for the active region.
+You can play against someone using a different language or open an existing save.
+
 Pick the map, size, resources, epochs, speed, rules and computer seats in Game Setup.
 Each match gets a fresh local seed. Restart keeps your choices and generates new terrain.
 
@@ -52,9 +57,8 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
   Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
 - F2 cycles through Normal, Epic and Isometric camera modes. Pan with the arrows or middle
   drag. Zoom with the wheel or brackets. Hold the backquote key
-  to rotate, with Shift for the other direction. In **Game Settings**, the **Interface** tab
-  offers an optional WASD camera. It uses Q/E for rotation
-  and takes priority over the six affected command keys. Right-click on the minimap to move.
+  to rotate, with Shift for the other direction. Shift and the wheel also rotate.
+  Right-click on the minimap to move.
 - Tab cycles idle citizens, comma cycles idle military, H selects a town center or Capitol,
   and period follows the selected unit. Shift adds to the selection. Ctrl-click Idle to select
   all idle citizens if your browser reserves Ctrl+Tab. Browser and OS shortcuts can take priority.

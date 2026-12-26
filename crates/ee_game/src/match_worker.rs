@@ -12,6 +12,9 @@ pub struct Match {
     pub start: Option<NewGame>,
     #[serde(default)]
     pub seat: Option<u8>,
+    /// The local UI language is independent of the peers' shared game settings.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 #[cfg(target_os = "emscripten")]
@@ -21,7 +24,13 @@ pub fn browser() -> Result<(), String> {
     let input: Match = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
     let checkpoint = fs::read("/resume.bin").ok();
     let _ = fs::remove_file("/resume.bin");
-    let game = worker::open(Path::new("/"), input.start.as_ref(), input.seat, checkpoint.as_deref())?;
+    let game = worker::open(
+        Path::new("/"),
+        input.start.as_ref(),
+        input.seat,
+        checkpoint.as_deref(),
+        input.language.as_deref(),
+    )?;
     ee_web_sim::run_browser(game);
     Ok(())
 }
@@ -45,7 +54,7 @@ fn serve(binary: bool) -> Result<(), String> {
     let mut commands = io::stdin().lock().lines();
     let header = commands.next().ok_or("Missing match settings")?.map_err(|e| e.to_string())?;
     let input: Match = serde_json::from_str(&header).map_err(|e| e.to_string())?;
-    let mut game = worker::open(&root, input.start.as_ref(), input.seat, None)?;
+    let mut game = worker::open(&root, input.start.as_ref(), input.seat, None, input.language.as_deref())?;
     let mut out = io::stdout().lock();
     for command in commands {
         let response = game.reply(command.map_err(|e| e.to_string())?.as_bytes());

@@ -429,6 +429,14 @@ fn cjk_font_candidates(root: &Path, config: &ThemeConfig, locale: Option<CjkLoca
     }
 }
 
+/// Font assets to request when the platform does its own file loading.
+pub fn locale_font_files(locale: CjkLocale) -> Vec<String> {
+    cjk_font_candidates(Path::new(""), active_theme(), Some(locale))
+        .iter()
+        .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
+        .collect()
+}
+
 /// Discovers the open-license CJK fallback font files for `locale` that are in `root` (`config.cjk_fallback_fonts`
 /// only; host OS font directories such as `C:\Windows\Fonts`, `/System/Library/Fonts`, and `/usr/share/fonts` are
 /// never read).

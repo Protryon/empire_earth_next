@@ -6,6 +6,7 @@ import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -65,14 +66,17 @@ def build_page():
                   probe.cargo_target() / probe.PAGE / "release/ee_web.wasm")
 
 
-def desktop_setup(stage, exe):
+def desktop_setup(stage, exe, language=None):
     """Read an untouched native Random Map Setup form. No generated world is published."""
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
         setup = folder / "setup.json"
         args = ["--ai", "1", "--keep-human", "--human-defeat", "--desktop-defaults",
                 "--export-setup", str(setup), "--game-seconds", "1"]
-        cmd = sim.command(exe, stage, args, config=folder / "config.yaml")
+        config = folder / "config.yaml"
+        if language:
+            config.write_text(f"language: {json.dumps(language)}\n", encoding="utf-8")
+        cmd = sim.command(exe, stage, args, config=config)
         result = subprocess.run(cmd, capture_output=True, timeout=180)
         if result.returncode or not setup.is_file():
             raise SystemExit(f"Failed to read native setup: {result.stderr[-1500:].decode(errors='replace')}")
@@ -112,10 +116,47 @@ def packs(data):
     return blocks
 
 
+def language_asset(data):
+    blob = gzip.compress(data, compresslevel=4, mtime=0)
+    return dict(name=publish(blob, "pack"), bytes=len(blob))
+
+
+def language_assets(stage, exe, defaults):
+    """Ship the same settings list, but download just one translation and its fonts.
+    These files never enter the multiplayer fingerprint or the save data ID.
+    """
+    data = stage / "Data"
+    metadata, translations = {}, {}
+    for folder in sorted((data / "lang").iterdir()):
+        tag = folder.name
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,63}", tag) or not (folder / "strings.csv").is_file():
+            continue
+        metadata[tag] = (folder / "language.yaml").read_text(encoding="utf-8")
+        if tag == "en":
+            continue
+        setup = desktop_setup(stage, exe, tag)
+        snapshot = setup.pop("snapshot")
+        if setup != {k: v for k, v in defaults.items() if k != "snapshot"}:
+            raise SystemExit(f"{tag} changed the game setup data")
+        lobby = folder / "lobby.csv"
+        pack = dict(snapshot=snapshot, strings=(folder / "strings.csv").read_text(encoding="utf-8"),
+                    lobby=lobby.read_text(encoding="utf-8") if lobby.is_file() else None)
+        translations[tag] = language_asset(json.dumps(pack, ensure_ascii=False, separators=(",", ":")).encode())
+    fonts = {}
+    for region in ("KR", "SC", "TC"):
+        for weight in ("Regular", "Bold"):
+            font = data / "Fonts" / f"NotoSans{region}-{weight}.otf"
+            if font.is_file():
+                fonts[font.name] = language_asset(font.read_bytes())
+    license_text = (data / "Fonts/NotoSansCJK-LICENSE.txt").read_text(encoding="utf-8") if fonts else None
+    return dict(metadata=metadata, translations=translations, fonts=fonts, fontLicense=license_text)
+
+
 def catalog(stage, url, exe):
     if url != "./assets/" and (urlsplit(url).scheme != "https" or not url.endswith("/")):
         raise SystemExit("--assets needs an HTTPS directory URL ending in /")
     doc = dict(assets=url, parts=packs(stage / "Data"), setup=desktop_setup(stage, exe))
+    doc["languages"] = language_assets(stage, exe, doc["setup"])
     (SITE / "match.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 
@@ -260,7 +301,7 @@ def main():
             compare_defaults(sim.prepare(args.data, "web-client"), args.exe.resolve(strict=True))
         tests = [("worker", []), ("duel", []), ("network", []), ("controls", []), ("commands", []),
                  ("age", []), ("civilization", []), ("diplomacy", []), ("save", ["--timers"] if args.full_matches else []), ("setup", []), ("preferences", []), ("cheats", []),
-                 ("mobile", []), ("settings", ["--autosave"] if args.full_matches else []),
+                 ("mobile", []), ("language", []), ("settings", ["--autosave"] if args.full_matches else []),
                  ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:
             tests.append(("maps", []))

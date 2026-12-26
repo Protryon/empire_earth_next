@@ -96,11 +96,10 @@ impl Client {
     pub fn action(&mut self, key: &str, value: u32, shift: bool, ctrl: bool) {
         self.game.action(key, value, Modifiers { shift, ctrl })
     }
-    pub fn camera_settings(&mut self, percent: u32, wasd: bool, side: i32, grab: i32, mouse: i32) {
+    pub fn camera_settings(&mut self, percent: u32, side: i32, grab: i32, mouse: i32) {
         use ee_game::menu::settings::slider_factor;
         self.game.camera.maximum_zoom_out(percent);
         self.game.camera_input.settings = ee_play::camera_input::Settings {
-            wasd,
             side_scroll: slider_factor(side),
             grab_scroll: slider_factor(grab),
             sensitivity: slider_factor(mouse),

@@ -199,7 +199,13 @@ fn score_report(start: Option<&NewGame>) -> ee_web_sim::ScoreReport {
     })
 }
 
-pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: Option<&[u8]>) -> Result<Game, String> {
+pub fn open(
+    root: &Path,
+    start: Option<&NewGame>,
+    seat: Option<u8>,
+    checkpoint: Option<&[u8]>,
+    language: Option<&str>,
+) -> Result<Game, String> {
     if (start.is_none() && checkpoint.is_none())
         || seat.is_some() != start.is_some_and(|s| s.guest.is_some())
         || seat.is_some_and(|i| i > 1 || checkpoint.is_some())
@@ -207,7 +213,7 @@ pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: 
         return Err("Invalid seat or saved game".into());
     }
     sim::start_match_worker(root.to_str().ok_or("Non-UTF-8 data path")?);
-    ee_base::util::strings::initialize_language().map_err(|e| e.to_string())?;
+    ee_base::util::strings::initialize_language_for(language).map_err(|e| e.to_string())?;
     let (volume, directory) = ee_base::fs::spec::current_startup_paths();
     ee_base::ustring::set_startup_paths(volume, directory);
     let (cell, session) = crate::init_with_owner(|line| eprintln!("{line}"));

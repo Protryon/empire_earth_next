@@ -73,7 +73,12 @@ impl Driver {
         });
         #[cfg(not(test))]
         if !options.export_setup.is_empty() {
-            let data = session_cell.command(crate::sim_driver::sim_host::desktop_setup);
+            // Unlike the combo lines in the mailbox, LobbyFormHost reads the UI thread's own form.
+            let data = crate::sim_driver::sed_run::on_ui(
+                &mut ReleasedWorld::new(session_cell),
+                crate::sim_driver::sim_host::desktop_setup,
+            )
+            .unwrap_or_else(|| self.fail("--export-setup: the UI thread did not return the lobby form"));
             if let Err(e) = std::fs::write(&options.export_setup, data) {
                 self.fail(&format!("--export-setup: {e}"));
             }
@@ -102,7 +107,13 @@ impl Driver {
         self.select(LobbyControl::PlayerType(LobbySeat::HOST), "#0", "slot 0 human", session_cell);
         for seat in LobbySeat::all().take(VISIBLE_SEATS).skip(1) {
             let slot = seat.index();
-            let player = if slot as i32 <= options.computers { "Computer" } else { "Open" };
+            let id = if slot as i32 <= options.computers {
+                ee_base::string_ids::IDS_COMPUTER
+            } else {
+                ee_base::string_ids::IDS_OPEN
+            };
+            let player = ee_base::util::strings::resource_string(id as u16)
+                .unwrap_or_else(|| self.fail(&format!("missing player type {id}")));
             self.select(LobbyControl::PlayerType(seat), player, &format!("slot {slot}"), session_cell);
         }
         for (control, value) in &list {

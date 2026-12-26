@@ -5,7 +5,6 @@ use ee_game::{
     menu::{settings::ValueList, settings_ids::SettingsId as Id},
 };
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
 fn line(list: ValueList, selection: usize) -> i32 {
@@ -23,8 +22,8 @@ fn preferences(state: &InitialState) -> Value {
     })
 }
 
-pub(super) fn texts(strings: &HashMap<u32, String>, state: InitialState) -> Texts {
-    let mut texts = Texts::from_strings(|id| strings.get(&id).cloned().unwrap_or_default(), state);
+pub(super) fn texts(state: InitialState) -> Texts {
+    let mut texts = Texts::from_strings(super::language::text, state);
     // The browser catalog contains two texture tiers.
     texts.texture_resolutions.remove(1);
     texts
@@ -43,11 +42,10 @@ fn defaults() -> InitialState {
 #[wasm_bindgen]
 impl BrowserUi {
     /// Also accept preferences from the original browser settings dialog.
-    pub fn preferences(&self, stored: &str, high: bool, sound: bool, wasd: bool) -> String {
+    pub fn preferences(&self, stored: &str, high: bool, sound: bool) -> String {
         let mut state = serde_json::from_str::<InitialState>(stored).unwrap_or_else(|_| InitialState {
             texture_resolution: usize::from(high),
             sound_volume: if sound { 100 } else { 0 },
-            wasd,
             ..defaults()
         });
         state.texture_resolution = state.texture_resolution.min(1);
@@ -75,7 +73,7 @@ impl BrowserUi {
         self.settings_return = self.screen;
         state.in_game = self.screen == ScreenId::PauseMenu;
         if let Some(forms) = &mut self.forms {
-            forms.settings.set_texts(texts(&self.strings, state));
+            forms.settings.set_texts(texts(state));
             self.show(ScreenId::Settings);
         }
         Ok(())
@@ -85,7 +83,7 @@ impl BrowserUi {
         if let Some(forms) = &mut self.forms {
             let mut state = defaults();
             state.in_game = forms.settings.state().in_game;
-            let mut labels = texts(&self.strings, state);
+            let mut labels = texts(state);
             labels.tab = forms.settings.active_tab();
             forms.settings.set_texts(labels);
             self.canvas.dirty = true;

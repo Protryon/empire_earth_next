@@ -1,9 +1,33 @@
 // Canvas, browser events and network I/O for ee_game's Iced screens.
 import {BrowserUi, decode_texture} from "./client.js";
-import {read} from "./network.js";
+import {read, unpack} from "./network.js";
 
-export async function menus(canvas, assets, games, root, player, action, failed) {
-    const ui = new BrowserUi(canvas.getContext("2d"), JSON.stringify(assets.ui), JSON.stringify(games), player);
+// Match desktop startup. Only the chosen translation and its regional
+// fallback faces are needed, and only when starting a new page.
+async function locale(root, languages, tag) {
+    if (!Object.hasOwn(languages.translations, tag)) return {};
+    try {
+        const [pack, fonts] = await Promise.all([
+            unpack(root + "/", languages.translations[tag]).then(r => r.json()),
+            Promise.all(BrowserUi.language_fonts(tag).map(async name => {
+                const blob = await unpack(root + "/", languages.fonts[name]);
+                return [name, new Uint8Array(await blob.arrayBuffer())];
+            })),
+        ]);
+        const {snapshot, strings, lobby} = pack;
+        return {snapshot, translation:{tag, strings, lobby}, fonts};
+    } catch (error) {
+        console.warn("Could not load the selected language. Using English.", error);
+        return {};
+    }
+}
+
+export async function menus(canvas, assets, config, root, player, action, failed, tag) {
+    const {snapshot, translation, fonts} = await locale(root, config.languages, tag);
+    if (snapshot) config.setup.snapshot = snapshot;
+    const catalog = {...assets.ui, metadata:config.languages.metadata, translation};
+    const ui = new BrowserUi(canvas.getContext("2d"), JSON.stringify(catalog), JSON.stringify(config.setup), player);
+    for (const [name, bytes] of fonts ?? []) ui.load_font(name, bytes);
     const names = ["eegenericbutton_gold", "eegenericback", "eegenericback_gold", "uicontrols"];
     for (const [prefix, w, h] of [["bkg_title", 4, 3], ["bkg_caesar_battle", 4, 3], ["bkg_collage", 4, 3], ["eebackground", 3, 2]]) {
         for (let row = 1; row <= h; row++) {
@@ -175,6 +199,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
             }
             return summary ??= Promise.all(art.map(name => picture(name))).catch(error => { summary = undefined; throw error; });
         },
+        translation,
         get running() { return running; },
         scale(percent) {
             uiScale = percent;

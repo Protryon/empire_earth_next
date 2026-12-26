@@ -26,19 +26,19 @@ async function main(url, out, ...args) {
         await iced.widget(p,"master_volume");
         await p.screenshot({path:path.join(out,"iced-audio.png")});
         await click("interface_tab");
-        await iced.choose(p,"camera_keys",1,"Arrow keys + WASD, Q/E");
+        await iced.widget(p,"language","English");
         await p.screenshot({path:path.join(out,"iced-interface.png")});
         await click("ok");
         await iced.widget(p,"single_player");
-        assert.equal((await prefs()).wasd,true);
+        assert.equal("wasd" in await prefs(),false);
         await p.reload();
         await click("game_settings");
         await click("interface_tab");
-        await iced.widget(p,"camera_keys","Arrow keys + WASD, Q/E");
+        await iced.widget(p,"language","English");
         await click("restore_defaults");
         await iced.message(p,"Restore");
         await click("ok");
-        await iced.widget(p,"camera_keys","Arrow keys");
+        await iced.widget(p,"language","English");
         const setSlider = async (key, ratio) => {
             const [,,x,y,w,h] = await iced.widget(p,key);
             await p.mouse.click(x + 0.5*h + (w-h)*ratio,y+h/2);
@@ -48,11 +48,10 @@ async function main(url, out, ...args) {
         await click("ok");
         await iced.widget(p,"single_player");
         const config = await prefs();
-        assert.equal(config.wasd,false);
         assert.equal(config.autosave_minutes,1);
         assert.equal(config.autosave_count,1);
         assert.deepEqual(errors,[]);
-        console.log("PASS shared Iced settings, cancel, audio, keyboard, persisted options and reset");
+        console.log("PASS shared Iced settings, cancel, audio, language, persisted options and reset");
         if (!args.includes("--autosave")) return;
 
         await iced.start(p);

@@ -105,15 +105,27 @@ pub(crate) fn load_lobby(root: &std::path::Path, tag: &str) -> LobbyStrings {
     s
 }
 
+#[cfg(target_os = "unknown")]
+static TRANSLATION: OnceLock<LobbyStrings> = OnceLock::new();
+
+/// The browser host delivers the active translation with the other menu assets.
+#[cfg(target_os = "unknown")]
+pub fn install_translation(table: &[u8]) -> Result<(), String> {
+    TRANSLATION.set(read_lobby(table)?).map_err(|_| "Lobby language already loaded".to_owned())
+}
+
 pub fn strings() -> &'static LobbyStrings {
     static STRINGS: OnceLock<LobbyStrings> = OnceLock::new();
     STRINGS.get_or_init(|| {
         #[cfg(not(target_os = "unknown"))]
-        let mut strings =
-            load_lobby(language::language_root(), &language::languages()[language::active_language()].tag);
+        let mut strings = load_lobby(language::language_root(), language::active_tag());
         #[cfg(target_os = "unknown")]
         let mut strings =
             read_lobby(&include_bytes!("../../../../data/lang/en/lobby.csv")[..]).expect("English lobby strings");
+        #[cfg(target_os = "unknown")]
+        if let Some(extra) = TRANSLATION.get() {
+            strings.texts.extend(extra.texts.clone());
+        }
         if let Some(names) = MOD_EPOCHS.get() {
             strings.set_epochs(names);
         }

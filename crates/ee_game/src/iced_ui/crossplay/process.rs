@@ -25,7 +25,11 @@ impl Simulation {
             .spawn()
             .map_err(|e| format!("Could not start local match: {e}"))?;
         let mut sim = Self(child);
-        sim.write(&Match { start: Some(start), seat: Some(seat) })?;
+        sim.write(&Match {
+            start: Some(start),
+            seat: Some(seat),
+            language: Some(ee_base::util::strings::active_tag().to_owned()),
+        })?;
         Ok(sim)
     }
 

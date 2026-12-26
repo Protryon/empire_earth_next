@@ -1,9 +1,11 @@
 //! Runtime game text. A catalog lives for the process lifetime so borrowed strings stay valid
 //! even after the user selects a different language for the next launch.
 
+#[cfg(not(target_os = "unknown"))]
 use crate::plat_core::{config, path};
 use std::collections::BTreeMap;
 use std::fmt;
+#[cfg(not(target_os = "unknown"))]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -61,33 +63,49 @@ impl fmt::Display for LanguageError {
 
 impl std::error::Error for LanguageError {}
 
+/// Language changes take effect on the next launch. The host owns the
+/// preference, e.g. a configuration file or local storage.
+pub struct LanguagePreference {
+    pub read: fn() -> String,
+    pub write: fn(&str) -> bool,
+}
+
 struct Catalog {
+    preference: LanguagePreference,
     root: PathBuf,
     languages: Vec<Language>,
     active: usize,
     strings: BTreeMap<u16, String>,
 }
 
+fn language(tag: String, bytes: &[u8]) -> Option<Language> {
+    if tag.is_empty() || tag.len() >= 64 || !tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+        return None;
+    }
+    let Metadata { name, english_name, langid } = crate::yaml::from_slice(bytes).ok()?;
+    (!name.trim().is_empty() && langid != 0).then_some(Language { tag, name, english_name, langid })
+}
+
+#[cfg(not(target_os = "unknown"))]
 fn discover(root: &Path) -> Result<Vec<Language>, LanguageError> {
     let mut languages = Vec::new();
     let unread = |e| LanguageError::Read(root.to_path_buf(), e);
     for entry in fs::read_dir(root).map_err(unread)? {
         let entry = entry.map_err(unread)?;
         let Ok(tag) = entry.file_name().into_string() else { continue };
-        if tag.len() >= 64
-            || !tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-            || !entry.path().join("strings.csv").is_file()
-        {
+        if !entry.path().join("strings.csv").is_file() {
             continue;
         }
         let file = entry.path().join("language.yaml");
-        match fs::read(&file).ok().and_then(|bytes| crate::yaml::from_slice(&bytes).ok()) {
-            Some(Metadata { name, english_name, langid }) if !name.trim().is_empty() && langid != 0 => {
-                languages.push(Language { tag, name, english_name, langid })
-            }
-            _ => eprintln!("Ignoring invalid language metadata in {}", file.display()),
+        match fs::read(&file).ok().and_then(|bytes| language(tag, &bytes)) {
+            Some(pack) => languages.push(pack),
+            None => eprintln!("Ignoring invalid language metadata in {}", file.display()),
         }
     }
+    ordered(root, languages)
+}
+
+fn ordered(root: &Path, mut languages: Vec<Language>) -> Result<Vec<Language>, LanguageError> {
     languages.sort_by(|a, b| (a.tag != "en", &a.tag).cmp(&(b.tag != "en", &b.tag)));
     if languages.first().is_none_or(|l| l.tag != "en") {
         return Err(LanguageError::NoEnglish(root.to_path_buf()));
@@ -98,8 +116,15 @@ fn discover(root: &Path) -> Result<Vec<Language>, LanguageError> {
 /// Read one pack without fallback. Invalid packs are rejected as a whole.
 pub fn read_language_strings(dir: &Path) -> Result<BTreeMap<u16, String>, LanguageError> {
     let file = dir.join("strings.csv");
+    let reader = csv::Reader::from_path(&file).map_err(|e| LanguageError::Table(file.clone(), e))?;
+    parse_table(file, reader)
+}
+
+fn parse_table(
+    file: PathBuf,
+    mut reader: csv::Reader<impl std::io::Read>,
+) -> Result<BTreeMap<u16, String>, LanguageError> {
     let unread = |e| LanguageError::Table(file.clone(), e);
-    let mut reader = csv::Reader::from_path(&file).map_err(unread)?;
     if reader.headers().map_err(unread)?.iter().ne(["id", "text"]) {
         return Err(LanguageError::Header(file));
     }
@@ -117,13 +142,28 @@ pub fn read_language_strings(dir: &Path) -> Result<BTreeMap<u16, String>, Langua
 }
 
 impl Catalog {
+    #[cfg(not(target_os = "unknown"))]
     fn load(root: PathBuf, requested: &str) -> Result<Self, LanguageError> {
         let languages = discover(&root)?;
-        let mut strings = read_language_strings(&root.join("en"))?;
+        let preference = LanguagePreference {
+            read: preference,
+            write: |tag| config::save_restart_preference(b"language", tag.as_bytes()),
+        };
+        Self::resolve(root, languages, requested, preference, read_language_strings)
+    }
+
+    fn resolve(
+        root: PathBuf,
+        languages: Vec<Language>,
+        requested: &str,
+        preference: LanguagePreference,
+        read: impl Fn(&Path) -> Result<BTreeMap<u16, String>, LanguageError>,
+    ) -> Result<Self, LanguageError> {
+        let mut strings = read(&root.join("en"))?;
         let mut active = 0;
         match languages.iter().position(|l| l.tag.eq_ignore_ascii_case(requested)) {
             Some(0) => (),
-            Some(index) => match read_language_strings(&root.join(&languages[index].tag)) {
+            Some(index) => match read(&root.join(&languages[index].tag)) {
                 Ok(rows) => {
                     strings.extend(rows);
                     active = index;
@@ -132,23 +172,57 @@ impl Catalog {
             },
             None => eprintln!("Unknown language {requested:?}. Using English."),
         }
-        Ok(Self { root, languages, active, strings })
+        Ok(Self { root, languages, active, strings, preference })
     }
 }
 
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
 
+#[cfg(not(target_os = "unknown"))]
 fn preference() -> String {
     config::get_string(b"", b"language", 64).and_then(|v| String::from_utf8(v).ok()).unwrap_or_else(|| "en".into())
 }
 
 /// Run before creating the UI, including its locale, fonts and cached lobby text.
+#[cfg(not(target_os = "unknown"))]
 pub fn initialize_language() -> Result<(), LanguageError> {
+    initialize_language_for(None)
+}
+
+/// A match worker inherits the running client's language, even if a different
+/// language has already been saved for the next launch.
+#[cfg(not(target_os = "unknown"))]
+pub fn initialize_language_for(tag: Option<&str>) -> Result<(), LanguageError> {
     let root = path::native_data_root().map_err(LanguageError::DataRoot)?.join("Data/lang");
-    let catalog = Catalog::load(root, &preference())?;
+    let catalog = Catalog::load(root, &tag.map_or_else(preference, str::to_owned))?;
     CATALOG.set(catalog).map_err(|_| LanguageError::AlreadyInitialized)
 }
 
+/// Install the same language metadata and CSV tables from an in-memory
+/// asset source. Only English and the active translation need to be loaded.
+pub fn initialize_language_from_assets(
+    metadata: BTreeMap<String, String>,
+    english: &[u8],
+    translation: Option<(&str, &[u8])>,
+    preference: LanguagePreference,
+) -> Result<(), LanguageError> {
+    let root = PathBuf::from("Data/lang");
+    let languages = metadata.into_iter().filter_map(|(tag, data)| language(tag, data.as_bytes())).collect();
+    let languages = ordered(&root, languages)?;
+    let (tag, localized) = translation.unwrap_or(("en", english));
+    let catalog = Catalog::resolve(root, languages, tag, preference, |dir| {
+        let bytes = if dir.ends_with("en") { english } else { localized };
+        parse_table(dir.join("strings.csv"), csv::Reader::from_reader(bytes))
+    })?;
+    CATALOG.set(catalog).map_err(|_| LanguageError::AlreadyInitialized)
+}
+
+#[cfg(target_os = "unknown")]
+fn catalog() -> &'static Catalog {
+    CATALOG.get().expect("install the language catalog before initializing the UI")
+}
+
+#[cfg(not(target_os = "unknown"))]
 fn catalog() -> &'static Catalog {
     // Standalone library users (including other crates' unit tests) have no game startup or installed Data tree.
     static STANDALONE: OnceLock<Catalog> = OnceLock::new();
@@ -170,13 +244,17 @@ pub fn active_language() -> usize {
     catalog().active
 }
 
+pub fn active_tag() -> &'static str {
+    &languages()[active_language()].tag
+}
+
 pub fn preferred_language() -> usize {
-    let tag = preference();
+    let tag = (catalog().preference.read)();
     languages().iter().position(|l| l.tag.eq_ignore_ascii_case(&tag)).unwrap_or(active_language())
 }
 
 pub fn save_language(index: usize) -> bool {
-    languages().get(index).is_some_and(|l| config::save_restart_preference(b"language", l.tag.as_bytes()))
+    languages().get(index).is_some_and(|l| (catalog().preference.write)(&l.tag))
 }
 
 /// The strings the mods gave a text, in front of the catalog's.
@@ -231,6 +309,28 @@ mod tests {
             assert_eq!(bytes.last(), Some(&0));
             assert_eq!(&bytes[..bytes.len() - 1], &text.as_bytes()[..text.len().min(4499)]);
         }
+    }
+
+    #[test]
+    fn a_downloaded_pack_uses_the_installed_packs_order_and_fallbacks() {
+        let root = language_root();
+        let mut metadata = Vec::new();
+        for item in languages().iter().rev() {
+            let bytes = fs::read(root.join(&item.tag).join("language.yaml")).unwrap();
+            metadata.push(language(item.tag.clone(), &bytes).unwrap());
+        }
+        let packs = ordered(root, metadata).unwrap();
+        assert!(packs.iter().map(|item| &item.tag).eq(languages().iter().map(|item| &item.tag)));
+        let preference = LanguagePreference { read: || "fr".into(), write: |_| false };
+        let partial = Catalog::resolve(root.to_owned(), packs, "fr", preference, |dir| {
+            let csv = if dir.ends_with("fr") { "id,text\n1,Un\n" } else { "id,text\n1,One\n2,Two\n" };
+            parse_table(dir.join("strings.csv"), csv::Reader::from_reader(csv.as_bytes()))
+        })
+        .unwrap();
+        assert_eq!(partial.languages[partial.active].tag, "fr");
+        assert_eq!(partial.strings[&1], "Un");
+        assert_eq!(partial.strings[&2], "Two");
+        assert!(language("../en".into(), b"name: English\nlangid: 1033").is_none());
     }
 
     #[test]

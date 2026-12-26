@@ -68,6 +68,10 @@ pub mod ustring;
 /// The crate ee_util before the restructure.
 #[cfg(not(target_os = "unknown"))]
 pub mod util;
+#[cfg(target_os = "unknown")]
+pub mod util {
+    pub mod strings;
+}
 /// YAML on serde-saphyr, with the game's options (docs/MODERNIZATION_PLAN.md A5).
 pub mod yaml;
 

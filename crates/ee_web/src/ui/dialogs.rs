@@ -24,7 +24,7 @@ pub(super) enum Response {
 #[wasm_bindgen]
 impl BrowserUi {
     pub fn pause(&mut self, paused: bool, duel: bool) {
-        let text = |id| self.strings.get(&id).cloned().unwrap_or_default();
+        use super::language::text;
         if let Some(forms) = &mut self.forms {
             forms.pause.set_texts(if duel {
                 pause_menu::Texts::duel(text, paused)
@@ -43,7 +43,7 @@ impl BrowserUi {
     }
 
     pub fn files(&mut self, names: Vec<String>, mode: &str, name: String) {
-        let text = |id| self.strings.get(&id).cloned().unwrap_or_default();
+        use super::language::text;
         let Some(forms) = &mut self.forms else { return };
         if mode == "save" {
             let mut snapshot = save_game::Snapshot::localized(false, text);
@@ -106,7 +106,7 @@ impl Forms {
 
 impl BrowserUi {
     pub(super) fn dialog(&mut self, message: String, response: Response) {
-        let text = |id| self.strings.get(&id).cloned().unwrap_or_default();
+        use super::language::text;
         let yes_no = !matches!(response, Response::Message);
         let snapshot = modal::Snapshot {
             message,
@@ -149,7 +149,7 @@ impl BrowserUi {
 
     pub(super) fn options(&mut self, command: OptionsEvent) -> Option<Value> {
         if let Some((id, yes)) = command.confirmation() {
-            self.dialog(self.strings.get(&id).cloned().unwrap_or_default(), Response::Game(yes));
+            self.dialog(super::language::text(id), Response::Game(yes));
             return Some(json!({"click":true}));
         }
         let open = match command {

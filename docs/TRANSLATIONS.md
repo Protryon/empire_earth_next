@@ -3,7 +3,11 @@
 Choose **Settings > Interface > Language**, click **OK**, then restart. Cancel discards a pending change.
 The setting is local to this installation. The game reads it once before loading fonts, the menus and lobby text.
 
-You can also edit the top-level language setting in `config.yaml` while the game is closed.
+In the browser, reload the page after pressing **OK**. The language preference stays in local
+storage for that site. Menu and lobby text, the random map form and regional fonts load on
+demand. The language choice stays separate from multiplayer compatibility and saved games.
+
+On desktop, you can also edit the top-level language setting in `config.yaml` while the game is closed.
 
 ```yaml
 language: pt-BR

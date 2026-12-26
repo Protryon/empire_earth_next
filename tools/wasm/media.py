@@ -65,12 +65,6 @@ def textures(data, high, root):
     return result
 
 
-def epoch_names(data):
-    # IDS_EPOCH_NAME_FIRST through IDS_SPACE_AGE, as on the desktop.
-    strings = {r["id"]: r["text"] for r in entries(data / "lang/en/strings.csv")}
-    return [strings[str(i)] for i in range(30145, 30160)]
-
-
 def lobby_pack(data, root):
     """One lazy request for the installed lobby skin, outside the skirmish startup set."""
     body = bytearray()
@@ -101,7 +95,8 @@ def build(data, high, site):
     (root / "audio").mkdir(exist_ok=True)
     buttons = list(entries(db / "dbbuttons.csv"))
     button_id = {r["id"]: int(r["row"]) for r in buttons}
-    strings = {r["id"]: r["text"] for r in entries(data / "lang/en/strings.csv") if r["id"] != "0"}
+    # Keep string IDs for the active game language. Only unnamed data rows need a literal fallback.
+    strings = {r["id"]: int(r["id"]) for r in entries(data / "lang/en/strings.csv") if r["id"] != "0"}
 
     def sample(key):
         name = sounds.get(key, "")
@@ -125,7 +120,7 @@ def build(data, high, site):
     epochs = (db / "epochs.yaml").read_text(encoding="utf-8")
     epoch_buttons = re.findall(r"^    mButton: (\w+)", epochs, re.MULTILINE)
     tech = {str(i): dict(name=name, icon=button_id[epoch_buttons[i]], button=True, hotkey=hotkeys.get("a_key", 0))
-            for i, name in enumerate(epoch_names(data))}
+            for i, name in enumerate(range(30145, 30160))}
     for row in entries(db / "dbtechtree.csv"):
         label = strings.get(row["mNameID"]) or names.get(row["mUnitClass"]) or row["label"]
         tech[row["mID"]] = dict(name=label, icon=button_id.get(row["mButton"]), button=row["mButton"] != "whoops",
@@ -138,7 +133,8 @@ def build(data, high, site):
         for row in entries(db / f"{table}.csv"):
             if row["mFormID"] == "scott_main_game_form":
                 hud.update(leaf(row[k]).removesuffix(".sst") for k in fields if row[k])
-    ui = dict(strings=strings, tables=tables, hud=sorted(hud), lobby=lobby_pack(data, root))
+    ui = dict(strings=(data / "lang/en/strings.csv").read_text(encoding="utf-8"),
+              tables=tables, hud=sorted(hud), lobby=lobby_pack(data, root))
     if "button3" in samples:
         ui["click"] = publish(root / "audio", samples["button3"])["sha256"]
     doc = dict(objects=objects, tech=tech, images=images, buttons=bindings, ui=ui)

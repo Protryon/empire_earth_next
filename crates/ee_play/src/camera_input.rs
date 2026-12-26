@@ -5,7 +5,6 @@ use crate::game::{Game, Modifiers};
 
 #[derive(Clone, Copy)]
 pub struct Settings {
-    pub wasd: bool,
     pub side_scroll: f32,
     pub grab_scroll: f32,
     pub sensitivity: f32,
@@ -13,7 +12,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { wasd: false, side_scroll: 2., grab_scroll: 0.2, sensitivity: 0.3125 }
+        Self { side_scroll: 2., grab_scroll: 0.2, sensitivity: 0.3125 }
     }
 }
 
@@ -26,7 +25,6 @@ pub struct Controls {
 #[derive(Default)]
 struct Held {
     arrows: [bool; 4],
-    alternate: [bool; 6],
     zoom_in: bool,
     zoom_out: bool,
     grave: i8,
@@ -46,11 +44,6 @@ impl Controls {
         let h = &mut self.held;
         if let Some(index) = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].iter().position(|&k| k == code) {
             h.arrows[index] = down;
-        } else if let Some(index) = ["KeyA", "KeyD", "KeyW", "KeyS", "KeyQ", "KeyE"].iter().position(|&k| k == code) {
-            if !self.settings.wasd {
-                return false;
-            }
-            h.alternate[index] = down;
         } else {
             match code {
                 "BracketLeft" => h.zoom_out = down,
@@ -77,10 +70,10 @@ impl Game {
         let input = &self.camera_input;
         let h = &input.held;
         let direction = |positive: bool, negative: bool| f32::from(i8::from(positive) - i8::from(negative));
-        let held = |i: usize| h.arrows[i] || h.alternate[i];
-        let x = direction(held(1), held(0));
-        let y = direction(held(3), held(2));
-        let turn = direction(h.alternate[4] || h.grave > 0, h.alternate[5] || h.grave < 0);
+        let [left, right, up, down] = h.arrows;
+        let x = direction(right, left);
+        let y = direction(down, up);
+        let turn = f32::from(h.grave);
         let zoom = direction(h.zoom_in, h.zoom_out);
         let speed = 325. * elapsed * input.settings.side_scroll;
         if x != 0. || y != 0. {
@@ -129,15 +122,16 @@ mod tests {
         g.camera.jump(&g.terrain, [16., 16.]);
         let plain = Modifiers::default();
         let ctrl = Modifiers { ctrl: true, ..plain };
-        assert!(!g.camera_input.key("KeyA", plain, false, false));
-        g.camera_input.settings.wasd = true;
-        assert!(!g.camera_input.key("KeyA", ctrl, false, false));
-        assert!(g.camera_input.key("KeyA", plain, false, false));
+        for command in ["KeyA", "KeyD", "KeyW", "KeyS", "KeyQ", "KeyE"] {
+            assert!(!g.camera_input.key(command, plain, false, false));
+        }
+        assert!(!g.camera_input.key("ArrowLeft", ctrl, false, false));
+        assert!(g.camera_input.key("ArrowLeft", plain, false, false));
         assert!(g.camera_input.key("ArrowRight", plain, false, false));
         let start = g.camera.focus;
         g.move_camera(0.05);
         assert_eq!(g.camera.focus, start);
-        assert!(g.camera_input.key("KeyA", ctrl, false, true));
+        assert!(g.camera_input.key("ArrowLeft", ctrl, false, true));
         g.move_camera(0.05);
         assert_ne!(g.camera.focus, start);
         let now = g.camera.focus;

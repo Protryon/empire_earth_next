@@ -204,7 +204,7 @@ impl BrowserUi {
         })?;
         let forms = self.forms.as_ref().ok_or("Menus have not loaded")?;
         let dialogs = dialogs::Assets::from_skin(skin.clone(), forms.lobby_button.clone());
-        let lock = self.strings.get(&ee_base::string_ids::IDS_LOCK_DIFFICULTY).cloned().unwrap_or_default();
+        let lock = super::language::text(ee_base::string_ids::IDS_LOCK_DIFFICULTY);
         let mut lobby = Lobby::new(skin, dialogs, Profile::new(catalog)?, lock);
         lobby.scale(self.scale);
         self.lobby = Some(lobby);

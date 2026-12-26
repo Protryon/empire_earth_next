@@ -270,7 +270,6 @@ impl View {
                     sensitivity: s.mouse_sensitivity,
                     side_scroll: s.side_scroll_speed,
                     grab_scroll: s.grab_scroll_speed,
-                    ..Default::default()
                 };
             });
             self.game = Some(game)

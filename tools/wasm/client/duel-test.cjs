@@ -39,7 +39,13 @@ async function main(url, out) {
                 });
                 return {ask, seat};
             });
-            await Promise.all(self.peers.map(({ask, seat}) => ask({...args, seat})));
+            // Give the guest a different language without touching the shared launch.
+            const {catalog, unpack} = await import("./network.js");
+            const {assets, languages} = await catalog("match.json");
+            const {strings,lobby} = await (await unpack(new URL(assets,location.href),languages.translations.fr)).json();
+            await Promise.all(self.peers.map(({ask, seat}) => ask({
+                ...args, seat, translation:seat ? {tag:"fr", strings, lobby} : undefined,
+            })));
         }, {start:rules, revision});
         const tape = [];
         async function both(ticks, a = [], b = []) {
@@ -93,7 +99,8 @@ async function main(url, out) {
         assert.ok(region(start[1]).some(c=>c!==0));
         assert.deepEqual(concealed.units, []);
         assert.deepEqual(concealed.commands, []);
-        assert.ok(!concealed.text.includes("Citizen"));
+        assert.ok(!concealed.text.some(t => /Citizen|Citoyen/.test(t)));
+        assert.ok(concealed.text.some(t => /Préhistoire/.test(t)), "Guest HUD must use its local language");
         const selected = start[1].mine.slice(0,2).map(a=>a.id);
         const citizens = await ui(selected);
         assert.equal(citizens.map,null,"Unchanged minimap sent twice");
@@ -124,7 +131,7 @@ async function main(url, out) {
         const final = await both(8, [], [{kind:"resign"}]);
         assert.deepEqual(final.map(f => f.result), ["Victory", "Defeat"]);
         fs.writeFileSync(path.join(out, "duel.turns.json"), JSON.stringify({start:rules, journal:tape}));
-        console.log("PASS two WASM players, fog, ownership, simultaneous orders, checksums and resignation");
+        console.log("PASS two WASM players in English and French, fog, ownership, simultaneous orders, checksums and resignation");
     } finally {
         await browser.close();
     }

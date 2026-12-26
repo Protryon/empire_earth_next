@@ -3,6 +3,7 @@
 mod canvas;
 mod dialogs;
 mod hud;
+mod language;
 mod lobby;
 mod settings;
 
@@ -24,7 +25,8 @@ use web_sys::CanvasRenderingContext2d;
 
 #[derive(Deserialize)]
 struct Catalog {
-    strings: HashMap<u32, String>,
+    #[serde(flatten)]
+    language: language::Assets,
     tables: HashMap<String, String>,
 }
 
@@ -73,7 +75,6 @@ pub struct BrowserUi {
     canvas: Canvas,
     screen: ScreenId,
     settings_return: ScreenId,
-    strings: HashMap<u32, String>,
     name: String,
     setup: Defaults,
     db: UiDb,
@@ -100,7 +101,8 @@ impl BrowserUi {
     ) -> Result<BrowserUi, JsValue> {
         std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&info.to_string().into())));
         theme::load_runtime_fonts_for_locale(None)?;
-        let Catalog { strings, tables } = serde_json::from_str(catalog).map_err(|e| e.to_string())?;
+        let Catalog { language, tables } = serde_json::from_str(catalog).map_err(|e| e.to_string())?;
+        language.install()?;
         let db = UiDb::load(move |name| tables.get(name).map(|s| s.as_bytes().to_vec()))?;
         let setup: Defaults = serde_json::from_str(defaults).map_err(|e| e.to_string())?;
         if !setup.validate() {
@@ -111,7 +113,6 @@ impl BrowserUi {
             canvas: Canvas::new(target),
             screen: ScreenId::MainMenu,
             settings_return: ScreenId::MainMenu,
-            strings,
             name,
             setup,
             db,
@@ -144,7 +145,7 @@ impl BrowserUi {
     }
 
     pub fn ready(&mut self) -> Result<(), JsValue> {
-        let text = |id| self.strings.get(&id).cloned().unwrap_or_default();
+        use language::text;
         let forms = theme::with_pictures(std::mem::take(&mut self.pictures), || -> Result<Forms, String> {
             let picker_assets = file_picker::Assets::load(&self.db)?;
             let kind = file_picker::FilePickerKind::LoadGame;
@@ -173,7 +174,7 @@ impl BrowserUi {
                 ),
                 settings: ee_game::iced_ui::settings::SettingsScreen::new(
                     ee_game::iced_ui::settings::Assets::load(&self.db)?,
-                    settings::texts(&self.strings, Default::default()),
+                    settings::texts(Default::default()),
                 ),
                 main: main_menu::MainMenu::new(
                     main_menu::Assets::load()?,
@@ -458,7 +459,7 @@ impl BrowserUi {
     fn new_game(&self) -> Value {
         let view = &self.setup.snapshot;
         if let Err(problem) = view.check_start() {
-            return json!({"notice":self.strings.get(&problem.message()).cloned().unwrap_or_default()});
+            return json!({"notice":language::text(problem.message())});
         }
         let selected = view.selection(self.setup.color());
         let opponent = view.slots.iter().find(|p| p.show_engine).and_then(|p| view.engine_options.get(p.engine));

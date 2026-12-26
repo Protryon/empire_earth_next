@@ -194,8 +194,8 @@ function notify(text, name = "", mine = false) {
 }
 
 function cameraSettings() {
-    const {wasd, side_scroll, grab_scroll, mouse_sensitivity} = prefs.state;
-    driver?.camera_settings(prefs.zoom, wasd, side_scroll, grab_scroll, mouse_sensitivity);
+    const {side_scroll, grab_scroll, mouse_sensitivity} = prefs.state;
+    driver?.camera_settings(prefs.zoom, side_scroll, grab_scroll, mouse_sensitivity);
 }
 
 function applyPreferences(settings, persist = false) {
@@ -247,7 +247,7 @@ async function boot() {
     root = new URL(config.assets, location.href).href.replace(/\/$/, "");
     saveKey = config.parts.map(p => p.name).join(".");
     const cue = assets.ui.click && new Audio(root + "/audio/" + assets.ui.click + ".wav");
-    frontEnd = await menus(front, assets, config.setup, root, preference("name", ""), event => {
+    frontEnd = await menus(front, assets, config, root, preference("name", ""), event => {
         const level = event.testVolume === undefined ? volume : event.testVolume / 10000;
         if ((event.click || event.testVolume !== undefined) && cue && level) {
             cue.currentTime = 0;
@@ -255,9 +255,9 @@ async function boot() {
             cue.play().catch(() => {});
         }
         frontAction(event);
-    }, failure);
+    }, failure, preference("language", "en"));
     applyPreferences(JSON.parse(frontEnd.ui.preferences(preference("settings", ""),
-        preference("4x","no") === "yes", preference("sound","on") === "on", preference("wasd","no") === "yes")));
+        preference("4x","no") === "yes", preference("sound","on") === "on")));
     lobby = multiplayer(frontEnd.ui, config, assets.ui.lobby, {
         start: map => begin(map, null, true),
         pause: setPaused,
@@ -459,7 +459,7 @@ async function begin(map, save, duel = false) {
                 }
             } catch (e) { failure(e); }
         };
-        local.postMessage({ start: scenario.start, revision: config.revision, resume: resumed, seat:lobby.seat },
+        local.postMessage({ start: scenario.start, revision: config.revision, resume: resumed, seat:lobby.seat, translation:frontEnd.translation },
             resumed ? [resumed.buffer] : []);
         const gl = new URLSearchParams(location.search).get("renderer") === "gl";
         const [view, panel] = await Promise.all([

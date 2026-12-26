@@ -76,6 +76,20 @@ class StaticSite(unittest.TestCase):
             self.check()
         self.assertTrue(invalid.exists())
 
+    def test_translations_and_fonts_are_required_but_not_simulation_files(self):
+        text = self.publish(b"localized", "pack")
+        face = self.publish(b"font face", "pack")
+        self.match["languages"] = {
+            "translations": {"ko": {"name": text.name, "bytes": 9}},
+            "fonts": {"NotoSansKR-Regular.otf": {"name": face.name, "bytes": 9}},
+        }
+        self.write_match()
+        self.check(False)
+        face.unlink()
+        with self.assertRaisesRegex(SystemExit, "Missing asset"):
+            self.check()
+        self.assertTrue(text.is_file())
+
     def test_manifest_lengths_match_uploaded_objects(self):
         self.match["parts"][0]["bytes"] += 1
         self.write_match()

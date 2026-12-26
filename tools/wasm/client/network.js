@@ -45,6 +45,11 @@ export const compile = (path, signal) => read(path, "no-cache", async r => {
     return WebAssembly.compile(await r.arrayBuffer());
 }, signal);
 
+export async function unpack(base, asset) {
+    const bytes = await download(base, asset);
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")));
+}
+
 export function download(base, {name, bytes}) {
     if (!/^[a-f0-9]{64}\.pack$/.test(name)) throw Error("Invalid match file name");
     return read(new URL(name, base), "default", async response => {

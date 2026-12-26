@@ -14,7 +14,6 @@ mod update;
 mod video;
 
 use super::ScreenId;
-#[cfg(not(target_os = "unknown"))]
 use ee_base::util::strings;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
 use iced_core::{Color, Length, Size};
@@ -97,8 +96,6 @@ pub enum Message {
     OutputDevice(usize),
     // Interface tab
     Language(usize),
-    #[cfg(target_os = "unknown")]
-    CameraKeys(usize),
     SideScroll(i32),
     GrabScroll(i32),
     ZoomOut(usize),
@@ -195,17 +192,6 @@ impl Assets {
     }
 }
 
-fn preferred_language() -> usize {
-    #[cfg(not(target_os = "unknown"))]
-    {
-        strings::preferred_language()
-    }
-    #[cfg(target_os = "unknown")]
-    {
-        0
-    }
-}
-
 /// The iced Settings screen state.
 pub struct SettingsScreen {
     assets: Assets,
@@ -268,7 +254,7 @@ impl SettingsScreen {
         let state = texts.initial.clone();
         #[cfg(not(target_os = "unknown"))]
         let mut texts = texts;
-        let language = preferred_language();
+        let language = strings::preferred_language();
         SettingsScreen {
             language,
             saved_language: language,
@@ -291,7 +277,7 @@ impl SettingsScreen {
         if let Some(choice) = texts.mods.take() {
             self.mods = ModsPage::new(choice);
         }
-        self.language = preferred_language();
+        self.language = strings::preferred_language();
         self.saved_language = self.language;
         self.save_failed = false;
         self.state = texts.initial.clone();

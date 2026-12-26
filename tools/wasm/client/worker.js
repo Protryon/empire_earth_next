@@ -22,8 +22,8 @@ function fail(error) {
 }
 self.addEventListener("unhandledrejection", event => fail(event.reason));
 
-async function load({ start, resume, revision, seat }) {
-    const {catalog, compile, download} = await import("./network.js");
+async function load({ start, resume, revision, seat, translation }) {
+    const {catalog, compile, unpack} = await import("./network.js");
     const config = await catalog("match.json");
     if (revision !== undefined && config.revision !== revision) {
         throw Error("The game was updated. Refresh the page before starting this match.");
@@ -38,9 +38,7 @@ async function load({ start, resume, revision, seat }) {
     async function stream() {
         while (queue.length) {
             const part = queue.shift();
-            const blob = await download(base, part);
-            const stream = new Blob([blob]).stream().pipeThrough(new DecompressionStream("gzip"));
-            const raw = await new Response(stream).arrayBuffer();
+            const raw = await (await unpack(base, part)).arrayBuffer();
             let offset = 0;
             for (const [name, size] of part.files) {
                 if (!/^\/Data\/[^:]+$/.test(name) || name.includes("..")) throw Error("Bad catalog path");
@@ -48,7 +46,7 @@ async function load({ start, resume, revision, seat }) {
                 offset += size;
             }
             if (offset !== raw.byteLength) throw Error("Wrong catalog length");
-            postMessage({ loaded: loaded += blob.byteLength, total });
+            postMessage({ loaded: loaded += part.bytes, total });
         }
     }
     // Only the engine and the game's source data cross the network.
@@ -76,7 +74,18 @@ async function load({ start, resume, revision, seat }) {
                 fs.writeFile(name, bytes);
             }
             unpacked.length = 0;
-            fs.writeFile("/game.json", JSON.stringify({start, seat}));
+            const language = translation?.tag;
+            if (translation) {
+                if (!/^[a-z0-9-]{1,63}$/i.test(language) || !Object.hasOwn(config.languages.translations, language)) {
+                    throw Error("Invalid language");
+                }
+                const folder = "/Data/lang/" + language;
+                fs.mkdirTree(folder);
+                fs.writeFile(folder + "/language.yaml", config.languages.metadata[language]);
+                fs.writeFile(folder + "/strings.csv", translation.strings);
+                if (translation.lobby) fs.writeFile(folder + "/lobby.csv", translation.lobby);
+            }
+            fs.writeFile("/game.json", JSON.stringify({start, seat, language}));
             if (resume) {
                 fs.writeFile("/resume.bin", resume);
                 resume = null;

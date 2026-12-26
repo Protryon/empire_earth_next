@@ -1,7 +1,6 @@
 //! The Interface tab.
 
 use super::*;
-#[cfg(not(target_os = "unknown"))]
 use ee_base::string_ids;
 
 impl SettingsScreen {
@@ -232,9 +231,7 @@ impl SettingsScreen {
         ));
 
         // Only the active CJK region's fonts are loaded. Use the Latin name for other regions.
-        #[cfg(not(target_os = "unknown"))]
         let active = strings::active_language();
-        #[cfg(not(target_os = "unknown"))]
         let names: Vec<_> = strings::languages()
             .iter()
             .enumerate()
@@ -247,15 +244,10 @@ impl SettingsScreen {
                 lang.name.clone()
             })
             .collect();
-        #[cfg(target_os = "unknown")]
-        let names = vec!["English".to_owned()];
         let title = [253.0, 465.0, 772.0, 491.0];
         layers.push(place(
             tk_label(
-                #[cfg(not(target_os = "unknown"))]
                 strings::resource_string(string_ids::IDS_LANGUAGE as u16).unwrap_or_default(),
-                #[cfg(target_os = "unknown")]
-                "Language",
                 90,
                 Align::Center,
                 title,
@@ -270,20 +262,6 @@ impl SettingsScreen {
                 .into(),
             rect,
         ));
-        #[cfg(target_os = "unknown")]
-        {
-            let rect = [382.0, 529.0, 642.0, 552.0];
-            let options = vec!["Arrow keys".to_owned(), "Arrow keys + WASD, Q/E".to_owned()];
-            let selected = usize::from(self.state.wasd);
-            let label = tk.combo(&options[selected], px(rect), self.font(118), 2.0, Color::WHITE);
-            layers.push(place(
-                SkinnedCombo::new(combo_skin.clone(), "camera_keys", options, selected, Message::CameraKeys)
-                    .placed_label(label)
-                    .into(),
-                rect,
-            ));
-        }
-        #[cfg(not(target_os = "unknown"))]
         if self.save_failed || self.language != active {
             let note = [173.0, 526.0, 851.0, 556.0];
             let text = strings::resource_string(if self.save_failed {

@@ -188,7 +188,10 @@ impl PlacedText {
                 font: self.font,
                 align_x: Alignment::Left,
                 align_y: alignment::Vertical::Top,
-                shaping: Shaping::Basic,
+                // Basic shaping only looks in the primary face. Keep the
+                // toolkit's pen positions and allow Iced to select a fallback
+                // face for characters outside the built-in ASCII repertoire.
+                shaping: if g.ch.is_ascii() { Shaping::Basic } else { Shaping::Advanced },
                 wrapping: Wrapping::None,
             };
             let at = Point::new(origin.x + g.x, origin.y + self.line_top(g.baseline));

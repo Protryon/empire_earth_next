@@ -4,8 +4,24 @@ use ee_web_api::{Actor, Material, Model};
 use serde::Deserialize;
 use std::collections::HashMap;
 
+/// New media catalogs carry game string IDs. Older ones and data rows
+/// without a string resource supply their own display text.
+fn display_name<'de, D: serde::Deserializer<'de>>(source: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Label {
+        Id(u16),
+        Text(String),
+    }
+    Ok(match Label::deserialize(source)? {
+        Label::Id(id) => ee_base::util::strings::resource_string(id).unwrap_or_default().to_owned(),
+        Label::Text(text) => text,
+    })
+}
+
 #[derive(Deserialize, Default)]
 pub struct Object {
+    #[serde(deserialize_with = "display_name")]
     pub name: String,
     pub icon: Option<i32>,
     pub family: String,
@@ -19,6 +35,7 @@ pub struct Object {
 
 #[derive(Deserialize)]
 pub struct Technology {
+    #[serde(deserialize_with = "display_name")]
     pub name: String,
     pub icon: Option<i32>,
     pub button: bool,

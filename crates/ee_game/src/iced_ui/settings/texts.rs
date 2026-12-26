@@ -9,8 +9,6 @@ use ee_base::string_ids;
 #[cfg_attr(target_os = "unknown", serde(default))]
 pub struct InitialState {
     pub in_game: bool,
-    #[cfg(target_os = "unknown")]
-    pub wasd: bool,
     pub show_blood_visible: bool,
     // Video
     pub window_mode: usize,
@@ -53,8 +51,6 @@ impl Default for InitialState {
     fn default() -> Self {
         InitialState {
             in_game: false,
-            #[cfg(target_os = "unknown")]
-            wasd: false,
             show_blood_visible: true,
             window_mode: 0,
             ui_scale: 0,

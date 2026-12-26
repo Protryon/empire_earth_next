@@ -17,12 +17,13 @@ async function click(page, key, label) {
     await page.mouse.click(x + w / 2, y + h / 2);
 }
 
-// The shared SkinnedCombo popup uses the control's row height. Settings
-// uses a full-size layout, so the short lists below always open downwards.
-async function choose(page, key, index, label) {
+// SkinnedCombo opens long lists above the box if they do not fit below.
+async function choose(page, key, index, label, count = 0) {
     const [, , x, y, w, h] = await widget(page, key);
     await page.mouse.click(x + w - h / 2, y + h / 2);
-    await page.mouse.click(x + w / 2, y + (1.5 + index) * h);
+    const below = y + h;
+    const top = below + count*h <= page.viewportSize().height ? below : Math.max(0, y - count*h);
+    await page.mouse.click(x + w / 2, top + (0.5 + index) * h);
     await widget(page, key, label);
 }
 
