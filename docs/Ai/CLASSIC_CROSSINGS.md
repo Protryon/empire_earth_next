@@ -5,6 +5,9 @@ saved siege engines when reinforcements arrived on a fixed clock.
 That benefit largely disappeared at real breaches. The clearest
 remaining case to test is a small escort facing a visible counterattack.
 
+The [follow-up study](CLASSIC_BREACH_FOLLOW.md) tracks a five-unit
+remnant and a full raid when defenders reach the guns as the wall falls.
+
 ## What changed
 
 After the [battery](CLASSIC_SIEGE_MUSTER.md) saw a passage through

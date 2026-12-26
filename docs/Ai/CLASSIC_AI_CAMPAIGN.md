@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+The [breach study](CLASSIC_BREACH_FOLLOW.md) found a wall opening
+that Classic forgot while fighting off cavalry. A 29-unit raid reached
+twelve workers after the change. Another group lost time at a tower.
+The next test separates keeping targets from moving the guns.
+
 The [small army tests](CLASSIC_SMALL_ARMIES.md) traced what happened
 to the same soldiers when a partial force stayed home. Pooling them
 improved the median military exchange by 420 resources. Two maps
