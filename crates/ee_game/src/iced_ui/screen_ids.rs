@@ -1,5 +1,6 @@
 //! The screens iced draws: which lie over which, where each stands, and the numbers of their forms in the database.
 
+#[cfg(not(target_os = "unknown"))]
 use super::*;
 
 /// Screens implemented in iced.
@@ -127,7 +128,7 @@ impl ScreenId {
     }
 
     /// The number the live tests, EE-SIM and the recordings have for the screen: its form's, or 0.
-    pub(crate) fn number(self) -> u32 {
+    pub fn number(self) -> u32 {
         self.toolkit_form().unwrap_or(0)
     }
 
@@ -138,7 +139,7 @@ impl ScreenId {
 
     /// The screen's layer in the overlay: the screen itself, but one for the civilization builder's four forms (one
     /// iced screen draws the builder and its dialogs).
-    pub(super) const fn layer(self) -> ScreenId {
+    pub const fn layer(self) -> ScreenId {
         match self {
             ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => ScreenId::CivBuilder,
             other => other,
@@ -147,18 +148,18 @@ impl ScreenId {
 
     /// Whether mouse events outside the screen's panels go on to the game (the HUD and the editors over the map:
     /// see their `hit_rects`).
-    pub(super) const fn passes_through(self) -> bool {
+    pub const fn passes_through(self) -> bool {
         matches!(self, ScreenId::Hud | ScreenId::ScenarioEditor | ScreenId::EditorTriggers | ScreenId::EditorSubscreens)
     }
 
     #[cfg(not(test))]
-    pub(super) const fn is_civ_builder(self) -> bool {
+    pub const fn is_civ_builder(self) -> bool {
         matches!(self, ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad)
     }
 
     /// Whether the screen is model-backed: its toolkit form is never created, and it lives on the screen stack
     /// ([`nav`]). It has no off path.
-    pub(crate) const fn is_model_backed(self) -> bool {
+    pub const fn is_model_backed(self) -> bool {
         !matches!(
             self,
             ScreenId::Hud
@@ -175,7 +176,7 @@ impl ScreenId {
     /// Whether the screen covers the whole frame (a menu: nothing under it shows, so it is drawn over a cleared
     /// backdrop and a screen before it cannot show through), or lies over the game's frame (the HUD and the in-game
     /// dialogs over the world, the editors over the map, the dialogs over a toolkit form).
-    pub(super) const fn covers_frame(self) -> bool {
+    pub const fn covers_frame(self) -> bool {
         matches!(
             self,
             ScreenId::MainMenu
@@ -205,6 +206,7 @@ impl ScreenId {
 
     /// The part of the frame the screen lies over: `[left, top, right, bottom]` as fractions of it. A new screen has
     /// to name its own, since the HUD hides its texts there.
+    #[cfg(not(target_os = "unknown"))]
     pub(super) const fn area(self) -> [f32; 4] {
         match self {
             ScreenId::PauseMenu => pause_menu::PANEL_RECT,
@@ -247,7 +249,7 @@ impl ScreenId {
     }
 
     /// What the overlay draws the screen over.
-    pub(super) fn backdrop(self) -> ee_iced::overlay::Backdrop {
+    pub fn backdrop(self) -> ee_iced::overlay::Backdrop {
         if self.covers_frame() {
             ee_iced::overlay::Backdrop::Clear(iced_core::Color::BLACK)
         } else {
@@ -255,7 +257,7 @@ impl ScreenId {
         }
     }
 
-    pub(super) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             ScreenId::MainMenu => "main menu",
             ScreenId::SinglePlayer => "single player menu",
@@ -299,21 +301,23 @@ impl ScreenId {
 
 /// A set of screens (by layer: the civilization builder's forms are one), one bit each.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg(not(target_os = "unknown"))]
 pub(super) struct ScreenSet(u64);
 
 const _: () = assert!(ALL_SCREENS.len() <= u64::BITS as usize, "a ScreenSet has a bit for every screen");
 
+#[cfg(not(target_os = "unknown"))]
 impl ScreenSet {
-    pub(super) const fn bit(screen: ScreenId) -> u64 {
+    pub const fn bit(screen: ScreenId) -> u64 {
         1 << screen.layer() as u32
     }
 
-    pub(super) fn insert(&mut self, screen: ScreenId) {
+    pub fn insert(&mut self, screen: ScreenId) {
         self.0 |= Self::bit(screen);
     }
 
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) const fn contains(self, screen: ScreenId) -> bool {
+    pub const fn contains(self, screen: ScreenId) -> bool {
         self.0 & Self::bit(screen) != 0
     }
 }

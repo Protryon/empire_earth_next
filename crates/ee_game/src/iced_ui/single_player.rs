@@ -9,7 +9,9 @@ use iced_core::{Border, Color, Length, Rectangle, Size};
 use iced_widget::{container, text, text_input, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::menu::menus::{BuiltInCampaign, MenuCommand, MenuHost, MenuText, SP_NAME_BOX};
+use crate::menu::command::{BuiltInCampaign, MenuCommand, SP_NAME_BOX};
+#[cfg(not(target_os = "unknown"))]
+use crate::menu::menus::{MenuHost, MenuText};
 
 /// The help banner's delay (`dbuiforms.csv` single_player_menu: `mHelpTextTimeDelay` 1600).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(1600);
@@ -74,7 +76,7 @@ const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 
 /// The screen event of form 6's control `control` (the buttons are controls 1..=6; the fixture's `click 6 n`,
 /// EE-SIM's), if it has one.
-pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
+pub fn control_event(control: u32) -> Option<MenuCommand> {
     let n = control.checked_sub(1)?;
     BUTTONS.get(n as usize).map(|b| b.command)
 }
@@ -110,14 +112,17 @@ pub struct Texts {
 }
 
 impl Texts {
+    #[cfg(not(target_os = "unknown"))]
     pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
-        let mut string =
-            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(string_ids::IDS_SINGLE_PLAYER_OPTIONS, sim_world);
-        let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
-        let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
-        let player_name_label = string(string_ids::IDS_LOBBY_PLAYER_NAME, sim_world);
         let player_name = String::from_utf8_lossy(&host.text(MenuText::Player, sim_world)).into_owned();
+        Self::from_strings(|id| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned(), player_name)
+    }
+
+    pub fn from_strings(mut string: impl FnMut(u32) -> String, player_name: String) -> Texts {
+        let title = string(string_ids::IDS_SINGLE_PLAYER_OPTIONS);
+        let labels = BUTTONS.iter().map(|b| string(b.label)).collect();
+        let helps = BUTTONS.iter().map(|b| string(b.help)).collect();
+        let player_name_label = string(string_ids::IDS_LOBBY_PLAYER_NAME);
         Texts { title, labels, helps, player_name_label, player_name }
     }
 }

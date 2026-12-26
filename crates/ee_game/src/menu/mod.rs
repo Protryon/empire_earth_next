@@ -10,6 +10,7 @@ pub mod chat;
 pub(crate) mod chat_ffi;
 pub mod chat_log;
 pub(crate) mod chat_log_ffi;
+pub mod command;
 pub mod custom_campaign;
 pub mod debug_sound;
 pub(crate) mod debug_sound_calls;

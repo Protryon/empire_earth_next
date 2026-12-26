@@ -10,8 +10,10 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+#[cfg(not(target_os = "unknown"))]
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_iced::{ButtonSkin, ComboSkin, Element, FlatButtonSkin, PanelSkin, Rgba, SliderSkin, ToggleSkin, UiRenderer};
+#[cfg(not(target_os = "unknown"))]
 use ee_render::renderer::texture_blocks::{BlockTexture, TextureFile};
 use iced_core::{Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{column, container, row, text, Space};
@@ -231,6 +233,9 @@ impl ThemeConfig {
 /// fails loudly if an existing theme override file is corrupt).
 pub fn active_theme() -> &'static ThemeConfig {
     static THEME: OnceLock<ThemeConfig> = OnceLock::new();
+    #[cfg(target_os = "unknown")]
+    return THEME.get_or_init(ThemeConfig::default);
+    #[cfg(not(target_os = "unknown"))]
     THEME.get_or_init(|| {
         ThemeConfig::load_from_path(Path::new(THEME_CONFIG_PATH))
             .unwrap_or_else(|e| panic!("failed to load {THEME_CONFIG_PATH}: {e}"))
@@ -243,10 +248,12 @@ pub fn active_theme() -> &'static ThemeConfig {
 
 /// The sample IDs of the UI sounds loaded so far, by relative sound path. An empty screen stack clears it.
 #[derive(Default)]
+#[cfg(not(target_os = "unknown"))]
 pub struct SoundCache {
     samples: HashMap<String, SampleId>,
 }
 
+#[cfg(not(target_os = "unknown"))]
 impl SoundCache {
     /// Clears all cached sample IDs (call on sound-manager teardown / session reset).
     pub fn clear(&mut self) {
@@ -260,6 +267,7 @@ impl SoundCache {
 ///
 /// `lend` gives the cache for one look or one store. Loading reads a file and playing waits for the sound manager, so
 /// neither runs while the cache is lent: it lies in the screens' mailbox, which the graphics thread needs every frame.
+#[cfg(not(target_os = "unknown"))]
 fn play_with(
     lend: impl Fn(&mut dyn FnMut(&mut SoundCache)),
     manager_ready: bool,
@@ -292,6 +300,7 @@ fn play_with(
 
 /// Plays a UI sound effect by relative path (e.g. `sounds\button3.wav`) on the UI thread via `ee_audio`. Call it
 /// without the screens' mailbox. Safe no-op if `gSoundManager` is not initialized or under unit tests.
+#[cfg(not(target_os = "unknown"))]
 pub fn play_ui_sound(sound_path: &str) -> bool {
     #[cfg(test)]
     {
@@ -313,6 +322,7 @@ pub fn play_ui_sound(sound_path: &str) -> bool {
 
 /// Plays the configured button click sound (`mButtonDownSound`, defaulting to `sounds\button3.wav`).
 #[cfg(not(test))]
+#[cfg(not(target_os = "unknown"))]
 pub fn play_button_click_sound() -> bool {
     play_ui_sound(&active_theme().button_down_sound)
 }
@@ -482,6 +492,7 @@ pub fn load_runtime_fonts_for_locale(locale: Option<CjkLocale>) -> Result<Vec<ee
 
 /// Loads only the game's built-in Liberation Sans and Serif faces (dropping host system fonts unconditionally),
 /// plus the CJK fallback fonts when the active locale is CJK (see [`load_runtime_fonts_for_locale`]).
+#[cfg(not(target_os = "unknown"))]
 pub fn load_runtime_fonts() -> Result<Vec<ee_iced::HostFallbackFont>, String> {
     let locale = {
         let strings = ee_base::util::strings::resource_strings_language() as u32;
@@ -514,6 +525,7 @@ pub fn serif(weight: iced_core::font::Weight) -> Font {
 /// `EE_TEXTURE_PACK_LOG` (docs/DATA_FORMATS.md "Texture packs").
 ///
 /// [`TexturePack::enabled_pack_name`]: ee_render::renderer::texture_files::TexturePack::enabled_pack_name
+#[cfg(not(target_os = "unknown"))]
 pub fn resolve_texture_path(root: &Path, name: &str, texture_resolution: i32) -> (PathBuf, bool) {
     let pack = crate::gamecpp::preferences::resolution_texture_pack(texture_resolution);
     let game_name = format!("textures\\{name}");
@@ -545,17 +557,20 @@ pub const PACK_SCALE: u32 = 4;
 /// and the texture came from `Data/Textures-4x`, matching `DX7Surface::CopyWithFilter`). A pack texture carries its
 /// scale ([`Rgba::scale`]): its logical size is the original's, and every cut ([`Rgba::cut`]) is in logical pixels
 /// (docs/DATA_FORMATS.md "Texture packs").
+#[cfg(not(target_os = "unknown"))]
 pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Result<Rgba, String> {
     TextureSource::find(root, name, texture_resolution).read()
 }
 
 /// Where a picture is read from, and how: found on the caller's thread, read on any.
+#[cfg(not(target_os = "unknown"))]
 struct TextureSource {
     path: PathBuf,
     from_4x: bool,
     texture_resolution: i32,
 }
 
+#[cfg(not(target_os = "unknown"))]
 impl TextureSource {
     fn find(root: &Path, name: &str, texture_resolution: i32) -> Self {
         let (path, from_4x) = resolve_texture_path(root, name, texture_resolution);
@@ -585,6 +600,7 @@ impl TextureSource {
 }
 
 /// A picture file at its own size.
+#[cfg(not(target_os = "unknown"))]
 fn texture_from_file(path: &Path) -> Result<Rgba, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let png = if path.extension().is_some_and(|kind| kind == "dds") {
@@ -603,8 +619,40 @@ fn texture_from_file(path: &Path) -> Result<Rgba, String> {
 
 /// Loads `Data/Textures/<name>.png` (or `Data/Textures-4x/<name>.png` when the game's
 /// `texture_resolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
+#[cfg(not(target_os = "unknown"))]
 pub fn texture(name: &str) -> Result<Rgba, String> {
     TextureSource::active(name).read()
+}
+
+// The browser prepares one screen's images asynchronously. Scope them to
+// Assets::load so all slicing, fonts and widget construction stay shared.
+#[cfg(target_os = "unknown")]
+thread_local! {
+    static PICTURES: std::cell::RefCell<HashMap<String, Rgba>> = std::cell::RefCell::default();
+}
+
+#[cfg(target_os = "unknown")]
+pub fn with_pictures<T>(pictures: HashMap<String, Rgba>, load: impl FnOnce() -> T) -> T {
+    let previous = PICTURES.replace(pictures);
+    let result = load();
+    PICTURES.set(previous);
+    result
+}
+
+#[cfg(target_os = "unknown")]
+pub fn texture(name: &str) -> Result<Rgba, String> {
+    PICTURES
+        .with_borrow(|pictures| pictures.get(&name.to_ascii_lowercase()).cloned())
+        .ok_or_else(|| format!("missing UI texture {name}"))
+}
+
+#[cfg(target_os = "unknown")]
+pub fn tiled_texture(prefix: &str, columns: usize, rows: usize) -> Result<Rgba, String> {
+    let tiles: Vec<_> = (1..=rows)
+        .flat_map(|row| (1..=columns).map(move |column| (row, column)))
+        .map(|(row, column)| texture(&format!("{prefix}_{row}_{column}")))
+        .collect::<Result<_, _>>()?;
+    Ok(Rgba::tiles(&tiles, columns))
 }
 
 /// Loads a `columns` x `rows` tiled background (`<prefix>_<row>_<col>.png`, 1-based).
@@ -614,6 +662,7 @@ pub fn tiled_background(prefix: &str, columns: usize, rows: usize) -> Result<ice
 
 /// [`tiled_background`]'s picture. The tiles are read at once, each on its own thread: a screen gives its background up
 /// when it closes (`Runtime::arrange`), and reads it again when it opens.
+#[cfg(not(target_os = "unknown"))]
 pub fn tiled_texture(prefix: &str, columns: usize, rows: usize) -> Result<Rgba, String> {
     let sources: Vec<TextureSource> = (1..=rows)
         .flat_map(|row| (1..=columns).map(move |column| (row, column)))

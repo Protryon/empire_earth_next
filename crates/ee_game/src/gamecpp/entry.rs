@@ -154,7 +154,7 @@ pub struct BuildIdentity {
 
 /// The identity before the network's start sums the data (the original's initial values).
 pub(crate) const UNSUMMED_IDENTITY: &BuildIdentity =
-    &BuildIdentity { version: std::borrow::Cow::Borrowed(b"2002.8.17.v1.00"), checksum: 0 };
+    &BuildIdentity { version: std::borrow::Cow::Borrowed(crate::menu::command::BUILD_VERSION.as_bytes()), checksum: 0 };
 
 impl BuildIdentity {
     /// The version from its `v` on, with the checksum's suffix.

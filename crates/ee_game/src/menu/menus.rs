@@ -12,14 +12,8 @@ use crate::menu::menu_event::MenuEvent;
 use crate::menu::scenario_screens::CampaignEvent;
 use crate::menu::single_player::{self, StartSlot};
 
-/// The picker preloads the three regular campaigns. The tutorial loads on demand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BuiltInCampaign {
-    Roman,
-    Pacific,
-    Asian,
-    Tutorial,
-}
+pub(crate) use super::command::SP_NAME_BOX;
+pub use super::command::{BuiltInCampaign, MenuCommand};
 
 impl BuiltInCampaign {
     fn index(self) -> usize {
@@ -30,33 +24,6 @@ impl BuiltInCampaign {
             Self::Tutorial => 3,
         }
     }
-}
-
-/// An action or open notification from the front-end screens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuCommand {
-    MainOpened,
-    SinglePlayer,
-    Multiplayer,
-    Quit,
-    Settings,
-    TestButton,
-    GameTools,
-    ScenarioEditor,
-    CampaignEditor,
-    LeaveTools,
-    CivilizationBuilder,
-    SinglePlayerOpened,
-    CampaignPicker,
-    LoadScenario,
-    LearningButton,
-    LoadGame,
-    LeaveSinglePlayer,
-    RandomMap,
-    LeaveCampaign,
-    Play(BuiltInCampaign),
-    CampaignOpened,
-    CustomCampaign,
 }
 
 /// The numbers the commands have for the simulation driver, the fixture and the recorded calls.
@@ -177,9 +144,6 @@ pub enum CampaignField {
     Description,
     FirstScenario,
 }
-
-/// The control of the single player menu's name box.
-pub(crate) const SP_NAME_BOX: u32 = 8;
 
 /// The toolkit's and the game's calls the menus make. Texts are the game's UTF-8 bytes.
 pub trait MenuHost {

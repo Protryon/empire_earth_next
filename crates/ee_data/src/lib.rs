@@ -18,6 +18,7 @@ pub mod msg;
 pub mod node;
 mod numbered;
 pub mod pixel;
+pub mod player;
 pub mod rules;
 pub mod saved_rows;
 pub mod spec;

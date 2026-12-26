@@ -77,7 +77,7 @@ impl ToolkitFont {
 
     /// Keep a name inside its column. Cut only between graphemes, so an
     /// accent or a joined emoji stays with the character it belongs to.
-    pub(crate) fn fit_name(&self, name: &str, width: f32) -> String {
+    pub fn fit_name(&self, name: &str, width: f32) -> String {
         use unicode_segmentation::UnicodeSegmentation as _;
         if self.measure(name) as f32 <= width {
             return name.to_owned();
@@ -408,6 +408,7 @@ impl ControlFont {
 
     /// One of the game's global fonts (`gamecpp::startup::FONTS`: Empire Earth.cpp's `kFonts`), the fonts the
     /// scenario editor's screens draw with (they have no `dbuicontrols` records), at its own size.
+    #[cfg(not(target_os = "unknown"))]
     pub fn global(k: usize) -> ControlFont {
         let (family, bold, size) = crate::gamecpp::startup::global_font(k);
         // Times New Roman is the built-in serif; Arial, Courier New and Tahoma the built-in sans
@@ -559,7 +560,7 @@ impl TextLayout<'_> {
 
     /// The largest common name size that fits the computer choices,
     /// down to 10 px. Longer labels at the minimum size get an ellipsis.
-    pub(crate) fn table_name_font<'b>(
+    pub fn table_name_font<'b>(
         &self,
         names: impl Iterator<Item = &'b str> + Clone,
         rect: Rectangle,
@@ -587,7 +588,7 @@ impl TextLayout<'_> {
     }
 
     /// port: `name` as it fits `rect` in `font`: whole, or cut where "..." after it still fits.
-    pub(crate) fn ellipsized_name(&self, name: &str, rect: Rectangle, font: ControlFont) -> String {
+    pub fn ellipsized_name(&self, name: &str, rect: Rectangle, font: ControlFont) -> String {
         let Some(face) = self.font(font, rect, 0.0) else { return name.to_owned() };
         face.fit_name(name, (rect.width - 4.0).max(0.0))
     }

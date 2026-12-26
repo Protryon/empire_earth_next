@@ -14,7 +14,6 @@
 
 pub mod controls;
 pub mod editor;
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod events;
 pub mod font_audit;
 pub mod golden;

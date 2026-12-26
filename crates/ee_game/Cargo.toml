@@ -14,21 +14,25 @@ name = "ee-sim"
 path = "src/bin/ee_sim.rs"
 
 [dependencies]
-ee_hud = { path = "../ee_hud", features = ["world"] }
 csv = "1.4.0"
-# the iced UI (docs/progress/iced-migration-plan.md)
 ee_iced = { path = "../ee_iced" }
 iced_core = "0.14.0"
 unicode-segmentation = "1.13"
 iced_widget = { version = "0.14.0", default-features = false, features = ["image", "wgpu"] }
-ee_audio = { path = "../ee_audio" }
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
+rustc-hash = "2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.143"
+
+# The bare WASM module runs the same Iced screens. The worker owns simulation and Lua.
+[target.'cfg(not(target_os = "unknown"))'.dependencies]
+ee_hud = { path = "../ee_hud", features = ["world"] }
+ee_audio = { path = "../ee_audio" }
 ee_mods = { path = "../ee_mods" }
 ee_net = { path = "../ee_net" }
 ee_net_tcp = { path = "../ee_net_tcp" }
 ee_render = { path = "../ee_render" }
-rustc-hash = "2"
 ee_sim = { path = "../ee_sim" }
 # the lobby protocol's types, read by the Internet screens' seam (iced_ui/lobby_screens/backend.rs)
 ee_lobby_api = { path = "../ee_lobby_api" }
@@ -38,9 +42,6 @@ time = "0.3.55"
 ee_game_platform = { path = "../ee_game_platform" }
 # The world access gate diagnoses nested borrows before they can deadlock.
 parking_lot = { version = "0.12", features = ["arc_lock"] }
-# the AI manifest's reader (cp_engine.rs; ee_sim keeps only its tree) and iced UI theme config
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.143"
 
 # TEST ONLY: the Windows test profile's build (tools/build_game.py --test-profile): WinMain loads the harness's
 # presentation bridge (TestPresentation.dll) when it is staged, and the display's no-matching-mode fallback is

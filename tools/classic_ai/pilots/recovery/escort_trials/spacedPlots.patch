@@ -1,0 +1,14 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -736,6 +736,11 @@
+         -- Count only foundations the builder assignment below will use.
+         -- Four plots under attack at an outpost cannot feed the town.
+         elseif #R.farms(memory, false, 4) >= 4 then more = "unfinished"
++        -- If a threatened ring would have blocked this order, allow
++        -- three minutes for the last extra granary to start paying.
++        elseif view.time - (rm.granary_more_t or -180000) < 180000 and
++                #ai.units{type=memory.civ and memory.civ.farm_type or C.farm, built=false, limit=4} >= 4 then
++            more = "cooldown"
+         else
+             more = "request"
+             rm.granary_more_t = view.time
