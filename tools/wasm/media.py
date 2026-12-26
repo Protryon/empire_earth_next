@@ -72,7 +72,8 @@ def build(data, high, site):
     samples = files(data / "Sounds", ".wav")
     sounds = {r["id"]: leaf(r["mSampleName"]) for r in entries(db / "dbsounds.csv")}
     (root / "audio").mkdir(exist_ok=True)
-    buttons = {r["id"]: leaf(r["mFileName"]).removesuffix(".sst") for r in entries(db / "dbbuttons.csv")}
+    buttons = list(entries(db / "dbbuttons.csv"))
+    icons = {r["id"]: leaf(r["mFileName"]).removesuffix(".sst") for r in buttons}
     strings = {r["id"]: r["text"] for r in entries(data / "lang/en/strings.csv") if r["id"] != "0"}
 
     def sample(key):
@@ -83,9 +84,12 @@ def build(data, high, site):
         return ""
 
     def icon(row):
-        key = buttons.get(row["mButton"], "")
+        key = icons.get(row["mButton"], "")
         return key if key in images else ""
 
+    hotkeys = {r["id"]: int(r["mKey"]) for r in entries(db / "dbuihotkey.csv") if r["mKey"] != "4294967295"}
+    bindings = {r["row"]: hotkeys.get(r["mHotKey"], 0) for r in buttons if int(r["row"]) < 50}
+    command_icons = {r["row"]: icons[r["id"]] for r in buttons if int(r["row"]) < 50 and icons[r["id"]] in images}
     objects, names = {}, {}
     for row in entries(db / "dbobjects.csv"):
         label = strings.get(row["mNameStringID"]) or re.sub(r"^(b\s+|[A-Za-z]+\d+ - )", "", row["mName"])
@@ -95,12 +99,14 @@ def build(data, high, site):
             building=row["mCategory"] in ("2", "19", "21", "24", "25", "29", "30", "32"), mobile=float(row["mMaxVelocity"] or 0) > 0,
             select=sample(row["mSelectionSound1"]), confirm=sample(row["mAcknowledgeSound1"]),
             create=sample(row["mCreationSound"]),
+            commands=[int(row[f"mCommand{i}"]) for i in range(9) if row[f"mCommand{i}"] not in ("", "-1")],
         )
     tech = {}
     for row in entries(db / "dbtechtree.csv"):
         label = strings.get(row["mNameID"]) or names.get(row["mUnitClass"]) or row["label"]
-        tech[row["mID"]] = dict(name=label, icon=icon(row), button=row["mButton"] != "whoops")
-    doc = dict(objects=objects, tech=tech, images=images)
+        tech[row["mID"]] = dict(name=label, icon=icon(row), button=row["mButton"] != "whoops",
+                                hotkey=hotkeys.get(row["mHotKey"], 0))
+    doc = dict(objects=objects, tech=tech, images=images, buttons=bindings, command_icons=command_icons)
     (site / "media.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 

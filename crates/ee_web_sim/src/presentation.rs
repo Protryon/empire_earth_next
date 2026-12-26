@@ -48,6 +48,40 @@ fn seats(world: &World, local: PlayerId) -> Vec<Seat> {
         .collect()
 }
 
+/// Send only local candidates, never the world's handles. The page uses
+/// these lists to cycle synchronously even with the worker busy or paused.
+fn shortcuts(world: &World, local: PlayerId) -> ee_web_api::Shortcuts {
+    use ee_hud::shortcuts::{self, Aircraft, UnitSelection};
+    let all = shortcuts::snapshot(world, local, &[], false, [0.; 2], &mut Vec::new());
+    let ids = |unit_type, idle_workers, idle_military| {
+        let rule = UnitSelection { unit_type, idle_workers, idle_military, select_all: true };
+        shortcuts::candidates(rule, &all).into_iter().rev().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    ee_web_api::Shortcuts {
+        idle_workers: ids(Some(known::CITIZEN), true, false),
+        idle_military: ids(None, false, true),
+        town_centers: ids(Some(known::B_TOWN_CENTER), false, false),
+        buildings: shortcuts::buildings()
+            .filter_map(|(key, class)| {
+                let units = ids(Some(class), false, false);
+                (!units.is_empty()).then_some((key as u32, units))
+            })
+            .collect(),
+        aircraft: shortcuts::AIRCRAFT_KEYS
+            .into_iter()
+            .zip(Aircraft::ALL)
+            .filter_map(|(key, kind)| {
+                let units = all
+                    .iter()
+                    .filter(|u| shortcuts::selectable_aircraft(u, kind))
+                    .map(|u| u.unit_id)
+                    .collect::<Vec<_>>();
+                (!units.is_empty()).then_some((key as u32, units))
+            })
+            .collect(),
+    }
+}
+
 fn frame(world: &World, local: PlayerId) -> Frame {
     let map = world.map().expect("skirmish terrain");
     let side = map.size();
@@ -156,6 +190,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
     }
     let choices = crate::technology::menu(world, local, &actors);
     Frame {
+        shortcuts: shortcuts(world, local),
         choices,
         abilities,
         local: local.raw(),

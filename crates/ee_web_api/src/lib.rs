@@ -113,6 +113,8 @@ pub struct Abilities {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Frame {
+    #[serde(default)]
+    pub shortcuts: Shortcuts,
     pub pt: u32,
     pub ms: i32,
     pub checksum: u32,
@@ -125,6 +127,15 @@ pub struct Frame {
     pub choices: Vec<Choice>,
     pub result: String,
     pub notices: Vec<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Shortcuts {
+    pub idle_workers: Vec<u32>,
+    pub idle_military: Vec<u32>,
+    pub town_centers: Vec<u32>,
+    pub buildings: std::collections::BTreeMap<u32, Vec<u32>>,
+    pub aircraft: std::collections::BTreeMap<u32, Vec<u32>>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
