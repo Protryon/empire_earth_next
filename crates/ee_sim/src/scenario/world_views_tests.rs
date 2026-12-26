@@ -389,7 +389,13 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, NearMode::from_record(9)), PlacementSource::Clear);
     });
     assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
-    assert_eq!((rd(ScenarioRead::MapTileExists(0, 0)), rd(ScenarioRead::MapTileExists(-1, 0))), (Some(1), Some(0)));
+    read_world(|world| {
+        let scene = fixture_scene(Some(published));
+        assert!(scene.tile_exists([0, 0], world));
+        assert!(!scene.tile_exists([-1, 0], world));
+        assert!(!scene.tile_exists([0, -1], world));
+        assert!(!fixture_scene(None).tile_exists([0, 0], world));
+    });
     assert_eq!(rd(ScenarioRead::Random(0, 9)), None);
 }
 
@@ -620,7 +626,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         .owner()
         .update(|sim_world| fixture_scene(Some(header))
             .records(|records| records.saved(u32::MAX).selected_by(None), sim_world)));
-    assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
+    read_world(|world| assert!(!crate::scenario::object_reads::dry_tile_at(world, [-1, -1])));
     let member = crate::scenario::objeval::MemberCheck { index: 0, include_dead: true };
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(header)).records(
@@ -928,7 +934,7 @@ fn task_area_requires_a_live_source_before_refreshing_tiles() {
 }
 
 #[test]
-fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
+fn area_queries_keep_missing_unit_distinct_from_missing_area() {
     use crate::scenario::{lists::ScenarioElementKind::Areas, trigger_members::OfflineTrigger};
     let owner = TestOwner::new();
     let manager = owner.update(|world| {
@@ -943,7 +949,13 @@ fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
     });
     let mut scene = owner.scene();
     scene.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsUnit(1, 7), sim_world)), Some(-1));
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsUnit(0, 7), sim_world)), Some(0));
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsTile(0, 2, 4), sim_world)), Some(1));
+    use crate::scenario::area::AreaPoint;
+    owner.update(|world| {
+        let unit = AreaPoint::Unit(crate::ids::SavedUnitId::new(7));
+        assert_eq!(scene.area_contains(1, unit, world), None);
+        assert_eq!(scene.area_contains(0, unit, world), Some(false));
+        assert_eq!(scene.area_contains(0, AreaPoint::Tile(2, 4), world), Some(true));
+        assert_eq!(scene.area_contains(0, AreaPoint::Tile(6, 4), world), Some(false));
+        assert_eq!(scene.area_contains(u32::MAX, AreaPoint::Tile(2, 4), world), None);
+    });
 }

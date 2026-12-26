@@ -10,7 +10,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::units::uu_tiles::TileSquare;
 use std::collections::HashSet;
 
-use crate::scenario::area::EeScenarioAreaRecord;
+use crate::scenario::area::{AreaPoint, EeScenarioAreaRecord};
 use crate::scenario::area_fields::NO_TILE;
 use crate::scenario::condition::shuffle;
 use crate::scenario::fields::EeScenarioObjectFields;
@@ -69,7 +69,7 @@ pub enum TileQuery {
     NearPoint(i32, i32, f32),
     Side(i32, i32, i32),
     Corner(i32, i32, i32),
-    Area(i32),
+    Area(u32),
 }
 
 /// What [`find_placement`] answers.
@@ -299,7 +299,7 @@ pub fn find_placement<H: Host>(
     let object = f.near_object as i32;
     let mode = NearMode::from_record(f.near_mode);
     let has_object = h.read(ScenarioRead::ObjectExists(object), sim_world) != 0;
-    let area_id = f.area as i32;
+    let area_id = f.area;
     let (height, width) = h.map_size(sim_world);
     let (height, width) = (height as u32, width as u32);
     let (in_area, near) = (f.in_area_check, f.near_check);
@@ -319,7 +319,8 @@ pub fn find_placement<H: Host>(
             let mut allowed = true;
             if in_area == 2
                 && area.is_some()
-                && h.read(ScenarioRead::AreaContainsTile(area_id, ftol(x as f32), ftol(y as f32)), sim_world) != 0
+                && h.area_contains(area_id, AreaPoint::Tile(ftol(x as f32), ftol(y as f32)), sim_world)
+                    .expect("live area")
             {
                 allowed = false;
             }
@@ -358,7 +359,7 @@ pub fn find_placement<H: Host>(
                     let keep = if a.is_unset() {
                         true
                     } else if a.select_mode == 0 {
-                        h.read(ScenarioRead::AreaContainsTile(area_id, x, y), sim_world) == 0
+                        !h.area_contains(area_id, AreaPoint::Tile(x, y), sim_world).expect("live area")
                     } else {
                         !inside.contains(&(x, y))
                     };
@@ -444,7 +445,7 @@ pub fn find_placement<H: Host>(
             found = false;
             'dry: for tx in x.wrapping_sub(1)..=x.wrapping_add(size) {
                 for ty in y.wrapping_sub(1)..=y.wrapping_add(size) {
-                    if h.read(ScenarioRead::MapTileDry(tx, ty), sim_world) != 0 {
+                    if h.dry_tile([tx, ty], sim_world) {
                         found = true;
                         break 'dry;
                     }
@@ -529,6 +530,14 @@ mod tests {
     }
 
     impl Host for World {
+        fn area_contains(&mut self, _index: u32, point: AreaPoint, _world: &crate::World) -> Option<bool> {
+            let AreaPoint::Tile(x, y) = point else { panic!("expected tile") };
+            self.log.push(format!("contains {x} {y}"));
+            Some(self.area.contains(&(x, y)))
+        }
+        fn dry_tile(&self, [x, y]: [i32; 2], _world: &crate::World) -> bool {
+            self.dry.contains(&(x, y))
+        }
         fn class_tile_size(&self, class: ClassId, _world: &crate::World) -> i32 {
             if matches!(class.raw(), 0x41 | 2) {
                 2
@@ -585,10 +594,6 @@ mod tests {
                 ScenarioRead::ObjectUnitCount(_a) => self.object.len() as i64,
                 ScenarioRead::ObjectUnitAt(_a, b) => self.object[b as usize] as i64,
                 ScenarioRead::ObjectSelectedByCheck(_a) => self.selected_by,
-                ScenarioRead::AreaContainsTile(_a, b, c) => {
-                    self.log.push(format!("contains {b} {c}"));
-                    self.area.contains(&(b, c)) as i64
-                }
                 ScenarioRead::Random(a, b) => {
                     self.log.push(format!("random {a} {b}"));
                     if self.draws.is_empty() {
@@ -597,7 +602,6 @@ mod tests {
                         self.draws.remove(0).min(b as i64)
                     }
                 }
-                ScenarioRead::MapTileDry(a, b) => self.dry.contains(&(a, b)) as i64,
                 _ => panic!("read {op:?}"),
             }
         }

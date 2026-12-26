@@ -471,7 +471,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
                     let mut geography = records.geography();
                     geography.continents = edit.continents;
                     let hit = geography.query(&records.current_lists(), scan.area, super::area::AreaPoint::Unit(unit));
-                    Resume::Area(unit, super::object_reads::area_result(hit.map(|(_, hit, _)| hit)))
+                    Resume::Area(unit, hit.map(|(_, hit, _)| hit))
                 }
                 Boundary::Owners { from_parent, choice } => {
                     let Ok(players) = fixed(choice) else { return boundary };
@@ -1511,52 +1511,45 @@ pub(super) fn fixed_player_condition(
 }
 
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world: &crate::World) -> Option<i64> {
-    use super::area::AreaPoint;
     use ScenarioRead::*;
-    let point = match op {
-        AreaContainsUnit(index, unit) => Some((index as u32, AreaPoint::Unit(unit))),
-        AreaContainsTile(index, x, y) => Some((index as u32, AreaPoint::Tile(x, y))),
+    match op {
         ObjectExists(_) | ObjectSelectedByCheck(_) if scene.header.is_none() && scene.offline.is_none() => return None,
-        ObjectExists(_)
-        | ObjectSelectedByCheck(_)
-        | Population(_)
-        | MapTileDry(..)
-        | AreaOffMap(_)
-        | ObjectUnitCount(_)
-        | ObjectUnitAt(..) => None,
+        ObjectExists(_) | ObjectSelectedByCheck(_) | Population(_) | ObjectUnitCount(_) | ObjectUnitAt(..) => {}
         Random(..) | CaptureSeed | EvaluateObject(..) | PopulationLimit(_) => return None,
         _ if scene.offline.is_none() => return published_field(sim_world, scene.view(sim_world), op),
-        _ => None,
-    };
-    let (value, record) = scene.records(
-        |records| {
-            let Some((index, point)) = point else { return (records.scalar(op), None) };
-            let mut geography = records.geography();
-            geography.continents = scene.inputs.continents;
-            let query = geography.query(&records.current_lists(), index, point);
-            let value = match op {
-                AreaContainsUnit(..) => super::object_reads::area_result(query.as_ref().map(|v| v.1)),
-                _ => i64::from(query.as_ref().expect("live area").1),
-            };
-            // Number the area against the retained lists before delivering capture.
-            let record = query
-                .filter(|_| scene.capturing())
-                .and_then(|(id, _, result)| super::sm_capture::area(scene.capture_scope, &records.lists(), id, result));
-            (Some(value), record)
-        },
-        sim_world,
-    );
-    scene.deliver_area(record);
-    value
+        _ => {}
+    }
+    scene.records(|records| records.scalar(op), sim_world)
+}
+
+impl ScenarioContext<'_> {
+    pub(super) fn area_contains(self, index: u32, point: super::area::AreaPoint, world: &crate::World) -> Option<bool> {
+        let (value, record) = self.records(
+            |records| {
+                let mut geography = records.geography();
+                geography.continents = self.inputs.continents;
+                let Some((id, hit, result)) = geography.query(&records.current_lists(), index, point) else {
+                    return (None, None);
+                };
+                // Number the area against the retained lists before delivering capture.
+                let record = if self.capturing() {
+                    super::sm_capture::area(self.capture_scope, &records.lists(), id, result)
+                } else {
+                    None
+                };
+                (Some(hit), record)
+            },
+            world,
+        );
+        self.deliver_area(record);
+        value
+    }
 }
 
 impl ScenarioRecords<'_> {
     fn scalar(&self, op: ScenarioRead) -> Option<i64> {
         use ScenarioRead::*;
         Some(match op {
-            AreaOffMap(index) => {
-                i64::from(self.current_lists().area(index as usize).is_some_and(|area| area.fields.is_off_map()))
-            }
             ObjectUnitCount(index) => {
                 self.current_lists().object(index as usize).expect("live object").units.items.len() as i64
             }
@@ -1574,9 +1567,6 @@ impl ScenarioRecords<'_> {
                 let count = crate::units::player::PlayerQuery::read(query, self.world, Some(player.key()));
                 i64::from(count)
             }
-            MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
-                self.geography().tile(x, y).map(crate::world::Tile::terrain_type),
-            )),
             ObjectExists(index) => i64::from(self.lists().object(index as u32 as usize).is_some()),
             ObjectSelectedByCheck(index) => {
                 self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.fields.selected_by_check))
@@ -1584,7 +1574,6 @@ impl ScenarioRecords<'_> {
             PlayerComputer(i) if self.offline.is_some() => {
                 i64::from(roster_player(self.world, None, i).is_some_and(|p| p.player().is_computer()))
             }
-            MapTileExists(x, y) if self.offline.is_some() => i64::from(self.geography().tile(x, y).is_some()),
             _ => return player_field(op, |i| roster_player(self.world, self.view, i)),
         })
     }
@@ -1634,12 +1623,8 @@ fn published_field(world: &crate::World, view: Option<WorldView<'_>>, op: Scenar
     };
     let w = w.in_arena(world);
     let slot = |a: PlayerId| w.player(a.index());
-    let fl = |v: bool| Some(i64::from(v));
     match op {
         ScenarioRead::World => Some(w.handle() as i64),
-        ScenarioRead::MapTileExists(a, b) => {
-            fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
-        }
         _ => player_field(op, slot),
     }
 }
@@ -1718,7 +1703,11 @@ impl ScenarioRecords<'_> {
                 return false;
             }
             if fields.in_area_check != 0 {
-                let hit = geography.query(&lists, fields.area, super::area::AreaPoint::Unit(id as i32));
+                let hit = geography.query(
+                    &lists,
+                    fields.area,
+                    super::area::AreaPoint::Unit(crate::ids::SavedUnitId::new(id)),
+                );
                 if !hit.is_some_and(|(_, inside, _)| inside == (fields.in_area_check == 1)) {
                     return false;
                 }
@@ -1895,6 +1884,15 @@ impl<'w> ScenarioContext<'w> {
             ..Default::default()
         }
     }
+    /// Flares follow the published map, which can be a staged editor
+    /// map. Standalone scenarios have only the simulation map.
+    pub(super) fn tile_exists(self, [x, y]: [i32; 2], world: &crate::World) -> bool {
+        if self.offline.is_some() {
+            return world.map().and_then(|map| map.tile(x.into(), y.into())).is_some();
+        }
+        self.view(world).and_then(|v| v.in_arena(world).map()).is_some_and(|map| map.tile(x.into(), y.into()).is_some())
+    }
+
     /// An empty scenario has no class table, even when another game
     /// has a matching row installed.
     pub(super) fn class_tile_size(self, class: ClassId, world: &crate::World) -> i32 {

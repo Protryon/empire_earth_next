@@ -35,8 +35,11 @@ pub(super) struct Geography<'a, 'view> {
     pub(super) continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
 }
 
-pub(super) enum AreaPoint {
-    Unit(i32),
+/// The live area can be queried by tile, or by a saved unit ID that
+/// must be resolved again after a scenario callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AreaPoint {
+    Unit(crate::ids::SavedUnitId),
     Tile(i32, i32),
 }
 
@@ -99,7 +102,7 @@ impl<'a, 'view> Geography<'a, 'view> {
                 (hit, AreaResult::Tile { x, y, hit })
             }
             AreaPoint::Unit(unit) => {
-                let handle = super::unit_views::SavedUnit::resolve(world, unit as u32).handle;
+                let handle = super::unit_views::SavedUnit::resolve(world, unit.raw()).handle;
                 let (id, hit) = if handle.is_none() {
                     (-1, false)
                 } else {
@@ -245,7 +248,7 @@ impl<'a, 'view> AreaCache<'a, 'view> {
     }
 
     pub fn contains_unit(&self, unit: crate::ids::SavedUnitId) -> bool {
-        self.geography().probe(self.id, AreaPoint::Unit(unit.raw() as i32)).0
+        self.geography().probe(self.id, AreaPoint::Unit(unit)).0
     }
 
     pub fn center(&mut self) -> Point {
@@ -575,7 +578,10 @@ mod tests {
         });
         let mut map = Geography::new(&world, None);
         assert!(map.query(&super::super::store::ScenarioLists::current(&world), 0, AreaPoint::Tile(2, 4)).is_none());
-        assert!(matches!(map.probe(id, AreaPoint::Unit(7)), (false, AreaResult::Unit { id: -1, hit: false })));
+        assert!(matches!(
+            map.probe(id, AreaPoint::Unit(crate::ids::SavedUnitId::new(7))),
+            (false, AreaResult::Unit { id: -1, hit: false })
+        ));
         assert!(matches!(map.probe(id, AreaPoint::Tile(2, 4)), (true, AreaResult::Tile { x: 2, y: 4, hit: true })));
     }
 

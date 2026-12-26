@@ -3,6 +3,7 @@
 //! then kept or dropped by the state, attribute, selected-by, visible-by, area and nearness filters, shuffled and
 //! capped. Release the borrowed phase before recursive evaluations, draws and capture delivery.
 
+use super::area::AreaPoint;
 use crate::ids::{PlayerId, SavedUnitId};
 use crate::scenario::condition::PlayerReference;
 use crate::scenario::fields::EeScenarioObjectFields;
@@ -181,8 +182,8 @@ pub(super) enum Resume {
     Owners { from_parent: bool, players: Vec<PlayerId> },
     Selected(Candidate, Vec<PlayerId>),
     Visible(i32, Vec<PlayerId>),
-    Area(i32, i64),
-    Near(i64),
+    Area(SavedUnitId, Option<bool>),
+    Near(Option<bool>),
     Shuffled(Vec<u32>),
     Next,
 }
@@ -192,7 +193,7 @@ pub(super) enum Boundary {
     Owners { from_parent: bool, choice: u32 },
     Selected(Candidate, u32),
     Visible(i32, u32),
-    Area(i32),
+    Area(SavedUnitId),
     Near(SavedUnitId, NearMode),
     Shuffle(Vec<u32>),
     Complete(bool),
@@ -299,13 +300,13 @@ impl Scan {
                 }
                 Resume::Area(id, inside) => {
                     let fields = object.selection(None).fields;
-                    let passed = inside == i64::from(fields.in_area_check == 1);
+                    let passed = inside == Some(fields.in_area_check == 1);
                     if passed && fields.near_check != 0 {
-                        return Boundary::Near(SavedUnitId::new(id as u32), NearMode::from_record(fields.near_mode));
+                        return Boundary::Near(id, NearMode::from_record(fields.near_mode));
                     }
                     passed
                 }
-                Resume::Near(near) => near == i64::from(object.selection(None).fields.near_check == 1),
+                Resume::Near(near) => near == Some(object.selection(None).fields.near_check == 1),
                 Resume::Shuffled(items) => {
                     object.edit_object(ObjectEdit::FinishRebuild(items));
                     return Boundary::Complete(object.selection(None).count != 0);
@@ -333,10 +334,11 @@ fn visibility_or_area(id: i32, fields: &EeScenarioObjectFields) -> Option<Bounda
 }
 
 fn area_or_near(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
+    let id = SavedUnitId::new(id as u32);
     if fields.in_area_check != 0 {
         Some(Boundary::Area(id))
     } else if fields.near_check != 0 {
-        Some(Boundary::Near(SavedUnitId::new(id as u32), NearMode::from_record(fields.near_mode)))
+        Some(Boundary::Near(id, NearMode::from_record(fields.near_mode)))
     } else {
         None
     }
@@ -381,15 +383,13 @@ impl Boundary {
             Boundary::Owners { from_parent, choice } => Resume::Owners { from_parent, players: players(h, choice) },
             Boundary::Selected(candidate, choice) => Resume::Selected(candidate, players(h, choice)),
             Boundary::Visible(id, choice) => Resume::Visible(id, players(h, choice)),
-            Boundary::Area(id) => {
-                Resume::Area(id, h.read(ScenarioRead::AreaContainsUnit(scan.area as i32, id), sim_world))
-            }
+            Boundary::Area(id) => Resume::Area(id, h.area_contains(scan.area, AreaPoint::Unit(id), sim_world)),
             Boundary::Near(id, mode) => {
                 let target = scan.near_object as i32;
                 let near = if h.read(ScenarioRead::ObjectExists(target), sim_world) == 0 {
-                    -1
+                    None
                 } else {
-                    near_unit(h, target, id, mode, false, sim_world) as i64
+                    Some(near_unit(h, target, id, mode, false, sim_world))
                 };
                 Resume::Near(near)
             }
@@ -481,6 +481,10 @@ mod tests {
     }
 
     impl Host for World {
+        fn area_contains(&mut self, index: u32, point: AreaPoint, _world: &crate::World) -> Option<bool> {
+            let AreaPoint::Unit(unit) = point else { panic!("expected unit") };
+            (index != 9).then_some(unit.raw() == 0)
+        }
         fn proximity(&mut self, scan: &mut NearScan, _sim_world: &crate::World) -> NearStep {
             scan.step(self)
         }
@@ -498,13 +502,6 @@ mod tests {
                 ScenarioRead::EvaluateObject(a, b) => {
                     self.log.push(format!("parent {a} {b}"));
                     1
-                }
-                ScenarioRead::AreaContainsUnit(a, b) => {
-                    if a == 9 {
-                        -1
-                    } else {
-                        (b == 0) as i64
-                    }
                 }
                 // the target object's one unit 1 at (5, 1), unit 3 at (5, 0), the rest further; sight 1.5
                 ScenarioRead::ObjectExists(_a) => 1,
