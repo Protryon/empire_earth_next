@@ -149,9 +149,42 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         };
         let max = view.stats().map_or(unit.unit.hit_points, |c| c.max_hit_points() as i32);
         let graphic = view.stats().and_then(|s| s.links().model).or_else(|| view.class().and_then(|c| c.links().model));
-        let (mesh, texture) = world
-            .graphics()
-            .lookup(graphic)
+        let row = world.graphics().lookup(graphic);
+        let scale = if is_complex { model.scale } else { view.stats().map_or(1., |s| s.scale()) };
+        let resource = unit.unit.resource_type.stock_index();
+        let marks = if is_complex || resource >= 0 {
+            use ee_base::math::types::Ge3DPoint;
+            use ee_hud::unit_marks::{object_bar_point, unit_bar_point};
+            let tag = row.and_then(|r| r.models()).map(|m| m.points.bar).unwrap_or_default();
+            let anchor = if is_complex {
+                unit_bar_point(&model.location, tag, scale)
+            } else {
+                object_bar_point(Ge3DPoint::new(pos[0], pos[1], pos[2]), tag, scale)
+            };
+            let kind = world.class(class);
+            Some(ee_web_api::UnitMarks {
+                bar: [anchor.x, anchor.y, anchor.z],
+                size: kind.map_or(0., |c| c.fields.selection_size),
+                air: kind.is_some_and(ee_sim::units::cls_dispatch::is_aircraft),
+                object: !is_complex,
+                power: if is_complex {
+                    ee_hud::unit_marks::power_fraction(unit.complex.power, view.stats().map_or(0, |s| s.power() as i32))
+                } else {
+                    None
+                },
+                cargo_health: if is_complex && !unit.complex.cargo.is_empty() {
+                    world
+                        .player(local)
+                        .map(|p| ee_hud::unit_marks::cargo_health(world, view, PlayerView::from_player(p)).collect())
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                },
+            })
+        } else {
+            None
+        };
+        let (mesh, texture) = row
             .map(|row| crate::models::names(&row.definition.names[..], unit.complex.animation as usize))
             .unwrap_or_default();
         if is_complex && owner == local.raw() && !unit.complex.cargo.is_empty() {
@@ -193,11 +226,12 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             class: class.raw(),
             pos,
             yaw: model.location.yaw(),
-            scale: if is_complex { model.scale } else { view.stats().map_or(1., |s| s.scale()) },
+            scale,
+            marks,
             frame: model.frame,
             action: unit.complex.current_physics_action,
             hp: [unit.unit.hit_points, max],
-            resource: unit.unit.resource_type.stock_index(),
+            resource,
             amount: unit.unit.resource_amount,
             built: !is_complex || unit.complex.is_built,
             commandable: is_complex && unit.complex.is_commandable,

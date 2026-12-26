@@ -11,3 +11,4 @@ pub mod minimap;
 pub mod panel;
 #[cfg(feature = "world")]
 pub mod shortcuts;
+pub mod unit_marks;

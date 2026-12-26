@@ -21,11 +21,19 @@ pub struct Graphics {
     pub sampling: ee_base::texture::TerrainSampler,
     pub shadows: bool,
     pub unit_lighting: bool,
+    pub selection: [ee_hud::unit_marks::SelectionModel; 3],
 }
 
 impl Graphics {
-    pub fn new(filtering: u32, trilinear: bool, shadows: bool, unit_lighting: bool) -> Self {
-        Self { sampling: ee_base::texture::TerrainSampler::for_settings(trilinear, filtering), shadows, unit_lighting }
+    pub fn new(filtering: u32, trilinear: bool, shadows: bool, unit_lighting: bool, model_detail: i32) -> Self {
+        use ee_hud::unit_marks::{selection_model, ModelDetail};
+        let detail = ModelDetail::from_setting(model_detail);
+        Self {
+            sampling: ee_base::texture::TerrainSampler::for_settings(trilinear, filtering),
+            shadows,
+            unit_lighting,
+            selection: std::array::from_fn(|i| selection_model(detail, i)),
+        }
     }
 }
 
@@ -63,7 +71,7 @@ impl Game {
     pub fn new(assets: Assets) -> Self {
         Self {
             assets: std::rc::Rc::new(assets),
-            graphics: Graphics::new(2, true, true, true),
+            graphics: Graphics::new(2, true, true, true, 2),
             meshes: HashMap::new(),
             terrain: Terrain::default(),
             frame: Frame::default(),

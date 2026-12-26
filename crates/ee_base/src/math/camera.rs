@@ -65,12 +65,10 @@ const ZOOM_EXPONENT: f64 = 0.3;
 pub const HALF_PI: f32 = 1.5707964;
 pub const ORTHO_PITCH: f32 = -0.5235988;
 
-/// Use the C library's `pow` with the desktop game's double precision. The exponent goes through
-/// `black_box` so LLVM cannot rewrite `pow(x, 0.5)` as `fabs(sqrt(x))`, whose NaN for a negative base has the other
-/// sign (the golden's mode-3 pitch past zoom 1 showed it).
+/// Evaluate the desktop's double-precision curve with the same math on every target.
 #[inline]
 fn pow(base: f32, exponent: f64) -> f32 {
-    (base as f64).powf(std::hint::black_box(exponent)) as f32
+    libm::pow(f64::from(base), exponent) as f32
 }
 
 /// `GetPitch(zoom, mode)`: linear (0), curved (1), the world camera's own pitch (2: `world` is

@@ -28,11 +28,14 @@ use crate::scene::lighting::SceneLighting;
 use crate::scene::media::{self, SceneMedia, AREA_RING_SEGMENTS};
 use crate::scene::mesh::MeshVertex;
 use crate::scene::quads::GeColor;
-use crate::scene::rings::{area_effect_ring, selection_model, ModelDetail, RingShade};
+use crate::scene::rings::{area_effect_ring, selection_model, ModelDetail};
 use crate::scene::unit_marks::{
-    bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
-    screen_point, selection_ring, unit_bar, unit_bar_point, Bar, BarSizes, BarStretch,
+    bar_sizes, label_clip, label_point, object_bar_point, placement_lines, ring_segments, screen_point, selection_ring,
+    unit_bar_point, BarSizes,
 };
+#[cfg(test)]
+use ee_hud::unit_marks::{bar_colors, POWER_BACK_COLOR, POWER_COLOR};
+use ee_hud::unit_marks::{object_bars, unit_bars, BAR_BACK_COLOR, BAR_COLOR};
 
 const fn c(red: f32, green: f32, blue: f32) -> GeColor {
     GeColor { red, green, blue }
@@ -40,14 +43,6 @@ const fn c(red: f32, green: f32, blue: f32) -> GeColor {
 /// The rings' and bars' colours.
 const RING_HIGHLIGHT_COLOR: GeColor = c(0.537, 0.678, 1.0);
 const RING_COLOR: GeColor = c(0.0, 1.0, 0.0);
-const SELECTION_LIGHT: GeColor = c(1.0, 0.75, 0.5);
-const SELECTION_MIDDLE: GeColor = c(1.0, 0.56, 0.25);
-const SELECTION_DARK: GeColor = c(1.0, 0.375, 0.0);
-const BAR_COLOR: GeColor = c(0.0, 1.0, 0.0);
-const BAR_BACK_COLOR: GeColor = c(1.0, 0.0, 0.0);
-const BAR_BORDER_COLOR: GeColor = c(0.9, 0.9, 0.9);
-const POWER_COLOR: GeColor = c(0.0, 0.0, 0.7);
-const POWER_BACK_COLOR: GeColor = c(1.0, 1.0, 1.0);
 const WHITE: GeColor = c(1.0, 1.0, 1.0);
 /// The unit's constants: the tint's fog band, the least alpha reference, the opacity above which
 /// a model writes z.
@@ -135,11 +130,7 @@ pub fn load_media(x: &mut DrawList, detail: ModelDetail) {
             .map(|i| MeshVertex {
                 point: Some(s.points[i]),
                 coord: Some(s.coords[i]),
-                color: Some(match s.shades[i] {
-                    RingShade::Light => SELECTION_LIGHT,
-                    RingShade::Middle => SELECTION_MIDDLE,
-                    RingShade::Dark => SELECTION_DARK,
-                }),
+                color: Some(s.shades[i].color()),
                 opacity: Some(1.0),
                 normal: None,
             })
@@ -446,77 +437,18 @@ fn draw_placement(x: &mut DrawList, s: &UnitsScene, g: &RenderGhost) {
     }
 }
 
-/// A bar rhombus's four vertex colours: `color` but the border colour at `border` (the fill's top right, its back's
-/// top left).
-fn bar_colors(color: GeColor, border: usize) -> [GeColor; 4] {
-    let mut c = [color; 4];
-    c[border] = BAR_BORDER_COLOR;
-    c
-}
-
-/// `DrawBar`: one bar of a unit at row `row` above its bar tag, the filled part in `color` and the rest in
-/// `back`, each as two shaded rhombi.
-#[allow(clippy::too_many_arguments)]
-fn draw_bar(
-    x: &mut DrawList,
-    s: &UnitsScene,
-    sizes: &BarSizes,
-    u: &RenderUnit,
-    color: GeColor,
-    back: GeColor,
-    fraction: f32,
-    row: i32,
-) {
+/// Draw the unit and cargo bars at the model's bar tag.
+fn draw_unit_bars(x: &mut DrawList, s: &UnitsScene, sizes: &BarSizes, u: &RenderUnit) {
     let world = unit_bar_point(&u.transformation, bar_place(&u.graphic), u.scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
-    // each has the border colour at its corner towards the other
-    let body = |x: &mut DrawList, stretch: &BarStretch, color| x.bar(stretch.body, bar_colors(color, 1));
-    let end = |x: &mut DrawList, stretch: &BarStretch, color| x.bar(stretch.end, bar_colors(color, 0));
-    match unit_bar(bar_origin(screen, row, sizes), fraction, sizes) {
-        Bar::Full(all) => {
-            body(x, &all, color);
-            end(x, &all, color);
-        }
-        // in a part that is under a pixel wide the body lies over the end
-        Bar::Partial { filled, empty } => {
-            for (stretch, color) in [(filled, color), (empty, back)] {
-                end(x, &stretch, color);
-                body(x, &stretch, color);
-            }
-        }
-        Bar::Empty(all) => {
-            body(x, &all, back);
-            end(x, &all, back);
-        }
-    }
-}
-
-/// `DrawUnitBars`: the power's bar (when the unit has any) and one bar per other fraction above it.
-fn draw_unit_bars(x: &mut DrawList, s: &UnitsScene, sizes: &BarSizes, u: &RenderUnit) {
-    let mut row = 0;
-    if let Some(power) = u.power {
-        row = 1;
-        draw_bar(x, s, sizes, u, POWER_COLOR, POWER_BACK_COLOR, power, 0);
-    }
-    for &f in &u.health_bars {
-        draw_bar(x, s, sizes, u, BAR_COLOR, BAR_BACK_COLOR, f, row);
-        row += 1;
-    }
+    unit_bars(screen, sizes, u.power, u.health_bars.iter().copied(), |r, c| x.bar(r, c));
 }
 
 /// `DrawObjectBars`: a selected object's health bar above it.
 fn draw_object_bars(x: &mut DrawList, s: &UnitsScene, sizes: &BarSizes, o: &RenderObject) {
     let world = object_bar_point(o.place(), bar_place(&o.graphic), o.model_scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
-    let (health, lost) = ([BAR_COLOR; 4], [BAR_BACK_COLOR; 4]);
-    match object_bar(screen, o.health, sizes) {
-        Bar::Full(all) => x.bar(all, health),
-        Bar::Partial { filled, empty } => {
-            x.bar(filled, health);
-            x.bar(empty, lost);
-        }
-        Bar::Empty(all) => x.bar(all, lost),
-    }
+    object_bars(screen, sizes, o.health, |r, c| x.bar(r, c));
 }
 
 /// `DrawBars`: the bars sized from the window, of every selected unit and object and the pointed-at ones.

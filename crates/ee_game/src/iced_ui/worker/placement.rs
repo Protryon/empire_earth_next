@@ -92,7 +92,7 @@ pub(super) fn read(
         if class.fields.is_land_building_class {
             let heights = std::array::from_fn(|x| std::array::from_fn(|y| g.heights[x * 12 + y]));
             ee_render::scene::unit_marks::placement_edges(
-                class.fields.tile_size as i32,
+                class.fields.tile_size,
                 [g.tile_x, g.tile_y],
                 &heights,
                 &g.footprint,

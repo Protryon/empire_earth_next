@@ -124,10 +124,12 @@ fn command_key(key: &Key) -> Option<String> {
 
 impl View {
     fn game_key(&mut self, key: &Key, released: bool) {
-        let mut events = Vec::new();
-        if let (Some(game), Some(code)) = (&mut self.game, command_key(key)) {
-            self.hud.key(game, &code, self.controls.mods(), self.controls.modifiers.alt(), released, true, &mut events);
-        }
+        let (Some(game), Some(code)) = (&mut self.game, command_key(key)) else { return };
+        let Some(events) =
+            self.hud.key(game, &code, self.controls.mods(), self.controls.modifiers.alt(), released, true)
+        else {
+            return;
+        };
         for intent in events {
             self.intent(intent);
         }

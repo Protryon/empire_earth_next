@@ -271,6 +271,7 @@ impl View {
                     s.trilinear_filter,
                     s.display_shadows,
                     s.unit_lighting,
+                    s.model_detail,
                 );
                 game.camera_input.settings = ee_play::camera_input::Settings {
                     sensitivity: s.mouse_sensitivity,

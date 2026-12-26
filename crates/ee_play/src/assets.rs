@@ -140,7 +140,7 @@ mod tests {
             name: "test".to_string(),
             vertices: 1,
             frames: 2,
-            materials: vec![Material { texture: 0, count: 3 }],
+            materials: vec![Material { texture: 0, count: 3, player_color: false }],
         };
         let mut models = HashMap::new();
         let mut bytes = vec![0; 12 + 64];

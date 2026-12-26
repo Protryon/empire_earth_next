@@ -195,6 +195,7 @@ impl Session {
 
     /// Physical key adapters report the code and edge. Buttons and keys
     /// both dispatch the main form event, including the Shift variants.
+    /// A consumed key may produce no host intents, e.g. a camera movement.
     pub fn key(
         &mut self,
         game: &mut Game,
@@ -203,26 +204,26 @@ impl Session {
         alt: bool,
         released: bool,
         online: bool,
-        events: &mut Vec<Intent>,
-    ) -> bool {
+    ) -> Option<Vec<Intent>> {
         if game.camera_input.key(code, mods, alt, released) {
-            return true;
+            return Some(Vec::new());
         }
         let Some(binding) = crate::hud::types::bindings::lookup(code, mods.shift, mods.ctrl, alt) else {
-            return !released && game.key(code, mods, alt);
+            return (!released && game.key(code, mods, alt)).then(Vec::new);
         };
         // Reserve the press of a release binding before a host shortcut can take it.
         if binding.release != released {
-            return !released;
+            return (!released).then(Vec::new);
         }
         let event = binding.event;
         match event {
-            MainGameEvent::Speed { .. } | MainGameEvent::Attack { .. } if online => return false,
-            MainGameEvent::EnterEditor => return false,
+            MainGameEvent::Speed { .. } | MainGameEvent::Attack { .. } if online => return None,
+            MainGameEvent::EnterEditor => return None,
             _ => {}
         }
-        self.apply(game, Action::MainGameEvent(event), mods.ctrl, events);
-        true
+        let mut events = Vec::new();
+        self.apply(game, Action::MainGameEvent(event), mods.ctrl, &mut events);
+        Some(events)
     }
 
     pub fn close_panel(&mut self) -> bool {

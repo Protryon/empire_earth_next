@@ -329,16 +329,11 @@ pub fn tile_layers<T: Copy + Default + Eq>(
                 }
             }
         } else {
-            for k in 0..layer {
-                alpha[k] = 0.0;
-            }
             alpha[layer] = 1.0;
             for k in layer + 1..4 {
                 if layers[k].texture == layers[layer].texture {
                     layers[k].is_used = false;
                     alpha[k] = 1.0;
-                } else {
-                    alpha[k] = 0.0;
                 }
             }
         }

@@ -31,6 +31,11 @@ impl SharedFrames<'_> {
     }
 }
 
+/// The named material tinted by the owner, even when it shares a texture with the model's body.
+pub fn player_color_material(name: &[u8]) -> bool {
+    name == b"player color"
+}
+
 /// One material: its name, texture index, each LOD's polygon start and length, its vertex range, and the texture
 /// file name (`mTextureFilenames[i]`).
 #[derive(Clone, Debug, Default, PartialEq)]

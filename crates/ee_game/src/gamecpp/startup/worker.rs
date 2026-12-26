@@ -159,7 +159,7 @@ fn score_report(start: Option<&NewGame>) -> ee_web_sim::ScoreReport {
                 world.data().clone(),
                 world.standalone_options.unwrap_or(world.game_options.fields),
                 world.map().map_or(0, |m| m.tile_array_len() as i32),
-                world.saved_physics().game_time as i32,
+                world.saved_physics().game_time,
             )
         });
         let levels = data.starting_resources(options.resources as usize).map_or([0; 5], |row| row.amounts);
@@ -222,7 +222,6 @@ pub fn open(
     cell.command(|w| initialize(&session, cell, w));
     Game::start(
         &root.join("Data"),
-        crate::cp_engine::ais(),
         start.map_or(0, |s| s.seed),
         checkpoint,
         seat,
@@ -232,6 +231,7 @@ pub fn open(
             cell.command(|w| generate(cell, start, w))
         },
         ee_web_sim::Host {
+            engines: crate::cp_engine::ais(),
             interface: crate::iced_ui::worker::interface(cell, seat.is_some()),
             terrain: terrain::snapshot,
             tables: crate::gamecpp::database::data,

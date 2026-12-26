@@ -1,6 +1,8 @@
 //! Terrain, unit poses and interaction overlays share the same projection as picking.
 use crate::camera::{self, Camera, Point, World};
 use crate::game::Game;
+use ee_base::math::types::{Ge2DPoint, GeColor, GeRectangle};
+use ee_hud::unit_marks::{bar_sizes, object_bars, selection_ring, unit_bars, SelectionRing};
 use ee_web_api::Actor;
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
@@ -30,6 +32,19 @@ impl Batch {
     fn bar(&mut self, camera: &Camera, [x, y, w, h]: [f32; 4], color: Color, z: f32) {
         self.quad([[x, y, z], [x + w, y, z], [x + w, y + h, z], [x, y + h, z]].map(|p| camera.clip(p)), color);
     }
+    fn rhombus(&mut self, camera: &Camera, r: GeRectangle, colors: [GeColor; 4]) {
+        let first = self.vertices.len() as u32;
+        let corners = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]];
+        for ([x, y], c) in corners.into_iter().zip(colors) {
+            self.vertices.push(Vertex {
+                clip: camera.clip([x, y, 0.04]),
+                uv: [0.; 2],
+                color: [c.red, c.green, c.blue, 1.],
+            });
+        }
+        self.indices.extend([0, 1, 2, 2, 1, 3].map(|i| first + i));
+    }
+
     fn ellipse(&mut self, camera: &Camera, p: World, rx: f32, ry: f32, stroke: f32, color: Color) {
         let [x, y, z] = p;
         let point = |rad: f32, inset: f32| {
@@ -49,11 +64,8 @@ impl Batch {
 pub type DrawList = BTreeMap<(i8, String), Batch>;
 
 pub fn team(owner: u8, game: &Game) -> Color {
-    let color = game.frame.players.iter().find(|p| p.id == owner).map(|p| p.color);
-    match color {
-        Some([r, g, b]) => [0.19 + 0.81 * r, 0.33 + 0.67 * g + 0.26 * b, 0.26 + 0.74 * b, 1.],
-        None => [0.94, 0.78, 0.47, 1.],
-    }
+    let [r, g, b] = game.frame.players.iter().find(|p| p.id == owner).map_or([1.; 3], |p| p.color);
+    [r, g, b, 1.]
 }
 
 fn terrain(game: &Game, list: &mut DrawList) {
@@ -117,7 +129,7 @@ fn terrain(game: &Game, list: &mut DrawList) {
                     vertex.color[3] *= if mask & (1 << i) != 0 { opacity } else { 0. };
                     batch.vertices.push(vertex);
                 }
-                for triangle in surface.corners.chunks_exact(3) {
+                for triangle in surface.corners.as_chunks::<3>().0 {
                     if triangle[0] != triangle[1] {
                         batch.indices.extend(triangle.iter().map(|&i| first + u32::from(i)));
                     }
@@ -142,6 +154,56 @@ enum Appearance {
     Live,
     LastSeen,
     Placement { allowed: bool },
+}
+
+fn selection(game: &Game, a: &Actor, list: &mut DrawList) {
+    let Some(marks) = a.marks.as_ref().filter(|m| m.size > 0.) else { return };
+    let ring = if marks.air || marks.object {
+        SelectionRing { model: 0, scale: marks.size }
+    } else {
+        selection_ring(marks.size)
+    };
+    let model = &game.graphics.selection[ring.model];
+    let batch = list.entry((1, "unitselection".into())).or_default();
+    let first = batch.vertices.len() as u32;
+    let (s, c) = a.yaw.sin_cos();
+    for (i, pt) in model.points.iter().enumerate() {
+        let mut screen = game.camera.project([
+            a.pos[0] + (pt.x * c - pt.y * s) * ring.scale,
+            a.pos[1] + (pt.x * s + pt.y * c) * ring.scale,
+            a.pos[2] + pt.z * ring.scale,
+        ]);
+        screen[2] -= 0.00025;
+        let uv = model.coords[i];
+        let col = model.shades[i].color();
+        batch.vertices.push(Vertex {
+            clip: game.camera.clip(screen),
+            uv: [uv.u, uv.v],
+            color: [col.red, col.green, col.blue, 1.],
+        });
+    }
+    for tri in &model.triangles {
+        batch.indices.extend(tri.map(|i| first + i));
+    }
+}
+
+fn bars(cam: &Camera, a: &Actor, list: &mut DrawList, selected: bool) {
+    let Some(marks) = &a.marks else { return };
+    if a.hp[1] <= 0 || (marks.object && !selected) {
+        return;
+    }
+    let [x, y, _] = cam.project(marks.bar);
+    let screen = Ge2DPoint::new(x, y);
+    let sizes = bar_sizes(cam.size[0] as u32, cam.size[1] as u32);
+    let batch = list.entry((4, String::new())).or_default();
+    let emit = |r, c| batch.rhombus(cam, r, c);
+    let fraction = a.hp[0] as f32 / a.hp[1] as f32;
+    if marks.object {
+        object_bars(screen, &sizes, fraction, emit);
+    } else {
+        let health = std::iter::once(fraction).chain(marks.cargo_health.iter().copied());
+        unit_bars(screen, &sizes, marks.power, health, emit);
+    }
 }
 
 fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
@@ -188,27 +250,9 @@ fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
             [0.02, 0.035, 0., 0.36],
         );
     }
-    if selected || hovered {
-        let ring = if selected { [0.99, 0.92, 0.61, 1.] } else { [0.85, 0.98, 0.95, 0.85] };
-        layer.ellipse(
-            cam,
-            [ground[0], ground[1], ground[2] - 0.00025],
-            r * 1.16,
-            r * 0.66,
-            if selected { 2. } else { 1. },
-            ring,
-        );
-    } else if a.owner != 0 && a.commandable {
-        layer.ellipse(
-            cam,
-            [ground[0], ground[1], ground[2] - 0.00022],
-            r * 1.02,
-            r * 0.56,
-            1.35,
-            [color[0], color[1], color[2], 0.68],
-        );
+    if selected {
+        selection(game, a, list);
     }
-    let mut top = y - r;
     if let Some(mesh) = game.meshes.get(&a.mesh) {
         // Draw occluders after opaque units so a unit behind a building
         // remains visible through it regardless of texture batch ordering.
@@ -240,6 +284,8 @@ fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
                 a.texture.clone()
             };
             let batch = list.entry((layer, key.clone())).or_default();
+            // Player-coloured and plain materials can share the same texture.
+            let key = (key, material.player_color);
             let base = if let Some(start) = offsets.get(&key) {
                 *start
             } else {
@@ -256,16 +302,18 @@ fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
                         a.pos[1] + (px * s + py * c) * scale,
                         a.pos[2] + pz * scale * build,
                     ]);
-                    top = top.min(screen[1]);
                     let mut clip = cam.clip(screen);
                     clip[2] -= 0.00032;
-                    let color = match appearance {
+                    let [r, g, b, _] = if material.player_color { color } else { [1.; 4] };
+                    let tint = match appearance {
                         // DrawPlacement's red fog band on an unusable site.
-                        Appearance::Placement { allowed: false } => [0.4 * n + 0.6, 0.4 * n, 0.4 * n, alpha],
+                        Appearance::Placement { allowed: false } => {
+                            [0.4 * n * r + 0.6, 0.4 * n * g, 0.4 * n * b, alpha]
+                        }
                         _ if gate => [0., n, 0., alpha],
-                        _ => [n, n, n, alpha],
+                        _ => [n * r, n * g, n * b, alpha],
                     };
-                    batch.vertices.push(Vertex { clip, uv: [u, v], color });
+                    batch.vertices.push(Vertex { clip, uv: [u, v], color: tint });
                 }
                 offsets.insert(key, start);
                 start
@@ -278,22 +326,8 @@ fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
         let b = list.entry((2, String::new())).or_default();
         b.ellipse(cam, [x, y - r * 0.48, z - 0.001], r * 0.43, r * 0.54, r, color);
     }
-    if appearance == Appearance::Live
-        && a.hp[1] > 0
-        && (selected || hovered || game.show_health || !a.built || a.owner != 0 && a.hp[0] < a.hp[1])
-    {
-        let ratio = (a.hp[0] as f32 / a.hp[1] as f32).clamp(0., 1.);
-        let w = (2. * r).clamp(22., 78.);
-        let color = if !a.built {
-            [1., 0.77, 0.31, 1.]
-        } else if ratio < 0.25 {
-            [0.96, 0.29, 0.2, 1.]
-        } else {
-            [0.44, 0.9, 0.39, 1.]
-        };
-        let bar = list.entry((4, String::new())).or_default();
-        bar.bar(cam, [x - w * 0.5 - 1., top - 10., w + 2., 5.], [0.03, 0.04, 0.06, 0.93], 0.05);
-        bar.bar(cam, [x - w * 0.5, top - 9., w * ratio, 3.], color, 0.04);
+    if appearance == Appearance::Live && (selected || hovered || game.show_health) {
+        bars(cam, a, list, selected);
     }
 }
 
@@ -356,4 +390,97 @@ pub fn build(game: &Game) -> DrawList {
     }
     overlays(game, &mut list);
     list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::{Assets, Mesh};
+    use ee_web_api::{Material, Seat, UnitMarks};
+
+    #[test]
+    fn only_the_player_material_is_tinted_even_with_a_shared_texture() {
+        let mut game = Game::new(Assets::default());
+        game.graphics.unit_lighting = false;
+        game.graphics.shadows = false;
+        game.frame.players.push(Seat { id: 1, color: [0.25, 0.5, 0.75], ..Seat::default() });
+        let actor = Actor {
+            owner: 1,
+            built: true,
+            commandable: true,
+            mesh: "unit".into(),
+            texture: "skin".into(),
+            ..Actor::default()
+        };
+        game.meshes.insert(
+            actor.mesh.clone(),
+            Mesh {
+                vertices: 3,
+                materials: [false, true, false]
+                    .map(|player_color| Material { texture: 0, count: 3, player_color })
+                    .into(),
+                indices: [0, 1, 2].repeat(3),
+                frames: vec![[0.; 8]; 3],
+                height: 1.,
+            },
+        );
+        game.frame.actors.push(actor);
+        let list = build(&game);
+        let mesh = &list[&(2, "skin".into())];
+        assert_eq!(mesh.indices, [0, 1, 2, 3, 4, 5, 0, 1, 2]);
+        assert_eq!(mesh.vertices[0].color, [1.; 4]);
+        assert_eq!(mesh.vertices[3].color, [0.25, 0.5, 0.75, 1.]);
+        assert!(list.iter().all(|((layer, _), batch)| *layer == 2 || batch.indices.is_empty()));
+    }
+
+    #[test]
+    fn rings_only_on_selection_and_bars_at_the_model_tag_in_power_health_cargo_order() {
+        let mut game = Game::new(Assets::default());
+        game.graphics.shadows = false;
+        let unit = Actor {
+            id: 3,
+            owner: 1,
+            hp: [10, 20],
+            built: true,
+            commandable: true,
+            marks: Some(UnitMarks {
+                size: 1.,
+                bar: [0., 0., 1.],
+                power: Some(1.),
+                cargo_health: vec![0.],
+                ..UnitMarks::default()
+            }),
+            ..Actor::default()
+        };
+        game.frame.actors.push(unit);
+        let ring = (1, String::from("unitselection"));
+        let bars = (4, String::new());
+        let idle = build(&game);
+        assert!(!idle.contains_key(&ring) && !idle.contains_key(&bars));
+        game.hover = Some(3);
+        let hovered = build(&game);
+        assert!(!hovered.contains_key(&ring));
+        let rows = &hovered[&bars].vertices;
+        assert_eq!(rows.len(), (2 + 4 + 2) * 4);
+        assert_eq!(rows[0].color, [0., 0., 0.7, 1.]);
+        assert_eq!(rows[10].color, [0., 1., 0., 1.]);
+        assert_eq!(rows[24].color, [1., 0., 0., 1.]);
+        let [x, y, _] = game.camera.project([0., 0., 1.]);
+        assert_eq!(rows[0].clip, game.camera.clip([x - 12., y.floor(), 0.04]));
+        assert!(rows[0].clip[1] < rows[8].clip[1] && rows[8].clip[1] < rows[24].clip[1]);
+        game.hover = None;
+        game.selected.push(3);
+        let selected = build(&game);
+        let vertices = &selected[&ring].vertices;
+        assert_eq!(vertices.len(), 20);
+        assert_eq!(vertices[0].color, [1., 0.75, 0.5, 1.]);
+        assert_eq!(selected[&ring].indices.len(), 60);
+        let [x, y, _] = game.camera.clip(game.camera.project([0., 0.65, 0.]));
+        assert_eq!(vertices[0].clip[..2], [x, y]);
+        let marks = game.frame.actors[0].marks.as_mut().unwrap();
+        marks.air = true;
+        let air = build(&game);
+        let [x, y, _] = game.camera.clip(game.camera.project([0., 0.5, 0.]));
+        assert_eq!(air[&ring].vertices[0].clip[..2], [x, y]);
+    }
 }
