@@ -296,14 +296,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         )),
         None
     );
-    assert_eq!(
-        fixture_scene(None).owner().update(|sim_world| read_from(
-            ScenarioContext::default(),
-            ScenarioRead::ClassTileSize(1),
-            sim_world
-        )),
-        Some(0)
-    );
+    assert_eq!(ScenarioContext::default().class_tile_size(ClassId::new(1), sim_world), 0);
     assert_eq!(
         fixture_scene(None).owner().update(|sim_world| read_from(
             ScenarioContext::default(),

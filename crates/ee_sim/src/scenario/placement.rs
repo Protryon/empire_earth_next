@@ -7,6 +7,7 @@
 
 use crate::ids::{ClassId, SavedUnitId, UnitHandle};
 use crate::scenario::host::ScenarioRead;
+use crate::units::uu_tiles::TileSquare;
 use std::collections::HashSet;
 
 use crate::scenario::area::EeScenarioAreaRecord;
@@ -417,14 +418,14 @@ pub fn find_placement<H: Host>(
             return Placement::Found;
         }
     }
-    let size = h.read(ScenarioRead::ClassTileSize(i32::from(unit_type.raw())), sim_world) as i32;
+    let size = h.class_tile_size(unit_type, sim_world);
     shuffle(h, &mut candidates, sim_world);
     let mut lookup: Option<HashSet<(i32, i32)>> = None;
     for &(x, y) in &candidates {
         if found {
             break;
         }
-        if h.read(ScenarioRead::BlockTakes(i32::from(unit_type.raw()), x, y, size), sim_world) == 0 {
+        if !h.block_takes(unit_type, TileSquare::new([x, y], size), sim_world) {
             continue;
         }
         if size == 1 {
@@ -528,6 +529,18 @@ mod tests {
     }
 
     impl Host for World {
+        fn class_tile_size(&self, class: ClassId, _world: &crate::World) -> i32 {
+            if matches!(class.raw(), 0x41 | 2) {
+                2
+            } else {
+                1
+            }
+        }
+        fn block_takes(&self, class: ClassId, square: TileSquare, world: &crate::World) -> bool {
+            assert_eq!(square.side, self.class_tile_size(class, world));
+            let [x, y] = square.origin;
+            !self.blocked.contains(&(x, y))
+        }
         fn map_size(&mut self, _sim_world: &crate::World) -> (i32, i32) {
             (4, 3)
         }
@@ -583,17 +596,6 @@ mod tests {
                     } else {
                         self.draws.remove(0).min(b as i64)
                     }
-                }
-                ScenarioRead::ClassTileSize(a) => {
-                    if a == 0x41 || a == 2 {
-                        2
-                    } else {
-                        1
-                    }
-                }
-                ScenarioRead::BlockTakes(a, b, c, d) => {
-                    assert_eq!(d, if a == 0x41 || a == 2 { 2 } else { 1 });
-                    !self.blocked.contains(&(b, c)) as i64
                 }
                 ScenarioRead::MapTileDry(a, b) => self.dry.contains(&(a, b)) as i64,
                 _ => panic!("read {op:?}"),

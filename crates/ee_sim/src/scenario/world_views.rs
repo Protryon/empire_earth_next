@@ -1516,14 +1516,10 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world:
     let point = match op {
         AreaContainsUnit(index, unit) => Some((index as u32, AreaPoint::Unit(unit))),
         AreaContainsTile(index, x, y) => Some((index as u32, AreaPoint::Tile(x, y))),
-        ClassTileSize(_) if scene.header.is_none() && scene.offline.is_none() => return Some(0),
         ObjectExists(_) | ObjectSelectedByCheck(_) if scene.header.is_none() && scene.offline.is_none() => return None,
-        ClassExists(_)
-        | ClassTileSize(_)
-        | ObjectExists(_)
+        ObjectExists(_)
         | ObjectSelectedByCheck(_)
         | Population(_)
-        | BlockTakes(..)
         | MapTileDry(..)
         | AreaOffMap(_)
         | ObjectUnitCount(_)
@@ -1567,14 +1563,6 @@ impl ScenarioRecords<'_> {
             ObjectUnitAt(index, i) => {
                 i64::from(self.current_lists().object(index as usize).expect("live object").units.items[i as usize])
             }
-            #[cfg(not(test))]
-            BlockTakes(class, x, y, span) => i64::from(crate::units::uu_ffi::block_takes_at(
-                self.world,
-                None,
-                ClassId::from_record(class).unwrap_or_default(),
-                [x, y],
-                [span; 2],
-            )),
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
                     return Some(0);
@@ -1597,10 +1585,7 @@ impl ScenarioRecords<'_> {
                 i64::from(roster_player(self.world, None, i).is_some_and(|p| p.player().is_computer()))
             }
             MapTileExists(x, y) if self.offline.is_some() => i64::from(self.geography().tile(x, y).is_some()),
-            _ => {
-                return super::unit_views::class_read(self.world, op)
-                    .or_else(|| player_field(op, |i| roster_player(self.world, self.view, i)))
-            }
+            _ => return player_field(op, |i| roster_player(self.world, self.view, i)),
         })
     }
 }
@@ -1910,6 +1895,15 @@ impl<'w> ScenarioContext<'w> {
             ..Default::default()
         }
     }
+    /// An empty scenario has no class table, even when another game
+    /// has a matching row installed.
+    pub(super) fn class_tile_size(self, class: ClassId, world: &crate::World) -> i32 {
+        if self.header.is_none() && self.offline.is_none() {
+            return 0;
+        }
+        world.unit_classes().get(class).map_or(0, |row| row.fields.tile_size)
+    }
+
     /// The published records, read from the World as it is now.
     pub(super) fn view(self, world: &crate::World) -> Option<WorldView<'_>> {
         self.header.map(|header| header.of(world))
