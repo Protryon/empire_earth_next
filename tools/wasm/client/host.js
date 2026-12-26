@@ -164,12 +164,19 @@ function fileAction(event) {
 
 
 async function savedData(checkpoint, frame) {
+    // The worker can advance several batches between requesting and taking
+    // a checkpoint. Measure the next interval from the actual saved tick.
+    const automatic = destination.slot.startsWith("auto:");
+    if (automatic) {
+        scheduleAuto();
+        destination.name ??= "Auto " + scenario.title + " " + formatTime(state.ms);
+    }
     if (!checkpoint) throw Error(frame.notices?.[0] || "The engine could not write this save.");
     const {start, title, opponent, difficulty} = scenario;
     const record = {...destination, date: Date.now(), start: scenario.legacy || JSON.stringify({start, title, opponent, difficulty}),
         ms: state.ms, checksum: state.checksum, version: saveKey, replayReason: frame.save_fallback};
     await saves.write(record, driver.save_view(), checkpoint);
-    if (record.slot.startsWith("auto:")) {
+    if (automatic) {
         const auto = (await saves.list()).filter(s => s.slot.startsWith("auto:"));
         for (const old of auto.slice(prefs.state.autosave_count)) await saves.remove(old.slot);
     }
@@ -250,9 +257,7 @@ function scheduleAuto() {
 
 function autosave() {
     if (saving || !nextAuto || state.ms < nextAuto || settled || lobby.playing) return;
-    scheduleAuto();
-    const slot = "auto:" + crypto.randomUUID();
-    requestSave({slot, name:"Auto " + scenario.title + " " + formatTime(state.ms)});
+    requestSave({slot:"auto:" + crypto.randomUUID()});
 }
 
 // Once the Iced runtime has started, it also owns errors in menus.

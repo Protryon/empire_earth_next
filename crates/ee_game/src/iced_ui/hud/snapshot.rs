@@ -105,6 +105,13 @@ pub struct PortraitProgress {
     pub improvement: Option<f32>,
 }
 
+impl PortraitProgress {
+    /// The portrait only accepts clicks while a progress bar is shown.
+    pub(super) fn active(self) -> bool {
+        self.training.is_some() || self.improvement.is_some()
+    }
+}
+
 /// Complete immutable snapshot of live form 11 HUD state read on the UI thread.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {

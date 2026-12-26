@@ -382,7 +382,7 @@ impl Session {
                 Control::SavedGroup(n) => ("group", n),
                 Control::Formation(f) => ("formation", f as u32),
                 Control::Behavior(b) => ("behavior", stance(b)),
-                Control::Box(BoxControl::Portrait) => ("portrait", 0),
+                Control::Box(BoxControl::Portrait) => ("portrait", u32::from(snapshot.portrait_progress.active())),
                 Control::UnitIcons => ("units", 0),
                 _ => {
                     let Some(b) = binding else { continue };
