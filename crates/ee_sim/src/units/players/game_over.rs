@@ -281,23 +281,32 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
     })
 }
 
-pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
-    let left = (victory_time as u32).wrapping_sub(game_time.wrapping_sub(built) / 1000) as i32;
-    left.max(0) as u32
+#[derive(Debug, PartialEq, Eq)]
+pub struct WonderCountdown {
+    pub team_index: usize,
+    pub player: PlayerId,
+    pub seconds: u32,
 }
 
-/// Team, winning player and time remaining, in original team order.
-pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize, PlayerId, u32)> {
-    if needed == 0 {
-        return Vec::new();
+impl teams_ffi::Wonder {
+    fn seconds_left(self, limit: i32, now_ms: u32) -> u32 {
+        // The recorded clock wraps at 32 bits. Only whole seconds count.
+        let elapsed = now_ms.wrapping_sub(self.built_ms) / 1000;
+        limit.wrapping_sub(elapsed as i32).max(0) as u32
     }
-    let limit = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32).long_value;
-    teams_ffi::standings_in(world, needed as usize)
-        .filter_map(|(team, wonder)| {
-            player(world, wonder.player)?;
-            Some((team, wonder.player, seconds_left(limit, time_ms, wonder.built_ms)))
-        })
-        .collect()
+}
+
+/// The HUD and victory check see the same eligible teams in match order.
+pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> impl Iterator<Item = WonderCountdown> + '_ {
+    let limit = if needed == 0 {
+        0
+    } else {
+        world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32).long_value
+    };
+    teams_ffi::standings_in(world, needed as usize).filter_map(move |(team_index, wonder)| {
+        player(world, wonder.player)?;
+        Some(WonderCountdown { team_index, player: wonder.player, seconds: wonder.seconds_left(limit, time_ms) })
+    })
 }
 
 /// Only the presence of a visible result matters before scenario callbacks.
@@ -459,9 +468,9 @@ impl VictoryCheck {
                 }
                 Phase::Standings => {
                     if self.input.enabled {
-                        for (team, _, seconds) in wonder_countdowns(world, self.input.wonders, self.input.time_ms) {
-                            if seconds == 0 {
-                                self.winners.extend(players_of_team(world, team));
+                        for countdown in wonder_countdowns(world, self.input.wonders, self.input.time_ms) {
+                            if countdown.seconds == 0 {
+                                self.winners.extend(players_of_team(world, countdown.team_index));
                             }
                         }
                     }
