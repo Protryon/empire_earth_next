@@ -87,7 +87,7 @@ pub struct MatchArchive<'a> {
     pub ai: Option<AiCheckpoint<'a>>,
     rules: Option<Rules>,
     progress: Option<Progress<'a>>,
-    turn: &'a [u8],
+    turn: checkpoint::TurnHeader<'a>,
     round: Option<&'a [u8]>,
 }
 
@@ -136,14 +136,14 @@ impl<'a> MatchArchive<'a> {
             }
             let effects = checkpoint::TurnEffects::capture(world)?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
-            let images = if sections.terrain { TerrainArchive::image_holders(world)? } else { Vec::new() };
+            let images = sections.terrain.then(|| TerrainArchive::image_holders(world)).transpose()?;
             let units = UnitArchive::capture_for_match(
                 world,
                 sections.units,
                 world.projectile_holders(),
                 effects.holders(),
                 controllers.iter().flat_map(|ai| ai.holders()),
-                &images,
+                images,
             )?;
             // No mutable access between roster and grid capture. A separate
             // call to save_with_units would have to walk every unit again.
@@ -224,13 +224,15 @@ impl<'a> MatchArchive<'a> {
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
-        if !checkpoint::has_turn_header(turn) || (!round.is_empty() && !checkpoint::has_round_header(round)) {
+        let turn = checkpoint::TurnHeader::decode(turn)?;
+        if !round.is_empty() && !checkpoint::has_round_header(round) {
             return Err("invalid match section");
         }
         let roster = Roster::decode(roster)?;
         let (terrain, units) = match (map, units.is_empty()) {
             (Some(bytes), false) => {
-                let (grid, units) = TerrainArchive::decode_pair(bytes, units)?;
+                let units = UnitArchive::decode_for_terrain(units)?;
+                let grid = TerrainArchive::decode_for_match(bytes, &units, turn.effects.holders())?;
                 (Some(grid), Some(units))
             }
             (Some(bytes), true) => (Some(TerrainArchive::decode(bytes)?), None),
@@ -322,7 +324,7 @@ impl<'a> MatchArchive<'a> {
             ai.install_rules(world)?;
         }
         self.install_progress(world)?;
-        terrain.install_with_units(world, units)
+        terrain.install_for_match(world, units, self.turn.effects.holders())
     }
 
     /// Resume all supplied gameplay sections after installing the roster,
@@ -348,7 +350,7 @@ impl<'a> MatchArchive<'a> {
         if self.terrain.is_some() {
             return Err("install terrain before restoring the server turn");
         }
-        Server::restore_turn_for_match(store, self.turn, weather, Some(self))
+        Server::restore_turn_for_match(store, &self.turn, weather, Some(self))
     }
 
     /// A matching map alone cannot identify a match. Check the ledger,
@@ -367,7 +369,12 @@ impl<'a> MatchArchive<'a> {
         }
         if let Some(units) = &self.units {
             // AI centers bind later, when the controllers are installed.
-            if &units.recapture_with_images(world, &TerrainArchive::image_holders(world)?)? != units {
+            if &units.recapture_before_turn(
+                world,
+                TerrainArchive::image_holders(world)?,
+                self.turn.effects.holders(),
+            )? != units
+            {
                 return Err("restore the unit archive before the server turn");
             }
         }

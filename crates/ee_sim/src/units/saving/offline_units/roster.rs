@@ -15,14 +15,18 @@ impl UnitArchive {
         Self::capture_scope(world, None, &ids, false, &holds, images, TurnLinks::Standalone)
     }
 
-    pub(in super::super) fn recapture_with_images(
+    /// Terrain images already own their references. Turn effects will
+    /// bind after this check and may be the sole owner of a removed unit.
+    pub(in super::super) fn recapture_before_turn(
         &self,
         world: &World,
-        images: &[SavedUnitId],
+        mut images: Vec<SavedUnitId>,
+        effects: impl IntoIterator<Item = SavedUnitId>,
     ) -> Result<Self, &'static str> {
         let ids = UnitsById::read(world);
         let holds = Self::external_holders(&ids, images.iter().copied())?;
-        Self::capture_scope(world, self.player, &ids, self.roster_only, &holds, images, TurnLinks::BeforeRestore(self))
+        images.extend(effects);
+        Self::capture_scope(world, self.player, &ids, self.roster_only, &holds, &images, TurnLinks::BeforeRestore(self))
     }
 
     pub(super) fn detached(world: &World, entry: &UnitEntry) -> bool {

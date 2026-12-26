@@ -20,8 +20,66 @@ const V2: &[u8] = b"EETR\x02";
 // with a stable group map and include the graph continuation with routes.
 const V3: &[u8] = b"EETR\x03";
 
-pub(super) fn has_turn_header(bytes: &[u8]) -> bool {
-    bytes.starts_with(V1) || bytes.starts_with(V2) || bytes.starts_with(V3)
+/// Read through the effect records once. A cast may be the last owner
+/// of a removed unit, so the match needs these IDs before installing units.
+/// Routes and weather still need the destination's manager to interpret them.
+pub(super) struct TurnHeader<'a> {
+    groups: Option<&'a [u8]>,
+    collision: Option<(crate::units::tick::CollisionSettings, std::num::NonZeroU32)>,
+    time_of_day: f32,
+    yaw: f32,
+    cursor: &'a [u8],
+    clock: &'a [u8],
+    shots: &'a [u8],
+    pub(super) effects: TurnEffects,
+    tail: &'a [u8],
+}
+
+impl<'a> TurnHeader<'a> {
+    pub(super) fn decode(bytes: &'a [u8]) -> Result<Self, &'static str> {
+        let (mut input, version) = if let Some(payload) = bytes.strip_prefix(V3) {
+            (Reader(payload), 3)
+        } else if let Some(payload) = bytes.strip_prefix(V2) {
+            (Reader(payload), 2)
+        } else {
+            (Reader(bytes.strip_prefix(V1).ok_or("unknown turn checkpoint")?), 1)
+        };
+        let groups = (version == 3).then(|| input.bytes()).transpose()?;
+        // V1 callers supplied settings separately. The sampled period can
+        // differ from the current budget after a command.
+        let collision = if version >= 2 {
+            let unit = u32::from_le_bytes(input.read()?);
+            let flags = u32::from_le_bytes(input.read()?);
+            let settings =
+                crate::units::tick::CollisionSettings::from_saved(unit, flags).ok_or("invalid collision flags")?;
+            let period =
+                std::num::NonZeroU32::new(u32::from_le_bytes(input.read()?)).ok_or("invalid collision period")?;
+            Some((settings, period))
+        } else {
+            None
+        };
+        let time_of_day = f32::from_le_bytes(input.read()?);
+        let yaw = f32::from_le_bytes(input.read()?);
+        if !time_of_day.is_finite() || !yaw.is_finite() {
+            return Err("nonfinite daylight or wind");
+        }
+        let cursor = input.bytes()?;
+        let clock = input.bytes()?;
+        let shots = input.bytes()?;
+        let casts = CalamityCheckpoint::decode(input.bytes()?).map_err(|_| "invalid cast archive")?;
+        let areas = AreaCheckpoint::decode(input.bytes()?).map_err(|_| "invalid area archive")?;
+        Ok(Self {
+            groups,
+            collision,
+            time_of_day,
+            yaw,
+            cursor,
+            clock,
+            shots,
+            effects: TurnEffects { casts, areas },
+            tail: input.0,
+        })
+    }
 }
 
 /// Capture the turn-owned graphs once. Their unit references count against
@@ -130,47 +188,28 @@ impl Server {
         bytes: &[u8],
         weather: Option<(crate::ids::EnvironmentHandle, i32)>,
     ) -> Result<Self, &'static str> {
-        Self::restore_turn_for_match(store, bytes, weather, None)
+        Self::restore_turn_for_match(store, &TurnHeader::decode(bytes)?, weather, None)
     }
 
     pub(super) fn restore_turn_for_match(
         store: &WorldStore,
-        bytes: &[u8],
+        turn: &TurnHeader<'_>,
         weather: Option<(crate::ids::EnvironmentHandle, i32)>,
         saved: Option<&MatchArchive<'_>>,
     ) -> Result<Self, &'static str> {
-        // V1 callers supplied the settings separately. Keep the installed
-        // values for those saves. The sampled period can differ from the
-        // value implied by the current budget after a command.
-        let mut groups = None;
-        let (mut input, collision) = if let Some(payload) = bytes.strip_prefix(V2).or_else(|| bytes.strip_prefix(V3)) {
-            let mut input = Reader(payload);
-            if bytes.starts_with(V3) {
-                if saved.and_then(|m| m.units.as_ref()).is_none_or(|units| units.player().is_some()) {
-                    return Err("group paths require a complete match roster");
-                }
-                groups = Some(GroupRoutes::decode(input.bytes()?)?);
+        let groups = if let Some(bytes) = turn.groups {
+            if saved.and_then(|m| m.units.as_ref()).is_none_or(|units| units.player().is_some()) {
+                return Err("group paths require a complete match roster");
             }
-            let unit = u32::from_le_bytes(input.read()?);
-            let flags = u32::from_le_bytes(input.read()?);
-            let settings =
-                crate::units::tick::CollisionSettings::from_saved(unit, flags).ok_or("invalid collision flags")?;
-            let period =
-                std::num::NonZeroU32::new(u32::from_le_bytes(input.read()?)).ok_or("invalid collision period")?;
-            (input, Some((settings, period)))
+            Some(GroupRoutes::decode(bytes)?)
         } else {
-            (Reader(bytes.strip_prefix(V1).ok_or("unknown turn checkpoint")?), None)
+            None
         };
-        let time_of_day = f32::from_le_bytes(input.read()?);
-        let yaw = f32::from_le_bytes(input.read()?);
-        if !time_of_day.is_finite() || !yaw.is_finite() {
-            return Err("nonfinite daylight or wind");
-        }
-        let cursor = Cursor::restore(input.bytes()?)?;
-        let clock = input.bytes()?;
-        let shots = input.bytes()?;
-        let casts = CalamityCheckpoint::decode(input.bytes()?).map_err(|_| "invalid cast archive")?;
-        let areas = AreaCheckpoint::decode(input.bytes()?).map_err(|_| "invalid area archive")?;
+        let time_of_day = turn.time_of_day;
+        let yaw = turn.yaw;
+        let cursor = Cursor::restore(turn.cursor)?;
+        let TurnEffects { casts, areas } = &turn.effects;
+        let mut input = Reader(turn.tail);
         let routes = input.bytes()?;
         let graph = if groups.is_some() && weather.is_none() { Some(input.bytes()?) } else { None };
         let [kind] = input.read()?;
@@ -192,17 +231,17 @@ impl Server {
             if let Some(archive) = saved {
                 archive.check_installed(world)?;
             }
-            world.restore_turn_clock(clock, Some(areas.elapsed_ms()))?;
+            world.restore_turn_clock(turn.clock, Some(areas.elapsed_ms()))?;
             if let Some(archive) = saved {
                 archive.install_rules(world);
             }
-            if let Some((settings, period)) = collision {
+            if let Some((settings, period)) = turn.collision {
                 world.restore_collision(settings, period);
             }
             if weather.is_none() && graph.is_none() && !routes.is_empty() {
                 pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
             }
-            world.restore_projectiles(shots).map_err(|_| "invalid projectile archive")?;
+            world.restore_projectiles(turn.shots).map_err(|_| "invalid projectile archive")?;
             casts.restore(world).map_err(|_| "invalid cast links")?;
             areas.restore(world).map_err(|_| "invalid area links")
         })?;

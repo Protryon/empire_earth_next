@@ -315,7 +315,7 @@ impl UnitArchive {
         projectiles: impl IntoIterator<Item = UnitId>,
         effects: impl IntoIterator<Item = SavedUnitId>,
         controllers: impl IntoIterator<Item = SavedUnitId>,
-        images: &[SavedUnitId],
+        mut images: Option<Vec<SavedUnitId>>,
     ) -> Result<Option<Self>, &'static str> {
         let (player, roster_only) = match scope {
             MatchUnits::All => (None, false),
@@ -324,20 +324,27 @@ impl UnitArchive {
             MatchUnits::External => return Ok(None),
         };
         let ids = UnitsById::read(world);
-        let mut turn_holds = Self::external_holders(&ids, controllers.into_iter().chain(images.iter().copied()))?;
+        // A match installing terrain and units together can also defer
+        // the last reference to a pending spell until turn restoration.
+        let controllers = controllers.into_iter();
+        let mut turn_holds = Self::external_holders(&ids, controllers.chain(images.iter().flatten().copied()))?;
         for key in projectiles {
             let count = turn_holds.entry(key).or_insert(0u32);
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
         }
         if player.is_none() {
             for source in effects {
+                if let Some(sources) = &mut images {
+                    sources.push(source);
+                }
                 let key = ids.resolve(source).map_err(|_| "invalid effect owner")?;
                 let count = turn_holds.entry(key).or_default();
                 *count = count.checked_add(1).ok_or("too many effect holders")?;
             }
         }
         let links = if player.is_none() { TurnLinks::Capture } else { TurnLinks::Standalone };
-        Self::capture_scope(world, player, &ids, roster_only, &turn_holds, images, links).map(Some)
+        Self::capture_scope(world, player, &ids, roster_only, &turn_holds, images.as_deref().unwrap_or_default(), links)
+            .map(Some)
     }
 
     fn capture_scope(
@@ -346,7 +353,7 @@ impl UnitArchive {
         ids: &UnitsById,
         roster_only: bool,
         turn_holds: &BTreeMap<UnitId, u32>,
-        images: &[SavedUnitId],
+        sources: &[SavedUnitId],
         links: TurnLinks<'_>,
     ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
@@ -653,7 +660,7 @@ impl UnitArchive {
             archive.check_counts(world)?;
         }
         archive.validate()?;
-        archive.validate_ghosts(images.iter().copied())?;
+        archive.validate_ghosts(sources.iter().copied())?;
         if let Some(order) = &archive.placement {
             order.check_footprints(world, &archive.rows)?;
         }

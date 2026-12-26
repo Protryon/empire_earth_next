@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn a_turn_preserves_past_attacks_when_the_last_order_has_gone() {
         let source = roster(15);
-        let saved = UnitArchive::capture_for_match(&source, MatchUnits::All, [], [], [], &[]).unwrap().unwrap();
+        let saved = UnitArchive::capture_for_match(&source, MatchUnits::All, [], [], [], None).unwrap().unwrap();
         let bytes = saved.encode().unwrap();
         assert!(bytes.starts_with(b"EUPA"));
         let arch = UnitArchive::decode(&bytes).unwrap();
@@ -148,7 +148,7 @@ mod tests {
         arch.install(&mut target).unwrap();
         arch.restore(&mut target).unwrap();
         assert_eq!(target.player(seat()).unwrap().fields.num_attacks, 15);
-        assert_eq!(arch.recapture_with_images(&target, &[]).unwrap().encode().unwrap(), bytes);
+        assert_eq!(arch.recapture_before_turn(&target, Vec::new(), []).unwrap().encode().unwrap(), bytes);
         for n in 1..=6 {
             assert!(UnitArchive::decode(&bytes[..bytes.len() - n]).is_err());
         }
