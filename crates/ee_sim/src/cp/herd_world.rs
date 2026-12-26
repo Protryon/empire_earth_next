@@ -437,6 +437,46 @@ pub(super) fn member_record(world: &crate::World, unit: UnitHandle) -> super::he
     u
 }
 
+fn within_range(w: &crate::World, herd: HerdHandle, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
+    use crate::astar::continent_grid::TilePoint;
+    let id = order_terrain(w).map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }));
+    if id != continent && continent != 0 {
+        return false;
+    }
+    let point = TilePoint::new(x, y);
+    let inside = crate::astar::area_ops::hull_contains_in(w, herd, point);
+    super::herd::within_radius([x, y], radius_squared, inside, || {
+        crate::astar::area_ops::closest_in(w, herd, point).map(|p| (p.x, p.y)).unwrap_or_default()
+    })
+}
+
+pub(crate) fn can_join(world: &crate::World, herd: HerdHandle, u: &super::herd::EeHerdUnit) -> bool {
+    let Some(fields) = world.areas().herd_fields(herd) else { return false };
+    if !fields.has_room_for(u) {
+        return false;
+    }
+    if crate::astar::objects::area_ref_in(world.areas(), world.towns(), herd).is_none_or(|a| a.tiles.set.size() == 0)
+        || within_range(world, herd, [u.tile.x, u.tile.y], fields.continent, fields.radius_squared)
+    {
+        return true;
+    }
+
+    // A grazing parent can cross the herd's original region boundary. Rejecting its
+    // young there starts another breeding herd and leaves the parent's slot open.
+    let Some(parent) = world.units().get_by_handle(u.holder) else { return false };
+    if u.growth >= 1.0
+        || !parent.rts.is_valid
+        || parent.complex.herd != Some(herd)
+        || !fields.lists.units.contains(&parent.rts.unit_id)
+    {
+        return false;
+    }
+    world
+        .units()
+        .id_of_handle(SavedMember(u.handle).handle_in(world))
+        .is_some_and(|child| parent.complex.held_units.contains(&Some(child)))
+}
+
 fn vulnerable(w: &crate::World, u: crate::world::UnitView<'_>, ammo: i32) -> bool {
     u.class_in(w).is_some_and(|c| {
         let fields = &c.unit_class().fields;

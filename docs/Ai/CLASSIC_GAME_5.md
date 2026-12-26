@@ -77,6 +77,35 @@ log separately for land citizen deaths.
   This addresses one cause of idle boats. The playtest log did not
   record a reason for each stop.
 
+## Why the ostrich herd grew
+
+Grazing adults could cross the terrain region recorded when their
+herd formed. The game then rejected a newborn on its parent's tile
+even when the herd had room. A rejected chick could start another
+breeding herd. In one saved tick, the herd had two of four slots
+occupied and the tile reported region 3 while the herd stored 2.
+
+The [admission test](../../crates/ee_sim/src/cp/herd_world_tests.rs)
+checks that a parent still in the herd can bring its own held young
+across this boundary. The child and parent must reference each other.
+The species, owner and herd capacity checks still apply.
+
+We ran the wildlife simulation twice from the same generated opening
+on seed 336257649. Both runs continued past the standalone session's
+end flag for the same 80,896 ticks, with normal birth timers. All
+411 samples matched the counts of individual live birds to their
+herds. Neither run included the human's hunting or other orders.
+
+| Game time | Original birds | Original herds | Fixed birds | Fixed herds |
+| --- | ---: | ---: | ---: | ---: |
+| 0m02s | 4 | 2 | 4 | 2 |
+| 11m42s | 10 | 3 | 7 | 2 |
+| 41m42s | 26 | 6 | 7 | 2 |
+| 84m18s | 51 | 11 | 7 | 2 |
+
+The original two herds had room for three and four birds. Other
+maps can have different capacities.
+
 ## Why the game continued
 
 At 133m30s the population of 13 consisted of 11 fishing boats and
