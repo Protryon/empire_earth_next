@@ -544,6 +544,47 @@ local function fill_garrison(view, memory, id)
     end
 end
 
+-- A Town Center pays a bonus on deliveries. Prefer a reachable
+-- settlement beside the most active gold and iron miners. Keep the
+-- usual random draw if its site ties for first, including no miners.
+-- The search includes a mine two tiles across and four along.
+local MINE_RANGE_SQ = 20 * 100 * 100  -- positions in hundredths of a tile
+
+local function mine_site(view, candidates, original)
+    if view.era < ERA.copper or #candidates < 2 then return original end
+    local mines = {}
+    for _, kind in ipairs({"gold", "iron"}) do
+        for _, id in ipairs(ai.resources{kind=kind}) do
+            local n = R.gatherers(id)
+            if n > 0 then
+                local u = R.unit(id)
+                if u and (u.amount or 0) > 0 then
+                    mines[#mines + 1] = {x=u.px or u.x*100, y=u.py or u.y*100, miners=n}
+                end
+            end
+        end
+    end
+    if #mines == 0 then return original end
+    local best, score = original, 0
+    for _, id in ipairs(candidates) do
+        local u = R.unit(id)
+        if u then
+            local x, y = u.px or u.x*100, u.py or u.y*100
+            local n = 0
+            for _, mine in ipairs(mines) do
+                if R.d2(x, y, mine.x, mine.y) <= MINE_RANGE_SQ then
+                    n = n + mine.miners
+                end
+            end
+            if n > score or (n == score and id == original) then best, score = id, n end
+        end
+    end
+    if best ~= original then
+        print(string.format("classic_lua town.mine store=%d workers=%d original=%d", best, score, original))
+    end
+    return best
+end
+
 local function choose_garrison(view, memory)
     local civ = M.state(memory)
     if civ.garrison ~= nil then
@@ -590,7 +631,7 @@ local function choose_garrison(view, memory)
     if #candidates == 0 then
         return
     end
-    local id = candidates[ai.random(1, #candidates)]
+    local id = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
     local u = R.unit(id)
     local room = (R.class_of(C.settlement).garrison or 0) - (u.garrisoned or 0)
     local needed = room * 5 // 2

@@ -358,6 +358,8 @@ def stone_screen(baseline, trial, modules):
 
 def passive_marker(baseline, trial, modules):
     """Permit a named decision log when neither side's orders changed."""
+    if baseline == "home" and tuple(modules) == ("civ.lua",) and trial in ("oreTown", "oreCapital"):
+        return "trial.mine"
     if baseline == "home" and tuple(modules) == ("units.lua",) and trial in (
             "watchLate", "watchBronze", "bowSight", "bowRule", "squadBow", "shieldBow"):
         return "watch.mix"

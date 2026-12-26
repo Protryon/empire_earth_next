@@ -198,11 +198,9 @@ count fell from 349 to 215, buildings lost rose from 1,186 to
 and 5,418 at the median. This sample was selected for long waits.
 It gives no estimate of how often a random town would benefit.
 
-The next comparison should improve income **before** the deadline.
-Measure how often the town upgrade goes to an active mine, how
-many credited loads get a bonus and what happens when a patch
-comes under attack. Keep a separate count of troops available to
-defend it.
+The [next comparison](CLASSIC_MINE_TOWNS.md) follows actual
+metal deliveries after directing Town Center upgrades to busy
+mines. It keeps the usual rules for replacing troops.
 
 ## Reproduce
 

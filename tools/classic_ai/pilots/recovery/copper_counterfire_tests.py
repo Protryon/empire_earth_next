@@ -120,7 +120,9 @@ class Combat(unittest.TestCase):
 
     def test_only_known_checks_can_print_without_changing_an_order(self):
         marker = cf.passive_marker
-        for arm, modules, name in (("watchBronze", ["units.lua"], "watch.mix"),
+        for arm, modules, name in (("oreTown", ["civ.lua"], "trial.mine"),
+                                   ("oreCapital", ["civ.lua"], "trial.mine"),
+                                   ("watchBronze", ["units.lua"], "watch.mix"),
                                    ("rateSites", ["army.lua", "lib/groups.lua"], "raid.offer")):
             self.assertEqual(marker("home", arm, modules), name)
             self.assertIsNone(marker("home", arm, ["army.lua"]))
