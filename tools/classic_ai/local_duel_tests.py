@@ -49,6 +49,16 @@ class LocalDuelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "both Classic"):
                 duel.verify_player_events(missing, missing)
 
+    def test_first_tick_after_loading_keeps_deposits_before_either_ai_turn(self):
+        load = b"debugstring EE-AI 0 p1 next next.load bytes=20 memory=8 hash=xx |\n"
+        deposit = b"EE-AI 276180 p2 - deposit unit=33554445 res=2 amount=15\n"
+        trace = [load, b"debugstring " + deposit]
+        duel.verify_player_events([deposit], trace, resumed=True)
+        with self.assertRaisesRegex(ValueError, "player event 1"):
+            duel.verify_player_events([], trace, resumed=True)
+        with self.assertRaisesRegex(ValueError, "player event 2"):
+            duel.verify_player_events([deposit], [*trace, load], resumed=True)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -224,6 +234,9 @@ class LocalDuelTests(unittest.TestCase):
             (folder / "trace").write_text(
                 "EE-AI 0 p1 next next.load bytes=20 memory=8 hash=xx script=classic_alt.main |\n"
                 "EE-AI 0 p2 next next.load bytes=40 memory=9 hash=yy script=classic_lua.main |\n")
+            if folder.name == "resume-97":
+                with (folder / "trace").open("a") as trace:
+                    trace.write("EE-AI 202 p1 - deposit unit=14 amount=15\n")
             return original
 
         with patch.object(duel, "simulate", side_effect=resume), redirect_stdout(io.StringIO()):
@@ -234,6 +247,9 @@ class LocalDuelTests(unittest.TestCase):
                 duel.verify_checkpoints(None, self.out, dict(original, winners=[1, 2]), [(99, save)])
             with self.assertRaisesRegex(ValueError, "missing checkpoint"):
                 duel.verify_checkpoints(None, self.out, original, [(102, save)])
+            with self.assertRaisesRegex(ValueError, "player event 1"):
+                duel.verify_checkpoints(None, self.out, original, [(97, save)])
+            self.assertFalse((self.out / "resume-97/verified.json").exists())
             (self.out / "trace").write_text((self.out / "trace").read_text().replace("hash=xx", "hash=zz"))
             with self.assertRaisesRegex(ValueError, "wrong scripts or AI memory"):
                 duel.verify_checkpoints(None, self.out, original, [(98, save)])

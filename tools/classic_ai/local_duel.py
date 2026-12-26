@@ -232,6 +232,13 @@ def checkpoint_record(src, control, save, at, ticks):
                 game_log=copper.digest(control / "game.log"))
 
 
+def verify_load(src, out, at):
+    """Check restored scripts and every recorded player event, even in a changed trial."""
+    copper.check_load(src, out, at, seats=(1, 2), engines=ENGINES)
+    with (out / "game.log").open("rb") as log, (out / "trace").open("rb") as trace:
+        verify_player_events(log, trace, resumed=True)
+
+
 def verify_checkpoints(args, src, report, checkpoints):
     log = (src / "log").read_text(errors="replace")
     for index, (requested, save) in enumerate(checkpoints):
@@ -243,7 +250,7 @@ def verify_checkpoints(args, src, report, checkpoints):
         out = src / f"resume-{requested}"
         out.mkdir()
         resumed = simulate(args, out, src / "scripts", load=save)
-        copper.check_load(src, out, at, seats=(1, 2), engines=ENGINES)
+        verify_load(src, out, at)
         ticks = copper.compare(src, out)
         for key in ("game_ms", "outcome", "winners"):
             if resumed[key] != report[key]:
@@ -278,25 +285,32 @@ def reuse_game(out, config, previous):
     return None
 
 
-def verify_player_events(log, trace):
+def verify_player_events(log, trace, *, resumed=False):
     """Check both independent recordings before accepting a Classic match."""
     event = re.compile(rb"EE-AI [0-9]+ p([12]) ")
+    loaded = re.compile(rb"EE-AI 0 p[12] next next\.load ")
 
-    def events(stream):
+    def events(stream, *, loading=False):
         for line in stream:
             line = line.removeprefix(b"debugstring ")
             match = event.match(line)
             if match:
+                # Script restoration precedes the first physics tick. check_load
+                # verifies these trace-only records against the saved AI memory.
+                if loading and loaded.match(line):
+                    continue
+                loading = False
                 yield match[1], line.rstrip(b"\r\n")
 
     # Writes can fail in the middle of a long game and then resume.
     # A final sample and a successful process exit do not prove completeness.
     seen = set()
-    for i, (a, b) in enumerate(zip_longest(events(log), events(trace)), 1):
+    for i, (a, b) in enumerate(zip_longest(events(log), events(trace, loading=resumed)), 1):
         if a != b:
             raise ValueError(f"game log and trace disagree at player event {i}")
         seen.add(a[0])
-    if len(seen) != 2:
+    # A checkpoint near the end can stop before either controller's next turn.
+    if not resumed and len(seen) != 2:
         raise ValueError("expected player events for both Classic controllers")
 
 
