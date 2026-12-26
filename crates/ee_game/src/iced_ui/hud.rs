@@ -24,6 +24,7 @@ mod snapshot;
 
 use super::ScreenId;
 use std::collections::HashMap;
+#[cfg(not(target_os = "unknown"))]
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -36,21 +37,25 @@ use ee_iced::{
 use iced_core::{alignment, image, text as iced_text, Border, Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{container, text, Space};
 
+#[cfg(not(target_os = "unknown"))]
 use ee_mods::ui::screens::Did;
 
+#[cfg(not(target_os = "unknown"))]
 use super::mod_form_widgets::{Touch, Touched};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{ControlFont, FontCache, FontScale};
 use super::ui_db::UiDb;
-use crate::hud::main_game::MainGameEvent;
-use crate::hud::status_box::{BoxBar, BoxControl};
-use crate::input::hot_keys::IdleUnit;
+pub use crate::hud::types::{Behavior, BoxBar, BoxControl, ChatLine, DialogFrame, IdleUnit, MainGameEvent, RallyTimer};
 use crate::menu::main_game_options::OptionsEvent;
+pub use ee_data::formation::FormationKind;
+pub use ee_hud::panel::Resource;
 
+#[cfg(not(target_os = "unknown"))]
 pub(super) use assets::cut_button_cell;
 #[cfg(test)]
 use assets::filter_alert;
 use assets::upgrade_border;
+#[cfg(not(target_os = "unknown"))]
 pub(crate) use assets::UnitArt;
 pub use assets::{cut_sprite, normalize_texture_stem, Assets, ButtonIconSpec};
 pub use controls::{Background, Control, COMMAND_KEYS};
@@ -59,22 +64,26 @@ use form::control_role_for_type;
 use form::{csv_col, parse_eedata_csv};
 pub use form::{BgDef, BgFillSpec, ControlDef, ControlRole, Form11Db, SpriteCut, TextAlign};
 pub use minimap::{MinimapSnapshot, MinimapSource};
-pub(crate) use snapshot::layout_pixels;
+pub use snapshot::layout_pixels;
 use snapshot::normalize_rect;
 pub use snapshot::{
     CommandFace, LiveBackground, LiveControl, LiveUnitIcon, PortraitFace, PortraitProgress, Snapshot, StatusBarDetail,
     UnitIconBarSnapshot,
 };
 
-pub use super::hud_model::chat::Line as ChatLine;
-pub use super::hud_model::dialog::Frame as DialogFrame;
+pub(crate) fn chat_slot(control: Control) -> Option<usize> {
+    match control {
+        Control::ChatLine(line) => Some(line as usize),
+        _ => None,
+    }
+}
 
 // =====================================================================================================================
 // Live Snapshot & Host Trait
 // =====================================================================================================================
 
 /// Read-only host interface for form 11's live HUD controls and backgrounds on the UI thread.
-pub trait HudHost {
+pub trait HudHost<W> {
     /// Live form size `(width, height)` in pixels (`UIForm::GetRectangle`).
     fn form_size(&mut self) -> (f32, f32);
     /// Live `(visible, [left, top, right, bottom])` of background `bg` in form pixels, if present.
@@ -110,7 +119,7 @@ pub trait HudHost {
     fn attr_icon_indices(&mut self, _control: Control) -> (Option<usize>, Option<usize>) {
         (None, None)
     }
-    fn upgrade_available(&mut self, _control: Control, _sim_world: &mut ee_sim::World) -> bool {
+    fn upgrade_available(&mut self, _control: Control, _sim_world: &mut W) -> bool {
         false
     }
     /// Live selected-units icon bar (`Control::UnitIcons` = 222).
@@ -131,7 +140,7 @@ pub trait HudHost {
     fn chat_line(&mut self, _control: Control) -> Option<ChatLine> {
         None
     }
-    fn improvement_help(&mut self, _ctl: &ControlDef, _sim_world: &mut ee_sim::World) -> Option<String> {
+    fn improvement_help(&mut self, _ctl: &ControlDef, _sim_world: &mut W) -> Option<String> {
         None
     }
     /// Dynamic help override. Zero keeps the database string.
@@ -164,6 +173,7 @@ pub enum Message {
     /// Finish selecting marked units when Shift is released.
     FinishIconSelection,
     /// The pointer did something on a button of a mod's.
+    #[cfg(not(target_os = "unknown"))]
     ModButton(usize, Touched),
 }
 
@@ -191,6 +201,7 @@ pub enum Action {
     /// Finish selecting marked units when Shift is released.
     FinishIconSelection,
     /// The player did something to a button of a mod's.
+    #[cfg(not(target_os = "unknown"))]
     ModButton(usize, Did),
 }
 
@@ -262,7 +273,7 @@ fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
 }
 
 /// The behavior and formation menus supply both faces of the corresponding command button.
-pub(crate) fn command_sprite_source(control: Control) -> bool {
+pub fn command_sprite_source(control: Control) -> bool {
     matches!(control, Control::Behavior(_) | Control::Formation(_))
 }
 
@@ -407,7 +418,7 @@ impl HudScreen {
 
     /// Hit-test at draw time, including after a stationary pointer's control disappears.
     /// Show Form 11 help after one millisecond at rest, matching its minimum delay.
-    pub(super) fn set_pointer(&mut self, point: Point, active: bool, size: Size, now: u64) {
+    pub fn set_pointer(&mut self, point: Point, active: bool, size: Size, now: u64) {
         let shown = self.button_help.as_ref().map(|help| help.text.clone());
         self.point_at(point, active, size, now);
         if self.button_help.as_ref().map(|help| &help.text) != shown.as_ref() {
@@ -510,6 +521,7 @@ impl HudScreen {
             }
             Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
             Message::FinishIconSelection => Some(Action::FinishIconSelection),
+            #[cfg(not(target_os = "unknown"))]
             Message::ModButton(button, touched) => {
                 let did = match touched {
                     Touched::Over => Did::Over,
@@ -739,14 +751,17 @@ impl HudScreen {
                     if control.is_command() {
                         command_keys.push((number, items.len()));
                     }
+                    #[cfg(not(target_os = "unknown"))]
                     let mod_button = match control {
                         Control::Mod(button) => Some(button),
                         _ => None,
                     };
+                    #[cfg(not(target_os = "unknown"))]
                     if mod_button.is_some() {
                         command_keys.extend([(number, items.len()), (!number, items.len() + 1)]);
                     }
                     items.push((rect, btn.into()));
+                    #[cfg(not(target_os = "unknown"))]
                     if let Some(button) = mod_button {
                         // (the button under it takes the presses)
                         let touch = Touch::new(false, move |touched| Message::ModButton(button, touched));
@@ -898,9 +913,7 @@ impl HudScreen {
                         }
                         continue;
                     }
-                    if let Some(line) =
-                        super::hud_model::chat::slot(live_ctl.control).and_then(|i| self.snapshot.chat[i].as_ref())
-                    {
+                    if let Some(line) = chat_slot(live_ctl.control).and_then(|i| self.snapshot.chat[i].as_ref()) {
                         let measure = |s: &str, bold: bool| {
                             let spec = ControlFont { bold, ..ctl_font };
                             self.fonts

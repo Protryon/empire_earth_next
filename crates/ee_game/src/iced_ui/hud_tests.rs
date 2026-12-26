@@ -191,7 +191,7 @@ impl FakeHudHost {
     }
 }
 
-impl HudHost for FakeHudHost {
+impl HudHost<ee_sim::World> for FakeHudHost {
     fn form_size(&mut self) -> (f32, f32) {
         self.form_size
     }

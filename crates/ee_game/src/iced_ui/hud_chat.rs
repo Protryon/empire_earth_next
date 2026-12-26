@@ -3,13 +3,7 @@
 use crate::hud::main_form::{display_chat_line, ChatHost};
 use crate::iced_ui::hud::Control;
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Line {
-    pub name: String,
-    pub text: String,
-    pub color: [f32; 3],
-    pub expires: u64,
-}
+pub use crate::hud::types::ChatLine as Line;
 
 impl Line {
     fn rest(&mut self, cut: usize) {
@@ -27,12 +21,7 @@ pub(crate) struct Chat {
     pub(crate) offset: i32,
 }
 
-pub(crate) fn slot(control: Control) -> Option<usize> {
-    match control {
-        Control::ChatLine(line) => Some(line as usize),
-        _ => None,
-    }
-}
+pub(crate) use crate::iced_ui::hud::chat_slot as slot;
 
 struct Display<'a> {
     chat: &'a mut Chat,

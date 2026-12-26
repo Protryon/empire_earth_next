@@ -74,6 +74,7 @@ pub struct MinimapSnapshot {
 impl MinimapSnapshot {
     /// GPU textures arrive on a separate channel. Keep the previous image and camera
     /// while still advancing or clearing the UI ping on every editor update.
+    #[cfg(not(target_os = "unknown"))]
     pub(in crate::iced_ui) fn refresh(&mut self, next: Self) {
         if next.source.to_handle().is_some() || next.source.gpu_view().is_some() {
             *self = next;
@@ -85,6 +86,7 @@ impl MinimapSnapshot {
     /// Builds a zero-readback minimap snapshot directly from `Renderer::minimap()`'s persistent `wgpu::TextureView`.
     /// When `gpu_composited_lines` is `true`, the GPU shader already drew the camera trapezoid into the texture, so
     /// CPU line drawing is disabled to avoid double-drawing.
+    #[cfg(not(target_os = "unknown"))]
     pub fn from_gpu_view(
         view: wgpu::TextureView,
         revision: u64,
