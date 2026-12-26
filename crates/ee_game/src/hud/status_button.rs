@@ -22,34 +22,7 @@ use crate::input::mouse_modes::MouseMode;
 
 pub use ee_hud::panel::{Trade, TRADES};
 
-/// A message a press sends to the simulation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ButtonMessage {
-    /// The first selected unit unloads where it stands.
-    Unload,
-    Stop,
-    Disband,
-    SelfDestruct,
-    Patrol,
-    ReplantFarms,
-    ClearAirport,
-    Explore,
-    Lock(bool),
-    Pack(bool),
-    GoFanatic,
-    JustInTime,
-    Exchange {
-        trade: Trade,
-        shift: bool,
-    },
-    /// The button's technology, or five of its units.
-    Research {
-        five: bool,
-    },
-    CancelResearch {
-        five: bool,
-    },
-}
+pub use ee_hud::buttons::ButtonMessage;
 
 /// A text of the help.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
