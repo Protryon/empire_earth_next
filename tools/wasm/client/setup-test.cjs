@@ -47,9 +47,9 @@ async function main(url, out) {
         await lastOption("epoch_start", "Space Age", true);
         await shot("setup");
         await click("start_game");
-        await page.waitForFunction(() => document.querySelector("#epoch").textContent === "Space Age");
+        await iced.match(page, "epoch", "^Space Age$");
         await page.keyboard.press("F3");
-        assert.match(await page.textContent("#selection"), /Classic . Medium/);
+        assert.match(await page.getAttribute("#world", "aria-label"), /Classic . Medium/);
         assert.deepEqual(starts, [expected.name]);
         assert.equal(await page.evaluate(() => localStorage.getItem("ee.name")), "Scout");
         assert.deepEqual(errors, []);

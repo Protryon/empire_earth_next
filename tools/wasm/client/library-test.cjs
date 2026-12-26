@@ -20,13 +20,13 @@ async function main(url) {
     try {
         const p = await visit();
         await iced.start(p);
-        await p.waitForFunction(() => document.querySelector("#epoch").textContent.includes("Prehistoric"));
+        await iced.match(p, "epoch", "Prehistoric");
         await p.keyboard.press("F3");
-        await p.waitForSelector("#paused");
+        await iced.paused(p);
         await p.keyboard.press("Tab");
         await p.keyboard.press("Control+3");
         await p.keyboard.press("Period");
-        await p.click("#menu");
+        await iced.hud(p, "menu");
         await iced.click(p, "save_game");
         await iced.click(p, "save_name");
         await p.keyboard.press("Control+a");
@@ -34,13 +34,13 @@ async function main(url) {
         await iced.widget(p, "save_name", "Northern outpost");
         await iced.click(p, "save");
         await p.waitForSelector("#lobby", {state:"hidden"});
-        const clock = await p.textContent("#clock");
+        const clock = (await iced.state(p)).ms;
         await p.keyboard.press("KeyH");
         await p.waitForSelector("#notice", {state:"hidden"});
         await p.keyboard.press("F4");
         await p.waitForSelector("#notice");
         assert.match(await p.textContent("#notice"), /^Saved/);
-        await p.click("#menu");
+        await iced.hud(p, "menu");
         await iced.click(p, "play_saved_game");
         const [, selected, x, y] = await iced.list(p, 2);
         assert.equal(selected, "Quick save");
@@ -64,8 +64,8 @@ async function main(url) {
         await p.keyboard.press("Tab");
         await p.keyboard.press("Shift+F4");
         await iced.click(p, "ok");
-        await p.waitForSelector("#paused");
-        await p.waitForFunction(() => document.querySelector("#selection").textContent.includes("Capitol"));
+        await iced.paused(p);
+        await iced.match(p, "selected.name", "Capitol");
         await p.context().close();
 
         const other = await visit();
@@ -93,15 +93,15 @@ async function main(url) {
         const older = Buffer.from(buffer);
         older[version] = older[version] === 97 ? 98 : 97;
         await open(older);
-        await other.waitForSelector("#paused");
+        await iced.paused(other);
         assert.match(await other.textContent("#notice"), /Save verified/);
-        assert.equal(await other.textContent("#clock"), clock);
-        assert.match(await other.textContent("#selection h3"), /Citizen/);
-        await other.waitForSelector('#groups [data-value="3"]');
+        assert.equal((await iced.state(other)).ms, clock);
+        assert.match((await iced.state(other)).selected.name, /Citizen/);
+        await iced.match(other, "groups.3", "^1$");
         await other.keyboard.press("KeyH");
-        assert.match(await other.textContent("#selection h3"), /Capitol/);
+        assert.match((await iced.state(other)).selected.name, /Capitol/);
         await other.keyboard.press("Digit3");
-        assert.match(await other.textContent("#selection h3"), /Citizen/);
+        assert.match((await iced.state(other)).selected.name, /Citizen/);
         // A failed write must leave the running match intact.
         await other.evaluate(() => {
             const transaction = IDBDatabase.prototype.transaction;
@@ -112,8 +112,8 @@ async function main(url) {
         });
         await other.keyboard.press("F4");
         await other.waitForFunction(() => document.querySelector("#notice").textContent.includes("Save failed"));
-        assert.match(await other.textContent("#selection h3"), /Citizen/);
-        await other.click("#menu");
+        assert.match((await iced.state(other)).selected.name, /Citizen/);
+        await iced.hud(other, "menu");
         await iced.click(other, "exit_game");
         await iced.click(other, "ok");
         await iced.saved(other);

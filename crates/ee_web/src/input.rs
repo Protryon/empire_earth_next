@@ -22,13 +22,14 @@ fn scan(code: &str) -> Option<u32> {
     EXTRA.iter().find_map(|&(key, scan, _)| (key == code).then_some(scan))
 }
 
+#[cfg(any(test, target_os = "unknown"))]
 pub fn label(code: u32) -> Option<char> {
     ROWS.iter()
         .find_map(|(first, row)| row.get(code.checked_sub(*first)? as usize).copied().map(char::from))
         .or_else(|| EXTRA.iter().find_map(|&(_, scan, label)| (scan == code).then_some(label)))
 }
 
-fn command_name(command: Command, locked: bool) -> Option<&'static str> {
+pub(crate) fn command_name(command: Command, locked: bool) -> Option<&'static str> {
     Some(match command {
         Command::Stop => "stop",
         Command::Unload => "unload",

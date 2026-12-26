@@ -60,7 +60,7 @@ impl Canvas {
         self.session.push_at([Event::Mouse(event)], position);
     }
 
-    pub fn key(&mut self, virtual_key: u32, text: &str, flags: u8, down: bool, repeat: bool) {
+    pub fn modifiers(&mut self, flags: u8) -> Modifiers {
         let mut modifiers = Modifiers::empty();
         for flag in [Modifiers::SHIFT, Modifiers::CONTROL, Modifiers::ALT, Modifiers::GUI] {
             if flags & flag.bits() != 0 {
@@ -69,6 +69,11 @@ impl Canvas {
         }
         self.session
             .push(Event::Keyboard(iced_core::keyboard::Event::ModifiersChanged(ee_iced::events::modifiers(modifiers))));
+        modifiers
+    }
+
+    pub fn key(&mut self, virtual_key: u32, text: &str, flags: u8, down: bool, repeat: bool) {
+        let modifiers = self.modifiers(flags);
         let key = KeyEvent { scan_code: 0, virtual_key, repeat, modifiers };
         let event = if down { input::Event::KeyDown(key) } else { input::Event::KeyUp(key) };
         if let Some(event) = ee_iced::events::to_iced(&event) {
@@ -84,6 +89,14 @@ impl Canvas {
     }
 
     pub fn draw<M>(&mut self, layers: Vec<Layer<'_, M, Renderer, ScreenId>>) -> Result<Vec<M>, JsValue> {
+        self.draw_to(layers, None)
+    }
+
+    pub fn draw_to<M>(
+        &mut self,
+        layers: Vec<Layer<'_, M, Renderer, ScreenId>>,
+        hud_height: Option<u32>,
+    ) -> Result<Vec<M>, JsValue> {
         self.dirty = false;
         let (w, h) = (self.pixels.width(), self.pixels.height());
         let viewport = Viewport::with_physical_size(Size::new(w, h), h as f32 / self.size.height);
@@ -116,18 +129,38 @@ impl Canvas {
                 }
             },
         );
-        // Iced's software buffer is premultiplied BGRA. ImageData uses straight RGBA.
-        for px in pixels.data_mut().as_chunks_mut::<4>().0 {
-            px.swap(0, 2);
-            let a = px[3];
-            if a != 255 && a != 0 {
-                for c in &mut px[..3] {
-                    *c = ((u16::from(*c) * 255 + u16::from(a) / 2) / u16::from(a)).min(255) as u8;
+        // Form 11 only draws in the top and bottom bands. The map between
+        // them stays transparent. Anchor each band to its edge on phones so
+        // that tall screens don't stretch the minimap and status controls.
+        let present = |rows: &mut [u8], y: u32| -> Result<(), JsValue> {
+            if rows.is_empty() {
+                return Ok(());
+            }
+            // Iced's software buffer is premultiplied BGRA. ImageData uses straight RGBA.
+            for px in rows.as_chunks_mut::<4>().0 {
+                if px[3] == 0 {
+                    continue;
+                }
+                px.swap(0, 2);
+                let a = px[3];
+                if a != 255 {
+                    for c in &mut px[..3] {
+                        *c = ((u16::from(*c) * 255 + u16::from(a) / 2) / u16::from(a)).min(255) as u8;
+                    }
                 }
             }
+            let image = ImageData::new_with_u8_clamped_array(Clamped(rows), w)?;
+            self.target.put_image_data(&image, 0., y as f64)
+        };
+        if let Some(actual) = hud_height {
+            let top = h * 3 / 10;
+            let bottom = h / 2;
+            let stride = w as usize * 4;
+            present(&mut pixels.data_mut()[..top as usize * stride], 0)?;
+            present(&mut pixels.data_mut()[(h - bottom) as usize * stride..], actual - bottom)?;
+        } else {
+            present(pixels.data_mut(), 0)?;
         }
-        let image = ImageData::new_with_u8_clamped_array_and_sh(Clamped(pixels.data()), w, h)?;
-        self.target.put_image_data(&image, 0., 0.)?;
         Ok(messages)
     }
 }

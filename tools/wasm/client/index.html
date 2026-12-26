@@ -22,43 +22,9 @@
         <p id="setup-message" role="alert"></p>
     </main>
     <section id="battle" hidden>
-        <header>
-            <button id="menu" title="Menu (Esc)" aria-label="Game menu">☰</button>
-            <strong id="epoch"></strong>
-            <div id="stock">
-                <span title="Food"><i class="food"></i><b>0</b></span>
-                <span title="Wood"><i class="wood"></i><b>0</b></span>
-                <span title="Stone"><i class="stone"></i><b>0</b></span>
-                <span title="Gold"><i class="gold"></i><b>0</b></span>
-                <span title="Iron"><i class="iron"></i><b>0</b></span>
-                <span title="Population"><i class="pop"></i><b>0</b></span>
-            </div>
-            <time id="clock">00:00</time>
-            <button id="speed" title="Game speed">1×</button>
-            <button id="pause" title="Pause (F3)" aria-label="Pause">Ⅱ</button>
-        </header>
-        <div id="arena">
-            <canvas id="world" tabindex="0" aria-label="Game map"></canvas>
-            <div id="groups"></div>
-            <button id="idle" data-action="idle" title="Idle citizen (Tab). Ctrl-click for all">Idle</button>
-            <div id="paused" hidden>Paused</div>
-            <div id="notice" role="status" hidden></div>
-            <div id="intent" hidden></div>
-            <div id="focus" hidden></div>
-        </div>
-        <footer>
-            <div id="chart">
-                <canvas id="overview" width="168" height="168" aria-label="Minimap"></canvas>
-            </div>
-            <section id="selection"></section>
-            <section id="orders" aria-label="Orders"></section>
-            <aside>
-                <button data-action="home" title="Home base (Home)">⌂</button>
-                <button data-action="army" title="Select military units">⚔</button>
-                <button data-action="health" title="Show health bars">♥</button>
-                <button id="help" title="Controls (F1)">?</button>
-            </aside>
-        </footer>
+        <canvas id="world" tabindex="0" aria-label="Game map"></canvas>
+        <canvas id="hud" role="group" aria-label="Game controls"></canvas>
+        <div id="notice" role="status" hidden></div>
     </section>
     <input id="file" type="file" accept=".eeweb" hidden>
     <noscript>Enable JavaScript to start the WebAssembly client.</noscript>

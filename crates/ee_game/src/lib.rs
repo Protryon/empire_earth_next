@@ -213,6 +213,7 @@ pub fn run_sim(args: &[String]) -> i32 {
 #[cfg(target_os = "unknown")]
 pub mod hud {
     pub mod icons;
+    pub mod panel_layout;
     pub mod types;
 }
 

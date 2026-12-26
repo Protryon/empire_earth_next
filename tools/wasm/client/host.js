@@ -7,16 +7,14 @@ import * as saves from "./saves.js";
 import { catalog, compile } from "./network.js";
 
 const $ = id => document.getElementById(id);
-const canvas = $("world"), mini = $("overview");
-const chart = mini.getContext("2d");
+const canvas = $("world"), overlay = $("hud");
+let hud, onHud = false, panelDirty = false, messages = [];
 const front = $("front");
 const empty = new Uint8Array();
-const stock = [...document.querySelectorAll("#stock b")];
-const resources = ["Food", "Wood", "Stone", "Gold", "Iron"];
 const controls = new Set();
 let config, root, scenario, driver, worker, disposeDecoder, state, module, opening, run = 0;
 let busy = false, paused = false, speed = 1, saving = false, settled = false, needsHud = false;
-let lastTime = 0, debt = 0, hudTime = 0, lastUi = "", lastCommands = "", previousGroups = "", shown = 0;
+let lastTime = 0, debt = 0, hudTime = 0, shown = 0;
 let dragFrom, pressed, confirmAction, toastTimer, frontEnd, messageTimeout;
 let prefs, volume, lastDraw = 0, nextAuto = 0;
 let media, saveKey, lobby;
@@ -163,6 +161,12 @@ function formatTime(ms) {
 
 function notify(text) {
     clearTimeout(toastTimer);
+    if (text && hud && state) {
+        messages.push(text);
+        if (messages.length > 7) messages.shift();
+        hud.message("", text, performance.now());
+        panelDirty = true;
+    }
     $("notice").textContent = text;
     $("notice").hidden = !text;
     toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3000);
@@ -181,7 +185,7 @@ function applyPreferences(settings, persist = false) {
         driver?.high(Boolean(values.texture_resolution));
         if (state) {
             resize();
-            commandButtons();
+            panelDirty = true;
             scheduleAuto();
         }
     }
@@ -299,7 +303,14 @@ function failure(error) {
 function shutdown(keepRoom = false) {
     if (!keepRoom) lobby?.close();
     ++run;
-    $("speed").disabled = keepRoom;
+    hud?.reset();
+    touches.clear();
+    click = single = null;
+    onHud = panelDirty = false;
+    messages = [];
+    delete overlay.dataset.controls;
+    delete canvas.dataset.state;
+    delete canvas.dataset.paused;
     fileMode = confirmAction = null;
     slots = [];
     $("lobby").classList.remove("in-game");
@@ -312,9 +323,7 @@ function shutdown(keepRoom = false) {
     controls.clear();
     paused = settled = busy = saving = false;
     pressed = dragFrom = null;
-    lastUi = lastCommands = previousGroups = "";
     debt = shown = 0;
-    $("groups").replaceChildren();
     $("battle").hidden = $("loading").hidden = true;
     $("lobby").hidden = false;
     frontEnd?.show(true);
@@ -328,16 +337,22 @@ function resize() {
     canvas.width = Math.floor(w * scale);
     canvas.height = Math.floor(h * scale);
     driver.resize(w, h, scale);
+    // Keep thin strokes on high density phone screens while bounding the
+    // software renderer's memory and its cost on large displays.
+    const ratio = Math.min(Math.max(deviceScale(), Math.min(w,h)<600 ? 2 : 1),
+        Math.sqrt(2_097_152/(w*h)), 4096 / w, 4096 / h);
+    overlay.width = Math.floor(w*ratio);
+    overlay.height = Math.floor(h*ratio);
+    hud.resize(overlay.width, overlay.height, w, h, prefs.scale);
+    panelDirty = true;
 }
 
 async function begin(map, save, duel = false) {
     shutdown(duel);
-    if (duel) {
-        speed = 1;
-        $("speed").textContent = "2.5\u00d7";
-    }
+    if (duel) speed = 1;
     const token = run;
     scenario = map;
+    canvas.setAttribute("aria-label", [map.title, map.opponent, map.difficulty].filter(Boolean).join(" \u00b7 "));
     frontEnd.hide();
     $("loading").hidden = false;
     $("status").textContent = "Loading the game…";
@@ -412,8 +427,12 @@ async function begin(map, save, duel = false) {
         local.postMessage({ scenario: scenario.key, revision: config.revision, resume: resumed, seat:lobby.seat },
             resumed ? [resumed.buffer] : []);
         const gl = new URLSearchParams(location.search).get("renderer") === "gl";
-        const view = await start(canvas, media, root, decoderBridge(module), Boolean(prefs.state.texture_resolution), gl);
+        const [view, panel] = await Promise.all([
+            start(canvas, media, root, decoderBridge(module), Boolean(prefs.state.texture_resolution), gl),
+            frontEnd.hud(overlay),
+        ]);
         if (token !== run) { view.free(); return; }
+        hud = panel;
         driver = view;
         show();
     } catch (e) { if (token === run) failure(e); }
@@ -438,9 +457,8 @@ function pause(value) {
 function setPaused(value) {
     paused = value;
     debt = 0;
-    $("pause").textContent = paused ? "▶" : "Ⅱ";
-    $("pause").setAttribute("aria-label", paused ? "Resume" : "Pause");
-    $("paused").hidden = !paused;
+    canvas.dataset.paused = String(paused);
+    panelDirty = true;
 }
 
 function loop(time, token) {
@@ -476,217 +494,42 @@ function loop(time, token) {
         if (time - hudTime > 90 || needsHud && !shown) {
             hudTime = time;
             if (needsHud) refresh();
-            drawMap();
+            if (active) panelDirty = true;
             graphics();
         }
+        if (active) drawHud(time);
         requestAnimationFrame(t => loop(t, token));
     } catch (e) { failure(e); }
 }
 
-function drawMap() {
-    const rgba = driver.minimap();
-    chart.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer), mini.width, mini.height), 0, 0);
-    const points = driver.viewport();
-    chart.beginPath();
-    for (let i = 0; i < 8; i += 2) chart.lineTo(points[i] * mini.width, points[i + 1] * mini.height);
-    chart.closePath();
-    chart.lineWidth = 1.35;
-    chart.strokeStyle = "#fff6ca";
-    chart.stroke();
-}
-
-function node(tag, text, cl) {
-    const el = document.createElement(tag);
-    if (text !== undefined) el.textContent = text;
-    if (cl) el.className = cl;
-    return el;
-}
-
-function picture(url, cl) {
-    const img = new Image();
-    img.src = url;
-    img.alt = "";
-    if (cl) img.className = cl;
-    return img;
-}
-
-function control(action, name, value) {
-    const b = node("button", name);
-    b.dataset.action = action;
-    b.dataset.value = value || 0;
-    return b;
-}
-
-function describe() {
-    const card = $("selection"), a = state.selected;
-    card.replaceChildren();
-    if (!a) {
-        card.append(node("h3", scenario.title), node("p", scenario.opponent + " · " + scenario.difficulty),
-            node("p", "Select citizens to gather resources or build. Choose the Capitol to train more."));
-        return;
+function drawHud(now) {
+    if (panelDirty) {
+        panelDirty = false;
+        const {controls, units, images} = JSON.parse(hud.sync(frontEnd.ui, driver, paused, lobby.playing, now));
+        const report = JSON.stringify({controls, units});
+        if (overlay.dataset.controls !== report) overlay.dataset.controls = report;
+        for (const name of images) frontEnd.picture(name, hud).catch(error => console.warn("HUD image", name, error));
     }
-    if (a.icon) card.append(picture(a.icon, "portrait"));
-    card.append(node("h3", a.name + (state.count > 1 ? " × " + state.count : "")));
-    const hp = a.hp[1] > 0 ? a.hp[0] + " / " + a.hp[1] + " HP" : "";
-    card.append(node("p", [hp, a.status].filter(Boolean).join(" · "), "status"));
-    if (a.power > 0) card.append(node("p", a.power + " power"));
-    if (a.amount > 0) card.append(node("p", a.amount + " " + (resources[a.resource] || "remaining")));
-    if (a.abilities.garrison_limit) {
-        card.append(node("p", "Garrison " + a.garrisoned + " / " + a.abilities.garrison_limit));
+    const update = hud.frame(driver, now);
+    if (!update) return;
+    refresh();
+    for (const event of JSON.parse(update)) {
+        if (event === "menu") menu();
+        if (event === "disband") action("disband");
+        if (event === "messages") tell(messages.join("\n") || "No messages");
     }
-    if (a.abilities.transport) card.append(node("p", "Cargo " + a.cargo + " / " + a.abilities.capacity));
-    if (a.current) {
-        if (a.building && a.owner === state.local) {
-            const current = control("cancel-current", a.current + " \u00b7 " + a.remaining + "s  \u00d7", a.tech);
-            current.className = "production";
-            current.title = "Cancel current production";
-            card.append(current);
-        } else card.append(node("p", a.current + " \u00b7 " + a.remaining + "s"));
-    }
-    if (a.queue.length) {
-        const list = node("div", undefined, "queued");
-        const byTech = new Map();
-        for (const [id,name] of a.queue) {
-            if (!byTech.has(id)) byTech.set(id, { name, count: 0 });
-            byTech.get(id).count++;
-        }
-        for (const [id, { name, count }] of byTech) {
-            const remove = control("cancel-queued", count + " " + name + "  \u00d7", id);
-            remove.title = "Remove one from the queue. Shift-click to remove up to five.";
-            list.append(remove);
-        }
-        card.append(list);
-    }
-    if (state.cargo.length) {
-        const list = node("div", undefined, "unitline");
-        for (const p of state.cargo) {
-            const b = control("release", "", p.id);
-            const status = p.ready ? p.action : "Orders pending for";
-            b.title = status + " " + p.name + " (" + p.hp.join(" / ") + " HP)";
-            b.disabled = !p.ready;
-            b.setAttribute("aria-label", b.title);
-            b.append(p.icon ? picture(p.icon) : p.name.charAt(0));
-            list.append(b);
-        }
-        card.append(list);
-    }
-    if (state.count > 1) {
-        const list = node("div", undefined, "unitline");
-        for (const [id, name, icon] of state.units) {
-            const b = control("select", "", id);
-            b.title = name;
-            b.append(icon ? picture(icon) : name.charAt(0));
-            list.append(b);
-        }
-        card.append(list);
-    }
-}
-
-function commandButtons() {
-    const panel = $("orders"), a = state.selected;
-    panel.replaceChildren();
-    function badge(button, key) {
-        if (!key || (prefs.state.wasd && "WASDQE".includes(key))) return;
-        button.title += " (" + key + ")";
-        button.append(node("kbd", key));
-    }
-    function prices(cost) {
-        return (cost || []).map((n, i) => n > 0 ? n + " " + resources[i].toLowerCase() : "").filter(Boolean).join(", ");
-    }
-    if (!a || a.owner !== state.local) {
-        panel.append(node("p", a ? "Select one of your own units to issue orders." :
-            "Drag to select a group. Right click to move, gather or attack. Press F1 for controls.", "guide"));
-        return;
-    }
-    for (const item of state.choices) {
-        const button = control("tech", "", item.id);
-        const cost = item.spell ? item.spell.cost + " power" : prices(item.cost);
-        const time = item.spell ? (item.spell.range > 0 ? "Range " + item.spell.range : "") :
-            Math.ceil(item.duration / 1000) + "s";
-        const [done, required] = item.progress || [0, 0];
-        const progress = item.progress && !item.available && required > 0 ? done + "/" + required : "";
-        const condition = progress ? progress + " qualifying buildings or technologies completed"
-            : item.counts ? "Counts toward the next age" : "";
-        button.title = [item.action + " " + item.name, cost, time,
-            condition].filter(Boolean).join(" · ");
-        if (item.cost.some((n, i) => n > state.player.resources[i])) button.classList.add("costly");
-        button.disabled = !item.available;
-        if (item.available) badge(button, item.key);
-        if (item.counts) button.append(node("span", "↑", "advance"));
-        const face = progress ? node("em", progress, "progress") : item.icon ? picture(item.icon) : node("em", "↑");
-        button.append(face, node("span", item.name, "label"));
-        panel.append(button);
-    }
-    const can = a.abilities;
-    for (const item of state.commands) {
-        const button = control(item.action, "", item.value);
-        button.title = [item.hint || item.name, prices(item.cost)].filter(Boolean).join(" \u00b7 ");
-        button.disabled = Boolean(item.disabled);
-        if (item.active) button.classList.add("active");
-        if (item.costly) button.classList.add("costly");
-        badge(button, item.key);
-        button.append(item.icon ? picture(item.icon) : node("em", item.symbol), node("span", item.name, "label"));
-        panel.append(button);
-    }
-    function choose(type, title, options, current) {
-        const label = node("label", title, "tactics");
-        const menu = node("select");
-        menu.setAttribute("aria-label", title);
-        const prompt = new Option(title, "");
-        prompt.disabled = true;
-        menu.append(prompt);
-        for (const [value, text] of options) menu.append(new Option(text, value));
-        menu.value = current == null ? "" : String(current);
-        menu.onchange = () => {
-            if (menu.value) action(type, Number(menu.value));
-            menu.blur();
-            canvas.focus({preventScroll:true});
-            if (current == null) menu.value = "";
-        };
-        label.append(menu);
-        panel.append(label);
-    }
-    if (can.behavior) choose("behavior", "Stance", [[0,"Scout"], [1,"Stand ground"], [2,"Guard"], [5,"Aggressive"]], a.behavior);
-    if (can.formation && state.count > 1) choose("formation", "Formation", [
-        "Short line", "Long line", "Loose line", "Staggered line", "Deep wedge", "Shallow wedge", "Inward circle", "Outward circle"
-    ].map((text,id) => [id,text]));
-
 }
 
 function refresh() {
     state = JSON.parse(driver.hud());
     needsHud = false;
-    const player = state.player;
+    canvas.dataset.state = JSON.stringify(state);
     if (lobby.playing) {
         const {pt, checksum, inputs, local, result} = state;
         canvas.dataset.match = JSON.stringify({pt, checksum, inputs, local, result});
     }
-    $("epoch").textContent = state.epoch;
-    $("clock").textContent = formatTime(state.ms);
-    for (let i = 0; i < 5; i++) stock[i].textContent = player.resources[i];
-    stock[5].textContent = player.population.join("/");
-    $("idle").hidden = state.idle === 0;
-    $("idle").textContent = "Idle · " + state.idle;
-    $("intent").hidden = !state.mode;
-    $("intent").textContent = state.mode + " · Esc to cancel";
+    panelDirty = true;
     canvas.classList.toggle("target", Boolean(state.mode));
-    const hover = state.hover;
-    $("focus").hidden = !hover;
-    if (hover) $("focus").textContent = hover.name + (hover.amount > 0 ? " · " + hover.amount : "");
-    const ui = JSON.stringify([state.selected, state.units, state.count, state.cargo]);
-    if (lastUi !== ui) { lastUi = ui; describe(); }
-    const commands = JSON.stringify([state.selected?.class, state.selected?.owner, state.selected?.built,
-        state.selected?.behavior, state.selected?.locked, state.count, state.intent, state.choices, state.commands,
-        state.choices.map(c => c.cost.some((n, i) => n > player.resources[i]))]);
-    if (commands !== lastCommands) { lastCommands = commands; commandButtons(); }
-    const groups = state.groups.join();
-    if (groups !== previousGroups) {
-        previousGroups = groups;
-        $("groups").replaceChildren();
-        state.groups.forEach((n, i) => {
-            if (n) $("groups").append(control("group", i + " · " + n, i));
-        });
-    }
     const notice = driver.notice();
     if (notice) notify(notice);
     const sound = driver.sound();
@@ -734,7 +577,6 @@ function frontAction(event) {
     }
     if (event.start) {
         speed = event.speed / 2.5;
-        $("speed").textContent = event.speed + "×";
         begin(config.maps.find(m => m.key === event.start));
     }
 }
@@ -793,8 +635,6 @@ function action(key, value = 0, e = {}) {
 }
 
 $("abort").onclick = () => shutdown();
-$("menu").onclick = () => menu();
-$("help").onclick = () => menu("help");
 $("file").onchange = e => {
     const [file] = e.target.files;
     e.target.value = "";
@@ -830,27 +670,26 @@ window.addEventListener("keydown", e => {
         fullscreen();
     }
 }, true);
-$("pause").onclick = () => pause(!paused);
-$("speed").onclick = () => {
-    speed = speed === 4 ? 0.5 : speed * 2;
-    $("speed").textContent = speed + "×";
-};
-$("battle").addEventListener("click", e => {
-    const target = e.target.closest("[data-action]");
-    if (target && driver && state && !settled) action(target.dataset.action, Number(target.dataset.value) || 0, e);
-});
+function modifiers(e) {
+    return Number(e.shiftKey) + 2 * (e.ctrlKey || e.metaKey) + 4 * e.altKey;
+}
 
 function pointer(e, el) {
     const r = el.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
 }
-canvas.oncontextmenu = mini.oncontextmenu = e => e.preventDefault();
-canvas.onpointerdown = e => {
-    if (!state || settled) return;
-    canvas.focus({ preventScroll: true });
-    canvas.setPointerCapture(e.pointerId);
-    const [x, y] = pointer(e, canvas);
-    pressed = prefs.state.right_handed || e.button === 1 ? e.button : 2 - e.button;
+canvas.oncontextmenu = e => e.preventDefault();
+const touches = new Map();
+let single, click;
+
+function down(e, x, y, button) {
+    pressed = button;
+    if (hud.hit(x, y)) {
+        hud.pointer(x, y, pressed, true, modifiers(e));
+        onHud = true;
+        return;
+    }
+    if (hud.close_panel()) panelDirty = true;
     if (pressed === 1) {
         dragFrom = [x, y];
         e.preventDefault();
@@ -858,10 +697,67 @@ canvas.onpointerdown = e => {
         driver.press(x, y, pressed === 2, e.shiftKey, e.ctrlKey);
         needsHud = true;
     }
+}
+
+function cancelPointer() {
+    if (onHud) hud.pointer(-1, -1, pressed, false, 0);
+    else if (driver && pressed === 0 && !state?.intent) driver.action("cancel", 0, false, false);
+    onHud = false;
+    pressed = dragFrom = single = null;
+}
+
+canvas.onpointerdown = e => {
+    if (!state || settled) return;
+    canvas.focus({preventScroll: true});
+    canvas.setPointerCapture(e.pointerId);
+    const [x, y] = pointer(e, canvas);
+    if (e.pointerType === "touch") {
+        e.preventDefault();
+        touches.set(e.pointerId, [x, y]);
+        if (touches.size > 1) cancelPointer();
+        else {
+            single = {x, y, time:e.timeStamp};
+            if (hud.hit(x,y)) hud.pointer(x, y, -1, false, 0);
+            else driver.point(x,y);
+        }
+        return;
+    }
+    const button = prefs.state.right_handed || e.button === 1 ? e.button : 2 - e.button;
+    down(e, x, y, button);
 };
+
+function fingers() {
+    const [[x, y], [u, v]] = touches.values();
+    return [(x + u) / 2, (y + v) / 2, Math.hypot(x - u, y - v)];
+}
+
 canvas.onpointermove = e => {
     if (!state || settled) return;
     const [x, y] = pointer(e, canvas);
+    if (e.pointerType === "touch") {
+        if (!touches.has(e.pointerId)) return;
+        if (touches.size === 2) {
+            const [oldX, oldY, before] = fingers();
+            touches.set(e.pointerId, [x, y]);
+            const [cx, cy, after] = fingers();
+            driver.pan(oldX - cx, oldY - cy);
+            if (before > 5 && after > 5) driver.zoom(cx, cy, Math.log(after / before) / 0.16);
+            panelDirty = true;
+            return;
+        }
+        // The last finger of a pinch cannot select a unit or issue an order.
+        if (!single) return;
+        touches.set(e.pointerId, [x, y]);
+        if (pressed == null) {
+            if (Math.hypot(x - single.x, y - single.y) < 7) return;
+            if (!state.intent || hud.hit(single.x, single.y)) down(e, single.x, single.y, 0);
+        }
+    }
+    if (onHud || pressed == null && hud.hit(x,y)) {
+        hud.pointer(x, y, -1, false, 0);
+        return;
+    }
+    hud.pointer(-1, -1, -1, false, 0);
     if (dragFrom) {
         const grab = prefs.state.grab_scroll / 20;
         driver.pan((dragFrom[0] - x) * grab, (dragFrom[1] - y) * grab);
@@ -870,11 +766,24 @@ canvas.onpointermove = e => {
     driver.point(x, y);
     needsHud = true;
 };
-let click;
 canvas.onpointerup = e => {
     if (!state) return;
-    if (pressed === 0) {
-        const [x, y] = pointer(e, canvas);
+    const [x, y] = pointer(e, canvas);
+    if (e.pointerType === "touch") {
+        touches.delete(e.pointerId);
+        if (!single) return;
+        // Defer the press until we can distinguish a tap, a drag, a long
+        // press (secondary button) or the start of a two-finger gesture.
+        if (pressed == null) {
+            const hold = e.timeStamp - single.time >= 420 && Math.hypot(x-single.x, y-single.y) < 7;
+            down(e, x, y, hold ? 2 : 0);
+        }
+        single = null;
+    }
+    if (onHud) {
+        hud.pointer(x, y, pressed, false, modifiers(e));
+        onHud = false;
+    } else if (pressed === 0) {
         const twice = click && e.timeStamp - click.time < 360 && Math.hypot(click.x - x, click.y - y) < 8;
         driver.release(x, y, e.shiftKey, e.ctrlKey, Boolean(twice));
         click = { x, y, time: e.timeStamp };
@@ -882,25 +791,22 @@ canvas.onpointerup = e => {
     }
     pressed = dragFrom = null;
 };
-canvas.onpointercancel = () => { dragFrom = pressed = null; if (driver) action("cancel"); };
-canvas.onpointerleave = () => { if (driver && !dragFrom) { driver.point(-10000, -10000); needsHud = true; } };
+canvas.onpointercancel = e => {
+    touches.delete(e.pointerId);
+    cancelPointer();
+};
+canvas.onpointerleave = () => {
+    if (driver && !dragFrom) {
+        hud.pointer(-1, -1, -1, false, 0);
+        driver.point(-10000, -10000);
+        needsHud = true;
+    }
+};
 canvas.addEventListener("wheel", e => {
     if (!state) return;
     e.preventDefault();
     driver.zoom(...pointer(e, canvas), -Math.sign(e.deltaY) * prefs.state.mouse_sensitivity / 31);
 }, { passive: false });
-
-function miniAction(e, order) {
-    if (!state) return;
-    const [x, y] = pointer(e, mini);
-    driver.mini(x / mini.clientWidth, y / mini.clientHeight, order, e.shiftKey);
-    needsHud = true;
-}
-mini.onpointerdown = e => {
-    mini.setPointerCapture(e.pointerId);
-    miniAction(e, e.button === 2);
-};
-mini.onpointermove = e => { if (e.buttons === 1) miniAction(e, false); };
 
 const held = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "BracketLeft", "BracketRight"];
 const cameraKeys = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE"];
@@ -916,12 +822,14 @@ window.addEventListener("keydown", e => {
     }
     if (!state || settled || frontEnd?.running || e.target instanceof HTMLSelectElement) return;
     const key = e.code, ctrl = e.ctrlKey || e.metaKey;
+    if (e.key === "Shift" || e.key === "Control" || e.key === "Alt") hud.modifiers(modifiers(e));
     if (!ctrl && !e.altKey && (held.includes(key) || (prefs.state.wasd && cameraKeys.includes(key)))) {
         controls.add(key);
     } else if (e.repeat) {
         if (!controls.has(key) && key !== "Tab" && !/^Key[A-Z]$/.test(key)) return;
     } else if (key === "Escape") {
-        if (driver.has_intent()) action("cancel");
+        if (hud.close_panel()) panelDirty = true;
+        else if (driver.has_intent()) action("cancel");
         else menu();
     } else if (key === "F1") menu("help");
     else if (key === "F10") menu();
@@ -934,17 +842,21 @@ window.addEventListener("keydown", e => {
     } else if (key === "Delete" || key === "Backspace") action("delete", 0, e);
     else if (!lobby.playing && (key === "NumpadAdd" || key === "NumpadSubtract")) {
         speed = Math.max(0.5, Math.min(4, speed * (key === "NumpadAdd" ? 2 : 0.5)));
-        $("speed").textContent = speed + "×";
     } else if (driver.key(key, e.shiftKey, ctrl, e.altKey)) refresh();
     else if (key === "Backquote" && !ctrl && !e.altKey) controls.add(e.shiftKey ? "reverse" : key);
     else return;
     e.preventDefault();
 });
 window.addEventListener("keyup", e => {
+    if (state && !frontEnd.running && ["Shift","Control","Alt"].includes(e.key)) hud.modifiers(modifiers(e));
     controls.delete(e.code);
     if (e.code === "Backquote") controls.delete("reverse");
 });
-window.addEventListener("blur", () => controls.clear());
+window.addEventListener("blur", () => {
+    controls.clear();
+    touches.clear();
+    cancelPointer();
+});
 window.addEventListener("resize", resize);
 document.addEventListener("visibilitychange", () => {
     lastTime = performance.now();

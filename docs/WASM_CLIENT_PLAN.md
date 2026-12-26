@@ -15,16 +15,18 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   unit IDs in player order. The browser can cycle and issue orders even while paused. Both
   views read production and command keys from the game database. Browser events and key
   reservations are handled by the host. [Button tests and sends](../crates/ee_hud/src/buttons.rs),
-  [cargo orders](../crates/ee_hud/src/cargo.rs) and economy prices are shared. Rust produces the
-  list of browser command cards. Parked aircraft participate in keyboard selection at their
+  [cargo orders](../crates/ee_hud/src/cargo.rs) and economy prices are shared. The two clients also use the same
+  [command layout](../crates/ee_game/src/hud/panel_layout.rs). Parked aircraft participate in keyboard selection at their
   base while only flying aircraft are drawn on the map.
 - [ee_web](../crates/ee_web/src/lib.rs) handles projection, selection and WebGPU or
   WebGL 2 rendering. [The browser host](../crates/ee_web/src/ui.rs) runs the same Iced
   Main Menu, Single Player, Random Map, Game Settings, pause, save and multiplayer views
   as desktop, including the UI database,
   fonts and input handlers. It presents those widgets through the desktop pixel tests' renderer.
-  The browser still has a separate in-game HUD. The client decodes game PNGs
-  in a separate worker and upgrades visible materials only on opt-in.
+  The [browser HUD host](../crates/ee_web/src/ui/hud.rs) supplies the active selection, resources,
+  commands and minimap to the desktop [Iced HUD](../crates/ee_game/src/iced_ui/hud.rs).
+  Its form controls and backgrounds determine which clicks reach the map. The browser fetches
+  button art on first use, decodes world textures in a worker and upgrades them on opt-in.
 - Game Setup chooses among 360 EE-SIM starts across four maps, all 15 epochs, three difficulties,
   and Age of AI or Classic. Local saves contain a portable checkpoint
   when the engine can encode it. The browser retains the input sequence as well, so a

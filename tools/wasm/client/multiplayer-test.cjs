@@ -71,9 +71,9 @@ async function main(url, out) {
         for (const [i, c] of clients.entries()) {
             assert.equal((await c.state()).local,i+1);
             await c.p.keyboard.press("KeyH");
-            await c.p.waitForFunction(()=>document.querySelector("#selection").textContent.includes("Capitol"));
+            await iced.match(c.p, "selected.name", "Capitol");
             await c.p.keyboard.press("KeyC");
-            await c.p.waitForFunction(()=>document.querySelector("#stock b").textContent==="750");
+            await iced.match(c.p, "player.resources.0", "^750$");
         }
         console.log("Both seats trained a citizen");
         for (const c of clients) {
@@ -83,7 +83,7 @@ async function main(url, out) {
         }
         await host.at((await host.state()).pt+18);
         await host.p.keyboard.press("F3");
-        await Promise.all(clients.map(c=>c.p.waitForSelector("#paused")));
+        await Promise.all(clients.map(c=>iced.paused(c.p)));
         await host.p.waitForTimeout(600);
         const [a,b] = await Promise.all(clients.map(c=>c.state()));
         assert.equal(a.pt,b.pt);

@@ -3,7 +3,6 @@
 
 pub mod assets;
 pub mod camera;
-mod commands;
 pub mod game;
 pub mod hud;
 mod input;

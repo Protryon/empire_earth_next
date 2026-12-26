@@ -14,12 +14,14 @@ python -I tools/wasm/client.py serve
 Press Alt+Enter or F11 to toggle fullscreen from a menu or during play. Esc leaves fullscreen.
 On touch devices open **Game Settings**, choose **Display: Full Screen**, then press **OK**.
 Fullscreen support depends on the browser. Rotate to landscape to give the menus more room.
-Tap an Iced text field to bring up the phone keyboard.
+Tap a text field to bring up the phone keyboard. In a match, tap to select, drag to select a group
+and hold for half a second to give a right-click order. Use two fingers to pan and pinch to zoom.
+Tap the top-left menu button to pause, save or change settings.
 
 Open [the local game](http://127.0.0.1:8787/). Choose **Single Player**, then **Play Random Map**.
 Pick the map type, starting epoch, difficulty and the computer's AI in Game Setup. Press **Start Game**.
-The title, single-player, setup, settings and pause screens, confirmations, save dialog and file pickers
-use the desktop game's Iced views, layout, art, text and events.
+The title, single-player, setup, settings and pause screens, confirmations, save dialog, file pickers
+and in-game HUD use the desktop game's Iced views, layout, art, text and events.
 The browser plays one human against Age of AI or Classic on four Tiny maps. There are 360 EE-SIM
 openings across 15 epochs and three difficulties. Restarting repeats the initial terrain and seed.
 Other setup parameters are fixed by these saves. The browser runs the simulation locally.
@@ -28,9 +30,10 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 
 - Click or box-select citizens and right-click terrain or resources. Choose a building
   button and left-click to place it. Select the Capitol to train citizens. Hold Shift to
-  train five. Click current production to cancel, or click an entry to remove it from the queue.
-- The age button shows your progress at a Capitol or town center. The gold up arrow on
-  a building or technology means it counts toward the next age. For example, build a
+  train five. Click the portrait to cancel current production. Right-click a training button
+  to remove its last queued order.
+- Hover over the age button at a Capitol or town center to see your progress. Hover over a
+  technology to see whether it counts toward the next age. For example, build a
   settlement and a barracks, then gather food to advance from Prehistoric to Stone Age.
 - Right-click a drop site to return resources. Use Garrison explicitly to add a citizen
   to a building. Right-click a transport to board it. Use Unload to pick a landing point
@@ -51,7 +54,7 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   all idle citizens if your browser reserves Ctrl+Tab. Browser and OS shortcuts can take priority.
 - Ctrl + a digit assigns a group, Shift adds units to that group and Alt adds a saved group to
   the selection. Tap a digit twice to center. Production and unit commands use the database keys
-  shown on their buttons. Delete removes one unit and Shift+Delete removes the selection.
+  shown in the hover help. Delete removes one unit and Shift+Delete removes the selection.
 - Use F1 for controls, F3 to pause and F10 or Esc for the menu. F4 saves in IndexedDB on the
   current browser origin. Shift+F4 loads that quick save with confirmation. Choose **Save Game**
   in the pause menu to create a named save. Camera, selection, follow mode and

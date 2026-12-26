@@ -32,6 +32,7 @@ pub mod mini_map;
 pub(crate) mod mini_map_calls;
 #[cfg(not(test))]
 pub(crate) mod mm_direct;
+pub mod panel_layout;
 pub mod portrait;
 #[cfg(not(test))]
 pub(crate) mod portrait_ffi;

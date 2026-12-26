@@ -58,7 +58,7 @@ async function main(url) {
         mode = "recover";
         parts = 0;
         await iced.start(page);
-        await page.waitForFunction(() => document.querySelector("#epoch").textContent.includes("Prehistoric"));
+        await iced.match(page, "epoch", "Prehistoric");
         assert.deepEqual([parts, maps, programs], [2, 2, 2]);
         assert.deepEqual(failures, []);
         console.log("PASS build change, missing file, corrupt data, bounded retries, offline reset, WASM MIME fallback");
