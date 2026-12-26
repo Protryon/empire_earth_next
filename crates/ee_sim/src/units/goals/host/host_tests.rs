@@ -857,19 +857,19 @@ impl Host for MockHost {
             Some((unit, airplane))
         })
     }
-    fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {
-        self.calls.push(Call::ClearQueue(unit, queue));
+    fn unit_clear_goal_queue(&mut self, unit: u32, queue: RallySlot, _sim_world: &mut crate::World) {
+        self.calls.push(Call::ClearQueue(unit, i64::from(queue.record())));
     }
     fn unit_clear_all_goal_queues(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.calls.push(Call::ClearAllQueues(unit));
     }
-    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64, sim_world: &mut crate::World) {
+    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: RallySlot, sim_world: &mut crate::World) {
         let kind = self.goal_kind(&goal);
         self.goal_release(goal, sim_world);
-        self.calls.push(Call::QueueGoal(unit, kind, queue));
+        self.calls.push(Call::QueueGoal(unit, kind, i64::from(queue.record())));
     }
-    fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64, _sim_world: &mut crate::World) {
-        self.calls.push(Call::QueueTimer(unit, queue, ms));
+    fn unit_queue_timer(&mut self, unit: u32, queue: RallySlot, ms: i32, _sim_world: &mut crate::World) {
+        self.calls.push(Call::QueueTimer(unit, i64::from(queue.record()), i64::from(ms)));
     }
     fn unit_goal_clone(&mut self, unit: u32, _sim_world: &mut crate::World) -> Option<GoalHandle> {
         self.calls.push(Call::GoalStateClone(unit));
@@ -892,8 +892,8 @@ impl Host for MockHost {
     fn unit_air_traffic_type(&mut self, unit: u32, _sim_world: &crate::World) -> i32 {
         self.air_traffic.get(&unit).copied().unwrap_or(0)
     }
-    fn unit_queue_clear(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {
-        self.calls.push(Call::QueueClear(unit, queue));
+    fn unit_queue_clear(&mut self, unit: u32, queue: RallySlot, _sim_world: &mut crate::World) {
+        self.calls.push(Call::QueueClear(unit, i64::from(queue.record())));
     }
     fn unit_clear_air_traffic(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.calls.push(Call::ClearAirTraffic(unit));

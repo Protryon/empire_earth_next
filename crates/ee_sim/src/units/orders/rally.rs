@@ -19,8 +19,64 @@ use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE
 use crate::units::store::EeUnitRecord;
 use ee_data::known;
 
-/// the airport commands' and rally points' timed queues: 60 s
-const QUEUE_TIME_MS: i64 = 60000;
+/// Goal queue in an order, separate from the controller's takeoff and
+/// landing lists. The same slot can have a different role at a navy yard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RallySlot(u8);
+
+impl RallySlot {
+    pub(super) const ACTIVE: Self = Self(0);
+    pub(super) const RALLY: Self = Self(1);
+    pub(super) const NAVY_AIR: Self = Self(2);
+    pub(super) const FIGHTERS: Self = Self(1);
+    pub(super) const BOMBERS: Self = Self(2);
+    pub(super) const OTHER_AIRCRAFT: Self = Self(3);
+    pub(super) const PARATROOPERS: Self = Self(4);
+    const AIRPORT: [Self; 5] = [Self::ACTIVE, Self::FIGHTERS, Self::BOMBERS, Self::OTHER_AIRCRAFT, Self::PARATROOPERS];
+
+    pub fn index(self) -> usize {
+        usize::from(self.0)
+    }
+
+    pub(super) fn record(self) -> u32 {
+        u32::from(self.0)
+    }
+}
+
+/// Unrecognized commands still perform targeting and temporary goal
+/// creation. Dropping them at the message boundary would skip goal IDs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AirportOrder {
+    Assign { slot: RallySlot, restart: bool },
+    All,
+    Drop,
+    Unknown,
+}
+
+impl AirportOrder {
+    fn from_record(command: i32) -> Self {
+        let slot = match command {
+            8 | 14 => RallySlot::FIGHTERS,
+            9 | 13 => RallySlot::BOMBERS,
+            10 | 12 => RallySlot::OTHER_AIRCRAFT,
+            15 => return Self::All,
+            20 => return Self::Drop,
+            _ => return Self::Unknown,
+        };
+        Self::Assign { slot, restart: command >= 12 }
+    }
+
+    fn target(self, id: SavedUnitId) -> AirportTarget {
+        AirportTarget {
+            id,
+            damage_index: if matches!(self, Self::Assign { slot: RallySlot::FIGHTERS, .. }) { 0xc } else { 0 },
+            any_visible: self == Self::All,
+        }
+    }
+}
+
+/// Timed airport orders restart the queue for sixty seconds.
+const QUEUE_TIME_MS: i32 = 60_000;
 
 /// The location goal both bodies make: `new EEUGLocation(GE2DPoint(x, y), true, true, false, 0.0f, false, 0)`.
 fn location_goal(host: &mut impl Host, x: f32, y: f32, sim_world: &mut crate::World) -> Option<GoalHandle> {
@@ -42,13 +98,13 @@ fn take(
     }
 }
 
-fn queue(host: &mut impl Host, unit: u32, goal: Option<GoalHandle>, queue: i64, sim_world: &mut crate::World) {
+fn queue(host: &mut impl Host, unit: u32, goal: Option<GoalHandle>, queue: RallySlot, sim_world: &mut crate::World) {
     if let Some(g) = goal {
         host.unit_queue_goal(unit, g, queue, sim_world);
     }
 }
 
-fn timer(host: &mut impl Host, unit: u32, q: i64, sim_world: &mut crate::World) {
+fn timer(host: &mut impl Host, unit: u32, q: RallySlot, sim_world: &mut crate::World) {
     host.unit_queue_timer(unit, q, QUEUE_TIME_MS, sim_world);
 }
 
@@ -69,6 +125,23 @@ impl AirportTarget {
                 && (order.attackable(self.damage_index) || self.any_visible)
         };
         Some((target, attack))
+    }
+}
+
+#[test]
+fn timed_airport_orders_use_the_same_queues_and_damage_rows_as_direct_orders() {
+    let enemy = SavedUnitId::new(0x0200_0001);
+    for (direct, timed, index, damage) in [(8, 14, 1, 12), (9, 13, 2, 0), (10, 12, 3, 0)] {
+        for (command, restart) in [(direct, false), (timed, true)] {
+            let order = AirportOrder::from_record(command);
+            let AirportOrder::Assign { slot, restart: timer } = order else { panic!("expected single queue") };
+            assert_eq!((slot.index(), timer), (index, restart));
+            let target = order.target(enemy);
+            assert_eq!((target.damage_index, target.any_visible), (damage, false));
+        }
+    }
+    for raw in [i32::MIN, 0, 7, 11, 16, 19, 21, i32::MAX] {
+        assert_eq!(AirportOrder::from_record(raw), AirportOrder::Unknown);
     }
 }
 
@@ -116,11 +189,8 @@ pub fn set_airport_command(
 ) {
     let mut ids = Vec::new();
     let named = target.is_some();
-    let request = target.map(|id| AirportTarget {
-        id,
-        damage_index: if command == 8 || command == 0xe { 0xc } else { 0 },
-        any_visible: command == 0xf,
-    });
+    let order = AirportOrder::from_record(command);
+    let request = target.map(|id| order.target(id));
     let target = host.airport_selection(selection, player, request, &mut ids, sim_world);
     let first = ids.first().copied();
     let mut goal: Option<GoalHandle> = None;
@@ -152,45 +222,42 @@ pub fn set_airport_command(
             }
             let Some(g) = goal.as_ref() else { continue };
             let mut copy = if attack { host.goal_clone(g, sim_world) } else { None };
-            match command {
-                10 | 12 | 9 | 13 | 8 | 14 => {
-                    let q = match command {
-                        10 | 12 => 3,
-                        9 | 13 => 2,
-                        _ => 1,
-                    };
+            match order {
+                AirportOrder::Assign { slot: q, restart } => {
                     if !queued {
                         host.unit_clear_goal_queue(unit, q, sim_world);
                     }
                     let t = take(host, &mut copy, g, sim_world);
                     queue(host, unit, t, q, sim_world);
-                    if command >= 12 {
+                    if restart {
                         timer(host, unit, q, sim_world);
                     }
                 }
-                15 => {
+                AirportOrder::All => {
                     if !queued {
                         host.unit_clear_all_goal_queues(unit, sim_world);
                     }
                     // each queue owns its own goal: the attack copy goes to the first one only
                     let t = take(host, &mut copy, g, sim_world);
-                    queue(host, unit, t, 3, sim_world);
-                    for q in [2, 1, 4] {
+                    queue(host, unit, t, RallySlot::OTHER_AIRCRAFT, sim_world);
+                    for q in [RallySlot::BOMBERS, RallySlot::FIGHTERS, RallySlot::PARATROOPERS] {
                         let c = host.goal_clone(g, sim_world);
                         queue(host, unit, c, q, sim_world);
                     }
-                    for q in [4, 3, 2, 1] {
+                    for q in
+                        [RallySlot::PARATROOPERS, RallySlot::OTHER_AIRCRAFT, RallySlot::BOMBERS, RallySlot::FIGHTERS]
+                    {
                         timer(host, unit, q, sim_world);
                     }
                 }
-                20 => {
+                AirportOrder::Drop => {
                     if !queued {
-                        host.unit_clear_goal_queue(unit, 4, sim_world);
+                        host.unit_clear_goal_queue(unit, RallySlot::PARATROOPERS, sim_world);
                     }
                     let m = location_goal(host, x, y, sim_world);
-                    queue(host, unit, m, 4, sim_world);
+                    queue(host, unit, m, RallySlot::PARATROOPERS, sim_world);
                 }
-                _ => {}
+                AirportOrder::Unknown => {}
             }
             if let Some(c) = copy {
                 host.goal_release(c, sim_world);
@@ -360,7 +427,9 @@ pub fn set_rally_goal(
                     host.unit_clear_all_goal_queues(unit, sim_world);
                 }
                 if listed {
-                    for q in [3, 2, 1, 4] {
+                    for q in
+                        [RallySlot::OTHER_AIRCRAFT, RallySlot::BOMBERS, RallySlot::FIGHTERS, RallySlot::PARATROOPERS]
+                    {
                         clone_into(host, unit, rally.goal.as_ref(), q, sim_world);
                     }
                 }
@@ -369,18 +438,18 @@ pub fn set_rally_goal(
                     host.unit_clear_all_goal_queues(unit, sim_world);
                 }
                 if listed {
-                    for q in [1, 0, 2] {
+                    for q in [RallySlot::RALLY, RallySlot::ACTIVE, RallySlot::NAVY_AIR] {
                         clone_into(host, unit, rally.goal.as_ref(), q, sim_world);
                     }
                 }
             } else if airplane {
                 if !queued {
-                    host.unit_clear_goal_queue(unit, 0, sim_world);
-                    host.unit_clear_goal_queue(unit, 1, sim_world);
+                    host.unit_clear_goal_queue(unit, RallySlot::ACTIVE, sim_world);
+                    host.unit_clear_goal_queue(unit, RallySlot::RALLY, sim_world);
                 }
                 if listed {
-                    clone_into(host, unit, rally.goal.as_ref(), 0, sim_world);
-                    clone_into(host, unit, rally.goal.as_ref(), 1, sim_world);
+                    clone_into(host, unit, rally.goal.as_ref(), RallySlot::ACTIVE, sim_world);
+                    clone_into(host, unit, rally.goal.as_ref(), RallySlot::RALLY, sim_world);
                     let command = host.unit(unit, sim_world).map_or(EEUnitActionID::kActionInvalid, |u| u.command);
                     let action = if command == EEUnitActionID::kActionIdle {
                         EEUnitActionID::kActionTakeoff
@@ -391,10 +460,10 @@ pub fn set_rally_goal(
                 }
             } else {
                 if !queued || rally.clear {
-                    host.unit_clear_goal_queue(unit, 1, sim_world);
+                    host.unit_clear_goal_queue(unit, RallySlot::RALLY, sim_world);
                 }
                 if listed {
-                    clone_into(host, unit, rally.goal.as_ref(), 1, sim_world);
+                    clone_into(host, unit, rally.goal.as_ref(), RallySlot::RALLY, sim_world);
                 }
             }
         }
@@ -415,7 +484,7 @@ pub(super) fn needs_rally_queue(building_type: Option<ClassId>, airplane: bool) 
 }
 
 /// `unit->QueueGoal(goal->Clone(), queue)` (a listed goal that was never made is not queued)
-fn clone_into(host: &mut impl Host, unit: u32, goal: Option<&GoalHandle>, q: i64, sim_world: &mut crate::World) {
+fn clone_into(host: &mut impl Host, unit: u32, goal: Option<&GoalHandle>, q: RallySlot, sim_world: &mut crate::World) {
     if let Some(g) = goal {
         let c = host.goal_clone(g, sim_world);
         queue(host, unit, c, q, sim_world);
@@ -443,16 +512,16 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
     for &unit in &ids {
         let (category, unit_type, airplane) =
             selected(host, unit, sim_world).map_or((None, None, false), |u| (u.category, u.unit_type, u.is_airplane()));
-        let queues: &[i64] = if unit_type == Some(known::unit::B_AIRPORT) {
-            &[0, 1, 2, 3, 4]
+        let queues: &[RallySlot] = if unit_type == Some(known::unit::B_AIRPORT) {
+            &RallySlot::AIRPORT
         } else if matches!(
             category,
             Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
         ) && host.unit_air_traffic_type(unit, sim_world) != 0
         {
-            &[0, 1]
+            &[RallySlot::ACTIVE, RallySlot::RALLY]
         } else if unit_type == Some(known::unit::B_NAVY_YARD) {
-            &[0, 2]
+            &[RallySlot::ACTIVE, RallySlot::NAVY_AIR]
         } else {
             &[]
         };
@@ -463,7 +532,7 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
             host.unit_start_action(unit, EEUnitActionID::kActionAirportOpen, sim_world);
             host.unit_clear_air_traffic(unit, sim_world);
         } else if airplane {
-            host.unit_queue_clear(unit, 1, sim_world);
+            host.unit_queue_clear(unit, RallySlot::RALLY, sim_world);
         }
         host.unit_refresh_goals(unit, sim_world);
     }
@@ -501,7 +570,7 @@ pub fn stop_active_group(host: &mut impl Host, selection: GroupRef, sim_world: &
             continue;
         }
         host.unit_clear_build_targets(unit, sim_world);
-        host.unit_clear_goal_queue(unit, 0, sim_world);
+        host.unit_clear_goal_queue(unit, RallySlot::ACTIVE, sim_world);
         host.unit_clear_goals(unit, sim_world);
         if !airborne(record.command) {
             let spec = EeGoalSpec::Move { point: [record.tile_x as f32, record.tile_y as f32], b1c: false };

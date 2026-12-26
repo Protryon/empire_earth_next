@@ -10,6 +10,7 @@ use crate::ids::RecordedPlayer;
 use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::units::rally::RallySlot;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -138,19 +139,18 @@ pub trait UcbRust {
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
 }
 
-/// The queue a released aircraft's rally goal waits in (by its family): 1 fighters, 2 bombers, 4 paratroopers, 3
-/// else
-fn family_queue(family: FamilyId, paratrooper: bool) -> usize {
+/// Use the same slots when assigning an airport order and releasing a plane.
+fn family_queue(family: FamilyId, paratrooper: bool) -> RallySlot {
     if family == known::family::AIRCRAFT || family == known::family::SPACE_FIGHTER {
-        1
+        RallySlot::FIGHTERS
     } else if family == known::family::BOMBER {
         if paratrooper {
-            4
+            RallySlot::PARATROOPERS
         } else {
-            2
+            RallySlot::BOMBERS
         }
     } else {
-        3
+        RallySlot::OTHER_AIRCRAFT
     }
 }
 
@@ -199,7 +199,9 @@ impl RallyOrder {
     }
 
     pub(super) fn first(world: &crate::World, unit: Option<UnitHandle>) -> Option<Rally> {
-        Self::read(world, unit, (1, 0)).filter(|order| order.goal.is_some()).map(|order| order.rally)
+        Self::read(world, unit, (RallySlot::RALLY.index(), 0))
+            .filter(|order| order.goal.is_some())
+            .map(|order| order.rally)
     }
 }
 
@@ -233,7 +235,7 @@ trait Garrison {
                 }
                 continue;
             }
-            let leave = p.human && self.rally_ready(unit, family_queue(p.family, p.paratrooper));
+            let leave = p.human && self.rally_ready(unit, family_queue(p.family, p.paratrooper).index());
             let id = (leave || p.goal.is_some()).then_some(p.id);
             let refresh = p.goal.is_some() && p.human && !p.detached;
             let rally = if refresh { None } else { self.first_rally(cargo) };
@@ -310,7 +312,9 @@ pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
     #[cfg(test)]
     let rally = if refresh {
         h.clear_orders(cargo, true);
-        h.queued_order(cargo, (1, 0)).filter(|order| order.goal.is_some()).map(|order| order.rally)
+        h.queued_order(cargo, (RallySlot::RALLY.index(), 0))
+            .filter(|order| order.goal.is_some())
+            .map(|order| order.rally)
     } else {
         rally
     };
@@ -432,7 +436,7 @@ impl Exit {
 pub enum ReleaseOrders {
     Own(RallyOrder),
     Return,
-    Rally { queue: usize, goal: Option<GoalId> },
+    Rally { queue: RallySlot, goal: Option<GoalId> },
     Drop(GoalId),
     Takeoff,
 }
@@ -455,7 +459,7 @@ impl ReleaseOrders {
 
     fn read(world: &crate::World, unit: Option<UnitHandle>, cargo: Option<UnitHandle>) -> Self {
         let exit = Exit::read(world, unit);
-        if let Some(order) = RallyOrder::read(world, cargo, (1, 0)) {
+        if let Some(order) = RallyOrder::read(world, cargo, (RallySlot::RALLY.index(), 0)) {
             return Self::Own(order);
         }
         let p =
@@ -471,15 +475,15 @@ impl ReleaseOrders {
             Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
         ) && exit.traffic != 0;
         let queue = if carrier {
-            1
+            RallySlot::RALLY
         } else if exit.unit_type == known::unit::B_NAVY_YARD {
-            2
+            RallySlot::NAVY_AIR
         } else if p.airplane {
             family_queue(p.family, p.paratrooper)
         } else {
-            0
+            RallySlot::ACTIVE
         };
-        let mut goal = if queue == 0 { None } else { first(queue) };
+        let mut goal = if queue == RallySlot::ACTIVE { None } else { first(queue.index()) };
         if !p.human || goal.is_none() {
             if p.goal.is_some() {
                 goal = p.goal;
@@ -628,7 +632,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
                 let copy = copy_goal(h, queued, cargo, &mut position, sim_world);
                 h.queue_goal(cargo, copy, sim_world);
                 i += 1;
-                own_order = next_order(h, cargo, (1, i), sim_world);
+                own_order = next_order(h, cargo, (RallySlot::RALLY.index(), i), sim_world);
             }
         }
         ReleaseOrders::Return => {
@@ -639,8 +643,8 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
         ReleaseOrders::Rally { queue, mut goal } => {
             h.clear_goal_queue(cargo, sim_world);
             let mut i = 0usize;
-            while let Some(rally) = next_order(h, unit, (queue, i), sim_world) {
-                if queue == 4 {
+            while let Some(rally) = next_order(h, unit, (queue.index(), i), sim_world) {
+                if queue == RallySlot::PARATROOPERS {
                     if rally.goal.is_some() {
                         let mut target = [0.0f32; 3];
                         h.read_goal_location(rally.goal, &mut target, sim_world);

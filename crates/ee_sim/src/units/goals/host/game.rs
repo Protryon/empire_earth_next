@@ -727,9 +727,9 @@ impl Host for GameHost<&dyn GameWorld> {
             Some((unit, airplane))
         })
     }
-    fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World) {
-        let index = queue as u32;
-        let actor = crate::units::goals::QueuePass::clear_order(self.owner, unit, index as usize, sim_world);
+    fn unit_clear_goal_queue(&mut self, unit: u32, queue: RallySlot, sim_world: &mut crate::World) {
+        let index = queue.record();
+        let actor = crate::units::goals::QueuePass::clear_order(self.owner, unit, queue.index(), sim_world);
         crate::units::cu_misc::finish_queue_clear(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
             actor,
@@ -744,21 +744,21 @@ impl Host for GameHost<&dyn GameWorld> {
             sim_world,
         );
     }
-    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64, sim_world: &mut crate::World) {
+    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: RallySlot, sim_world: &mut crate::World) {
         crate::units::goals::queue_and_refresh(
             self.owner,
             UnitQueries::order(unit),
-            crate::units::goals::QueueEntry { index: queue as i32 as usize, goal: Some(goal.id()) },
+            crate::units::goals::QueueEntry { index: queue.index(), goal: Some(goal.id()) },
             sim_world,
         )
     }
-    fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64, sim_world: &mut crate::World) {
+    fn unit_queue_timer(&mut self, unit: u32, queue: RallySlot, ms: i32, sim_world: &mut crate::World) {
         use crate::units::{
             goal_obj::GoalMutation,
             goals::{QueueCommand, TimerUpdate},
         };
-        let update = TimerUpdate::Restart { delay: ms as i32 };
-        (unit, QueueCommand::Timer { index: queue as usize, update }).commit_for(self.owner, sim_world);
+        let update = TimerUpdate::Restart { delay: ms };
+        (unit, QueueCommand::Timer { index: queue.index(), update }).commit_for(self.owner, sim_world);
     }
     fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle> {
         // goal_state->Clone()
@@ -780,8 +780,8 @@ impl Host for GameHost<&dyn GameWorld> {
         )
         .unwrap_or(0)
     }
-    fn unit_queue_clear(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World) {
-        crate::units::goals::clear_order_queue(self.owner, unit, queue as usize, sim_world);
+    fn unit_queue_clear(&mut self, unit: u32, queue: RallySlot, sim_world: &mut crate::World) {
+        crate::units::goals::clear_order_queue(self.owner, unit, queue.index(), sim_world);
     }
     fn unit_clear_air_traffic(&mut self, unit: u32, sim_world: &mut crate::World) {
         crate::units::atc::clear_order(self.owner, unit, sim_world);
