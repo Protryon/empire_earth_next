@@ -88,8 +88,9 @@ F3 pauses or resumes both players. Quitting or disconnecting ends the session. T
 ### Desktop Internet lobby
 
 The [play Worker](https://play.eenext.workers.dev/v1/info) also serves the desktop
-[version 1 protocol](../../docs/lobby/openapi.yaml). In a desktop installation, set
-the existing `lobby.server` field of `config.yaml` to the base URL, without `/v1`.
+[version 1 protocol](../../docs/lobby/openapi.yaml). New desktop installations use it automatically.
+Older versions wrote an empty `server`. To switch those installations to Cloudflare, remove the
+`server` key under `lobby` in `config.yaml`, or set it to the base URL below, without `/v1`.
 
 ```yaml
 lobby:
