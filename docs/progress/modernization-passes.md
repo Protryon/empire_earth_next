@@ -571,3 +571,28 @@ players at physics tick 2,712.
 Both profiles linked. Linux passed 10,852 tests with ten ignored.
 Clippy passed on Linux and for the Windows and macOS targets.
 The Chromium worker passed all 17 responses with the new simulation.
+
+### With the browser client and shared HUD
+
+The herd and targeting changes in `842d9e7150` are in `b0fa8e46c8`.
+Comparing those builds kept the new herd placement rule and the
+Classic scripts the same. Six games agreed for 18,516 ticks and
+30,844 decisions. The two late games agreed for another 2,744
+ticks. The editor replay matched on 9,358 lines. All 28 scenarios
+passed.
+
+The shared commands and hotkeys in `e7a55694a1` are in `9cae8e35fd`.
+The simulation and game data are unchanged from `b0fa8e46c8`. The
+workspace now includes `ee_hud`. With the new UI the three
+interface counts are 121, 120 and 103.
+
+Both merges passed the Linux gate, with 10,861 and 10,864 tests
+respectively and ten ignored in each. Both game profiles linked.
+Clippy passed on Linux and for the Windows and macOS targets. All
+eight live tests passed on each merge, including LAN play.
+
+On both builds the 48 browser openings agreed with the desktop
+checksums. Chromium exercised the controls, saved and reloaded
+from IndexedDB and played to the end on WebGPU and WebGL 2.
+A fresh worker resumed a 1,126,447-byte save and agreed through
+tick 742.
