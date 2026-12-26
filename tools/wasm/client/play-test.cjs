@@ -57,6 +57,8 @@ async function main(url, out, ...args) {
         await until("#selection", "Capitol");
         assert.equal(await page.textContent('[data-action="tech"][data-value="1074"] kbd'), "C");
         await page.locator('[data-action="tech"][data-value="1074"] img').evaluate(img => img.decode());
+        assert.equal(await page.locator('[data-action="tech"][data-value="1"]').count(), 1);
+        assert.equal(await page.textContent('[data-value="1"] .progress'), "0/2");
         await press("KeyC");
         await until("#stock span:first-child b", "^750$");
         await click('[data-action="tech"][data-value="1074"]');
@@ -94,6 +96,9 @@ async function main(url, out, ...args) {
         await press("Digit1");
         await until("#selection h3", "^Citizen$");
         assert.equal(await page.textContent('[data-action="tech"][data-value="1069"] kbd'), "E");
+        assert.equal(await page.locator('[data-action="tech"][data-value="1025"]').count(), 0);
+        assert.equal(await page.locator('[data-action="tech"][data-value="1053"]').count(), 0);
+        assert.equal(await page.locator('[data-action="tech"][data-value="1028"] .advance').count(), 1);
         await press("KeyE");
         await until("#intent", "Place House");
         // First citizen stands at 47,52. Place on the open tile at 45,51.

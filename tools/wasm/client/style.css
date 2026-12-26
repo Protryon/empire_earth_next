@@ -82,6 +82,8 @@ footer{align-items:stretch;padding:10px 14px;gap:12px;border-top:1px solid var(-
 #orders kbd{position:absolute;top:2px;right:2px;min-width:15px;padding:2px;color:#f5da9f;background:#0c171fdf;box-shadow:0 0 0 1px #b697614a;font:600 11px/1 system-ui}
 #orders img{display:block;max-height:70%;max-width:100%;object-fit:contain;min-height:0;aspect-ratio:1}
 #orders em{font:normal clamp(18px,2.5vh,29px)/1 Georgia,serif;color:#e5c48b}
+#orders .progress{font:600 17px/1 system-ui;font-variant-numeric:tabular-nums}
+#orders .advance{position:absolute;top:2px;left:2px;font:bold 15px/1 system-ui;color:#f8d58a;text-shadow:0 1px 3px #000,1px 0 4px #000}
 #orders .label{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #selection .production,.queued button{display:block;width:100%;min-height:25px;line-height:1.2;font-size:12px;text-align:left;padding:3px 6px}
 #selection .production{clear:both;color:#e8d4a5;margin-top:5px}
