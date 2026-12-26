@@ -6,6 +6,10 @@ destroying two buildings. The attack order counted slots. The
 [departure roster](results/classic_march_escorts.csv) counted soldiers
 who actually marched.
 
+The [scouting study](CLASSIC_GUARD_SIGHTINGS.md) checks which
+defenders Classic could see at recruitment and which ones these
+groups met in the field.
+
 In 16 Classic mirrors there were 82 territory attacks carrying a
 ranged siege weapon. Of these, 78 had five minutes of play remaining
 and 74 had 15. Twelve maps contributed to the 15-minute comparison.

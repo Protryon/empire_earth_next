@@ -50,6 +50,7 @@ to its own [result tables](results/).
 * [When should Sampsons and their escort stay under tower fire?](CLASSIC_SAMPSONS.md)
 * [How many soldiers can get out of tower fire and join another raid?](CLASSIC_TOWER_RECALL.md)
 * [What should a small army spend on siege and escorts?](CLASSIC_TOWER_BUDGET.md)
+* [Which defenders can Classic see when it buys the escort?](CLASSIC_GUARD_SIGHTINGS.md)
 * [How much of a weapon's damage reaches each target family?](CLASSIC_WEAPON_FACTORS.md)
 * [When should archers fight from behind a wall?](CLASSIC_WALL_POSTS.md)
 * [When should a raid reinforce a siege?](CLASSIC_RAID_REINFORCEMENTS.md)

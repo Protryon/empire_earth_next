@@ -52,7 +52,9 @@ which tower attacks to abandon.
    [Choosing the gun's escort](CLASSIC_TOWER_BUDGET.md#choose-the-escort-from-the-defenders)
    from the defenders' weapons took 159 of 384 mixed positions
    against 141 for the better fixed escort. The test assumes full
-   knowledge of the guard. Check sightings at recruitment time.
+   knowledge of the guard. In [544 battles based on live sightings](CLASSIC_GUARD_SIGHTINGS.md),
+   one map accounted for 89% of the gain from two minutes of memory.
+   Test changes in assignments when the defenders come into view.
 2. **Compare the approaches to two targets.** The port's
    [army](../../data/ai/ageofai/army.lua) uses both visible danger and
    places where the army took more damage than it dealt. Upstream
