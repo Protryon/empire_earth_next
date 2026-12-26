@@ -12,7 +12,7 @@ use ee_base::fs::ResultCode as _;
 /// Class improvements use two signed maxima. Scenario effects read the
 /// old maximum as an unsigned word and use a different conversion on overflow.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub(super) struct StatChange {
+pub struct StatChange {
     pub old: i32,
     pub new: i32,
 }

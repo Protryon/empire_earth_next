@@ -221,7 +221,7 @@ pub trait PlayerHost {
     /// A level edit returns the old and new maximum only when hit points
     /// need a second pass through the unit callbacks.
     #[cfg(test)]
-    fn change_level(&mut self, order: Order, delta: i32) -> Option<(i32, i32)> {
+    fn change_level(&mut self, order: Order, delta: i32) -> Option<super::improvement::StatChange> {
         panic!("unexpected improvement {order:?} {delta}")
     }
     #[cfg(test)]
@@ -241,8 +241,8 @@ pub trait PlayerHost {
         self.live().read(super::player_upgrades::ClassAt(t))
     }
     #[cfg(test)]
-    fn upgrade_values(&mut self, t: ClassId) -> Option<[i32; 4]> {
-        self.live().read(super::player_upgrades::UpgradeStats(t))
+    fn has_upgrade_stats(&mut self, t: ClassId) -> bool {
+        self.live().read(super::player_upgrades::UpgradeStats(t)).is_some()
     }
     #[cfg(test)]
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<ClassId>> {
