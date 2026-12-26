@@ -445,3 +445,34 @@ The first run at 128 batches failed on three saves. At `52aa61cb8e`
 the same twelve tapes ran to the end after reloading there. That is
 one working interval. In a [wider sampling run](ee-sim-native-replay.md#retained-units-at-batch-160)
 129 of 540 points could create a portable checkpoint, up from 81.
+
+## Batches 161 through 180
+
+The [editor](typed-interfaces.md#editor-geography-and-desktop-bounds-batches-161-through-168-and-175-through-177)
+keeps regions and controls together. The [renderer](typed-interfaces.md#texture-filters-and-terrain-geometry-batches-169-through-174)
+halves images without two scratch buffers and emits terrain triangles
+directly. The game and simulation share [cast decisions](typed-operations.md#calamity-decisions-batches-178-through-180).
+The [survey](../idiomatic.md) at `50d05ff978` counted 126 functions with
+three or more plain integer parameters, down from 155. Numeric dispatch
+held at 131.
+
+Both profiles linked after merging batch 160's save fixes and the Classic
+changes. The Linux gate passed 10,812 tests with ten ignored. Clippy
+passed on Linux and for the Windows and macOS targets. With a portable
+reload after 128 advancing batches the merged reader matched all twelve
+input tapes to the end, covering 17,142 ticks.
+
+The comparisons below used `15c3d6ad83` and `c6fe02302c` with the scripts from
+`147a6bf9e0` on each side.
+
+- Six games matched for 18,516 ticks and 30,508 decisions. Two late
+  games agreed for another 2,744 ticks. All 19 AI binding games matched
+  on 24,317,732 events. Ten captures matched on 1,083 digests.
+- All 24 saves loaded in both directions and agreed for 34,284 ticks.
+  Their input tapes matched on 18,516 advancing batches and 12 saves.
+- All 28 scenarios and eight live cases passed. The editor replay agreed
+  on 9,358 lines. Two password LAN games agreed on 1,011 and 1,010 ticks.
+  All 25 lobby images matched. The Internet game passed all 18 stages
+  including transfer and reload of a 251,288-byte save.
+- Of 27 steady views, 26 matched exactly. The later volcano view had a
+  maximum channel difference of seven and passed its crater check.
