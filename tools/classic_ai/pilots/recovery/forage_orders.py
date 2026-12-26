@@ -1,7 +1,6 @@
 """Follow each berry settlement request to its actual foundation and receipts."""
 import argparse
 import csv
-import filecmp
 import json
 from pathlib import Path
 import sys
@@ -14,8 +13,15 @@ def checked_lines(control, observed, seat):
     """The observer may only add these two diagnostics for this player."""
     prefix = tuple(f" p{seat} next next.print classic_lua forage.{label} ".encode()
                    for label in ("drop", "paid"))
-    if not filecmp.cmp(control / "ticks", observed / "ticks", shallow=False):
-        raise ValueError("observer changed simulation ticks")
+    # Replays can overwrite a trace within one filesystem clock tick.
+    # Even a deep filecmp comparison can reuse a cached result in that case.
+    with (control / "ticks").open("rb") as original, (observed / "ticks").open("rb") as replay:
+        while True:
+            chunk = original.read(65536)
+            if chunk != replay.read(65536):
+                raise ValueError("observer changed simulation ticks")
+            if not chunk:
+                break
     with (control / "game.log").open("rb") as original, (observed / "game.log").open("rb") as replay:
         for line in replay:
             header = line.split(b" ", 2)
