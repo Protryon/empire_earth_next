@@ -446,6 +446,15 @@ impl std::fmt::Debug for LobbyService {
     }
 }
 
+/// A concurrently dissolved game has no remaining membership. Preserve
+/// genuine permission and transport errors so the caller can resync.
+fn departure(game: Id, left: Result<(), ClientError>) -> Result<Outcome, ClientError> {
+    match left {
+        Err(e) if e.code() != Some(ProblemCode::NotFound) => Err(e),
+        _ => Ok(Outcome::LeftGame(game)),
+    }
+}
+
 impl LobbyService {
     /// The service for `settings` on `runtime`. `client_version` is the game's version (the `User-Agent` and the
     /// sign-in's `clientVersion`). Without a server (LAN only), or when the client cannot be made (an unreadable
@@ -732,15 +741,15 @@ impl LobbyService {
             LobbyAction::LeaveGame => {
                 live.leaving = Some(Leaving { session: live.session, missed: false });
                 live.run(kind, |client| async move {
-                    client.leave_game(&game).await?;
-                    Ok(Outcome::LeftGame(game))
+                    let left = client.leave_game(&game).await;
+                    departure(game, left)
                 });
             }
             LobbyAction::Dissolve => {
                 live.leaving = Some(Leaving { session: live.session, missed: false });
                 live.run(kind, |client| async move {
-                    client.dissolve_game(&game).await?;
-                    Ok(Outcome::LeftGame(game))
+                    let left = client.dissolve_game(&game).await;
+                    departure(game, left)
                 });
             }
             LobbyAction::Kick { user, ban } => live.run(kind, |client| async move {

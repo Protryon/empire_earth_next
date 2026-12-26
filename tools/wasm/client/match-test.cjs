@@ -83,7 +83,13 @@ async function play({start, active}) {
             if (!trained) throw Error("Did not complete the forward barracks");
         }
         const end = journal.at(-1);
+        const {summary, notices, ...last} = frame;
+        if (!summary) throw Error("Missing desktop score report");
         await turn(14);
+        const {notices: later, ...current} = frame;
+        if (later.length || JSON.stringify(last) !== JSON.stringify(current)) {
+            throw Error("A second read changed the terminal frame or repeated the report");
+        }
         if (end.pt !== frame.pt || end.checksum !== frame.checksum || end.result !== frame.result) {
             throw Error("Simulation ran past the match result");
         }

@@ -81,6 +81,14 @@ fn refused(action: ActionKind) -> LobbyNotice {
     LobbyNotice::Refused { action, problem: unauthorized() }
 }
 
+#[test]
+fn departure_accepts_only_success_or_a_missing_room() {
+    let id = "game_0001".parse::<Id>().unwrap();
+    let failure = |code| Err(ClientError::Problem(ee_lobby_api::Problem::new(code)));
+    assert!(matches!(departure(id.clone(), failure(ProblemCode::NotFound)), Ok(Outcome::LeftGame(game)) if game == id));
+    assert!(departure(id, failure(ProblemCode::Forbidden)).is_err());
+}
+
 fn left() -> Result<Outcome, LobbyProblem> {
     Ok(Outcome::LeftGame("game_0001".parse::<Id>().unwrap()))
 }

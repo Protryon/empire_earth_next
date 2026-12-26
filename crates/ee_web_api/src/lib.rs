@@ -166,7 +166,7 @@ pub struct Abilities {
     pub tower: bool,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Frame {
     #[serde(default)]
     pub shortcuts: Shortcuts,
@@ -203,7 +203,7 @@ pub struct Frame {
     pub save_fallback: Option<String>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Shortcuts {
     pub idle_workers: Vec<u32>,
     pub idle_military: Vec<u32>,

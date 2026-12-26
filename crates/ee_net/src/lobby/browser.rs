@@ -236,7 +236,16 @@ impl LobbyService {
             Err(ProblemKind::Network("Lobby unavailable".into()))
         } else if !(200..300).contains(&status) {
             let error = match serde_json::from_value::<Problem>(body) {
-                Ok(error) => ProblemKind::Refused { code: error.code, detail: error.detail },
+                Ok(error) => {
+                    // A simultaneous host departure may already have dissolved the room.
+                    if status == 404 && error.code == ee_lobby_api::ProblemCode::NotFound {
+                        if let Apply::LeaveGame(id) = &apply {
+                            self.state.leave_game(id);
+                            return;
+                        }
+                    }
+                    ProblemKind::Refused { code: error.code, detail: error.detail }
+                }
                 Err(_) => ProblemKind::Server(format!("Lobby returned HTTP {status}")),
             };
             Err(error)
@@ -299,5 +308,33 @@ impl LobbyService {
         }
         self.state.touch();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ee_lobby_api::ProblemCode;
+
+    #[test]
+    fn stale_departure_clears_the_room_but_a_refusal_preserves_it() {
+        let mut client = LobbyService::default();
+        client.state.enter_game(
+            serde_json::from_value(json!({
+                "game":{"id":"game_0001","name":"Game","host":{"id":"user_host","name":"Host","presence":"in_staging"},
+                        "players":2,"maxPlayers":4,"status":"open","passwordProtected":false},
+                "slots":[], "settings":{}, "revision":1
+            }))
+            .unwrap(),
+        );
+        for code in [ProblemCode::Forbidden, ProblemCode::NotFound] {
+            client.act(Action::LeaveGame);
+            assert_eq!(client.next_request().unwrap()["path"], "games/game_0001/players/me");
+            let problem = Problem::new(code);
+            client.response(problem.status, json!(problem));
+            let refused = code == ProblemCode::Forbidden;
+            assert_eq!(client.state().game_id().is_some(), refused);
+            assert_eq!(client.take_notices().len(), usize::from(refused));
+        }
     }
 }

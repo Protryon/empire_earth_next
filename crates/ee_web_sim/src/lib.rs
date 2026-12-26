@@ -35,6 +35,7 @@ pub type ScoreReport = Box<dyn FnOnce(&mut NativeSession, PlayerId, &str) -> Res
 
 pub struct Game {
     report: Option<ScoreReport>,
+    final_frame: Option<Box<ee_web_api::Frame>>,
     engines: &'static [Entry],
     civilizations: Civilizations,
     models: models::Library,
@@ -101,6 +102,7 @@ impl Game {
         }
         let mut game = Self {
             report: Some(report),
+            final_frame: None,
             models: models::Library::new(&root.join("Models"))?,
             engines,
             civilizations,
@@ -269,6 +271,11 @@ impl Game {
     }
 
     pub fn step(&mut self, mut request: Request) -> Result<Response, String> {
+        // Publishing the desktop scores consumes random draws and updates
+        // the statistics. The last playable frame predates those changes.
+        if let Some(frame) = &self.final_frame {
+            return Ok(Response { frame: (**frame).clone(), ..Default::default() });
+        }
         let mut notes = match (self.duel, request.players) {
             (None, None) => {
                 request.orders.truncate(64);
@@ -299,13 +306,14 @@ impl Game {
                 Err(error) => notes.push(format!("Unable to save: {error}")),
             }
         }
+        response.frame.result = self.result.clone();
+        response.frame.cheats_enabled = self.cheats_enabled();
         if !self.result.is_empty() {
+            self.final_frame = Some(Box::new(response.frame.clone()));
             if let Some(report) = self.report.take() {
                 response.frame.summary = Some(report(&mut self.session, self.viewer, &self.result)?);
             }
         }
-        response.frame.result = self.result.clone();
-        response.frame.cheats_enabled = self.cheats_enabled();
         response.frame.notices = notes;
         Ok(response)
     }
