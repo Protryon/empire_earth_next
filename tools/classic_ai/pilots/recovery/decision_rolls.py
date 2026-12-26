@@ -15,6 +15,7 @@ HOOKS = {"train": ("units.lua", recruit.LINE),
          "standing": ("units.lua", "local function standing(view, memory, um, room, workers)\n"),
          "development": ("civ.lua", "function M.update(view, memory)\n"),
          "allocation": ("econ.lua", "function M.update(view, memory)\n"),
+         "demand": ("econ.lua", "local function split_by_demand(view, memory)\n"),
          "build": ("build.lua", "function M.update(view, memory)\n"),
          "siege": ("militia.lua", "function M.counter_siege(view, memory)\n"),
          "forest": ("resource.lua", "local function safer_tree(view, memory, unit, first, tx, ty)\n"),
@@ -212,8 +213,8 @@ def source(original, seat, name, private=False):
     return data
 
 
-def plan(root, seed, seat, time, a, b, counts, seconds=9000):
-    filename, hook = event(b)
+def plan(root, seed, seat, time, a, b, counts, seconds=9000, *, decision=None):
+    filename, hook = event(b) if decision is None else HOOKS[decision]
     for row in (a, b):
         policy = row["policy"]
         original, files, hashes = template(root, seed, seat, policy, seconds)
