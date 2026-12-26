@@ -64,6 +64,41 @@ class Targeting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "group orders"):
                 contact.source(root, trial, source)
 
+    def test_siege_is_the_only_changed_controller(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            trial = contact.schedule(list(contact.contacts([march()], False)), True, order="pilot")
+            source, script = root/"selected", root/"trial_siege.lua"
+            source.write_bytes(b"siege")
+            script.write_bytes(source.read_bytes())
+            setup = {"seconds": 420, "harness": {script.name: hashlib.sha256(source.read_bytes()).hexdigest()}}
+            (root/"cases.json").write_text(json.dumps([b.record() for b in trial]))
+            (root/"setup.json").write_text(json.dumps(setup))
+            self.assertEqual(contact.source(root, trial, source), dict(seconds=420, harness={}))
+            for file in ("trial_militia.lua", "trial_groups.lua"):
+                (root/file).write_bytes(source.read_bytes())
+                with self.assertRaisesRegex(ValueError, "unexpected pilot"):
+                    contact.source(root, trial, source)
+                (root/file).unlink()
+            script.write_bytes(b"stale")
+            with self.assertRaisesRegex(ValueError, "siege orders"):
+                contact.source(root, trial, source)
+            trial[-1] = contact.replace(trial[-1], order="groups")
+            (root/"cases.json").write_text(json.dumps([b.record() for b in trial]))
+            with self.assertRaisesRegex(ValueError, "different controllers"):
+                contact.source(root, trial, source)
+
+    def test_no_pilot_in_control(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cases = contact.schedule(list(contact.contacts([march()], False)), False)
+            (root/"cases.json").write_text(json.dumps([b.record() for b in cases]))
+            for file in ("trial_siege.lua", "trial_militia.lua", "trial_groups.lua"):
+                setup = {"seconds": 420, "harness": {file: "stale"}}
+                (root/"setup.json").write_text(json.dumps(setup))
+                with self.assertRaisesRegex(ValueError, "unexpected pilot"):
+                    contact.source(root, cases)
+
     def test_walls_are_the_only_change_in_the_pair(self):
         games = list(contact.wall_pair(3, 3, (s.GUN, s.PIKE, s.BOW)))
         self.assertEqual(len(games), 4)
