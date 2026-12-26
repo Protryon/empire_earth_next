@@ -262,6 +262,11 @@ pub(super) fn terrain_color(i: i32) -> GeColor {
     with_terrain(terrain_get(i).expect("a loaded terrain"), |terrain| terrain.members.color)
 }
 
+/// The palette used by both the live terrain and isolated match frames.
+pub(super) fn terrain_colors() -> Vec<[f32; 3]> {
+    (0..terrain_color_count()).filter(|&i| terrain_color_exists(i)).map(terrain_color_at).collect()
+}
+
 /// The terrain colours' count (`EETerrainColorTable::GetCount`).
 pub(super) fn terrain_color_count() -> u32 {
     tables().colors.len() as u32
@@ -501,6 +506,20 @@ fn texture_file(terrain: &EeGameTerrain, n: i32) -> String {
     String::from_utf8_lossy(before_nul(&file)).into_owned()
 }
 
+// The database uses Windows paths even on Unix. The PNG pack uses lowercase stems.
+fn stem(name: &str) -> Option<String> {
+    let file = name.rsplit(['\\', '/']).next()?;
+    Some(std::path::Path::new(file).file_stem()?.to_str()?.to_ascii_lowercase())
+}
+
+/// The streamed renderer requests the same numbered assets as the desktop loader.
+#[cfg(not(test))]
+pub(super) fn terrain_images(t: TerrainIndex) -> Vec<Option<String>> {
+    with_terrain(t, |terrain| {
+        (1..=terrain.fields.texture_count()).rev().map(|n| stem(&texture_file(terrain, n))).collect()
+    })
+}
+
 /// The terrain list shows the first unit button for ambient-only terrain, otherwise texture 1.
 #[cfg_attr(test, allow(dead_code))] // (the editor's calls)
 pub(crate) fn terrain_preview_name(t: TerrainIndex, sim_world: &ee_sim::World) -> Option<String> {
@@ -508,11 +527,6 @@ pub(crate) fn terrain_preview_name(t: TerrainIndex, sim_world: &ee_sim::World) -
 }
 
 fn preview_name(terrain: &EeGameTerrain, sim_world: &ee_sim::World) -> Option<String> {
-    // The shipped database uses Windows paths even on Unix. The PNG pack uses lowercase stems.
-    let stem = |name: &str| {
-        let file = name.rsplit(['\\', '/']).next()?;
-        Some(std::path::Path::new(file).file_stem()?.to_str()?.to_ascii_lowercase())
-    };
     if !terrain.fields.is_ambients_only || terrain.members.unit_classes.is_empty() {
         return stem(&texture_file(terrain, 1));
     }

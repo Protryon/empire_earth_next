@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use crate::renderer::terrain_state::{TerrainTextureSet, TextureSetId};
+use crate::renderer::terrain_state::{TerrainTextureSet, TextureGrid, TextureSetId};
 use crate::renderer::terrain_volume::{tile_rows_in_volume_rows, TileRow};
 use crate::renderer::textures::AnimatedTextureId;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
@@ -64,12 +64,12 @@ impl TextureOrder<'_> {
 
 /// The textures' ranks for [`TextureOrder::Ranked`]: each texture's first appearance over the sets (id order, then
 /// their slots in order) and then the space cliff textures, from 0.
-pub fn texture_ranks(
-    sets: &[Option<TerrainTextureSet>],
-    cliffs: &[Option<AnimatedTextureId>],
-) -> HashMap<AnimatedTextureId, u32> {
+pub fn texture_ranks<T: Copy + Eq + std::hash::Hash>(
+    sets: &[Option<TextureGrid<T>>],
+    cliffs: &[Option<T>],
+) -> HashMap<T, u32> {
     let mut ranks = HashMap::new();
-    for &texture in sets.iter().flatten().flat_map(TerrainTextureSet::columns).chain(cliffs).flatten() {
+    for &texture in sets.iter().flatten().flat_map(TextureGrid::columns).chain(cliffs).flatten() {
         let next = ranks.len() as u32;
         ranks.entry(texture).or_insert(next);
     }
@@ -260,15 +260,122 @@ impl Quad {
 
 /// One texture layer of a tile (`GETMTileLayer`).
 #[derive(Clone, Copy, Default)]
-struct Layer {
+struct Layer<T> {
     is_used: bool,
     /// the ground's set of textures (None: the edge of a cliff, which has a texture of its own)
     texture_set: Option<TextureSetId>,
-    texture: Option<AnimatedTextureId>,
+    texture: T,
+}
+
+/// Blend the four surrounding tiles using the renderer's actual column order,
+/// layer priority and per-corner opacity. A streamed frame can use compact
+/// material indices here before its GPU textures are resident.
+pub fn tile_layers<T: Copy + Default + Eq>(
+    view: GeTerrainView<'_>,
+    [x, y]: [i32; 2],
+    space: bool,
+    cliff: T,
+    texture: impl Fn(TextureSetId) -> T,
+    rank: impl Fn(T) -> u64,
+) -> [Option<(T, [f32; 4])>; 4] {
+    let valid = |x: i32, y: i32| view.is_valid_tile(x as u32, y as u32);
+    let tile = |x: i32, y: i32| view.tile(x as u32, y as u32);
+    let mut result = [None; 4];
+    let mut layers = [Layer::default(); 4];
+    let mut best = None;
+    for layer in 0..4 {
+        let (cx, cy) = (x.wrapping_add(CORNER_TILES[layer].0), y.wrapping_add(CORNER_TILES[layer].1));
+        if valid(cx, cy) {
+            layers[layer].texture_set = Some(TextureSetId(u32::from(tile(cx, cy).texture_set_id)));
+            if space {
+                for (nx, ny) in CORNER_NEIGHBOURS[layer] {
+                    if layers[layer].texture_set.is_none() {
+                        break;
+                    }
+                    let (nx, ny) = (x.wrapping_add(nx), y.wrapping_add(ny));
+                    if valid(nx, ny) && tile(nx, ny).water_info & SHORELINE_MASK != 0 {
+                        layers[layer].texture_set = None;
+                        layers[layer].texture = cliff;
+                    }
+                }
+            }
+            if layers[layer].texture_set == layers[0].texture_set && layer != 0 {
+                layers[layer].is_used = false;
+                layers[layer].texture = layers[0].texture;
+            } else {
+                layers[layer].is_used = true;
+                if let Some(set) = layers[layer].texture_set {
+                    layers[layer].texture = texture(set);
+                }
+                let key = rank(layers[layer].texture);
+                if best.is_none_or(|best: usize| key < rank(layers[best].texture)) {
+                    best = Some(layer);
+                }
+            }
+        } else {
+            layers[layer].is_used = false;
+        }
+    }
+    for layer in 0..4 {
+        if !layers[layer].is_used {
+            continue;
+        }
+        let mut alpha = [0.; 4];
+        if best == Some(layer) {
+            alpha = [1.0; 4];
+            for k in 0..4 {
+                if layer < k && layers[k].texture == layers[layer].texture {
+                    layers[k].is_used = false;
+                }
+            }
+        } else {
+            for k in 0..layer {
+                alpha[k] = 0.0;
+            }
+            alpha[layer] = 1.0;
+            for k in layer + 1..4 {
+                if layers[k].texture == layers[layer].texture {
+                    layers[k].is_used = false;
+                    alpha[k] = 1.0;
+                } else {
+                    alpha[k] = 0.0;
+                }
+            }
+        }
+        result[layer] = Some((layers[layer].texture, alpha));
+    }
+    result
+}
+
+/// The animation grid repeats at the same phase on all renderers.
+pub fn water_phase(indices: &[u32], [x, y]: [i32; 2]) -> u32 {
+    let index = ((x % WATER_GRID) * WATER_GRID + y % WATER_GRID) as usize;
+    indices.get(index).copied().unwrap_or(0)
+}
+
+/// The four shore bits are ordered by the engine's corner indices.
+pub fn water_alpha(water_info: u8) -> [f32; 4] {
+    [8, 4, 2, 16].map(|bit| if water_info & bit != 0 { 0.0 } else { 0.5 })
 }
 
 /// A strip of the map's edge: its first and its last tile.
 type Strip = [(i32, i32); 2];
+
+/// The triangles inside the playable diamond. Side edges take priority at a corner.
+pub fn tile_triangles(left: bool, top: bool, right: bool, bottom: bool) -> &'static [[usize; 3]] {
+    if right {
+        &[[2, 1, 3]]
+    } else if left {
+        &[[1, 0, 3]]
+    } else {
+        match (top, bottom) {
+            (false, false) => &[[2, 1, 0], [2, 0, 3]],
+            (false, true) => &[[2, 1, 0]],
+            (true, false) => &[[2, 0, 3]],
+            (true, true) => &[],
+        }
+    }
+}
 
 /// The strips of the map's edges that were seen this frame.
 #[derive(Clone, Copy, Default)]
@@ -330,18 +437,12 @@ impl GeVisibleInput<'_> {
     /// `AddTilePolys` and `AddWaterPolys` clip the same triangles for every
     /// layer. The side edges take priority at a corner.
     fn triangles(&self, [x, y]: [i32; 2]) -> &'static [[usize; 3]] {
-        if self.is_right_edge_tile(x, y) {
-            &[[2, 1, 3]]
-        } else if self.is_left_edge_tile(x, y) {
-            &[[1, 0, 3]]
-        } else {
-            match (self.is_top_edge_tile(x, y), self.is_bottom_edge_tile(x, y)) {
-                (false, false) => &[[2, 1, 0], [2, 0, 3]],
-                (false, true) => &[[2, 1, 0]],
-                (true, false) => &[[2, 0, 3]],
-                (true, true) => &[],
-            }
-        }
+        tile_triangles(
+            self.is_left_edge_tile(x, y),
+            self.is_top_edge_tile(x, y),
+            self.is_right_edge_tile(x, y),
+            self.is_bottom_edge_tile(x, y),
+        )
     }
 
     fn set_texture(&self, id: TextureSetId, tile: [i32; 2]) -> Option<AnimatedTextureId> {
@@ -805,9 +906,7 @@ pub(super) fn build_visible_plan(
             ];
             quad.uv = [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
             let triangles = b.mesh.triangles([x, y]);
-            let mut layer_count = 4;
             if input.space_tile_count != 0 && b.mesh.is_space_tile(x, y) {
-                layer_count = 0;
                 quad.alpha = [-1.0; 4];
                 quad.emit(triangles, 0, &mut b.plan.terrain_polygons, TerrainVertex::Point);
                 let water_info = b.mesh.tile(x, y).water_info;
@@ -825,70 +924,20 @@ pub(super) fn build_visible_plan(
                         b.add_cliff_polys([x, y], &shore.cliff_offsets, material);
                     }
                 }
-            }
-            let mut layers = [Layer::default(); 4];
-            let mut best = None;
-            for layer in 0..layer_count {
-                let (cx, cy) = (x.wrapping_add(CORNER_TILES[layer].0), y.wrapping_add(CORNER_TILES[layer].1));
-                if b.mesh.is_valid_tile(cx, cy) {
-                    layers[layer].texture_set = Some(TextureSetId(u32::from(b.mesh.tile(cx, cy).texture_set_id)));
-                    if input.space_tile_count != 0 {
-                        for (nx, ny) in CORNER_NEIGHBOURS[layer] {
-                            if layers[layer].texture_set.is_none() {
-                                break;
-                            }
-                            let (nx, ny) = (x.wrapping_add(nx), y.wrapping_add(ny));
-                            if b.mesh.is_valid_tile(nx, ny) && b.mesh.tile(nx, ny).water_info & SHORELINE_MASK != 0 {
-                                layers[layer].texture_set = None;
-                                layers[layer].texture = cliffs.get(12).copied().flatten();
-                            }
-                        }
-                    }
-                    if layers[layer].texture_set == layers[0].texture_set && layer != 0 {
-                        layers[layer].is_used = false;
-                        layers[layer].texture = layers[0].texture;
-                    } else {
-                        layers[layer].is_used = true;
-                        if let Some(set) = layers[layer].texture_set {
-                            layers[layer].texture = b.mesh.set_texture(set, [x, y]);
-                        }
-                        let order = input.order;
-                        let key = order.key(layers[layer].texture);
-                        if best.is_none_or(|best: usize| key < order.key(layers[best].texture)) {
-                            best = Some(layer);
-                        }
-                    }
-                } else {
-                    layers[layer].is_used = false;
+            } else {
+                let layers = tile_layers(
+                    input.view,
+                    [x, y],
+                    input.space_tile_count != 0,
+                    cliffs.get(12).copied().flatten(),
+                    |set| input.set_texture(set, [x, y]),
+                    |texture| input.order.key(texture),
+                );
+                for (texture, alpha) in layers.into_iter().flatten() {
+                    let material = b.material_of(texture);
+                    quad.alpha = alpha;
+                    quad.emit(triangles, material, &mut b.plan.terrain_polygons, TerrainVertex::Point);
                 }
-            }
-            for layer in 0..layer_count {
-                if !layers[layer].is_used {
-                    continue;
-                }
-                let material = b.material_of(layers[layer].texture);
-                if best == Some(layer) {
-                    quad.alpha = [1.0; 4];
-                    for k in 0..4 {
-                        if layer < k && layers[k].texture == layers[layer].texture {
-                            layers[k].is_used = false;
-                        }
-                    }
-                } else {
-                    for k in 0..layer {
-                        quad.alpha[k] = 0.0;
-                    }
-                    quad.alpha[layer] = 1.0;
-                    for k in layer + 1..4 {
-                        if layers[k].texture == layers[layer].texture {
-                            layers[k].is_used = false;
-                            quad.alpha[k] = 1.0;
-                        } else {
-                            quad.alpha[k] = 0.0;
-                        }
-                    }
-                }
-                quad.emit(triangles, material, &mut b.plan.terrain_polygons, TerrainVertex::Point);
             }
             if input.space_tile_count == 0 {
                 track_edges(&mut track, b.mesh, x, y);
@@ -905,12 +954,8 @@ pub(super) fn build_visible_plan(
             b.see_water(ax.wrapping_add(1), ay.wrapping_add(1));
             quad.uv = [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
             let water_info = b.mesh.tile(x, y).water_info;
-            quad.alpha[2] = if water_info & 2 != 0 { 0.0 } else { 0.5 };
-            quad.alpha[1] = if water_info & 4 != 0 { 0.0 } else { 0.5 };
-            quad.alpha[0] = if water_info & 8 != 0 { 0.0 } else { 0.5 };
-            quad.alpha[3] = if water_info & 16 != 0 { 0.0 } else { 0.5 };
-            let index = ((x % WATER_GRID) * WATER_GRID + y % WATER_GRID) as usize;
-            let material = input.water_texture_indices.get(index).copied().unwrap_or(0);
+            quad.alpha = water_alpha(water_info);
+            let material = water_phase(input.water_texture_indices, [x, y]);
             quad.emit(triangles, material, &mut b.plan.water_polygons, std::convert::identity);
             x += 1;
         }

@@ -12,8 +12,10 @@ fn line(list: ValueList, selection: usize) -> i32 {
 }
 
 fn preferences(state: &InitialState) -> Value {
+    let resolution = ee_game::menu::settings::texture_resolution_of_line(state.texture_resolution as u32).unwrap_or(0);
     json!({
         "state":state,
+        "resolution":resolution,
         "brightness":line(ValueList::Brightness,state.brightness),
         "render":line(ValueList::RenderResolution,state.render_resolution),
         "scale":line(ValueList::UiScale,state.ui_scale),
@@ -23,10 +25,7 @@ fn preferences(state: &InitialState) -> Value {
 }
 
 pub(super) fn texts(state: InitialState) -> Texts {
-    let mut texts = Texts::from_strings(super::language::text, state);
-    // The browser catalog contains two texture tiers.
-    texts.texture_resolutions.remove(1);
-    texts
+    Texts::from_strings(super::language::text, state)
 }
 
 fn defaults() -> InitialState {
@@ -48,7 +47,10 @@ impl BrowserUi {
             sound_volume: if sound { 100 } else { 0 },
             ..defaults()
         });
-        state.texture_resolution = state.texture_resolution.min(1);
+        // Original and 4x used to be stored by index (0 and 1).
+        // New records carry the desktop value (0, 2 or 4).
+        let saved = if state.texture_resolution == 1 { 4 } else { state.texture_resolution as i32 };
+        state.texture_resolution = ee_game::menu::settings::texture_resolution_line(saved) as usize;
         state.brightness = state.brightness.min(6);
         state.output_device = 0;
         state.ui_scale = state.ui_scale.min(7);

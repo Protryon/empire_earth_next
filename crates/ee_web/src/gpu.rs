@@ -57,7 +57,12 @@ impl Gpu {
     pub fn image(&self, width: u32, height: u32, rgba: &[u8]) -> Image {
         self.pass.image(width, height, rgba)
     }
-    pub fn draw<'a>(&mut self, list: &DrawList, image: impl FnMut(&str) -> Option<&'a Image>) -> Result<bool, JsValue> {
+    pub fn draw<'a>(
+        &mut self,
+        list: &DrawList,
+        sampling: ee_base::texture::TerrainSampler,
+        image: impl FnMut(&str) -> Option<&'a Image>,
+    ) -> Result<bool, JsValue> {
         let frame = match self.surface.get_current_texture() {
             Ok(f) => f,
             Err(w::SurfaceError::Lost | w::SurfaceError::Outdated) => {
@@ -68,7 +73,7 @@ impl Gpu {
             Err(e) => return Err(e.to_string().into()),
         };
         let view = frame.texture.create_view(&Default::default());
-        self.pass.draw(&view, list, image);
+        self.pass.draw(&view, list, sampling, image);
         frame.present();
         Ok(true)
     }

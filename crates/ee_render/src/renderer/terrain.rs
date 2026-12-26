@@ -377,32 +377,7 @@ pub struct LineDraw {
 /// Maximum number of line segments per grid-line / 3D-polyline draw (matches DX7's 0x4b0 = 1200 line cap).
 pub const MAX_GRID_LINES: usize = 0x4b0;
 
-/// How the terrain's textures are sampled: clamped, linear, MIP levels by point or linearly, anisotropic (the
-/// texture filtering setting), the MIP bias.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TerrainSampler {
-    pub mip_linear: bool,
-    pub anisotropy: u16,
-    pub lod_bias: f32,
-}
-
-impl Default for TerrainSampler {
-    fn default() -> Self {
-        TerrainSampler { mip_linear: false, anisotropy: 1, lod_bias: -1.0 }
-    }
-}
-
-impl TerrainSampler {
-    /// The terrain textures' sampling (`EETerrainTable::LoadTexture`: MIP point, or linear when `trilinear`; bias
-    /// -1) under the texture filtering setting (1: MIP linear; 2: and anisotropic, 8).
-    pub fn for_settings(trilinear: bool, filtering: u32) -> TerrainSampler {
-        TerrainSampler {
-            mip_linear: trilinear || filtering >= 1,
-            anisotropy: if filtering >= 2 { 8 } else { 1 },
-            lod_bias: -1.0,
-        }
-    }
-}
+pub use ee_base::texture::TerrainSampler;
 
 /// The linear fog over the view's depth (`SceneFog`): from `start` to `end`, towards `color` (bytes, as the device
 /// got it).

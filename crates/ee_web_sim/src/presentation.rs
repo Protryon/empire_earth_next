@@ -10,20 +10,6 @@ use ee_sim::{
 use ee_web_api::{Abilities, Actor, Frame, Response, Seat, Terrain};
 use std::collections::BTreeMap;
 
-fn terrain(world: &World) -> Terrain {
-    let map = world.map().expect("skirmish terrain");
-    let side = map.size();
-    let mut data = Terrain { side: side as u32, ..Default::default() };
-    for y in 0..side {
-        for x in 0..side {
-            let tile = map.tile(x, y);
-            data.height.push(tile.map_or(0., |t| t.height()));
-            data.ground.push(tile.map_or(-1, |t| t.terrain_type().raw() as i16));
-        }
-    }
-    data
-}
-
 fn seats(world: &World, local: PlayerId) -> Vec<Seat> {
     let viewer = world.player(local);
     (1..PlayerId::MAX_SLOTS)
@@ -261,10 +247,10 @@ fn frame(world: &World, local: PlayerId) -> Frame {
     }
 }
 
-pub(super) fn snapshot(session: &NativeSession, local: PlayerId, full: bool) -> Response {
+pub(super) fn snapshot(session: &NativeSession, local: PlayerId, terrain: Option<fn(&World) -> Terrain>) -> Response {
     let sample = session.sample();
     let mut reply = session.inspect(|world| Response {
-        terrain: full.then(|| terrain(world)),
+        terrain: terrain.map(|read| read(world)),
         frame: frame(world, local),
         models: Vec::new(),
     });

@@ -63,20 +63,7 @@ impl Image {
     /// The next MIP level: half the size each way (at least 1), filtered as the classic textures' MIP levels were
     /// made (`DX7Surface::Copy32BitWithFilter`: each texel the bilinear sample at its centre, rounded to even).
     pub fn half(&self) -> Image {
-        use crate::renderer::filter::{filter_rgba, Rect};
-        let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        // PNG channels already arrive in the order the filter needs.
-        let source = self.rgba.as_chunks::<4>().0;
-        let mut rgba = vec![0; width as usize * height as usize * 4];
-        let pixels = rgba.as_chunks_mut::<4>().0;
-        filter_rgba(
-            Rect::from_size([self.width, self.height]),
-            Rect::from_size([width, height]),
-            self.width,
-            width,
-            |i| source[i as usize],
-            |i, v| pixels[i as usize] = v,
-        );
+        let (width, height, rgba) = ee_base::texture::half_rgba(self.width, self.height, &self.rgba);
         Image { width, height, rgba }
     }
 }

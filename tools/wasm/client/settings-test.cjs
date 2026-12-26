@@ -16,7 +16,7 @@ async function main(url, out, ...args) {
     try {
         await p.goto(url + "?renderer=gl");
         await click("game_settings");
-        await iced.choose(p,"texture_resolution",1,"Textures: 4x Upscale");
+        await iced.choose(p,"texture_resolution",2,"Textures: 4x Upscale");
         await click("cancel");
         await iced.widget(p,"single_player");
         assert.equal(await prefs(),null);
@@ -31,8 +31,21 @@ async function main(url, out, ...args) {
         await click("ok");
         await iced.widget(p,"single_player");
         assert.equal("wasd" in await prefs(),false);
+        // Upgrade a preference written before the middle line was restored.
+        await p.evaluate(() => {
+            const old = JSON.parse(localStorage.getItem("ee.settings"));
+            localStorage.setItem("ee.settings",JSON.stringify({...old, texture_resolution:1}));
+        });
         await p.reload();
         await click("game_settings");
+        await iced.widget(p,"texture_resolution","Textures: 4x Upscale");
+        await iced.choose(p,"texture_resolution",1,"Textures: 2x Upscale");
+        await click("ok");
+        await iced.widget(p,"single_player");
+        assert.equal((await prefs()).texture_resolution,2);
+        await p.reload();
+        await click("game_settings");
+        await iced.widget(p,"texture_resolution","Textures: 2x Upscale");
         await click("interface_tab");
         await iced.widget(p,"language","English");
         await click("restore_defaults");
@@ -48,6 +61,7 @@ async function main(url, out, ...args) {
         await click("ok");
         await iced.widget(p,"single_player");
         const config = await prefs();
+        assert.equal(config.texture_resolution,0);
         assert.equal(config.autosave_minutes,1);
         assert.equal(config.autosave_count,1);
         assert.deepEqual(errors,[]);

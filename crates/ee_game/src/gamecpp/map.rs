@@ -445,7 +445,6 @@ pub fn map_dump(
 /// EEMap::RegisterTerrainSets: every terrain's texture set and every terrain type's colour set registered with the
 /// terrain mesh, then the water state and the colour table.
 fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainRender) {
-    let mut colors: Vec<[f32; 3]> = Vec::new();
     let mut water_set = TextureSetId(0);
     let terrains = db_media::terrains_len();
     for i in 0..terrains {
@@ -477,12 +476,6 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
             kind.color_set_id = set;
         }
     });
-    let count = db_media::terrain_color_count();
-    for c in 0..count {
-        if db_media::terrain_color_exists(c) {
-            colors.push(db_media::terrain_color_at(c));
-        }
-    }
     if let Some(water) = db_media::terrain_get(water_set.0 as i32) {
         let record = crate::gamecpp::records::terrain_record(water);
         let color_set = terrain_type_color_set(record.color_type);
@@ -490,7 +483,7 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
         let level = -(map.rts.f1955f4 * (record.water_depth as f64 as f32));
         render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
     }
-    map.terrain.set_color_table(&colors);
+    map.terrain.set_color_table(&db_media::terrain_colors());
 }
 
 // ---- the save's compound operations (EEMapSaveOperation)

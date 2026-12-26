@@ -179,7 +179,7 @@ mod tests {
     use super::*;
     #[test]
     fn zoom_out_preference_limits_wheel_and_restored_zoom() {
-        let terrain = Terrain { side: 32, ground: vec![0; 1024], height: vec![0.; 1024] };
+        let terrain = Terrain { side: 32, ground: vec![0; 1024], height: vec![0.; 1024], ..Default::default() };
         let mut c = Camera::default();
         for percent in [100, 200, 300] {
             c.maximum_zoom_out(percent);
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn projection_and_picking_agree_for_each_zoom_mode() {
-        let terrain = Terrain { side: 32, ground: vec![0; 1024], height: vec![0.25; 1024] };
+        let terrain = Terrain { side: 32, ground: vec![0; 1024], height: vec![0.25; 1024], ..Default::default() };
         let mut c = Camera::default();
         c.set_zoom(152.);
         c.jump(&terrain, [15., 18.]);
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn pointer_stays_on_the_same_tile_through_zoom_and_rotation() {
-        let terrain = Terrain { side: 32, ground: vec![0; 1024], height: vec![0.25; 1024] };
+        let terrain = Terrain { side: 32, ground: vec![0; 1024], height: vec![0.25; 1024], ..Default::default() };
         let mut c = Camera::default();
         c.jump(&terrain, [15., 18.]);
         for _ in 0..8 {

@@ -16,6 +16,8 @@ use ee_sim::{ids::LobbySeat, World};
 use ee_web_sim::{Civilizations, Game};
 use std::path::Path;
 
+mod terrain;
+
 /// Initialize the same host slots as the desktop server, without requiring
 /// a socket or a connection request just to open a random map.
 fn single_player(world: &mut World) {
@@ -231,6 +233,7 @@ pub fn open(
         },
         ee_web_sim::Host {
             interface: crate::iced_ui::worker::interface(cell, seat.is_some()),
+            terrain: terrain::snapshot,
             civilizations: match_civilizations,
             diplomacy: crate::iced_ui::worker::diplomacy,
         },

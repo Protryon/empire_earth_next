@@ -16,7 +16,21 @@ pub struct Ping {
     pub attack: bool,
 }
 
+/// Values resolved by the same graphics controls for both hosts.
+pub struct Graphics {
+    pub sampling: ee_base::texture::TerrainSampler,
+    pub shadows: bool,
+    pub unit_lighting: bool,
+}
+
+impl Graphics {
+    pub fn new(filtering: u32, trilinear: bool, shadows: bool, unit_lighting: bool) -> Self {
+        Self { sampling: ee_base::texture::TerrainSampler::for_settings(trilinear, filtering), shadows, unit_lighting }
+    }
+}
+
 pub struct Game {
+    pub graphics: Graphics,
     pub assets: std::rc::Rc<Assets>,
     pub meshes: HashMap<String, Mesh>,
     pub terrain: Terrain,
@@ -49,6 +63,7 @@ impl Game {
     pub fn new(assets: Assets) -> Self {
         Self {
             assets: std::rc::Rc::new(assets),
+            graphics: Graphics::new(2, true, true, true),
             meshes: HashMap::new(),
             terrain: Terrain::default(),
             frame: Frame::default(),
@@ -93,6 +108,9 @@ impl Game {
         assets::unpack(reply.models, bytes, &mut self.meshes)?;
         let start = self.terrain.side == 0;
         if let Some(terrain) = reply.terrain {
+            if terrain.surfaces.iter().any(|s| s.corners.iter().any(|&n| n > 3)) {
+                return Err("Invalid terrain triangle");
+            }
             self.terrain = terrain;
         }
         if reply.frame.visibility.len() != self.terrain.ground.len()

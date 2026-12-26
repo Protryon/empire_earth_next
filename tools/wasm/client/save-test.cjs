@@ -11,7 +11,7 @@ async function main(url, ...args) {
             const first = window.connectSimulation();
             const settings = await fixture();
             await first.send({start:settings});
-            const start = await first.step({ ticks: 128, orders: [
+            const start = await first.step({ map:true, ticks: 128, orders: [
                 { kind: "move", units: [16777217], at: [40, 44] },
                 { kind: "research", units: [16777216], tech: 1074 },
                 { kind: "build", units: [16777220], tech: 1069, at: [45, 51] },
@@ -27,7 +27,13 @@ async function main(url, ...args) {
             const second = window.connectSimulation();
             if (start.frame.save_fallback) throw Error(start.frame.save_fallback);
             await second.send({start:settings, resume:checkpointOnly(start.checkpoint).save});
-            after.push(sample((await second.step({ map: true })).frame));
+            const loaded = await second.step({map:true});
+            // A checkpoint must keep the real texture sets and point colors,
+            // including the terrain in the fog outside the camera's view.
+            if (JSON.stringify(start.terrain) !== JSON.stringify(loaded.terrain)) {
+                throw Error("Terrain materials changed on restore");
+            }
+            after.push(sample(loaded.frame));
             for (const command of commands) after.push(sample((await second.step(command)).frame));
             second.stop();
             return { before, after, size: start.checkpoint.byteLength };

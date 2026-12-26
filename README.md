@@ -23,7 +23,8 @@ in-game controls. On a phone, rotate to landscape for more room.
 - **Go fullscreen** with Alt+Enter or select **Display: Full Screen** in **Game Settings**.
   Esc leaves fullscreen. F11 toggles fullscreen in menus. In a match, F11 cycles through the game clock, FPS and hidden clock.
 
-Original textures stream by default. Turn on 4x in **Game Settings** for higher resolution textures.
+Original textures stream by default. Choose **2x Upscale** or **4x Upscale** in **Game Settings** for higher resolution textures.
+To change languages, select **Interface** → **Language** in **Game Settings**, press **OK**, then reload.
 Saves stay in this browser on this device. Enable autosaves under **Interface** in **Game Settings**.
 See the [web client guide](tools/wasm/README.md) for controls and save transfers.
 The [Cloudflare workflow](.github/workflows/wasm.yml) builds and tests changes from `rust` before deployment.
@@ -58,7 +59,7 @@ There is no aim to stay compatible with the original's data files, saved games o
 
 | Platform | State |
 |---|---|
-| Browser (WebAssembly) | Two-player online games with browsers or desktop players and skirmishes against Classic or Age of AI. Four maps and 15 starting epochs. |
+| Browser (WebAssembly) | Two-player online games with browsers or desktop players and skirmishes against Classic or Age of AI. 13 random map generators, 15 starting epochs and 11 interface languages. |
 | Windows x86_64 | Plays: the menus, random maps, games against computer players, LAN games through the lobby, the scenario and campaign editors, the civilization builder. |
 | macOS (Apple Silicon) | Plays: the menus, the lobby, games against computer players. |
 | Linux x86_64 | Builds and runs; it runs the headless test games. Play with the real data is less tried. |

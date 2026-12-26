@@ -86,7 +86,26 @@ impl Civilization {
 pub struct Terrain {
     pub side: u32,
     pub height: Vec<f32>,
-    pub ground: Vec<i16>,
+    /// Surface index per playable tile, -1 outside the map.
+    pub ground: Vec<i32>,
+    pub surfaces: Vec<Surface>,
+    pub textures: Vec<String>,
+    pub colors: Vec<[f32; 3]>,
+    pub tint: Vec<u8>,
+    pub water: Vec<u16>,
+    pub period: u32,
+}
+
+/// Shared by tiles with the same material layers, edge and water phase.
+/// Corner order is (+1,+1), (0,+1), (0,0), (+1,0) as in the desktop mesh.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Surface {
+    /// Texture and opaque-corner mask in material order. Empty slots have mask zero.
+    pub layers: [(u16, u8); 4],
+    /// Three or six corner indices. A repeated last index pads a single triangle.
+    pub corners: [u8; 6],
+    pub water_mask: u8,
+    pub phase: u16,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

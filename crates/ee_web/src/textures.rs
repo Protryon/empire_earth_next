@@ -1,4 +1,4 @@
-//! Keep originals resident during a 4x request. Limit concurrent decodes,
+//! Keep originals resident during an upgrade request. Limit concurrent decodes,
 //! uploads per animation frame and memory retained for off-screen materials.
 use crate::{
     assets::Assets,
@@ -7,6 +7,7 @@ use crate::{
     scene::DrawList,
     stream::{Request, Stream, Tier},
 };
+use ee_base::texture::{half_rgba, mip_bytes, pack_drop};
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
@@ -37,43 +38,61 @@ pub struct Textures {
     slots: HashMap<String, Slot>,
     incoming: Rc<RefCell<VecDeque<Delivery>>>,
     decode: js_sys::Function,
-    pub high: bool,
+    pack: Option<u32>,
+    drop: u32,
     pub root: String,
     pub generation: u64,
 }
 
 impl Textures {
-    pub fn new(decode: js_sys::Function, high: bool, root: String) -> Self {
-        Self { slots: HashMap::new(), incoming: Default::default(), decode, high, root, generation: 0 }
+    pub fn new(decode: js_sys::Function, root: String) -> Self {
+        Self { slots: HashMap::new(), incoming: Default::default(), decode, pack: None, drop: 0, root, generation: 0 }
     }
     pub fn get(&self, name: &str) -> Option<&Image> {
         self.slots.get(name)?.stream.current()
     }
-    pub fn select(&mut self, high: bool) {
-        self.high = high;
-        for slot in self.slots.values_mut() {
-            if slot.stream.select(high) {
-                if let Some((_, abort)) = slot.pending.take() {
-                    abort.abort()
+    pub fn select(&mut self, resolution: i32, reduce: bool) {
+        let (pack, drop) = (pack_drop(resolution), u32::from(reduce));
+        if self.drop != drop {
+            // Every level, including the originals, starts at a different size.
+            // Outstanding decodes belong to the old queue and must not win
+            // against a request for the same name in this one.
+            self.abort_all();
+            self.slots.clear();
+            self.incoming = Default::default();
+        } else if self.pack != pack {
+            for slot in self.slots.values_mut() {
+                // Also releases only the enhanced level when changing 2x to 4x.
+                if slot.stream.select(false) {
+                    if let Some((_, abort)) = slot.pending.take() {
+                        abort.abort();
+                    }
                 }
-            }
-            if !high {
-                slot.high = 0
+                slot.high = 0;
+                slot.stream.select(pack.is_some());
             }
         }
+        self.pack = pack;
+        self.drop = drop;
+    }
+
+    fn cost(&self, w: u32, h: u32, enhanced: bool) -> usize {
+        let scale = if enhanced { 4 } else { 1 };
+        let drop = self.drop + if enhanced { self.pack.unwrap_or(0) } else { 0 };
+        mip_bytes((w.saturating_mul(scale) >> drop).max(1), (h.saturating_mul(scale) >> drop).max(1))
     }
 
     fn queue(&mut self, assets: &Rc<Assets>, key: &str, high: bool, remaining: usize) -> usize {
         let Some(entry) = assets.images.get(key) else { return 0 };
+        let cost = self.cost(entry.width, entry.height, high);
         let slot = self.slots.entry(key.to_string()).or_insert_with(|| Slot {
-            stream: Stream::new(self.high, entry.upscale.is_some()),
+            stream: Stream::new(self.pack.is_some(), entry.upscale.is_some()),
             pending: None,
             last: 0,
             bytes: 0,
             high: 0,
         });
         slot.last = self.generation;
-        let cost = entry.width as usize * entry.height as usize * if high { 64 } else { 4 };
         if slot.pending.is_some() || high != slot.stream.current().is_some() || high && cost > remaining {
             return 0;
         }
@@ -127,12 +146,11 @@ impl Textures {
             if let Some((request, _)) = &s.pending {
                 busy += 1;
                 let entry = &assets.images[key];
-                resident +=
-                    entry.width as usize * entry.height as usize * if request.tier == Tier::Original { 4 } else { 64 };
+                resident += self.cost(entry.width, entry.height, request.tier == Tier::Upscale);
             }
         }
         for high in [false, true] {
-            if high && !self.high {
+            if high && self.pack.is_none() {
                 break;
             }
             for (_, name) in visible.keys() {
@@ -153,7 +171,7 @@ impl Textures {
         let mut changed = false;
         let mut items = self.incoming.borrow_mut();
         while let Some(next) = items.front() {
-            let cost = next.image.as_ref().map_or(0, |pic| pic.rgba.length() as usize);
+            let cost = next.image.as_ref().map_or(0, |pic| mip_bytes(pic.width, pic.height));
             if bytes > 0 && bytes + cost > UPLOAD {
                 break;
             }
@@ -163,12 +181,23 @@ impl Textures {
                 continue;
             }
             slot.pending = None;
-            let image = image.map(|pic| gpu.image(pic.width, pic.height, &pic.rgba.to_vec()));
+            let mut resident = 0;
+            let image = image.map(|pic| {
+                let mut width = pic.width;
+                let mut height = pic.height;
+                let mut rgba = pic.rgba.to_vec();
+                let levels = self.drop + if request.tier == Tier::Upscale { self.pack.unwrap_or(0) } else { 0 };
+                for _ in 0..levels {
+                    (width, height, rgba) = half_rgba(width, height, &rgba);
+                }
+                resident = mip_bytes(width, height);
+                gpu.image(width, height, &rgba)
+            });
             if slot.stream.complete(request, image) {
                 if request.tier == Tier::Original {
-                    slot.bytes = cost
+                    slot.bytes = resident
                 } else {
-                    slot.high = cost
+                    slot.high = resident
                 }
                 bytes += cost;
                 changed = true;
@@ -195,6 +224,12 @@ impl Textures {
 
 impl Drop for Textures {
     fn drop(&mut self) {
+        self.abort_all()
+    }
+}
+
+impl Textures {
+    fn abort_all(&self) {
         for s in self.slots.values() {
             if let Some((_, abort)) = &s.pending {
                 abort.abort()

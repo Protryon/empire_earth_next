@@ -48,6 +48,20 @@ async function main(url, out, ...args) {
         await press("F11");
         await inFullscreen(false);
         await capture("menu");
+        // Fixed placement coordinates need clear ground next to the Capitol.
+        // Supply just the random map seed for this one launch. The all-map
+        // and full-match suites exercise the other terrain layouts.
+        await page.evaluate(() => {
+            const random = crypto.getRandomValues.bind(crypto);
+            crypto.getRandomValues = values => {
+                if (values instanceof Uint32Array && values.length === 1) {
+                    delete crypto.getRandomValues;
+                    values[0] = 2;
+                    return values;
+                }
+                return random(values);
+            };
+        });
         await iced.start(page);
         await iced.match(page, "epoch", "Prehistoric");
         await press("F3");
@@ -61,13 +75,28 @@ async function main(url, out, ...args) {
         await iced.widget(page,"texture_resolution","Textures: Original");
         await capture("settings");
         await iced.choose(page,"window_mode",0,"Display: Full Screen");
-        await iced.choose(page,"texture_resolution",1,"Textures: 4x Upscale");
+        await iced.choose(page,"texture_resolution",2,"Textures: 4x Upscale");
         await iced.click(page,"ok");
         await inFullscreen(true);
-        await graphics("[1-9][0-9]* enhanced");
+        await graphics("[1-9][0-9]* enhanced$");
+        const fullBytes = Number(await page.getAttribute("#world", "data-texture-bytes"));
         assert.ok(upgrades.size > 0);
         await iced.click(page,"game_settings");
         await iced.widget(page,"texture_resolution","Textures: 4x Upscale");
+        await iced.choose(page,"texture_resolution",1,"Textures: 2x Upscale");
+        await iced.choose(page,"texture_filtering",0,"Filtering: Bilinear");
+        await iced.click(page,"shadows");
+        await iced.click(page,"ok");
+        await page.waitForFunction(full => {
+            const {graphics,textureBytes} = document.querySelector("#world").dataset;
+            return /[1-9][0-9]* enhanced$/.test(graphics) && +textureBytes > 0 && +textureBytes < full;
+        }, fullBytes);
+        assert.equal(await page.getAttribute("#front","data-textures"), "2x");
+        await iced.click(page,"game_settings");
+        await iced.widget(page,"texture_resolution","Textures: 2x Upscale");
+        await iced.widget(page,"texture_filtering","Filtering: Bilinear");
+        await iced.choose(page,"texture_filtering",2,"Filtering: Anisotropic 8x");
+        await iced.click(page,"shadows");
         await iced.choose(page,"window_mode",1,"Display: Windowed");
         await iced.choose(page,"texture_resolution",0,"Textures: Original");
         await iced.click(page,"ok");

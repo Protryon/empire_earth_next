@@ -1,17 +1,7 @@
 //! A vertex's colour packed into one ARGB word, and the rounding of its channels (`UMFloatToLong`), as the original's
 //! vertex arrays did both. The effect batches and the built models use them.
 
-/// `UMFloatToLong`: round to nearest, ties to even (x87 `fistp` / `lrintf` in the default mode). An unrepresentable
-/// value gives the x87 "integer indefinite", `i32::MIN` (x86-64 `lrintf` too; only garbage colours reach this).
-#[inline]
-pub fn round_to_int(value: f32) -> i32 {
-    let rounded = ee_base::math::um::rint(value);
-    if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
-        rounded as i32
-    } else {
-        i32::MIN
-    }
-}
+pub use ee_base::texture::round_to_int;
 
 /// A 0..1 colour component as its byte value, times 255 [`round_to_int`] (unclamped).
 #[inline]

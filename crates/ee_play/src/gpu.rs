@@ -1,5 +1,6 @@
 //! One indexed render pass, shared by desktop, WebGPU and WebGL 2.
 use crate::scene::{DrawList, Vertex};
+use ee_base::texture::{half_rgba, TerrainSampler};
 use wgpu as w;
 
 pub struct Image(w::BindGroup);
@@ -11,7 +12,7 @@ pub struct Gpu {
     format: w::TextureFormat,
     depth: w::TextureView,
     pipeline: w::RenderPipeline,
-    sampler: w::Sampler,
+    sampling: Option<(TerrainSampler, [w::BindGroup; 2])>,
     blank: Image,
     vertices: w::Buffer,
     indices: w::Buffer,
@@ -87,7 +88,6 @@ fn upload(
     device: &w::Device,
     queue: &w::Queue,
     layout: &w::BindGroupLayout,
-    sampler: &w::Sampler,
     width: u32,
     height: u32,
     rgba: &[u8],
@@ -96,42 +96,75 @@ fn upload(
     let pic = device.create_texture(&w::TextureDescriptor {
         label: Some("material"),
         size,
-        mip_level_count: 1,
+        mip_level_count: size.max_mips(w::TextureDimension::D2),
         sample_count: 1,
         dimension: w::TextureDimension::D2,
         format: w::TextureFormat::Rgba8Unorm,
         usage: w::TextureUsages::TEXTURE_BINDING | w::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    queue.write_texture(
-        pic.as_image_copy(),
-        rgba,
-        w::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
-        size,
-    );
+    let mut level = 0;
+    let (mut w, mut h) = (width, height);
+    let mut lower = Vec::new();
+    loop {
+        let pixels = if level == 0 { rgba } else { &lower };
+        queue.write_texture(
+            w::TexelCopyTextureInfo { mip_level: level, ..pic.as_image_copy() },
+            pixels,
+            w::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+            w::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        if w == 1 && h == 1 {
+            break;
+        }
+        (w, h, lower) = half_rgba(w, h, pixels);
+        level += 1;
+    }
     let view = pic.create_view(&Default::default());
     Image(device.create_bind_group(&w::BindGroupDescriptor {
         label: None,
         layout,
-        entries: &[
-            w::BindGroupEntry { binding: 0, resource: w::BindingResource::TextureView(&view) },
-            w::BindGroupEntry { binding: 1, resource: w::BindingResource::Sampler(sampler) },
-        ],
+        entries: &[w::BindGroupEntry { binding: 0, resource: w::BindingResource::TextureView(&view) }],
     }))
+}
+
+/// Terrain is clamped per tile. The unit materials can repeat over their
+/// mesh. Keep samplers separate from images so applying a setting doesn't
+/// reload textures or invalidate streaming requests.
+fn samplers(device: &w::Device, pipeline: &w::RenderPipeline, plan: TerrainSampler) -> [w::BindGroup; 2] {
+    use w::util::DeviceExt;
+    [w::AddressMode::Repeat, w::AddressMode::ClampToEdge].map(|mode| {
+        let sampler = device.create_sampler(&w::SamplerDescriptor {
+            address_mode_u: mode,
+            address_mode_v: mode,
+            min_filter: w::FilterMode::Linear,
+            mag_filter: w::FilterMode::Linear,
+            mipmap_filter: if plan.mip_linear { w::FilterMode::Linear } else { w::FilterMode::Nearest },
+            anisotropy_clamp: plan.anisotropy,
+            ..Default::default()
+        });
+        let bias = if mode == w::AddressMode::ClampToEdge { plan.lod_bias } else { 0. };
+        let options = device.create_buffer_init(&w::util::BufferInitDescriptor {
+            label: Some("Material sampling"),
+            contents: bytemuck::cast_slice(&[bias, 0., 0., 0.]),
+            usage: w::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&w::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(1),
+            entries: &[
+                w::BindGroupEntry { binding: 0, resource: w::BindingResource::Sampler(&sampler) },
+                w::BindGroupEntry { binding: 1, resource: options.as_entire_binding() },
+            ],
+        })
+    })
 }
 
 impl Gpu {
     pub fn new(device: &w::Device, queue: &w::Queue, format: w::TextureFormat, size: (u32, u32)) -> Self {
         let depth = depth(device, size);
         let pipeline = pipeline(device, format);
-        let sampler = device.create_sampler(&w::SamplerDescriptor {
-            address_mode_u: w::AddressMode::Repeat,
-            address_mode_v: w::AddressMode::Repeat,
-            min_filter: w::FilterMode::Linear,
-            mag_filter: w::FilterMode::Linear,
-            ..Default::default()
-        });
-        let blank = upload(device, queue, &pipeline.get_bind_group_layout(0), &sampler, 1, 1, &[255; 4]);
+        let blank = upload(device, queue, &pipeline.get_bind_group_layout(0), 1, 1, &[255; 4]);
         let vertices = buffer(device, w::BufferUsages::VERTEX, 1 << 20);
         let indices = buffer(device, w::BufferUsages::INDEX, 1 << 18);
         Self {
@@ -141,7 +174,7 @@ impl Gpu {
             format,
             depth,
             pipeline,
-            sampler,
+            sampling: None,
             blank,
             vertices,
             indices,
@@ -159,18 +192,23 @@ impl Gpu {
         }
     }
     pub fn image(&self, width: u32, height: u32, rgba: &[u8]) -> Image {
-        upload(&self.device, &self.queue, &self.pipeline.get_bind_group_layout(0), &self.sampler, width, height, rgba)
+        upload(&self.device, &self.queue, &self.pipeline.get_bind_group_layout(0), width, height, rgba)
     }
     pub fn draw<'a>(
         &mut self,
         view: &w::TextureView,
         list: &DrawList,
+        sampling: TerrainSampler,
         mut image: impl FnMut(&str) -> Option<&'a Image>,
     ) {
+        if self.sampling.as_ref().is_none_or(|(current, _)| *current != sampling) {
+            self.sampling = Some((sampling, samplers(&self.device, &self.pipeline, sampling)));
+        }
+        let (_, samplers) = self.sampling.as_ref().unwrap();
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
         let mut spans = Vec::new();
-        for ((_, key), batch) in list {
+        for ((phase, key), batch) in list {
             if batch.indices.is_empty() {
                 continue;
             }
@@ -178,7 +216,7 @@ impl Gpu {
             let start = indices.len() as u32;
             vertices.extend_from_slice(&batch.vertices);
             indices.extend(batch.indices.iter().map(|i| i + base));
-            spans.push((key, start..indices.len() as u32));
+            spans.push((*phase <= 0, key, start..indices.len() as u32));
         }
         for (dst, usage, src) in [
             (&mut self.vertices, w::BufferUsages::VERTEX, bytemuck::cast_slice::<_, u8>(&vertices)),
@@ -215,7 +253,12 @@ impl Gpu {
             pass.set_pipeline(&self.pipeline);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             pass.set_index_buffer(self.indices.slice(..), w::IndexFormat::Uint32);
-            for (key, range) in spans {
+            let mut previous = None;
+            for (ground, key, range) in spans {
+                if previous != Some(ground) {
+                    pass.set_bind_group(1, &samplers[usize::from(ground)], &[]);
+                    previous = Some(ground);
+                }
                 let texture = image(key).unwrap_or(&self.blank);
                 pass.set_bind_group(0, &texture.0, &[]);
                 pass.draw_indexed(range, 0, 0..1);

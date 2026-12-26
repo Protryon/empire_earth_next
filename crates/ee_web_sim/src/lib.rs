@@ -48,6 +48,7 @@ pub struct Negotiation {
 /// Operations that need the live manifest, localization or Iced.
 pub struct Host {
     pub interface: Interface,
+    pub terrain: fn(&ee_sim::World) -> ee_web_api::Terrain,
     pub civilizations: fn(&ee_sim::World) -> Civilizations,
     pub diplomacy: fn(&ee_sim::World, PlayerId, ee_web_api::Diplomacy) -> Result<Negotiation, &'static str>,
 }
@@ -362,7 +363,7 @@ impl Game {
             }
             _ => return Err("Incorrect command batch for this match".into()),
         };
-        let mut response = presentation::snapshot(&self.session, self.viewer, request.map);
+        let mut response = presentation::snapshot(&self.session, self.viewer, request.map.then_some(self.host.terrain));
         if request.draw {
             self.models.visible(&mut response);
         }

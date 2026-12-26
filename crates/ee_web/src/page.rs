@@ -24,13 +24,12 @@ pub async fn start(
     catalog: String,
     root: String,
     decode: js_sys::Function,
-    high: bool,
     gl: bool,
 ) -> Result<Client, JsValue> {
     std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&info.to_string().into())));
     let assets: Assets = serde_json::from_str(&catalog).map_err(|e| e.to_string())?;
     let gpu = Gpu::new(canvas, gl).await?;
-    Ok(Client { game: Game::new(assets), gpu, textures: Textures::new(decode, high, root) })
+    Ok(Client { game: Game::new(assets), gpu, textures: Textures::new(decode, root) })
 }
 
 #[wasm_bindgen]
@@ -73,11 +72,6 @@ impl Client {
     pub fn sound(&mut self) -> String {
         std::mem::take(&mut self.game.sound)
     }
-    pub fn high(&mut self, enabled: bool) {
-        self.textures.select(enabled);
-        self.game.dirty = true;
-    }
-
     pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
         self.game.camera.resize([width.max(1) as f32, height.max(1) as f32]);
         self.gpu.resize((width as f32 * scale) as u32, (height as f32 * scale) as u32);
@@ -96,16 +90,26 @@ impl Client {
     pub fn action(&mut self, key: &str, value: u32, shift: bool, ctrl: bool) {
         self.game.action(key, value, Modifiers { shift, ctrl })
     }
-    pub fn camera_settings(&mut self, percent: u32, side: i32, grab: i32, mouse: i32) {
-        use ee_game::menu::settings::slider_factor;
+    pub fn settings(&mut self, percent: u32, raw: &str) -> Result<(), JsValue> {
+        use ee_game::menu::settings::{slider_factor, texture_resolution_of_line};
+        let state: ee_game::iced_ui::settings::InitialState = serde_json::from_str(raw).map_err(|e| e.to_string())?;
         self.game.camera.maximum_zoom_out(percent);
         self.game.camera_input.settings = ee_play::camera_input::Settings {
-            side_scroll: slider_factor(side),
-            grab_scroll: slider_factor(grab),
-            sensitivity: slider_factor(mouse),
+            side_scroll: slider_factor(state.side_scroll),
+            grab_scroll: slider_factor(state.grab_scroll),
+            sensitivity: slider_factor(state.mouse_sensitivity),
         };
         self.game.camera_input.clear();
+        self.game.graphics = ee_play::game::Graphics::new(
+            state.texture_filtering as u32,
+            state.hidden_checks[0],
+            state.shadows,
+            state.hidden_checks[1],
+        );
+        let resolution = texture_resolution_of_line(state.texture_resolution as u32).unwrap_or(0);
+        self.textures.select(resolution, !state.hidden_checks[2]);
         self.game.dirty = true;
+        Ok(())
     }
     pub fn clear_keys(&mut self) {
         self.game.camera_input.clear();
@@ -142,7 +146,7 @@ impl Client {
         }
         let list = scene::build(&self.game);
         self.textures.prioritize(&self.game.assets, &list);
-        let rendered = self.gpu.draw(&list, |key| self.textures.get(key))?;
+        let rendered = self.gpu.draw(&list, self.game.graphics.sampling, |key| self.textures.get(key))?;
         self.game.dirty = !rendered;
         Ok(rendered)
     }

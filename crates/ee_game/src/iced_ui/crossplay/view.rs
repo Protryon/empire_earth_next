@@ -266,6 +266,12 @@ impl View {
             let mut game = Game::new(assets);
             crate::gamecpp::global_objects::with_settings(|s| {
                 game.camera.maximum_zoom_out(s.maximum_zoom_out as u32);
+                game.graphics = ee_play::game::Graphics::new(
+                    s.texture_filtering as u32,
+                    s.trilinear_filter,
+                    s.display_shadows,
+                    s.unit_lighting,
+                );
                 game.camera_input.settings = ee_play::camera_input::Settings {
                     sensitivity: s.mouse_sensitivity,
                     side_scroll: s.side_scroll_speed,
@@ -386,7 +392,7 @@ impl View {
                 budget -= 1;
             }
         }
-        gpu.draw(target.view, &list, |key| self.images.get(key).and_then(Option::as_ref));
+        gpu.draw(target.view, &list, game.graphics.sampling, |key| self.images.get(key).and_then(Option::as_ref));
     }
 }
 

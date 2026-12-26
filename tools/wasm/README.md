@@ -83,8 +83,10 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
   before the civilization and timer fixes. Games created with a hosted opening require
   a compatible complete checkpoint because a command log alone lacks the original world.
   Opening an exported game leaves existing saves intact.
-- Original textures load first. Choose **Textures: 4x Upscale** under **Video** in **Game Settings**, then press **OK** to stream upgrades.
-  Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
+- Original textures load first. Under **Video** in **Game Settings**, choose **2x Upscale** or **4x Upscale**
+  and press **OK** to stream upgrades. Both load the same 4x pack. As on desktop, 2x skips the
+  largest mip level, saving graphics memory while using the same download. Returning to Original
+  cancels pending upgrades. A missing upgrade leaves the original in place. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
 - WebGPU is preferred and WebGL 2 is the
   fallback. Append `?renderer=gl` to force the fallback. Use HTTPS or loopback.
@@ -172,7 +174,7 @@ python -I tools/wasm/client.py test --all-maps
 
 The default test drives commands, economy, age advancement, AI, fog, game results and checkpoint
 recovery in Chromium. It exercises deployment changes, corrupt and missing assets, retries and
-compressed WASM. It clicks the actual interface with both graphics backends, toggles 4x,
+compressed WASM. It clicks the actual interface with both graphics backends, tests all three texture resolutions,
 saves, reloads and continues. `--all-maps` exercises every installed generator and checks seed
 reproducibility. Pass `--exe` with the path to `ee-sim` and the same `--data` as the build
 to compare the setup and first five and a half minutes of a seeded Classic game against the desktop simulator.

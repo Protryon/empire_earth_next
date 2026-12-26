@@ -14,7 +14,6 @@ pub struct Vertex {
 }
 
 type Color = [f32; 4];
-const WHITE: Color = [1.; 4];
 
 #[derive(Default)]
 pub struct Batch {
@@ -46,25 +45,14 @@ impl Batch {
     }
 }
 
-pub type DrawList = BTreeMap<(u8, String), Batch>;
+// Terrain layers are drawn before water (0) and units (positive passes).
+pub type DrawList = BTreeMap<(i8, String), Batch>;
 
 pub fn team(owner: u8, game: &Game) -> Color {
     let color = game.frame.players.iter().find(|p| p.id == owner).map(|p| p.color);
     match color {
         Some([r, g, b]) => [0.19 + 0.81 * r, 0.33 + 0.67 * g + 0.26 * b, 0.26 + 0.74 * b, 1.],
         None => [0.94, 0.78, 0.47, 1.],
-    }
-}
-
-fn texture(kind: i16) -> (&'static str, Color) {
-    match kind {
-        1 => ("water_oceanb_1", [0.42, 0.65, 0.82, 1.]),
-        10 => ("water_oceanb_1", [0.68, 0.98, 0.9, 1.]),
-        2 | 9 => ("rockysand_1_1", [0.77, 0.72, 0.65, 1.]),
-        3 | 11 => ("sandybeach_1_1", [0.96, 0.94, 0.84, 1.]),
-        4 => ("rockysand_1_1", [0.65, 0.56, 0.48, 1.]),
-        5 => ("cliffwinter_1_1", WHITE),
-        _ => ("basegrass_1_1", [0.86, 1.0, 0.92, 1.]),
     }
 }
 
@@ -92,11 +80,9 @@ fn terrain(game: &Game, list: &mut DrawList) {
             if sx < -edge || sx > cam.size[0] + edge || sy < -edge || sy > cam.size[1] + edge {
                 continue;
             }
-            let (tex, tint) = texture(map.ground[id]);
-            let mut tufts = Vec::with_capacity(4);
-            let batch = list.entry((0, tex.to_owned())).or_default();
-            let start = batch.vertices.len() as u32;
-            for (dx, dy) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+            let Some(surface) = map.surfaces.get(map.ground[id] as usize) else { continue };
+            let corners = [(1, 1), (0, 1), (0, 0), (1, 0)];
+            let vertices = corners.map(|(dx, dy)| {
                 let i = x + dx;
                 let j = y + dy;
                 let a = i as f32;
@@ -104,42 +90,48 @@ fn terrain(game: &Game, list: &mut DrawList) {
                 let h = camera::height(map, [a, b]);
                 let slope = camera::height(map, [a - 0.5, b]) - camera::height(map, [a + 0.5, b]);
                 let mut l = 0.;
-                let mut rough = 0.;
                 let weights = [1., 3., 3., 1.];
                 for oy in 0..4 {
                     for ox in 0..4 {
-                        let (col, row) = (i + ox - 2, j + oy - 2);
                         let weight = weights[ox as usize] * weights[oy as usize] / 64.;
-                        l += light(col, row) * weight;
-                        if camera::index(map, col, row).is_some_and(|k| map.ground[k] == 6) {
-                            rough += weight;
-                        }
+                        l += light(i + ox - 2, j + oy - 2) * weight;
                     }
                 }
-                let noise = 0.06 * (a * 1.38 + b * 0.64).sin() + 0.08 * (a * 0.5 - b * 0.86).cos();
-                let lum = ((0.73 + 0.27 * l) * (1. + slope * 0.4) * (0.96 + noise)).clamp(0.2, 1.18);
-                let scale = if matches!(map.ground[id], 1 | 10) { 0.19 } else { 0.36 };
-                let clip = cam.clip(cam.project([a, b, h]));
-                let v = Vertex {
-                    clip,
-                    uv: [a * scale, b * scale],
+                let tint = camera::index(map, i, j)
+                    .and_then(|k| map.tint.get(k))
+                    .and_then(|&index| map.colors.get(index as usize))
+                    .copied()
+                    .unwrap_or([1.; 3]);
+                let lum = ((0.73 + 0.27 * l) * (1. + slope * 0.4)).clamp(0.2, 1.18);
+                Vertex {
+                    clip: cam.clip(cam.project([a, b, h])),
+                    uv: [dx as f32, 1. - dy as f32],
                     color: [tint[0] * lum, tint[1] * lum, tint[2] * lum, l],
-                };
-                batch.vertices.push(v);
-                if matches!(map.ground[id], 0 | 6) {
-                    tufts.push(Vertex {
-                        color: [0.77 * lum, 0.88 * lum, 0.74 * lum, l * (rough * 0.66 + noise + 0.14).clamp(0., 0.75)],
-                        uv: [a * 0.24, b * 0.24],
-                        ..v
-                    });
+                }
+            });
+            let mut draw = |pass, texture: u16, mask: u8, opacity| {
+                let Some(key) = map.textures.get(texture as usize) else { return };
+                let batch = list.entry((pass, key.clone())).or_default();
+                let first = batch.vertices.len() as u32;
+                for (i, mut vertex) in vertices.into_iter().enumerate() {
+                    vertex.color[3] *= if mask & (1 << i) != 0 { opacity } else { 0. };
+                    batch.vertices.push(vertex);
+                }
+                for triangle in surface.corners.chunks_exact(3) {
+                    if triangle[0] != triangle[1] {
+                        batch.indices.extend(triangle.iter().map(|&i| first + u32::from(i)));
+                    }
+                }
+            };
+            for (i, &(texture, mask)) in surface.layers.iter().enumerate() {
+                if mask != 0 {
+                    draw(i as i8 - 4, texture, mask, 1.);
                 }
             }
-            batch.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
-            if !tufts.is_empty() {
-                let overlay = list.entry((0, "grasstufts_1_1".to_string())).or_default();
-                let start = overlay.vertices.len() as u32;
-                overlay.vertices.extend(tufts);
-                overlay.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
+            if surface.water_mask != 0 && !map.water.is_empty() {
+                let frame = (game.frame.ms as u32).checked_div(map.period).unwrap_or_default();
+                let index = frame.wrapping_add(u32::from(surface.phase)) as usize % map.water.len();
+                draw(0, map.water[index], surface.water_mask, 0.5);
             }
         }
     }
@@ -177,14 +169,16 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
     let ground = cam.project([a.pos[0], a.pos[1], camera::height(&game.terrain, [a.pos[0], a.pos[1]])]);
     let layer = list.entry((1, String::new())).or_default();
     let r = (size * radius).max(4.);
-    layer.ellipse(
-        cam,
-        [ground[0] + 0.08 * r, ground[1] + r * 0.11, ground[2] - 0.00015],
-        r * 0.94,
-        r * 0.48,
-        r,
-        [0.02, 0.035, 0., 0.36],
-    );
+    if game.graphics.shadows {
+        layer.ellipse(
+            cam,
+            [ground[0] + 0.08 * r, ground[1] + r * 0.11, ground[2] - 0.00015],
+            r * 0.94,
+            r * 0.48,
+            r,
+            [0.02, 0.035, 0., 0.36],
+        );
+    }
     if selected || hovered {
         let ring = if selected { [0.99, 0.92, 0.61, 1.] } else { [0.85, 0.98, 0.95, 0.85] };
         layer.ellipse(
@@ -236,8 +230,12 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
             } else {
                 let start = batch.vertices.len() as u32;
                 for &[px, py, pz, nx, ny, nz, u, v] in pose {
-                    let n = (0.72 + 0.35 * nz + 0.18 * (s * nx + c * ny) - 0.21 * (c * nx - s * ny)).clamp(0.46, 1.14)
-                        * shade;
+                    let n = if game.graphics.unit_lighting {
+                        (0.72 + 0.35 * nz + 0.18 * (s * nx + c * ny) - 0.21 * (c * nx - s * ny)).clamp(0.46, 1.14)
+                            * shade
+                    } else {
+                        shade
+                    };
                     let screen = cam.project([
                         a.pos[0] + (px * c - py * s) * scale,
                         a.pos[1] + (px * s + py * c) * scale,

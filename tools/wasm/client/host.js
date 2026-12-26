@@ -193,23 +193,17 @@ function notify(text, name = "", mine = false) {
     toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3000);
 }
 
-function cameraSettings() {
-    const {side_scroll, grab_scroll, mouse_sensitivity} = prefs.state;
-    driver?.camera_settings(prefs.zoom, side_scroll, grab_scroll, mouse_sensitivity);
-}
-
 function applyPreferences(settings, persist = false) {
     prefs = settings;
     const values = settings.state;
-    front.dataset.textures = values.texture_resolution ? "4x" : "original";
+    front.dataset.textures = settings.resolution ? settings.resolution + "x" : "original";
     volume = values.sound_volume * values.master_volume / 10000;
     canvas.style.filter = settings.brightness === 100 ? "" : "brightness(" + settings.brightness + "%)";
     frontEnd.scale(settings.scale);
     if (persist) {
-        remember("settings", JSON.stringify(values));
+        remember("settings", JSON.stringify({...values, texture_resolution:settings.resolution}));
         if ((values.window_mode === 0) !== Boolean(document.fullscreenElement)) fullscreen();
-        driver?.high(Boolean(values.texture_resolution));
-        cameraSettings();
+        driver?.settings(settings.zoom, JSON.stringify(values));
         if (state) {
             resize();
             panelDirty = true;
@@ -463,13 +457,13 @@ async function begin(map, save, duel = false) {
             resumed ? [resumed.buffer] : []);
         const gl = new URLSearchParams(location.search).get("renderer") === "gl";
         const [view, panel] = await Promise.all([
-            start(canvas, media, root, decoderBridge(module), Boolean(prefs.state.texture_resolution), gl),
+            start(canvas, media, root, decoderBridge(module), gl),
             frontEnd.hud(overlay),
         ]);
         if (token !== run) { view.free(); return; }
         hud = panel;
         driver = view;
-        cameraSettings();
+        driver.settings(prefs.zoom, JSON.stringify(prefs.state));
         show();
     } catch (e) { if (token === run) failure(e); }
 }
@@ -589,7 +583,8 @@ function refresh() {
 }
 
 function graphics() {
-    const [original, high, pending, failed] = driver.stats();
+    const [original, high, pending, failed, bytes] = driver.stats();
+    canvas.dataset.textureBytes = String(bytes);
     canvas.dataset.graphics = [driver.backend(), original + " originals", high + " enhanced",
         pending && pending + " loading", failed && failed + " unavailable"].filter(Boolean).join(" · ");
 }

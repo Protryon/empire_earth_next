@@ -56,10 +56,9 @@ pub fn is_not_korean() -> bool {
 /// The texture packs (`EESetTextureResolution`; docs/DATA_FORMATS.md "Texture packs"): resolution 2 draws
 /// Data/Textures-4x at half size (one more MIP level dropped), 4 at full size, anything else the original textures.
 pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
-    match resolution {
-        2 => (Some(c"textures-4x"), 2, 1),
-        4 => (Some(c"textures-4x"), 2, 0),
-        _ => (None, 0, 0),
+    match ee_base::texture::pack_drop(resolution) {
+        Some(drop) => (Some(c"textures-4x"), 2, drop as i32),
+        None => (None, 0, 0),
     }
 }
 

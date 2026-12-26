@@ -56,6 +56,7 @@ pub mod seam;
 pub mod sparse;
 /// The language's string ids by name.
 pub mod string_ids;
+pub mod texture;
 /// The crate ee_time before the restructure.
 #[cfg(not(target_os = "unknown"))]
 pub mod time;

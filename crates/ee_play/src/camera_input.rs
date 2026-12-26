@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn releasing_a_modifier_or_hiding_the_game_never_leaves_the_camera_held() {
         let mut g = Game::new(Default::default());
-        g.terrain = Terrain { side: 32, height: vec![0.; 1024], ground: vec![0; 1024] };
+        g.terrain = Terrain { side: 32, height: vec![0.; 1024], ground: vec![0; 1024], ..Default::default() };
         g.camera.jump(&g.terrain, [16., 16.]);
         let plain = Modifiers::default();
         let ctrl = Modifiers { ctrl: true, ..plain };

@@ -32,6 +32,17 @@ async function main(url, out) {
                 frames.push(frame);
                 if (frames.length === 1) {
                     if (!terrain || terrain.side ** 2 !== frame.visibility.length) return reject(Error("Bad terrain"));
+                    const {ground,tint,surfaces,textures} = terrain;
+                    if (ground.length !== frame.visibility.length || tint.length !== ground.length ||
+                        !surfaces.some(s => s.layers[1][1]) ||
+                        ground.some(i => i < -1 || i >= surfaces.length)) {
+                        return reject(Error("Missing native terrain layers"));
+                    }
+                    for (const surface of surfaces) {
+                        if (surface.layers[0][1] !== 15 || surface.layers.some(([id, mask]) => mask && !textures[id])) {
+                            return reject(Error("Incomplete texture set or blend"));
+                        }
+                    }
                     send({ ticks: 14 });
                 } else if (frames.length === 2) {
                     const units = frame.actors.filter(a => a.owner === frame.local && a.class === 32).map(a => a.id);

@@ -30,21 +30,24 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TextureSetId(pub u32);
 
+/// An installed texture grid backed by the renderer's animated handles.
+pub type TerrainTextureSet = TextureGrid<AnimatedTextureId>;
+
 /// `GETextureSet`: a width x height grid of a terrain's textures.
 #[derive(Debug)]
-pub struct TerrainTextureSet {
+pub struct TextureGrid<T> {
     /// `textures[x][y]` (`x * height + y`).
-    textures: Vec<Option<AnimatedTextureId>>,
+    textures: Vec<Option<T>>,
     width: u32,
     height: u32,
     coverage: u32,
 }
 
-impl TerrainTextureSet {
+impl<T: Copy> TextureGrid<T> {
     /// `GETextureSet(width, height, coverage)`: every slot empty.
     pub fn new([width, height]: [u32; 2], coverage: u32) -> Self {
         let textures = vec![None; width as usize * height as usize];
-        TerrainTextureSet { textures, width, height, coverage }
+        Self { textures, width, height, coverage }
     }
 
     /// Tile coordinates repeat over the grid. An empty set or zero
@@ -61,7 +64,7 @@ impl TerrainTextureSet {
 
     /// Files arrive by row. The visible mesh reads mirrored columns.
     /// Replace the whole set in one borrow, clearing any missing entries.
-    pub fn attach_rows(&mut self, rows: &[Option<AnimatedTextureId>]) {
+    pub fn attach_rows(&mut self, rows: &[Option<T>]) {
         if self.textures.is_empty() {
             return;
         }
@@ -77,19 +80,19 @@ impl TerrainTextureSet {
     }
 
     #[cfg(test)]
-    fn set(&mut self, column: u32, row: u32, texture: Option<AnimatedTextureId>) {
+    fn set(&mut self, column: u32, row: u32, texture: Option<T>) {
         if let Some(index) = self.index([column, row]) {
             self.textures[index] = texture;
         }
     }
 
-    pub(super) fn texture(&self, tile: [u32; 2]) -> Option<AnimatedTextureId> {
+    pub fn texture(&self, tile: [u32; 2]) -> Option<T> {
         let [column, row] = self.slot(tile)?;
         self.texture_at(column, row)
     }
 
     /// Read an absolute grid slot without wrapping it to another row.
-    pub fn texture_at(&self, column: u32, row: u32) -> Option<AnimatedTextureId> {
+    pub fn texture_at(&self, column: u32, row: u32) -> Option<T> {
         self.textures[self.index([column, row])?]
     }
 
@@ -97,16 +100,12 @@ impl TerrainTextureSet {
         (self.width, self.height)
     }
 
-    pub(super) fn columns(&self) -> &[Option<AnimatedTextureId>] {
+    pub fn columns(&self) -> &[Option<T>] {
         &self.textures
     }
 
     #[cfg(test)]
-    pub(super) fn from_columns(
-        [width, height]: [u32; 2],
-        coverage: u32,
-        textures: Vec<Option<AnimatedTextureId>>,
-    ) -> Self {
+    pub(super) fn from_columns([width, height]: [u32; 2], coverage: u32, textures: Vec<Option<T>>) -> Self {
         assert_eq!(textures.len(), width as usize * height as usize);
         Self { textures, width, height, coverage }
     }
