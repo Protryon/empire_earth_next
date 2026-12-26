@@ -3,7 +3,7 @@
 A small column can die quickly yet keep a stronger force away from a
 work site. Classic still lets these columns march. In the test that
 returned them to the pool, **116 fewer members of the original groups
-died, but the enemy killed 111 more citizens**. Two maps accounted
+died, but 111 more citizens died**. Two maps accounted
 for that increase. They show why replacement time alone misses part
 of the value of an attack.
 
@@ -50,8 +50,10 @@ rate. The file also includes the first 90 seconds of each fight.
 | Replacement cost of these losses | 14,470 | 7,865 | 6,500 |
 | Enemy military cost killed by these soldiers | 6,270 | 2,200 | 4,675 |
 | Military exchange across the map | −9,010 | −9,980 | +7,745 |
-| Own citizens killed by opponent | 195 | 294 | 306 |
-| Enemy citizens killed | 270 | 191 | 218 |
+| Own citizens lost on the map | 195 | 294 | 306 |
+| Of these, killed by the opponent | 189 | 292 | 306 |
+| Opposing citizens lost on the map | 270 | 191 | 218 |
+| Of these, killed by the tested player | 266 | 186 | 213 |
 | Completed buildings lost | 65 | 84 | 72 |
 | Resources delivered | 190,281 | 188,862 | 187,389 |
 

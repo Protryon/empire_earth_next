@@ -63,6 +63,16 @@ def match(lines, seat, start, group, members):
     return task[0]
 
 
+def hostile_losses(lines, seat, start, end):
+    """Separate credited citizen kills from all on-map worker deaths."""
+    totals = {seat: 0, 3-seat: 0}
+    for ms, player, verb, _, d in march.escort.events(lines, end):
+        if (ms >= start and player in totals and verb == "next.death" and d["unit"] == "citizen"
+                and d["killer"].startswith(f"{3-player}:")):
+            totals[player] += 1
+    return dict(killed_by_enemy=totals[seat], killed_by_us=totals[3-seat])
+
+
 def evaluate(lines, control, seat, start, draw_at, periods):
     if draw_at != start:
         raise ValueError("draw at dispatch")
@@ -76,6 +86,7 @@ def evaluate(lines, control, seat, start, draw_at, periods):
         yield dict(seconds=seconds, group=group, units=len(team), task=task, members="/".join(team),
                    **{"party_" + key: value for key, value in fight.items()},
                    **{key: losses[key] for key in ("enemy_citizens", "enemy_sites", "enemy_towers")},
+                   **hostile_losses(lines, seat, start, end),
                    **economy.facts(lines, seat, start, end),
                    **economy.windows.deliveries(lines, seat, start, end),
                    **economy.military_budget(lines, seat, start, end))
