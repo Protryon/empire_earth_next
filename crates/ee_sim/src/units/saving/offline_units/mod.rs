@@ -37,7 +37,7 @@ mod construction;
 mod gather;
 mod manifest;
 mod queued;
-use queued::QueuedGoals;
+use queued::{CountScope, QueuedGoals};
 mod resources;
 use resources::Resources;
 
@@ -616,11 +616,16 @@ impl UnitArchive {
                 *count = count.checked_sub(1).ok_or("missing tile reference")?;
             }
         }
-        queued.check_counts(world, ids, &selections, extra, &mut rows, player.is_none())?;
+        let scope = match (player, links) {
+            (Some(_), _) => CountScope::Player,
+            (None, TurnLinks::Standalone) => CountScope::Units,
+            (None, _) => CountScope::Turn,
+        };
+        queued.check_counts(world, ids, &selections, extra, &mut rows, scope)?;
         let past_attacks = attack_history::History::capture(
             world,
             queued.attacks().chain(selections.attacks()),
-            player.is_none() && !matches!(links, TurnLinks::Standalone),
+            scope == CountScope::Turn,
         )?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self {
@@ -806,7 +811,11 @@ impl UnitArchive {
     pub(super) fn restore_with_images(&self, world: &mut World, images: &[SavedUnitId]) -> Result<(), &'static str> {
         self.validate_ghosts(images.iter().copied())?;
         let ids = UnitsById::read(world);
-        let links = if self.past_attacks.seats().next().is_some() {
+        // A repeated restore sees both the orders and their historical
+        // counters, even when no player has any past attacks.
+        let links = if self.past_attacks.seats().next().is_some()
+            || self.rows.values().filter_map(|row| row.idle.as_ref()).any(|cx| cx.status.has_prior_attackers())
+        {
             TurnLinks::BeforeRestore(self)
         } else {
             TurnLinks::Standalone

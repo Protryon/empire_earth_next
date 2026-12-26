@@ -115,6 +115,10 @@ impl Status {
     // Older records always had a clear upper half. Reject other high bits.
     const SPECIAL_ATTACK: u32 = 1 << 31;
 
+    pub(super) fn has_prior_attackers(&self) -> bool {
+        self.scalars.prior_attackers != 0
+    }
+
     pub(super) fn set_prior_attackers(&mut self, count: u32) {
         self.scalars.prior_attackers = count;
     }
