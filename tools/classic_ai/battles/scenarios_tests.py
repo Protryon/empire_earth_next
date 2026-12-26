@@ -16,6 +16,25 @@ import run
 
 
 class Tables(unittest.TestCase):
+    def test_only_the_attacking_guns_can_start_far_behind(self):
+        for seat in (1, 2):
+            for direction in (1, -1):
+                case = s.Battle("lag", 2459, (s.CATAPHRACT, s.GUN, s.GUN), (s.GUN, s.BOW),
+                                seat=seat, facing=direction)
+                delayed = replace(case, battery_lag=22)
+                self.assertNotIn("battery_lag", case.record())
+                self.assertEqual(s.Battle.read(delayed.record()), delayed)
+                self.assertNotEqual(case.encounter(), delayed.encounter())
+                self.assertNotEqual(case.settings()["token"], delayed.settings()["token"])
+                for (p, u, x, y), unit in zip(case.slots(), delayed.settings()["units"], strict=True):
+                    shift = 22 * direction if p == seat and u == s.GUN else 0
+                    self.assertEqual(unit, (p, u, x-shift, y))
+        for bad in (-1, True, 0.5, 33):
+            with self.assertRaisesRegex(ValueError, "battery lag"):
+                replace(case, battery_lag=bad)
+        with self.assertRaisesRegex(ValueError, "battery lag"):
+            replace(delayed, attack=(s.BOW,))
+
     def test_reinforcement_spacing_preserves_the_shared_field(self):
         base = list(s.cases("stable", 1919))
         widened = list(s.spaced_reinforcements(iter(base), 2))

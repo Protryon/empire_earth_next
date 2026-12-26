@@ -77,6 +77,18 @@ class Contact(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one siege group"):
             pursuit.focus_decision(logs, 1, 20, ([old], [new]))
 
+    def test_release_may_replace_a_rally_but_both_must_use_the_same_army(self):
+        logs = (group(2), group(2))
+        move = "move n=1 a=133 b=90 first=82 ids=1212 result=ok"
+        attack = "attack n=1 a=133 b=0 first=82 ids=1212 result=ok"
+        row, _ = pursuit.focus_decision(logs, 1, 60, ([move], [attack]), release=True)
+        self.assertEqual((row["rally_at"], row["target"], row["next_target"]), ("133,90", "", "133"))
+        with self.assertRaises(ValueError):
+            pursuit.focus_decision(logs, 1, 60, ([move], [attack]))
+        for left in (move.replace("82", "99"), move.replace("ok", "failed"), move.replace("move", "build")):
+            with self.assertRaises(ValueError):
+                pursuit.focus_decision(logs, 1, 60, ([left], [attack]), release=True)
+
     def test_count_surviving_escorts_at_each_loss(self):
         gun = "gun_siege04_catapult"
         team = {"81": gun, "82": gun, "83": "inf04_phalanx", "84": "inf04_phalanx"}

@@ -1,0 +1,25 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -554 +554 @@
+-    local waiting
++    local waiting, cover_defs
+@@ -586,6 +586,13 @@
+-                    skip = true
+-                    g.tethered = (g.tethered or 0) + 1
+-                    limited = not g.tether
+-                    if limited and g.tethered == 1 then
+-                        print(string.format("classic_lua fort.cover id=%d gun_at=%d,%d member=%d target=%d at=%d,%d",
+-                            g.id, tx, ty, u.id, c.u.id, c.u.x, c.u.y))
++                    local free = false
++                    if weapon and (c.kind == "soldier" or c.kind == "citizen") and require("lib.guard").role_of(u.type, u.range) == "cavalry" then
++                        cover_defs = cover_defs or defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
++                        free = not defended(cover_defs, c.u.x, c.u.y)
++                    end
++                    if not free then
++                        skip = true
++                        g.tethered = (g.tethered or 0) + 1
++                        limited = not g.tether
++                        if limited and g.tethered == 1 then
++                            print(string.format("classic_lua fort.cover id=%d gun_at=%d,%d member=%d target=%d at=%d,%d",
++                                g.id, tx, ty, u.id, c.u.id, c.u.x, c.u.y))
++                        end

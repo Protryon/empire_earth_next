@@ -1,0 +1,5 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -576 +576 @@
+-            return not defended(cover, c.u.x, c.u.y)
++            return #cover == 0

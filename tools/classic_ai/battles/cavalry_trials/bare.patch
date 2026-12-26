@@ -1,0 +1,11 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -596,2 +596,2 @@
+-                            cover = cover or defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
+-                            block = not defended(cover, c.u.x, c.u.y)
++                            cover = cover or defences_near(g.cx, g.cy, M.LEASH_SCAN, 6)
++                            block = #cover == 0
+@@ -601,2 +601 @@
+-                                    if t and (t.range or 0) > 100 and not is_wall(t.type)
+-                                            and d2(c.u.x,c.u.y,t.x,t.y) <= (t.range//100 + 2)^2 then
++                                    if t and (t.range or 0) > 100 and not is_wall(t.type) then

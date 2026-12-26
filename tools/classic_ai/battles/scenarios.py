@@ -137,6 +137,7 @@ class Battle:
     arrivals: tuple = ()
     arrival_spacing: int = 1
     repair: bool = False
+    battery_lag: int = 0
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -171,6 +172,9 @@ class Battle:
             raise ValueError("fort too large")
         if type(self.arrival_spacing) is not int or self.arrival_spacing not in (1, 2, 3):
             raise ValueError("invalid reinforcement spacing")
+        if (type(self.battery_lag) is not int or not 0 <= self.battery_lag <= 32
+                or self.battery_lag and not set(self.attack).intersection(GUNS)):
+            raise ValueError("invalid battery lag for this attack")
         if self.arrivals:
             guards = [u for u in self.defense if u not in BUILDINGS]
             if (self.response not in ("hunt", "trial") or self.order not in ("classic", "pilot")
@@ -210,6 +214,8 @@ class Battle:
                     y *= self.arrival_spacing
                 yield seat, name, sign*x, sign*y
             depth = max(3, (len(front)+self.width-1)//self.width + 1)
+            if seat == self.seat:
+                depth += self.battery_lag
             for name, row, y in ranks([u for u in troops if u in GUNS], self.width):
                 yield seat, name, sign*(line-depth-row), sign*y
 
@@ -242,6 +248,8 @@ class Battle:
             row.pop("arrival_spacing")
         if not self.repair:
             row.pop("repair")
+        if not self.battery_lag:
+            row.pop("battery_lag")
         return row
 
     def encounter(self):

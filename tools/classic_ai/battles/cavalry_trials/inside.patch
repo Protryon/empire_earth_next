@@ -1,0 +1,7 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -558 +557,0 @@
+-    local arriving = weapon and not g.tethered and not next(g.aims)
+@@ -591 +590 @@
+-                    if arriving and c.kind == "soldier" and d2(u.x, u.y, tx, ty) > 144
++                    if weapon and c.kind == "soldier" and d2(c.u.x, c.u.y, tx, ty) <= d2(u.x, u.y, tx, ty)

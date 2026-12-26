@@ -1,0 +1,5 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -579 +579 @@
+-        local free = n >= math.max(4, 3 * enemies) and near <= M.ENGAGE^2 and safe
++        local free = n >= math.max(4, 3 * enemies) and near <= M.ENGAGE^2 and safe and (c.kind == "citizen" or require("lib.guard").role_of(c.u.type, c.u.range) == "cavalry")

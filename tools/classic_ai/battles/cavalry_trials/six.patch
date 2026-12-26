@@ -1,0 +1,5 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -598 +598 @@
+-                            if (posted[u.id] or count < 4) and not defended(cover, c.u.x, c.u.y) then
++                            if (posted[u.id] or count < 6) and not defended(cover, c.u.x, c.u.y) then

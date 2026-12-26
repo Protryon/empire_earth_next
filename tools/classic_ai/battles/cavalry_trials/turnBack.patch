@@ -1,0 +1,5 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -590 +590 @@
+-                    if weapon and c.kind == "soldier" and d2(c.u.x, c.u.y, tx, ty) <= d2(u.x, u.y, tx, ty)
++                    if weapon and c.kind == "soldier" and d2(c.u.x, c.u.y, tx, ty) <= d2(u.x, u.y, tx, ty) + 4 * tether * tether

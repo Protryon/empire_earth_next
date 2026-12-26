@@ -1,0 +1,24 @@
+    -- Observe the first visible tower and the next building-memory update.
+    -- The group orders below are unchanged.
+    mem.tower_watch = mem.tower_watch or {}
+    local watch, buildings = mem.tower_watch, {}
+    for _, m in ipairs(ai.memory{buildings=true}) do
+        buildings[m.id] = m.seen
+    end
+    for _, id in ipairs(ai.seen{enemy=true, category="building", armed=true}) do
+        if not watch[id] then
+            local u = ai.unit(id)
+            if u and (u.range or 0) > 100 and not is_wall(u.type) then
+                local c = ai.class(u.type) or {}
+                print(string.format("classic_lua fort.sight tower=%d type=%s at=%d,%d visible=%d range=%d attack=%d class_range=%d class_attack=%d",
+                    id, u.type, u.x, u.y, view.time, u.range, u.attack or -1, c.range or -1, c.attack or -1))
+                watch[id] = 1
+            end
+        end
+    end
+    for _, id in ipairs(ai.keys(watch)) do
+        if watch[id] == 1 and buildings[id] then
+            print(string.format("classic_lua fort.recall tower=%d available=%d seen=%d", id, view.time, buildings[id]))
+            watch[id] = 2
+        end
+    end

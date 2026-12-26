@@ -1,0 +1,28 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -535 +535 @@
+-    if n >= math.max(4, 3 * enemies) then return riders end
++    return riders, n, enemies
+@@ -570 +570 @@
+-    local waiting, ahead, cover
++    local waiting, ahead, cover, n, enemies
+@@ -573,6 +573,13 @@
+-        if ahead == nil then ahead = vanguard(recs, cands, tx, ty) or false end
+-        if ahead and ahead[u.id] and d2(u.x, u.y, c.u.x, c.u.y) <= M.ENGAGE^2 then
+-            cover = cover or defences_near(g.cx, g.cy, M.LEASH_SCAN)
+-            return not defended(cover, c.u.x, c.u.y)
+-        end
+-        return false
++        if ahead == nil then ahead, n, enemies = vanguard(recs, cands, tx, ty) end
++        if not ahead[u.id] then return false end
++        cover = cover or defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
++        local near = d2(u.x, u.y, c.u.x, c.u.y)
++        local safe = not defended(cover, c.u.x, c.u.y)
++        local free = n >= math.max(4, 3 * enemies) and near <= M.ENGAGE^2 and safe
++        if not g.describe or (not g.released and free) then
++            g.describe, g.released = true, free
++            print(string.format("classic_lua fort.wing id=%d gun_at=%d,%d member=%d target=%d at=%d,%d lead=%d count=%d seen=%d d=%d safe=%s margin=%s free=%s",
++                g.id, tx, ty, u.id, c.u.id, c.u.x, c.u.y, d2(u.x,u.y,tx,ty), n, enemies, near,
++                tostring(safe), tostring(not defended(defences_near(g.cx,g.cy,M.LEASH_SCAN),c.u.x,c.u.y)), tostring(free)))
++        end
++        return free

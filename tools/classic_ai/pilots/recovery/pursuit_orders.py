@@ -58,7 +58,7 @@ def check_order(info, policy, old, new):
         raise ValueError("escort rule affected a gun")
 
 
-def focus_decision(logs, seat, at, batches):
+def focus_decision(logs, seat, at, batches, *, release=False):
     """Identify the army from the first changed attack batch in each log."""
     original = None
     for left, right in zip(*batches):
@@ -67,9 +67,11 @@ def focus_decision(logs, seat, at, batches):
     else:
         raise ValueError("missing pair of different orders on the decision turn")
     a, b = (rolls.cf.play.KV(cmd) for cmd in (left, right))
-    if not all(cmd.startswith("attack ") and d.get("result") == "ok" for cmd, d in ((left, a), (right, b))):
+    rally = release and left.startswith("move ")
+    if not (left.startswith("attack ") or rally) or not right.startswith("attack ") or not (
+            a.get("result") == b.get("result") == "ok"):
         raise ValueError("expected two successful attacks")
-    if all(a[k] == b[k] for k in ("first", "ids", "n", "a")):
+    if not rally and all(a[k] == b[k] for k in ("first", "ids", "n", "a")):
         raise ValueError("unchanged attack")
     for lines in logs:
         swaps = [s for s in lines if ".swap " in s and int(s.split()[1]) <= at]
@@ -88,7 +90,10 @@ def focus_decision(logs, seat, at, batches):
         original = found[0]
     # A batch gives the first ID and a digest of all IDs. If the
     # membership changed we cannot infer which individual switched.
-    return (row | dict(member=a["first"], kind=old_kind, target=a["a"], count_before=a["n"],
+    if release:
+        row = row | dict(original_order="move" if rally else "attack",
+                         rally_at=f"{a['a']},{a['b']}" if rally else "")
+    return (row | dict(member=a["first"], kind=old_kind, target="" if rally else a["a"], count_before=a["n"],
                        next_member=b["first"], next_kind=new_kind, next_target=b["a"], count_after=b["n"]), team)
 
 
@@ -136,7 +141,9 @@ def measure(root, seed, seat, at, a, b, counts, seconds, periods=(120, 300, 900,
         combined = (a["policy"], b["policy"]) == ("home", "nearFocus")
         first_shot = combined and not any(ms <= at for ms, _, _ in march.decisions(
             logs[1], seat, prefixes=("fort.cover ",)))
-        if a["policy"] == "nearCrew" or first_shot:
+        if b["policy"] in ("freeRiders", "ahead", "wing", "outrun", "cutOff", "peek"):
+            info, team = focus_decision(logs, seat, at, batches, release=True)
+        elif a["policy"] == "nearCrew" or first_shot:
             info, team = focus_decision(logs, seat, at, batches)
         else:
             info, team = decision(logs, seat, at)

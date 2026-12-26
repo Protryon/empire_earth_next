@@ -1,0 +1,10 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -554,0 +555 @@
++    local posted, count = {}, 0
+@@ -597 +598,4 @@
+-                            block = not defended(cover, c.u.x, c.u.y)
++                            if (posted[u.id] or count < 4) and not defended(cover, c.u.x, c.u.y) then
++                                if not posted[u.id] then count, posted[u.id] = count + 1, true end
++                                block = true
++                            end

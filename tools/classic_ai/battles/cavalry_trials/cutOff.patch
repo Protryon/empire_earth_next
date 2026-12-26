@@ -1,0 +1,34 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -554 +554,5 @@
+-    local waiting
++    local waiting, screen, cover
++    -- On first contact, a fast column can be well ahead of its guns.
++    -- Keep spears and riders in the path of an incoming cavalry attack
++    -- while everyone else rallies around the guns.
++    local arriving = weapon and not g.tethered and not next(g.aims)
+@@ -586,6 +590,18 @@
+-                    skip = true
+-                    g.tethered = (g.tethered or 0) + 1
+-                    limited = not g.tether
+-                    if limited and g.tethered == 1 then
+-                        print(string.format("classic_lua fort.cover id=%d gun_at=%d,%d member=%d target=%d at=%d,%d",
+-                            g.id, tx, ty, u.id, c.u.id, c.u.x, c.u.y))
++                    local block = false
++                    if arriving and c.kind == "soldier" and d2(u.x, u.y, tx, ty) > 144
++                            and d2(c.u.x, c.u.y, u.x, u.y) <= M.ENGAGE * M.ENGAGE then
++                        screen = screen or require("lib.guard").role_of
++                        local role = screen(u.type, u.range)
++                        if (role == "cavalry" or role == "pierce") and screen(c.u.type, c.u.range) == "cavalry" then
++                            cover = cover or defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
++                            block = not defended(cover, c.u.x, c.u.y)
++                        end
++                    end
++                    if not block then
++                        skip = true
++                        g.tethered = (g.tethered or 0) + 1
++                        limited = not g.tether
++                        if limited and g.tethered == 1 then
++                            print(string.format("classic_lua fort.cover id=%d gun_at=%d,%d member=%d target=%d at=%d,%d",
++                                g.id, tx, ty, u.id, c.u.id, c.u.x, c.u.y))
++                        end
