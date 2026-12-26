@@ -13,6 +13,30 @@ import recruit_followup as r
 
 
 class Decisions(unittest.TestCase):
+    def test_grouped_defense_uses_the_original_siege_order(self):
+        for policy in ("lineShot", "lineForce", "linePass", "lineRush", "lineRiders",
+                       "lineHold", "lineSnap", "guardShots", "guardForce", "soloWait"):
+            row = dict(policy=policy, original="attack n=2 a=3 first=1 result=ok", changed="move n=1")
+            self.assertEqual(d.event(row), d.HOOKS["siege"])
+            for cmd in ("", "attack result=refused", "move result=ok"):
+                with self.assertRaises(ValueError):
+                    d.event(row | dict(original=cmd))
+
+    def test_bombardment_can_drop_or_replace_a_group_order(self):
+        attack = "attack n=1 a=202 first=17 result=ok"
+        for policy in ("keepDamage", "keepAim", "keepLead", "keepStation", "keepFiring", "stayBorderAid"):
+            for a, b in ((attack, ""), ("", attack), ("move n=3 result=ok", "train result=ok")):
+                self.assertEqual(d.event(dict(policy=policy, original=a, changed=b)), d.HOOKS["march"])
+            with self.assertRaises(ValueError):
+                d.event(dict(policy=policy, original="attack result=refused", changed="train result=ok"))
+
+    def test_check_the_separate_escort_receipt(self):
+        move = "move n=7 a=12 b=9 first=44 result=ok"
+        self.assertEqual(d.event(dict(policy="passTrail", changed=move)), d.HOOKS["march"])
+        for bad in ("", move.replace("n=7", "n=2"), move.replace("move", "attack"), move.replace("ok", "no")):
+            with self.assertRaises(ValueError):
+                d.event(dict(policy="passTrail", changed=bad))
+
     def setUp(self):
         self.a = dict(seed="101", seat="2", offset="0", order_ms="", policy="home", sample_ms="9000000")
         self.b = self.a | dict(policy="pilot", order_ms="211", original="gather n=1 a=6 result=ok",
@@ -87,16 +111,44 @@ class Decisions(unittest.TestCase):
 
     def test_forest_draw_precedes_any_fallback(self):
         row = self.b | dict(policy="coastTimber", original="gather a=528 result=ok", changed="move n=1")
-        self.assertEqual(d.event(row), d.HOOKS["forest"])
+        for name in ("coastTimber", "treeLocal", "treePath"):
+            self.assertEqual(d.event(row | dict(policy=name)), d.HOOKS["forest"])
         name, hook = d.event(row)
         src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()
         self.assertIn(b"if view.time == 16288208", d.alter(src, hook, 16288208, 5))
         with self.assertRaises(ValueError):
             d.event(row | dict(original="gather a=528 result=denied"))
 
+    def test_recall_keeps_the_single_gun_order(self):
+        row = dict(policy="gunRecall", original="attack n=1 result=ok", changed="move n=1 result=ok")
+        self.assertEqual(d.event(row), d.HOOKS["march"])
+        for cmd in ("attack n=1 result=ok", "move n=1 result=refused", "move n=2 result=ok"):
+            with self.assertRaisesRegex(ValueError, "one engine"):
+                d.event(row | dict(changed=cmd))
+
+    def test_wall_screen_draws_after_attack(self):
+        for name in ("wallEarly", "wallCover", "wallArchers"):
+            row = dict(policy=name, changed="attack n=4 a=8 result=ok")
+            self.assertEqual(d.event(row), d.HOOKS["march"])
+            with self.assertRaisesRegex(ValueError, "worker at the wall"):
+                d.event(row | dict(changed="move n=4 a=8 result=ok"))
+
+    def test_breach_repeats_the_same_move_with_an_escort(self):
+        a = "move n=2 a=11 b=2 first=5 result=ok"
+        b = a.replace("n=2", "n=14")
+        row = dict(policy="passLine", original=a, changed=b)
+        self.assertEqual(d.event(row), d.HOOKS["march"])
+        for cmd in (a, b.replace("move", "attack"), b.replace("ok", "blocked"),
+                    b.replace("a=11", "a=12"), b.replace("first=5", "first=7")):
+            with self.assertRaises(ValueError):
+                d.event(row | dict(changed=cmd))
+
     def test_march_replays_the_actual_move(self):
         row = self.b | dict(policy="paidField", original="move n=3 result=ok", changed="move n=2 result=ok")
         name, hook = d.event(row)
+        for policy in ("groupBattery", "escortRatio", "marchPair", "pairDirect"):
+            self.assertEqual(d.event(row | dict(policy=policy, changed="train n=1 result=ok")),
+                             d.HOOKS["march"])
         src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()
         self.assertIn(hook.encode()+b"    if view.time == 211", d.alter(src, hook, 211, 1))
         with self.assertRaises(ValueError):
@@ -143,6 +195,61 @@ class Decisions(unittest.TestCase):
         for changes in (dict(policy="otherMeet"), dict(original="attack n=1 result=denied")):
             with self.assertRaises(ValueError):
                 d.event(row | changes)
+
+    def test_private_group_imports_match_the_staged_manifest_and_original_config(self):
+        for seat in (1, 2):
+            with self.subTest(seat=seat), TemporaryDirectory() as name:
+                root = Path(name)
+                game = root/"rngstayBorderAid00"/"101"
+                module = d.cf.audit.bank.duel.ENGINES[seat-1]
+                folder = game/"scripts"/module
+                folder.mkdir(parents=True)
+                content = {"main.lua": b'require("classic_lua.units")',
+                           "army.lua": b'require("lib.groups")\n' + d.HOOKS["march"][1].encode(),
+                           "lib/groups.lua": b"return {}"}
+                original, staged = {}, {}
+                for path, body in content.items():
+                    original[path] = sha256(body).hexdigest()
+                    actual = "trial_groups.lua" if path == "lib/groups.lua" else path
+                    code = d.cf.audit.private_imports(body)
+                    staged[actual] = sha256(code).hexdigest()
+                    (folder/actual).write_bytes(code.replace(b"classic_lua.", module.encode()+b"."))
+                cfg = dict(seeds=[101], candidate=original, seconds=9000, candidate_seat=seat)
+                row = dict(policy="stayBorderAid", original="attack n=5 result=ok", changed="move n=9 result=ok")
+                with patch.object(d.cf.audit, "verified_modules", return_value=staged):
+                    (game/"config.json").write_text(json.dumps(cfg))
+                    plan = next(d.plan(root, 101, seat, 211, row, row, [5]))
+                    _, _, arm, _, data, checks = plan
+                    d.write_arm(root, arm, data)
+                    d.write_arm(root, arm, data)
+                    self.assertEqual((root/f"rng{arm}00"/"lib/groups.lua").read_bytes(), b"return {}")
+                    self.assertIn(b'require("lib.groups")', data["army.lua"])
+                    self.assertEqual(checks["army.lua"],
+                                     sha256(d.cf.audit.private_imports(data["army.lua"])).hexdigest())
+                    for path in original:
+                        cfg["candidate"] = original | {path:"invalid"}
+                        (game/"config.json").write_text(json.dumps(cfg))
+                        with self.assertRaises(ValueError):
+                            d.template(root, 101, seat, "stayBorderAid")
+
+    def test_reserve_can_start_after_a_prior_defense_change(self):
+        row = dict(policy="holdTwelve", original="train n=1 a=4029 result=ok", changed="attack n=2 result=ok")
+        for value in ("holdTwelve", "darkEight", "holdSlow", "stoneReserve"):
+            self.assertEqual(d.event(row | dict(policy=value)), d.HOOKS["standing"])
+            for cmd in ("train n=0 result=refused", "train n=2 result=ok", "train n=1 result=refused"):
+                with self.assertRaises(ValueError):
+                    d.event(row | dict(policy=value, original=cmd))
+        self.assertEqual(d.event(row | dict(original="attack n=5 result=ok")), d.HOOKS["march"])
+        with self.assertRaises(ValueError):
+            d.event(row | dict(policy="darkTwelve", original="move n=2 result=ok"))
+
+    def test_earlier_advance_perturbs_the_update_that_redirected_workers(self):
+        row = dict(policy="stoneColumn", original="gather n=1 a=108 result=ok", changed="stop n=1 result=ok")
+        module, hook = d.event(row)
+        self.assertEqual((module, hook), d.HOOKS["development"])
+        self.assertIn(b"if view.time == 211", d.alter(hook.encode(), hook, 211, 1))
+        with self.assertRaises(ValueError):
+            d.event(row | dict(original="", changed="stop n=1 result=refused"))
 
     def test_source_seat_and_content(self):
         with TemporaryDirectory() as name:

@@ -12,6 +12,8 @@ import defender_rolls as recruit
 rolls = recruit.m
 cf = rolls.cf
 HOOKS = {"train": ("units.lua", recruit.LINE),
+         "standing": ("units.lua", "local function standing(view, memory, um, room, workers)\n"),
+         "development": ("civ.lua", "function M.update(view, memory)\n"),
          "build": ("build.lua", "function M.update(view, memory)\n"),
          "siege": ("militia.lua", "function M.counter_siege(view, memory)\n"),
          "forest": ("resource.lua", "local function safer_tree(view, memory, unit, first, tx, ty)\n"),
@@ -23,14 +25,77 @@ HOOKS = {"train": ("units.lua", recruit.LINE),
 TAG = "decision.roll"
 
 
+def formation(original, changed):
+    """Keep the lead engine and destination fixed while adding escorts."""
+    old, new = original.split(), changed.split()
+    if any(x[:1] != ["move"] or "result=ok" not in x for x in (old, new)):
+        raise ValueError("expected two accepted moves at a breach")
+    a, b = (dict(v.split("=", 1) for v in x[1:]) for x in (old, new))
+    if (not {"a", "b", "first", "n"} <= a.keys() & b.keys() or
+            not 2 <= int(a["n"]) < int(b["n"]) or
+            any(a[k] != b[k] for k in ("a", "b", "first"))):
+        raise ValueError("expected a larger formation moving to the same tile")
+
+
 def event(row):
     policy = row.get("policy", "")
-    if policy in ("coastShelter", "coastTimber", "coastStaff"):
+    if policy in ("coastShelter", "coastTimber", "coastStaff", "treeLocal", "treePath"):
         original = row["original"].split()
         if not original or original[0] != "gather" or "result=ok" not in original:
             raise ValueError("expected a gathering order to the original tree")
         return HOOKS["forest"]
-    if policy in ("newerEngine", "paidEngine", "paidField"):
+    if policy in ("gunRecall", "shipCrew"):
+        sent = row["changed"].split()
+        if sent[:2] != ["move", "n=1"] or "result=ok" not in sent:
+            raise ValueError("expected an accepted move by one engine")
+        return HOOKS["march"]
+    if policy in ("lineShot", "lineForce", "linePass", "lineRush", "lineRiders",
+                  "lineHold", "lineSnap", "guardShots", "guardForce", "soloWait"):
+        cmd = row["original"].split()
+        if not cmd or cmd[0] != "attack" or "result=ok" not in cmd:
+            raise ValueError("expected the original attack on a siege weapon")
+        return HOOKS["siege"]
+    if policy in ("wallEarly", "wallCover", "wallArchers"):
+        sent = row["changed"].split()
+        if sent[:1] != ["attack"] or "result=ok" not in sent:
+            raise ValueError("expected an attack on a worker at the wall")
+        return HOOKS["march"]
+    if (policy in ("stoneColumn", "stoneCrew", "stoneGranary")
+            or policy in ("stoneReserve", "stoneSlack") and row["original"].startswith("gather ")):
+        if not any(s and "result=ok" in s.split() for s in (row["original"], row["changed"])):
+            raise ValueError("expected an accepted opening order")
+        return HOOKS["development"]
+    if policy in ("darkTwelve", "darkEight", "darkSlow", "holdTwelve", "holdEight", "holdSlow",
+                  "stoneReserve", "stoneSlack"):
+        old = row["original"].split()
+        if old[:1] == ["train"]:
+            if old[:2] != ["train", "n=1"] or "result=ok" not in old:
+                raise ValueError("expected a paid standing soldier")
+            return HOOKS["standing"]
+        if not policy.startswith("hold"):
+            raise ValueError("expected a paid standing soldier")
+    if policy in ("stayBorderAid", "holdTwelve", "holdEight", "holdSlow"):
+        if not any(s.split()[:1] in (["move"], ["attack"]) and "result=ok" in s.split()
+                   for s in (row["original"], row["changed"])):
+            raise ValueError("expected an accepted defense order")
+        return HOOKS["march"]
+    if policy in ("keepDamage", "keepAim", "keepLead", "keepStation", "keepFiring"):
+        # Suppressing a group move or changing its members can expose an
+        # unrelated order next. Require the original or new military order.
+        orders = (row["original"].split(), row["changed"].split())
+        if not any(cmd and cmd[0] in ("move", "attack") and "result=ok" in cmd for cmd in orders):
+            raise ValueError("expected an accepted military order near a tower")
+        return HOOKS["march"]
+    if policy in ("passTrail", "passRear"):
+        sent = row["changed"].split()
+        if sent[:1] != ["move"] or "result=ok" not in sent or int(cf.play.KV(row["changed"]).get("n", 0)) < 3:
+            raise ValueError("expected an accepted move by the trailing escort")
+        return HOOKS["march"]
+    if policy in ("passForm", "passAxis", "passLine", "passCover", "passStop", "passStage", "shipPass"):
+        formation(row["original"], row["changed"])
+        return HOOKS["march"]
+    if policy in ("newerEngine", "paidEngine", "paidField", "groupBattery", "escortRatio",
+                  "marchPair", "pairDirect"):
         # Draw after the groups have issued their orders. Preserve both
         # the exact move and the rival command which replaces it.
         original = row["original"].split()
@@ -105,16 +170,25 @@ def template(root, seed, seat, policy, seconds=9000):
     original = root/f"rng{policy}00"/str(seed)
     cfg = json.loads((original/"config.json").read_text())
     mods = cf.audit.verified_modules(original/"scripts", seat)
+    candidate = cfg["candidate"]
     if (cfg.get("candidate_seat", 1) != seat or cfg["seeds"] != [seed] or cfg["seconds"] != seconds
-            or not cfg["candidate"] or "main.lua" not in cfg["candidate"]
-            or any(mods.get(k) != v for k, v in cfg["candidate"].items())):
+            or not candidate or "main.lua" not in candidate
+            or not cf.audit.overlay_files(candidate, mods) <= mods.keys()
+            or any(sha256(source(original, seat, k, "lib/groups.lua" in candidate)).hexdigest() != v
+                   for k, v in candidate.items())):
         raise ValueError(f"unexpected source game in {original}")
     return original, set(cfg["candidate"]), mods
 
 
-def source(original, seat, name):
+def source(original, seat, name, private=False):
     module = cf.audit.bank.duel.ENGINES[seat-1]
-    return (original/"scripts"/module/name).read_bytes().replace(module.encode()+b".", b"classic_lua.")
+    if name == "lib/groups.lua":
+        return (original/"scripts"/module/"trial_groups.lua").read_bytes()
+    data = (original/"scripts"/module/name).read_bytes().replace(module.encode()+b".", b"classic_lua.")
+    if private:
+        # The config hashes the inputs, the manifest hashes the staged imports.
+        data = data.replace(b'require("classic_lua.trial_groups")', b'require("lib.groups")')
+    return data
 
 
 def plan(root, seed, seat, time, a, b, counts, seconds=9000):
@@ -122,13 +196,15 @@ def plan(root, seed, seat, time, a, b, counts, seconds=9000):
     for row in (a, b):
         policy = row["policy"]
         original, files, hashes = template(root, seed, seat, policy, seconds)
-        plain = {name: source(original, seat, name) for name in sorted(files | {filename})}
+        private = "lib/groups.lua" in files
+        plain = {name: source(original, seat, name, private) for name in sorted(files | {filename})}
         for n in counts:
             arm, modules = policy, dict(hashes)
             data = {k:plain[k] for k in files}
             if n:
                 data[filename] = alter(plain[filename], hook, time, n)
-                modules[filename] = sha256(data[filename]).hexdigest()
+                staged = cf.audit.private_imports(data[filename]) if private else data[filename]
+                modules[filename] = sha256(staged).hexdigest()
                 arm = f"{policy}At{time}R{n}"
             yield policy, original, arm, n, data, modules
 
@@ -142,10 +218,13 @@ def prepare(folder, plans):
 def write_arm(folder, arm, data):
     out = folder/f"rng{arm}00"
     out.mkdir(parents=True, exist_ok=True)
-    if {p.name for p in out.iterdir()} - data.keys():
+    if {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()} - data.keys():
         raise ValueError(f"extra modules in {out}")
     for name, content in data.items():
+        if name != "lib/groups.lua" and (Path(name).name != name or not name.endswith(".lua")):
+            raise ValueError(f"invalid script name {name}")
         file = out/name
+        file.parent.mkdir(exist_ok=True)
         if file.exists():
             if file.read_bytes() != content:
                 raise ValueError(f"conflicting policy in {file}")

@@ -392,6 +392,16 @@ def score_one(path, battle, seconds):
         return trace(lines, battle, engine, end)
 
 
+def siege_panel(root, cases, seconds):
+    """Rescore a fixed schedule only with the recorded attacking script."""
+    setup = json.loads((root / "setup.json").read_text())
+    actual = [Battle.read(row) for row in json.loads((root / "cases.json").read_text())]
+    require(setup["seconds"] == seconds and actual == cases, "unexpected siege schedule or time limit")
+    digest = hashlib.sha256((root / "trial_siege.lua").read_bytes()).hexdigest()
+    require(digest == setup["harness"]["trial_siege.lua"], "siege script changed")
+    return score(root, quiet=True)
+
+
 def score(root, *, quiet=False):
     setup = json.loads((root / "setup.json").read_text())
     require(set(setup.get("arena", {})) == {"Plains.rmv", "Plains Small.rmv", "Tourney Common Initial Units.rmv"},

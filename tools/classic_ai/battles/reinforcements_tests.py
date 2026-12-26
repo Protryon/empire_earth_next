@@ -18,7 +18,7 @@ def hit(t, uid):
 class Clocks(unittest.TestCase):
     def test_experiment_panels_keep_the_same_seat_and_schedule(self):
         for panel, count in (("trickle",18), ("bronze",60), ("mixed",36), ("town",72),
-                             ("stable",54), ("short",36)):
+                             ("stable",54), ("short",36), ("screened",48), ("column",64)):
             with self.subTest(panel=panel):
                 cases = r.schedule(panel)
                 self.assertEqual(len(cases), 2*count)
@@ -26,6 +26,29 @@ class Clocks(unittest.TestCase):
                 self.assertEqual(len(keys), count)
                 self.assertEqual(len({b.encounter() for b in cases}), 2*count)
                 self.assertTrue(all(not b.arrivals or max(b.arrivals)+3 < r.PANELS[panel] for b in cases))
+
+    def test_screened_single_gun_has_identical_reserves_with_both_timings(self):
+        cases = r.schedule("screened")
+        self.assertEqual({b.gap for b in cases}, {12, 14, 16})
+        for b in cases:
+            self.assertEqual(sum(u in r.s.GUNS for u in b.attack), 1)
+            self.assertEqual(len(b.defense), 15)
+            if b.label == "column":
+                self.assertEqual(b.attack.count(r.s.ELEPHANT), 7)
+                self.assertEqual(b.attack.count(r.s.CATAPHRACT), 13)
+                self.assertEqual(b.epoch, 5)
+            if b.arrivals:
+                self.assertEqual(b.arrivals.count(0), 5)
+                self.assertIn(r.replace(b, arrivals=()), cases)
+
+    def test_equal_defense_cost_at_each_size_and_shared_clearing(self):
+        cases = list(r.column(2039))
+        self.assertEqual(len({b.footprint for b in cases}), 2)
+        self.assertEqual({b.attack for b in cases}, {r.COLUMN})
+        for count in (16, 24, 32, 40):
+            defenses = [b.defense[3:] for b in cases if len(b.defense) == count+3]
+            self.assertEqual(len(set(defenses)), 4)
+            self.assertEqual({r.s.cost(d) for d in defenses}, {310*count//4})
 
     def test_wait_then_attack(self):
         trace = [unit(100, 1, 10, r.s.GUN), unit(100, 2, 20, r.s.TOWER),

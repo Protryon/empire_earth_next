@@ -198,3 +198,87 @@ The binding comparison used to undercount by one event per game. It now skips
 only the engine header, requires a binding trace from each game and keeps a failed
 rerun from leaving an old trace in place. The six comparison tests are part of
 the 78 harness tests on Linux.
+
+## Search coordinates and recorded answers (batches 136 through 140)
+
+Hull and path goals now share the signed [TilePoint](../../crates/ee_base/src/sparse/mod.rs)
+used by sparse grids. The continent ring takes a tile and visits neighbours
+in its original order without building a temporary ring. The same inclusive
+[AStarRect](../../crates/ee_sim/src/astar/storage.rs) describes hulls, flood
+bounds and sectors. The sub-sector repair walk takes half-open row and
+column ranges. It can still consult the preceding row and column.
+
+The [ASRN writer](../../crates/ee_sim/src/astar/world_view_capture.rs)
+encodes 33 kinds of world answers. It writes consecutive rows for path
+areas, blockers and modifier costs. An absent walker uses zero, while an
+absent blocker or gate uses minus one. Quiet queries return the same typed
+results and skip recording.
+
+The two seeds in each of the oracle, late, calamity, scenario and units
+profiles produced identical ordered captures on batches 125 and 140
+with the same scripts. The 1,083 per-tag digests include 119,415
+tile searches, 21,947 graph searches, 6,687,580 continent
+queries and changes, and 23,358 neighbour lists.
+
+## Placement and map geometry (batches 141 through 147 and 156 through 160)
+
+Shots and ground probes share the [walk across tile corners](../../crates/ee_sim/src/combat/walks.rs).
+Ground probes keep the starting height. A shot tests the interior corners
+half a step early and uses its last height for the final corner. A skipped
+wall check differs from checking a tile and finding no wall.
+
+The [placement code](../../crates/ee_sim/src/units/searches/uu_ffi/placement.rs)
+carries the footprint, facing and search rules from creation or unloading.
+It checks blockers twice when needed. A rejection cannot ask units to
+step aside. The preview uses the same map and class queries. Tests cover
+a restored diamond, both wall directions and the placement record.
+
+[Map creation](../../crates/ee_sim/src/world/map.rs) and loading agree on
+the dimensions and player count. [Tile rows](../../crates/ee_sim/src/terrain/mesh.rs)
+have inclusive ends in the same order for terrain and save readers.
+The mesh has an extra column of points. A map script resets both random
+streams from its seed and counts Gaia among the slots. Checking river
+spacing in one pass keeps the number of random draws unchanged.
+
+## Editor geography and desktop bounds (batches 161 through 168 and 175 through 177)
+
+The [area drag](../../crates/ee_game/src/editor/editor_actions.rs) keeps both
+corners. Crossing an axis changes the rectangle without moving the anchor.
+Painting the same tile twice during a drag has no effect. Shoreline and
+underwater edits still visit the same columns in order. The farm preview
+and the field use opposite vertical directions and agree on edge contact.
+
+[Diplomacy controls](../../crates/ee_game/src/editor/editor_players/diplomacy.rs)
+share a grid for drawing, help and clicks. Tests check gaps, both edges
+and hidden players across 120 buttons. Trigger controls keep both ends of
+the slider range. Each camera and flare selector keeps its own buttons.
+The toolbar crops active pictures only for selectable tabs.
+
+Technology help can have no unit class. The start screen keeps each
+bitmap's width and height together. The minimap capture writes the same
+bounds it used to read the pixels.
+
+## Texture filters and terrain geometry (batches 169 through 174)
+
+The [filter](../../crates/ee_render/src/renderer/filter.rs) knows the pixel
+format, source rectangle and destination size. [Halving an image](../../crates/ee_render/src/renderer/textures.rs)
+reads RGBA directly and writes the smaller buffer. It keeps the filter's
+sampling and accumulation order. A local comparison matched all 1,024
+pitched copies with fractional bounds across eight formats. All 36,864
+mipmap chains matched across 9,012,152 output pixels. For a single
+4,096 by 4,096 image halved in its own Linux process, peak resident memory
+fell from 161.7 to 81.8 MiB. Two runs in opposite orders
+gave the same output.
+
+The [visibility pass](../../crates/ee_render/src/renderer/terrain_visible.rs)
+borrows the map's texture sets and clips a tile once for its layers.
+The water and land triangles go directly into their destination lists.
+The terrain skirt uses the first vertex of each section.
+
+A local CPU comparison compiled the two polygon builders with `rustc -O`.
+The baseline came from `8a6db7390e`. Four clipping configurations with both
+land and water matched on 1,310,720 layers and all 2,607,388 polygons in
+order. In twelve alternating trials of 65,536 tiles, one to four layers
+each, the median fell from 7.30 to 2.45 ms. The test times triangle
+selection and list construction only. It excludes drawing and the rest of
+a game frame.

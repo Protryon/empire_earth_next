@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import exchange
 
+MAX_SIDE = 48
 GUN = "gun_siege04_catapult"
 RAM = "siege04_ram"
 TOWER = "b_guard_tower_bronze"
@@ -19,6 +20,7 @@ WALL = "b_wall_bronze"
 PIKE = "inf04_phalanx"
 SWORD = "inf04_short_sword"
 BOW = "arch03_simple_bowman"
+ELEPHANT = "arch04_elephant_archer"
 JAVELIN = "inf04_javelin"
 HORSE = "cav03_horseman"
 LANCER = "cav04_bronze_spear_cavalry"
@@ -48,9 +50,9 @@ ARQUEBUS = "inf07_arquebus"
 MUSKETEER = "inf08_musketeer"
 BUILDINGS = (*TOWERS, *WALLS, BARRACKS)
 # Additional units observed in the tracked Bronze to Renaissance columns.
-COLUMN_TROOPS = ("arch04_chariot_archer", "arch05_cross_bow", "arch06_cavalry_archer", "cav05_persian_cavalry",
+COLUMN_TROOPS = (ELEPHANT, "arch04_chariot_archer", "arch05_cross_bow", "arch06_cavalry_archer", "cav05_persian_cavalry",
                  "gun_spear04_stone_thrower", "gun_spear06_balistae", "inf05_viking", "inf06_longsword",
-                 "siege06_heavy_ram")
+                 "siege06_heavy_ram", "cav04_war_elephant")
 TROOPS = (*COLUMN_TROOPS, *FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
           LONGBOW, ARQUEBUS, MUSKETEER)
 WEAPONS = (*TROOPS, *BUILDINGS)
@@ -140,8 +142,8 @@ class Battle:
         if (self.seat not in (1, 2) or self.facing not in (-1, 1) or self.gap not in range(12, 23, 2)
                 or not 4 <= self.width <= 12 or not 1 <= self.seed < 2**31):
             raise ValueError("unsupported map, separation or frontage")
-        if not self.attack or not self.defense or max(len(self.attack), len(self.defense)) > 48:
-            raise ValueError("expected 1 to 48 units on each side")
+        if not self.attack or not self.defense or max(len(self.attack), len(self.defense)) > MAX_SIDE:
+            raise ValueError(f"expected 1 to {MAX_SIDE} units on each side")
         if set(self.attack) - set(TROOPS) or set(self.defense) - set(WEAPONS):
             raise ValueError("unsupported land roster")
         if self.start_epoch is not None and (type(self.start_epoch) is not int
@@ -159,7 +161,7 @@ class Battle:
             raise ValueError("invalid reinforcement spacing")
         if self.arrivals:
             guards = [u for u in self.defense if u not in BUILDINGS]
-            if (self.response not in ("hunt", "trial") or self.order != "classic"
+            if (self.response not in ("hunt", "trial") or self.order not in ("classic", "pilot")
                     or any(u in GUNS for u in guards) or not set(self.defense).intersection(TOWERS)
                     or len(self.arrivals) != len(guards) or self.arrivals[0] != 0 or not self.arrivals[-1]
                     or any(type(t) is not int or t != 0 and not 6 <= t <= 180 for t in self.arrivals)

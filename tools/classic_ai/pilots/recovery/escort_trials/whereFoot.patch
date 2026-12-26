@@ -1,0 +1,21 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2812,6 +2812,18 @@
+                     if not g.sea and g.task == "attack" then
+                         -- Match fighting and loss records to the actual
+                         -- units that marched, including replacements.
++                        -- Record where each member was when the attack order went out.
++                        local locations = ai.get(g.units, {"x","y","inside","action"})
++                        for first = 1, #g.units, 6 do
++                            local marks = {}
++                            for i = first, math.min(first+5,#g.units) do
++                                marks[#marks+1] = string.format("%d:%d:%d:%d:%s", g.units[i],
++                                    locations.x[i] or -1, locations.y[i] or -1, locations.inside[i] or 0,
++                                    locations.action[i] or "-")
++                            end
++                            print(string.format("classic_lua army.staging id=%d n=%d at=%d home=%d,%d wait=%d members=%s",
++                                g.id, #g.units, first, rx or -1, ry or -1, view.time - g.phase_t, table.concat(marks, ",")))
++                        end
+                         local names = ai.get(g.units, {"type"}).type
+                         for first = 1, #g.units, 6 do
+                             local pieces = {}

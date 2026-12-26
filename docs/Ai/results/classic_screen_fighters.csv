@@ -1,0 +1,15 @@
+target,unit,name,first_ms,orders,at,action,previous,hp,first_hit,landed,hp_taken,death_ms,killer,target_dead_ms,target_hits_after_first_order
+16784719,33557502,cav04_bronze_spear_cavalry,7354313,2,"81,60",idle,-1,290,7386518,1,17,7429097,1:arch04_chariot_archer:s,7388000,5
+16784719,33557494,cav04_bronze_spear_cavalry,7354313,5,"82,60",idle,-1,290,,0,0,7488491,1:arch04_elephant_archer:s,7388000,5
+16790342,33557948,cav04_bronze_spear_cavalry,8136125,5,"72,38",attack,16787547,290,8168102,6,102,8202359,1:arch06_long_bow:s,8178020,2
+16790342,33557964,inf04_phalanx,8142281,1,"71,48",idle,-1,155,,0,0,8171522,1:arch04_elephant_archer:s,8178020,2
+16791531,33558007,cav04_bronze_spear_cavalry,8345429,1,"71,46",move,-1,290,8360990,3,57,8521673,1:arch04_elephant_archer:s,8365892,3
+16791531,33557994,inf04_phalanx,8345429,1,"66,50",move,-1,34,8353751,7,128,8520020,1:arch04_elephant_archer:s,8365892,3
+16787575,33558046,cav04_bronze_spear_cavalry,8514719,1,"71,46",attack,16784714,290,8541281,7,115,8590472,1:cav05_cataphract:s,8553593,4
+16787575,33558048,inf04_phalanx,8514719,1,"71,48",idle,-1,155,8544872,5,100,8603240,1:arch04_elephant_archer:s,8553593,4
+16794599,33558171,cav04_bronze_spear_cavalry,8865611,1,"72,44",attack,16788942,290,,0,0,8891831,1:arch04_elephant_archer:s,,8
+16794599,33558142,inf04_short_sword,8865611,3,"72,39",move,-1,258,,0,0,8895650,1:arch04_elephant_archer:s,,8
+16794599,33558190,cav04_bronze_spear_cavalry,8905625,1,"70,48",idle,-1,290,8920160,3,57,8924549,1:arch04_elephant_archer:s,,8
+16794599,33558210,inf04_phalanx,8945639,1,"63,40",idle,-1,155,,0,0,8960117,1:arch04_elephant_archer:s,,8
+16794599,33558213,inf04_phalanx,8957951,1,"71,48",idle,-1,155,8988218,4,80,8995229,1:arch04_elephant_archer:s,,8
+16794599,33558222,inf04_phalanx,8991809,1,"71,48",idle,-1,155,,0,0,,,,8

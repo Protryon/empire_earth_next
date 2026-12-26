@@ -160,10 +160,14 @@ def verify_trace(old, new, seat):
 
 
 def counts(records):
-    singles = [r["first"] for r in records if r["accepted"] == 1]
+    """Count one new order separately from a one-fighter selection or a confirmed reinforcement."""
+    singles = [r for r in records if r["accepted"] == 1]
+    alone = [r["first"] for r in singles if r["selected"] == 1]
     return dict(responses=len(records), targets=len({r["target"] for r in records}),
-                selected=sum(r["selected"] for r in records), selected_one=sum(r["selected"] == 1 for r in records),
-                accepted=sum(r["accepted"] for r in records), single=len(singles), unique_single=len(set(singles)),
+                selected=sum(r["selected"] for r in records), selected_one=len(alone),
+                unique_selected_one=len(set(alone)), joining=sum(bool(r["continuing"]) for r in singles),
+                accepted=sum(r["accepted"] for r in records), single=len(singles),
+                unique_single=len({r["first"] for r in singles}),
                 first_ms=records[0]["ms"] if records else None,
                 first_order=records[0]["accepted"] if records else 0)
 

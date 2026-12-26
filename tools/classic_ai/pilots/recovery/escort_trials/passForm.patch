@@ -1,0 +1,16 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -322,6 +322,13 @@
+                     if not near(sx, sy, x, y, 1) and ai.reach(sx, sy, x, y) then
+                         local advance = {}
+                         for _, u in ipairs(guns) do advance[#advance+1] = u.id end
++                        if g.task == "attack" and #guns >= 2 and escorts >= 3 then
++                            for _, u in ipairs(recs) do
++                                if not weapon[u.type] and not G.committed[u.id] and near(u.x, u.y, sx, sy, 12) then
++                                    advance[#advance+1] = u.id
++                                end
++                            end
++                        end
+                         ai.move(advance, x, y, {forced=true})
+                     end
+                 end

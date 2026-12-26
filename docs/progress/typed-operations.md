@@ -869,3 +869,39 @@ and a rejected entry stay distinct. The editor replay converts the result to 0 o
 
 The 18 simulation tests and 19 game tests passed, including the two import formats, a retry
 without validation and a transfer with multiple validation messages.
+
+## Scenario player references and media (batches 130 through 132)
+
+[PlayerOperand](../../crates/ee_sim/src/scenario/condition.rs) keeps a
+player reference with its decoded attribute. Resolve the seat before
+evaluating its value. An unknown attribute still selects players and
+checks existence, then contributes zero. Random values draw at evaluation.
+The caller asks for candidates, effect targets or the new owner, and the
+selection capture borrows the same results.
+
+Campaign lookups use [ScenarioMedia](../../crates/ee_sim/src/scenario/entry.rs)
+to choose the search directory. The scenario keeps its original file name.
+
+## HUD attributes and command targets (batches 148 through 155)
+
+One keyboard read tells the HUD or editor whether a key exists, is held,
+or was pressed in this refresh. A tap between refreshes still counts.
+The [status box](../../crates/ee_game/src/hud/attributes.rs) and the simulation
+name the same six armor fields. A hidden attribute takes no place in the
+visible icons. Carried resource text can change even when its bitmap stays.
+
+The [mouse commands](../../crates/ee_game/src/input/mouse_modes.rs) use the
+current selection. A picked part can differ from its parent, an older
+generation can be stale, and a missing target differs from unit zero.
+Rally and airport orders copy the target before releasing the pick.
+The recorded target word stays signed and the building ID stays unsigned.
+
+## Calamity decisions (batches 178 through 180)
+
+The [cast tests](../../crates/ee_sim/src/tech/calamity_cast.rs) distinguish
+permission, refusal and immunity. A special attack can bypass immunity.
+The check still stops on the first failure. Terrain can be absent and the
+tile coordinates can be negative along a volcano's rim. Each world query
+now takes its own arguments and returns its own answer. The cursor uses
+the same decision as the command. The action and CCAS records keep the
+numbers zero, one and two.
