@@ -55,6 +55,46 @@ travelling. The worker column subtracts boats. Losses from the
 period counters include boats and noncombat causes. Use the combat
 log separately for land citizen deaths.
 
+## Why the game continued
+
+At 133m30s the population of 13 consisted of 11 fishing boats and
+two Bronze Frigates. Both frigates were hitting targets as the
+question came up. One scored another hit at 135m16s. The last
+unit records identify both ships by matching the source of the
+hit to the unit ID in the loss report. The
+[survival check](../../crates/ee_sim/src/units/players/game_over.rs)
+counts vital military ships and excludes naval citizens. Either
+frigate was enough. No missing land citizen is needed to explain
+the delay.
+
+## What happened to the distant food patch
+
+The last site sample before 34m51s and the first sample afterwards
+showed three berry sites with six workers apiece and a fourth with
+none. Both distant sites were 29 tiles from town. Each had a drop
+site and no tower. The empty one had a danger score in the later
+sample. It was also empty in earlier samples with no danger score.
+The samples report assignments, so they cannot tell us what a
+specific worker was doing between them.
+
+Four accepted construction orders led to four completed settlements
+lost to the opponent on tile (67, 65). The game log gives the
+location at loss. Match the building ID to the earlier build order
+to get the timing.
+
+| Start | Loss | Time from order to destruction |
+| --- | --- | --- |
+| 2m46s | 24m26s | 21m40s |
+| 26m24s | 35m18s | 8m55s |
+| 38m56s | 74m41s | 35m45s |
+| 78m42s | 87m16s | 8m34s |
+
+The empty site's drop disappeared in the next sample after the
+second loss. A site report has no drop ID. It cannot prove this
+settlement served only that patch or was idle its whole life.
+Test waiting for a worker before funding a distant settlement and
+measure actual food deliveries.
+
 ## Follow the worker orders
 
 The [order audit](results/classic_fifth_orders.csv) found 169 accepted

@@ -19,7 +19,7 @@ use ee_base::ustring::ByteText;
 
 /// The base limit is independent of the computer player's difficulty cap.
 /// Apply both bonuses with the same wrapping arithmetic as the saved fields.
-pub(crate) fn base_population_limit(world: &crate::World, player: &crate::world::Player) -> i32 {
+pub fn base_population_limit(world: &crate::World, player: &crate::world::Player) -> i32 {
     let limit = population_settings(world).map_or(0, |(_, limit)| limit);
     with_population_bonuses(player, limit)
 }

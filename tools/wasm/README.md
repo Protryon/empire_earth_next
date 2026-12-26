@@ -5,6 +5,27 @@ They run locally and bind only to `127.0.0.1`. No game server, Cloudflare accoun
 The page exercises one texture and one draw pass. Use `sim` for constructed scenarios or `match`
 for a recorded game with its original data.
 
+## Live skirmish worker
+
+Use the setup below and the same installed open data as `tools/sim.py`. From the checkout root run
+
+```powershell
+python -I tools/wasm/client.py build
+python -I tools/wasm/client.py test
+```
+
+The build creates a human versus Age of AI start with EE-SIM. Only static files in
+`build/wasm-client/site` are needed at runtime. Compressed checksummed catalog parts and
+starts are under `assets/`. Keep that generated game data out of Git. To prepare for a
+separate asset host use `--assets https://assets.example.org/game/` at build time.
+The hosting origin must permit cross-origin GET requests from the site. Building never uploads.
+
+The test drives the worker in Chromium, compares the opening to the desktop trace, selects
+citizens, scouts through fog, chops wood, builds a house and trains a citizen. It checks that
+the computer plays, rejects orders for neutral units and verifies both seats' final results.
+Use `build --only worker shell` while iterating on Rust or the message bridge. Regenerate
+the maps and catalog together after a data or simulation-format change.
+
 ## Setup
 
 Tested on Windows with the repository's Rust 1.99.1, Python 3.12, Node 26.14.0, Emscripten 7.0.5,

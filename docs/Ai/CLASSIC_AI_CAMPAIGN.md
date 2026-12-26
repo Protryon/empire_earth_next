@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Classic now [keeps a separate withdrawal for each firing tower](CLASSIC_ESCORT_RETREATS.md).
+One tower hitting another soldier used to cancel a retreat in
+progress. Across 44 paired starts, orders changed in 14 games.
+Those columns lost 143 troops in five minutes versus 167 before.
+The gun's target selection is still under test.
+
 The [overlapping tower tests](CLASSIC_CROSSFIRE.md) separate
 two orders. The lead siege weapon keeps firing at a damaged tower
 while the guards fight riders. A second tower firing no longer
