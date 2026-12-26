@@ -49,7 +49,7 @@ pub struct Game {
     pub ping: Option<Ping>,
     flare: Option<(Point, i32)>,
     pub notice: String,
-    pub sound: String,
+    sound: String,
     pub show_health: bool,
     pub opacity: HashMap<u32, f32>,
     pub hidden_mode: u32,
@@ -90,6 +90,15 @@ impl Game {
             orders: vec![],
             dirty: true,
         }
+    }
+
+    pub fn take_sound(&mut self) -> Option<(String, assets::Sample)> {
+        let key = std::mem::take(&mut self.sound);
+        if key.is_empty() {
+            return None;
+        }
+        let sample = self.assets.sounds.get(&key).copied().unwrap_or_default();
+        Some((key, sample))
     }
 
     pub fn request(&mut self, ticks: u8) -> Request {

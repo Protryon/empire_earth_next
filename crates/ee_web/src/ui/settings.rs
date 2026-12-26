@@ -16,6 +16,7 @@ fn preferences(state: &InitialState) -> Value {
     json!({
         "state":state,
         "resolution":resolution,
+        "channels":ee_game::menu::settings::sound_channels(state.max_sounds),
         "brightness":line(ValueList::Brightness,state.brightness),
         "render":line(ValueList::RenderResolution,state.render_resolution),
         "scale":line(ValueList::UiScale,state.ui_scale),

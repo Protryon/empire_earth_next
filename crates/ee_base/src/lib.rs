@@ -5,6 +5,9 @@
 pub mod codec;
 #[cfg(not(target_os = "unknown"))]
 pub mod engine_message;
+
+/// Maximum number of simultaneous samples supported by the game mixer.
+pub const MAX_SOUND_CHANNELS: u32 = 32;
 /// The crate ee_error before the restructure.
 #[cfg(not(target_os = "unknown"))]
 pub mod error;

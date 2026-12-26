@@ -43,8 +43,26 @@ pub struct Technology {
     pub hotkey: u32,
 }
 
+/// One non-looping sound from dbsounds. The file key is a digest, while
+/// the desktop sound manager looks up the corresponding local row.
+#[derive(Clone, Copy, serde::Serialize, Deserialize)]
+pub struct Sample {
+    pub row: u32,
+    pub limit: u32,
+    pub volume: u32,
+}
+
+impl Default for Sample {
+    fn default() -> Self {
+        // Catalogs issued before sound rows had a single fixed gain.
+        Self { row: 0, limit: 1, volume: 38 }
+    }
+}
+
 #[derive(Deserialize, Default)]
 pub struct Assets {
+    #[serde(default)]
+    pub sounds: HashMap<String, Sample>,
     pub objects: HashMap<u16, Object>,
     pub tech: HashMap<u32, Technology>,
     #[serde(default)]

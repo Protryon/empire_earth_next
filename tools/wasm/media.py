@@ -91,7 +91,8 @@ def build(data, high, site):
     root = site / "assets"
     images = textures(data, high, root)
     samples = files(data / "Sounds", ".wav")
-    sounds = {r["id"]: leaf(r["mSampleName"]) for r in entries(db / "dbsounds.csv")}
+    sounds = {r["id"]: r for r in entries(db / "dbsounds.csv")}
+    cues = {}
     (root / "audio").mkdir(exist_ok=True)
     buttons = list(entries(db / "dbbuttons.csv"))
     button_id = {r["id"]: int(r["row"]) for r in buttons}
@@ -99,10 +100,18 @@ def build(data, high, site):
     strings = {r["id"]: int(r["id"]) for r in entries(data / "lang/en/strings.csv") if r["id"] != "0"}
 
     def sample(key):
-        name = sounds.get(key, "")
+        sound = sounds.get(key)
+        if not sound:
+            return ""
+        name = leaf(sound["mSampleName"])
         path = samples.get(name.removesuffix(".wav"))
         if name.endswith(".wav") and path:
-            return publish(root / "audio", path)["sha256"]
+            digest = publish(root / "audio", path)["sha256"]
+            # Share the original sound row with the desktop mixer. Only
+            # browser playback needs the file digest and channel settings.
+            cues.setdefault(digest, dict(row=int(sound["row"]), limit=int(sound["mMaxInstances"]),
+                                         volume=int(sound["mVolume"])))
+            return digest
         return ""
 
     hotkeys = {r["id"]: int(r["mKey"]) for r in entries(db / "dbuihotkey.csv") if r["mKey"] != "4294967295"}
@@ -137,7 +146,7 @@ def build(data, high, site):
               tables=tables, hud=sorted(hud), lobby=lobby_pack(data, root))
     if "button3" in samples:
         ui["click"] = publish(root / "audio", samples["button3"])["sha256"]
-    doc = dict(objects=objects, tech=tech, images=images, buttons=bindings, ui=ui)
+    doc = dict(objects=objects, tech=tech, images=images, sounds=cues, buttons=bindings, ui=ui)
     (site / "media.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 

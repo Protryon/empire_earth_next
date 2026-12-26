@@ -291,6 +291,28 @@ pub const EE_SCREENS_MINIMUM_MOUSE_SENSITIVITY: f32 = 0.01;
 /// `ApplySettings`' floor on the sound channels.
 pub const EE_SCREENS_MINIMUM_CHANNELS: u32 = 8;
 
+/// Channels requested by the Voices slider before the audio device's own limit.
+pub fn requested_channels(maximum: u32, factor: f32) -> u32 {
+    float_to_ulong(maximum as f32 * factor).max(EE_SCREENS_MINIMUM_CHANNELS)
+}
+
+/// Channels the game mixer actually allocates, including its hardware cap.
+pub fn sound_channels(voices: i32) -> u32 {
+    let capacity = ee_base::MAX_SOUND_CHANNELS;
+    requested_channels(capacity, slider_factor(voices)).min(capacity)
+}
+
+#[test]
+fn mixer_honours_the_voices_slider_and_its_limits() {
+    assert_eq!(sound_channels(0), 8);
+    assert_eq!(sound_channels(25), 8);
+    assert_eq!(sound_channels(33), 10);
+    assert_eq!(sound_channels(50), 16);
+    assert_eq!(sound_channels(100), 32);
+    assert_eq!(sound_channels(200), 32);
+    assert_eq!(requested_channels(32, 2.), 64);
+}
+
 /// The controls `ApplySettings` reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensApplyControls {
@@ -410,7 +432,7 @@ pub fn apply(c: &EeScreensApplyControls, io: &mut EeScreensApplied) {
     io.effect_detail = applied_detail(&c.effect, io.effect_detail);
     io.ambient_sounds = c.ambient_sounds;
     io.max_number_of_sounds = slider_factor(c.voices);
-    io.channels = float_to_ulong(c.max_channels as f32 * io.max_number_of_sounds).max(EE_SCREENS_MINIMUM_CHANNELS);
+    io.channels = requested_channels(c.max_channels, io.max_number_of_sounds);
     io.music_enabled = !c.music_off;
     if c.reverb_on {
         io.reverb = true;

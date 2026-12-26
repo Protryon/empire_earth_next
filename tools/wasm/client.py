@@ -302,7 +302,7 @@ def main():
         tests = [("worker", []), ("duel", []), ("network", []), ("controls", []), ("commands", []),
                  ("age", []), ("civilization", []), ("diplomacy", []), ("save", ["--timers"] if args.full_matches else []), ("setup", []), ("preferences", []), ("cheats", []),
                  ("mobile", []), ("language", []), ("settings", ["--autosave"] if args.full_matches else []),
-                 ("play", []), ("play", ["--gl"]), ("library", [])]
+                 ("audio", []), ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:
             tests.append(("maps", []))
         if args.full_matches:

@@ -316,6 +316,12 @@ impl View {
                     game.ping = None
                 }
             }
+            if let Some((_, cue)) = game.take_sound() {
+                if let Some(sound) = crate::preload_media::sound_get(cue.row).filter(|_| cue.row != 0) {
+                    let volume = crate::preload_media::sound_fields(sound).volume;
+                    crate::preload_media::play_sound(sound, volume, 0., 1.);
+                }
+            }
             if !game.notice.is_empty() {
                 self.hud.message(String::new(), std::mem::take(&mut game.notice), clock());
             }

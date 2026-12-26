@@ -70,7 +70,7 @@ impl Client {
         std::mem::take(&mut self.game.notice)
     }
     pub fn sound(&mut self) -> String {
-        std::mem::take(&mut self.game.sound)
+        self.game.take_sound().and_then(|v| serde_json::to_string(&v).ok()).unwrap_or_default()
     }
     pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
         self.game.camera.resize([width.max(1) as f32, height.max(1) as f32]);

@@ -193,11 +193,42 @@ function notify(text, name = "", mine = false) {
     toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3000);
 }
 
+// The native mixer and browser both use the game's channel count and
+// per-sample limits. Only live audio elements hold browser channels.
+const playing = new Map();
+function stopSound(sound) {
+    playing.delete(sound);
+    sound.pause();
+}
+function syncAudio() {
+    if (!prefs) return;
+    while (playing.size > prefs.channels) stopSound(playing.keys().next().value);
+    for (const [sound, sample] of playing) {
+        sound.volume = sample.gain * volume;
+        sound.muted = document.hidden && prefs.state.mute_in_background;
+    }
+}
+function playSound(id, {limit = 1, volume: percent = 38} = {}, level = volume) {
+    if (!id || !level || !limit || !prefs?.channels || (document.hidden && prefs.state.mute_in_background)) return;
+    const gain = Math.min(100, percent) / 100;
+    const same = [];
+    for (const [sound, sample] of playing) if (sample.id === id) same.push(sound);
+    if (same.length >= limit) stopSound(same[0]);
+    if (playing.size >= prefs.channels) stopSound(playing.keys().next().value);
+    const sound = new Audio(root + "/audio/" + id + ".wav");
+    const release = () => playing.delete(sound);
+    sound.volume = gain * level;
+    sound.onended = sound.onerror = release;
+    playing.set(sound, {id, gain});
+    sound.play().catch(release);
+}
+
 function applyPreferences(settings, persist = false) {
     prefs = settings;
     const values = settings.state;
     front.dataset.textures = settings.resolution ? settings.resolution + "x" : "original";
     volume = values.sound_volume * values.master_volume / 10000;
+    syncAudio();
     canvas.style.filter = settings.brightness === 100 ? "" : "brightness(" + settings.brightness + "%)";
     frontEnd.scale(settings.scale);
     if (persist) {
@@ -240,13 +271,10 @@ async function boot() {
     config = match;
     root = new URL(config.assets, location.href).href.replace(/\/$/, "");
     saveKey = config.parts.map(p => p.name).join(".");
-    const cue = assets.ui.click && new Audio(root + "/audio/" + assets.ui.click + ".wav");
+    const click = assets.ui.click;
     frontEnd = await menus(front, assets, config, root, preference("name", ""), event => {
-        const level = event.testVolume === undefined ? volume : event.testVolume / 10000;
-        if ((event.click || event.testVolume !== undefined) && cue && level) {
-            cue.currentTime = 0;
-            cue.volume = 0.38 * level;
-            cue.play().catch(() => {});
+        if (event.click || event.testVolume !== undefined) {
+            playSound(click, undefined, event.testVolume === undefined ? volume : event.testVolume / 10000);
         }
         frontAction(event);
     }, failure, preference("language", "en"));
@@ -339,6 +367,7 @@ function shutdown(keepRoom = false) {
     opening?.abort();
     worker?.terminate();
     disposeDecoder?.();
+    for (const sound of playing.keys()) stopSound(sound);
     driver?.free();
     driver = worker = disposeDecoder = opening = state = null;
     paused = settled = busy = saving = false;
@@ -571,11 +600,7 @@ function refresh() {
     const notice = driver.notice();
     if (notice) notify(notice);
     const sound = driver.sound();
-    if (sound && volume && prefs.state.max_sounds && (!document.hidden || !prefs.state.mute_in_background)) {
-        const cue = new Audio(root + "/audio/" + sound + ".wav");
-        cue.volume = 0.38 * volume;
-        cue.play().catch(() => {});
-    }
+    if (sound) playSound(...JSON.parse(sound));
     if (state.result && !settled) {
         settled = true;
         menu("end");
@@ -899,6 +924,7 @@ window.addEventListener("blur", () => {
 });
 window.addEventListener("resize", resize);
 document.addEventListener("visibilitychange", () => {
+    syncAudio();
     lastTime = performance.now();
     debt = 0;
     capturedKeys.clear();

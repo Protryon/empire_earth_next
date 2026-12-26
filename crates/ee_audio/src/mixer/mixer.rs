@@ -45,7 +45,7 @@ pub enum ChannelState {
 }
 
 /// The most channels the game may create.
-pub const MAXIMUM_CHANNELS: u32 = 32;
+pub use ee_base::MAX_SOUND_CHANNELS as MAXIMUM_CHANNELS;
 
 /// The player's settings of the whole output. They are set before the mixer starts and while it plays, and the
 /// device's thread reads the volume without a lock.
