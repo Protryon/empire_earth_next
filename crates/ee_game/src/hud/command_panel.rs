@@ -15,9 +15,7 @@ use ee_sim::ids::ClassId;
 
 pub use ee_hud::panel::Command;
 
-pub use ee_hud::buttons::{
-    available, command_test, tech_test, ButtonTest, EeScreensButtonFacts, EeScreensButtonUnit,
-};
+pub use ee_hud::buttons::{available, command_test, tech_test, ButtonTest, EeScreensButtonFacts, EeScreensButtonUnit};
 
 /// The bitmap a button draws its icon as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
