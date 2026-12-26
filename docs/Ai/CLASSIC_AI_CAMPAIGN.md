@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+Check the age gap before crediting an escort change. On
+[74 live marches](CLASSIC_MARCH_ESCORTS.md), the attacker led in
+epochs on every Trebuchet and Basilisk attack. At equal ages the
+Catapult groups lost all 28 guns in 15 minutes.
+
 Classic can use the weapon tables to choose an escort. In
 [1,792 battles with equal-cost guards](CLASSIC_TOWER_BUDGET.md#choose-the-escort-from-the-defenders),
 choosing swords against archers helped. Against mixed guards the

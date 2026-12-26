@@ -83,6 +83,10 @@ which tower attacks to abandon.
    far a soldier can chase away from the formation. Test that on the
    way to an existing battery. Measure arrivals together, the time the
    guns are unprotected, and whether the next group makes it through.
+   On [74 actual marches](CLASSIC_MARCH_ESCORTS.md), the 11 groups
+   with the smallest escorts relative to their guns lost 29 of 30
+   weapons. Every one was at the same epoch as the opponent or
+   behind. Compare reinforcement orders at the same decision.
    In the [first tests at home](CLASSIC_RAID_REINFORCEMENTS.md), sending
    a productive raid to help the guns could cost most of its kills.
    Soldiers from a raid that had already given up made good escorts
