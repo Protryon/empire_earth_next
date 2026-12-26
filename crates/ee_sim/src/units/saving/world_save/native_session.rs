@@ -1,6 +1,7 @@
 //! Transfer a verified native candidate into its own standalone server.
 //! The session is the sole driver. No caller can replace its World or run
 //! a tick independently of its scenario, clock and weather state.
+use super::super::native_store::session_store;
 use super::{NativeSetup, Phase};
 use crate::{
     app::storm::StormSchedule,
@@ -44,7 +45,7 @@ impl NativeSession {
             return Err("missing native AI checkpoint");
         }
         saved.install_catalog_world(&mut world)?;
-        let store = Rc::new(WorldStore::new(world));
+        let store = session_store(&mut world)?;
         let manager = crate::ids::EnvironmentHandle::from_raw(1).expect("not zero");
         let weather = (manager, StormSchedule::default().max_storms);
         let (server, round) = saved
@@ -204,7 +205,7 @@ impl NativeSetup {
         let round = self.round.take().ok_or("missing native scenario")?;
         let weather = self.weather.take().ok_or("missing native weather")?;
         let mut session = NativeSession {
-            store: Rc::new(WorldStore::new(std::mem::take(&mut self.world))),
+            store: session_store(&mut self.world)?,
             round,
             server: Server { weather: Some(weather), ..Server::default() },
             counters: self.counters,

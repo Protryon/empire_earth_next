@@ -287,8 +287,8 @@ impl EeCpInfluence {
             .map_or(0, |map| map.standalone_influence.as_deref().map_or(Self::INSTALLED_SIZE, Self::region_size))
     }
 
-    /// Rebuild at the first standalone query. Both new and restored maps start
-    /// empty. Walk the arena in slot order and exclude units still off the map.
+    /// Native sessions call this at the load boundary. Other standalone
+    /// maps can initialize at the first query on a stable placement list.
     pub(crate) fn ensure_installed(world: &mut crate::World) -> Option<()> {
         if world.map()?.standalone_influence.is_none() {
             let table = Self::from_placement(world)?;

@@ -67,6 +67,7 @@ pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBa
 
 #[path = "native_classes.rs"]
 mod native_classes;
+mod native_store;
 
 #[cfg(not(test))]
 #[path = "native_setup.rs"]
