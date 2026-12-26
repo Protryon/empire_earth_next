@@ -557,3 +557,17 @@ in Chromium compared the first two responses to the native simulation
 and checked 17 responses in all. The player scouted, gathered wood,
 built a house and trained a citizen. The worker rejected an order for a
 neutral unit and stopped advancing the game after defeat.
+
+### With queued orders, formations and fishing
+
+The [game five changes](../Ai/CLASSIC_GAME_5.md) at `5e0f030bbd`
+are present in `dc11c755d9`. The comparison used these two builds
+to keep the new movement and gathering rules the same on both sides.
+Six games matched for 18,516 ticks and 30,508 decisions. The two
+air games matched for 2,744 ticks. The editor matched on 9,358 lines.
+All 28 scenario checks and eight live cases passed, with both LAN
+players at physics tick 2,712.
+
+Both profiles linked. Linux passed 10,852 tests with ten ignored.
+Clippy passed on Linux and for the Windows and macOS targets.
+The Chromium worker passed all 17 responses with the new simulation.

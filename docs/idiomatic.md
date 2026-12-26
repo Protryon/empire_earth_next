@@ -1,6 +1,6 @@
 # Idiomatic Rust across the workspace
 
-On 2026-12-26 at `6433c40ceb`, the 24 crates contain 2,812 Rust files and 1,084,472 lines,
+On 2026-12-26 at `dc11c755d9`, the 24 crates contain 2,812 Rust files and 1,084,778 lines,
 including tests and generated code. See [the progress index](progress/README.md) and
 [the record of the passes](progress/modernization-passes.md) for what changed.
 
@@ -10,7 +10,7 @@ recorded IDs and commands as plain integers.
 
 ## The counts
 
-| Source pattern | Dec 6, 4444de19ab | Dec 16, 57eba22f6a | Dec 24, 251231af5f | 2026-12-26, 6433c40ceb |
+| Source pattern | Dec 6, 4444de19ab | Dec 16, 57eba22f6a | Dec 24, 251231af5f | 2026-12-26, dc11c755d9 |
 | --- | ---: | ---: | ---: | ---: |
 | Explicit `unsafe {}` blocks | 15,275 | 2,392 | 50 | 40 |
 | Raw pointer type matches | 26,796 | 7,001 | 140 | 138 |
@@ -50,7 +50,7 @@ To compare the first survey, the handoff at batch 33 and batch 214, run the foll
 the repository root. Any local commits, including `HEAD`, can be compared without switching branches.
 
 ```sh
-python3 -I tools/port/modernization_counts.py --interfaces 5ddfb5eebf 138db18df0 6433c40ceb
+python3 -I tools/port/modernization_counts.py --interfaces 5ddfb5eebf 138db18df0 dc11c755d9
 ```
 
 | Measure | First survey | Batch 33 | Batch 214 |
@@ -84,7 +84,7 @@ return types in all Rust files, including tests, and counts each matching signat
 
 | Crate | Lines | State |
 | --- | ---: | --- |
-| `ee_sim` | 580,974 | Typed arenas, saved identities and live handles. A tick borrows its world. |
+| `ee_sim` | 581,280 | Typed arenas, saved identities and live handles. A tick borrows its world. |
 | `ee_game` | 281,203 | Screen models, UI hosts, editor, simulation driver and lobby. |
 | `ee_render` | 78,511 | The renderer owns the scene, draw state and effects. |
 | `ee_base` | 37,674 | OS calls and shared utilities. 16 explicit unsafe blocks. |
@@ -166,7 +166,7 @@ patterns = {
     "tls": rb"thread_local!",
     "static_mut": rb"\bstatic mut\b",
 }
-for rev in ("4444de19ab", "57eba22f6a", "251231af5f", "6433c40ceb"):
+for rev in ("4444de19ab", "57eba22f6a", "251231af5f", "dc11c755d9"):
     counts = collections.defaultdict(collections.Counter)
     with subprocess.Popen(["git", "archive", rev, "crates"], stdout=subprocess.PIPE) as git:
         with tarfile.open(fileobj=git.stdout, mode="r|") as archive:
