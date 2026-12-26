@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+From Copper on, Classic prefers [a settlement near active metal
+miners](CLASSIC_MINE_TOWNS.md) when upgrading to a Town Center.
+Across 14 comparisons the extra metal averaged 1,896 per map
+with a median gain of 1,438. Worker deaths fell from 3,520 to
+2,900. The troop exchange declined on ten maps. Both versions
+won twice and lost five times.
+
 Classic now [rallies escorts to their guns](CLASSIC_SIEGE_PURSUIT.md)
 and concentrates ranged fire on defenders. In 22 paired games it
 took 128 towers against 89 and won five games against two. Both
@@ -10,8 +17,7 @@ minutes they had taken 26 more structures and lost nearly every gun.
 In eight towns that stayed in Bronze, [reserving gold and iron for
 Dark](CLASSIC_DARK_FUNDING.md) let six advance but doubled losses
 from two to four. Those towns were already short of occupied mines
-ten minutes before requesting the advance. Keep replacing troops
-and test access to more metal.
+ten minutes before requesting the advance. Keep replacing troops.
 
 Classic can [equip a second waiting army](CLASSIC_SECOND_BATTERY.md)
 while the first two guns are in the field. Across 12 comparisons on
