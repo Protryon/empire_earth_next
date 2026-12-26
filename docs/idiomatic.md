@@ -1,6 +1,6 @@
 # Idiomatic Rust across the workspace
 
-On 2026-12-26 at `9bd2a6d59c`, the 22 crates contain 2,807 Rust files and 1,083,880 lines,
+On 2026-12-26 at `6433c40ceb`, the 24 crates contain 2,812 Rust files and 1,084,472 lines,
 including tests and generated code. See [the progress index](progress/README.md) and
 [the record of the passes](progress/modernization-passes.md) for what changed.
 
@@ -10,7 +10,7 @@ recorded IDs and commands as plain integers.
 
 ## The counts
 
-| Source pattern | Dec 6, 4444de19ab | Dec 16, 57eba22f6a | Dec 24, 251231af5f | 2026-12-26, 9bd2a6d59c |
+| Source pattern | Dec 6, 4444de19ab | Dec 16, 57eba22f6a | Dec 24, 251231af5f | 2026-12-26, 6433c40ceb |
 | --- | ---: | ---: | ---: | ---: |
 | Explicit `unsafe {}` blocks | 15,275 | 2,392 | 50 | 40 |
 | Raw pointer type matches | 26,796 | 7,001 | 140 | 138 |
@@ -50,7 +50,7 @@ To compare the first survey, the handoff at batch 33 and batch 214, run the foll
 the repository root. Any local commits, including `HEAD`, can be compared without switching branches.
 
 ```sh
-python3 -I tools/port/modernization_counts.py --interfaces 5ddfb5eebf 138db18df0 9bd2a6d59c
+python3 -I tools/port/modernization_counts.py --interfaces 5ddfb5eebf 138db18df0 6433c40ceb
 ```
 
 | Measure | First survey | Batch 33 | Batch 214 |
@@ -84,7 +84,7 @@ return types in all Rust files, including tests, and counts each matching signat
 
 | Crate | Lines | State |
 | --- | ---: | --- |
-| `ee_sim` | 580,964 | Typed arenas, saved identities and live handles. A tick borrows its world. |
+| `ee_sim` | 580,974 | Typed arenas, saved identities and live handles. A tick borrows its world. |
 | `ee_game` | 281,203 | Screen models, UI hosts, editor, simulation driver and lobby. |
 | `ee_render` | 78,511 | The renderer owns the scene, draw state and effects. |
 | `ee_base` | 37,674 | OS calls and shared utilities. 16 explicit unsafe blocks. |
@@ -95,6 +95,7 @@ return types in all Rust files, including tests, and counts each matching signat
 | `ee_iced` | 10,043 | Widgets, text layout and drawing. |
 | `ee_lobby_*` (six crates) | 18,716 | Lobby API, server, clients and room management. |
 | `ee_web_probe` | 802 | Browser checks for graphics, UI and asset loading. |
+| `ee_web_api`, `ee_web_sim` | 582 | The browser skirmish worker and the messages it exchanges with the page. |
 | `ee_models`, `ee_fuzz`, `ee_lua`, `ee_net_tcp`, `ee_game_platform`, `xtask` | 12,911 | Models, test tools, transport, platform and Lua interfaces. |
 
 The full scan finds 40 explicit unsafe blocks. Of these, 16 are in
@@ -165,7 +166,7 @@ patterns = {
     "tls": rb"thread_local!",
     "static_mut": rb"\bstatic mut\b",
 }
-for rev in ("4444de19ab", "57eba22f6a", "251231af5f", "9bd2a6d59c"):
+for rev in ("4444de19ab", "57eba22f6a", "251231af5f", "6433c40ceb"):
     counts = collections.defaultdict(collections.Counter)
     with subprocess.Popen(["git", "archive", rev, "crates"], stdout=subprocess.PIPE) as git:
         with tarfile.open(fileobj=git.stdout, mode="r|") as archive:

@@ -539,3 +539,21 @@ targets. Under Node, the WebAssembly identity checks passed 104
 tests and the wider check passed 5,733 with 1 ignored.
 These suites overlap. The wider check leaves 13 tests that require
 OS threads and two exact Lua heap comparisons to the desktop suite.
+
+### With the skirmish worker
+
+At `6433c40ceb` the two additional web crates bring the workspace to
+24 crates. The three interface counts are unchanged. The script for
+Classic siege orders also changed. With the same updated scripts,
+the games before and after the worker merge matched on 18,516 ticks
+and 30,508 decisions. The late runs matched on 2,744 ticks.
+The editor replay matched on 9,358 lines. All 28 scenario checks
+and eight live cases passed.
+
+Both Linux profiles linked. The Linux gate passed 10,849 tests
+with ten ignored. Clippy passed on Linux and for the Windows and
+macOS targets. The [worker test](../../tools/wasm/client/worker-test.cjs)
+in Chromium compared the first two responses to the native simulation
+and checked 17 responses in all. The player scouted, gathered wood,
+built a house and trained a citizen. The worker rejected an order for a
+neutral unit and stopped advancing the game after defeat.
