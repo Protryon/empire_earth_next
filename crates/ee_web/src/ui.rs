@@ -113,7 +113,7 @@ impl BrowserUi {
         }
         let name = if name.trim().is_empty() { setup.snapshot.slots[0].name.clone() } else { name };
         Ok(Self {
-            canvas: Canvas::new(target, display.0.as_ref()),
+            canvas: Canvas::new(target, display.iced()),
             screen: ScreenId::MainMenu,
             settings_return: ScreenId::MainMenu,
             name,

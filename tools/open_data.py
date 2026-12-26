@@ -84,13 +84,15 @@ def ai_files():
                    *notices])
 
 
+# Desktop packages copy these files as tracked (.gitattributes keeps their
+# exact bytes). Stage and hash the same bytes for simulation and crossplay.
 def scripts_hash():
     """A hash of the repository's data/ai files (paths and contents): a tree whose open_data.json records another one
     has stale scripts (refresh_scripts copies them in seconds; the converters' hash leaves them out)."""
     import hashlib
     h = hashlib.sha256()
     for p in ai_files():
-        h.update(p.relative_to(AI_SCRIPTS).as_posix().encode() + b'\0' + p.read_bytes().replace(b'\r\n', b'\n'))
+        h.update(p.relative_to(AI_SCRIPTS).as_posix().encode() + b'\0' + p.read_bytes())
     return h.hexdigest()[:16]
 
 
@@ -124,7 +126,7 @@ def refresh_scripts(tree):
     for p in ai_files():
         dst = target / p.relative_to(AI_SCRIPTS)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(p.read_bytes().replace(b'\r\n', b'\n'))
+        shutil.copyfile(p, dst)
     digest = scripts_hash()
     _record(tree, 'ai', digest)
     return digest
@@ -173,7 +175,7 @@ def db_hash():
     import hashlib
     h = hashlib.sha256()
     for p in db_files():
-        h.update(p.name.encode() + b'\0' + p.read_bytes().replace(b'\r\n', b'\n'))
+        h.update(p.name.encode() + b'\0' + p.read_bytes())
     return h.hexdigest()[:16]
 
 
@@ -190,7 +192,7 @@ def refresh_db(tree):
         shutil.rmtree(target)
     target.mkdir(parents=True)
     for p in db_files():
-        (target / p.name).write_bytes(p.read_bytes().replace(b'\r\n', b'\n'))
+        shutil.copyfile(p, target / p.name)
     digest = db_hash()
     _record(tree, 'db', digest)
     return digest

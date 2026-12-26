@@ -1,5 +1,5 @@
-//! One WebGPU device for the world and Iced. On WebGL 2 the device is
-//! tied to one canvas, so Iced uses its software renderer for the menus.
+//! One graphics device for the world and Iced on hardware WebGPU. On a
+//! software adapter or WebGL 2 the same Iced screens render on the CPU.
 use crate::scene::DrawList;
 pub use ee_play::gpu::Image;
 use wasm_bindgen::prelude::*;
@@ -7,7 +7,16 @@ use web_sys::HtmlCanvasElement;
 use wgpu as w;
 
 #[wasm_bindgen]
-pub struct Display(pub(crate) Option<Graphics>);
+pub struct Display {
+    graphics: Option<Graphics>,
+    fallback_adapter: bool,
+}
+
+impl Display {
+    pub(crate) fn iced(&self) -> Option<&Graphics> {
+        self.graphics.as_ref().filter(|_| !self.fallback_adapter)
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Graphics {
@@ -43,13 +52,15 @@ impl Graphics {
 }
 
 #[wasm_bindgen]
-pub async fn display(gl: bool) -> Display {
-    if gl || !w::util::is_browser_webgpu_supported().await {
-        return Display(None);
-    }
-    let instance =
-        w::Instance::new(&w::InstanceDescriptor { backends: w::Backends::BROWSER_WEBGPU, ..Default::default() });
-    Display(Graphics::request(instance, None).await.ok())
+pub async fn display(webgpu: bool, fallback_adapter: bool) -> Display {
+    let graphics = if webgpu {
+        let instance =
+            w::Instance::new(&w::InstanceDescriptor { backends: w::Backends::BROWSER_WEBGPU, ..Default::default() });
+        Graphics::request(instance, None).await.ok()
+    } else {
+        None
+    };
+    Display { graphics, fallback_adapter }
 }
 
 pub struct Gpu {
@@ -66,7 +77,7 @@ impl Gpu {
         let create = |instance: &w::Instance| {
             instance.create_surface(w::SurfaceTarget::Canvas(canvas)).map_err(|e| e.to_string())
         };
-        let (graphics, surface, backend) = if let Some(g) = &display.0 {
+        let (graphics, surface, backend) = if let Some(g) = &display.graphics {
             (g.clone(), create(&g.instance)?, "WebGPU")
         } else {
             let instance = w::Instance::new(&w::InstanceDescriptor { backends: w::Backends::GL, ..Default::default() });
