@@ -104,7 +104,7 @@ fn format_texts(format: &[u8], args: &[&[u8]]) -> Vec<u8> {
 }
 
 /// Localized string IDs from EEStringIDs.h.
-fn chat_text_id(text: ChatText) -> i64 {
+pub(crate) fn chat_text_id(text: ChatText) -> i64 {
     match text {
         ChatText::RunningOut => 31811,
         ChatText::SelectionExpired => 31812,

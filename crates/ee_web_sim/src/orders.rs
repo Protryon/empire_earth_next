@@ -82,7 +82,9 @@ impl Packet {
         if !choice.bounded() {
             return Err("Invalid civilization");
         }
-        if player.saved.civ_upgrades_purchased || player.saved.civilization_locked {
+        // The timer sets civilization_locked on every remote seat before
+        // opening that player's editor. Only a confirmed purchase spends it.
+        if player.saved.civ_upgrades_purchased || player.saved.civilization_chosen {
             return Err("Civilization already locked");
         }
         if player.saved.game_result != 0 {

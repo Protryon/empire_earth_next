@@ -34,9 +34,7 @@ pub(super) struct Builder {
 }
 
 pub(super) fn purchased(world: &World, me: PlayerId) -> bool {
-    world
-        .player(me)
-        .is_none_or(|p| p.saved.civ_upgrades_purchased || p.saved.civilization_chosen || p.saved.civilization_locked)
+    world.player(me).is_none_or(|p| p.saved.civ_upgrades_purchased || p.saved.civilization_chosen)
 }
 
 impl Builder {

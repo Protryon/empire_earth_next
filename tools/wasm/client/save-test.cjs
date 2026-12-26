@@ -81,7 +81,17 @@ async function main(url, ...args) {
                         await restored.send({start,resume:save});
                         const loaded = (await restored.step({ticks:0})).frame;
                         const a = await live.step({ticks:16}), b = await restored.step({ticks:16});
-                        seen.push({pending,expected:[sample(frame),sample(a.frame)],got:[sample(loaded),sample(b.frame)]});
+                        const read = async peer => {
+                            const {interface:{notice,dialog}} = await peer.step({interface:{size:[1216,768]}});
+                            if (!notice || (!pending[0] && !dialog?.Builder?.main.show_accept)) {
+                                throw Error("Missing civilization warning or expiry dialog");
+                            }
+                            const {interface:next} = await peer.step({interface:{size:[1216,768]}});
+                            if (next.notice || next.dialog) throw Error("Repeated civilization prompt");
+                            return [notice,dialog?.Builder?.main.points_left];
+                        };
+                        seen.push({pending,expected:[sample(frame),sample(a.frame),await read(live)],
+                            got:[sample(loaded),sample(b.frame),await read(restored)]});
                     } finally { restored.stop(); }
                 }
                 return seen;

@@ -33,6 +33,7 @@ pub(super) struct Forms {
     choice: Option<CivChoice>,
     builder: Option<builder::Builder>,
     calls: Calls,
+    clock_stage: u8,
 }
 
 #[derive(Default)]
@@ -84,6 +85,48 @@ fn purchase(name: &[u8], upgrades: &[ee_sim::ids::CivUpgrade]) -> ee_web_api::Or
 }
 
 impl Forms {
+    /// The standalone server applies the same timers as the desktop server.
+    /// Mirror their published state for this viewer, even after loading a game.
+    pub(super) fn tick(
+        &mut self,
+        mut command: Option<Command>,
+        me: ee_sim::ids::PlayerId,
+        world: &World,
+    ) -> (Option<Command>, Option<String>) {
+        use crate::iced_ui::{hud::Control, hud_model};
+        use ee_sim::netmsg::bodies::ChatText;
+        let clock = world.saved_physics();
+        let needs_choice = !ee_web_sim::rules(world).is_scenario_game && !builder::purchased(world, me);
+        let choosing = self.choice.is_some() || self.builder.is_some();
+        let blink = needs_choice && clock.civ_timer_runs && !choosing;
+        hud_model::record_blink(Control::CivBuilder, blink);
+        hud_model::record_visible(Control::CivBuilderAlert, blink);
+        hud_model::record_blink(Control::CivBuilderAlert, blink);
+        let stage = if !clock.civ_timer_runs && clock.civ_timer_second_warning {
+            3
+        } else if clock.civ_timer_second_warning {
+            2
+        } else if clock.civ_timer_first_warning {
+            1
+        } else {
+            0
+        };
+        if !needs_choice || stage <= self.clock_stage {
+            return (command, None);
+        }
+        if stage == 3 && !choosing {
+            if command.is_some() {
+                return (command, None);
+            }
+            command = Some(Command::Civilization);
+        }
+        self.clock_stage = stage;
+        let message = if stage == 3 { ChatText::SelectionExpired } else { ChatText::RunningOut };
+        let text = crate::gamecpp::wstr::resource_text(crate::gamecpp::message::chat_text_id(message))
+            .map(|s| String::from_utf8_lossy(&s).into_owned());
+        (command, text)
+    }
+
     pub(super) fn process(
         &mut self,
         command: Command,

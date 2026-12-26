@@ -36,7 +36,9 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool
                 main_form_fields::replace_group(Some(key), true);
                 key
             });
+            let (command, notice) = forms.tick(command, seat, world);
             let mut shown = present(key, first, &q, world)?;
+            shown.notice = notice;
             shown.dialog = command.and_then(|command| forms.process(command, seat, online, &cell.camera, world));
             if q.toggle_hidden {
                 let (mode, id) = next_hidden_mode(hidden);
