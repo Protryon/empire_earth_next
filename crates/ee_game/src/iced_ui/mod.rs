@@ -48,7 +48,6 @@ pub mod modal_dialog;
 mod models;
 mod navigation;
 pub mod pause_menu;
-pub mod play_hud;
 pub mod post_game;
 mod pump;
 pub mod random_map;
@@ -63,6 +62,8 @@ pub mod splash;
 pub mod theme;
 pub mod toolkit_text;
 pub mod ui_db;
+#[cfg(not(test))]
+pub(crate) mod worker;
 #[cfg(not(test))]
 #[cfg(not(target_os = "emscripten"))]
 pub use lobby_screens::drive_lobby;

@@ -64,6 +64,27 @@ pub(crate) fn construct(form: FormKey, world: &mut World) {
     });
 }
 
+/// Read the live status and command panel without running a window input pass.
+pub(crate) fn present(form: FormKey, paused: bool, messages: u32, world: &mut World) {
+    with_form_call(WorldScope::outputs(world), Some(form), |call| {
+        use main_form::FormHost;
+        call.status = Some(crate::hud::hud_direct::FrameStatus {
+            paused,
+            messages,
+            time: world.saved_physics().game_time as f32,
+            speed: ee_sim::netmsg::bodies::GameSpeed::current(world),
+        });
+        with_host(call, |host| {
+            if host.has_player(world) && host.has_technologies(world) {
+                host.hold_epoch_title(world);
+                host.show_title();
+            }
+            main_form::refresh_status(host, world);
+        });
+        crate::hud::status_button_ffi::refresh_commands(call, world);
+    });
+}
+
 /// Set the HUD's current interaction mode.
 pub(crate) fn set_ui_state_of(form: Option<FormKey>, mode: MouseMode, world: &mut World) {
     with_form_call(WorldScope::outputs(world), form, |call| {

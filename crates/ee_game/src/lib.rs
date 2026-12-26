@@ -234,7 +234,6 @@ pub mod iced_ui {
     pub mod lan_lobby;
     pub mod lobby_dialogs;
     pub mod lobby_internet;
-    pub mod play_hud;
     pub mod lobby_screens {
         pub mod backend;
         pub mod browser;

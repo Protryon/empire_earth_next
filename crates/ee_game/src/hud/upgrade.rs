@@ -1,9 +1,10 @@
 //! Improvement purchases, refunds and help for the current selection.
 //! Iced owns pointer capture and refreshes help on the next HUD snapshot.
 
+#[cfg(not(any(test, target_os = "emscripten")))]
+pub(crate) use crate::hud::upgrade_ffi::dispatch_hud;
 #[cfg(not(test))]
-#[cfg(not(target_os = "emscripten"))]
-pub(crate) use crate::hud::upgrade_ffi::{dispatch_hud, hud_available, hud_help};
+pub(crate) use crate::hud::upgrade_ffi::{hud_available, hud_help};
 
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::UnitHandle;

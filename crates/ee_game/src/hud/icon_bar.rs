@@ -321,7 +321,12 @@ impl IconSelection {
         Some(units)
     }
 
-    fn unit<H: IconBarHost + ?Sized>(&self, h: &mut H, index: usize, world: &ee_sim::World) -> Option<IconUnit> {
+    pub(crate) fn unit<H: IconBarHost + ?Sized>(
+        &self,
+        h: &mut H,
+        index: usize,
+        world: &ee_sim::World,
+    ) -> Option<IconUnit> {
         if !self.cards.is_empty() {
             return self.on_card(h, index, world)?.first().map(|&(unit, _)| unit);
         }

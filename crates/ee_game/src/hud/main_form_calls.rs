@@ -92,7 +92,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         crate::hud::hud_direct::hold_string(self.rec, id);
     }
     fn hold_game_time(&mut self) {
-        self.c.mf_text_time(self.rec);
+        if let Some(status) = self.rec.status {
+            self.set_text(crate::physics::format_game_clock(status.time, status.speed).as_bytes());
+        } else {
+            self.c.mf_text_time(self.rec);
+        }
     }
     fn hold_wonder_countdown(&mut self, winner: PlayerHandle, seconds: u32, world: &mut World) {
         self.c.mf_wonder_print(self.rec, winner, seconds, world);
@@ -354,10 +358,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_fps(self.rec)
     }
     fn has_communications(&mut self) -> bool {
-        self.c.gv_comms()
+        self.rec.status.is_some() || self.c.gv_comms()
     }
     fn game_paused(&mut self) -> bool {
-        self.c.mf_comms_paused()
+        self.rec.status.map_or_else(|| self.c.mf_comms_paused(), |s| s.paused)
     }
     fn user_paused(&mut self, world: &mut World) -> bool {
         self.c.mf_user_paused(world)
@@ -379,7 +383,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_has_instructions(world)
     }
     fn log_entries(&mut self) -> u32 {
-        self.rec.owner.map_or(0, crate::menu::chat_log_ffi::count)
+        self.rec.status.map_or_else(|| self.rec.owner.map_or(0, crate::menu::chat_log_ffi::count), |s| s.messages)
     }
     fn show_result(&mut self, victory: bool, world: &mut World) {
         self.c.mf_pause_text(self.rec, victory.into(), world);

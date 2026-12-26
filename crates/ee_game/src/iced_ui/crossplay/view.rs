@@ -3,10 +3,9 @@
 use super::{
     super::{
         chat_input, chat_log, hud,
+        hud::remote::Intent,
         mailbox::{mailbox, ScreenMessage as Message},
-        modal_dialog as modal, pause_menu,
-        play_hud::{Intent, PlayHud},
-        post_game, theme,
+        modal_dialog as modal, pause_menu, post_game, theme,
         ui_db::UiDb,
         ScreenId,
     },
@@ -45,11 +44,10 @@ pub(in crate::iced_ui) struct View {
     game: Option<Game>,
     map: Option<Gpu>,
     images: HashMap<String, Option<Image>>,
-    hud: PlayHud,
+    hud: hud::remote::Session,
     pause: pause_menu::PauseMenu,
     chat: chat_input::ChatInputDialog,
     modal: modal::ModalDialogScreen,
-    strings: HashMap<u32, String>,
     controls: Controls,
     menu: bool,
     composing: bool,
@@ -82,10 +80,7 @@ fn pause_text(paused: bool) -> pause_menu::Texts {
 
 impl View {
     pub(in crate::iced_ui) fn new(session: Arc<Session>, db: &UiDb) -> Result<Self, String> {
-        let hud = PlayHud::new(hud::Assets::load(db)?);
-        let strings = (0..=u16::MAX)
-            .filter_map(|id| ee_base::util::strings::resource_string(id).map(|s| (u32::from(id), s.to_owned())))
-            .collect();
+        let hud = hud::remote::Session::new(hud::Assets::load(db)?);
         let mut view = Self {
             session,
             game: None,
@@ -95,7 +90,6 @@ impl View {
             pause: pause_menu::PauseMenu::new(pause_menu::Assets::load(db)?, pause_text(false)),
             chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(db)?, Default::default()),
             modal: modal::ModalDialogScreen::new(modal::Assets::load(db)?, Default::default()),
-            strings,
             controls: Default::default(),
             menu: false,
             composing: false,
@@ -251,9 +245,16 @@ impl View {
     }
 
     fn sync(&mut self, size: Size) {
-        let (assets, state, paused, finished, error) = {
+        let (assets, state, paused, finished, error, interface) = {
             let mut next = self.session.display.lock();
-            (next.assets.take(), next.frame.take(), next.paused, next.finished, next.error.take())
+            (
+                next.assets.take(),
+                next.frame.take(),
+                next.paused,
+                next.finished,
+                next.error.take(),
+                next.interface.take(),
+            )
         };
         if let Some(assets) = assets {
             let mut game = Game::new(assets);
@@ -274,6 +275,9 @@ impl View {
                 } else if matches!(self.dialog, Some(Dialog::Loading)) {
                     self.dialog = None;
                 }
+            }
+            if let Some(shown) = interface {
+                self.hud.present(game, shown);
             }
             if self.controls.focused
                 && !self.ended
@@ -299,6 +303,13 @@ impl View {
         let lines = std::mem::take(&mut self.session.chat.lock().incoming);
         for (name, line, mine) in lines {
             self.hud.receive(name, line, mine, clock());
+        }
+        if !self.ended && error.is_none() && !finished {
+            if let Some(game) = self.game.as_ref().filter(|game| game.terrain.side > 0) {
+                if let Some(query) = self.hud.query(game, size, self.paused, clock()) {
+                    self.send(Input::Interface(Box::new(query)));
+                }
+            }
         }
         if !self.ended && (error.is_some() || finished) {
             self.ended = true;
@@ -392,9 +403,8 @@ impl View {
             let mut layers = Vec::new();
             if let Some(game) = self.game.as_ref().filter(|_| ready) {
                 self.hud.screen.set_render_scale(target.scale());
-                let snapshot = self.hud.snapshot(&self.strings, game, size, self.paused, true, clock());
                 if self.probes {
-                    let controls = self.hud.describe(game, &snapshot, size, 1., 0., &mut self.icons);
+                    let controls = self.hud.describe(game, size, 1., 0., &mut self.icons);
                     report = format!(
                         "crossplay {} {} {} {}\n",
                         u8::from(self.paused),
@@ -404,7 +414,6 @@ impl View {
                     );
                 }
                 if !self.showing_summary {
-                    self.hud.screen.set_snapshot(snapshot);
                     self.controls.hit = self.hud.screen.hit_rects(size);
                     self.hud.screen.set_pointer(
                         pointer,

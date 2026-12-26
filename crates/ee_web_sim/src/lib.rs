@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod models;
 mod orders;
+pub use orders::visible as visible_target;
 mod presentation;
 mod technology;
 
@@ -33,7 +34,13 @@ fn rules(world: &ee_sim::World) -> &ee_sim::app::options_fields::EeAppOptionsFie
 /// simulation thread without introducing a dependency on a windowing system.
 pub type ScoreReport = Box<dyn FnOnce(&mut NativeSession, PlayerId, &str) -> Result<serde_json::Value, String>>;
 
+/// The simulation process hosts the regular desktop UI model. The renderer
+/// can query it while paused without advancing a tick or recording input.
+pub type Interface =
+    Box<dyn FnMut(&mut NativeSession, PlayerId, serde_json::Value) -> Result<serde_json::Value, String>>;
+
 pub struct Game {
+    interface: Option<Interface>,
     report: Option<ScoreReport>,
     final_frame: Option<Box<ee_web_api::Frame>>,
     engines: &'static [Entry],
@@ -102,6 +109,7 @@ impl Game {
         }
         let mut game = Self {
             report: Some(report),
+            interface: None,
             final_frame: None,
             models: models::Library::new(&root.join("Models"))?,
             engines,
@@ -323,10 +331,31 @@ impl Game {
         std::mem::take(&mut self.models.bytes)
     }
 
+    pub fn with_interface(mut self, interface: Interface) -> Self {
+        self.interface = Some(interface);
+        self
+    }
+
     pub fn reply(&mut self, bytes: &[u8]) -> Vec<u8> {
-        let result = serde_json::from_slice(bytes).map_err(|e| e.to_string()).and_then(|request| self.step(request));
-        match result {
-            Ok(response) => serde_json::to_vec(&response).unwrap(),
+        let dispatch = |mut request: Request| {
+            if let Some(input) = request.interface.take() {
+                if request.ticks != 0
+                    || request.players.is_some()
+                    || !request.orders.is_empty()
+                    || request.save
+                    || request.map
+                    || request.draw
+                {
+                    return Err("A form request cannot carry simulation input".to_owned());
+                }
+                let callback = self.interface.as_mut().ok_or("Missing interface")?;
+                let output = callback(&mut self.session, self.viewer, input)?;
+                return serde_json::to_vec(&serde_json::json!({"interface":output})).map_err(|e| e.to_string());
+            }
+            serde_json::to_vec(&self.step(request)?).map_err(|e| e.to_string())
+        };
+        match serde_json::from_slice(bytes).map_err(|e| e.to_string()).and_then(dispatch) {
+            Ok(response) => response,
             Err(error) => serde_json::to_vec(&serde_json::json!({"error":error})).unwrap(),
         }
     }

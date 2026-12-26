@@ -88,6 +88,7 @@ impl Game {
             save: false,
             orders: std::mem::take(&mut self.orders),
             players: None,
+            interface: None,
         }
     }
 

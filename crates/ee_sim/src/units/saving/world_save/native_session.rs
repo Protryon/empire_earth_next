@@ -114,6 +114,68 @@ impl NativeSession {
         self.store.inspect(read)
     }
 
+    /// Run the desktop form between turns, with its own viewer and selection.
+    /// Local selection must never replace the network selection carried into
+    /// the next tick, a saved game or another peer's command.
+    pub fn present<R>(
+        &mut self,
+        viewer: PlayerId,
+        selected: &[u32],
+        show: impl FnOnce(&mut World) -> R,
+    ) -> Result<R, &'static str> {
+        use crate::ids::SavedUnitId;
+        use crate::world::view::PublishedWorld;
+        self.store.update(|world| {
+            let p = world.player(viewer).ok_or("Missing HUD player")?;
+            let selection = p.objects.selected_group;
+            let viewed = p.objects.selected_viewed_unit;
+            let group = selection.or(p.objects.active_group).ok_or("Missing selection group")?;
+            let mut units = Vec::new();
+            let mut inspect = None;
+            for &id in selected.iter().take(200) {
+                let Some(unit) = world.units().get_by_saved(SavedUnitId::new(id)) else { continue };
+                let Some(key) = unit.key() else { continue };
+                if !unit.rts.is_valid || unit.rts.is_queued_for_delete {
+                    continue;
+                }
+                if unit.rts.player == Some(viewer) {
+                    units.push(key);
+                } else if selected.len() == 1 {
+                    inspect = Some(key);
+                }
+            }
+            let active = world.groups_mut().get_mut(group).ok_or("Missing HUD group")?;
+            std::mem::swap(&mut active.units, &mut units);
+            let player = world.player_mut(viewer).unwrap();
+            player.objects.selected_group = Some(group);
+            player.objects.selected_viewed_unit = inspect;
+
+            let rts = world.rts_record;
+            let fields = world.world_record;
+            let game = world.game_options.fields;
+            let lobby = world.lobby_options.fields;
+            let mut local = rts;
+            local.players = std::array::from_fn(|i| world.player_key(PlayerId::from_index(i)?));
+            local.num_players = world.players().count() as u32;
+            let mut header = fields;
+            header.current_player = viewer.raw() as i32;
+            let options = world.standalone_options.unwrap_or(game);
+            debug_assert!(world.published().is_none());
+            world.publish(PublishedWorld::standalone(local, header, options, options));
+            let result = show(world);
+            world.detach_game_host();
+            world.rts_record = rts;
+            world.world_record = fields;
+            world.game_options.fields = game;
+            world.lobby_options.fields = lobby;
+            let player = world.player_mut(viewer).unwrap();
+            player.objects.selected_group = selection;
+            player.objects.selected_viewed_unit = viewed;
+            world.groups_mut().get_mut(group).unwrap().units = units;
+            Ok(result)
+        })
+    }
+
     /// Run the native score calculation once after the terminal tick. Calculation
     /// consumes gameplay draws, so the driver must publish its final checksum first.
     pub fn finish_scoring(

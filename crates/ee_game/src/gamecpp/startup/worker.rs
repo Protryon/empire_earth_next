@@ -224,4 +224,5 @@ pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: 
             Ok((world, choices))
         },
     )
+    .map(|game| game.with_interface(crate::iced_ui::worker::interface(cell, seat.is_some())))
 }

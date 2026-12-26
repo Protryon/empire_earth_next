@@ -15,9 +15,9 @@ window.connectSimulation = function () {
     });
     const step = async request => {
         const { reply, checkpoint } = await send(JSON.stringify(request));
-        const { frame, error } = JSON.parse(reply);
+        const { frame, interface: ui, error } = JSON.parse(reply);
         if (error) throw Error(error);
-        return { frame, checkpoint };
+        return { frame, checkpoint, interface: ui };
     };
     return { send, step, stop: () => worker.terminate() };
 };

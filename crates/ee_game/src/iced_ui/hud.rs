@@ -20,6 +20,7 @@ mod builtin;
 mod controls;
 mod form;
 mod minimap;
+pub mod remote;
 mod snapshot;
 
 use super::ScreenId;

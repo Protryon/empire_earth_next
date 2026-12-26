@@ -1,5 +1,23 @@
 //! The controls and backgrounds of the game's main form, and the controls' names for probes and mods.
 
+// Form 11 uses the database numbers across the graphics boundary.
+macro_rules! numbered {
+    ($id:ty) => {
+        impl serde::Serialize for $id {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_u32(self.number())
+            }
+        }
+        impl<'de> serde::Deserialize<'de> for $id {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                Ok(Self::from_number(serde::Deserialize::deserialize(deserializer)?))
+            }
+        }
+    };
+}
+numbered!(Control);
+numbered!(Background);
+
 use super::{Behavior, BoxBar, BoxControl, FormationKind, IdleUnit, RallyTimer, Resource};
 
 #[cfg(not(target_os = "unknown"))]

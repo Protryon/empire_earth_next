@@ -1,13 +1,57 @@
-//! Adapt a local match frame to the existing Iced HUD. Both clients use the
-//! same player commands, grouped selections, minimap and context panels.
-mod live;
-mod panel;
+//! Input to a local form 11 read and its immutable presentation. A selection
+//! or pointer change is local even when the simulation is in lockstep.
 
-use super::hud::{self, Action, Behavior, ChatLine, Control, HudScreen, IdleUnit, MainGameEvent, Snapshot};
+use super::{Action, Behavior, Control, HudScreen, IdleUnit, MainGameEvent, Snapshot};
+use crate::iced_ui::{chat_log, hud};
+use ee_hud::panel::Command;
 use ee_iced::hud_widgets::MinimapButton;
 use ee_play::game::{Game, Modifiers};
 use iced_core::Size;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Query {
+    pub selected: Vec<u32>,
+    pub marked: Vec<u32>,
+    pub size: [f32; 2],
+    pub targeting: String,
+    pub command: u32,
+    pub paused: bool,
+    pub messages: u32,
+    pub clock: u8,
+    pub panel: Option<Panel>,
+    pub groups: [Option<u32>; 10],
+    pub chat: Vec<(String, String)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Panel {
+    Behaviors,
+    Formations,
+}
+
+/// These are the targets bound by the desktop model, in form control order.
+/// Only the number of an upgrade, technology or button crosses the boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Target {
+    Command(u32),
+    Research(u32),
+    Improvement(u32),
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Presentation {
+    pub snapshot: Snapshot,
+    pub targets: BTreeMap<Control, Target>,
+    pub units: Vec<u32>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Envelope<T> {
+    pub interface: T,
+}
 
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -19,27 +63,33 @@ pub enum Intent {
     Flare,
 }
 
-pub struct PlayHud {
+pub struct Session {
     pub screen: HudScreen,
     units: Vec<u32>,
     marked: Vec<u32>,
-    buttons: panel::Buttons,
-    clock: bool,
-    menu: &'static str,
+    targets: BTreeMap<Control, Target>,
+    clock: u8,
+    menu: Option<Panel>,
     selection: Vec<u32>,
-    chat: Vec<ChatLine>,
+    pending: bool,
+    last: Option<Query>,
+    refreshed: u64,
+    chat: Vec<(String, String)>,
     history: std::collections::VecDeque<String>,
 }
 
-impl PlayHud {
+impl Session {
     pub fn new(assets: hud::Assets) -> Self {
         Self {
             screen: HudScreen::new(assets, Snapshot::default()),
             units: Vec::new(),
             marked: Vec::new(),
-            buttons: Default::default(),
-            clock: true,
-            menu: "",
+            targets: Default::default(),
+            clock: 0,
+            menu: None,
+            pending: false,
+            last: None,
+            refreshed: 0,
             selection: Vec::new(),
             chat: Vec::new(),
             history: Default::default(),
@@ -52,14 +102,17 @@ impl PlayHud {
         self.selection.clear();
         self.units.clear();
         self.marked.clear();
-        self.buttons.clear();
-        self.clock = true;
-        self.menu = "";
+        self.targets.clear();
+        self.clock = 0;
+        self.menu = None;
+        self.last = None;
+        self.pending = false;
+        self.refreshed = 0;
         self.screen.set_snapshot(Default::default());
     }
 
-    pub fn previous_messages(&self, string: impl FnMut(u32) -> String) -> super::chat_log::Texts {
-        let mut texts = super::chat_log::Texts::localized(string, &[], true);
+    pub fn previous_messages(&self, string: impl FnMut(u32) -> String) -> chat_log::Texts {
+        let mut texts = chat_log::Texts::localized(string, &[], true);
         texts.lines.extend(self.history.iter().cloned());
         texts
     }
@@ -68,72 +121,103 @@ impl PlayHud {
         self.receive(name, text, false, now);
     }
 
-    pub fn receive(&mut self, name: String, text: String, mine: bool, now: u64) {
+    pub fn receive(&mut self, name: String, text: String, mine: bool, _now: u64) {
         if text.is_empty() {
             return;
         }
         if self.history.len() >= 100 {
             self.history.pop_front();
         }
-        let line = super::chat_log::line(name.as_bytes(), text.as_bytes(), mine);
+        let line = chat_log::line(name.as_bytes(), text.as_bytes(), mine);
         self.history.push_back(String::from_utf8_lossy(&line).into_owned());
-        if self.chat.len() >= Control::CHAT_LINES as usize {
-            self.chat.remove(0);
-        }
-        self.chat.push(ChatLine { name, text, color: [1., 0.87, 0.48], expires: now + 5000 });
-    }
-    pub fn close_panel(&mut self) -> bool {
-        !std::mem::take(&mut self.menu).is_empty()
+        self.chat.push((name, text));
     }
 
-    pub fn snapshot(
-        &mut self,
-        strings: &HashMap<u32, String>,
-        game: &Game,
-        size: Size,
-        paused: bool,
-        online: bool,
-        now: u64,
-    ) -> Snapshot {
-        if self.selection != game.selected {
-            self.selection.clone_from(&game.selected);
-            self.menu = "";
+    pub fn close_panel(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
+    /// Send only local viewer state, never a proposed turn or simulation mutation.
+    /// Keep one request in flight. Clicks and resizes preempt the normal refresh rate.
+    pub fn query(&mut self, game: &Game, size: Size, paused: bool, now: u64) -> Option<Query> {
+        if self.pending || !game.frame.result.is_empty() {
+            return None;
+        }
+        if self.selection != game.selected || !game.intent.is_empty() {
+            self.menu = None;
             self.marked.clear();
         }
-        if !game.intent.is_empty() {
-            self.menu = "";
-        }
-        self.units = live::units(game);
-        self.chat.retain(|line| line.expires > now);
-        let assets = self.screen.assets();
-        self.buttons = panel::buttons(game, assets, strings);
-        let mut live = live::Live {
-            game,
-            buttons: &self.buttons,
-            strings,
-            size: (size.width - 1., size.height - 1.),
+        let query = Query {
+            selected: game.selected.clone(),
+            marked: self.marked.clone(),
+            size: [size.width, size.height],
+            targeting: game.intent.clone(),
+            command: game.tech,
             paused,
-            menu: self.menu,
+            messages: self.history.len() as u32,
             clock: self.clock,
-            selected: &self.units,
-            marked: &self.marked,
-            chat: &self.chat,
-            online,
+            panel: self.menu,
+            groups: std::array::from_fn(|i| game.groups[i].first().copied()),
+            chat: std::mem::take(&mut self.chat),
         };
-        Snapshot::read_with_db(&mut live, &assets.db, &mut ())
+        if self.last.as_ref() == Some(&query) && now.saturating_sub(self.refreshed) < 90 {
+            return None;
+        }
+        self.last = Some(query.clone());
+        self.refreshed = now;
+        self.pending = true;
+        Some(query)
     }
 
-    /// Control bounds and shortcuts for the browser and native test harnesses.
+    pub fn present(&mut self, game: &Game, mut shown: Presentation) -> bool {
+        self.pending = false;
+        let Some(last) = self.last.as_ref() else { return false };
+        if last.selected != game.selected || last.targeting != game.intent {
+            self.last = None;
+            return false;
+        }
+        self.selection.clone_from(&last.selected);
+        self.units = shown.units;
+        self.targets = shown.targets;
+        // The camera and its renderer live in this process. Supply the same
+        // minimap slot as the desktop renderer without moving pixels over IPC.
+        use ee_play::hud::MINI;
+        let p = game.viewport();
+        let lines = std::array::from_fn(|i| [p[2 * i], p[2 * i + 1], p[(2 * i + 2) % 8], p[(2 * i + 3) % 8]]);
+        shown.snapshot.minimap =
+            super::MinimapSnapshot::from_gpu_readback(MINI as u32, MINI as u32, game.minimap(), lines, false);
+        self.screen.set_snapshot(shown.snapshot);
+        true
+    }
+
+    // Resolve an already bound desktop command into a client input.
+    // Availability, layout, labels, prices and hotkey help belong to the form.
+    fn binding(&self, game: &Game, control: Control) -> Option<(&'static str, u32)> {
+        Some(match *self.targets.get(&control)? {
+            Target::Improvement(attribute) => ("upgrade", attribute),
+            Target::Research(technology) => ("tech", technology),
+            Target::Command(id) => {
+                let name = match Command::from_button(id) {
+                    Command::Trade(_) => "exchange",
+                    Command::Behaviors => "behaviors",
+                    Command::Formations => "formations",
+                    command => ee_play::input::command_name(command, game.mine().is_some_and(|actor| actor.locked))?,
+                };
+                (name, id)
+            }
+        })
+    }
+
     pub fn describe(
         &self,
         game: &Game,
-        snapshot: &Snapshot,
         size: Size,
         scale: f32,
         gap: f32,
         requested: &mut std::collections::HashSet<String>,
     ) -> String {
-        use super::hud::BoxControl;
+        use super::BoxControl;
+        let snapshot = self.screen.snapshot();
         use serde_json::json;
         let assets = self.screen.assets();
         let mut images = Vec::new();
@@ -153,9 +237,12 @@ impl PlayHud {
         let mut controls = Vec::new();
         for ctl in &snapshot.controls {
             let c = ctl.control;
-            let binding = self.buttons.get(&c);
+            let binding = self.binding(game, c);
             let (name, value) = match c {
                 Control::Options => ("menu", 0),
+                Control::Diplomacy => ("diplomacy", 0),
+                Control::CivBuilder | Control::CivBuilderAlert => ("civilization", 0),
+                Control::Clock => ("clock", 0),
                 Control::MiniMap => ("map", 0),
                 Control::CancelMode => ("cancel", 0),
                 Control::Chat => ("chat", 0),
@@ -167,23 +254,28 @@ impl PlayHud {
                 Control::Formation(f) => ("formation", f as u32),
                 Control::Behavior(b) => ("behavior", stance(b)),
                 Control::Box(BoxControl::Portrait) => ("portrait", 0),
-                Control::Box(BoxControl::Icon(_) | BoxControl::Bar(_)) => {
-                    let Some((id, _)) = live::improvement(game, c) else { continue };
-                    ("upgrade", id)
-                }
                 Control::UnitIcons => ("units", 0),
                 _ => {
-                    if let Some(b) = binding {
-                        (b.name, b.value)
-                    } else {
-                        continue;
-                    }
+                    let Some(b) = binding else { continue };
+                    b
                 }
             };
+            let mut counts = false;
+            let key = match binding {
+                Some(("tech", id)) => {
+                    counts = game.mine().is_some_and(|a| {
+                        game.frame.choices.iter().any(|s| s.producer == a.class && s.tech == id && s.counts)
+                    });
+                    game.assets.tech.get(&id).map(|s| s.hotkey).filter(|&k| game.product(k) == Some(id))
+                }
+                Some(("upgrade", _)) | None => None,
+                Some((_, id)) => game.assets.buttons.get(&id).copied().filter(|&k| game.product(k).is_none()),
+            }
+            .and_then(ee_play::input::label);
             let [x, y, r, b] = ctl.rect_frac;
             let (w, h) = (size.width * scale, size.height * scale);
-            controls.push(json!({"action":name,"value":value,"label":ctl.help,"key":binding.and_then(|b|b.key),
-                "counts":binding.is_some_and(|b|b.counts),"disabled":ctl.disabled,"number":ctl.number,
+            controls.push(json!({"action":name,"value":value,"label":ctl.help,"key":key,
+                "counts":counts,"disabled":ctl.disabled,"number":ctl.number,
                 "bounds":[x*w,y*h+if y>=0.5{gap}else{0.},(r-x)*w,(b-y)*h]}));
         }
         json!({"controls":controls,"images":images,"units":self.units}).to_string()
@@ -200,24 +292,33 @@ impl PlayHud {
         let plain = Modifiers::default();
         match action {
             Action::Command { control, right_button, shift } => {
-                let Some(button) = self.buttons.get(&control) else { return };
-                self.menu = "";
-                let mut value = button.value;
-                let command = match button.name {
+                if self.selection != game.selected {
+                    return;
+                }
+                let Some((name, mut value)) = self.binding(game, control) else {
+                    return;
+                };
+                let Some(button) = self.screen.snapshot().controls.iter().find(|c| c.control == control) else {
+                    return;
+                };
+                self.menu = None;
+                let command = match name {
                     "tech" if right_button => {
                         let Some(a) = game.mine() else { return };
                         if a.queue.contains(&value) {
                             "cancel-queued"
-                        } else if let Some(active) = a.current.filter(|&id| panel::production_button(id) == value) {
+                        } else if let Some(active) =
+                            a.current.filter(|&id| crate::hud::panel_layout::production_button(id) == value)
+                        {
                             value = active;
                             "cancel-current"
                         } else {
                             return;
                         }
                     }
-                    _ if right_button || button.face.disabled => return,
+                    _ if button.disabled => return,
                     "formations" | "behaviors" => {
-                        self.menu = button.name;
+                        self.menu = Some(if name == "formations" { Panel::Formations } else { Panel::Behaviors });
                         return;
                     }
                     "disband" => {
@@ -236,11 +337,11 @@ impl PlayHud {
                 game.action(action, 0, Modifiers { shift, ctrl });
             }
             Action::MainGameEvent(event) => {
-                self.menu = "";
+                self.menu = None;
                 match event {
                     MainGameEvent::CancelMode => game.cancel(),
                     MainGameEvent::Options => events.push(Intent::Menu),
-                    MainGameEvent::ToggleClock => self.clock = !self.clock,
+                    MainGameEvent::ToggleClock => self.clock = (self.clock + 1) % 3,
                     MainGameEvent::PreviousMessages => events.push(Intent::Messages),
                     MainGameEvent::Chat => events.push(Intent::Chat),
                     MainGameEvent::Flare => events.push(Intent::Flare),
@@ -259,7 +360,7 @@ impl PlayHud {
                 }
             }
             Action::Upgrade { control, right_button } => {
-                let Some((kind, _)) = live::improvement(game, control) else { return };
+                let Some(&Target::Improvement(kind)) = self.targets.get(&control) else { return };
                 let Some(class) = game.mine().map(|a| a.class) else { return };
                 let Some(u) = game.frame.upgrades.get(&class).and_then(|us| us.iter().find(|u| u.kind == kind)) else {
                     return;

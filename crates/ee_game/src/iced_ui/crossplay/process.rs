@@ -1,5 +1,6 @@
 //! Each match owns the same single-game runtime as the web worker. Keep
 //! its globals, startup paths and clock isolated from the running lobby.
+use crate::iced_ui::hud::remote::{Envelope, Presentation, Query};
 use crate::{iced_ui::random_map::selection::NewGame, match_worker::Match};
 use ee_web_api::{Request, Response};
 use std::{
@@ -49,7 +50,19 @@ impl Simulation {
     }
 
     pub(super) fn step(&mut self, request: Request) -> Result<(Response, Vec<u8>), String> {
-        self.write(&request)?;
+        self.exchange(&request)
+    }
+
+    pub(super) fn interface(&mut self, query: Query) -> Result<Presentation, String> {
+        let (response, _): (Envelope<Presentation>, _) = self.exchange(&Envelope { interface: query })?;
+        Ok(response.interface)
+    }
+
+    fn exchange<T: serde::de::DeserializeOwned>(
+        &mut self,
+        request: &impl serde::Serialize,
+    ) -> Result<(T, Vec<u8>), String> {
+        self.write(request)?;
         let bytes = self.read()?;
         let reply = serde_json::from_slice(&bytes).map_err(|e| {
             #[derive(serde::Deserialize)]

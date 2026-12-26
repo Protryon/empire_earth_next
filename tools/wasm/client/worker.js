@@ -3,7 +3,19 @@
 "use strict";
 importScripts("ee_web_sim.js");
 
-let fs, pending = false, started = false;
+let fs, pending, queued, started = false;
+// A local form read can overlap a game request. Keep the filesystem single
+// writer and return each reply to its caller in the original request order.
+function send(kind, body) {
+    if (!fs || typeof body !== "string" || queued || pending === kind) throw Error("Invalid request sequence");
+    if (pending) {
+        queued = { kind, body };
+        return;
+    }
+    pending = kind;
+    fs.writeFile("/request.json", body);
+}
+
 function fail(error) {
     postMessage({ error: String(error) });
     close();
@@ -81,8 +93,8 @@ async function load({ start, resume, revision, seat }) {
             } else if (line === "REPLY" && pending) {
                 const reply = fs.readFile("/reply.json", { encoding: "utf8" });
                 fs.unlink("/reply.json");
-                pending = false;
-                const message = { reply }, transfers = [];
+                const message = { [pending]: reply }, transfers = [];
+                pending = null;
                 for (const name of ["models", "checkpoint"]) {
                     const file = "/" + name + ".bin";
                     if (fs.analyzePath(file).exists) {
@@ -92,6 +104,11 @@ async function load({ start, resume, revision, seat }) {
                     }
                 }
                 postMessage(message, transfers);
+                if (queued) {
+                    const { kind, body } = queued;
+                    queued = null;
+                    send(kind, body);
+                }
             }
         },
         onAbort: reason => fail([reason, ...diagnostics].join("\n")),
@@ -105,9 +122,8 @@ self.onmessage = async ({ data }) => {
             started = true;
             await load(data);
         } else {
-            if (pending || !fs || typeof data !== "string") throw Error("Invalid request sequence");
-            pending = true;
-            fs.writeFile("/request.json", data);
+            if (typeof data === "string") send("reply", data);
+            else send("interface", data?.interface);
         }
     } catch (error) {
         fail(error);

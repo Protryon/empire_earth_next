@@ -87,8 +87,8 @@ pub(crate) fn post(name: String, text: String, color: [f32; 3], duration_ms: u32
     use crate::iced_ui::{mailbox::mailbox, toolkit_text::FontCache};
     let now = ee_base::plat_core::time::milliseconds64();
     let line = Line { name, text, color, expires: now.saturating_add(duration_ms.max(1) as u64) };
-    let w = crate::ui_host::obj_direct::window_size(false) as f32;
-    let h = crate::ui_host::obj_direct::window_size(true) as f32;
+    let (w, h) = super::form_size();
+    let (w, h) = (w + 1., h + 1.);
     let def = mailbox(|m| {
         m.hud_db.as_ref().and_then(|db| db.controls.iter().find(|d| d.control == Control::ChatLine(0))).cloned()
     });

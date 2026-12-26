@@ -460,7 +460,7 @@ pub(crate) struct Research {
 
 #[cfg(not(test))]
 pub(crate) use super::status_button_ffi::dispatch_live_click;
-#[cfg(all(not(test), not(target_os = "emscripten")))]
+#[cfg(not(test))]
 pub(crate) use super::status_button_ffi::hud_command_help;
 
 fn string(h: &mut impl ButtonHost, id: impl Into<i64>, world: &World) -> Vec<u8> {

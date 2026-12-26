@@ -12,7 +12,7 @@ pub(crate) struct SavedGroup {
     pub(crate) icon_id: Option<i32>,
 }
 
-fn face(c: &mut (impl Cpp + ?Sized), unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> SavedGroup {
+pub(crate) fn face(c: &mut (impl Cpp + ?Sized), unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> SavedGroup {
     let Some(unit) = unit else { return SavedGroup::default() };
     SavedGroup { occupied: true, icon_id: c.unit_stats_icon(unit, sim_world) }
 }

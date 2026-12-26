@@ -108,7 +108,7 @@ pub enum IdleUnit {
 /// The rows of the form's chat.
 pub(crate) const CHAT_LINES: usize = 7;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ChatLine {
     pub name: String,
     pub text: String,
@@ -116,9 +116,23 @@ pub struct ChatLine {
     pub expires: u64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DialogFrame {
+    #[serde(with = "dialog_lines")]
     pub lines: std::sync::Arc<[String]>,
     pub line_height: u32,
     pub offset: u32,
+}
+
+mod dialog_lines {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+
+    pub fn serialize<S: Serializer>(lines: &[String], out: S) -> Result<S::Ok, S::Error> {
+        lines.serialize(out)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Arc<[String]>, D::Error> {
+        Vec::<String>::deserialize(input).map(Into::into)
+    }
 }

@@ -59,7 +59,7 @@ impl Packet {
     }
 }
 
-fn visible(world: &World, me: PlayerId, id: u32) -> Result<UnitHandle, &'static str> {
+pub fn visible(world: &World, me: PlayerId, id: u32) -> Result<UnitHandle, &'static str> {
     let u = world.units().get_by_saved(SavedUnitId::new(id)).ok_or("Target no longer exists")?;
     let [x, y] = u.rts.tile_xy.ok_or("Target is off the map")?;
     if !u.rts.is_valid

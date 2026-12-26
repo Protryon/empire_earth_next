@@ -3,7 +3,7 @@
 use super::*;
 
 /// The visible face of one action or research button on the main form.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CommandFace {
     pub icon_id: Option<i32>,
     pub disabled: bool,
@@ -23,7 +23,7 @@ impl CommandFace {
 }
 
 /// Detailed live state of a toolkit `EEUIFMGStatusBar` (`30, 31, 50, 51`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusBarDetail {
     pub cur: i32,
     pub max: i32,
@@ -38,7 +38,7 @@ pub struct StatusBarDetail {
 }
 
 /// One slot in the selected-units icon bar (`Control::UnitIcons` = 222).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct LiveUnitIcon {
     pub button_id: i32,
     pub health: f32,
@@ -48,7 +48,7 @@ pub struct LiveUnitIcon {
 }
 
 /// Live snapshot of the selected-units icon bar (`Control::UnitIcons` = 222).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct UnitIconBarSnapshot {
     pub icon_w: f32,
     pub icon_h: f32,
@@ -57,7 +57,7 @@ pub struct UnitIconBarSnapshot {
 }
 
 /// Live state of one visible form 11 background.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct LiveBackground {
     pub id: Background,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
@@ -68,7 +68,7 @@ pub struct LiveBackground {
 }
 
 /// Live state of one visible form 11 control.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct LiveControl {
     pub control: Control,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
@@ -92,24 +92,25 @@ pub struct LiveControl {
 }
 
 /// The selected unit's icon and progress on control 42.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub struct PortraitFace {
     pub icon_id: Option<i32>,
     pub progress: PortraitProgress,
 }
 
 /// Active training/research (green) and unit-improvement (yellow) progress bars on the HUD portrait (`Control::PORTRAIT`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub struct PortraitProgress {
     pub training: Option<f32>,
     pub improvement: Option<f32>,
 }
 
 /// Complete immutable snapshot of live form 11 HUD state read on the UI thread.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub backgrounds: Vec<LiveBackground>,
     pub controls: Vec<LiveControl>,
+    #[serde(skip)]
     pub minimap: MinimapSnapshot,
     pub unit_icon_bar: UnitIconBarSnapshot,
     pub portrait_progress: PortraitProgress,

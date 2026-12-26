@@ -88,7 +88,10 @@ async function main(url, out, ...args) {
         await selected("Capitol");
         const train = await iced.control(page, "tech", 1074);
         assert.equal(train.key, "C");
-        assert.match((await iced.control(page, "tech", 1)).label, /0\/2/);
+        assert.match(train.label, /Citizen: Food: 50/);
+        // Form 11 reveals the next epoch after the requirements are met.
+        const capitol = JSON.parse(await page.getAttribute("#hud", "data-controls")).controls;
+        assert.ok(!capitol.some(c => c.action === "tech" && c.value === 1));
         await press("KeyC");
         await iced.match(page, "player.resources.0", balance(50));
         await citizen();

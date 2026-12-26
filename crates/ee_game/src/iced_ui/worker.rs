@@ -1,0 +1,123 @@
+//! The desktop form stays with the simulation. Only its immutable Iced
+//! snapshot and the player's local interaction cross the process boundary.
+
+use super::hud::remote::{self, Presentation, Query, Target};
+use super::{hud_model, mailbox::mailbox};
+use crate::hud::{
+    main_form::{ClockMode, UnitMenu},
+    main_form_fields, main_group,
+    main_group_ffi::Panel,
+    status_button::CommandTarget,
+};
+use crate::input::mouse_modes::MouseMode;
+use crate::ui_runtime::world_form::{self, FormKey};
+use ee_sim::{ids::SavedUnitId, World};
+
+pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, _online: bool) -> ee_web_sim::Interface {
+    let mut form: Option<FormKey> = None;
+    Box::new(move |session, seat, input| {
+        let mut q: Query = serde_json::from_value(input).map_err(|e| e.to_string())?;
+        // A target can leave sight while a selection request is in flight.
+        session.inspect(|world| {
+            let owned =
+                |id| world.units().get_by_saved(SavedUnitId::new(id)).is_some_and(|unit| unit.rts.player == Some(seat));
+            q.selected.retain(|&id| owned(id) || ee_web_sim::visible_target(world, seat, id).is_ok());
+            for group in &mut q.groups {
+                *group = group.filter(|&id| owned(id));
+            }
+        });
+        session.present(seat, &q.selected, |world| {
+            let first = form.is_none();
+            let key = *form.get_or_insert_with(|| {
+                let key = world_form::register_hud(Default::default(), cell, world.shared.clone());
+                main_form_fields::replace_group(Some(key), true);
+                key
+            });
+            let shown = present(key, first, &q, world)?;
+            serde_json::to_value(shown).map_err(|e| e.to_string())
+        })?
+    })
+}
+
+fn present(key: FormKey, first: bool, q: &Query, world: &mut World) -> Result<Presentation, String> {
+    let [w, h] = q.size;
+    let size = ((w - 1.).max(1.), (h - 1.).max(1.));
+    let group = main_form_fields::main_group_key(Some(key)).ok_or("Missing form 11 panel")?;
+    let mut panel = Panel::of_group(group).ok_or("Missing form 11")?;
+    mailbox(|m| m.hud.viewport = Some(size));
+    if first {
+        hud_model::layout();
+        main_group::open(&mut panel, world);
+    }
+    let mode = match q.targeting.as_str() {
+        "" => MouseMode::Normal,
+        "airport" => crate::hud::command_panel::command_mode(ee_hud::panel::Command::from_button(q.command))
+            .map_or(MouseMode::Normal, |start| start.mode),
+        "rally" => MouseMode::Rally,
+        "ground" => MouseMode::AttackGround,
+        "convert" | "assimilate" => MouseMode::Convert,
+        "heal" => MouseMode::Heal,
+        "unload" => MouseMode::Unload,
+        "garrison" => MouseMode::Garrison,
+        "wall" => MouseMode::Wall,
+        "gate" => MouseMode::Gate,
+        "cast" => MouseMode::Calamity,
+        _ => MouseMode::Build,
+    };
+    main_form_fields::with_fields(Some(key), |fields| fields.ui_state = mode);
+    hud_model::clock_mode(Some(match q.clock {
+        1 => ClockMode::GameTime,
+        2 => ClockMode::FrameRate,
+        _ => ClockMode::Hidden,
+    }));
+    for (index, id) in q.groups.iter().enumerate() {
+        let unit = id.and_then(|id| world.units().get_by_saved(SavedUnitId::new(id))?.key());
+        let face = crate::menu::shells_saved::face(&mut crate::ui_host::game_cpp::Ffi, unit, world);
+        hud_model::record_saved_group(index as u32, face);
+    }
+    for (name, text) in &q.chat {
+        hud_model::chat::post(name.clone(), text.clone(), [1., 0.87, 0.48], 5000);
+    }
+    // The standalone tick driver does not emit desktop UI posts when a
+    // technology changes. Rebind a retained selection before counting its
+    // queue, just as the desktop selection notification does.
+    if !q.selected.is_empty() && !main_group::wants_refresh(&mut panel, world) {
+        crate::hud::main_group_ffi::show_selected_commands(group, world);
+    }
+    main_group::refresh(&mut panel, world);
+    for (menu, remote) in
+        [(UnitMenu::Behaviors, remote::Panel::Behaviors), (UnitMenu::Formations, remote::Panel::Formations)]
+    {
+        let open = q.panel == Some(remote);
+        hud_model::record_group(menu.controls(), open);
+        hud_model::record_background(menu.background(), open);
+    }
+    crate::hud::main_form_ffi::present(key, q.paused, q.messages, world);
+    let mut snapshot = hud_model::live::snapshot_at(size, world);
+    let targets = mailbox(|m| {
+        snapshot
+            .controls
+            .iter()
+            .filter_map(|item| {
+                let control = item.control;
+                let action = match m.hud.command_input(control).map(|(target, _)| target) {
+                    Some(CommandTarget::Research(t)) => Target::Research(t.technology.raw() as u32),
+                    Some(CommandTarget::Command(c)) => Target::Command(c.button()),
+                    None => Target::Improvement(m.hud.improvement(control)?.attribute as u32),
+                };
+                Some((control, action))
+            })
+            .collect()
+    });
+    let selection = mailbox(|m| m.hud.icon_selection.clone());
+    let units = (0..snapshot.unit_icon_bar.slots.len())
+        .filter_map(|index| {
+            let unit = selection.unit(&mut crate::hud::icon_bar::Bar::Refresh(size.0), index, world)?;
+            Some(unit.id(world).raw())
+        })
+        .collect::<Vec<_>>();
+    for (icon, id) in snapshot.unit_icon_bar.slots.iter_mut().zip(&units) {
+        icon.marked = q.marked.contains(id);
+    }
+    Ok(Presentation { snapshot, targets, units })
+}

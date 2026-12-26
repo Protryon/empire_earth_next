@@ -452,7 +452,7 @@ pub(crate) fn physics_time_string(p: &EePhysicsObject) -> String {
     format_game_clock(status.physics.game_clock, status.game_speed)
 }
 
-fn format_game_clock(time: f32, speed: f32) -> String {
+pub(crate) fn format_game_clock(time: f32, speed: f32) -> String {
     let hours: u32 = if time >= 3600000.0 { ee_base::math::um::floor_unsigned(time * 2.7777778e-07) as u32 } else { 0 };
     let mut minutes: u32 = 0;
     if time >= 60000.0 {

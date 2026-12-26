@@ -1,4 +1,4 @@
-//! The in-game HUD's model (form 11), read by the iced HUD (`bridge::hud::LiveHudHost`).
+//! The in-game HUD's model (form 11), read by the iced HUD (`live::LiveHudHost`).
 //!
 //! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
 //! The command buttons publish their icon, dither and queue count together. The portrait publishes its icon and
@@ -11,6 +11,8 @@
 pub(crate) mod chat;
 #[path = "hud_dialog.rs"]
 pub(crate) mod dialog;
+#[cfg(not(test))]
+pub(crate) mod live;
 
 use crate::hud::main_form::{ControlGroup, UnitMenu};
 use crate::hud::status_box::{BoxBar, BoxControl};
@@ -52,6 +54,8 @@ struct PreviousCommands {
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
+    /// The logical viewport supplied by a renderer in another process.
+    pub(crate) viewport: Option<(f32, f32)>,
     pub(crate) command_drag: crate::input::command_units::gesture::Gesture,
     pub(crate) selection: crate::editor::editor_object::selection::Selection,
     /// Line zero of each label. A missing entry uses the database initial value. An empty line is an explicit clear.
@@ -418,6 +422,11 @@ pub(super) fn layout() -> std::sync::Arc<super::hud::Form11Db> {
 
 /// Form 11 fills the window and uses inclusive right and bottom edges.
 pub(super) fn form_size() -> (f32, f32) {
+    if crate::ui_runtime::ui_objects::window().is_none() {
+        if let Some(viewport) = super::mailbox::mailbox(|m| m.hud.viewport) {
+            return viewport;
+        }
+    }
     (
         crate::ui_host::obj_direct::window_size(false).saturating_sub(1) as f32,
         crate::ui_host::obj_direct::window_size(true).saturating_sub(1) as f32,

@@ -404,6 +404,10 @@ async function begin(map, save, duel = false) {
                 } else if (data.ready) {
                     prepared = true;
                     show();
+                } else if (data.interface) {
+                    const report = hud.sync(driver, data.interface);
+                    if (report) presentHud(JSON.parse(report));
+                    else panelDirty = true;
                 } else if (data.reply) {
                     const finished = driver.receive(data.reply, data.models || empty);
                     busy = false;
@@ -518,13 +522,19 @@ function loop(time, token) {
     } catch (e) { failure(e); }
 }
 
+function presentHud({ controls, units, images }) {
+    const report = JSON.stringify({controls, units});
+    if (overlay.dataset.controls !== report) overlay.dataset.controls = report;
+    for (const name of images) frontEnd.picture(name, hud).catch(error => console.warn("HUD image", name, error));
+}
+
 function drawHud(now) {
     if (panelDirty) {
-        panelDirty = false;
-        const {controls, units, images} = JSON.parse(hud.sync(frontEnd.ui, driver, paused, lobby.playing, now));
-        const report = JSON.stringify({controls, units});
-        if (overlay.dataset.controls !== report) overlay.dataset.controls = report;
-        for (const name of images) frontEnd.picture(name, hud).catch(error => console.warn("HUD image", name, error));
+        const request = hud.query(driver, paused, now);
+        if (request) {
+            panelDirty = false;
+            worker.postMessage({ interface: request });
+        }
     }
     const update = hud.frame(driver, now);
     if (!update) return;

@@ -59,9 +59,19 @@ pub struct EeScreensFormCallObjects {
     pub gate: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildGateFields>>,
 }
 
+/// Inputs normally read from the window, communication and clock owners.
+#[derive(Clone, Copy)]
+pub(crate) struct FrameStatus {
+    pub paused: bool,
+    pub messages: u32,
+    pub time: f32,
+    pub speed: f32,
+}
+
 /// All commands within this form action share the enclosing access scope.
 /// Re-resolve IDs after callbacks since they can replace the underlying records.
 pub(crate) struct FormCallHead<'a> {
+    pub(crate) status: Option<FrameStatus>,
     pub(crate) owner: Option<&'static crate::sim_world::WorldCell>,
     pub(crate) session: Option<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>,
     pub(crate) o: EeScreensFormCallObjects,
@@ -71,7 +81,7 @@ pub(crate) struct FormCallHead<'a> {
 
 impl<'a> FormCallHead<'a> {
     pub(crate) fn new(scope: &'a crate::sim_world::WorldScope<'a>) -> Self {
-        Self { owner: None, session: None, o: Default::default(), text: Default::default(), scope }
+        Self { status: None, owner: None, session: None, o: Default::default(), text: Default::default(), scope }
     }
     /// Copy the requested facts from the catalog retained by this form's owner.
     pub(crate) fn class_at<R>(

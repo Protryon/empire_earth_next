@@ -27,7 +27,10 @@ use tokio::{
 const TURN: Duration = Duration::from_millis(TURN_MS as u64);
 const WAIT: Duration = Duration::from_secs(120);
 
+use crate::iced_ui::hud::remote::{Presentation, Query};
+
 pub(super) enum Input {
+    Interface(Box<Query>),
     Orders(Vec<Order>),
     Pause(bool),
 }
@@ -38,6 +41,7 @@ pub(super) enum Input {
 pub(super) struct Display {
     pub assets: Option<Assets>,
     pub frame: Option<(Response, Vec<u8>)>,
+    pub interface: Option<Presentation>,
     pub paused: bool,
     pub finished: bool,
     pub error: Option<String>,
@@ -167,6 +171,11 @@ impl Session {
                     _ => return Err("Unexpected game connection.".into()),
                 },
                 input=rx.recv() => match input {
+                    Some(Input::Interface(query))=>{
+                        let shown = game.interface(*query)?;
+                        self.display.lock().interface = Some(shown);
+                        continue;
+                    }
                     Some(Input::Pause(value))=>duel.pause(value)?,
                     Some(Input::Orders(mut batch))=>{
                         if orders.len()+batch.len()>256 {

@@ -2,7 +2,7 @@
 //! drags outside the live form's hit rectangles.
 use super::{theme, BrowserUi, Canvas, ScreenId};
 use crate::page::Client;
-use ee_game::iced_ui::{chat_input, hud, play_hud::PlayHud};
+use ee_game::iced_ui::{chat_input, hud, hud::remote};
 use ee_iced::{Layer, Rgba};
 use iced_core::{Point, Rectangle, Size};
 use std::collections::HashSet;
@@ -28,7 +28,7 @@ impl BrowserUi {
         })
     }
 
-    pub fn history(&mut self, hud: &BrowserHud) {
+    pub fn history(&mut self, hud: &HudCanvas) {
         if let Some(forms) = &mut self.forms {
             forms.history.set_texts(hud.hud.previous_messages(|id| self.strings.get(&id).cloned().unwrap_or_default()));
             self.show(ScreenId::ChatLog);
@@ -42,12 +42,12 @@ impl BrowserUi {
         backs: &str,
         controls: &str,
         buttons: &str,
-    ) -> Result<BrowserHud, JsValue> {
+    ) -> Result<HudCanvas, JsValue> {
         let assets = theme::with_pictures(std::mem::take(&mut self.pictures), || {
             hud::Assets::from_bytes(&self.db, backs.as_bytes(), controls.as_bytes(), buttons.as_bytes())
         })?;
-        Ok(BrowserHud {
-            hud: PlayHud::new(assets),
+        Ok(HudCanvas {
+            hud: remote::Session::new(assets),
             canvas: Canvas::new(target),
             scale: 1.,
             height: 1,
@@ -59,9 +59,9 @@ impl BrowserUi {
 }
 
 #[wasm_bindgen]
-pub struct BrowserHud {
+pub struct HudCanvas {
     canvas: Canvas,
-    hud: PlayHud,
+    hud: remote::Session,
     scale: f32,
     height: u32,
     gap: f32,
@@ -70,7 +70,7 @@ pub struct BrowserHud {
 }
 
 #[wasm_bindgen]
-impl BrowserHud {
+impl HudCanvas {
     pub fn reset(&mut self) {
         self.canvas.session = Default::default();
         self.canvas.position = Point::new(-1., -1.);
@@ -121,15 +121,24 @@ impl BrowserHud {
         self.hud.close_panel()
     }
 
-    /// Pull a coherent snapshot after receiving a worker frame or changing the selection.
-    pub fn sync(&mut self, ui: &BrowserUi, client: &Client, paused: bool, online: bool, now: f64) -> String {
+    pub fn query(&mut self, client: &Client, paused: bool, now: f64) -> String {
+        self.hud
+            .query(&client.game, self.canvas.size, paused, now as u64)
+            .map(|interface| serde_json::to_string(&remote::Envelope { interface }).unwrap())
+            .unwrap_or_default()
+    }
+
+    pub fn sync(&mut self, client: &Client, reply: &str) -> Result<String, JsValue> {
+        let shown = serde_json::from_str::<remote::Envelope<remote::Presentation>>(reply)
+            .map_err(|e| format!("Invalid HUD response: {e}"))?;
+        if !self.hud.present(&client.game, shown.interface) {
+            return Ok(String::new());
+        }
         let size = self.canvas.size;
-        let snapshot = self.hud.snapshot(&ui.strings, &client.game, size, paused, online, now as u64);
-        let report = self.hud.describe(&client.game, &snapshot, size, self.scale, self.gap, &mut self.requested);
-        self.hud.screen.set_snapshot(snapshot);
+        let report = self.hud.describe(&client.game, size, self.scale, self.gap, &mut self.requested);
         self.hit = self.hud.screen.hit_rects(size);
         self.canvas.dirty = true;
-        report
+        Ok(report)
     }
 
     pub fn frame(&mut self, client: &mut Client, now: f64) -> Result<String, JsValue> {
@@ -152,7 +161,7 @@ impl BrowserHud {
     }
 }
 
-impl BrowserHud {
+impl HudCanvas {
     fn position(&self, x: f32, y: f32) -> Point {
         let h = self.canvas.size.height * self.scale;
         let py = if y >= 0.5 * h + self.gap {

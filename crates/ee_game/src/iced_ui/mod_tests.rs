@@ -1617,6 +1617,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         "ui_db.rs",
         "golden.rs",
         "hud_model.rs",
+        "worker.rs",
         // the mods' screens take their texts from the mods
         "mod_form.rs",
         "mod_form_widgets.rs",
@@ -1632,10 +1633,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         if !name.ends_with(".rs") || name.ends_with("_tests.rs") || NON_SCREEN_FILES.contains(&name) {
             continue;
         }
-        // Scan the crossplay adapter too. It feeds hud.rs, which already counts as a screen.
-        if name != "play_hud.rs" {
-            screen_files += 1;
-        }
+        screen_files += 1;
         for line in screen_source(name.trim_end_matches(".rs")).lines() {
             let trimmed = line.trim();
             if trimmed.starts_with("//") {
@@ -2086,6 +2084,7 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
         "ui_db.rs",
         "golden.rs",
         "hud_model.rs",
+        "worker.rs",
     ];
 
     let mut files_to_scan: Vec<(String, std::path::PathBuf)> = Vec::new();
