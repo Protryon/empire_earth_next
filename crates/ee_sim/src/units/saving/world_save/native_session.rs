@@ -31,6 +31,16 @@ pub struct NativeSample {
 }
 
 impl NativeSession {
+    /// Borrow the world for presentation between batches. A view cannot outlive
+    /// its callback and a host never receives the mutable session store.
+    pub fn inspect<R>(&self, read: impl FnOnce(&World) -> R) -> R {
+        self.store.inspect(read)
+    }
+
+    pub fn local_player(&self) -> Option<crate::ids::PlayerId> {
+        self.round.victory.local
+    }
+
     /// Resume a portable checkpoint on a fresh, unpublished catalog with
     /// its script modules installed. Transport counters travel separately.
     /// The saved turn restores the rate, clock, RNG streams and input cursor.

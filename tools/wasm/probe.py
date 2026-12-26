@@ -330,8 +330,8 @@ def simulate():
         run_test(site, "sim.cjs", fixtures, *cases)
 
 
-def match_inputs(root, save, tape):
-    """Mirror the standalone catalog's input files into the worker's in-memory filesystem."""
+def catalog_files(root):
+    """The standalone catalog's allowlist, shared by replay and live workers."""
     root = root.resolve(strict=True)
     selected = [root / "ai/ais.json", root / "lang/en/language.yaml", root / "lang/en/strings.csv"]
     for directory, extensions in [
@@ -349,6 +349,12 @@ def match_inputs(root, save, tape):
             raise SystemExit(f"Outside the Data directory or duplicate file name: {name}")
         seen.add(name.casefold())
         entries[name] = path
+    return entries
+
+
+def match_inputs(root, save, tape):
+    """Mirror the standalone catalog's input files into the worker's in-memory filesystem."""
+    entries = catalog_files(root)
     entries["/game.ees"] = save
     entries["/input.eeib"] = tape
     index, pack = [], bytearray()
