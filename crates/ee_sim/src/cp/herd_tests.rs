@@ -1,6 +1,6 @@
 //! The herd over a fake world: the units by address, a scripted random stream, the calls recorded.
 
-use crate::ids::{AreaHandle, AreaRef, HerdHandle, PathRequestId, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, AreaRef, HerdHandle, PathRequestId, PlayerHandle, SavedUnitId, UnitHandle};
 use crate::save_versions::SaveVersion;
 use std::collections::BTreeMap;
 
@@ -74,8 +74,7 @@ impl World {
     }
     fn unit(&mut self, p: UnitHandle, id: u32, x: i32, y: i32, hp: i32) {
         let u = EeHerdUnit {
-            unit_id: id as _,
-            handle: id,
+            saved: Some(SavedUnitId::new(id)),
             tile: EeHerdPoint::new(x, y),
             hit_points: hp as _,
             growth: 1.0,
@@ -89,8 +88,9 @@ impl World {
 }
 
 impl World {
-    fn lookup(&self, id: u32) -> Option<UnitHandle> {
-        self.units.iter().find(|(_, u)| u.handle == id).map(|(&p, _)| p)
+    fn lookup(&self, id: Option<SavedUnitId>) -> Option<UnitHandle> {
+        let id = id?;
+        self.units.iter().find(|(_, u)| u.saved == Some(id)).map(|(&p, _)| p)
     }
     fn hull_bounds(&mut self) -> EeHerdRect {
         let xs = self.hull.iter().map(|t| t.0 as i32);
@@ -137,7 +137,7 @@ impl HerdHost for World {
     fn unit(&mut self, u: Option<UnitHandle>, _sim_world: &crate::World) -> EeHerdUnit {
         self.units[&u.unwrap()]
     }
-    fn member(&mut self, id: u32, _sim_world: &crate::World) -> Member {
+    fn member(&mut self, id: Option<SavedUnitId>, _sim_world: &crate::World) -> Member {
         let handle = self.lookup(id);
         let Some(u) = handle.and_then(|h| self.units.get(&h)) else { return Member::default() };
         Member {
@@ -178,7 +178,7 @@ impl HerdHost for World {
         if matches!(query, TargetQuery::Rest | TargetQuery::Disengage) {
             return Targets::Grazers(fields.lists.units.iter().map(|&id| self.lookup(id)).collect());
         }
-        Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(id), 0.))))
+        Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(Some(SavedUnitId::new(id))), 0.))))
     }
     fn area_create(&mut self, territory: HerdTerritory<'_>, _sim_world: &mut crate::World) -> EeHerdRect {
         let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
@@ -213,9 +213,15 @@ impl HerdHost for World {
             .collect();
         Some((tiles, self.units[&unit]))
     }
-    fn stand(&mut self, _: UnitHandle, x: i32, _: i32, _: &[u32], _sim_world: &crate::World) -> bool {
+    fn stand(
+        &mut self,
+        _: UnitHandle,
+        tile: EeHerdPoint,
+        _: &[Option<SavedUnitId>],
+        _sim_world: &crate::World,
+    ) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
-        checks.push(x);
+        checks.push(tile.x);
         checks.len() == 15
     }
     fn animal(&mut self, _: i32) -> u64 {
@@ -290,7 +296,7 @@ impl HerdTickHost for World {
     fn formation(
         &mut self,
         plan: Formation,
-        ids: &[u32],
+        ids: &[Option<SavedUnitId>],
         sim_world: &mut crate::World,
     ) -> (Vec<Option<UnitHandle>>, Vec<Slot>) {
         let units = if matches!(plan, Formation::MoveTo { .. }) {
@@ -300,7 +306,7 @@ impl HerdTickHost for World {
         };
         let center = match plan {
             Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
-            Formation::Chase { target_id } => self.position(self.lookup(target_id), sim_world),
+            Formation::Chase { target_id } => self.position(self.lookup(Some(target_id)), sim_world),
             Formation::Surround { target } => self.position(Some(target), sim_world),
         };
         self.formation_center = [center.x, center.y, center.z];
@@ -316,7 +322,7 @@ impl HerdTickHost for World {
     ) -> Option<Grazing> {
         walk.check = None;
         while let Some(id) = walk.next_id(fields) {
-            let unit = self.lookup(id).unwrap();
+            let unit = self.lookup(Some(id)).unwrap();
             let u = self.units[&unit];
             if walk.due(fields, &u) {
                 let area = self.graze_checks.is_some().then_some(AreaRef::Pathing(AreaHandle::fixture(77)));
@@ -339,8 +345,8 @@ fn record() -> EeHerdFields {
         animal: 0,
         path_request: None,
         player: crate::units::obj_fields::ImageLink::None,
-        leader: NO_UNIT,
-        target: NO_UNIT,
+        leader: None,
+        target: None,
         fb8: 0.0,
         animal_id: 0,
         graze_area_id: 0,
@@ -365,7 +371,7 @@ fn record() -> EeHerdFields {
 }
 
 fn units_of(f: &EeHerdFields) -> Vec<u32> {
-    f.lists.units.to_vec()
+    f.lists.units.iter().map(|id| id.unwrap().raw()).collect()
 }
 
 fn free(_f: &EeHerdFields) {}
@@ -403,7 +409,7 @@ fn move_center_uses_half_depth_only_at_submerged_tiles() {
     for (off_map, height, z) in [(false, -6.0, -3.0), (false, 2.0, 0.0), (true, -6.0, 0.0)] {
         world.off_map = off_map;
         world.height = height;
-        Herd::new(&mut world, &mut fields).move_to(7, 2, 3, sim_world);
+        Herd::new(&mut world, &mut fields).move_to(EeHerdPoint::new(7, 2), 3, sim_world);
         assert_eq!(world.formation_center, [7.5, 2.5, z]);
     }
 }
@@ -466,7 +472,7 @@ fn units_join_lead_and_leave() {
     let mut f = herd_of(&mut w, &[A, B], sim_world);
     assert_eq!(units_of(&f), vec![11, 12]);
     // the second, stronger animal leads (referenced twice: the herd, the leader)
-    assert_eq!(f.leader, 12);
+    assert_eq!(f.leader, Some(SavedUnitId::new(12)));
     assert_eq!((w.refs[&A], w.refs[&B]), (1, 2));
     assert_eq!(w.units[&A].herd, Some(HERD));
     // the graze time: the clock plus the draw (the minimum here)
@@ -479,7 +485,7 @@ fn units_join_lead_and_leave() {
     assert!(!h.remove_unit(B, sim_world));
     assert!(!h.has_unit(B, sim_world));
     assert_eq!(units_of(&f), vec![11]);
-    assert_eq!(f.leader, NO_UNIT);
+    assert_eq!(f.leader, None);
     assert_eq!(w.refs[&B], 0);
     assert_eq!(w.units[&B].herd, None);
     free(&f);
@@ -514,6 +520,37 @@ fn loading_a_large_territory_rebuilds_the_hull_without_drawing_another_margin() 
 }
 
 #[test]
+fn missing_members_keep_their_slots_but_do_not_end_grazing() {
+    let mut fields = record();
+    let zero = Some(SavedUnitId::new(0));
+    let high = Some(SavedUnitId::new(0x8100_0001));
+    fields.lists.units = vec![zero, None, high, None];
+    let mut walk = GrazingWalk { remaining: fields.lists.units.len(), time: 0, check: None, prefer_young: None };
+    assert_eq!(walk.next_id(&fields), high);
+    assert_eq!(walk.next_id(&fields), zero);
+    assert_eq!(walk.next_id(&fields), None);
+    let version = SaveVersion::minor(300);
+    let mut bytes = test_file::Bytes::default();
+    let mut world = crate::World::new();
+    let members = [0, 0x8100_0001].map(|id| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.unit_id = id;
+        let (_, member) = world.units_mut().insert(unit, false);
+        (id, member)
+    });
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&members, false);
+    let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
+    *world.areas_mut().herd_fields_mut(herd).unwrap() = fields;
+    let saved = SavedHerd::read(&world, Some(herd));
+    assert_eq!(saved.write(version, &mut test_file::file(&mut bytes)), 0);
+    bytes.at = 0;
+    let mut decoded = record();
+    assert_eq!(decoded.load_saved(version, &mut test_file::file(&mut bytes)), 0);
+    // Native saves encode unresolved roster entries as zero.
+    assert_eq!(decoded.lists.units, [zero, zero, high, zero]);
+}
+
+#[test]
 fn save_and_load_keep_the_record() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
@@ -540,6 +577,16 @@ fn save_and_load_keep_the_record() {
     let record_to_write = SavedHerd::read(&world, Some(herd));
     world.units_mut().remove(key);
     assert_eq!(record_to_write.write(SaveVersion::minor(300), &mut test_file::file(&mut bytes)), 0);
+    assert_eq!(&bytes.data[8..16], &[11, 0, 0, 0, 255, 255, 255, 255]);
+    // Zero names a real unit. Every bit but the all-ones marker survives
+    // the interval between decoding a save and repairing its player links.
+    let mut redirected = test_file::Bytes { data: bytes.data.clone(), ..Default::default() };
+    redirected.data[8..12].copy_from_slice(&0u32.to_le_bytes());
+    redirected.data[12..16].copy_from_slice(&0x8100_0001u32.to_le_bytes());
+    let mut other = record();
+    assert_eq!(other.load_saved(SaveVersion::minor(300), &mut test_file::file(&mut redirected)), 0);
+    assert_eq!(other.leader, Some(SavedUnitId::new(0)));
+    assert_eq!(other.target, Some(SavedUnitId::new(0x8100_0001)));
     let mut g = record();
     bytes.at = 0;
     assert_eq!(Herd::new(&mut w, &mut g).load(SaveVersion::minor(300), &mut test_file::file(&mut bytes)), 0);
@@ -547,7 +594,7 @@ fn save_and_load_keep_the_record() {
     // the animal and player as their saved ids, the leader as its unit id
     assert_eq!(
         (g.animal, g.player, g.leader, g.target),
-        (3, crate::units::obj_fields::ImageLink::Saved(4), 11, NO_UNIT)
+        (3, crate::units::obj_fields::ImageLink::Saved(4), Some(SavedUnitId::new(11)), None)
     );
     assert_eq!((g.state, g.center, g.fb8, g.id), (7, EeHerdPoint { x: 3, y: 4 }, 1.5, 1));
     assert_eq!((g.bounds2, g.max_units, g.breeds), (f.bounds2, f.max_units, f.breeds));
@@ -665,7 +712,7 @@ fn hunting_follows_the_roster_after_releasing_the_old_target() {
     w.unit(C, 13, 21, 10, 40);
     w.unit(D, 14, 22, 10, 40);
     let mut f = herd_of(&mut w, &[A], sim_world);
-    f.target = 12;
+    f.target = Some(SavedUnitId::new(12));
     f.is_active = true;
     f.breeds = false;
     f.follow_time = 0;
@@ -675,7 +722,7 @@ fn hunting_follows_the_roster_after_releasing_the_old_target() {
     // Resolve the new members in order. Reverse iteration and <= favor
     // the first member when two targets are equally far away.
     Herd::new(&mut w, &mut f).update(1, sim_world);
-    assert_eq!((f.state, f.target), (2, 13));
+    assert_eq!((f.state, f.target), (2, Some(SavedUnitId::new(13))));
     assert_eq!(w.refs.get(&C), Some(&1));
     free(&f);
 }
@@ -690,7 +737,7 @@ fn a_surrounding_herd_attacks_when_its_follow_time_is_up() {
     // the last slot (taken first) is by the second animal
     w.slots = vec![[10.0, 10.0, 0.0, 0.0], [20.0, 10.0, 0.0, 0.0]];
     let mut f = herd_of(&mut w, &[A, B], sim_world);
-    f.target = 50;
+    f.target = Some(SavedUnitId::new(50));
     f.state = 2;
     f.follow_time = 9000;
     // the target moved: the herd surrounds it, the nearest animal to each slot from the last
@@ -711,11 +758,14 @@ fn a_herd_bodys_changes_merge_over_a_nested_write() {
     let before = EeHerdFields { state: 2, ..Default::default() };
     let mut after = before.clone();
     after.state = 7;
-    after.lists.units.push(42);
+    after.lists.units.push(Some(SavedUnitId::new(42)));
     let mut stored = before.clone();
     stored.is_active = !before.is_active;
     stored.merge_changed(&before, after);
-    assert_eq!((stored.state, stored.is_active, stored.lists.units.as_slice()), (7, !before.is_active, &[42][..]));
+    assert_eq!(
+        (stored.state, stored.is_active, stored.lists.units.as_slice()),
+        (7, !before.is_active, &[Some(SavedUnitId::new(42))][..])
+    );
 }
 
 #[test]
@@ -770,7 +820,7 @@ fn attacking_herd_rechecks_the_next_members_goal_after_each_order() {
     w.unit(B, 12, 20, 10, 40);
     w.unit(FOE, 50, 15, 10, 80);
     let mut f = herd_of(&mut w, &[A, B], sim_world);
-    f.target = 50;
+    f.target = Some(SavedUnitId::new(50));
     f.state = 3;
     w.busy_after_attack = Some(A);
     Herd::new(&mut w, &mut f).update(5000, sim_world);

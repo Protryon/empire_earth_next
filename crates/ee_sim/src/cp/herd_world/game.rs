@@ -96,7 +96,7 @@ impl PlayerMutation for HerdHull<'_> {
                         .iter()
                         .rev()
                         .map(|&id| {
-                            crate::units::ffi::resolve_unit_in(world, id).map_or(TilePoint { x: 0, y: 0 }, |u| {
+                            SavedMember(id).select_in(world).map_or(TilePoint { x: 0, y: 0 }, |u| {
                                 let [x, y] = u.rts.tile_or_far();
                                 TilePoint { x, y }
                             })
@@ -185,7 +185,13 @@ impl<'a> Game<'a> {
     }
 
     /// `CanStandOn` (0xa1e75): walkable terrain, passable units and no other herd member (the `input` units) there.
-    fn stand(&self, handle: UnitHandle, tile: EeHerdPoint, members: &[u32], sim_world: &crate::World) -> bool {
+    fn stand(
+        &self,
+        handle: UnitHandle,
+        tile: EeHerdPoint,
+        members: &[Option<SavedUnitId>],
+        sim_world: &crate::World,
+    ) -> bool {
         let (Ok(x), Ok(y)) = (u16::try_from(tile.x), u16::try_from(tile.y)) else { return false };
         let pos = crate::ids::TilePos::new(x, y);
         self.with_unit(
@@ -265,7 +271,7 @@ impl HerdHost for Game<'_> {
         self.read_unit(u, |w, u| unit_record(w, u, &mut r), sim_world);
         r
     }
-    fn member(&mut self, id: u32, sim_world: &crate::World) -> Member {
+    fn member(&mut self, id: Option<SavedUnitId>, sim_world: &crate::World) -> Member {
         SavedMember(id).read_for(self.owner, |_, u| Member::from(u), sim_world).unwrap_or_default()
     }
     fn reference(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
@@ -309,8 +315,14 @@ impl HerdHost for Game<'_> {
     fn area_create(&mut self, territory: HerdTerritory<'_>, sim_world: &mut crate::World) -> EeHerdRect {
         self.notify(HerdHull { herd: self.ctx.herd, territory }, sim_world)
     }
-    fn stand(&mut self, u: UnitHandle, x: i32, y: i32, members: &[u32], sim_world: &crate::World) -> bool {
-        Self::stand(self, u, EeHerdPoint { x, y }, members, sim_world)
+    fn stand(
+        &mut self,
+        u: UnitHandle,
+        tile: EeHerdPoint,
+        members: &[Option<SavedUnitId>],
+        sim_world: &crate::World,
+    ) -> bool {
+        Self::stand(self, u, tile, members, sim_world)
     }
     fn animal(&mut self, index: i32) -> u64 {
         self.ctx.data.animal_handle(index)
@@ -421,7 +433,7 @@ enum GrazingWork {
     Birth(Option<(UnitHandle, BirthPlan)>),
 }
 
-fn grazing_member(world: &crate::World, id: u32) -> (Option<UnitHandle>, EeHerdUnit) {
+fn grazing_member(world: &crate::World, id: Option<SavedUnitId>) -> (Option<UnitHandle>, EeHerdUnit) {
     let handle = SavedMember(id).handle_in(world);
     let mut info = EeHerdUnit::default();
     crate::cp::read_unit_in(world, handle, |w, u| unit_record(w, u, &mut info));
@@ -431,12 +443,12 @@ fn grazing_member(world: &crate::World, id: u32) -> (Option<UnitHandle>, EeHerdU
 impl GrazingWalk {
     fn advance(&mut self, world: &crate::World, fields: &EeHerdFields) -> Option<GrazingWork> {
         if let Some((unit, tile, continent)) = self.check.take() {
-            if let Some(side) = destination(world, [tile.x, tile.y], continent) {
+            if let Some(side) = destination(world, tile, continent) {
                 return Some(GrazingWork::Move { unit, tile, side });
             }
         }
         while let Some(id) = self.next_id(fields) {
-            let (unit, u) = grazing_member(world, id);
+            let (unit, u) = grazing_member(world, Some(id));
             // (a member that is gone has no command, so it is never due)
             let Some(unit) = unit.filter(|_| self.due(fields, &u)) else { continue };
             let manager = order_terrain(world);
@@ -465,7 +477,7 @@ impl HerdTickHost for Game<'_> {
     fn formation(
         &mut self,
         plan: Formation,
-        ids: &[u32],
+        ids: &[Option<SavedUnitId>],
         sim_world: &mut crate::World,
     ) -> (Vec<Option<UnitHandle>>, Vec<Slot>) {
         let mut next = CirclePlacement::Start(plan, ids, &self.ctx.assets);

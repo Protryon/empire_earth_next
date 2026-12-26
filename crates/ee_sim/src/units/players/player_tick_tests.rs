@@ -1,6 +1,6 @@
 use super::*;
 use crate::game_ids::EEImprovementKind::{self, *};
-use crate::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
+use crate::ids::{PlayerHandle, PlayerId, SavedUnitId, UnitHandle, UnitId};
 use crate::world::Player;
 use crate::World;
 
@@ -111,7 +111,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             fields.next_update_time = next;
             fields.is_active = active;
             fields.state = state;
-            fields.lists.units.push(17);
+            fields.lists.units.push(Some(SavedUnitId::new(17)));
             handle
         };
         let due = herd(TICK.game_time, true, before);
@@ -470,7 +470,7 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     fields.next_update_time = 0;
     fields.num_young = 2;
     fields.animal = 1;
-    fields.lists.units = vec![7, 8];
+    fields.lists.units = vec![Some(SavedUnitId::new(7)), Some(SavedUnitId::new(8))];
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
     let (parent, p) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (other, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -525,7 +525,7 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
     fields.next_update_time = 0;
     fields.num_young = 1;
     fields.animal = 1;
-    fields.lists.units = vec![7];
+    fields.lists.units = vec![Some(SavedUnitId::new(7))];
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
     let (child, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
