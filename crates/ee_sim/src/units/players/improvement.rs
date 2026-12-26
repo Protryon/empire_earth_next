@@ -29,7 +29,7 @@ impl StatChange {
     /// Keep the float conversion after UMCeil. Callers apply their own
     /// integer conversion and eligibility check.
     pub(super) fn rounded_up(self, value: i32) -> f32 {
-        crate::units::load::um_ceil(self.scaled(value)) as f32
+        ee_base::math::um::indefinite::ceil(self.scaled(value)) as f32
     }
 
     pub(super) fn positive(self, value: i32) -> Option<i32> {
