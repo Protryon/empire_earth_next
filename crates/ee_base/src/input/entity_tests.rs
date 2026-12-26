@@ -19,7 +19,7 @@ fn system_keyboard_and_mouse_entities() {
         with_keyboard(|kb| shift.name(Some(kb)).unwrap().to_vec()).unwrap(),
         b"SHIFT key (left) and SHIFT key (right)"
     );
-    k.resume_at(0);
+    k.resume();
     system::handle_event(DeviceEvent::Key { scan_code: 0x36, down: true });
     k.refresh_at(10);
     assert!(shift.test(JustPressed) && shift.value() == 1);
