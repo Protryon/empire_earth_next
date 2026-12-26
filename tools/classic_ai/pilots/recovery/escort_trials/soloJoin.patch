@@ -1,0 +1,35 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -691,6 +691,32 @@
+         return a.unit.id < b.unit.id
+     end)
+     local selected = math.min(#available, SIEGE_FORCE)
++    -- A second selection can still be on the far side of town.
++    -- Once a lone fighter committed to cover, let the pair meet there.
++    local post = memory.siege_post
++    if selected == 2 and post and view.time < post.start + 45000 and not ranged
++        and (target.range or 0) >= RANGED_REACH then
++        local a, b = available[1].unit, available[2].unit
++        if b.id == post.id then a, b = b, a end
++        if a.id == post.id and a.action ~= "attack" and b.action ~= "attack"
++            and not near(a, b.x, b.y, 5)
++            and not near(a, target.x, target.y, math.max(2, (a.range or 0)//100 + 1))
++            and not near(b, target.x, target.y, math.max(2, (b.range or 0)//100 + 1))
++            and near(b, post.x, post.y, 16) and ai.reach(b.x, b.y, post.x, post.y) then
++            local arriving = b.action == "move" and b.tx == post.x and b.ty == post.y
++            if not arriving then
++                local code, _, n = ai.move({b.id}, post.x, post.y, {forced=true})
++                arriving = code == "ok" and n == 1
++            end
++            if arriving and siege_post(view, memory, a, target, x, y) then
++                local fight = memory.militia.fight
++                fight[b.id] = math.max(fight[b.id] or 0, view.time + 4000)
++                print(string.format("classic_lua siege.join id=%d ally=%d gun=%d elapsed=%d",
++                    a.id, b.id, target.id, view.time - post.start))
++                return
++            end
++        end
++    end
+     -- Keep an attack already in progress and any second fighter.
+     -- A lone soldier can take a shot or finish a gun at close range.
+     if selected == 1 and not ranged and view.era >= ERA.bronze

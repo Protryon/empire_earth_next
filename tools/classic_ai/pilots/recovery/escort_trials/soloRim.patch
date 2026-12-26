@@ -1,0 +1,21 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -607,7 +607,7 @@
+ end
+
+ -- A pause alone leaves last turn's attack in force. Fall back
+--- behind the nearest live tower to the enemy gun, or behind the town if none is close.
++-- on the exposed side of a live tower, or behind the town if none is close.
+ local function siege_post(view, memory, u, target, tx, ty)
+     local post = memory.siege_post
+     if post and post.id == u.id and view.time < post.start + 90000 then
+@@ -617,7 +617,8 @@
+         local function consider(x, y, id)
+             local dx, dy = x - target.x, y - target.y
+             local length = math.max(1, math.abs(dx), math.abs(dy))
+-            local a, b = x + (3*dx + length//2)//length, y + (3*dy + length//2)//length
++            local offset = id ~= 0 and -2 or 3
++            local a, b = x + (offset*dx + length//2)//length, y + (offset*dy + length//2)//length
+             -- Assemble where the original shooter will matter, without
+             -- drawing a distant garrison away from the rest of town.
+             local d = R.d2(a, b, target.x, target.y)

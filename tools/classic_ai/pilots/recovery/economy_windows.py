@@ -25,6 +25,28 @@ def activity(samples, start, end, key):
     return round(ticks / 120000, 3)
 
 
+def deliveries(lines, seat, start, end):
+    """Measure actual unloaded resources on the same clock as losses, excluding refunds."""
+    traced = False
+    paid = [0] * len(RES)
+    for line in lines:
+        if " deposit " not in line:
+            continue
+        event = worker_orders.EVENT.match(line)
+        if not event or event[4] != "deposit":
+            continue
+        traced = True
+        if int(event[2]) == seat and start <= int(event[1]) < end:
+            data = game_log.kv(event[5])
+            index, amount = int(data["res"]) - 2, int(data["amount"])
+            if not 0 <= index < len(paid) or amount < 0:
+                raise ValueError("invalid deposit")
+            paid[index] += amount
+    if not traced:
+        return dict.fromkeys(("delivered", *RES))
+    return dict(delivered=sum(paid), **dict(zip(RES, paid, strict=True)))
+
+
 def events(lines, seat, boats):
     for line in lines:
         if (m := worker_orders.EVENT.match(line)) and int(m[2]) == seat:

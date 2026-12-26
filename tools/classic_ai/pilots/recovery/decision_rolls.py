@@ -57,7 +57,7 @@ def event(row):
         if sent[:2] != ["move", "n=1"] or "result=ok" not in sent:
             raise ValueError("expected an accepted move by one engine")
         return HOOKS["march"]
-    if policy == "soloPost":
+    if policy in ("soloPost", "soloTurn", "soloJoin", "soloTeam", "soloTwin", "soloLane", "soloRim"):
         old, new = row["original"].split(), row["changed"].split()
         if (old[:2] != ["attack", "n=1"] or new[:2] != ["move", "n=1"]
                 or "result=ok" not in old or "result=ok" not in new

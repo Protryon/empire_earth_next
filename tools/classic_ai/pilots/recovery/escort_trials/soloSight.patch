@@ -1,0 +1,47 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -633,6 +633,36 @@
+         end
+         if not best then consider(tx, ty, 0) end
+         if not best then return false end
++        local foot, bow, guns, nearby, friendly, targets = 0, 0, 0, 0, 0, 0
++        for _, id in ipairs(ai.seen{enemy=true, armed=true, near={tx, ty, SIEGE_RANGE}}) do
++            local a = R.unit(id)
++            if a and not a.inside and R.class_of(a.type).domain == "land" then
++                if siege_weapon(a) then
++                    guns = guns + 1
++                elseif a.category == "soldier" then
++                    if (a.range or 0) >= RANGED_REACH then bow = bow + 1 else foot = foot + 1 end
++                    if near(a, u.x, u.y, 8) then nearby = nearby + 1 end
++                    if a.target == u.id then targets = targets+1 end
++                end
++            end
++        end
++        local workers, under, posts = 0, 0, 0
++        for _, id in ipairs(ai.units{category="citizen",near={tx,ty,32}}) do
++            local c = R.unit(id)
++            if c and not c.inside and R.class_of(c.type).domain == "land" then
++                if near(c, u.x, u.y, 8) then workers = workers + 1 end
++                if near(c, target.x, target.y, 10) then under = under + 1 end
++                if near(c, ax, ay, 8) then posts = posts + 1 end
++            end
++        end
++        for _, id in ipairs(ai.units{category="soldier",near={u.x,u.y,10}}) do
++            local c = R.unit(id)
++            if c and not c.inside and (c.attack or 0) > 0 and not siege_weapon(c) then friendly = friendly + 1 end
++        end
++        print(string.format("classic_lua rally.start from=%d,%d town=%d,%d post=%d,%d gun=%d,%d target=%s hp=%d id=%d at=%s",
++            u.x,u.y,tx,ty,ax,ay,target.x,target.y,target.type,target.hp,u.id,u.action or "-"))
++        print(string.format("classic_lua rally.cover foot=%d bow=%d weapons=%d close=%d aimed=%d friends=%d citizens=%d under=%d cover=%d",
++            foot,bow,guns,nearby,targets,friendly,workers,under,posts))
+         post = {id=u.id, start=view.time, x=ax, y=ay, tower=building}
+     end
+     if not (u.action == "move" and u.tx == post.x and u.ty == post.y) then
+@@ -666,6 +696,7 @@
+         local u = candidate.unit
+         local reach = math.max(2, (u.range or 0) // 100 + 1)
+         if near(u, target.x, target.y, reach) or u.action == "attack" and u.target == target.id then
++            print(string.format("classic_lua rally.free id=%d at=%d,%d action=%s target=%d near=%d",u.id,u.x,u.y,u.action or "-",u.target or -1,near(u,target.x,target.y,reach) and 1 or 0))
+             -- Someone can already fire or has engaged. Let the others reinforce.
+             post.released = true
+             return
