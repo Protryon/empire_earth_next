@@ -128,6 +128,12 @@ impl<R> FontAuditRenderer<R> {
     }
 }
 
+impl<R: UiRenderer> UiRenderer for FontAuditRenderer<R> {
+    fn precompose_spans(&self) -> bool {
+        self.inner.precompose_spans()
+    }
+}
+
 impl<R: iced_core::Renderer> iced_core::Renderer for FontAuditRenderer<R> {
     fn start_layer(&mut self, bounds: Rectangle) {
         self.inner.start_layer(bounds);

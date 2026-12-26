@@ -7,6 +7,15 @@ use crate::lobby::{
 };
 use serde::{Deserialize, Serialize};
 
+/// The native setup export includes the main menu's version alongside
+/// the form. Reading a form alone never scans the installed data.
+#[derive(Serialize, Deserialize)]
+pub struct DesktopSetup {
+    pub game_version: String,
+    #[serde(flatten)]
+    pub defaults: Defaults,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Defaults {
     pub snapshot: Snapshot,

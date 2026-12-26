@@ -24,11 +24,11 @@ pub async fn start(
     catalog: String,
     root: String,
     decode: js_sys::Function,
-    gl: bool,
+    display: &crate::gpu::Display,
 ) -> Result<Client, JsValue> {
     std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&info.to_string().into())));
     let assets: Assets = serde_json::from_str(&catalog).map_err(|e| e.to_string())?;
-    let gpu = Gpu::new(canvas, gl).await?;
+    let gpu = Gpu::new(canvas, display).await?;
     Ok(Client { game: Game::new(assets), gpu, textures: Textures::new(decode, root) })
 }
 

@@ -32,7 +32,8 @@ You can play against someone using a different language or open an existing save
 Pick the map, size, resources, epochs, speed, rules and computer seats in Game Setup.
 Each match gets a fresh local seed. Restart keeps your choices and generates new terrain.
 
-The build reads the Iced setup form from an isolated desktop configuration. Use
+The build exports the main menu version and Iced setup form from an isolated desktop configuration.
+The version includes the same source and installed data checksum as the desktop menu. Use
 `--exe build/rust/release/ee-sim.exe` on Windows to reuse a matching native build.
 The form and the installed map scripts, civilizations, palettes, database, models and AI
 files ship as game data. The browser runs the desktop random map generator and Lua in a
@@ -90,8 +91,8 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
   largest mip level, saving graphics memory while using the same download. Returning to Original
   cancels pending upgrades. A missing upgrade leaves the original in place. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
-- WebGPU is preferred and WebGL 2 is the
-  fallback. Append `?renderer=gl` to force the fallback. Use HTTPS or loopback.
+- With WebGPU the map, menus and HUD share one device. With WebGL 2, Iced draws the
+  same screens in software. Append `?renderer=gl` to force the fallback. Use HTTPS or loopback.
 
 ## Play another browser or desktop player
 

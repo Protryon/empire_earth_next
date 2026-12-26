@@ -70,6 +70,7 @@ ee_lobby_client = { path = "../ee_lobby_client" }
 iced_widget = { version = "0.14.0", default-features = false, features = ["wgpu"] }
 
 [dev-dependencies]
+ee_iced = { path = "../ee_iced", features = ["software"] }
 # Unit tests call simulation hooks without installing the game host.
 ee_sim = { path = "../ee_sim", features = ["test-world"] }
 # the iced screens' tests (docs/progress/iced-migration-plan.md "Testing")

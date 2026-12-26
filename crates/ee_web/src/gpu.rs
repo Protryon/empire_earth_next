@@ -1,9 +1,56 @@
-//! The browser owns the drawing surface. Both clients use the same map pass.
+//! One WebGPU device for the world and Iced. On WebGL 2 the device is
+//! tied to one canvas, so Iced uses its software renderer for the menus.
 use crate::scene::DrawList;
 pub use ee_play::gpu::Image;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 use wgpu as w;
+
+#[wasm_bindgen]
+pub struct Display(pub(crate) Option<Graphics>);
+
+#[derive(Clone)]
+pub(crate) struct Graphics {
+    pub instance: w::Instance,
+    pub adapter: w::Adapter,
+    pub device: w::Device,
+    pub queue: w::Queue,
+}
+
+impl Graphics {
+    async fn request(instance: w::Instance, surface: Option<&w::Surface<'_>>) -> Result<Self, JsValue> {
+        let adapter = instance
+            .request_adapter(&w::RequestAdapterOptions { compatible_surface: surface, ..Default::default() })
+            .await
+            .map_err(|e| e.to_string())?;
+        let (device, queue) = adapter
+            .request_device(&w::DeviceDescriptor {
+                required_limits: w::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(Self { instance, adapter, device, queue })
+    }
+
+    pub fn config(&self, surface: &w::Surface<'_>, width: u32, height: u32) -> Option<w::SurfaceConfiguration> {
+        let mut config = surface.get_default_config(&self.adapter, width, height)?;
+        if let Some(format) = surface.get_capabilities(&self.adapter).formats.into_iter().find(|f| !f.is_srgb()) {
+            config.format = format;
+        }
+        Some(config)
+    }
+}
+
+#[wasm_bindgen]
+pub async fn display(gl: bool) -> Display {
+    if gl || !w::util::is_browser_webgpu_supported().await {
+        return Display(None);
+    }
+    let instance =
+        w::Instance::new(&w::InstanceDescriptor { backends: w::Backends::BROWSER_WEBGPU, ..Default::default() });
+    Display(Graphics::request(instance, None).await.ok())
+}
 
 pub struct Gpu {
     device: w::Device,
@@ -14,33 +61,20 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    pub async fn new(canvas: HtmlCanvasElement, gl: bool) -> Result<Self, JsValue> {
+    pub async fn new(canvas: HtmlCanvasElement, display: &Display) -> Result<Self, JsValue> {
         let (width, height) = (canvas.width().max(1), canvas.height().max(1));
-        let instance = w::util::new_instance_with_webgpu_detection(&w::InstanceDescriptor {
-            backends: if gl { w::Backends::GL } else { w::Backends::GL | w::Backends::BROWSER_WEBGPU },
-            ..Default::default()
-        })
-        .await;
-        let surface = instance.create_surface(w::SurfaceTarget::Canvas(canvas)).map_err(|e| e.to_string())?;
-        let adapter = instance
-            .request_adapter(&w::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })
-            .await
-            .map_err(|e| e.to_string())?;
-        let backend = match adapter.get_info().backend {
-            w::Backend::Gl => "WebGL 2",
-            _ => "WebGPU",
+        let create = |instance: &w::Instance| {
+            instance.create_surface(w::SurfaceTarget::Canvas(canvas)).map_err(|e| e.to_string())
         };
-        let (device, queue) = adapter
-            .request_device(&w::DeviceDescriptor {
-                required_limits: w::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-        let mut config = surface.get_default_config(&adapter, width, height).ok_or("No compatible drawing surface")?;
-        if let Some(format) = surface.get_capabilities(&adapter).formats.into_iter().find(|f| !f.is_srgb()) {
-            config.format = format;
-        }
+        let (graphics, surface, backend) = if let Some(g) = &display.0 {
+            (g.clone(), create(&g.instance)?, "WebGPU")
+        } else {
+            let instance = w::Instance::new(&w::InstanceDescriptor { backends: w::Backends::GL, ..Default::default() });
+            let surface = create(&instance)?;
+            (Graphics::request(instance, Some(&surface)).await?, surface, "WebGL 2")
+        };
+        let config = graphics.config(&surface, width, height).ok_or("No compatible drawing surface")?;
+        let Graphics { device, queue, .. } = graphics;
         surface.configure(&device, &config);
         let pass = ee_play::gpu::Gpu::new(&device, &queue, config.format, (width, height));
         Ok(Self { device, surface, config, pass, backend })

@@ -71,13 +71,36 @@ pub trait UiRenderer:
     + iced_core::image::Renderer<Handle = iced_core::image::Handle>
     + iced_core::text::Renderer<Font = iced_core::Font>
 {
+    /// Software rasterizers place adjacent images in each source's texel
+    /// space. Compose the spans first so their common edges stay closed.
+    fn precompose_spans(&self) -> bool;
 }
 
-impl<R> UiRenderer for R where
-    R: iced_core::Renderer
-        + iced_core::image::Renderer<Handle = iced_core::image::Handle>
-        + iced_core::text::Renderer<Font = iced_core::Font>
-{
+#[cfg(not(target_os = "emscripten"))]
+impl UiRenderer for iced_wgpu::Renderer {
+    fn precompose_spans(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(any(test, feature = "software", target_os = "emscripten"))]
+impl UiRenderer for iced_tiny_skia::Renderer {
+    fn precompose_spans(&self) -> bool {
+        true
+    }
+}
+
+#[cfg(all(feature = "fallback", not(target_os = "emscripten")))]
+pub use iced_renderer;
+
+#[cfg(all(feature = "fallback", not(target_os = "emscripten")))]
+impl UiRenderer for iced_renderer::Renderer {
+    fn precompose_spans(&self) -> bool {
+        match self {
+            Self::Primary(r) => r.precompose_spans(),
+            Self::Secondary(r) => r.precompose_spans(),
+        }
+    }
 }
 
 /// A host fallback font file loaded into iced's text system (e.g. a CJK fallback font on disk).
