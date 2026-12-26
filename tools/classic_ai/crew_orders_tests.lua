@@ -1,0 +1,96 @@
+-- A miner walking to a repair can look just like one walking to ore.
+-- Attribute a tower hit only if the mining order is still current.
+package.path = "data/ai/?.lua;" .. package.path
+local R = require("classic_lua.resource")
+local accepted, sent
+local function command(ids)
+    return accepted and "ok" or "refused", "none", sent or #ids, 99
+end
+ai = {
+    gatherers=function() return {} end,
+    gather=function() return "ok" end,
+    build=function(ids) return command(ids) end,
+    repair=function(ids) return command(ids) end,
+    wall=function(ids) return command(ids) end,
+    garrison=function(ids) return command(ids) end,
+}
+
+local function start()
+    R.begin_step({time=1000})
+    local m = {}
+    accepted, sent = true, nil
+    for _, id in ipairs({11,12,13}) do
+        assert(R.send_to_gather(m, id, {kind="iron", id=316}))
+    end
+    return m, m.rm.mine_orders, {x=45,y=28,until_ms=0}
+end
+
+for _, name in ipairs({"repair", "build", "wall", "garrison"}) do
+    local m, assigned, t = start()
+    local status, _, count, new = R.send_crew(m, {11,12}, ai[name], 80)
+    assert(status == "ok" and count == 2 and new == 99)
+    assert(not assigned[11] and not assigned[12] and assigned[13] == 316, name)
+    R.note_mine(m, t, 1300, 11, {action="move"})
+    assert(not t.mines, name)
+    R.note_mine(m, t, 1300, 13, {action="move"})
+    assert(t.mines[316] > 1300, name)
+    assert(R.send_to_gather(m, 11, {kind="gold", id=314}))
+    assert(assigned[11] == 314 and assigned[13] == 316)
+end
+
+-- On 2851 the builder died to the first shot. There was no live
+-- action or target to consult when the tower was recorded.
+do
+    local m, assigned = start()
+    R.send_crew(m, {11}, ai.repair, 80)
+    local tower = {id=71, player=2, x=72, y=63, range=500}
+    R.note_tower(m, tower, 1300, 11)
+    local seen = m.worker_towers[1]
+    assert(seen.id == 71 and seen.radius == 6 and seen.until_ms == 121300)
+    assert(not assigned[11] and not seen.mines and not seen.mine_until)
+    R.note_tower(m, tower, 1400, 12)
+    assert(seen.mines[316] == 601400 and seen.until_ms == 601400)
+end
+
+-- A partial receipt gives only a count and cannot identify the worker.
+for _, case in ipairs({"partial", "refused", "zero"}) do
+    local m, assigned = start()
+    accepted, sent = case ~= "refused", case == "partial" and 1 or 0
+    R.send_crew(m, {11,12}, ai.repair, 80)
+    assert(assigned[11] == 316 and assigned[12] == 316 and assigned[13] == 316, case)
+end
+
+-- Tracking field work explicitly keeps the two actual builders in the
+-- tower recall on 2851. Another citizen walking past is left alone.
+do
+    local militia = require("classic_lua.militia")
+    local m, assigned = start()
+    R.send_crew(m, {11}, ai.repair, 80)
+    R.send_crew(m, {12}, ai.repair, 81)
+    R.send_crew(m, {13}, ai.repair, 82)
+    m.field_trips = {[11]={site=80}, [12]={site=81}, [14]={site=82}}
+    local tower = {x=72, y=63, radius=6, until_ms=123000}
+    m.worker_towers = {tower}
+    ai.units = function(q)
+        assert(q.category == "citizen" and q.near[3] == 9)
+        return {11,12,13,14}
+    end
+    ai.unit = function(id)
+        return {id=id, action="move", category="citizen", x=70, y=66, inside=id==14 and 99 or nil}
+    end
+    ai.reach = function() return true end
+    local moved
+    ai.move = function(ids, x, y, options)
+        assert(x==39 and y==74 and options.forced)
+        moved = table.concat(ids, ",")
+        return "ok", "none", #ids
+    end
+    militia.flee({time=4000, town_x=39, town_y=74}, m)
+    assert(moved=="11,12" and not tower.mines and not next(assigned))
+    assert(not m.field_trips[11] and not m.field_trips[12] and m.field_trips[14])
+    moved = nil
+    militia.flee({time=5026, town_x=39, town_y=74}, m)
+    assert(not moved)
+end
+
+print("Classic crew and mine handoff checks passed")

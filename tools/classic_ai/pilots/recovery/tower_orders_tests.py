@@ -24,6 +24,22 @@ class TowerOrders(unittest.TestCase):
             with self.assertRaises(ValueError):
                 t.difference(turns)
 
+    def test_retarget_requires_same_worker_on_another_resource(self):
+        a = "gather n=1 first=54 a=316 result=ok"
+        b = "gather n=1 first=54 a=528 result=ok"
+        self.assertEqual(t.difference(([a], [b]), decision="retarget")["after"], b)
+        for bad in ("", self.attack, self.gather, a + " b=1", b.replace("54", "55"),
+                    b.replace("ok", "no"), b.replace("n=1", "n=2"), b.replace("528", "0")):
+            with self.assertRaises(ValueError):
+                t.difference(([a], [bad]), decision="retarget")
+
+    def test_recall_must_issue_an_accepted_move_in_the_trial(self):
+        move = "move n=2 a=39 b=74 result=ok"
+        self.assertEqual(t.difference(([], [move]), decision="flee")["after"], move)
+        for bad in ("", self.attack, move.replace("ok", "no")):
+            with self.assertRaises(ValueError):
+                t.difference(([move], [bad]), decision="flee")
+
     def test_removed_repair_needs_a_successful_control_receipt(self):
         repair = "repair n=1 a=55 result=ok"
         for phase in ("development", "build", "allocation"):

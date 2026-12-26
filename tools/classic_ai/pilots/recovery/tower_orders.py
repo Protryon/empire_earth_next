@@ -15,11 +15,28 @@ WATCH = ("military", "tower", "raid_tower", "push_tower", "departed_tower", "wor
 WORKER_ORDERS = {"development": ("repair",), "build": ("repair",), "allocation": ("repair", "stop")}
 
 
+def gather_target(command):
+    fields = command.split()
+    data = dict(part.split("=", 1) for part in fields[1:] if "=" in part)
+    if (not fields or fields[0] != "gather" or data.get("n") != "1" or data.get("result") != "ok"
+            or int(data.get("first", 0)) <= 0 or int(data.get("a", 0)) <= 0):
+        raise ValueError("expected a successful single-worker gather order")
+    return data["first"], data["a"]
+
+
 def difference(turns, *, decision="march"):
     """The same order one update earlier is a real change. Never pair it with a later turn."""
     for i, (left, right) in enumerate(zip_longest(*turns, fillvalue="")):
         if left != right:
-            if decision in WORKER_ORDERS:
+            if decision == "retarget":
+                worker, old = gather_target(left)
+                other, new = gather_target(right)
+                if worker != other or old == new:
+                    raise ValueError("expected a new target for the same worker")
+            elif decision == "flee":
+                if not right.startswith("move ") or "result=ok" not in right.split():
+                    raise ValueError("expected a successful recall")
+            elif decision in WORKER_ORDERS:
                 # The control had to issue the single-worker order the
                 # new policy avoids. A later attack is no substitute.
                 fields = left.split()
@@ -116,7 +133,7 @@ def main():
     parser.add_argument("--counts", type=int, nargs="+", default=[0])
     parser.add_argument("--prepare", type=Path)
     parser.add_argument("--policies", nargs=2, default=["home", "sightNow"], metavar=("BASE", "TRIAL"))
-    parser.add_argument("--decision", choices=("march", "screen", *WORKER_ORDERS), default="march")
+    parser.add_argument("--decision", choices=("march", "screen", "retarget", "flee", *WORKER_ORDERS), default="march")
     args = parser.parse_args()
     counts = args.counts
     if counts[0] != 0 or len(set(counts)) != len(counts) or any(n not in range(11) for n in counts):

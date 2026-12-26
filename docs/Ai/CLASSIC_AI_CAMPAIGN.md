@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+When miners go to build, Classic now [clears their old mine orders](CLASSIC_MINE_HANDOFF.md).
+A worker walking to a new field can still be recalled from an enemy
+tower. On 2851 the same builder returned with wood in all four
+repeats and died in all four controls. On 2869 removing a false
+warning about an iron mine improved the first five minutes but cost
+more workers over the next half hour. Two of four trials lost.
+Protecting routes to the mine is a separate decision.
+
 Classic [pauses distant replacements](CLASSIC_FIELD_ROUTES.md) after
 a builder is killed on a detour to an untouched field. Nearby workers
 can still help. On map 2851 four repeats cut deaths linked to six

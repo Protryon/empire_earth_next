@@ -47,6 +47,7 @@ local function leave_tower(memory, ids, x, y, time, notice)
     mi.retreat = mi.retreat or {}
     for _, id in ipairs(ids) do
         mi.retreat[id] = time
+        if memory.field_trips then memory.field_trips[id] = nil end
     end
     ai.move(ids, x, y, {forced = true})
     -- Keep the withdrawal reason next to the move receipt in the game log.
@@ -1084,7 +1085,9 @@ function M.flee(view, memory)
                 for _, id in ipairs(ids) do
                     if #run >= 12 then break end
                     local u = ai.unit(id)
-                    if u and not u.inside and not chosen[id] and (u.action == "gather" or u.action == "build"
+                    -- A builder approaching an untouched field still reports move.
+                    local field = memory.field_trips and memory.field_trips[id] and u and u.action == "move"
+                    if u and not u.inside and not chosen[id] and (field or u.action == "gather" or u.action == "build"
                         or (u.action == "move" and rm.mine_orders and rm.mine_orders[id])
                         or u.action == "idle" or u.action == "explore")
                         and ai.reach(u.x, u.y, view.town_x, view.town_y) then
@@ -1092,7 +1095,7 @@ function M.flee(view, memory)
                         chosen[id] = true
                         run[#run + 1] = id
                         if u.action == "gather" then gather = gather + 1
-                        elseif u.action == "build" then build = build + 1
+                        elseif field or u.action == "build" then build = build + 1
                         else other = other + 1 end
                     end
                 end

@@ -983,6 +983,12 @@ end
 function M.send_crew(memory, ids, command, ...)
     local status, reason, sent, foundation = command(ids, ...)
     if status == "ok" and sent == #ids then
+        -- A citizen walking to a building can still look like a miner on
+        -- the approach. The previous assignment ended with this order.
+        local mines = memory.rm and memory.rm.mine_orders
+        if mines then
+            for _, id in ipairs(ids) do mines[id] = nil end
+        end
         if memory.field_trips then
             for _, id in ipairs(ids) do memory.field_trips[id] = nil end
         end
