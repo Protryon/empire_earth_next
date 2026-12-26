@@ -175,12 +175,19 @@ async function main(url, out, ...args) {
         await press("F4");
         await until("#notice", "Saved|Save failed");
         assert.match(await page.textContent("#notice"), /^Saved/);
-        const clock = (await iced.state(page)).ms;
+        const saved = await iced.state(page);
+        const clock = saved.ms;
+        const population = saved.player.population.join("/");
+        assert.equal((await iced.control(page, "population")).text, population);
         await page.reload();
         await iced.load(page);
         await iced.paused(page);
         assert.equal((await iced.state(page)).ms, clock);
         assert.equal((await iced.state(page)).player.resources[1], wood - 50);
+        // A restored form reads a different world header than a new match.
+        // Check the label the player sees as well as the simulation record.
+        assert.equal((await iced.control(page, "population")).text, population);
+        assert.deepEqual((await iced.state(page)).player.population, saved.player.population);
         await press("Home");
         const box = await page.locator("#world").boundingBox();
         await page.mouse.move(box.x + 220, box.y + 30);

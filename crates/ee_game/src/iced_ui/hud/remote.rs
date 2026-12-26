@@ -346,6 +346,7 @@ impl Session {
                 Control::Diplomacy => ("diplomacy", 0),
                 Control::CivBuilder | Control::CivBuilderAlert => ("civilization", 0),
                 Control::Clock => ("clock", 0),
+                Control::Population => ("population", 0),
                 Control::MiniMap => ("map", 0),
                 Control::CancelMode => ("cancel", 0),
                 Control::Chat => ("chat", 0),

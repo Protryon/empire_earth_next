@@ -158,6 +158,12 @@ impl NativeSession {
             local.map = world.map().and_then(|map| map.key());
             local.players = std::array::from_fn(|i| world.player_key(PlayerId::from_index(i)?));
             local.num_players = world.players().count() as u32;
+            // Portable matches restore their authoritative limit in the
+            // standalone rules. The desktop form reads the temporary RTS
+            // header and applies the player's bonuses itself.
+            if let Some(rules) = world.population_rules {
+                local.player_population_limit = rules.player_limit;
+            }
             let mut header = fields;
             header.current_player = viewer.raw() as i32;
             let options = world.standalone_options.unwrap_or(game);
