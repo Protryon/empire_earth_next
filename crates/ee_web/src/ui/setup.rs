@@ -11,6 +11,7 @@ struct Opening {
     age: usize,
     epoch: String,
     difficulty: String,
+    engine: String,
     opponent: String,
 }
 
@@ -33,7 +34,10 @@ impl Setup {
     pub fn new(catalog: &str) -> Result<Self, String> {
         let games: Vec<Opening> = serde_json::from_str(catalog).map_err(|e| e.to_string())?;
         let mut maps = Vec::new();
-        let mut opponents = Vec::new();
+        // The desktop default is Classic. Use the engine id, independent
+        // of translated labels, save keys and the order of the opening list.
+        let mut opponents: Vec<String> =
+            games.iter().find(|g| g.engine == "classic_lua").map(|g| g.opponent.clone()).into_iter().collect();
         let mut ages = Vec::new();
         for g in &games {
             if !maps.contains(&g.kind) {

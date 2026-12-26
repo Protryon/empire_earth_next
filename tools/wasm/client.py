@@ -32,7 +32,7 @@ MAPS = [
     ("isles", "Twin Shores", "Large Islands", 42),
     ("ridge", "The Highlands", "Highlands", 10),
 ]
-OPPONENTS = {"ageofai": "Age of AI", "classic_lua": "Classic"}
+OPPONENTS = {"classic_lua": "Classic", "ageofai": "Age of AI"}
 
 
 def settings(data, duel=False):

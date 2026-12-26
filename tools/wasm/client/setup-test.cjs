@@ -42,8 +42,12 @@ async function main(url, out) {
         await click("cancel");
         await click("random_map");
         await iced.widget(page, "map_type", "Continental");
-        await iced.widget(page, "engine_1", "Age of AI");
-        await lastOption("engine_1", "Classic", false);
+        await iced.widget(page, "engine_1", "Classic");
+        await lastOption("engine_1", "Age of AI", false);
+        await click("engine_1");
+        const [, , x, y, w] = await iced.widget(page, "combo_popup");
+        await page.mouse.click(x + w / 2, y + 11);
+        await iced.widget(page, "engine_1", "Classic");
         await lastOption("epoch_start", "Space Age", true);
         await shot("setup");
         await click("start_game");
@@ -53,7 +57,7 @@ async function main(url, out) {
         assert.deepEqual(starts, [expected.name]);
         assert.equal(await page.evaluate(() => localStorage.getItem("ee.name")), "Scout");
         assert.deepEqual(errors, []);
-        console.log("PASS desktop Iced forms 12, 6, 26, name, back, dropdown scroll, Space Age Classic start");
+        console.log("PASS desktop Iced forms 12, 6, 26, name, back, Classic default, Age of AI selection, Space Age Classic start");
     } catch (e) {
         console.log(errors, (await page.getAttribute("#front","data-controls"))?.slice(-780));
         await shot("failure");
