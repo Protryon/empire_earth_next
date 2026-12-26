@@ -49525,3 +49525,18 @@ a second time. Check two overlapping alerts that expire on different ticks.
 - **Lua heap sizes are platform-specific.** The desktop Lua snapshots include exact byte counts.
   The wasm32 VM made more progress on two intentionally oversized allocations before hitting the
   same limit. Run the exact snapshots on desktop and test budget behavior separately on wasm32.
+
+## Check the first placement after loading a game (2026-12-26)
+
+A successful capture at every batch can still miss a broken restart.
+Eleven of twelve tapes failed when each batch used the previous
+batch's restored world. In one region the influence table held
+1,280 for player 2. Reconstructing it from the roster gave 1,030.
+The extra 250 was the value of a unit entering the map.
+
+When the first query can happen inside an update, initialize the
+derived table at the last stable boundary before that update.
+Compare the live table with an independent scan after the operation.
+For replay tests also check the AI folder hash before comparing
+ticks. A different Classic script can change a match long after
+the opening even with identical game data tables.

@@ -638,3 +638,90 @@ corrupt files, retries and a changed build.
 Linux passed 10,866 tests with ten ignored. Both game profiles
 linked and all eight live cases passed. Clippy passed in the Linux
 workspace and on the affected crates for Windows and macOS.
+
+## Batches 215 through 250
+
+A worker can be on a passenger list while still checking a boarding
+order. The [portable reader](ee-sim-native-replay.md#worker-transitions-at-batch-250)
+now restores that step only when the saved order names the right
+passenger and carrier. The writer also keeps a pending path's
+ordered detours, a depleted building's death timer and the final
+deactivation of citizens and fishing boats.
+
+[Technology visits](../../crates/ee_sim/src/tech/nodes/visit.rs)
+keep their operation through nested walks. Scenario commands preserve
+class and unit identities across callbacks. Placement and visibility
+use the original map and distinguish a missing area from a negative
+test. The renderers, pathfinder and user interface use the same
+engine rounding rules at their integer boundaries.
+
+From `a303d75ab2` to `8637693e9c`, functions with at least three plain
+integer arguments fell from 120 to 98. Numeric dispatch fell from
+119 to 111. The 103 C type mentions and 40 explicit unsafe blocks
+were unchanged. Both builds used the same game data from `147a6bf9e0`.
+
+- The Linux gate passed 10,859 tests with ten ignored. Both profiles
+  linked. Clippy passed on Linux and for Windows and macOS.
+- Six games matched for 18,516 ticks and 30,508 decisions. Two late
+  games matched another 2,744 ticks. All 28 scenarios passed and
+  9,358 lines of editor replay matched.
+- Each build loaded twelve native saves from the other at 1,000 and
+  1,900 seconds. All 34,284 ticks agreed. The advancing input batches
+  and save markers agreed even when the counts of idle packets differed.
+- All 19 AI logs matched across 24,317,732 events. Ten captures
+  across five profiles matched byte for byte and on 1,083 digests.
+- All eight live cases passed. The Internet test passed all 18 stages,
+  including transfer of a 255,257-byte game. Four LAN games agreed for
+  4,134 ticks. Each lobby comparison differed only at the
+  blinking caret. Matching the blink phase across the two runs gave
+  25 identical images in each direction.
+- Of 27 views, 24 matched exactly. Across the remaining three,
+  497 pixels differed out of 21,233,664 pixels in the whole set.
+  The two industrial views differed by at most one channel level
+  and the volcano by two. The crater check passed.
+
+## Batches 251 through 268
+
+A fresh session can now [resume after every batch](ee-sim-native-replay.md#every-batch-with-a-fresh-session)
+in the twelve recordings from batch 140. They include the 121 game
+positions that the interval of 32 had missed.
+
+A unit may change while a scenario effect, attack or production
+callback runs. The caller checks the live record again before
+using it. Herd rosters keep their slots and resolve a saved
+identifier in the receiving world. A newborn can stay attached
+to its parent when the two end up in different terrain regions.
+
+The scenario editor checks the trigger and row as a pair. A
+pending effect stays with its delay. Placement and visibility
+share the footprint square. A sweep can stop on the first usable
+tile without allocating a list of every ring.
+
+At `9178d0f052`, including the browser menus through `a9f7064841`,
+the source survey found 90 functions with at least three plain
+integer arguments, 109 numeric dispatch matches, 103 C type
+mentions and 40 explicit unsafe blocks.
+
+- The Linux Rust gate passed 10,905 tests with ten ignored. The
+  game and headless program linked in both profiles. Strict
+  Clippy passed on Linux, for Windows and macOS and for the
+  WebAssembly menu build. The script checks passed 61 tests.
+- With the scripts at `00a9e2dce4` (folder hash `59455190`),
+  the six games matched that build for 18,516 ticks and 31,154
+  decisions. Two late games matched 2,744 more ticks. The editor
+  replay matched 9,358 lines and all 28 scenario checks passed.
+  An initial comparison with older scripts (`20a022da`) first
+  differed at tick 1,235 on seed 4.
+- All eight live checks passed. The LAN host and joiner reached
+  physics ticks 2,671 and 2,674 at communications tick 195.
+- On the 48-opening browser client, all starts agreed with desktop.
+  The five command sequences and two complete games matched 376
+  samples. A 1,126,447-byte save resumed in a fresh worker through
+  tick 742. Both WebGPU and WebGL 2 played through a save and load.
+- In a direct comparison with `421dd87627`, all 102 Linux UI
+  views passed the state, content and image checks. 62 had
+  identical RGB values. One blank-text capture timed out waiting
+  for the training queue and passed on a repeat. Both builds
+  failed the stored Windows comparison on the same 51 views
+  and both measured 6.38% against the 5% editor region limit.
+  Reference images and thresholds are unchanged.

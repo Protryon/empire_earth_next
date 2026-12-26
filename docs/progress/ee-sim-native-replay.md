@@ -375,3 +375,52 @@ of the same failure in the same game at the same communications time.
 All 121 distinct failures came between the successful 32-batch samples.
 The every-batch count here covers capture and decode. The 32-batch
 test also installed the records in a fresh session and resumed play.
+
+## Worker transitions at batch 250
+
+[Worker records](../../crates/ee_sim/src/units/saving/offline_units/worker.rs)
+check a movement against its current goal and verify the unit that
+owns it. A citizen may still check boarding after joining the
+carrier's passenger list. The receiving world's copy of the order
+can have a different live key. Both directions of the saved
+relationship must still agree.
+
+[Herd counts](../../crates/ee_sim/src/units/saving/offline_units/herds.rs)
+can lag membership by one growth update. A dying fishing vessel
+can still own its movement and gathering state. A removed citizen
+can still have a final garrison order. These records keep their
+remaining work and release their holders at the usual time.
+
+The [codec](../../crates/ee_sim/src/units/saving/offline_units/codec.rs)
+derives each row layout from the placement records. The two-way
+native save comparison uses a separate format. It covers six game
+settings and two starting times in each direction.
+
+## Every batch with a fresh session
+
+At `4a84ae97db` the same twelve recordings and data as at batch
+214 passed two checks. For continuous play the check captured and
+decoded each position without replacing the session. For the restart
+check it installed each checkpoint in a new session and used that
+session for the next batch. Both checks passed all 17,142 positions.
+The overlap between saves at 1,000 and 1,900 seconds is intentional.
+
+| Starting time | Recordings | Positions checked per recording | Restarts before the next batch | Final round trips |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 s | 6 | 1,943 | 11,652 | 6 |
+| 1,900 s | 6 | 914 | 5,478 | 6 |
+| Total | 12 | | 17,130 | 12 |
+
+All twelve reached physics tick 43,204. The last save of each tape
+loaded and saved back to the same bytes. To reproduce these checks,
+use the [batch 214 commands](#repeated-portable-restarts-at-batch-214)
+with `--checkpoint-every 1`. Omit `--resume-portable` for the
+continuous capture and decode run. Keep it for the restart run.
+
+Repeated restarts failed on eleven of the twelve tapes even
+after the record fixes. The first query for computer influence could
+run while a new unit was only partly placed. Building the table at
+that point counted the incoming unit once in the scan and once more
+when placement finished. [Session startup](../../crates/ee_sim/src/units/saving/world_save/native_store.rs)
+now builds the grid from the loaded roster before callbacks can
+place a unit. The reader still rejects an inconsistent grid.
