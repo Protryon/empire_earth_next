@@ -131,7 +131,9 @@ For a failure, run the one save again with `--dump-tick MS` at the tick that the
 ## One version per archive (batches 103 through 125)
 
 The file header supplies [`SaveVersion`](../../crates/ee_sim/src/save_versions.rs).
-Both writers use `SaveVersion::CURRENT` (0.304). A loader passes the version it
+Both writers use `SaveVersion::CURRENT`. At batch 125 this was 0.304.
+[Version 0.305](shared-messages.md#restoring-a-game) also records whether the game
+chose a computer player’s name. A loader passes the version it
 read down to the individual records. `LoadSource` distinguishes the parts that
 depend on whether this is a saved match or a scenario.
 

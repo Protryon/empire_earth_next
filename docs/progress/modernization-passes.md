@@ -80,8 +80,8 @@ The checks used the same Classic scripts for both binaries.
 
 [Shared scenario messages](shared-messages.md) give every player the same wait, including players
 outside the audience. The host supplies the recording lengths. This adds the multiplayer order
-`VoiceLengths` (0xb1). Use the same build on all seats. A game with shared timing saves as 0.304.
-Ordinary games and the editor still write 0.303.
+`VoiceLengths` (0xb1). Use the same build on all seats. Batch 36 wrote 0.304 for games with shared timing
+and 0.303 for ordinary games and the editor. See [the current format](shared-messages.md#restoring-a-game).
 
 Two repairs keep a running game intact on load. An empty command slot stays empty, and a surviving
 cloak cast keeps exactly one generated area, even after the unit's timer has cleared. Seed 3 saved at
@@ -340,7 +340,7 @@ the trainer, queue and hiring checks and 47 Python tests.
 ## Batches 103 through 125
 
 [One header version](rust-saves1.md#one-version-per-archive-batches-103-through-125)
-now selects the layout at each level of the save. The game still writes 0.304.
+now selects the layout at each level of the save. At batch 125 the writer used 0.304.
 The [survey](../idiomatic.md) found 186 functions with three or more plain
 integer arguments, down from 192. Numeric dispatch stayed at 151.
 
@@ -725,3 +725,46 @@ mentions and 40 explicit unsafe blocks.
   failed the stored Windows comparison on the same 51 views
   and both measured 6.38% against the 5% editor region limit.
   Reference images and thresholds are unchanged.
+
+## Batches 269 through 275
+
+- **269 and 270.** Victory and the HUD use the same wonder countdowns. A tie goes to the
+  lower player number. Skipped teams keep their slots. A single required wonder uses the
+  earliest completion directly. Larger thresholds reuse one list across teams. Tests cover
+  ties in reversed player order, an empty team, three wonders and the wrapping clock.
+- **271.** Data writes stay inside the declared field, including arrays, level pairs, epoch
+  flags and derived IDs. Tests check signed values and float bits between untouched neighbors.
+- **272 and 273.** Keyboard and mouse share the double-press calculation. It keeps the
+  strict deadline across a 32-bit millisecond wrap. Resuming with a key held updates the
+  physical state without recording another press.
+- **274 and 275.** Unit replacement reads the old and new class limits before changing
+  the unit. Current and previous health use the same single-precision fraction and
+  round to nearest with ties to even. Tests cover scaling 3 of 10 to a limit of 95,
+  overflow and the separate treatment of a nonpositive maximum for power.
+
+The integer signature count fell from 90 at batch 268 to 86 at `c0f7d1672f`. A picture
+helper on the staging branch brought the total to 87 at `27eb5628fc`. Numeric dispatch stayed
+at 109, C type mentions at 103 and explicit unsafe blocks at 40. See [the survey](../idiomatic.md#comparing-modernization-passes)
+and [the handoff](../handoff/2026-12-26/HANDOFF.md) for the cutoff.
+
+Checks at `27eb5628fc` ran with the scripts from `79cffd741a` (folder hash `5e78757e`).
+
+- Both build profiles linked. The Linux Rust gate passed 10,911 tests with ten ignored.
+  Strict Clippy passed on Linux and for the Windows and macOS targets.
+  Cargo reported a future Rust compatibility warning in `block` 0.1.6 for macOS.
+  The game and Python compilers produced identical bytes for all 39 tables. The unsafe
+  and global state checks, 56 Classic script tests, Lua tests,
+  79 harness tests and 10 owner report tests passed.
+- With the same scripts on `9178d0f052` and `27eb5628fc`, seeds 2 through 7 matched
+  on 18,516 checksums, 18,516 input batches and 31,154 AI decisions. Two late games
+  with aircraft matched 2,744 additional checksums. The editor replay matched all
+  9,358 lines. All 28 scenario checks passed.
+- All eight live checks passed. Both Classic opponents were alive at the time cap. The
+  LAN host and joiner both reached physics tick 2,670 at communications tick 196.
+- All 102 Linux views passed a direct comparison with batch 268. 62 matched pixel for
+  pixel. The LAN capture was interrupted and repeated. Against the stored Windows
+  references both Linux builds missed the same 51 views. The editor region measured
+  6.38% on both, above the 5% limit. No references or limits changed.
+- The ordinary, late, units and transport captures matched between Rust builds for
+  all 24 pairs (2,581 tag digests and 25,008,185,722 bytes per build). Both builds
+  differed from the historical C++ captures on 2,119 of 2,372 recorded tag digests.

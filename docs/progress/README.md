@@ -7,6 +7,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 
 | File | What |
 |---|---|
+| [../handoff/2026-12-26/HANDOFF.md](../handoff/2026-12-26/HANDOFF.md) | End of the numbered passes at batch 275, save compatibility and remaining playtests |
 | [../handoff/2026-12-25/HANDOFF.md](../handoff/2026-12-25/HANDOFF.md) | State at the pause on 25 December, including decisions and issues at that point |
 | [modernization-passes.md](modernization-passes.md) | Modernization passes, December 2026, including checks since the handoff |
 | [units.md](units.md) | Units lane |

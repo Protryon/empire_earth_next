@@ -29,16 +29,24 @@ order, the audience and length of each queued line, the playing index and the ex
 The scenario chunk still owns the text, speaker and file name. The loader checks the paired counts after
 reading both chunks, in either order. A new screen gets a fresh receipt while the original timer continues.
 A resumed host keeps the table from the save. Earlier saves carry only the old queue. An old queued line has
-the written duration and no audience information, so all players see it. A game with no shared clock
-still writes 0.303. This keeps ordinary saves, including the editor's chunks, unchanged. A shared clock
-always uses 0.304, even with an empty queue. Every chunk uses the version in the header.
+the written duration and no audience information, so all players see it. The 0.304 writer used
+0.303 for games without a shared clock and 0.304 for shared timing, even with an empty queue.
+
+Version 0.305 applies to all new desktop saves. Each computer record now says whether the game
+chose its name. Earlier saves keep their stored names. Older builds reject 0.305 files, so keep an
+earlier copy if you plan to return to one of those builds. Every chunk uses the version in the header.
+
+Two LAN runs on 26 December resumed the same scenario from a 232,954-byte 0.304 file
+and a 237,699-byte 0.305 file. The host and joiner received identical bytes and both got past
+the saved dialogue. After loading, they agreed on 2,212 checksums in the first run and 2,298
+in the second.
 
 A standalone round with shared dialogue uses EERN version 5 and keeps its receipt across a checkpoint.
 
 ## How to check
 
 `ee_sim/tests/standalone_round.rs` runs the same conversation for two seats with different audiences, dismisses
-a line locally and restores a checkpoint. The loading tests cover saves through 0.303 and 0.304, malformed
+a line locally and restores a checkpoint. The loading tests cover saves from before and after 0.304, malformed
 lengths and indices, truncated pairs, duplicate effects and disagreement between the two chunks.
 
 Use the test build and the [LAN driver](../../tools/harness/README.md) with an installed Pacific campaign.

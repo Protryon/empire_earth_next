@@ -49540,3 +49540,15 @@ Compare the live table with an independent scan after the operation.
 For replay tests also check the AI folder hash before comparing
 ticks. A different Classic script can change a match long after
 the opening even with identical game data tables.
+
+## Check the bytes around a data field (2026-12-26)
+
+A field can share its buffer with the rest of the record and later records. A bounds check
+against the buffer still allows a write into the next field. In the data compiler,
+`Field::bytes_mut` takes the slice for the whole field first. `elements_mut` then divides
+that slice by the declared element width. A level's value and bonus stay in the same element.
+
+The test `numeric_elements_stay_between_their_neighbors` fills the record with `0xab`,
+writes only the middle element of a three-element field and checks every other byte.
+It also checks the low bytes of narrow integers and the exact bits of a floating-point
+pair, including negative zero.
