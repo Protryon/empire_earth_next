@@ -48,6 +48,14 @@ pub struct StoredTrigger {
 }
 
 impl StoredTrigger {
+    fn index(&self, row: ClauseRow, first: i32) -> Option<usize> {
+        if row.slot >= 2 {
+            return None;
+        }
+        let index = usize::try_from(first).ok()?.checked_add(row.slot)?;
+        (index < self.count(row.list) as usize).then_some(index)
+    }
+
     fn count(&self, list: TriggerList) -> u32 {
         match list {
             TriggerList::Conditions => self.conditions.len() as u32,
@@ -284,7 +292,7 @@ impl Trigger {
         h: &mut H,
         trigger: ScenarioElementId,
         sim_world: &mut ee_sim::World,
-    ) {
+    ) -> StoredTrigger {
         let stored = h.trigger(trigger, sim_world);
         h.store_texts(trigger, sim_world);
         let options = self.model.edit().trigger_options.clone();
@@ -297,10 +305,7 @@ impl Trigger {
         h.set_settings(trigger, settings, sim_world);
         let rows = self.model.edit().trigger_rows.clone();
         // a row past the last clause has nothing to write to
-        let clause = |list, slot: usize| {
-            let index = self.first(list).get() + slot as i32;
-            ((index as u32) < stored.count(list)).then_some(index as usize)
-        };
+        let clause = |list, slot| stored.index(ClauseRow { list, slot }, self.first(list).get());
         for (slot, row) in rows.conditions.iter().enumerate() {
             if let Some(index) = clause(TriggerList::Conditions, slot) {
                 let clause = ConditionClause { negated: row.negated, condition: row.target, ..Default::default() };
@@ -314,6 +319,7 @@ impl Trigger {
                 h.set_effect(trigger, index, clause, sim_world);
             }
         }
+        stored
     }
 
     /// `ChangeOperator`: the trigger stored, the changed row's operator set (the combo box's line + 1; a second
@@ -326,17 +332,14 @@ impl Trigger {
         sim_world: &mut ee_sim::World,
     ) {
         let Some(trigger) = h.trigger_at(selection, sim_world) else { return };
-        self.store_into(h, trigger, sim_world);
-        let operator = self.model.edit().trigger_rows.row_mut(row).map(|shown| shown.operator);
-        let Some(operator) = operator else {
-            self.load_from(h, trigger, sim_world);
-            return;
-        };
+        let stored = self.store_into(h, trigger, sim_world);
         let first = self.first(row.list);
-        let index = first.get() + row.slot as i32;
-        h.set_operator(trigger, (row.list, index as u32 as usize), operator, sim_world);
-        if row.slot == 1 {
-            first.set(first.get() + 1);
+        let operator = self.model.edit().trigger_rows.row_mut(row).map(|shown| shown.operator);
+        if let Some((index, operator)) = stored.index(row, first.get()).zip(operator) {
+            h.set_operator(trigger, (row.list, index), operator, sim_world);
+            if row.slot == 1 {
+                first.set(first.get() + 1);
+            }
         }
         self.load_from(h, trigger, sim_world);
     }
@@ -435,10 +438,13 @@ impl Trigger {
         sim_world: &mut ee_sim::World,
     ) {
         let Some(trigger) = h.trigger_at(selection, sim_world) else { return };
-        self.store_into(h, trigger, sim_world);
+        let stored = self.store_into(h, trigger, sim_world);
         let list = row.list;
         let first = self.first(list);
-        let clause = (first.get() + row.slot as i32) as u32 as usize;
+        let Some(clause) = stored.index(row, first.get()).filter(|_| stored.count(list) > 1) else {
+            self.load_from(h, trigger, sim_world);
+            return;
+        };
         h.delete_clause(trigger, (list, clause), sim_world);
         let count = h.trigger(trigger, sim_world).count(list);
         let index = first.get() as u32;
@@ -650,6 +656,26 @@ mod tests {
         t.step(&mut h, 1, (TriggerList::Effects, StepTo::On), sim_world);
         t.remove_entry(&mut h, 1, second, sim_world);
         assert_eq!((h.shown, t.first_condition.get(), t.first_effect.get()), (0, 0, 0));
+    }
+
+    #[test]
+    fn stale_buttons_do_not_remove_the_only_clause_or_extend_an_absent_row() {
+        let sim_world = &mut ee_sim::World::new();
+        let (mut h, t, _) = made();
+        h.stored.conditions = vec![condition(true, 7, Join::End)];
+        h.stored.effects = vec![effect(17, 2, Join::End)];
+        t.load(&mut h, 0, sim_world);
+        for list in [TriggerList::Conditions, TriggerList::Effects] {
+            for slot in [0, 1, usize::MAX] {
+                let row = ClauseRow { list, slot };
+                t.remove_entry(&mut h, 0, row, sim_world);
+                if slot != 0 {
+                    t.change_operator(&mut h, 0, row, sim_world);
+                }
+            }
+        }
+        assert_eq!(h.stored.conditions, [condition(true, 7, Join::End)]);
+        assert_eq!(h.stored.effects, [effect(17, 2, Join::End)]);
     }
 
     #[test]

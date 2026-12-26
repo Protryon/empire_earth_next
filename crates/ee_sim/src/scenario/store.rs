@@ -472,8 +472,12 @@ impl ScenarioStore {
     /// Resolve the trigger once. Edits may grow either wrapper arena, but
     /// cannot invalidate the trigger itself or a different element.
     pub fn trigger_entries(&mut self, id: ScenarioElementId) -> TriggerEntries<'_> {
-        let trigger = self.elements.get_mut(id).and_then(ScenarioElement::as_trigger_mut).expect("live trigger");
-        TriggerEntries { trigger, conditions: &mut self.cond_entries, effects: &mut self.eff_entries }
+        self.try_trigger_entries(id).expect("live trigger")
+    }
+
+    pub(super) fn try_trigger_entries(&mut self, id: ScenarioElementId) -> Option<TriggerEntries<'_>> {
+        let trigger = self.elements.get_mut(id)?.as_trigger_mut()?;
+        Some(TriggerEntries { trigger, conditions: &mut self.cond_entries, effects: &mut self.eff_entries })
     }
 
     pub fn new_cond_entry(&mut self) -> ScenarioCondEntryId {
@@ -627,6 +631,7 @@ fn dialog_portrait_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::trigger_members::TriggerEffect;
 
     #[test]
     fn matching_scenario_handles_stay_local_to_each_owners_arena() {
@@ -702,7 +707,7 @@ mod tests {
         let trigger = store.new_element(Triggers);
         let condition = store.element(trigger).unwrap().as_trigger().unwrap().conditions.items[0];
         store.trigger_entries(trigger).set_condition(0, true, 77);
-        store.trigger_entries(trigger).set_effect(0, 4, 88);
+        store.trigger_entries(trigger).set_effect(0, TriggerEffect { delay: 4, effect: 88 });
         store.manager_mut(manager).unwrap().lists.list_mut(Triggers).push(trigger);
         let view = ScenarioLists::new(&store, Some(manager));
         assert_eq!(view.trigger_condition(0, 0).unwrap().value, 77);

@@ -1,3 +1,4 @@
+use ee_sim::scenario::trigger_members::TriggerEffect;
 use ee_sim::{
     ids::PlayerId,
     scenario::{round::OfflineRound, stream::new_offline_manager},
@@ -351,11 +352,11 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
         if i > 0 {
             entries.set_operator(TriggerList::Effects, i - 1, Join::And);
         }
-        entries.set_effect(i, delay, i as u32 + 1);
+        entries.set_effect(i, TriggerEffect { delay, effect: i as u32 + 1 });
     }
     let mut entries = store.trigger_entries(after);
     entries.set_condition(0, false, 0);
-    entries.set_effect(0, 0, 6);
+    entries.set_effect(0, TriggerEffect { delay: 0, effect: 6 });
     let live = WorldStore::new(source);
     let mut round = OfflineRound {
         victory: OfflineVictory {

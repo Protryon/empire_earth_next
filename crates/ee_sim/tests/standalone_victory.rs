@@ -1,4 +1,5 @@
 //! Resolve results with owned seats and clock, without publishing a game header.
+use ee_sim::scenario::trigger_members::TriggerEffect;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     app::teams_ffi,
@@ -124,7 +125,7 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
     fields.player_action = 0;
     let mut entries = store.trigger_entries(trigger);
     entries.set_condition(0, false, 0);
-    entries.set_effect(0, 1, 0);
+    entries.set_effect(0, TriggerEffect { delay: 1, effect: 0 });
     let store = WorldStore::new(world);
     for tick in 1..=8 {
         if tick == 3 {
