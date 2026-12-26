@@ -78,6 +78,13 @@ class Combat(unittest.TestCase):
 
     def test_only_known_checks_can_print_without_changing_an_order(self):
         marker = cf.passive_marker
+        for base, arm in (("home", "keepCrew"), ("splitPosts", "splitCrew")):
+            self.assertEqual(marker(base, arm, ["siege.lua"]), "fort.cover")
+            self.assertIsNone(marker(base, arm, ["units.lua"]))
+        self.assertIsNone(marker("home", "splitPosts", ["siege.lua"]))
+        for arm in ("plotAudit", "plotCrew"):
+            self.assertEqual(marker("home", arm, ["econ.lua"]), "forage.drop")
+            self.assertIsNone(marker("home", arm, ["econ.lua", "units.lua"]))
         self.assertEqual(marker("lightTower", "oreIdle", ("units.lua",)), "defense.thin")
         self.assertEqual(marker("home", "oreSlot", ["units.lua"]), "defense.thin")
         self.assertEqual(marker("home", "oreStand", ["units.lua"]), "defense.thin")
@@ -236,6 +243,13 @@ class Combat(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "general group"):
             list(cf.compare(None, 1, 1, 5, "groups", "safeplant", ("lib/groups.lua",), {}, False, from_start=True))
 
+    def test_a_short_forage_screen_cannot_use_a_full_length_control(self):
+        short, full = [SimpleNamespace(seat=2, seconds=n) for n in (1800, 9000)]
+        for runs, seconds in (([full, short], 1800), ([short, full], 9000)):
+            with patch.object(cf.audit, "load", side_effect=runs), self.assertRaisesRegex(ValueError, "duration"):
+                list(cf.compare(None, 1, 2, 0, "plotSpare", "home", ("econ.lua",), {}, False,
+                                from_start=True, seconds=seconds))
+
     def test_army_planning_can_change_the_opening_without_extra_draws(self):
         original, changed = cf.policies("standoff", "stockCount", ("army.lua",), 0, True, False)
         self.assertEqual(original, cf.BASELINES["standoff"])
@@ -243,6 +257,29 @@ class Combat(unittest.TestCase):
         for names, offset in ((("army.lua", "siege.lua"), 0), (("army.lua",), 1)):
             with self.assertRaises(ValueError):
                 cf.policies("livegun", "stockCount", names, offset, True, False)
+
+    def test_early_advance_only_changes_civ_against_the_opening(self):
+        module = ("civ.lua",)
+        self.assertEqual(cf.policies("home", "stoneCrew", module, 0, True, False), ((), module))
+        for base, names, offset in (("home", module, 1), ("home", module + ("units.lua",), 0),
+                                    ("livegun", module, 0)):
+            with self.assertRaises(ValueError):
+                cf.policies(base, "stoneCrew", names, offset, True, False)
+        arms = ("army.lua", "lib/groups.lua")
+        self.assertEqual(cf.policies("stayBorderAid", "holdTwelve", ("units.lua",), 0, False, False),
+                         (arms, arms + ("units.lua",)))
+        both = ("civ.lua", "units.lua")
+        self.assertEqual(cf.policies("home", "stoneReserve", both, 0, True, False), ((), both))
+        for arm in ("stoneShielded", "stoneCredit", "stoneResponse"):
+            self.assertEqual(cf.policies("home", arm, both, 0, True, False), ((), both))
+            with self.assertRaises(ValueError):
+                cf.policies("home", arm, both, 1, True, False)
+        self.assertEqual(cf.policies("stoneColumn", "stoneReserve", ("units.lua",), 0, False, False),
+                         (module, both))
+        self.assertEqual(cf.policies("stoneColumn", "stoneCredit", ("units.lua",), 0, True, False),
+                         (module, both))
+        with self.assertRaises(ValueError):
+            cf.policies("home", "other", both, 0, True, False)
 
     def test_raid_response_can_change_before_copper_without_extra_draws(self):
         module = ("militia.lua",)
@@ -313,6 +350,10 @@ class Combat(unittest.TestCase):
         for name in ("swapEarly", "swapCover"):
             self.assertEqual(cf.policies(name, "passLine", ("siege.lua",), 0, False, True),
                              (whole, whole))
+        for name, trial in (("keepDamage", "keepAim"), ("keepAim", "keepStation")):
+            self.assertEqual(cf.policies(name, trial, ("siege.lua",), 0, False, True), (whole, whole))
+            with self.assertRaises(ValueError):
+                cf.policies(name, trial, ("siege.lua",), 0, False, False)
         self.assertEqual(cf.policies("swapCrew", "passForm", ("siege.lua",), 0, False, False),
                          (army, whole))
 
@@ -358,6 +399,11 @@ class Combat(unittest.TestCase):
             original, changed = cf.policies(base, "safeplant", ("siege.lua",), 5, False, True)
             self.assertEqual(original, ("units.lua", "siege.lua"))
             self.assertEqual(original, changed)
+        for base in ("keepCrew", "splitPosts"):
+            self.assertEqual(cf.policies(base, "splitCrew", ("siege.lua",), 0, False, True),
+                             (("siege.lua",), ("siege.lua",)))
+        self.assertEqual(cf.policies("splitCrew", "splitShield", ("siege.lua",), 0, False, True),
+                         (("siege.lua",), ("siege.lua",)))
         parts = ("siege.lua", "lib/groups.lua")
         original, changed = cf.policies("scopepost", "standoff", parts, 5, False, True)
         self.assertEqual(changed, original + ("lib/groups.lua",))

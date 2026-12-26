@@ -14,6 +14,7 @@ cf = rolls.cf
 HOOKS = {"train": ("units.lua", recruit.LINE),
          "standing": ("units.lua", "local function standing(view, memory, um, room, workers)\n"),
          "development": ("civ.lua", "function M.update(view, memory)\n"),
+         "allocation": ("econ.lua", "function M.update(view, memory)\n"),
          "build": ("build.lua", "function M.update(view, memory)\n"),
          "siege": ("militia.lua", "function M.counter_siege(view, memory)\n"),
          "forest": ("resource.lua", "local function safer_tree(view, memory, unit, first, tx, ty)\n"),
@@ -39,6 +40,13 @@ def formation(original, changed):
 
 def event(row):
     policy = row.get("policy", "")
+    if policy in ("plotCrew", "plotOnce", "plotSpare", "plotEdge"):
+        original = row["original"].split()
+        if original[:1] == ["gather"] and "result=ok" in original:
+            return HOOKS["allocation"]
+        if original[:2] != ["build", "n=1"] or not {"a=43", "result=ok"}.issubset(original):
+            raise ValueError("expected an accepted settlement order")
+        return HOOKS["build"]
     if policy in ("coastShelter", "coastTimber", "coastStaff", "treeLocal", "treePath"):
         original = row["original"].split()
         if not original or original[0] != "gather" or "result=ok" not in original:
@@ -49,6 +57,13 @@ def event(row):
         if sent[:2] != ["move", "n=1"] or "result=ok" not in sent:
             raise ValueError("expected an accepted move by one engine")
         return HOOKS["march"]
+    if policy == "soloPost":
+        old, new = row["original"].split(), row["changed"].split()
+        if (old[:2] != ["attack", "n=1"] or new[:2] != ["move", "n=1"]
+                or "result=ok" not in old or "result=ok" not in new
+                or not any(k.startswith("first=") and k in new for k in old)):
+            raise ValueError("expected the same lone defender to regroup instead of attacking")
+        return HOOKS["siege"]
     if policy in ("lineShot", "lineForce", "linePass", "lineRush", "lineRiders",
                   "lineHold", "lineSnap", "guardShots", "guardForce", "soloWait"):
         cmd = row["original"].split()
@@ -60,6 +75,11 @@ def event(row):
         if sent[:1] != ["attack"] or "result=ok" not in sent:
             raise ValueError("expected an attack on a worker at the wall")
         return HOOKS["march"]
+    if policy in ("stoneDemand", "stoneShare", "stoneRates"):
+        if not any(s.startswith(("gather ", "stop ")) and "result=ok" in s.split()
+                   for s in (row["original"], row["changed"])):
+            raise ValueError("expected a worker reassignment")
+        return HOOKS["allocation"]
     if (policy in ("stoneColumn", "stoneCrew", "stoneGranary")
             or policy in ("stoneReserve", "stoneSlack") and row["original"].startswith("gather ")):
         if not any(s and "result=ok" in s.split() for s in (row["original"], row["changed"])):
@@ -79,7 +99,8 @@ def event(row):
                    for s in (row["original"], row["changed"])):
             raise ValueError("expected an accepted defense order")
         return HOOKS["march"]
-    if policy in ("keepDamage", "keepAim", "keepLead", "keepStation", "keepFiring"):
+    if policy in ("keepDamage", "keepAim", "keepLead", "keepStation", "keepFiring", "keepCrew",
+                  "splitPosts", "splitCrew", "shieldRider", "splitShield", "exposedCrew"):
         # Suppressing a group move or changing its members can expose an
         # unrelated order next. Require the original or new military order.
         orders = (row["original"].split(), row["changed"].split())
