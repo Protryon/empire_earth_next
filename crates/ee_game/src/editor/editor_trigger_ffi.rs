@@ -5,7 +5,7 @@ use ee_sim::ids::ScenarioElementId;
 use ee_sim::scenario::kinds::{ConditionKind, Join};
 use ee_sim::scenario::lists::{NameList, ScenarioElementKind};
 use ee_sim::scenario::store::ScenarioLists;
-use ee_sim::scenario::trigger_members::TriggerList;
+use ee_sim::scenario::trigger_members::{TriggerEffect, TriggerList};
 
 use crate::editor::editor_effects::ListEdit;
 use crate::editor::editor_form::SharedEditorModel;
@@ -103,7 +103,8 @@ impl TriggerPageHost for Host {
         clause: EffectClause,
         sim_world: &mut ee_sim::World,
     ) {
-        let edit = Edit::Effect { index, delay: clause.delay as u32, value: clause.effect };
+        let change = TriggerEffect { delay: clause.delay as u32, effect: clause.effect };
+        let edit = Edit::Effect { index, change };
         self.commit(trigger, edit, sim_world);
     }
     fn set_operator(

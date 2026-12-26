@@ -65,9 +65,9 @@ fn copy_takes_texts_entries_and_numbers_but_the_start_time() {
     let mut s = ScenarioStore::new();
     let t = s.new_element(ScenarioElementKind::Triggers);
     let from = s.new_element(ScenarioElementKind::Triggers);
-    s.trigger_entries(from).set_effect(0, 30, 4);
+    s.trigger_entries(from).set_effect(0, TriggerEffect { delay: 30, effect: 4 });
     s.trigger_entries(from).set_operator(Effects, 0, Join::And);
-    s.trigger_entries(from).set_effect(1, 0, 5);
+    s.trigger_entries(from).set_effect(1, TriggerEffect { delay: 0, effect: 5 });
     s.trigger_entries(t).set_operator(Conditions, 0, Join::And);
     s.trigger_entries(t).set_operator(Conditions, 1, Join::And);
     s.trigger_mut(t).fields.condition_start_time = 21;
@@ -137,7 +137,7 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
             crate::scenario::world_views::write_world(|world| {
                 let s = world.scenario_mut();
                 assert!(!s.trigger(self.0).fields.has_fired);
-                s.trigger_entries(self.0).set_effect(0, 0, 99);
+                s.trigger_entries(self.0).set_effect(0, TriggerEffect { delay: 0, effect: 99 });
             });
             1
         }
@@ -146,7 +146,7 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
     crate::scenario::world_views::write_world(|world| {
         let s = world.scenario_mut();
         s.trigger_mut(t).fields.is_in_cinematic = true;
-        s.trigger_entries(t).set_effect(0, 2, 8);
+        s.trigger_entries(t).set_effect(0, TriggerEffect { delay: 2, effect: 8 });
     });
     let timed = evaluate(owner, &mut Reader(t), t, 10., true, sim_world);
     assert_eq!(timed, [trigger::EeScenarioTimedEffect { effect: 8, time: 2010 }]);
@@ -195,7 +195,8 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
                     self.owner.update(|world| {
                         let s = world.scenario_mut();
                         assert!(!s.trigger(self.trigger).fields.has_fired);
-                        s.trigger_entries(self.trigger).set_effect(0, 0, self.rewritten_effect);
+                        s.trigger_entries(self.trigger)
+                            .set_effect(0, TriggerEffect { delay: 0, effect: self.rewritten_effect });
                     });
                     1
                 }
@@ -268,7 +269,7 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
             let cond = s.new_element(ScenarioElementKind::Conditions);
             s.trigger_mut(trig).name.assign_str(trig_name);
             s.trigger_mut(trig).fields.is_in_cinematic = true;
-            s.trigger_entries(trig).set_effect(0, delay, effect_id);
+            s.trigger_entries(trig).set_effect(0, TriggerEffect { delay, effect: effect_id });
             {
                 let o = s.element_mut(obj).unwrap().as_object_mut().unwrap();
                 o.name.assign_str(obj_name);

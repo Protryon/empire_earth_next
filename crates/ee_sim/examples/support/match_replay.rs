@@ -2,6 +2,7 @@
 //! supplies class definitions and the AI script.
 use super::{climate::Climate, opponent::Opponent, physics::WORKER, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
+use ee_sim::scenario::trigger_members::TriggerEffect;
 use ee_sim::units::tick_driver::offline::{
     ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, Step, UnitArchive,
 };
@@ -270,13 +271,13 @@ fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Mat
             // trigger schedules both actions on the first one-second tick.
             let mut entries = store.trigger_entries(trigger);
             entries.set_condition(0, false, 1);
-            entries.set_effect(0, 15, 1);
+            entries.set_effect(0, TriggerEffect { delay: 15, effect: 1 });
             entries.set_operator(
                 ee_sim::scenario::trigger_members::TriggerList::Effects,
                 0,
                 ee_sim::scenario::kinds::Join::And,
             );
-            entries.set_effect(1, END - 1, 2);
+            entries.set_effect(1, TriggerEffect { delay: END - 1, effect: 2 });
             id
         };
         let victory = OfflineVictory {

@@ -6,7 +6,7 @@ use ee_sim::scenario::{
     area_fields::EeScenarioAreaFields,
     fields::{EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields},
     store::{ScenarioElement, ScenarioStore},
-    trigger_members::TriggerList,
+    trigger_members::{TriggerEffect, TriggerList},
 };
 use ee_sim::world::unit_arrays::VecMember;
 
@@ -134,7 +134,7 @@ pub(crate) enum Edit<'a> {
     Operator(TriggerList, usize, ee_sim::scenario::kinds::Join),
     Delete(TriggerList, usize),
     Condition { index: usize, negate: bool, value: u32 },
-    Effect { index: usize, delay: u32, value: u32 },
+    Effect { index: usize, change: TriggerEffect },
     Rectangle([f32; 4]),
     Anchor([i32; 2]),
     SelectMode(u32),
@@ -167,8 +167,8 @@ impl Edit<'_> {
             Self::Condition { index, negate, value } => {
                 store.trigger_entries_at(id, TriggerList::Conditions, index)?.set_condition(index, negate, value)
             }
-            Self::Effect { index, delay, value } => {
-                store.trigger_entries_at(id, TriggerList::Effects, index)?.set_effect(index, delay, value)
+            Self::Effect { index, change } => {
+                store.trigger_entries_at(id, TriggerList::Effects, index)?.set_effect(index, change)
             }
             Self::Rectangle(bounds) => store.element_mut(id)?.as_area_mut()?.set_rectangle(bounds),
             Self::Anchor([x, y]) => store.element_mut(id)?.as_area_mut()?.set_anchor(x, y),
@@ -219,7 +219,9 @@ mod tests {
         let area = store.new_element(Areas);
         for id in [original, area] {
             assert!(Edit::Delete(TriggerList::Conditions, 0).apply(&mut store, id).is_none());
-            assert!(Edit::Effect { index: 0, delay: 91, value: 7 }.apply(&mut store, id).is_none());
+            assert!(Edit::Effect { index: 0, change: TriggerEffect { delay: 91, effect: 7 } }
+                .apply(&mut store, id)
+                .is_none());
         }
         let row = store.element(replacement).unwrap().as_trigger().unwrap().effects.items[0];
         assert_eq!(store.eff_entry(row).unwrap().delay, 0);
@@ -238,7 +240,7 @@ mod tests {
             Edit::Cinematic(true),
             Edit::Condition { index: 0, negate: true, value: 17 },
             Edit::Operator(TriggerList::Conditions, 0, ee_sim::scenario::kinds::Join::And),
-            Edit::Effect { index: 0, delay: 9, value: 11 },
+            Edit::Effect { index: 0, change: TriggerEffect { delay: 9, effect: 11 } },
         ] {
             edit.apply(&mut store, trigger).unwrap();
         }

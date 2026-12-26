@@ -12,7 +12,7 @@ use ee_sim::scenario::lists::ScenarioElementKind::{self, Areas, Conditions, Effe
 use ee_sim::scenario::round::OfflineRound;
 use ee_sim::scenario::store::{ScenarioElement, ScenarioStore};
 use ee_sim::scenario::stream::{manager_load_bytes, manager_save_bytes, new_offline_manager};
-use ee_sim::scenario::trigger_members::TriggerList;
+use ee_sim::scenario::trigger_members::{TriggerEffect, TriggerList};
 use ee_sim::units::game_over::OfflineVictory;
 use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
 use ee_sim::world::game_hooks::WorldStore;
@@ -111,9 +111,9 @@ fn scenario(condition: ConditionKind, action: EffectAction) -> Vec<u8> {
     entries.set_condition(0, false, 0);
     entries.set_operator(TriggerList::Conditions, 0, Join::Or);
     entries.set_condition(1, false, if_test);
-    entries.set_effect(0, 0, then_effect);
+    entries.set_effect(0, TriggerEffect { delay: 0, effect: then_effect });
     entries.set_operator(TriggerList::Effects, 0, Join::And);
-    entries.set_effect(1, 1, then_effect);
+    entries.set_effect(1, TriggerEffect { delay: 1, effect: then_effect });
     manager_save_bytes(store, manager).expect("a new scenario is saved")
 }
 

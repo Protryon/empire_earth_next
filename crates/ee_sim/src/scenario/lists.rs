@@ -938,6 +938,7 @@ fn reset_lists(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::trigger_members::TriggerEffect;
 
     /// Each fixture row is a generation-one slot.
     #[derive(Default)]
@@ -1003,7 +1004,7 @@ mod tests {
                                     crate::scenario::kinds::Join::And,
                                 );
                             }
-                            entries.set_effect(i, 0, effect);
+                            entries.set_effect(i, TriggerEffect { delay: 0, effect });
                         }
                     }
                     store.manager_mut(manager).unwrap().lists.list_mut(kind).push(id);

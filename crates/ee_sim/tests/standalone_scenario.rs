@@ -1,4 +1,5 @@
 //! Exercise production scenario scheduling without a renderer or game output sink.
+use ee_sim::scenario::trigger_members::TriggerEffect;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     app::options_fields::EeAppOptionsFields,
@@ -385,8 +386,8 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     entries.set_operator(TriggerList::Conditions, 0, Join::Or);
     entries.set_condition(1, false, 1);
     entries.set_operator(TriggerList::Effects, 0, Join::Or);
-    entries.set_effect(0, 2, 0);
-    entries.set_effect(1, 3, 1);
+    entries.set_effect(0, TriggerEffect { delay: 2, effect: 0 });
+    entries.set_effect(1, TriggerEffect { delay: 3, effect: 1 });
 
     let session = WorldStore::new(world);
     let input = OfflineTrigger { manager, difficulty: 2, cinematic: false, time_of_day: 0. };

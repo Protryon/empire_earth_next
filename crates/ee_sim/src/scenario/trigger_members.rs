@@ -18,6 +18,14 @@ pub enum TriggerList {
 }
 use TriggerList::*;
 
+/// The two fields a trigger row edits together. Delay is in seconds.
+/// The next operator belongs to the chain and survives this edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TriggerEffect {
+    pub delay: u32,
+    pub effect: u32,
+}
+
 impl ScenarioStore {
     fn trigger(&self, id: ScenarioElementId) -> &super::elements::EESMTrigger {
         self.element(id).and_then(|e| e.as_trigger()).expect("live trigger")
@@ -75,7 +83,7 @@ impl store::TriggerEntries<'_> {
         c.value = condition;
     }
 
-    pub fn set_effect(&mut self, index: usize, delay: u32, effect: u32) {
+    pub fn set_effect(&mut self, index: usize, TriggerEffect { delay, effect }: TriggerEffect) {
         let id = self.trigger.effects.items[index];
         let e = self.effects.get_mut(id).expect("live effect entry");
         e.delay = delay;
@@ -108,7 +116,7 @@ impl store::TriggerEntries<'_> {
     pub(super) fn put(&mut self, k: TriggerList, index: usize, entry: EeScenarioEntry) {
         match k {
             Conditions => self.set_condition(index, entry.first != 0, entry.value),
-            Effects => self.set_effect(index, entry.first, entry.value),
+            Effects => self.set_effect(index, TriggerEffect { delay: entry.first, effect: entry.value }),
         }
         self.set_operator(k, index, Join::from_code(entry.op));
     }

@@ -631,6 +631,7 @@ fn dialog_portrait_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::trigger_members::TriggerEffect;
 
     #[test]
     fn matching_scenario_handles_stay_local_to_each_owners_arena() {
@@ -706,7 +707,7 @@ mod tests {
         let trigger = store.new_element(Triggers);
         let condition = store.element(trigger).unwrap().as_trigger().unwrap().conditions.items[0];
         store.trigger_entries(trigger).set_condition(0, true, 77);
-        store.trigger_entries(trigger).set_effect(0, 4, 88);
+        store.trigger_entries(trigger).set_effect(0, TriggerEffect { delay: 4, effect: 88 });
         store.manager_mut(manager).unwrap().lists.list_mut(Triggers).push(trigger);
         let view = ScenarioLists::new(&store, Some(manager));
         assert_eq!(view.trigger_condition(0, 0).unwrap().value, 77);
