@@ -46,6 +46,12 @@ impl Client {
         Ok(())
     }
 
+    pub fn save_view(&self) -> String {
+        self.game.save_view()
+    }
+    pub fn restore_view(&mut self, saved: &str) -> bool {
+        self.game.restore_view(saved)
+    }
     pub fn request(&mut self, ticks: u8) -> String {
         serde_json::to_string(&self.game.request(ticks)).unwrap()
     }

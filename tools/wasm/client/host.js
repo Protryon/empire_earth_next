@@ -1,6 +1,7 @@
 // DOM, browser storage and event-loop integration. Rust handles the simulation,
 // projection, selection, orders, presentation, texture policy and all 3D drawing.
 import init, { start } from "./client.js";
+import * as saves from "./saves.js";
 
 const $ = id => document.getElementById(id);
 const canvas = $("world"), mini = $("overview");
@@ -33,36 +34,113 @@ async function response(path) {
     return r;
 }
 
-function storage(write) {
-    return new Promise((resolve, reject) => {
-        const open = indexedDB.open("ee-native", 1);
-        open.onerror = () => reject(open.error);
-        open.onupgradeneeded = () => open.result.createObjectStore("matches");
-        open.onsuccess = () => {
-            const db = open.result;
-            const tx = db.transaction("matches", write ? "readwrite" : "readonly");
-            const store = tx.objectStore("matches");
-            const result = write ? store.put(write, "local") : store.get("local");
-            tx.oncomplete = () => { db.close(); resolve(result.result); };
-            tx.onabort = () => { db.close(); reject(tx.error); };
-        };
-    });
+let quickSave, destination;
+const archive = $("archive");
+const compatibleMap = record => record?.version === saveKey && config.maps.find(map => map.name === record.start);
+
+function showContinue() {
+    $("load").hidden = !pendingSave;
+    if (pendingSave) $("load").textContent = "Continue game · " + formatTime(pendingSave.ms);
 }
 
-async function compress(bytes, restore = false) {
-    const stream = new Blob([bytes]).stream().pipeThrough(
-        restore ? new DecompressionStream("gzip") : new CompressionStream("gzip")
-    );
-    return new Uint8Array(await new Response(stream).arrayBuffer());
+async function listSaves() {
+    const items = await saves.list();
+    pendingSave = items.find(compatibleMap);
+    quickSave = items.find(record => record.slot === "local" && compatibleMap(record));
+    showContinue();
+    return items;
+}
+
+function saveError(error) {
+    const message = error.message || String(error);
+    if (archive.open) $("archive-status").textContent = message;
+    else if (driver) notify(message);
+    else $("setup-message").textContent = message;
+}
+
+async function loadSlot(info) {
+    try {
+        const record = await saves.read(info.slot);
+        const map = compatibleMap(record);
+        if (!map) throw Error("This save is unavailable or belongs to a different game build.");
+        if (driver) {
+            archive.close();
+            ask("Load this save and discard unsaved progress?", () => begin(map, record));
+        } else await begin(map, record);
+    } catch (error) { saveError(error); }
+}
+
+function showSlots(items) {
+    const slots = $("slots");
+    slots.replaceChildren();
+    if (!items.length) slots.append(node("p", "No games saved in this browser yet."));
+    for (const info of items) {
+        const map = compatibleMap(info);
+        const entry = node("article");
+        const open = node("button", "", "slot");
+        open.append(node("strong", info.name));
+        const date = info.date ? " · " + new Date(info.date).toLocaleString() : "";
+        const text = map ? map.title + " · " + map.difficulty + " · " + formatTime(info.ms) : "Different game build";
+        open.append(node("span", text + date));
+        open.disabled = !map || Boolean(saving);
+        open.onclick = () => loadSlot(info);
+        const download = node("button", "Export");
+        download.onclick = async () => {
+            try {
+                const record = await saves.read(info.slot);
+                if (!record) throw Error("This save was removed");
+                saves.download(record);
+            } catch (error) { saveError(error); }
+        };
+        const remove = node("button", "Delete");
+        remove.onclick = async () => {
+            if (remove.textContent === "Delete") {
+                remove.textContent = "Confirm";
+                remove.onblur = () => { remove.textContent = "Delete"; };
+                return;
+            }
+            try {
+                await saves.remove(info.slot);
+                showSlots(await listSaves());
+            } catch (error) { saveError(error); }
+        };
+        remove.disabled = Boolean(saving);
+        entry.append(open, download, remove);
+        slots.append(entry);
+    }
+}
+
+async function openArchive() {
+    $("save-as").hidden = !driver;
+    $("import").hidden = Boolean(driver);
+    $("archive-status").textContent = "";
+    $("slots").replaceChildren();
+    if (driver) $("save-name").value = scenario.title + " " + formatTime(state.ms);
+    archive.showModal();
+    if (driver) $("save-name").select();
+    try { showSlots(await listSaves()); }
+    catch { saveError(Error("Browser storage unavailable. You can still open an exported save.")); }
+}
+
+function requestSave(target) {
+    if (saving || !state || settled) return;
+    destination = target;
+    saving = "requested";
+    $("save").disabled = $("write").disabled = $("manage").disabled = true;
+    $("save").textContent = "Saving…";
+    if (archive.open) {
+        $("archive-status").textContent = "Saving…";
+        for (const button of $("slots").querySelectorAll("button")) button.disabled = true;
+    }
 }
 
 async function savedData(checkpoint) {
     if (!checkpoint) throw Error(state.notices?.[0] || "The engine could not write this save.");
-    const data = { key: scenario.key, start: scenario.name, ms: state.ms, checksum: state.checksum, version: saveKey };
-    data.bytes = await compress(checkpoint);
-    await storage(data);
-    pendingSave = data;
-    return data;
+    const record = {...destination, date: Date.now(), key: scenario.key, start: scenario.name,
+        ms: state.ms, checksum: state.checksum, version: saveKey};
+    await saves.write(record, driver.save_view(), checkpoint);
+    await listSaves();
+    return record;
 }
 
 function formatTime(ms) {
@@ -114,13 +192,9 @@ async function boot() {
     select("map", "title");
     select("age", "epoch");
     select("difficulty", "difficulty");
-    $("begin").disabled = false;
+    $("begin").disabled = $("library").disabled = false;
     try {
-        pendingSave = await storage();
-        if (pendingSave && pendingSave.version === saveKey && config.maps.some(m => m.name === pendingSave.start)) {
-            $("load").hidden = false;
-            $("load").textContent = "Continue game · " + formatTime(pendingSave.ms);
-        }
+        await listSaves();
     } catch {
         $("setup-message").textContent = "Browser storage unavailable. You can still play without saving.";
     }
@@ -160,6 +234,7 @@ function failure(error) {
 
 function shutdown() {
     ++run;
+    if (archive.open) archive.close();
     if (dialog.open) dialog.close();
     worker?.terminate();
     decoder?.terminate();
@@ -173,12 +248,9 @@ function shutdown() {
     $("groups").replaceChildren();
     $("battle").hidden = $("loading").hidden = true;
     $("lobby").hidden = settings.hidden = false;
-    $("save").disabled = false;
+    $("save").disabled = $("write").disabled = $("manage").disabled = false;
     $("setup-message").textContent = "";
-    if (pendingSave?.version === saveKey) {
-        $("load").hidden = false;
-        $("load").textContent = "Continue game · " + formatTime(pendingSave.ms);
-    }
+    showContinue();
 }
 
 function resize() {
@@ -202,7 +274,7 @@ async function begin(map, save) {
         module ??= await WebAssembly.compileStreaming(response("client_bg.wasm"));
         await init({ module_or_path: module });
         if (token !== run) return;
-        const resumed = save ? await compress(save.bytes, true) : null;
+        const resumed = save ? await saves.unpack(save) : null;
         if (token !== run) return;
         const gl = new URLSearchParams(location.search).get("renderer") === "gl";
         const view = await start(canvas, media, root, decoderBridge(module), $("quality").checked, gl);
@@ -231,6 +303,7 @@ async function begin(map, save) {
                     busy = false;
                     needsHud = true;
                     if (!state) {
+                        if (save?.view) driver.restore_view(save.view);
                         refresh();
                         if (save && state.checksum !== save.checksum) throw Error("Save did not restore correctly.");
                         lastTime = performance.now();
@@ -247,7 +320,10 @@ async function begin(map, save) {
                         }).catch(error => {
                             if (run === token) saveResult("Save failed · " + error.message);
                         }).finally(() => {
-                            if (run === token) { saving = false; $("save").disabled = false; }
+                            if (run !== token) return;
+                            saving = false;
+                            $("save").disabled = $("write").disabled = $("manage").disabled = false;
+                            if (archive.open) listSaves().then(showSlots).catch(saveError);
                         });
                     }
                 }
@@ -553,7 +629,7 @@ function menu(which = "pause") {
     $("restart").hidden = $("exit").hidden = which === "help" || which === "confirm";
     $("summary").textContent = "Reached " + state.epoch + " · Population " + state.player.population[0];
     $("audio").textContent = soundEnabled ? "Sound on" : "Sound off";
-    $("save").textContent = "Save game";
+    $("save").textContent = saving ? "Saving\u2026" : "Quick save";
     graphics();
 }
 
@@ -594,7 +670,7 @@ settings.onsubmit = event => {
         m.difficulty === $("difficulty").value);
     if (item) begin(item);
 };
-$("load").onclick = () => begin(config.maps.find(m => m.name === pendingSave.start), pendingSave);
+$("load").onclick = () => loadSlot(pendingSave);
 $("abort").onclick = shutdown;
 $("quality").onchange = e => quality(e.target.checked);
 $("high").onchange = e => quality(e.target.checked);
@@ -614,13 +690,29 @@ $("wasd").onchange = e => {
 };
 function saveResult(message) {
     $("save").textContent = message;
-    if (!dialog.open) notify(message);
+    if (archive.open) $("archive-status").textContent = message;
+    else if (!dialog.open) notify(message);
 }
-$("save").onclick = () => {
-    if (saving) return;
-    saving = "requested";
-    $("save").disabled = true;
-    $("save").textContent = "Saving…";
+$("save").onclick = () => requestSave({slot: "local", name: "Quick save"});
+$("manage").onclick = $("library").onclick = openArchive;
+$("archive-close").onclick = () => archive.close();
+$("save-as").onsubmit = event => {
+    event.preventDefault();
+    const name = $("save-name").value.trim();
+    if (!name) return saveError(Error("Enter a name for this save"));
+    requestSave({slot: "named:" + crypto.randomUUID(), name});
+};
+$("import").onclick = () => $("file").click();
+$("file").onchange = async e => {
+    const [file] = e.target.files;
+    e.target.value = "";
+    if (!file) return;
+    try {
+        const record = await saves.fromFile(file);
+        const map = compatibleMap(record);
+        if (!map) throw Error("This file requires a different game build.");
+        await begin(map, record);
+    } catch (error) { saveError(error); }
 };
 $("fullscreen").onclick = async () => {
     try {
@@ -715,7 +807,7 @@ mini.onpointermove = e => { if (e.buttons === 1) miniAction(e, false); };
 const held = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "BracketLeft", "BracketRight"];
 const cameraKeys = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE"];
 window.addEventListener("keydown", e => {
-    if (!state || settled || dialog.open || e.target instanceof HTMLSelectElement) return;
+    if (!state || settled || dialog.open || archive.open || e.target instanceof HTMLSelectElement) return;
     const key = e.code, ctrl = e.ctrlKey || e.metaKey;
     if (!ctrl && !e.altKey && (held.includes(key) || ($("wasd").checked && cameraKeys.includes(key)))) {
         controls.add(key);
@@ -729,11 +821,8 @@ window.addEventListener("keydown", e => {
     else if (key === "F3") setPaused(!paused);
     else if (key === "F4" && !e.altKey && !ctrl) {
         if (!e.shiftKey) $("save").click();
-        else if (pendingSave?.version === saveKey) {
-            const record = pendingSave;
-            ask("Load the last save and discard unsaved progress?", () =>
-                begin(config.maps.find(m => m.name === record.start), record));
-        } else notify("No saved game");
+        else if (quickSave) loadSlot(quickSave);
+        else notify("No quick save");
     } else if (key === "Delete" || key === "Backspace") action("delete", 0, e);
     else if (key === "NumpadAdd" || key === "NumpadSubtract") {
         speed = Math.max(0.5, Math.min(4, speed * (key === "NumpadAdd" ? 2 : 0.5)));

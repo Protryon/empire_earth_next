@@ -124,7 +124,7 @@ def catalog(data, url):
 def verify():
     """Check what a static deployment would include, without contacting Cloudflare."""
     files = [p for p in SITE.rglob("*") if p.is_file()]
-    shell = {"index.html", "host.js", "style.css", "_headers", "worker.js", "decode-worker.js",
+    shell = {"index.html", "host.js", "saves.js", "style.css", "_headers", "worker.js", "decode-worker.js",
              "client.js", "client_bg.wasm", "ee_web_sim.js", "ee_web_sim.wasm", "match.json", "media.json"}
     if not all((SITE / name).is_file() for name in shell):
         raise SystemExit("Incomplete browser build")
@@ -242,7 +242,7 @@ def main():
         if "page" in parts:
             build_page()
         if "shell" in parts:
-            for name in ["index.html", "style.css", "host.js", "worker.js", "_headers"]:
+            for name in ["index.html", "style.css", "host.js", "saves.js", "worker.js", "_headers"]:
                 shutil.copyfile(HERE / "client" / name, SITE / name)
             shutil.copyfile(HERE / "site/decode-worker.js", SITE / "decode-worker.js")
         print(SITE)
@@ -256,7 +256,8 @@ def main():
             site.serve_forever()
     else:
         verify()
-        tests = [("worker", []), ("controls", []), ("age", []), ("save", []), ("play", []), ("play", ["--gl"])]
+        tests = [("worker", []), ("controls", []), ("age", []), ("save", []),
+                 ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:
             tests.append(("maps", []))
         if args.full_matches:

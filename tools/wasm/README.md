@@ -35,8 +35,12 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   the selection. Tap a digit twice to center. Production and unit commands use the database keys
   shown on their buttons. Delete removes one unit and Shift+Delete removes the selection.
 - Use F1 for controls, F3 to pause and F10 or Esc for the menu. F4 saves in IndexedDB on the
-  current browser origin. Shift+F4 loads that save with confirmation.
-  Keep the same host and port to continue a game. The next save replaces the local slot.
+  current browser origin. Shift+F4 loads that quick save with confirmation. Saved games lets
+  you add named saves, which quick saves leave intact. Camera, selection, follow mode and
+  control groups are kept with each game. Continue opens the most recent compatible save.
+- To play on another device or origin, export a game from Saved games. Choose Open file
+  from the launcher's Saved games dialog on the same game build. The `.eeweb` file contains
+  a browser checkpoint and input history. Opening it leaves existing browser saves intact.
 - Original textures load first. Enable 4x in the launcher or game menu to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
