@@ -232,6 +232,7 @@ pub mod iced_ui {
     pub mod random_map;
     pub mod save_game;
     mod screen_ids;
+    pub mod settings;
     pub use screen_ids::ScreenId;
     pub mod single_player;
     pub mod theme;
@@ -246,6 +247,8 @@ pub mod menu {
     pub(crate) mod numbers;
     pub(crate) use numbers as menu_event;
     pub mod save_load;
+    pub mod settings;
+    pub mod settings_ids;
 }
 
 #[cfg(target_os = "unknown")]

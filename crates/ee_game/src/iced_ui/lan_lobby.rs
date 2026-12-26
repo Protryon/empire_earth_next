@@ -476,6 +476,10 @@ impl LanLobbyScreen {
     /// The view at `size`.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        // Portrait stretches the rows vertically. Keep type and icons
+        // proportional to their columns on narrow touch screens.
+        #[cfg(target_os = "unknown")]
+        let sy = sy.min(sx * 1.1);
         let t = &self.snapshot.texts;
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
         match self.snapshot.mode {
@@ -533,6 +537,8 @@ impl LanLobbyScreen {
         let tab_bg = skin.layout.root.tab_bg;
         let sx = 1.0 + (size.width.round() - DESIGN.width) / (tab_bg[2] - tab_bg[0]);
         let sy = 1.0 + (size.height.round() - DESIGN.height) / (tab_bg[3] - tab_bg[1]);
+        #[cfg(target_os = "unknown")]
+        let sy = sy.min(sx * 1.1);
         let is_direct = self.snapshot.active_tab == LanTab::DirectConnect;
 
         // Translucent 50% black backing + 2px sunken 3D frame over `bkg_fleet.jpg` (`ServerListCtrl.cfg`: `+Translucent`)
@@ -692,7 +698,7 @@ fn name_input_style(theme: &iced_core::Theme, status: text_input::Status) -> tex
 }
 
 fn subtle_input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
-    let focused = matches!(status, text_input::Status::Focused { .. });
+    let focused = cfg!(target_os = "unknown") || matches!(status, text_input::Status::Focused { .. });
     text_input::Style {
         background: Color::from_rgba(0.0, 0.0, 0.0, if focused { 0.55 } else { 0.0 }).into(),
         border: Border {

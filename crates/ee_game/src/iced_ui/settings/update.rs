@@ -14,11 +14,20 @@ impl SettingsScreen {
                     Tab::Video => Id::VideoTab,
                     Tab::Audio => Id::AudioTab,
                     Tab::Interface => Id::InterfaceTab,
+                    #[cfg(not(target_os = "unknown"))]
                     Tab::Mods => return None,
                 };
                 Action::new(control, Click)
             }
+            #[cfg(target_os = "unknown")]
+            Message::CameraKeys(index) => {
+                self.state.wasd = index == 1;
+                return None;
+            }
             Message::Language(index) => {
+                #[cfg(target_os = "unknown")]
+                let _ = index;
+                #[cfg(not(target_os = "unknown"))]
                 if index < strings::languages().len() {
                     self.language = index;
                     self.save_failed = false;
@@ -26,11 +35,13 @@ impl SettingsScreen {
                 return None;
             }
             Message::Ok => {
+                #[cfg(not(target_os = "unknown"))]
                 if self.language != self.saved_language && !strings::save_language(self.language) {
                     self.save_failed = true;
                     self.tab = Tab::Interface;
                     return None;
                 }
+                #[cfg(not(target_os = "unknown"))]
                 if !self.mods.save() {
                     self.tab = Tab::Mods;
                     return None;
@@ -41,13 +52,16 @@ impl SettingsScreen {
             Message::Cancel => {
                 self.language = self.saved_language;
                 self.save_failed = false;
+                #[cfg(not(target_os = "unknown"))]
                 self.mods.cancel();
                 Action::new(Id::Cancel, Click)
             }
+            #[cfg(not(target_os = "unknown"))]
             Message::Mods(message) => {
                 self.mods.update(message);
                 return None;
             }
+            #[cfg(not(target_os = "unknown"))]
             Message::RestoreDefaults if self.tab == Tab::Mods => {
                 self.mods.reset();
                 return None;

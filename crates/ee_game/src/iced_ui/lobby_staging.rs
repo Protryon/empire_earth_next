@@ -527,6 +527,10 @@ impl LobbyStagingScreen {
     /// Builds the iced view tree for the staging room at logical `size`.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        // Portrait stretches the rows vertically. Keep type and icons
+        // proportional to their columns on narrow touch screens.
+        #[cfg(target_os = "unknown")]
+        let sy = sy.min(sx * 1.1);
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let t = &self.snapshot.texts;

@@ -1,5 +1,5 @@
 //! The controls of the settings form by name. Each one's number is its place on form 5: the `mFormIndex` of its
-//! `dbuicontrols` row, or the one `ui_runtime::ui_manager` gives a control the port adds. The model's rows and the live
+//! `dbuicontrols` row, or the one `ADDED_CONTROLS` gives a control the port adds. The model's rows and the live
 //! tests' commands keep the numbers.
 
 crate::menu::menu_event::screen_events! {
@@ -98,6 +98,59 @@ pub enum SettingsTab {
 
 impl SettingsTab {
     pub const ALL: [Self; 3] = [Self::Video, Self::Audio, Self::Interface];
+}
+
+/// A settings control the port adds past the database, as the settings form's model makes it.
+#[derive(Clone, Copy)]
+pub struct AddedControl {
+    /// Its index on the settings form.
+    pub form_index: u32,
+    /// The row of the controls table it is a copy of (`AddControlLike`'s first argument).
+    pub template: u32,
+    /// Its first and last string: a combo box's lines are its strings.
+    pub strings: [i32; 2],
+}
+
+const fn added(template: u32, form_index: u32, strings: [i32; 2]) -> AddedControl {
+    AddedControl { form_index, template, strings }
+}
+
+/// The settings controls the port adds, in the form's order. Combo boxes are copies of the video card's (151). The
+/// first is the texture resolution box.
+pub const ADDED_CONTROLS: [AddedControl; 13] = [
+    added(151, 111, [33100, 33102]),
+    added(151, 112, [33110, 33111]),
+    added(151, 113, [33112, 33119]),
+    added(151, 114, [33120, 33123]),
+    added(151, 115, [33124, 33127]),
+    added(151, 116, [33128, 33130]),
+    added(151, 117, [33131, 33137]),
+    added(151, 118, [33138, 33146]),
+    added(182, 119, [33147, 0]),
+    added(183, 120, [0, 0]),
+    added(151, 121, [33148, 33148]),
+    added(804, 122, [33149, 0]),
+    added(151, 123, [33160, 33165]),
+];
+
+/// The template of a settings control the port adds past the database; `None` for the database's own.
+pub(crate) fn settings_control_template(form_index: u32) -> Option<u32> {
+    ADDED_CONTROLS.iter().find(|c| c.form_index == form_index).map(|c| c.template)
+}
+
+/// What a person does to a control (the screen's and the fixture's model-backed commands).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsAct {
+    /// A check box set.
+    Check(bool),
+    /// A radio button clicked.
+    Radio,
+    /// A slider moved to a value.
+    Range(i32),
+    /// A combo box's line picked.
+    Pick(u32),
+    /// A button released.
+    Click,
 }
 
 #[cfg(test)]

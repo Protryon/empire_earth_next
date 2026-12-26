@@ -329,20 +329,7 @@ impl SettingsControls {
     }
 }
 
-/// What a person does to a control (the screen's and the fixture's model-backed commands).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SettingsAct {
-    /// A check box set.
-    Check(bool),
-    /// A radio button clicked.
-    Radio,
-    /// A slider moved to a value.
-    Range(i32),
-    /// A combo box's line picked.
-    Pick(u32),
-    /// A button released.
-    Click,
-}
+pub use super::settings_ids::SettingsAct;
 
 /// The fixture's view of the form.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -406,7 +393,7 @@ pub fn specs(db: &crate::iced_ui::ui_db::UiDb, string: &mut dyn FnMut(u32) -> Ve
         );
         out.push(spec);
     }
-    for control in crate::ui_runtime::ui_manager::ADDED_CONTROLS {
+    for control in super::settings_ids::ADDED_CONTROLS {
         if let Some(row) = db.control_row(control.template) {
             out.push(make(control.form_index, row, control.strings, string));
         }

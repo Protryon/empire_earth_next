@@ -1,6 +1,6 @@
 # Native WebAssembly client plan
 
-**Playable local skirmish, 26 December 2026.** [Build, test and play](../tools/wasm/README.md).
+**[Play single-player or online](https://play.eenext.workers.dev/), 26 December 2026.** [Build, test and play](../tools/wasm/README.md).
 The original plan below used the desktop branch at `f4dc066251` as the reference.
 
 - [ee_web_sim](../crates/ee_web_sim/src/main.rs) owns a native human-versus-AI session in
@@ -20,17 +20,22 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   base while only flying aircraft are drawn on the map.
 - [ee_web](../crates/ee_web/src/lib.rs) handles projection, selection and WebGPU or
   WebGL 2 rendering. [The browser host](../crates/ee_web/src/ui.rs) runs the same Iced
-  Main Menu, Single Player and Random Map Setup views as desktop, including the UI database,
+  Main Menu, Single Player, Random Map, Game Settings, pause, save and multiplayer views
+  as desktop, including the UI database,
   fonts and input handlers. It presents those widgets through the desktop pixel tests' renderer.
-  The browser still has a separate in-game HUD and dialogs. The client decodes game PNGs
+  The browser still has a separate in-game HUD. The client decodes game PNGs
   in a separate worker and upgrades visible materials only on opt-in.
 - Game Setup chooses among 360 EE-SIM starts across four maps, all 15 epochs, three difficulties,
   and Age of AI or Classic. Local saves contain a portable checkpoint
   when the engine can encode it. The browser retains the input sequence as well, so a
   transient movement state can be replayed from the same opening and checked before resuming.
-- Static hosting can serve the complete first release. No account, remote simulation or
-  bucket is required to play locally. This release targets desktop-browser skirmishes.
-  Network play, campaign and editor parity remain separate work.
+- [The Cloudflare lobby](../tools/wasm/lobby/index.js) lists Internet games and synchronizes
+  two browsers over WebSockets. There are 60 human-versus-human starts. The game stays on
+  each device. The relay checks both simulations agree before releasing the next turn.
+  Browser rooms and the desktop lobby currently use separate protocols.
+- The [deployment workflow](../.github/workflows/wasm.yml) builds from `rust`, exercises both
+  WebAssembly modules, plays a two-browser game and checks the bundle before publishing.
+  No R2 bucket or game account is required. Campaign and editor parity remain separate work.
 
 ## Original scope
 
