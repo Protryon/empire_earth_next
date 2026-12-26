@@ -281,6 +281,8 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
     })
 }
 
+/// The countdown's winning entry, sorted by time and then by player.
+/// The team keeps its original slot even when an earlier team has too few wonders.
 #[derive(Debug, PartialEq, Eq)]
 pub struct WonderCountdown {
     pub team_index: usize,

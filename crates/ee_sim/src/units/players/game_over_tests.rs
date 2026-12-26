@@ -260,6 +260,25 @@ fn recovery_uses_the_citizen_price_without_spending_the_players_resources() {
 }
 
 #[test]
+fn the_winning_wonder_is_the_counts_by_time_then_player() {
+    let mut world = game();
+    teams_ffi::clear_in(&mut world);
+    teams_ffi::set_team_in(&mut world, 1, &[seat_id(2), seat_id(1)]);
+    for (slot, built) in [(2, 1_000), (1, 1_000), (1, 5_000)] {
+        let mut wonder = Box::new(Unit::new(true));
+        wonder.complex.cloaked = built;
+        let (_, handle) = world.units_mut().insert(wonder, false);
+        seat(&mut world, slot).lists.get_or_insert_with(Default::default).wonders.push(handle);
+    }
+    // The players appear in reverse slot order. An earlier team is empty.
+    for (count, slot, seconds) in [(1, 1, 21), (2, 2, 21), (3, 1, 25)] {
+        let entry = WonderCountdown { team_index: 1, player: seat_id(slot), seconds };
+        assert!(wonder_countdowns(&world, count, 10_000).eq([entry]));
+    }
+    assert!(wonder_countdowns(&world, 4, 10_000).next().is_none());
+}
+
+#[test]
 fn the_countdown_is_unsigned_and_stops_at_zero() {
     let wonder = |built_ms| teams_ffi::Wonder { built_ms, player: seat_id(1) };
     assert_eq!(wonder(10_000).seconds_left(600, 70_000), 540);
