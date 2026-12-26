@@ -54,7 +54,8 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   control groups are kept with each game. Use **Single Player** and **Play Saved Game** to load one.
 - To play on another device or origin, select a game in **Play Saved Game** and press Ctrl+S
   to export. At the title screen, use **Single Player**, **Play Saved Game**, Ctrl+O to open
-  that file in the same build, or drop it on the title screen. The `.eeweb` file contains
+  that file, or drop it on the title screen. Updates can still load the game when the opening
+  is unchanged and Rust verifies the saved simulation state. The `.eeweb` file contains
   a browser checkpoint and input history. Opening it leaves existing browser saves intact.
 - Original textures load first. Enable 4x in Game Settings or the game menu to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder

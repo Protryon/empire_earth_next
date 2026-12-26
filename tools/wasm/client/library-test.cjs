@@ -88,8 +88,13 @@ async function main(url) {
         await iced.message(other, "different game build");
         await iced.click(other, "ok");
         await iced.list(other, 0);
-        await open(buffer);
+        // Simulate the same opening after an AI script update. A changed
+        // pack hash is allowed when the engine reproduces the saved state.
+        const older = Buffer.from(buffer);
+        older[version] = older[version] === 97 ? 98 : 97;
+        await open(older);
         await other.waitForSelector("#paused");
+        assert.match(await other.textContent("#notice"), /Save verified/);
         assert.equal(await other.textContent("#clock"), clock);
         assert.match(await other.textContent("#selection h3"), /Citizen/);
         await other.waitForSelector('#groups [data-value="3"]');
