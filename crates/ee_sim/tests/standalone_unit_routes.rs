@@ -1667,6 +1667,38 @@ fn loaded_fortress() -> (World, [UnitId; 3]) {
 }
 
 #[test]
+fn spell_departure_can_stay_in_the_chain_without_a_tile() {
+    use ee_sim::{
+        units::{obj_fields::ImageLink, placement::link_in, player_lists::EeUnitsOffMapInfo},
+        world::unit::Before,
+    };
+    let (mut w, key) = actor();
+    let actor = w.units_mut().get_mut(key).unwrap();
+    actor.rts.tile_node = Some(key);
+    actor.tile_node = Some(Default::default());
+    let handle = actor.key().unwrap();
+    link_in(&mut w, handle, Before::Head);
+    assert!(UnitArchive::capture(&w).is_err());
+    let unit = ImageLink::to(Some(handle));
+    let departure = EeUnitsOffMapInfo { location: [4, 8], unit, time: 92, reason: 3 };
+    w.player_mut(owner()).unwrap().lists.get_or_insert_with(Default::default).off_map.push(departure);
+    w.units_mut().add_holder(key).unwrap();
+    let bytes = UnitArchive::capture(&w).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    archive.install(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    let actor = dest.units().id_by_saved(saved()).unwrap();
+    assert_eq!(dest.units().first_placed().unwrap().key(), dest.units().key_of(actor));
+    assert_eq!(dest.units().holders(actor), Some(2));
+    let rts = &dest.units().get(actor).unwrap().rts;
+    assert_eq!((rts.tile, rts.tile_xy, rts.tile_node), (None, None, Some(actor)));
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    w.units_mut().get_mut(key).unwrap().rts.tile_xy = Some([-1, -1]);
+    assert!(UnitArchive::capture(&w).is_err());
+}
+
+#[test]
 fn spell_departures_keep_one_off_map_hold_without_a_carrier() {
     use ee_sim::units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo};
     for reason in [3, 4] {
