@@ -407,7 +407,7 @@ pub mod game {
         let seed = if scene.capturing() { scene.seed(sim_world) } else { 0 };
         let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
         crate::scenario::unit_change::change_unit(&mut h, change, maximum, random, sim_world);
-        capture_change(scene, target.id, change, maximum, random, seed, sim_world);
+        capture_change(scene, target.saved, change, maximum, random, seed, sim_world);
     }
 
     pub(in crate::scenario) fn apply_attributes(
@@ -425,29 +425,25 @@ pub mod game {
             };
             let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
             crate::scenario::unit_change::resume_change(&mut h, next, sim_world);
-            capture_change(scene, target.id, change, 0, false, seed, sim_world);
+            capture_change(scene, target.saved, change, 0, false, seed, sim_world);
         }
     }
 
     fn capture_change(
         scene: v::ScenarioContext<'_>,
-        id: i32,
+        saved: Option<crate::ids::SavedUnitId>,
         change: crate::scenario::effect_types::AttributeChange,
         maximum: u32,
         random: bool,
-        s: u32,
+        seed: u32,
         sim_world: &mut crate::World,
     ) {
-        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         if scene.capturing() {
-            let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = u32::try_from(id).ok().map(crate::world::unit::UnitKey::PlayerBucket);
             cap::capture_unit_change(
                 scene,
-                crate::scenario::sm_capture::ChangeTarget::Unit(after),
-                &args,
-                s,
-                SaveVersion::CURRENT,
+                sm_capture::ChangeTarget::Unit { saved, maximum, random },
+                change,
+                seed,
                 sim_world,
             );
         }
@@ -579,7 +575,6 @@ pub mod game {
         sim_world: &mut crate::World,
     ) {
         use crate::scenario::player::{Plan, SetAttribute};
-        let SetAttribute { attribute, mode, amount } = request;
         let seed = scene.capturing().then(|| scene.seed(sim_world));
         let mut run = || match request.plan(sim_world, scene.view(sim_world), player) {
             Plan::Skip => {}
@@ -596,7 +591,7 @@ pub mod game {
         };
         run();
         if let Some(s) = seed {
-            cap::capture_player_attribute(scene, player, attribute, mode, amount, s, SaveVersion::CURRENT, sim_world)
+            cap::capture_player_attribute(scene, player, request, s, SaveVersion::CURRENT, sim_world)
         }
     }
 
@@ -696,24 +691,6 @@ pub mod game {
         version: SaveVersion,
     ) -> i32 {
         manager_save_in(world.scenario_mut(), mid, file, version)
-    }
-
-    pub(crate) fn capture_class_change(
-        scene: v::ScenarioContext<'_>,
-        args: &[i32; 7],
-        player: Option<PlayerId>,
-        upgrade: Option<&crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>,
-        seed: u32,
-        sim_world: &mut crate::World,
-    ) {
-        cap::capture_unit_change(
-            scene,
-            crate::scenario::sm_capture::ChangeTarget::Class { player, upgrade },
-            args,
-            seed,
-            SaveVersion::CURRENT,
-            sim_world,
-        );
     }
 
     /// Run this tick with the same difficulty preference for every trigger.
