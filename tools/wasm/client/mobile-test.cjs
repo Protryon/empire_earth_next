@@ -35,7 +35,17 @@ async function main(url, out) {
         assert(Math.abs(y + h / 2 - phone.height * 267 / 768) < 1);
         await page.screenshot({path:path.join(out, "iced-mobile-title.png")});
         await tap("single_player");
+        await iced.widget(page, "random_map");
+        // The desktop player name box has no probe. Use its design coordinates.
+        await page.touchscreen.tap(390 * phone.width / 1024, 158 * phone.height / 768);
+        await page.waitForFunction(() => document.activeElement.id === "keyboard");
+        await page.keyboard.insertText("Nova");
+        await page.waitForFunction(() => localStorage.getItem("ee.name")?.includes("Nova"));
+        await page.evaluate(() => document.activeElement.dispatchEvent(new InputEvent("beforeinput",
+            {bubbles:true, cancelable:true, inputType:"deleteContentBackward"})));
+        await page.waitForFunction(() => localStorage.getItem("ee.name")?.endsWith("Nov"));
         await tap("random_map");
+        assert.notEqual(await page.evaluate(() => document.activeElement.id), "keyboard");
         await iced.widget(page, "start_game");
         await rotate(wide, "wide");
         await tap("engine_1");
@@ -46,7 +56,7 @@ async function main(url, out) {
         await tap("back");
         await iced.widget(page, "single_player");
         assert.deepEqual(errors, []);
-        console.log("PASS mobile Iced taps, dropdown, rotation in both directions and back");
+        console.log("PASS mobile keyboard, Iced taps, dropdown, rotation in both directions and back");
     } finally {
         await browser.close();
     }

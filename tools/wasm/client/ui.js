@@ -19,7 +19,8 @@ export async function menus(canvas, assets, games, root, player, action, failed)
     }));
     ui.ready();
     let running = false, token = 0;
-    function frame(time) {
+    const keyboard = document.getElementById("keyboard");
+    function render(time) {
         if (!running) return;
         try {
             const update = ui.frame(time);
@@ -37,6 +38,9 @@ export async function menus(canvas, assets, games, root, player, action, failed)
             failed(e);
             return;
         }
+    }
+    function frame(time) {
+        render(time);
         if (running) token = requestAnimationFrame(frame);
     }
     function resize() {
@@ -58,11 +62,26 @@ export async function menus(canvas, assets, games, root, player, action, failed)
         ui.pointer(e.clientX - rect.left, e.clientY - rect.top, button, down);
     };
     canvas.onpointerdown = e => {
+        // A synthesized mouse click would take focus from the keyboard again.
+        if (e.pointerType !== "mouse") e.preventDefault();
         canvas.focus({preventScroll: true});
         canvas.setPointerCapture(e.pointerId);
         pointer(e, e.button, true);
     };
-    canvas.onpointerup = e => pointer(e, e.button, false);
+    canvas.onpointerup = e => {
+        pointer(e, e.button, false);
+        if (e.pointerType === "mouse") return;
+        // Mobile browsers require focus during the original gesture.
+        // Let Iced resolve the tap before asking for a virtual keyboard.
+        render(performance.now());
+        if (!running || !canvas.dataset.controls) return;
+        const {focused, widgets} = JSON.parse(canvas.dataset.controls);
+        if (!focused) return;
+        const secret = widgets.some(([key, , x, y, w, h]) => key.endsWith("_password") &&
+            e.offsetX >= x && e.offsetX < x + w && e.offsetY >= y && e.offsetY < y + h);
+        keyboard.type = secret ? "password" : "text";
+        keyboard.focus({preventScroll:true});
+    };
     canvas.onpointermove = e => pointer(e, -1, false);
     canvas.onpointerleave = () => ui.pointer(-1, -1, -1, false);
     canvas.onpointercancel = () => ui.pointer(-1, -1, 0, false);
@@ -79,6 +98,37 @@ export async function menus(canvas, assets, games, root, player, action, failed)
         if (!e.altKey && e.key !== "F5" && e.key !== "F11" && e.key !== "F12") e.preventDefault();
     }
     canvas.onkeydown = canvas.onkeyup = key;
+    // Iced owns the value, selection and caret. Keep only an invisible
+    // sentinel here so phone keyboards can backspace into the game.
+    const sentinel = "\u200b";
+    function reset() {
+        keyboard.value = sentinel;
+        keyboard.setSelectionRange(1, 1);
+    }
+    function commit() {
+        const text = keyboard.value.replace(sentinel, "").replace(/[\n\r]/g, "");
+        if (text && running) ui.key(0, text.slice(0, 256), 0, true, false);
+        reset();
+    }
+    function stroke(code) {
+        ui.key(code, "", 0, true, false);
+        ui.key(code, "", 0, false, false);
+    }
+    keyboard.onfocus = reset;
+    keyboard.onblur = () => {keyboard.value = "";};
+    keyboard.onkeydown = keyboard.onkeyup = e => {
+        if (!e.isComposing && e.keyCode !== 229) key(e);
+    };
+    keyboard.onbeforeinput = e => {
+        if (e.isComposing) return;
+        const code = {deleteContentBackward:8, deleteContentForward:46, insertLineBreak:13}[e.inputType];
+        if (code) {
+            e.preventDefault();
+            stroke(code);
+        }
+    };
+    keyboard.oninput = e => {if (!e.isComposing) commit();};
+    keyboard.oncompositionend = () => queueMicrotask(commit);
     canvas.onpaste = e => {
         const text = e.clipboardData.getData("text/plain").replace(/[\r\n]/g, "");
         if (text) ui.key(0, text.slice(0, 256), 0, true, false);
@@ -97,6 +147,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
         },
         hide() {
             running = false;
+            keyboard.blur();
             cancelAnimationFrame(token);
         },
     };

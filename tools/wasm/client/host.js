@@ -33,7 +33,14 @@ function remember(key, value) {
 
 let quickSave, destination, fileMode;
 let slots = [];
-const compatibleMap = record => record?.version === saveKey && config.maps.find(map => map.name === record.start);
+function compatibleMap(record) {
+    // AI scripts and even gzip headers can change between deployments.
+    // Require the same opening. Rust checks the restored state, random
+    // streams, tick and processed inputs before it accepts a checkpoint.
+    if (!record || typeof record.version !== "string") return;
+    if (record.version !== saveKey && !/^[0-9a-f]{64}\.pack(?:\.[0-9a-f]{64}\.pack)*$/.test(record.version)) return;
+    return config.maps.find(map => map.name === record.start);
+}
 async function listSaves() {
     const items = await saves.list();
     quickSave = items.find(record => record.slot === "local" && compatibleMap(record));
@@ -65,7 +72,10 @@ async function openArchive(mode) {
     catch { slots = []; error = "Browser storage unavailable. You can still open an exported save."; }
     if (token !== run || !frontEnd.running) return;
     fileMode = mode;
-    const labels = slots.map(info => info.name + (compatibleMap(info) ? "" : " (different build)"));
+    const labels = slots.map(info => {
+        if (!compatibleMap(info)) return info.name + " (different build)";
+        return info.name + (info.version === saveKey ? "" : " (older data)");
+    });
     const suggested = state ? scenario.title + " " + formatTime(state.ms) : "";
     frontEnd.ui.files(labels, mode, suggested);
     if (error) tell(error);
@@ -345,6 +355,7 @@ async function begin(map, save, duel = false) {
                         if (save && state.checksum !== save.checksum) throw Error("Save did not restore correctly.");
                         lastTime = performance.now();
                         setPaused(duel ? lobby.paused : Boolean(save));
+                        if (save && save.version !== saveKey) notify("Save verified. Continuing with updated game data.");
                         canvas.focus({ preventScroll: true });
                         requestAnimationFrame(t => loop(t, token));
                     }
