@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+The [small army tests](CLASSIC_SMALL_ARMIES.md) traced what happened
+to the same soldiers when a partial force stayed home. Pooling them
+improved the median military exchange by 420 resources. Two maps
+lost 121 extra citizens. Classic still lets these armies march.
+
 Classic now [counts the farm foundations its builders can use](CLASSIC_FARM_CAPACITY.md).
 An unsafe field across town could prevent an extra granary request.
 On 16 fresh maps seven games were unchanged. Across four sequences
