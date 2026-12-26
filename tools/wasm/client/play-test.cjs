@@ -87,7 +87,11 @@ async function main(url, out, ...args) {
         const status = await page.getAttribute("#world","data-graphics");
         if (gl) assert.match(status, /WebGL 2/);
         const frames = await page.evaluate(() => window.icedFrames);
-        const renderer = status.includes("WebGPU") ? "surface" : "software";
+        const hardware = status.includes("WebGPU") && await page.evaluate(async () => {
+            const adapter = await navigator.gpu.requestAdapter();
+            return !(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter);
+        });
+        const renderer = hardware ? "surface" : "software";
         assert.equal(frames.front, renderer, "Iced menus");
         assert.equal(frames.hud, renderer, "Iced in-game HUD");
         assert.equal(upgrades.size, 0, "4x request without consent");

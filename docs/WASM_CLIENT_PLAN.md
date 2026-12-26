@@ -21,8 +21,8 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   base while only flying aircraft are drawn on the map.
 - [ee_play](../crates/ee_play/src/game.rs) handles the camera, selection and world rendering for both
   crossplay hosts. [The browser host](../crates/ee_web/src/ui.rs) runs the desktop Iced screens.
-  On WebGPU, Iced and the world share one device. [The canvas adapter](../crates/ee_web/src/ui/canvas.rs)
-  presents the same Iced layers using the desktop GPU renderer or Iced's software renderer on WebGL 2.
+  On hardware WebGPU, Iced and the world share one device. [The canvas adapter](../crates/ee_web/src/ui/canvas.rs)
+  presents the same Iced layers in software on fallback adapters and WebGL 2.
 - The [desktop form controller](../crates/ee_game/src/iced_ui/worker.rs) reads the local player's
   selection between turns. It supplies resources, commands, prices, labels and tooltips to the same
   [Iced HUD](../crates/ee_game/src/iced_ui/hud.rs) used for desktop games. Local form reads

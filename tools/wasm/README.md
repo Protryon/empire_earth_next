@@ -91,8 +91,9 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
   largest mip level, saving graphics memory while using the same download. Returning to Original
   cancels pending upgrades. A missing upgrade leaves the original in place. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
-- With WebGPU the map, menus and HUD share one device. With WebGL 2, Iced draws the
-  same screens in software. Append `?renderer=gl` to force the fallback. Use HTTPS or loopback.
+- With hardware WebGPU the map, menus and HUD share one device. On software WebGPU adapters
+  and WebGL 2, Iced draws the same screens in software. Append `?renderer=gl` to force WebGL 2.
+  Use HTTPS or loopback.
 
 ## Play another browser or desktop player
 

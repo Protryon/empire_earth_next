@@ -22,10 +22,19 @@ async function locale(root, languages, tag) {
     }
 }
 
+async function openDisplay() {
+    if (new URLSearchParams(location.search).get("renderer") === "gl") return display(false, false);
+    // wgpu cannot report browser adapter type. Check it during the existing
+    // WebGPU probe. Software adapters can reject Iced's repeated staging
+    // buffer mappings, while the world uses direct queue writes.
+    const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
+    const fallback = adapter?.info?.isFallbackAdapter ?? adapter?.isFallbackAdapter ?? false;
+    return display(Boolean(adapter), fallback);
+}
+
 export async function menus(canvas, assets, config, root, player, action, failed, tag) {
-    const gl = new URLSearchParams(location.search).get("renderer") === "gl";
     const [graphics, {snapshot, translation, fonts}] = await Promise.all([
-        display(gl), locale(root, config.languages, tag),
+        openDisplay(), locale(root, config.languages, tag),
     ]);
     if (snapshot) config.setup.snapshot = snapshot;
     const catalog = {...assets.ui, metadata:config.languages.metadata, translation};
