@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+The [Copper budget trials](CLASSIC_BRONZE_BUDGET.md) bought up to
+four or eight extra soldiers while saving for Bronze. Four hires
+cut early worker deaths from 485 to 326 on eight Low maps over four
+draw counts. The army inflicted less damage and worker losses rose
+on the High opening. The purchase remains experimental.
+
 Classic now [remembers a breach during a fight](CLASSIC_BREACH_RAID.md).
 Raids can pass a nearby gate on the same wall. All 29 raiders in
 one attack survived and killed twelve workers. A second raid lost
