@@ -21,7 +21,8 @@ use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_fields::TurnOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
-use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
+pub use ee_base::math::um::ceil as um_ceil;
+use ee_base::math::um::{um_arctan2, um_cos, um_sin, um_tan};
 use ee_data::known;
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
@@ -96,16 +97,6 @@ fn stats<H: CarrierHost + ?Sized>(
 
 fn at(x: f32, y: f32, z: f32) -> Ge3DPoint {
     Ge3DPoint { x, y, z }
-}
-
-/// `UMCeil`: rounds to nearest, then steps up when that went down.
-pub fn um_ceil(value: f32) -> i32 {
-    let r = lrintf(value);
-    if (r as f32) < value {
-        r.wrapping_add(1)
-    } else {
-        r
-    }
 }
 
 fn set_position(t: &mut GeTransformation, p: Ge3DPoint) {

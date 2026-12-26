@@ -11,6 +11,7 @@ use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeVector;
+use ee_base::math::um::ceil;
 
 use crate::combat::regions::EeCombatUnitRegions;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -178,16 +179,6 @@ pub fn units_in_rectangle(
         *out = keyed.into_iter().map(|k| k.1).collect();
     }
     out.len() as i32
-}
-
-/// `UMCeil`: rounds to nearest, then steps up when that went down.
-fn ceil(value: f32) -> i32 {
-    let r = ee_base::math::um::lrintf(value);
-    if (r as f32) < value {
-        r.wrapping_add(1)
-    } else {
-        r
-    }
 }
 
 /// `EEGetUnitsNear`'s rectangle: the tiles under the square around `center` (floor of the low edges, ceiling of

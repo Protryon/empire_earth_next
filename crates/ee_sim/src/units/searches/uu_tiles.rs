@@ -6,7 +6,8 @@
 //!
 //! A tile is `[x, y]` (`U2DPoint<long>` / `EETileCoordinate`, one type in the port).
 
-use ee_base::math::um::{floor, lrintf, um_arctan2};
+pub use ee_base::math::um::ceil;
+use ee_base::math::um::{floor, um_arctan2};
 use std::f32::consts::{PI, TAU};
 
 pub type Tile = [i32; 2];
@@ -124,17 +125,6 @@ impl TileFootprint {
             Self::Square(square) => (square.origin, [square.side; 2]),
             Self::Rectangle { origin, width, height } => (origin, [width, height]),
         }
-    }
-}
-
-/// `UMCeil`: rounds to nearest, then steps up when that went down.
-#[inline]
-pub fn ceil(value: f32) -> i32 {
-    let result = lrintf(value);
-    if (result as f32) < value {
-        result.wrapping_add(1)
-    } else {
-        result
     }
 }
 

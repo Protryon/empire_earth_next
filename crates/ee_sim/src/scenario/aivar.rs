@@ -5,20 +5,7 @@
 use crate::cp::fields::EeCpFields;
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::ftol;
-
-/// `UMFloatToLong` as the Windows build computes it (`UMRint`: `cvtss2si` inside 2^30, the UCRT's `lrintf` beyond):
-/// round half to even, exactly 2^31 as `i32::MIN`, and 0 for NaN or a value beyond (the UCRT's answers: the golden
-/// `golden_aivar.txt` pins 0 beyond; ee_ge um.rs `lrintf`, measured over the UCRT, the 2^31 case).
-#[inline]
-pub fn lrintf(value: f32) -> i32 {
-    let rounded = ee_base::math::um::rint(value);
-    // exactly 2^31 is the conversion's i32::MIN, as the UCRT's lrintf answers (ee_ge um.rs lrintf, measured)
-    if (-2_147_483_648.0..=2_147_483_648.0).contains(&rounded) {
-        rounded as i64 as i32
-    } else {
-        0
-    }
-}
+pub use ee_base::math::um::lrintf;
 
 /// A number of the computer player's record that the effect sets.
 type LongField = fn(&mut EeCpFields) -> &mut i32;

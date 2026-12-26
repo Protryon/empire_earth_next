@@ -56,6 +56,7 @@ pub mod world;
 pub mod world_views;
 
 use crate::game_ids::EEDamageForm;
+pub use ee_base::math::um::ceil;
 use ee_base::math::um::{lrintf, sqrt, um_arccos, um_arctan, um_cos, HALF_PI};
 
 /// The columns of a damage table row (the attack kinds).
@@ -386,17 +387,6 @@ const _: () = assert!(<EeCombatRangeIn as crate::combat::capture::Plain>::WIRE_S
 const _: () = assert!(<EeCombatReachIn as crate::combat::capture::Plain>::WIRE_SIZE == 24);
 const _: () = assert!(<EeCombatDamageRowIn as crate::combat::capture::Plain>::WIRE_SIZE == 284);
 const _: () = assert!(<EeCombatDamageRowOut as crate::combat::capture::Plain>::WIRE_SIZE == 816);
-
-/// `UMCeil`: round to nearest, then up one when that went down (the comparison in `f32`).
-#[inline]
-pub fn ceil(value: f32) -> i32 {
-    let result = lrintf(value);
-    if (result as f32) < value {
-        result.wrapping_add(1)
-    } else {
-        result
-    }
-}
 
 /// A C++ `(long)` cast of a float on x86-64: truncation, and the conversion's "indefinite" value for NaN or a value
 /// out of range (where `as i32` would saturate).

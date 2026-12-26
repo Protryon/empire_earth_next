@@ -2,16 +2,7 @@
 
 use super::*;
 use crate::units::player_stats::Statistic;
-
-/// `UMCeil`: the nearest integer, one higher when that is below `value`
-pub(super) fn ceil(value: f32) -> i32 {
-    let r = ee_base::math::um::lrintf(value);
-    if (r as f32) < value {
-        r.wrapping_add(1)
-    } else {
-        r
-    }
-}
+pub(super) use ee_base::math::um::ceil;
 
 #[derive(Clone, Copy)]
 pub struct SavedMember {
