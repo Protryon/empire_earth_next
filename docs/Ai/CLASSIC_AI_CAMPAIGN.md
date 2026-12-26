@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+Lua can now read the simulator's [weapon multipliers](CLASSIC_WEAPON_FACTORS.md).
+Classic can compare the cost of reinforcements against their damage to
+specific targets. Age of AI already requests this information when
+estimating the danger to a transport.
+
 Check the size of an escort when an early attack meets a tower.
 In [672 battles with early armies](CLASSIC_SAMPSONS.md), six soldiers
 including two Sampsons cleared a lone tower 12 times out of 12.

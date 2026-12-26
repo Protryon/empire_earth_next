@@ -1,5 +1,5 @@
 //! The rest of the per-unit Lua interface's bindings (lane A, round 2; EECPNextUnits.cpp before): the class and
-//! tech tree queries (ai.class, ai.can_hurt, ai.wonders, ai.techs, ai.epoch, ai.improve_cost), the seat's tuning,
+//! tech tree queries (ai.class, ai.can_hurt, ai.damage, ai.wonders, ai.techs, ai.epoch, ai.improve_cost), the seat's tuning,
 //! the commands over the player's own state (ai.improve, ai.gate, ai.tribute, ai.trade, ai.diplomacy,
 //! ai.garrison_fill, ai.test_spawn), the view's safety tests and searches (ai.can_place, ai.enemy_near,
 //! ai.site_blocked, ai.build_unsafe, ai.place), and the continent manager's and the path manager's (ai.area,
@@ -231,14 +231,13 @@ fn amounts(
 // ---------------------------------------------------------------------------------------------------------------
 // The class and tech tree queries
 
-/// `ai.can_hurt(attacker_type, target_type)` -> whether the attacker's weapon hurts the target's family (the
-/// damage table)
-pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+/// The base family multiplier, before difficulty, armor and per-unit upgrades.
+fn weapon_factor(l: LuaCtx<'_>, input: BindingWorld<'_>) -> f32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_CALL);
     let attacker = class_arg(l, s, 1);
     let target = class_arg(l, s, 2);
-    let hurts = input
+    input
         .command_seat(l)
         .and_then(|_| {
             s.read(|world, _| {
@@ -246,15 +245,25 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let b = class_at(world, target)?;
                 let ammo = a.unit_class().fields.ammo_type;
                 let family = b.family();
-                Some(
-                    ammo >= 0
-                        && !b.unit_class().fields.is_flare
-                        && world.unit_classes().damage_factor(family, ammo) != 0.,
-                )
+                if ammo < 0 || b.unit_class().fields.is_flare {
+                    return None;
+                }
+                Some(world.unit_classes().damage_factor(family, ammo))
             })
         })
-        .unwrap_or(false);
-    l.push_boolean(hurts);
+        .unwrap_or(0.)
+}
+
+/// `ai.can_hurt(attacker_type, target_type)` -> whether the weapon affects that family.
+pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    l.push_boolean(weapon_factor(l, input) != 0.);
+    1
+}
+
+/// `ai.damage(attacker_type, target_type)` -> the integer percentage in the family table.
+pub(super) fn lua_damage(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    // The loader scales the integer table by 0.01 in f32. Round back to the nearest percent.
+    l.push_integer(i64::from(um::lrintf(weapon_factor(l, input) * 100.)));
     1
 }
 

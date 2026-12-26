@@ -294,7 +294,7 @@ C++ helper of this engine stands in, nothing to port) or NOT STARTED.
                 counting a quarter), THE RATING (the way sampled every 2 tiles at the transport's speed, the
                 standing and moving exposure, the damage expected before the load is off, the time in the score),
                 THE WAY, THE MEETING POINT, the decision's limits, the sunk places, M.cleared. ENGINE/DEVIATIONS:
-                ld_factor -> fleet.lua's role table and ai.can_hurt (ai.damage is not built); fl_water -> a ring of
+                ld_factor -> ai.damage (older engines use fleet roles and ai.can_hurt); fl_water -> a ring of
                 ai.tile; a unit's own upgraded stats -> the class data's; remembered ships live ai.memory's 3
                 minutes; the list is a module local (not saved).
   convoy.c      NOT STARTED -> convoy.lua (port forward 7a17182). The convoys: the lifeboat unload at the nearest

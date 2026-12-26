@@ -26,6 +26,11 @@ didn't reliably win games. Classic has since gained its own
 siege option would bypass part of that logic. Test the individual decisions
 against the current player before changing those switches.
 
+The [weapon query](CLASSIC_WEAPON_FACTORS.md) now exposes the simulator's
+damage percentages to both AIs. This fills the port's gap for transport
+threats. Classic can use the same data to weigh reinforcements and decide
+which tower attacks to abandon.
+
 ## What to try, in order
 
 1. **Buy against the next fight.** Upstream [values a batch of each

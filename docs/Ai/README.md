@@ -48,6 +48,7 @@ to its own [result tables](results/).
 * [Which tactics from the Age of AI port and upstream could help Classic?](CLASSIC_AGE_OF_AI_TACTICS.md)
 * [Choose a town reserve against scouted siege escorts at a fixed price](CLASSIC_RESERVE_CHOICE.md).
 * [When should Sampsons and their escort stay under tower fire?](CLASSIC_SAMPSONS.md)
+* [How much of a weapon's damage reaches each target family?](CLASSIC_WEAPON_FACTORS.md)
 * [When should archers fight from behind a wall?](CLASSIC_WALL_POSTS.md)
 * [When should a raid reinforce a siege?](CLASSIC_RAID_REINFORCEMENTS.md)
 * [Is a wall a good destination for siege?](CLASSIC_WALL_OBJECTIVES.md)

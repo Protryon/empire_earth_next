@@ -21,7 +21,7 @@ impl Binding {
     }
 }
 
-pub(super) const UNITS_FUNCTION_COUNT: usize = 101;
+pub(super) const UNITS_FUNCTION_COUNT: usize = 102;
 
 pub(super) static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"me", Binding::World(lua_me)),
@@ -125,6 +125,7 @@ pub(super) static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"tech_allowed", Binding::World(more::lua_tech_allowed)),
     (c"test_tile", Binding::World(lua_test_tile)),
     (c"stock", Binding::World(more::lua_stock)),
+    (c"damage", Binding::World(more::lua_damage)),
 ];
 
 pub(super) struct Untraced<const K: usize>;

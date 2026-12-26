@@ -205,7 +205,7 @@ Names are proposals. Every call takes integers, strings and tables of them.
 | `ai.resource(id)` | `id`, `kind`, `source`, `amount` (as last seen), `x`, `y`, `places` (the gatherers it holds), `workers` (sent: `EECPNextAssigned`), `drop` (the nearest own drop site id), `drop_distance` | |
 | `ai.tile(x, y)` | `explored`, `visible` and, on explored tiles, `terrain`, `continent` (land id) and `sea` (water id) | nil off the map |
 | `ai.class(type)` | `category`, `cost` (per resource), `pop`, `hp`, `attack`, `range`, `base_range`, `sight`, `speed`, `epoch`, `garrison`, `transport`, `size` | Both ranges use hundredths of a tile. `base_range` comes from the class data. Query `range` again after improvements for the player's current reach. |
-| `ai.damage(attacker_type, target_type)` | the hit factor (percent, an integer) | combat.yaml, which a human can read too |
+| `ai.damage(attacker_type, target_type)` | the hit factor as an integer percentage | [Weapon against target family](CLASSIC_WEAPON_FACTORS.md), before armor |
 | `ai.stock()` | the calling player's current food, wood, stone, gold and iron | `view.stock` holds the opening balance |
 | `ai.queue(building)` | the building's queue: `{tech, class, progress_pct}`..., and its rally point | own buildings |
 | `ai.techs{...}` | what can be researched or trained now, and where | `costs[]` today, on demand |
@@ -1007,9 +1007,12 @@ from data, so that a script can make its decisions with the same numbers:
   builder waiting for its foundation's site to clear while another unit holds it: the classic's FindStalledBuilder), and
   `crosses_forest` / `crosses_cliff` (the terrain a mobile unit can cross: EEUnitClass::GetTerrainFlags, the classic
   sub-group's common move flags).
-- `ai.can_hurt(attacker_type, target_type)` -> whether the attacker's weapon hurts the target's family (the damage
-  table, combat.yaml, which a human reads too; EECPAttackSubGroupUnit::CanAttack without the ignored targets): the
-  classic air sub-group's targets and prejudices.
+- `ai.damage(attacker_type, target_type)` returns the integer percentage from the target family's
+  `mDamage[attacker.mAmmoType]` in `dbfamily.csv`. Both arguments take a class name or class ID.
+  Unknown classes, missing ammunition and scenario flare targets return zero.
+  The multiplier excludes armor, range, attack, reload time and difficulty.
+- `ai.can_hurt(attacker_type, target_type)` checks whether the same multiplier is nonzero.
+  The classic air sub-group uses this to choose targets.
 - The class record has `flight_time` (an aircraft's fuel in ms; 0: no limit) and an own unit's record `base` (the
   airport or carrier an aircraft returns to): the classic air sub-group's reach (EECPASGAir::CanReach, flight seconds
   x speed x 0.9 from the base).
@@ -1131,7 +1134,7 @@ frigates asks the reserve for it (`memory.priority_spend`, AI_RESEARCH §8.50).
 **Not built yet:**
 - the engine pathfinder overlay (§4.3, step 2);
 - what the port's modules asked for (UPSTREAM's interface gaps): a tribute-received event, an offer channel between
-  AIs, `ai.class`'s damage class / hit factors, aircraft launched from their
+  AIs, `ai.class`'s damage class, aircraft launched from their
   airport by `ai.attack`, `ai.resource(id)` (documented, not bound), `ai.tile`'s continent under the fog;
 - the per-step command limits are counted per game ms, so a step and a micro in the same tick share them;
 - the deletion of `EECPNextArmy.cpp` once rush and balanced run on lib.groups; the engine's unload fixes (L6's
