@@ -146,12 +146,12 @@ fn find_spot(
     world: WorldView<'_>,
     player: PlayerHandle,
     ty: ee_sim::ids::ClassId,
-    (cx, cy): (i64, i64),
+    origin: [i32; 2],
     sim_world: &ee_sim::World,
 ) -> Option<(i64, i64)> {
     // Re-read the published map after every placement callback.
     let map = world.in_arena(sim_world).map()?;
-    ring_tiles(cx, cy, 40).into_iter().find(|&(x, y)| {
+    ring_tiles(origin, 40).find(|&(x, y)| {
         x >= 0
             && y >= 0
             && map.tile(x, y).is_some()

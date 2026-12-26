@@ -3,8 +3,26 @@
 use super::*;
 
 #[test]
+fn a_search_can_stop_at_the_first_tile_even_at_a_signed_limit() {
+    let origin = [i32::MIN, i32::MAX];
+    assert_eq!(ring_tiles(origin, 0).next(), None);
+    assert_eq!(ring_tiles(origin, u16::MAX).next(), Some((i64::from(i32::MIN) - 1, i64::from(i32::MAX) - 1)));
+    let mut ring = ring_tiles([3, -8], 40);
+    for r in 1_i64..=40 {
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx.abs().max(dy.abs()) == r {
+                    assert_eq!(ring.next(), Some((3 + dx, -8 + dy)));
+                }
+            }
+        }
+    }
+    assert_eq!(ring.next(), None);
+}
+
+#[test]
 fn the_rings_go_row_sides_row() {
-    let t = ring_tiles(5, 5, 2);
+    let t: Vec<_> = ring_tiles([5, 5], 2).collect();
     assert_eq!(&t[..8], &[(4, 4), (5, 4), (6, 4), (4, 5), (6, 5), (4, 6), (5, 6), (6, 6)]);
     // ring 2: its top row of five, then the sides of the three middle rows, then the bottom row
     assert_eq!(t.len(), 8 + 16);
