@@ -66,6 +66,7 @@ async fn info(State(pocket): State<Pocket>) -> Json<ServerInfo> {
         terms_of_use: None,
         terms_version: None,
         password_reset_by_email: false,
+        guest_login: false,
         lan: Some(LanServer { game_id: pocket.game_id.clone(), host: pocket.host.name.clone(), password_protected }),
     })
 }

@@ -38,18 +38,21 @@ export async function create(db, input) {
 // A guest owns no permanent account, email or refresh token. The marker is
 // outside the account alphabet, so a guest cannot impersonate an account.
 export async function guest(db, {name}) {
+    if (name === "") name = "Guest" + id().slice(0, 6);
     if (typeof name !== "string" || !name.trim() || name.trim() !== name ||
         [...name].length > 24 || /[\p{C}\p{Zl}\p{Zp}]/u.test(name)) throw problem("invalid");
     const access = await token();
-    const user = {id:id(), name:"~" + name};
+    const user = {id:id(), name:"~" + name, created:new Date().toISOString()};
     unique(db, user.name);
-    const until = Date.now() + 24 * 60 * 60_000;
+    const expiresIn = 24 * 60 * 60;
+    const until = Date.now() + expiresIn * 1000;
     db.transaction(() => {
         db.exec("INSERT INTO people(id,name,created,seen) VALUES(?,?,?,?)",
-            user.id, user.name, new Date().toISOString(), Date.now());
+            user.id, user.name, user.created, Date.now());
         db.exec("INSERT INTO sessions VALUES(?,NULL,?,?,?)", access.hash, user.id, until, until);
     });
-    return json({...user, accessToken:access.value}, 201);
+    return json({id:user.id, name:user.name, account:account({...user, email:""}), expiresIn,
+        accessToken:access.value}, 201);
 }
 
 export async function signIn(db, input) {

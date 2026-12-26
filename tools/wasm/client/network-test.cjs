@@ -48,7 +48,8 @@ async function main(url) {
             mode = state;
             parts = 0;
             await iced.start(page);
-            await page.waitForFunction(text => document.querySelector("#setup-message").textContent.includes(text), reason);
+            await iced.message(page, reason);
+            await iced.click(page, "ok");
             await iced.widget(page, "single_player");
             assert.equal(parts, attempts);
         }

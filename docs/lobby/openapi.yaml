@@ -190,6 +190,35 @@ paths:
         "429": { $ref: "#/components/responses/Problem" }
         "501": { $ref: "#/components/responses/Problem" }
 
+  /v1/guests:
+    post:
+      operationId: signInGuest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuestLogin"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestSession"
+          description: Temporary identity and access token. No refresh token.
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+      security: []
+      summary: >-
+        Sign in temporarily on a server advertising guestLogin. A blank name requests a
+        nickname.
+      tags:
+      - accounts
+
   /v1/session:
     post:
       tags: [accounts]
@@ -829,6 +858,9 @@ components:
           format: int32
           minimum: 0
           description: The terms' version; `CreateAccount.acceptTermsVersion` must name it.
+        guestLogin:
+          description: Offers a temporary, non-renewable Internet session via `POST /v1/guests`.
+          type: boolean
         passwordResetByEmail:
           type: boolean
           description: |-
@@ -949,6 +981,34 @@ components:
         refreshToken: { type: string, writeOnly: true }
         clientVersion: { type: string }
 
+    GuestLogin:
+      description: Optional Internet guest login. An empty name asks the server to choose one.
+      properties:
+        name:
+          type: string
+      required:
+      - name
+      type: object
+
+    GuestSession:
+      description: |-
+        The server marks the display name and supplies a temporary identity.
+        No password, refresh token or mail address is required for the session.
+      properties:
+        accessToken:
+          type: string
+        account:
+          $ref: "#/components/schemas/Account"
+        expiresIn:
+          format: int32
+          minimum: 0
+          type: integer
+      required:
+      - accessToken
+      - expiresIn
+      - account
+      type: object
+
     Session:
       type: object
       description: A signed-in session.
@@ -1049,9 +1109,9 @@ components:
       description: What must match between host and joiners (MODERNIZATION_PLAN G7/G8, H7).
       required: [build, data]
       properties:
-        build: { type: string, description: The build's commit. }
+        build: { type: string, description: The crate version and the build's commit. }
         data: { type: string, description: "The data identity (db, rules, AI scripts)." }
-        mods: { type: string, description: The active mod set's hash (once mod packages exist). }
+        mods: { type: string, description: "The active simulation mods, their configuration and simulation content, as a checksum." }
 
     GameStatus:
       type: string

@@ -175,6 +175,24 @@ impl ModOption {
 }
 
 impl Mod {
+    /// Configuration shared by a game's players. A setting belongs to its
+    /// mod, even when two mods use the same key. Cosmetic mods can differ.
+    pub fn append_simulation_settings(&self, bytes: &mut Vec<u8>) {
+        if self.cosmetic {
+            return;
+        }
+        for option in &self.options {
+            if matches!(option.kind, OptionKind::Header { .. }) {
+                continue;
+            }
+            // 0xff cannot occur in the UTF-8 fields.
+            for value in [&self.id, &option.key, &option.value] {
+                bytes.extend_from_slice(value.as_bytes());
+                bytes.push(0xff);
+            }
+        }
+    }
+
     /// The mod of a folder; None when it has no `mod.ini` with a `[Mod]` section (a folder of the player's own).
     fn read(mods: &Path, folder: &str, log: &mut Vec<String>) -> Option<Mod> {
         let directory = mods.join(folder);

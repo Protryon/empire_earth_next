@@ -32,6 +32,7 @@ pub fn display_name(name: &str) -> &str {
 }
 
 /// Whether `name` is a plain file name with `extension` (case-insensitive).
+#[cfg(not(target_os = "unknown"))]
 fn has_extension(name: &str, extension: &str) -> bool {
     name.len() > extension.len()
         && name.is_char_boundary(name.len() - extension.len())
@@ -40,6 +41,7 @@ fn has_extension(name: &str, extension: &str) -> bool {
 }
 
 /// The files `mode` lists, by file name (extension included), sorted case-insensitively.
+#[cfg(not(target_os = "unknown"))]
 pub fn list(mode: GameMode) -> Vec<String> {
     use ee_base::plat_sys::game_file::{self, ATTR_DIRECTORY};
     let Some((folder, extension)) = folder(mode) else { return Vec::new() };
@@ -56,6 +58,7 @@ pub fn list(mode: GameMode) -> Vec<String> {
 }
 
 /// The bytes of `name` in `mode`'s folder.
+#[cfg(not(target_os = "unknown"))]
 pub fn read(mode: GameMode, name: &str) -> Result<Vec<u8>, String> {
     let (folder, _) = folder(mode).ok_or("a random map has no file")?;
     let path = format!("Data\\{folder}\\{name}");
@@ -64,7 +67,7 @@ pub fn read(mode: GameMode, name: &str) -> Result<Vec<u8>, String> {
 
 /// The seats of the file `name` of `mode`, from its header's options; `None` when its header cannot be read (or for
 /// a random map).
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "unknown")))]
 pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Option<FileSeats> {
     use crate::gamecpp::persist_parts;
     use ee_sim::app::options_fields::PlayerKind;
@@ -115,7 +118,7 @@ pub fn file_seats(_mode: GameMode, _name: &str) -> Option<FileSeats> {
 }
 
 /// `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY` with the scenario's `count`.
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "unknown")))]
 pub fn too_many_players_text(count: usize) -> String {
     use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
     let format = crate::ui_host::game_calls::string(ee_base::string_ids::IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY);
@@ -123,7 +126,7 @@ pub fn too_many_players_text(count: usize) -> String {
 }
 
 /// (Tests have no string table.)
-#[cfg(test)]
+#[cfg(any(test, target_os = "unknown"))]
 pub fn too_many_players_text(count: usize) -> String {
     format!("too many players: {count}")
 }

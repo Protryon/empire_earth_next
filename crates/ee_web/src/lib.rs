@@ -20,6 +20,8 @@ mod gpu;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod page;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod relay;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod textures;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod ui;

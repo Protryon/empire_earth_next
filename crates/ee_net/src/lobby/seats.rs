@@ -13,9 +13,13 @@
 //! A scenario gives each of the room's humans and observers one of its open players (`EEGameState::Create`); more
 //! people refuse it.
 
-use ee_lobby_api::{Id, ProblemCode, SlotKind, SlotPatch, Staging};
+#[cfg(not(target_os = "unknown"))]
+use ee_lobby_api::{Id, ProblemCode};
+use ee_lobby_api::{SlotKind, SlotPatch, Staging};
+#[cfg(not(target_os = "unknown"))]
 use ee_lobby_client::client::{ClientError, LobbyClient};
 
+#[cfg(not(target_os = "unknown"))]
 use super::LobbyProblem;
 
 /// The room's player slots a launch maps to game players (the original lobby's eight).
@@ -74,6 +78,7 @@ impl std::error::Error for SeatError {}
 /// and sent in order. A patch refused as invalid while the room's slots changed under the plan (a player joined the
 /// slot it changes since) is planned once more from the room read again; refused again,
 /// [`LobbyProblem::SeatsChanged`](super::LobbyProblem::SeatsChanged). A refusal with the room unchanged is the server's own.
+#[cfg(not(target_os = "unknown"))]
 pub async fn seat_room(
     client: &LobbyClient,
     game: &Id,
@@ -102,6 +107,7 @@ pub async fn seat_room(
 
 /// Whether someone took or left a slot since `planned` (the patches the plan sent change only kinds, names,
 /// teams and colours of slots nobody holds, or a holder's team and colour).
+#[cfg(not(target_os = "unknown"))]
 fn seats_changed(planned: &[ee_lobby_api::Slot], now: &Staging) -> bool {
     let people = |slots: &mut dyn Iterator<Item = &ee_lobby_api::Slot>| {
         slots.filter_map(|slot| slot.user.as_ref().map(|user| (slot.index, user.id.clone()))).collect::<Vec<_>>()
@@ -110,6 +116,7 @@ fn seats_changed(planned: &[ee_lobby_api::Slot], now: &Staging) -> bool {
 }
 
 /// The slot patches of a seat plan in order; the room after the last (`staging` with none).
+#[cfg(not(target_os = "unknown"))]
 async fn send_patches(
     client: &LobbyClient,
     game: &Id,

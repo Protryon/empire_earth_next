@@ -186,6 +186,7 @@ pub enum Message {
     LoginPasswordChanged(String),
     ToggleRememberPassword,
     SubmitLogin,
+    SubmitGuest,
     OpenCreateAccount,
     RetryInit,
     IgnoreInit(crate::lobby::types::InitWarning),
@@ -253,6 +254,7 @@ pub enum LobbyInternetAction {
     BackToMainMenu,
     RetryInit,
     IgnoreInit(crate::lobby::types::InitWarning),
+    Guest { name: String },
     Login { username: String, password: String, remember_password: bool },
     CreateAccount { username: String, password: String, email: String, month: u8, day: u8, year: u16, newsletter: bool },
     AcceptTou,
@@ -297,7 +299,11 @@ impl Assets {
 
     #[cfg(not(target_os = "unknown"))]
     pub fn load() -> Result<Assets, String> {
-        Ok(Assets { skin: LobbySkinAssets::load()?, fonts: LobbyFonts::installed() })
+        Ok(Self::from_skin(LobbySkinAssets::load()?))
+    }
+
+    pub fn from_skin(skin: LobbySkinAssets) -> Self {
+        Assets { skin, fonts: LobbyFonts::installed() }
     }
 }
 

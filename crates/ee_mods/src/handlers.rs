@@ -193,9 +193,7 @@ impl Scripts {
             for ((_, name), text) in sources.files.iter().filter(|((folder, _), _)| *folder == m.folder) {
                 bytes.extend([name.as_bytes(), &[0xff], text.as_deref().unwrap_or_default(), &[0xff]].concat());
             }
-            for option in &m.options {
-                bytes.extend(format!("{}={}\n", option.key, option.value).into_bytes());
-            }
+            m.append_simulation_settings(&mut bytes);
         }
         bytes
     }

@@ -12,11 +12,14 @@ workspace = true
 crate-type = ["rlib"]
 
 [dependencies]
+serde_json = "1.0.143"
+ee_lobby_api = { path = "../ee_lobby_api" }
+
+[target.'cfg(not(target_os = "unknown"))'.dependencies]
 parking_lot = { version = "0.12", features = ["arc_lock"] }
 ee_base = { path = "../ee_base" }
 ee_net_tcp = { path = "../ee_net_tcp" }
 # relay_host (the lockstep's sockets over the lobby relay) and src/lobby (the Internet lobby service)
-ee_lobby_api = { path = "../ee_lobby_api" }
 ee_lobby_client = { path = "../ee_lobby_client" }
 reqwest = { workspace = true }
 tokio = { workspace = true }
@@ -26,7 +29,6 @@ url = "2.5.9"
 time = "0.3.55"
 # LAN discovery (src/lobby/discovery): the datagram's JSON body; the discovery port shared with address (and on
 # Unix port) reuse, which tokio's own sockets cannot set before binding ("all": `set_reuse_port`)
-serde_json = "1.0.143"
 socket2 = { version = "0.6.5", features = ["all"] }
 # the LAN mode of the lobby service (src/lobby/lan.rs): the host's pocket lobby, in process
 ee_lobby_pocket = { path = "../ee_lobby_pocket" }

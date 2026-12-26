@@ -2,6 +2,9 @@
 //! stay in Rust. Only the game's saved unit IDs are used to address orders.
 use serde::{Deserialize, Serialize};
 
+pub mod catalog;
+pub mod duel;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Request {

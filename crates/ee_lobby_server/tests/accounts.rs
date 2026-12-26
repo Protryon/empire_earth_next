@@ -101,6 +101,7 @@ async fn info_reports_the_configuration() {
             terms_of_use: Some("Be nice.".into()),
             terms_version: Some(3),
             password_reset_by_email: false,
+            guest_login: false,
             lan: None,
         }
     );

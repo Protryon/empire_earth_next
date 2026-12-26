@@ -18,6 +18,8 @@ sha2 = "0.10.9"
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 ee_base = { path = "../ee_base" }
 ee_game = { path = "../ee_game" }
+ee_lobby_api = { path = "../ee_lobby_api" }
+ee_net = { path = "../ee_net" }
 ee_iced = { path = "../ee_iced" }
 iced_core = "0.14.0"
 iced_graphics = "0.14.0"

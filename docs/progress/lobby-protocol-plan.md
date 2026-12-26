@@ -146,7 +146,7 @@ Internet play through one central service, reached only over HTTPS:
   acceptance the server records. No CD keys (no retail compatibility).
 - `POST /v1/session` returns a short-lived access token (bearer, ~15 min) and a refresh token (rotating, ~30 days,
   stored in the user's profile folder; "remember password" stores only the refresh token, never the password).
-- Guest play is an open question for the owner (see below).
+- Guest play is optional on servers advertising `guestLogin` (see the updated decision below).
 
 ### The lobby
 
@@ -263,7 +263,9 @@ Each phase is its own merge, with tests; nothing changes LAN play.
 
 ## The owner's decisions (2026-12-16)
 
-1. **No guest play.** Accounts only.
+1. **Guest play** (updated 2026-12-26). Keep guest sign-in on the hosted lobby. Desktop and browser
+   clients offer **Play as Guest** when `GET /v1/info` advertises `guestLogin`. A guest has a temporary,
+   visibly marked nickname and no refresh token. The standalone server remains account-only.
 2. **Default deployment** (updated 2026-12-25). New installations use `https://play.eenext.workers.dev/`
    for `lobby.server`. Existing URLs and explicit empty strings (LAN only) are preserved.
 3. **Email is required** on every account. SMTP is optional in the server: with it, the server verifies addresses

@@ -24,8 +24,8 @@ mod tagged;
 pub mod validate;
 
 pub use account::{
-    Account, CreateAccount, DeleteAccount, PasswordGrant, RefreshGrant, RequestPasswordReset, ResetPassword, Session,
-    SignIn, UpdateAccount, VerifyEmail,
+    Account, CreateAccount, DeleteAccount, GuestLogin, GuestSession, PasswordGrant, RefreshGrant, RequestPasswordReset,
+    ResetPassword, Session, SignIn, UpdateAccount, VerifyEmail,
 };
 pub use config::{ConfigError, LobbyConfig, LobbySettings};
 pub use event::Event;

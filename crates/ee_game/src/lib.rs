@@ -8,6 +8,7 @@
 
 #[cfg(not(target_os = "unknown"))]
 mod graphics_owner;
+pub mod identity;
 /// The records that several modules share.
 #[cfg(not(target_os = "unknown"))]
 pub mod records;
@@ -173,7 +174,7 @@ pub fn run_aoc(args: &[String]) -> i32 {
 fn install_crash_report() {
     let folders = [ee_base::plat_core::path::native_data_root().ok(), ee_base::plat_core::config::user_folder()];
     let folders: Vec<_> = folders.into_iter().flatten().collect();
-    if ee_game_platform::crash_report::install(gamecpp::entry::ENTRY_COMMIT, &folders).is_none() {
+    if ee_game_platform::crash_report::install(identity::COMMIT, &folders).is_none() {
         eprintln!("no folder for crash reports: none will be written");
     }
 }
@@ -223,14 +224,19 @@ pub mod iced_ui {
     pub mod file_picker;
     pub mod hud;
     pub mod lan_lobby;
+    pub mod lobby_dialogs;
     pub mod lobby_internet;
     pub mod lobby_screens {
+        pub mod backend;
         pub mod browser;
         pub mod chat;
         pub mod fonts;
         pub mod layout;
+        pub mod problem;
+        pub mod protocol;
         pub mod server_details;
         pub mod server_list;
+        pub mod service_backend;
         pub mod skin;
     }
     pub mod lobby_staging;
@@ -262,6 +268,7 @@ pub mod menu {
 #[cfg(target_os = "unknown")]
 pub mod lobby {
     pub mod filters;
+    pub mod game_files;
     pub mod strings;
     pub mod types;
     pub mod lobby_form {

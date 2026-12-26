@@ -13,11 +13,11 @@ use crate::lobby::types::{
     ClientId, FriendStatus, GameWhisper, InternetFriend, InternetFriendAction, PlayerCommand, PlayerOptions, RoomId,
     WhisperTarget,
 };
+use ee_data::player::ComputerEngine;
 use ee_lobby_api::{
     ChatScope, GameMode as ApiMode, GameSettings as ApiSettings, GameStatus as ApiStatus, Id, Presence, ProblemCode,
     SkillLevel, SlotKind as ApiSlotKind, SlotPatch, UserSummary,
 };
-use ee_sim::ai::seat::ComputerEngine;
 
 use super::super::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
 use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, ShareRefusal};
@@ -264,10 +264,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             .games
             .iter()
             .map(|game| {
-                let matches = match (&state.identity, &game.identity) {
-                    (Some(mine), Some(theirs)) => mine == theirs,
-                    _ => true,
-                };
+                let mismatch = state
+                    .identity
+                    .as_ref()
+                    .zip(game.identity.as_ref())
+                    .and_then(|(mine, host)| crate::identity::mismatch(mine, host));
                 wi::LobbyGameRow {
                     id: self.games.number(&game.id),
                     name: game.name.clone(),
@@ -282,7 +283,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     },
                     // the relay round trip (the owner's decision: the ping column measures to the relay)
                     ping_ms: game.relay_rtt_ms.map(|ms| u16::try_from(ms).unwrap_or(u16::MAX)),
-                    join_allowed: matches,
+                    join_allowed: mismatch.is_none(),
+                    mismatch,
                     has_password: game.password_protected,
                     ..Default::default()
                 }
@@ -345,6 +347,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             username: state.account.as_ref().map(|a| a.name.clone()).or(state.remembered.clone()).unwrap_or_default(),
             is_logged_in: state.account.is_some(),
             in_staging: state.staging.is_some(),
+            guest_login: info.is_some_and(|i| i.guest_login),
             tou_text: info.and_then(|i| i.terms_of_use.clone()).unwrap_or_default(),
             account_rules: wi::AccountRules::Lobby,
             rooms,
@@ -392,6 +395,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 }
             }
             A::RetryInit | A::IgnoreInit(_) => self.send(LobbyAction::Retry),
+            A::Guest { name } => {
+                if self.state().server.as_ref().is_some_and(|s| s.info.guest_login) {
+                    self.send(LobbyAction::Guest { name });
+                }
+            }
             A::Login { username, password, remember_password } => {
                 self.send(LobbyAction::SignIn { name: username, password, remember: remember_password })
             }
@@ -813,7 +821,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         let me_number = me.as_ref().map_or(0, |id| client_number(self.users.number(id)));
         let file_transfer = self.file_transfer(staging, me.as_ref(), &state);
         // port: "Lock Difficulty" (game catalog; the lobby has no such option)
+        #[cfg(not(target_os = "unknown"))]
         let mut texts = texts;
+        #[cfg(not(target_os = "unknown"))]
         if texts.lock_difficulty.is_empty() {
             texts.lock_difficulty =
                 ee_base::util::strings::resource_string(ee_base::string_ids::IDS_LOCK_DIFFICULTY as u16)
@@ -829,6 +839,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             is_host: me.as_ref() == Some(&host),
             slots,
             // port: the AIs the host's slot menu offers, each at its difficulties
+            #[cfg(not(target_os = "unknown"))]
             computer_ais: crate::computer_menu::ais(),
             observers,
             settings,

@@ -593,7 +593,12 @@ impl LobbyService {
             LobbyAction::HostLan(_) | LobbyAction::JoinLan(_) if !lan_mode => {
                 refuse(&mut self.notices, kind, LobbyProblem::NotConfigured)
             }
-            LobbyAction::SignIn { .. } | LobbyAction::CreateAccount { .. } | LobbyAction::Resume if lan_mode => {
+            LobbyAction::SignIn { .. }
+            | LobbyAction::Guest { .. }
+            | LobbyAction::CreateAccount { .. }
+            | LobbyAction::Resume
+                if lan_mode =>
+            {
                 refuse(&mut self.notices, kind, LobbyProblem::NotConfigured)
             }
             LobbyAction::HostLan(host) => {
@@ -610,6 +615,15 @@ impl LobbyService {
                 live.end_lan();
                 self.state.clear_session();
                 self.state.set_connection(Connection::SignedOut);
+            }
+            LobbyAction::Guest { name } => {
+                live.new_session(false);
+                self.state.clear_session();
+                self.state.set_connection(Connection::SigningIn);
+                live.run(kind, |client| async move {
+                    let account = client.sign_in_guest(&name).await?;
+                    Ok(Outcome::Session { account, events: client.events() })
+                });
             }
             LobbyAction::SignIn { name, password, remember } => {
                 live.new_session(remember);

@@ -31,7 +31,8 @@ struct Catalog {
 
 #[derive(Clone, Debug)]
 enum Message {
-    Browser(ee_game::iced_ui::lan_lobby::Message),
+    Internet(ee_game::iced_ui::lobby_internet::Message),
+    LobbyDialog(ee_game::iced_ui::lobby_dialogs::Message),
     Staging(ee_game::iced_ui::lobby_staging::Message),
     Settings(ee_game::iced_ui::settings::Message),
     Main(main_menu::Message),
@@ -44,6 +45,7 @@ enum Message {
 }
 
 struct Forms {
+    lobby_button: ee_iced::ButtonSkin,
     main: main_menu::MainMenu,
     single: single_player::SinglePlayer,
     setup: random_map::RandomMap,
@@ -59,6 +61,7 @@ struct Forms {
 pub struct BrowserUi {
     canvas: Canvas,
     screen: ScreenId,
+    settings_return: ScreenId,
     strings: HashMap<u32, String>,
     name: String,
     setup: Setup,
@@ -92,6 +95,7 @@ impl BrowserUi {
         Ok(Self {
             canvas: Canvas::new(target),
             screen: ScreenId::MainMenu,
+            settings_return: ScreenId::MainMenu,
             strings,
             name,
             setup,
@@ -130,6 +134,7 @@ impl BrowserUi {
             let picker_assets = file_picker::Assets::load(&self.db)?;
             let kind = file_picker::FilePickerKind::LoadGame;
             Ok(Forms {
+                lobby_button: theme::load_gold_button_skin()?,
                 pause: pause_menu::PauseMenu::new(
                     pause_menu::Assets::load(&self.db)?,
                     pause_menu::Texts::skirmish(text, false),
@@ -267,9 +272,16 @@ impl BrowserUi {
                     forms.single.set_pointer_rest(elapsed, self.canvas.position);
                     forms.single.view(size).map(Message::Single)
                 }
-                ScreenId::LanLobby => {
-                    self.lobby.as_ref().ok_or("Missing browser")?.browser.view(size).map(Message::Browser)
+                ScreenId::LobbyInternet => {
+                    self.lobby.as_ref().ok_or("Missing lobby")?.internet.view(size).map(Message::Internet)
                 }
+                ScreenId::LobbyDialogs => self
+                    .lobby
+                    .as_ref()
+                    .and_then(|lobby| lobby.dialogs.as_ref())
+                    .ok_or("Missing lobby dialog")?
+                    .view(size)
+                    .map(Message::LobbyDialog),
                 ScreenId::LobbyStaging => {
                     self.lobby.as_ref().ok_or("Missing room")?.room.view(size).map(Message::Staging)
                 }
@@ -352,7 +364,7 @@ impl BrowserUi {
     fn update(&mut self, message: Message) -> Option<Value> {
         let forms = self.forms.as_mut()?;
         let command = match message {
-            Message::Browser(_) | Message::Staging(_) => return self.lobby_message(message),
+            Message::Internet(_) | Message::LobbyDialog(_) | Message::Staging(_) => return self.lobby_message(message),
             Message::Pause(msg) => {
                 let command = forms.pause.update(msg)?;
                 return self.options(command);

@@ -13,12 +13,12 @@ use ee_lobby_api::game::GameListQuery;
 use ee_lobby_api::{
     ChatLine, ChatScope, CreateGame, CreateRoom, Id, Identity, JoinGame, Presence, ProblemCode, UserSummary,
 };
-use ee_net::lobby::{self as service, ActionKind, LobbyProblem, LobbyService, Secret};
+use ee_net::lobby::LobbyService;
+use ee_net::lobby::{self as service, ActionKind, LobbyProblem, Secret};
 use time::OffsetDateTime;
 
-use super::backend::{
-    Chat, Connection, CurrentRoom, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, Server, ShareRefusal,
-};
+use super::backend::LobbyBackend;
+use super::backend::{Chat, Connection, CurrentRoom, LobbyAction, LobbyNotice, LobbyState, Server, ShareRefusal};
 
 /// What the adapter keeps beside the service's state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -148,6 +148,7 @@ pub fn map_action(action: LobbyAction, state: &service::LobbyState, local: &Loca
         LobbyAction::SignIn { name, password, remember } => {
             S::SignIn { name, password: Secret::new(password), remember }
         }
+        LobbyAction::Guest { name } => S::Guest { name },
         LobbyAction::CreateAccount(request) => S::CreateAccount { request, remember: false },
         LobbyAction::SignOut => S::SignOut,
         LobbyAction::RefreshRooms => S::Refresh,
@@ -254,6 +255,11 @@ impl ServiceBackend {
         Self { service, local, state, mapped: None }
     }
 
+    #[cfg(target_os = "unknown")]
+    pub fn service_mut(&mut self) -> &mut LobbyService {
+        &mut self.service
+    }
+
     fn remap(&mut self) {
         let key = (self.service.state().revision, self.local.clone());
         if self.mapped.as_ref() != Some(&key) {
@@ -294,7 +300,7 @@ impl LobbyBackend for ServiceBackend {
             }
             LobbyAction::Ignore { user, ignored: false } => self.local.ignored.retain(|known| known != user),
             LobbyAction::CreateAccount(_) => self.local.creating = true,
-            LobbyAction::SignIn { .. } => self.local.creating = false,
+            LobbyAction::SignIn { .. } | LobbyAction::Guest { .. } => self.local.creating = false,
             LobbyAction::Retry => self.local.unreachable = false,
             _ => {}
         }

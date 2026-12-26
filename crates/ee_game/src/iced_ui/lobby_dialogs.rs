@@ -212,10 +212,13 @@ impl Assets {
         }
     }
 
+    #[cfg(not(target_os = "unknown"))]
     pub fn load() -> Result<Assets, String> {
-        let skin = LobbySkinAssets::load()?;
-        let button = theme::load_gold_button_skin()?;
-        Ok(Assets { skin, button, fonts: LobbyFonts::installed() })
+        Ok(Self::from_skin(LobbySkinAssets::load()?, theme::load_gold_button_skin()?))
+    }
+
+    pub fn from_skin(skin: LobbySkinAssets, button: ButtonSkin) -> Assets {
+        Assets { skin, button, fonts: LobbyFonts::installed() }
     }
 }
 

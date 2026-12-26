@@ -50,6 +50,15 @@ impl LobbyRootScreen {
                 self.login_form.remember_password = !self.login_form.remember_password;
                 Vec::new()
             }
+            Message::SubmitGuest
+                if self.snapshot.guest_login && self.snapshot.connection_status == ConnectionStatus::Connected =>
+            {
+                self.login_form.password.clear();
+                self.login_form.remember_password = false;
+                let name = self.login_form.username.trim().trim_start_matches('~').to_owned();
+                vec![LobbyInternetAction::Guest { name }]
+            }
+            Message::SubmitGuest => Vec::new(),
             Message::SubmitLogin if self.snapshot.connection_status != ConnectionStatus::Connected => Vec::new(),
             Message::SubmitLogin => match validate_login(&self.login_form.username, &self.login_form.password) {
                 Ok(()) => {

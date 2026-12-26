@@ -57,6 +57,7 @@ async fn info(State(state): State<AppState>) -> Json<ServerInfo> {
         terms_of_use: config.terms.as_ref().map(|terms| terms.text.clone()),
         terms_version: config.terms.as_ref().map(|terms| terms.version),
         password_reset_by_email: state.mailer.is_some(),
+        guest_login: false,
         lan: None,
     })
 }

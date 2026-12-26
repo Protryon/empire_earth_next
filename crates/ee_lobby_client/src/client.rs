@@ -82,13 +82,7 @@ struct Tokens {
     lan: Option<LanMember>,
 }
 
-/// Who a LAN session stands for ([`LobbyClient::lan_join`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LanMember {
-    pub id: Id,
-    pub name: String,
-    pub game_id: Id,
-}
+pub use ee_lobby_api::lan::LanMember;
 
 impl fmt::Debug for Tokens {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -254,6 +248,20 @@ impl LobbyClient {
         let call = Call::new(Method::POST, self.url(&["session"])).anonymous().json(&grant)?;
         let session: Session = self.json(call).await?;
         Ok(self.store(session))
+    }
+
+    /// `POST /v1/guests` on servers that advertise temporary guest play.
+    pub async fn sign_in_guest(&self, name: &str) -> Result<Account, ClientError> {
+        let grant = ee_lobby_api::GuestLogin { name: name.to_owned() };
+        let call = Call::new(Method::POST, self.url(&["guests"])).anonymous().json(&grant)?;
+        let session: ee_lobby_api::GuestSession = self.json(call).await?;
+        *self.tokens() = Tokens {
+            access: Some(session.access_token),
+            expires: Some(Instant::now() + Duration::from_secs(session.expires_in.into())),
+            account: Some(session.account.clone()),
+            ..Tokens::default()
+        };
+        Ok(session.account)
     }
 
     /// `POST /v1/lan/join` (a pocket lobby only): joins the LAN game's lobby by name, with the game's password if it

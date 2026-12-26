@@ -10,10 +10,13 @@ const call = (user, method, path, data, headers = {}) => exports.default.fetch(r
     body:data ? JSON.stringify(data) : undefined,
 });
 
-async function guest(name) {
-    const r = await call(null, "POST", "guests", {name});
+async function player(name) {
+    const r = await call(null, "POST", "accounts", {
+        name, email:name + "@example.invalid", password:"test-password-02", acceptTermsVersion:0,
+    });
     expect(r.status).toBe(201);
-    return r.json();
+    const {accessToken,account} = await r.json();
+    return {...account, accessToken};
 }
 
 async function expectCode(response, status, code) {
@@ -51,6 +54,24 @@ async function stream(person, last) {
 }
 
 describe("Desktop v1 contract", () => {
+    it("advertises guest play, marks names and never issues a renewable guest session", async () => {
+        expect(await (await call(null,"GET","info")).json()).toMatchObject({guestLogin:true});
+        const guest = await (await call(null,"POST","guests",{name:"GuestOne"})).json();
+        expect(guest.account.name).toEqual("~GuestOne");
+        expect(guest.refreshToken).toBeUndefined();
+        expect((await call(guest,"GET","games")).status).toBe(200);
+        await expectCode(call(guest,"GET","accounts/me"),403,"forbidden");
+        expect((await call(guest,"DELETE","session")).status).toBe(204);
+        await expectCode(call(guest,"GET","games"),401,"unauthorized");
+        const unnamed = await (await call(null,"POST","guests",{name:""})).json();
+        expect(unnamed.account.name).toMatch(/^~Guest.+/);
+        await runInDurableObject(env.LOBBY.getByName("v1"), async instance => {
+            instance.db.exec("UPDATE people SET seen=0 WHERE id=?", unnamed.account.id);
+        });
+        await runDurableObjectAlarm(env.LOBBY.getByName("v1"));
+        await expectCode(call(unnamed,"GET","games"),401,"unauthorized");
+    });
+
     it("scopes access tokens, refreshes once, and rejects a stale credential", async () => {
         const input = {name:"Blue", password:"room-test-01", email:"blue@example.org", acceptTermsVersion:0};
         await expectCode(call(null,"GET","games"),401,"unauthorized");
@@ -67,7 +88,7 @@ describe("Desktop v1 contract", () => {
     });
 
     it("keeps private staging and tickets scoped to their recipients, including event replay", async () => {
-        const a = await guest("Host"), b = await guest("Guest"), c = await guest("Viewer");
+        const a = await player("Host"), b = await player("Guest"), c = await player("Viewer");
         const watch = await stream(c);
         const first = await (await call(a,"POST","games",create)).json();
         const path = "games/" + first.game.id;
@@ -77,6 +98,7 @@ describe("Desktop v1 contract", () => {
         await expectCode(call(c,"GET",path),403,"forbidden");
         await expectCode(call(c,"PATCH",path + "/slots/1",{team:3}),403,"forbidden");
         await expectCode(call(b,"POST",path + "/players",{identity:{build:"other",data:"same"}}),403,"identity_mismatch");
+        await expectCode(call(b,"POST",path + "/players",{identity:{...identity,mods:"other"}}),403,"mods_mismatch");
         const events = await stream(b);
         expect((await call(b,"POST",path + "/players",{identity})).ok).toBe(true);
         await expectCode(call(b,"POST",path + "/launch"),403,"forbidden");
@@ -98,8 +120,8 @@ describe("Desktop v1 contract", () => {
         await expectCode(call(null,"GET",path + "/relay?ticket=" + launch.ticket,null,{Upgrade:"websocket"}),401,"unauthorized");
     });
 
-    it("evicts abandoned seats, preserves an active stream, and removes guest identities", async () => {
-        const a = await guest("Alive"), b = await guest("Gone");
+    it("evicts abandoned seats, preserves an active stream and keeps real accounts", async () => {
+        const a = await player("Alive"), b = await player("Gone");
         const streamA = await stream(a);
         const first = await (await call(a,"POST","games",create)).json();
         const path = "games/" + first.game.id;
@@ -108,12 +130,13 @@ describe("Desktop v1 contract", () => {
         await runInDurableObject(lobby, async instance => { instance.db.exec("UPDATE people SET seen=0"); });
         await runDurableObjectAlarm(lobby);
         expect((await (await call(a,"GET",path)).json()).game.players).toBe(1);
-        await expectCode(call(b,"GET","games"),401,"unauthorized");
+        expect((await call(b,"GET","accounts/me")).status).toBe(200);
+        await expectCode(call(b,"GET",path),403,"forbidden");
         await streamA.close();
     });
 
     it("rejects another player's upload, mismatched hashes and malformed JSON", async () => {
-        const a = await guest("Alpha"), b = await guest("Bravo");
+        const a = await player("Alpha"), b = await player("Bravo");
         const game = await (await call(a,"POST","games",create)).json();
         const path = "files/" + "0".repeat(64) + "?gameId=" + game.game.id;
         await expectCode(call(b,"PUT",path,{}),403,"forbidden");

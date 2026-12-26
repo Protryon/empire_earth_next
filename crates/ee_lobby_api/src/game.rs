@@ -13,11 +13,11 @@ use crate::{Id, ProblemCode, Sha256};
 /// What must match between host and joiners (MODERNIZATION_PLAN G7/G8, H7).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 pub struct Identity {
-    /// The build's commit.
+    /// The crate version and the build's commit.
     pub build: String,
     /// The data identity (db, rules, AI scripts).
     pub data: String,
-    /// The active mod set's hash (once mod packages exist).
+    /// The active simulation mods, their configuration and simulation content, as a checksum.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub mods: Option<String>,

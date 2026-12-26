@@ -128,6 +128,9 @@ pub enum LobbyAction {
         password: String,
         remember: bool,
     },
+    Guest {
+        name: String,
+    },
     /// The form's account, its terms version accepted.
     CreateAccount(CreateAccount),
     SignOut,
@@ -206,6 +209,7 @@ impl std::fmt::Debug for LobbyAction {
             }
             Self::HostGame(game) => f.debug_tuple("HostGame").field(game).finish(),
             Self::Retry => f.write_str("Retry"),
+            Self::Guest { name } => f.debug_struct("Guest").field("name", name).finish(),
             Self::SignOut => f.write_str("SignOut"),
             Self::RefreshRooms => f.write_str("RefreshRooms"),
             Self::SendChat(text) => f.debug_tuple("SendChat").field(text).finish(),

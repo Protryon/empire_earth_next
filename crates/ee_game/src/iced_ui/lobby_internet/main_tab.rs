@@ -297,9 +297,14 @@ impl<'a> InternetLobbyView<'a> {
                 container(self.screen.label(&game.starting_epoch, LobbyFontId::Default, sy, Color::WHITE))
                     .width(Length::Fixed(150.0 * sx))
                     .clip(true),
-                container(self.screen.label(&game.map_type, LobbyFontId::Default, sy, Color::WHITE))
-                    .width(Length::Fixed(150.0 * sx))
-                    .clip(true),
+                container(self.screen.label(
+                    game.mismatch.map_or(game.map_type.as_str(), |reason| t.mismatch_label(reason)),
+                    LobbyFontId::Default,
+                    sy,
+                    Color::WHITE
+                ))
+                .width(Length::Fixed(150.0 * sx))
+                .clip(true),
                 container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
                     .width(Length::Fixed(lan.col_players_w * sx))
                     .clip(true),

@@ -42,6 +42,10 @@ pub struct Texts {
     pub getting_started_desc: String,
     /// `MOTDCtrl.Title`, `LobbyGlobal.News`
     pub announcements: String,
+    pub play_as_guest: String,
+    pub build_differs: String,
+    pub data_differ: String,
+    pub mods_differ: String,
     pub news: String,
     /// `CreateAccountCtrl.Title`, `.ReEnterPassword`, `.Email`, `.Birthdate`, `.Month`, `.Day`, `.Year`,
     /// `.Newsletter`, `.Create`
@@ -172,6 +176,10 @@ impl Texts {
             ignore_warning: get("InitFailedCtrl", "Ignore"),
             getting_started_desc: get("GettingStartedCtrl", "DescText"),
             announcements: get("MOTDCtrl", "Title"),
+            play_as_guest: get("Service", "GuestLogin"),
+            build_differs: get("Service", "BuildDiffers"),
+            data_differ: get("Service", "DataDiffer"),
+            mods_differ: get("Service", "ModsDiffer"),
             news: get("LobbyGlobal", "News"),
             create_title: get("CreateAccountCtrl", "Title"),
             reenter_password: get("CreateAccountCtrl", "ReEnterPassword"),
@@ -281,6 +289,15 @@ impl Texts {
     }
 
     /// A game's state.
+    pub(super) fn mismatch_label(&self, reason: crate::identity::Mismatch) -> &str {
+        use crate::identity::Mismatch;
+        match reason {
+            Mismatch::Build => &self.build_differs,
+            Mismatch::Data => &self.data_differ,
+            Mismatch::Mods => &self.mods_differ,
+        }
+    }
+
     pub fn game_status(&self, status: GameStatus) -> &str {
         match status {
             GameStatus::Open => &self.status_open,

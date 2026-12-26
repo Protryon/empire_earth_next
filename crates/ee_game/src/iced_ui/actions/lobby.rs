@@ -22,6 +22,7 @@ impl LobbyAction {
                     | lobby_internet::Action::OpenOptions
                     | lobby_internet::Action::BackToMainMenu
                     | lobby_internet::Action::Login { .. }
+                    | lobby_internet::Action::Guest { .. }
                     | lobby_internet::Action::CreateAccount { .. }
                     | lobby_internet::Action::AcceptTou
                     | lobby_internet::Action::DeclineTou

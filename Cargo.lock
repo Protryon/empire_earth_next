@@ -1595,6 +1595,8 @@ dependencies = [
  "ee_game",
  "ee_hud",
  "ee_iced",
+ "ee_lobby_api",
+ "ee_net",
  "ee_web_api",
  "iced_core",
  "iced_graphics",
@@ -1616,6 +1618,8 @@ name = "ee_web_api"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -5757,6 +5761,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdb87b95ec50ddfa440816d227a17b2ccbdda963a316a727fda0fc4334f7d134"
 dependencies = [
  "deranged",
+ "js-sys",
  "num-conv",
  "powerfmt",
  "serde_core",

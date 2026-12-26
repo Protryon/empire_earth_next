@@ -114,7 +114,7 @@ fn the_document_is_openapi_3_2_with_every_operation() {
         .values()
         .map(|item| item.as_object().unwrap().keys().filter(|key| key.as_str() != "parameters").count())
         .sum();
-    assert_eq!(operations, 43);
+    assert_eq!(operations, 44);
     // every operation is either public or behind the bearer scheme (the default)
     for item in derived["paths"].as_object().unwrap().values() {
         for (_, operation) in item.as_object().unwrap() {

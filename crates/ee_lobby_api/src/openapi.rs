@@ -16,9 +16,10 @@ use utoipa::{Modify, OpenApi, PartialSchema, ToSchema};
 pub const VERSION: &str = "0.1.0-draft";
 
 /// The operations that need no bearer token (`security: []`).
-pub const PUBLIC_OPERATIONS: [&str; 8] = [
+pub const PUBLIC_OPERATIONS: [&str; 9] = [
     "getInfo",
     "createAccount",
+    "signInGuest",
     "signIn",
     "verifyEmail",
     "requestPasswordReset",
@@ -122,6 +123,7 @@ impl Modify for Finish {
     paths(
         operations::get_info,
         operations::create_account,
+        operations::sign_in_guest,
         operations::get_me,
         operations::update_me,
         operations::delete_me,
@@ -187,8 +189,8 @@ struct ApiDoc;
 mod operations {
     use super::{FileBytes, WebSocketUpgrade};
     use crate::account::{
-        Account, CreateAccount, DeleteAccount, RequestPasswordReset, ResetPassword, Session, SignIn, UpdateAccount,
-        VerifyEmail,
+        Account, CreateAccount, DeleteAccount, GuestLogin, GuestSession, RequestPasswordReset, ResetPassword, Session,
+        SignIn, UpdateAccount, VerifyEmail,
     };
     use crate::event::Event;
     use crate::game::{
@@ -214,6 +216,16 @@ mod operations {
             (status = 422, response = Problem),
             (status = 429, response = Problem)))]
     fn create_account() {}
+
+    #[utoipa::path(post, path = "/v1/guests", tag = "accounts", operation_id = "signInGuest",
+        summary = "Sign in temporarily on a server advertising guestLogin. A blank name requests a nickname.",
+        request_body = GuestLogin,
+        responses(
+            (status = 201, description = "Temporary identity and access token. No refresh token.", body = GuestSession),
+            (status = 409, response = Problem),
+            (status = 422, response = Problem),
+            (status = 429, response = Problem)))]
+    fn sign_in_guest() {}
 
     #[utoipa::path(get, path = "/v1/accounts/me", tag = "accounts", operation_id = "getMe",
         responses(

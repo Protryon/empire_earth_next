@@ -74,14 +74,18 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 
 ## Play another browser
 
-Open [the hosted client](https://play.eenext.workers.dev/) in two browsers. Choose **Multiplayer** and
-enter your player names. One player hosts a game. The host and game names appear in the public list
+Open [the hosted client](https://play.eenext.workers.dev/) in two browsers. Choose **Multiplayer**.
+Select **Play as Guest** for a temporary name. Enter a nickname first or leave the username blank
+to get one automatically. Guest names start with `~`. You can also create an account or log in.
+One player chooses **Host Game**. The host and game names appear in the public list
 even for password-protected games. Share any password privately. The second player selects the game,
 joins and clicks **Ready**. The host then clicks **Start Game**.
 
 Both the game list and the staging room use the desktop Iced screens. The host can change the map
 and starting epoch. Changing either clears the guest's ready flag. There are 60 two-human starts.
-The relay orders both players' commands and compares their simulation checksums every six ticks.
+Both players run the same Rust simulation. They compare simulation checksums, tick numbers and
+input counts before processing each six-tick turn in host-then-joiner order. The binary relay
+forwards these messages unchanged.
 F3 pauses or resumes both players. Quitting or disconnecting ends the session. To concede, use
 **Resign**. These matches have no saves or reconnect.
 
@@ -97,12 +101,19 @@ lobby:
   server: "https://play.eenext.workers.dev/"
 ```
 
-Use **Multiplayer** to create an account or sign in. There is no email delivery or password reset by email.
-An empty `server` keeps LAN-only play. Self-hosted lobbies are still supported. Desktop games require
-matching builds, data and mods. This initial rollout keeps existing browser rooms separate.
+Use **Multiplayer** to play as a guest, create an account or sign in. **Remember Password** stores a
+rotating refresh token for accounts only. Guests receive no refresh token. Signing out removes a
+guest's temporary identity. The hosted service does not send verification or password reset emails.
+An empty `server` keeps LAN-only play. Self-hosted lobbies are supported.
+
+Desktop and browser clients use the same `/v1` accounts, lobby, event stream and WebSocket relay.
+The game list checks crate version, Git commit, simulation content and active simulation mods
+including their settings. The browser checks its two-player openings and simulation packs.
+Texture quality does not affect this data check. A standard native game and a browser duel
+currently have different match formats.
 
 For a local server on port 8795, run `cargo test --locked -p ee_lobby_edge --test desktop -- --ignored`.
-The test runs two desktop clients through accounts, SSE, private staging, scenario transfer,
+The tests run desktop clients through account and guest sign-in, SSE, private staging, scenario transfer,
 launch, both binary relay channels, ticket reuse, disconnect and cleanup. It only connects to loopback.
 
 For local multiplayer, use Wrangler in place of `client.py serve` after building the client.
