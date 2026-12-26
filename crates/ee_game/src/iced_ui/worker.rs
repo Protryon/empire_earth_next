@@ -16,6 +16,9 @@ pub(crate) use dialogs::diplomacy::resolve as diplomacy;
 pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool) -> ee_web_sim::Interface {
     use crate::hud::main_game::{next_hidden_mode, HiddenUnits};
     let mut hidden = HiddenUnits::default();
+    let mut map = crate::rts::minimap::WorkingMap::default();
+    let mut map_tick = None;
+    let mut pixels = Vec::new();
     let mut forms = dialogs::Forms::default();
     let mut form: Option<FormKey> = None;
     Box::new(move |session, seat, input| {
@@ -40,6 +43,28 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool
             let (command, notice) = forms.tick(command, seat, world);
             let mut shown = present(key, first, &q, world)?;
             shown.notice = notice;
+            // The standalone driver has no persistent published viewer,
+            // so read that viewer's layers only inside this presentation.
+            if map_tick != Some(q.map_tick) {
+                use super::hud::remote::map::Image;
+                use crate::hud::mini_map::{bounds, entries};
+                let extent = crate::ui_runtime::uit_direct::map_extent(world);
+                if extent.width != 0 && extent.height != 0 {
+                    let layers = map.sample(extent, world);
+                    let current = layers.pixels.composite_rgba();
+                    if pixels != current {
+                        pixels = current;
+                        let rect = bounds(extent, &layers.map_to_pixel);
+                        shown.map = Some(Image {
+                            map_to_pixel: entries(&layers.map_to_pixel),
+                            pixel_to_map: entries(&layers.pixel_to_map),
+                            bounds: [rect.left, rect.top, rect.right, rect.bottom],
+                            runs: Image::pack(&pixels),
+                        });
+                    }
+                }
+                map_tick = Some(q.map_tick);
+            }
             shown.dialog = command.and_then(|command| forms.process(command, seat, online, &cell.camera, world));
             if q.toggle_hidden {
                 let (mode, id) = next_hidden_mode(hidden);

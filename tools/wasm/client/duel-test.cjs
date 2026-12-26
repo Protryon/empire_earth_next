@@ -67,14 +67,31 @@ async function main(url, out) {
             const {interface: form, error} = JSON.parse(reply);
             if (error) throw Error(error);
             return {units:form.units, commands:Object.values(form.targets), text:form.snapshot.controls.map(c=>c.text),
-                hidden:form.hidden_mode, alpha:Object.values(form.opacity)};
+                hidden:form.hidden_mode, alpha:Object.values(form.opacity), map:form.map};
         }, {selected,toggle_hidden});
         const concealed = await ui([start[0].mine[0].id]);
+        // Look up the citizens in the actual desktop minimap, using its
+        // projection. The guest must see their own color and fog at the host.
+        const {runs,map_to_pixel,pixel_to_map} = concealed.map;
+        const pixels = runs.flatMap(n=>Array(1+(n>>>24)).fill(n&0xffffff));
+        assert.equal(pixels.length,128*128);
+        const apply = ([a,b,c,d,e,f],[x,y])=>[x*a+y*b+c,x*d+y*e+f];
+        const region = player => {
+            const at = player.mine[0].pos;
+            const pixel = apply(map_to_pixel,at);
+            const world = apply(pixel_to_map,pixel);
+            assert.ok(Math.hypot(world[0]-at[0],world[1]-at[1]) < 0.001);
+            const [x,y] = pixel.map(Math.floor);
+            return [-1,0,1].flatMap(d=>pixels.slice((y+d)*128+x-1,(y+d)*128+x+2));
+        };
+        assert.ok(region(start[0]).every(c=>c===0));
+        assert.ok(region(start[1]).some(c=>c!==0));
         assert.deepEqual(concealed.units, []);
         assert.deepEqual(concealed.commands, []);
         assert.ok(!concealed.text.includes("Citizen"));
         const selected = start[1].mine.slice(0,2).map(a=>a.id);
         const citizens = await ui(selected);
+        assert.equal(citizens.map,null,"Unchanged minimap sent twice");
         assert.deepEqual(citizens.units, selected);
         assert.ok(citizens.commands.some(c => c.Research === 1028));
         const seeThrough = await ui(selected,true);

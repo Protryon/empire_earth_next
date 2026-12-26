@@ -155,6 +155,7 @@ impl NativeSession {
             let game = world.game_options.fields;
             let lobby = world.lobby_options.fields;
             let mut local = rts;
+            local.map = world.map().and_then(|map| map.key());
             local.players = std::array::from_fn(|i| world.player_key(PlayerId::from_index(i)?));
             local.num_players = world.players().count() as u32;
             let mut header = fields;

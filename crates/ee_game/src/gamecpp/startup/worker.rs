@@ -78,12 +78,10 @@ fn configure(world: &mut World, start: &NewGame) -> Result<(), String> {
     Ok(())
 }
 
-fn generate(
-    session: &ee_sim::world::game_hooks::GameSession,
-    cell: &'static WorldCell,
-    start: &NewGame,
-    w: &mut World,
-) -> Result<World, String> {
+// The desktop HUD reads the live media, strings, and form tables even
+// when the simulation is restored directly from a checkpoint. Set these
+// up once for both paths, before choosing whether to generate a map.
+fn initialize(session: &ee_sim::world::game_hooks::GameSession, cell: &'static WorldCell, w: &mut World) {
     let mut shutdown = Shutdown::default();
     let shared = w.shared.clone();
     preferences::load_g_prefs(cell, &shared.graphic_effects, w);
@@ -92,6 +90,9 @@ fn generate(
     load_database(cell, &shared, &mut text, &mut shutdown, w);
     let generators = create_game_objects(cell, session, &mut text, &mut shutdown, w);
     app_direct_ops::new_user_interface(cell, generators, &shared);
+}
+fn generate(cell: &'static WorldCell, start: &NewGame, w: &mut World) -> Result<World, String> {
+    let shared = w.shared.clone();
     let physics = crate::physics::new_physics(cell, w);
     cell.install_physics(&physics);
     w.publish_clock();
@@ -210,6 +211,7 @@ pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: 
     let (volume, directory) = ee_base::fs::spec::current_startup_paths();
     ee_base::ustring::set_startup_paths(volume, directory);
     let (cell, session) = crate::init_with_owner(|line| eprintln!("{line}"));
+    cell.command(|w| initialize(&session, cell, w));
     Game::start(
         &root.join("Data"),
         crate::cp_engine::ais(),
@@ -219,7 +221,7 @@ pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: 
         score_report(start),
         || {
             let start = start.ok_or("This older save does not contain a compatible world.")?;
-            cell.command(|w| generate(&session, cell, start, w))
+            cell.command(|w| generate(cell, start, w))
         },
         ee_web_sim::Host {
             interface: crate::iced_ui::worker::interface(cell, seat.is_some()),

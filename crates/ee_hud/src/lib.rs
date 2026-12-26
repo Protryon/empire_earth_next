@@ -7,6 +7,7 @@ pub mod cargo;
 pub mod cycle;
 #[cfg(feature = "world")]
 pub mod economy;
+pub mod minimap;
 pub mod panel;
 #[cfg(feature = "world")]
 pub mod shortcuts;

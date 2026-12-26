@@ -427,7 +427,7 @@ impl View {
                     report = format!(
                         "crossplay {} {} {} {}\n",
                         u8::from(self.paused),
-                        game.hud(),
+                        game.match_state(),
                         controls,
                         u8::from(self.ended)
                     );

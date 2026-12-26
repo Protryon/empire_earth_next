@@ -132,6 +132,21 @@ impl WorkingMap {
         &self.layers
     }
 
+    /// An unpublished game does not collect map changes between ticks.
+    /// Use the live terrain, sight, palette, unit and building passes with
+    /// its temporary viewer. Keep the static terrain across reads.
+    #[cfg(not(test))]
+    pub(crate) fn sample(&mut self, extent: MapExtent, world: &ee_sim::World) -> &EeAppMiniMap {
+        if !self.placed {
+            let MapExtent { width, height, size } = extent;
+            self.apply(Change::Extent { width, height, size }, world);
+            self.apply(Change::Terrain(None), world);
+        }
+        crate::gamecpp::minimap::redraw_layers(&mut self.layers, world);
+        crate::gamecpp::minimap::settle(&mut self.layers, world);
+        &self.layers
+    }
+
     /// Bring the map up to date with `world` and publish it if it looks different.
     pub(crate) fn draw(&mut self, published: &Published, world: &mut ee_sim::World) {
         published.pending.store(false, Ordering::Release);

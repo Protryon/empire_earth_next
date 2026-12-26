@@ -557,7 +557,7 @@ function drawHud(now) {
 }
 
 function refresh() {
-    state = JSON.parse(driver.hud());
+    state = JSON.parse(driver.match_state());
     needsHud = false;
     canvas.dataset.state = JSON.stringify(state);
     if (lobby.playing) {
@@ -565,7 +565,7 @@ function refresh() {
         canvas.dataset.match = JSON.stringify({pt, checksum, inputs, local, result});
     }
     panelDirty = true;
-    canvas.classList.toggle("target", Boolean(state.mode));
+    canvas.classList.toggle("target", Boolean(state.intent));
     const notice = driver.notice();
     if (notice) notify(notice);
     const sound = driver.sound();

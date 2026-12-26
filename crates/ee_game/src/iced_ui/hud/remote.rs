@@ -5,7 +5,7 @@ use super::{Action, Behavior, Control, HudScreen, IdleUnit, MainGameEvent, Snaps
 use crate::hud::types::ClockMode;
 use crate::iced_ui::{chat_log, hud};
 use ee_hud::panel::Command;
-use ee_iced::hud_widgets::MinimapButton;
+pub(crate) mod map;
 use ee_play::game::{Game, Modifiers};
 use iced_core::Size;
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Query {
+    pub map_tick: u32,
     pub selected: Vec<u32>,
     pub marked: Vec<u32>,
     pub size: [f32; 2],
@@ -47,6 +48,7 @@ pub enum Target {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Presentation {
+    pub map: Option<map::Image>,
     pub snapshot: Snapshot,
     pub targets: BTreeMap<Control, Target>,
     pub units: Vec<u32>,
@@ -93,6 +95,7 @@ impl FrameRate {
 
 pub struct Session {
     pub screen: HudScreen,
+    map: map::Map,
     units: Vec<u32>,
     marked: Vec<u32>,
     targets: BTreeMap<Control, Target>,
@@ -112,6 +115,7 @@ pub struct Session {
 impl Session {
     pub fn new(assets: hud::Assets) -> Self {
         Self {
+            map: Default::default(),
             screen: HudScreen::new(assets, Snapshot::default()),
             units: Vec::new(),
             marked: Vec::new(),
@@ -131,6 +135,7 @@ impl Session {
     }
 
     pub fn reset(&mut self) {
+        self.map = Default::default();
         self.chat.clear();
         self.history.clear();
         self.selection.clear();
@@ -205,6 +210,7 @@ impl Session {
             self.marked.clear();
         }
         let query = Query {
+            map_tick: game.frame.pt / 8,
             selected: game.selected.clone(),
             marked: self.marked.clone(),
             size: [size.width, size.height],
@@ -236,6 +242,9 @@ impl Session {
 
     pub fn present(&mut self, game: &mut Game, dialogs: &mut super::dialogs::View, mut shown: Presentation) -> bool {
         self.pending = false;
+        if let Some(image) = shown.map.take() {
+            self.map.replace(image);
+        }
         if let Some(change) = shown.dialog.take() {
             dialogs.receive(change, game);
         }
@@ -256,13 +265,7 @@ impl Session {
         self.selection.clone_from(&last.selected);
         self.units = shown.units;
         self.targets = shown.targets;
-        // The camera and its renderer live in this process. Supply the same
-        // minimap slot as the desktop renderer without moving pixels over IPC.
-        use ee_play::hud::MINI;
-        let p = game.viewport();
-        let lines = std::array::from_fn(|i| [p[2 * i], p[2 * i + 1], p[(2 * i + 2) % 8], p[(2 * i + 3) % 8]]);
-        shown.snapshot.minimap =
-            super::MinimapSnapshot::from_gpu_readback(MINI as u32, MINI as u32, game.minimap(), lines, false);
+        shown.snapshot.minimap = self.map.snapshot(game);
         self.screen.set_snapshot(shown.snapshot);
         true
     }
@@ -462,9 +465,7 @@ impl Session {
                     game.action("cancel-current", id, plain)
                 }
             }
-            Action::Minimap { event, .. } => {
-                game.mini(event.u, event.v, event.button == MinimapButton::Right, event.shift)
-            }
+            Action::Minimap { event, .. } => self.map.target(game, event),
             Action::UnitIconClick(click) => {
                 let Some(&id) = self.units.get(click.slot) else { return };
                 if game.frame.cargo.iter().any(|p| p.actor.id == id && game.selected.as_slice() == [p.carrier]) {

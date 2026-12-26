@@ -44,17 +44,6 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn mini(&mut self, x: f32, y: f32, order: bool, shift: bool) {
-        let p = self.from_mini([x, y]);
-        if order {
-            self.context(p, None, Modifiers { shift, ctrl: false })
-        } else {
-            self.follow = None;
-            self.camera.jump(&self.terrain, p);
-            self.dirty = true;
-        }
-    }
-
     pub fn new(assets: Assets) -> Self {
         Self {
             assets: std::rc::Rc::new(assets),

@@ -139,7 +139,7 @@ async function main(url, out, ...args) {
         assert.equal((await iced.control(page, "stop")).key, "P");
         assert.equal((await iced.control(page, "garrison")).key, "G");
         await press("KeyG");
-        await iced.match(page, "mode", "Choose a building to add citizens");
+        await iced.match(page, "intent", "^garrison$");
         await press("Escape");
         await press("Control+1");
         await iced.match(page, "groups.1", "^1$");
@@ -152,7 +152,7 @@ async function main(url, out, ...args) {
         assert.ok(!controls.some(b => b.action === "tech" && [1025,1053].includes(b.value)));
         assert.equal((await iced.control(page, "tech", 1028)).counts, true);
         await press("KeyE");
-        await iced.match(page, "mode", "Place House");
+        await iced.match(page, "intent", "^place$");
         // Place next to the initial citizen.
         await target(-61, -70);
         await iced.match(page, "player.resources.1", "^" + (wood - 50) + "$");

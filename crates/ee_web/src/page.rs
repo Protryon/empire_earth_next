@@ -67,8 +67,8 @@ impl Client {
     pub fn stats(&self) -> Vec<u32> {
         self.textures.stats().into()
     }
-    pub fn hud(&self) -> String {
-        self.game.hud()
+    pub fn match_state(&self) -> String {
+        self.game.match_state()
     }
     pub fn notice(&mut self) -> String {
         std::mem::take(&mut self.game.notice)
@@ -119,10 +119,6 @@ impl Client {
         self.game.camera.turn(radians);
         self.game.dirty = true;
     }
-    pub fn mini(&mut self, x: f32, y: f32, order: bool, shift: bool) {
-        self.game.mini(x, y, order, shift);
-    }
-
     pub fn draw(&mut self, seconds: f32) -> Result<bool, JsValue> {
         if self.game.terrain.side == 0 {
             return Ok(false);

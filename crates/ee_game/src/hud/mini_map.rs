@@ -3,14 +3,7 @@
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_render::view::minimap::MapExtent;
 
-/// `GETransformation::Apply(GE2DPoint)` over the matrix's six 2D entries (m00, m01, m03, m10, m11, m13).
-pub(crate) fn apply(m: &[f32; 6], p: [f32; 2]) -> [f32; 2] {
-    [p[1] * m[1] + p[0] * m[0] + m[2], p[0] * m[3] + p[1] * m[4] + m[5]]
-}
-
-fn edges([c0, c1, c2, c3]: [[f32; 2]; 4]) -> [[[f32; 2]; 2]; 4] {
-    [[c0, c2], [c2, c3], [c3, c1], [c1, c0]]
-}
+pub(crate) use ee_hud::minimap::apply;
 
 pub(crate) fn signal_point(
     map_to_pixel: &GeTransformation,
@@ -37,8 +30,7 @@ pub(crate) fn camera_outline(
     rect_w: f32,
     rect_h: f32,
 ) -> [[f32; 4]; 4] {
-    let [inv_w, inv_h] = fractional_scale(window_w, window_h, rect_w, rect_h);
-    edges(corners.map(|[x, y]| [x * inv_w, y * inv_h])).map(|[[x0, y0], [x1, y1]]| [x0, y0, x1, y1])
+    ee_hud::minimap::outline(corners, fractional_scale(window_w, window_h, rect_w, rect_h))
 }
 
 /// The six entries of a transformation that [`apply`] uses.
