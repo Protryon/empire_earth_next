@@ -1,4 +1,5 @@
 """Check attribution when plans stall, buildings get lost or a different store opens first."""
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -55,10 +56,24 @@ class Forage(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         list(f.checked_lines(control, replay, 2))
-            (replay / "game.log").write_text(self.build + "\n")
-            (replay / "ticks").write_bytes(b"213")
-            with self.assertRaises(ValueError):
-                list(f.checked_lines(control, replay, 2))
+
+    def test_a_second_comparison_reads_new_ticks_even_with_the_same_timestamp(self):
+        with TemporaryDirectory() as folder:
+            control, replay = (Path(folder) / k for k in ("base", "watch"))
+            ticks = b"123" * 30000
+            for p in (control, replay):
+                p.mkdir()
+                (p / "game.log").write_text(self.build + "\n")
+                (p / "ticks").write_bytes(ticks)
+            self.assertEqual(list(f.checked_lines(control, replay, 2)), [self.build + "\n"])
+            path = replay / "ticks"
+            before = path.stat()
+            for changed in (ticks[:-1] + b"1", ticks[:-1], ticks + b"4"):
+                with self.subTest(size=len(changed)):
+                    path.write_bytes(changed)
+                    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    with self.assertRaisesRegex(ValueError, "observer changed simulation ticks"):
+                        list(f.checked_lines(control, replay, 2))
 
 
 if __name__ == "__main__":
