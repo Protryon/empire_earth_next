@@ -42,7 +42,7 @@ impl Controls {
         }
     }
 
-    fn mods(&self) -> Modifiers {
+    pub(super) fn mods(&self) -> Modifiers {
         Modifiers { shift: self.modifiers.shift(), ctrl: self.modifiers.control() }
     }
 

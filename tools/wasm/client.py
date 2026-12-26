@@ -259,7 +259,7 @@ def main():
         if args.exe:
             compare_defaults(sim.prepare(args.data, "web-client"), args.exe.resolve(strict=True))
         tests = [("worker", []), ("duel", []), ("network", []), ("controls", []), ("commands", []),
-                 ("age", []), ("civilization", []), ("save", ["--timers"] if args.full_matches else []), ("setup", []), ("preferences", []), ("cheats", []),
+                 ("age", []), ("civilization", []), ("diplomacy", []), ("save", ["--timers"] if args.full_matches else []), ("setup", []), ("preferences", []), ("cheats", []),
                  ("mobile", []), ("settings", ["--autosave"] if args.full_matches else []),
                  ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:

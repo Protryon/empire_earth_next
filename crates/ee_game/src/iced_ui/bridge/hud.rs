@@ -8,7 +8,7 @@ pub(super) use super::super::hud_model::live::{live_minimap, read_hud_snapshot};
 #[cfg(not(test))]
 use super::super::mailbox::mailbox;
 #[cfg(not(test))]
-use super::super::{chat_input, diplomacy, hud};
+use super::super::{chat_input, hud};
 
 #[cfg(not(test))]
 pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::World) {
@@ -131,32 +131,9 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             crate::menu::chat::log_event(&mut host, event, sim_world);
         }
         InGameAction::Hud(act) => dispatch_hud_action(act, sim_world),
-        InGameAction::Diplomacy(act) => match act {
-            // the box set on the screen's model, which fires the event its open hung on the check or uncheck
-            diplomacy::Action::ToggleCheckbox { control, checked } => {
-                crate::menu::diplomacy_ffi::set_checked(control, checked);
-            }
-            // the clicked button is the event's entity (its index, the model's)
-            diplomacy::Action::TributeClick { control, event } => {
-                diplomacy::with_model(|m| m.set_entity(control.number()));
-                let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
-            }
-            diplomacy::Action::Event(event) => {
-                let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
-            }
-            // port: the changed computers sent (their AI and difficulty), then OK's event
-            diplomacy::Action::Ok { computers } => {
-                use crate::hud::hud_sends;
-                for (player, c) in computers {
-                    let Some(difficulty) = c.difficulty else { continue };
-                    hud_sends::send(&hud_sends::computer_ai(player, c.engine, difficulty));
-                }
-                let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::diplomacy::dispatch(&mut host, crate::menu::diplomacy::DiplomacyEvent::Accept, sim_world);
-            }
-        },
+        InGameAction::Diplomacy(act) => {
+            crate::menu::diplomacy_ffi::apply(&mut crate::menu::menus_ffi::Form::model(), act, sim_world)
+        }
         InGameAction::DebugSound(message) => crate::menu::debug_sound_ffi::run(message, sim_world),
         InGameAction::ModForm(action) => super::mod_form::act(action, sim_world),
         InGameAction::ChatInput(act) => match act {

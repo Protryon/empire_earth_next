@@ -1,5 +1,7 @@
 //! Portable scripted computers for a standalone match at a drained turn
 //! boundary. EEAI stores one cursor and one shared reply checkpoint.
+//! Version 7 records changes to individual difficulty levels and the
+//! interval after a new AI is assigned but before its first unit update.
 //! Version 6 permits an empty unit block for a dormant, never-started computer.
 //! Version 5 appends absolute manager deadlines, live tuning and favorite history.
 //! Version 4 preserves CP resource center order, activity and live unit links.
@@ -35,6 +37,14 @@ use crate::{
 #[path = "offline_ai_centers.rs"]
 mod centers;
 use centers::Centers;
+
+// Between retiring an AI and its next unit update the seat can be
+// active with no unit layer. Record its expected roster flags alongside
+// the empty block. Older archives only allow missing layers on idle seats.
+const CHANGED: &[u8] = b"EEAI\x07";
+fn activity(fields: &EeCpFields) -> u8 {
+    u8::from(fields.active) | (u8::from(fields.is_started) << 1)
+}
 
 const DORMANT: &[u8] = b"EEAI\x06";
 const MANAGERS: &[u8] = b"EEAI\x05";
@@ -162,12 +172,47 @@ impl Defense {
     }
 }
 
+#[derive(Default)]
+struct Changes {
+    // Nonzero only when the unit layer has been retired.
+    missing_activity: u8,
+    // AI level and per-seat difficulty differ, e.g. with custom game rules.
+    difficulty: Option<(u8, bool)>,
+}
+
+impl Changes {
+    fn any(&self) -> bool {
+        self.missing_activity != 0 || self.difficulty.is_some()
+    }
+    fn write(&self, out: &mut Vec<u8>) {
+        match self.difficulty {
+            Some((id, cheat)) => out.extend([self.missing_activity | 4 | (u8::from(cheat) << 3), id]),
+            None => out.push(self.missing_activity),
+        }
+    }
+    fn read(input: &mut Reader<'_>, empty: bool) -> Result<Self, &'static str> {
+        let [flags] = input.read()?;
+        let missing_activity = flags & 3;
+        if (missing_activity != 0 && (!empty || missing_activity == 1)) || !matches!(flags & !3, 0 | 4 | 12) {
+            return Err("invalid AI seat changes");
+        }
+        let difficulty = if flags & 4 != 0 {
+            let [id] = input.read()?;
+            Some((id, flags & 8 != 0))
+        } else {
+            None
+        };
+        Ok(Self { missing_activity, difficulty })
+    }
+}
+
 struct Computer<'a> {
     id: PlayerId,
     engine: &'a [u8],
     strategy: next_save::NextSave,
     strategy_len: usize,
     units: &'a [u8],
+    changes: Changes,
     defense: Option<Defense>,
     manager: Option<Box<EeCpFields>>,
 }
@@ -203,7 +248,7 @@ fn fresh_controllers(world: &World) -> Result<Vec<(PlayerId, CpHandle)>, &'stati
 pub(super) struct PendingAi {
     seed: u32,
     cursor: SavedSchedule,
-    players: Vec<(PlayerId, CpHandle, Vec<u8>)>,
+    players: Vec<(PlayerId, CpHandle, Vec<u8>, Changes)>,
     defenses: Vec<Defense>,
     managers: Vec<Vec<u8>>,
     replies: ReplyCheckpoint,
@@ -216,13 +261,14 @@ impl PendingAi {
 
     pub(super) fn finish(self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
         let Self { seed, cursor, players, replies, defenses, managers } = self;
-        let dormant = players.iter().any(|(_, _, units)| units.is_empty());
+        let dormant = players.iter().any(|(_, _, units, _)| units.is_empty());
+        let changed = players.iter().any(|(_, _, _, settings)| settings.any());
         let mut out = MAGIC.to_vec();
         out.extend(cursor.next_player.to_le_bytes());
         out.extend(cursor.next_time.to_le_bytes());
         out.push(players.len() as u8);
         let mut engines = Vec::with_capacity(players.len());
-        for (id, cp, units) in players {
+        for (id, cp, units, settings) in players {
             let mut strategy = Vec::new();
             let mut engine = Vec::new();
             if !store.inspect(|world| next_game::save_strategy(store, cp, &mut strategy, Some(&mut engine), world))
@@ -235,13 +281,18 @@ impl PendingAi {
             engines.push((id, engine));
             put_bytes(&mut out, &strategy)?;
             put_bytes(&mut out, &units)?;
+            if changed {
+                settings.write(&mut out);
+            }
         }
         replies.validate_players(engines.iter().map(|(id, name)| (*id, name.as_slice())))?;
         put_bytes(&mut out, &replies.encode()?)?;
-        let live = dormant || managers.iter().any(|bytes| !bytes.is_empty());
+        let live = changed || dormant || managers.iter().any(|bytes| !bytes.is_empty());
         if live || defenses.iter().any(|d| !d.empty()) {
             let centers = live || defenses.iter().any(|d| !d.centers.empty());
-            let version = if dormant {
+            let version = if changed {
+                CHANGED
+            } else if dormant {
                 DORMANT
             } else if live {
                 MANAGERS
@@ -284,12 +335,19 @@ impl<'a> AiCheckpoint<'a> {
             managers.push(manager::encode(&cp.fields)?);
             // Do not replace a missing layer with an empty UnitsState. Its
             // presence alone would admit a micro update on activation.
-            let units = if !cp.fields.active && !cp.fields.is_started && cp.objects.units_state.is_none() {
+            let units = if cp.objects.units_state.is_none() {
                 Vec::new()
             } else {
                 units_bind::checkpoint::save(world, id).ok_or("AI unit state save failed")?
             };
-            players.push((id, CpHandle::from(seat.handle()), units));
+            if cp.fields.active && !cp.fields.is_started && units.is_empty() {
+                return Err("AI has not started");
+            }
+            let settings = Changes {
+                missing_activity: if units.is_empty() { activity(&cp.fields) } else { 0 },
+                difficulty: cp.objects.own_difficulty.map(|id| (id, cp.fields.is_cheating)),
+            };
+            players.push((id, CpHandle::from(seat.handle()), units, settings));
         }
         for (key, count) in Centers::plan(world, defenses.iter().map(|d| &d.centers))? {
             if world.units().holders(key).is_none_or(|n| n <= count) {
@@ -300,13 +358,15 @@ impl<'a> AiCheckpoint<'a> {
     }
 
     pub fn decode(bytes: &'a [u8]) -> Result<Self, &'static str> {
-        let dormant = bytes.starts_with(DORMANT);
+        let changed = bytes.starts_with(CHANGED);
+        let dormant = changed || bytes.starts_with(DORMANT);
         let (mut input, seed) = if let Some(payload) = bytes
             .strip_prefix(MAGIC)
             .or_else(|| bytes.strip_prefix(DEFENSES))
             .or_else(|| bytes.strip_prefix(CENTERS))
             .or_else(|| bytes.strip_prefix(MANAGERS))
             .or_else(|| bytes.strip_prefix(DORMANT))
+            .or_else(|| bytes.strip_prefix(CHANGED))
         {
             let (records, seed) = payload.split_last_chunk::<4>().ok_or("missing AI map seed")?;
             (Reader(records), Some(u32::from_le_bytes(*seed)))
@@ -333,6 +393,7 @@ impl<'a> AiCheckpoint<'a> {
             if (units.is_empty() && !dormant) || !manifest::id_ok(engine) {
                 return Err("invalid AI checkpoint seat");
             }
+            let changes = if changed { Changes::read(&mut input, units.is_empty())? } else { Changes::default() };
             let saved = next_save::decode(strategy, next_value::MAX_ORDERS).ok_or("invalid AI strategy block")?;
             if (!saved.script.is_empty() && !manifest::module_ok(&saved.script))
                 || (saved.started && saved.script.is_empty())
@@ -356,6 +417,7 @@ impl<'a> AiCheckpoint<'a> {
                 strategy: saved,
                 strategy_len: strategy.len(),
                 units,
+                changes,
                 defense: None,
                 manager: None,
             });
@@ -375,7 +437,10 @@ impl<'a> AiCheckpoint<'a> {
                     player.manager = Some(manager::decode(state)?);
                 }
             }
-            if dormant && players.iter().all(|p| !p.units.is_empty()) {
+            if changed && players.iter().all(|p| !p.changes.any()) {
+                return Err("missing AI seat changes");
+            }
+            if !changed && dormant && players.iter().all(|p| !p.units.is_empty()) {
                 return Err("missing dormant AI seat");
             }
             if !dormant && players.iter().all(|p| p.manager.is_none()) {
@@ -403,6 +468,14 @@ impl<'a> AiCheckpoint<'a> {
     /// Reapplying these values when the controllers start is idempotent.
     pub fn install_rules(&self, world: &mut World) -> Result<(), &'static str> {
         for p in &self.players {
+            if let Some((id, cheat)) = p.changes.difficulty {
+                if world.data().rules.game_options.difficulties.get(usize::from(id)).is_none() {
+                    return Err("invalid AI difficulty");
+                }
+                let cp = world.computer_player_mut(p.id).ok_or("missing AI player")?;
+                cp.objects.own_difficulty = Some(id);
+                cp.fields.is_cheating = cheat;
+            }
             let Some(snapshot) = &p.manager else { continue };
             let cp = world.computer_player_mut(p.id).ok_or("missing AI manager owner")?;
             if cp.fields.lists.is_none() {
@@ -444,7 +517,7 @@ impl<'a> AiCheckpoint<'a> {
         let holds = Centers::plan(world, self.players.iter().filter_map(|p| p.defense.as_ref().map(|d| &d.centers)))?;
         for p in &self.players {
             let cp = world.computer_player(p.id).ok_or("missing AI controller")?;
-            if p.units.is_empty() && (cp.fields.active || cp.fields.is_started) {
+            if p.units.is_empty() && activity(&cp.fields) != p.changes.missing_activity {
                 return Err("missing AI unit state");
             }
             let lists = cp.fields.lists.as_ref();

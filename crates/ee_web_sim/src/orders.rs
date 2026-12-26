@@ -23,6 +23,7 @@ pub struct Packet {
     fields: [u8; EE_NETMSG_RECORD_BYTES],
     list: Vec<u8>,
     grant: Option<Grant>,
+    computer: Option<&'static [u8]>,
 }
 
 struct Grant {
@@ -34,7 +35,7 @@ struct Grant {
 
 impl Packet {
     fn new(slot: u8, kind: Kind, fast: u8) -> Self {
-        Self { slot, kind, fast, fields: [0; EE_NETMSG_RECORD_BYTES], list: Vec::new(), grant: None }
+        Self { slot, kind, fast, fields: [0; EE_NETMSG_RECORD_BYTES], list: Vec::new(), grant: None, computer: None }
     }
 
     // Commands with no unit target also need the sender's fast-selection id.
@@ -46,12 +47,35 @@ impl Packet {
         ])
     }
 
+    pub fn diplomacy(
+        world: &World,
+        me: PlayerId,
+        action: ee_web_api::Diplomacy,
+        host: &super::Host,
+        sequence: u8,
+    ) -> Result<Vec<Self>, &'static str> {
+        if !action.bounded() {
+            return Err("Invalid diplomacy action");
+        }
+        let player = world.player(me).ok_or("Missing player")?;
+        if player.rts.observer_mode || player.saved.game_result != 0 {
+            return Err("Not a playing seat");
+        }
+        let super::Negotiation { command, ai: computer } = (host.diplomacy)(world, me, action)?;
+        let mut packets = Self::player(player.rts.slot, command, sequence)?;
+        packets.last_mut().unwrap().computer = computer;
+        Ok(packets)
+    }
+
     pub fn speed(world: &World, player: PlayerId, speed: f32, sequence: u8) -> Result<Vec<Self>, &'static str> {
         let slot = world.player(player).ok_or("Missing player")?.rts.slot;
         Self::player(slot, Command::new(Kind::GameSpeed, &[speed.into()]), sequence)
     }
 
     pub fn supplement(&self) -> Supplement<'_> {
+        if let Some(ai) = self.computer {
+            return Supplement::Text(ai);
+        }
         match &self.grant {
             Some(g) => Supplement::Civilization {
                 name: &g.name,

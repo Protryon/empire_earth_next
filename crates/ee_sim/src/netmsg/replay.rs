@@ -329,6 +329,7 @@ enum Work {
     Unit(super::UnitWork),
     Cheat(crate::app::cheats::CheatPlan),
     Grant(crate::ids::PlayerId, Civilization, GrantRules),
+    Computer(crate::ids::PlayerId, Vec<u8>, u8),
     Group(Option<PlayerHandle>, Option<crate::ids::GroupId>, super::Order),
 }
 
@@ -355,6 +356,9 @@ impl Work {
             Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store, sim_world),
             Self::Unit(work) => return work.deliver(store, sim_world).0,
             Self::Cheat(mut plan) => while plan.advance(store, sim_world).is_some() {},
+            Self::Computer(player, id, difficulty) => {
+                crate::ai::next_game::change_computer(store, player, &id, difficulty, sim_world);
+            }
             Self::Grant(seat, choice, grant) => {
                 if let Some(application) = choice.accept(store, seat, grant, sim_world) {
                     application.finish(sim_world);
@@ -414,6 +418,17 @@ impl Message<'_> {
             // Legacy requests omit the proposed name. New tapes retain
             // it as Text. Only an explicit approval commits the upgrades.
             None if kind == Kind::CivUpgradesRequested => {}
+            None if kind == Kind::ComputerAi => {
+                // Record the resolved AI id so a changed menu order can't
+                // silently switch the AI during a replay.
+                let Supplement::Text(ai) = extra else { return Err(()) };
+                if slot != crate::ids::NetSlot::Host.raw() {
+                    return Ok(None);
+                }
+                let player = crate::ids::PlayerId::from_index(record.u32(1) as usize).ok_or(())?;
+                let difficulty = u8::try_from(record.u32(3)).map_err(|_| ())?;
+                return Ok(Some(Work::Computer(player, ai.to_vec(), difficulty)));
+            }
             None if kind == Kind::CivUpgradesPurchased => {
                 let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };
                 let Supplement::Civilization { name, resource, can_buy, allow_custom } = extra else {

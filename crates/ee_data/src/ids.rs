@@ -4,6 +4,53 @@
 //! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
 //! and the saves write them as they are. None converts by itself from or to a plain number.
 
+/// Player slot index (`0..17`), matching `RTSWorld::mPlayers`.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "u8")]
+pub struct PlayerId(u8);
+
+impl TryFrom<u8> for PlayerId {
+    type Error = &'static str;
+    fn try_from(slot: u8) -> Result<Self, Self::Error> {
+        Self::new(slot).ok_or("Invalid player slot")
+    }
+}
+
+impl PlayerId {
+    /// Total number of fixed player slots in a world (`EE_WORLD_PLAYER_SLOTS`).
+    pub const MAX_SLOTS: usize = 17;
+    /// Nature, player 0.
+    pub const GAIA: Self = Self(0);
+
+    /// Creates a `PlayerId` if `slot < MAX_SLOTS`, otherwise `None`.
+    pub const fn new(slot: u8) -> Option<Self> {
+        if (slot as usize) < Self::MAX_SLOTS {
+            Some(Self(slot))
+        } else {
+            None
+        }
+    }
+
+    /// Creates a `PlayerId` from a `usize` slot index if `< MAX_SLOTS`.
+    pub const fn from_index(index: usize) -> Option<Self> {
+        if index < Self::MAX_SLOTS {
+            Some(Self(index as u8))
+        } else {
+            None
+        }
+    }
+
+    /// Returns the slot index as `usize`.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Returns the raw `u8` slot index.
+    pub const fn raw(self) -> u8 {
+        self.0
+    }
+}
+
 /// A unit type: the row of dbobjects, and the place of its class in the simulation's class table. The default, 0, is
 /// what a record holds before its class is read into it.
 #[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]

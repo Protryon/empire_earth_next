@@ -7,7 +7,7 @@ use ee_data::player::ComputerEngine;
 
 /// A computer player's AI and difficulty (a lobby slot's options 6 and 7; the default: the classic at the
 /// game's difficulty).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ComputerChoice {
     /// the AI: the lobby's engine choice
     pub engine: ComputerEngine,
@@ -16,7 +16,7 @@ pub struct ComputerChoice {
 }
 
 /// An AI the menu offers, one line per difficulty.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ComputerAi {
     /// its engine choice ([`ComputerChoice::engine`])
     pub engine: ComputerEngine,

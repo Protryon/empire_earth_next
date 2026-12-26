@@ -253,6 +253,28 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
 }
 
 #[test]
+fn newly_assigned_ai_round_trips_before_its_first_unit_update() {
+    let live = install(&[2, 3]);
+    start(&live);
+    let _ = tick(&live, ReplyReplay::default());
+    live.update(|world| {
+        use ee_sim::units::player_body::game::PlayerRetirement;
+        let key = world.player_key(id(2)).unwrap();
+        drop(PlayerRetirement::reset_scripts(key).finish(&*live, world));
+        next_game::next_state_set_ai(&*live, CpHandle::from(key), &catalog()[1].id, world);
+        assert!(world.computer_player(id(2)).unwrap().objects.units_state.is_none());
+    });
+    let bytes = AiCheckpoint::save(&live).unwrap();
+    assert!(bytes.starts_with(b"EEAI\x07"));
+    let target = install(&[2, 3]);
+    AiCheckpoint::decode(&bytes).unwrap().restore(&target, Some(config())).unwrap();
+    assert_eq!(AiCheckpoint::save(&target).unwrap(), bytes);
+    target.inspect(|world| assert!(world.computer_player(id(2)).unwrap().objects.units_state.is_none()));
+    retire(&target);
+    retire(&live);
+}
+
+#[test]
 fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     let live = install(&[2, 3]);
     live.update(|world| world.set_ai_seed(0xf123_4567));

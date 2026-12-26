@@ -27,6 +27,7 @@ impl CivilizationRules for Viewer {
 }
 
 mod builder;
+pub(super) mod diplomacy;
 
 #[derive(Default)]
 pub(super) struct Forms {
@@ -34,6 +35,7 @@ pub(super) struct Forms {
     builder: Option<builder::Builder>,
     calls: Calls,
     clock_stage: u8,
+    diplomacy: Option<diplomacy::Form>,
 }
 
 #[derive(Default)]
@@ -115,7 +117,7 @@ impl Forms {
             return (command, None);
         }
         if stage == 3 && !choosing {
-            if command.is_some() {
+            if command.is_some() || self.diplomacy.is_some() {
                 return (command, None);
             }
             command = Some(Command::Civilization);
@@ -135,6 +137,25 @@ impl Forms {
         camera: &ee_render::camera::GameCamera,
         world: &mut World,
     ) -> Option<Change> {
+        if matches!(command, Command::Diplomacy) {
+            self.diplomacy = Some(diplomacy::Form::open(world, online, me));
+        }
+        if let Some(form) = self.diplomacy.as_mut() {
+            use crate::iced_ui::diplomacy::Action;
+            match command {
+                Command::Diplomacy => {}
+                Command::Negotiate { action, shift } => form.apply(action, shift, world),
+                Command::Cancel => {
+                    form.apply(Action::Event(crate::menu::diplomacy::DiplomacyEvent::Cancel), false, world)
+                }
+                _ => return None,
+            }
+            let change = form.response(world);
+            if matches!(change, Change::Orders(_)) {
+                self.diplomacy = None;
+            }
+            return Some(change);
+        }
         if matches!(command, Command::Civilization) {
             self.choice = None;
             self.builder = None;

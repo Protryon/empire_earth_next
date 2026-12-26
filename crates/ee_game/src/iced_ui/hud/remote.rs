@@ -420,6 +420,7 @@ impl Session {
                 match event {
                     MainGameEvent::CancelMode => game.cancel(),
                     MainGameEvent::Options => events.push(Intent::Menu),
+                    MainGameEvent::Diplomacy => self.open = Some(super::dialogs::Command::Diplomacy),
                     MainGameEvent::CivBuilder => self.open = Some(super::dialogs::Command::Civilization),
                     MainGameEvent::ToggleClock => self.clock = self.clock.next(),
                     MainGameEvent::PreviousMessages => events.push(Intent::Messages),

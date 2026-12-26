@@ -933,10 +933,16 @@ fn a_tribute_pays_and_gives_back_only_what_its_form_holds() {
     stock(&mut world, ResourceType::FOOD, 140, 1);
     assert_eq!(food(&world), [216, 360]);
     assert!(!pay(&mut world, 1));
-    // more than the form holds: what it holds is paid
+    // Overdraw: at most 36 food plus the truncated 14 fee fit in 50.
     stock(&mut world, ResourceType::FOOD, 50, 0);
     assert!(pay(&mut world, u32::MAX));
-    assert_eq!(food(&world), [166, 410]);
+    assert_eq!(food(&world), [166, 396]);
+    assert!(!pay(&mut world, 1));
+    stock(&mut world, ResourceType::FOOD, 138, 0);
+    assert!(pay(&mut world, 100));
+    assert_eq!(food(&world), [28, 495]);
+    stock(&mut world, ResourceType::FOOD, 138, 1);
+    assert_eq!(food(&world), [28, 495]);
 }
 
 #[test]

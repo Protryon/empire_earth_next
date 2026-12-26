@@ -403,6 +403,37 @@ impl<'t> G<'t> {
 // ---------------------------------------------------------------------------------------------------------------
 // The state of a player
 
+/// Apply a host-approved change at the same point in live play and replay.
+/// The caller resolves the manifest choice and can announce the old AI.
+pub fn change_computer(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: PlayerId,
+    ai: &[u8],
+    difficulty: u8,
+    world: &mut crate::World,
+) -> Option<(crate::ids::PlayerHandle, Option<Vec<u8>>, i32)> {
+    let fields = &world.game_options.fields;
+    if fields.is_multiplayer && fields.lock_difficulty {
+        return None;
+    }
+    let name = world.data().rules.game_options.difficulties.get(usize::from(difficulty))?.name_id;
+    let seat = world.player(id)?;
+    if !seat.is_computer() || ai.is_empty() {
+        return None;
+    }
+    let cp = CpHandle::for_player(seat)?;
+    let player = cp.player_handle();
+    let old = engine_ai_of(seat);
+    crate::cp::difficulty::set_in(world, player, Some(difficulty));
+    let switched = !old.is_empty() && old != ai;
+    if switched {
+        use crate::units::player_body::game::PlayerRetirement;
+        drop(PlayerRetirement::reset_scripts(player).finish(owner, world));
+        next_state_set_ai(owner, cp, ai, world);
+    }
+    Some((player, switched.then_some(old), name))
+}
+
 /// Sets the computer player's AI id (making its next state when missing).
 pub fn next_state_set_ai(
     owner: &dyn crate::world::game_hooks::GameWorld,

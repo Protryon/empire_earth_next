@@ -19,21 +19,8 @@ fn construct(owner: &dyn GameWorld, mut step: Construction, sim_world: &mut ee_s
     }
 }
 
-fn retire(
-    owner: &dyn GameWorld,
-    mut step: PlayerRetirement,
-    sim_world: &mut ee_sim::World,
-) -> Option<Box<ee_sim::world::Player>> {
-    loop {
-        step = match step.advance(sim_world) {
-            Break(player) => return player,
-            Continue(pause) => pause.resume(owner, sim_world)?,
-        };
-    }
-}
-
 pub(crate) fn reset_scripts(owner: &dyn GameWorld, player: ee_sim::ai::CpHandle, sim_world: &mut ee_sim::World) {
-    drop(retire(owner, PlayerRetirement::reset_scripts(player.player_handle()), sim_world));
+    drop(PlayerRetirement::reset_scripts(player.player_handle()).finish(owner, sim_world));
 }
 
 #[cfg(not(test))]
@@ -70,7 +57,7 @@ mod game {
     /// `World`, releases owned member resources and drops the `Box<Player>`.
     pub fn delete(owner: &dyn GameWorld, player: impl PlayerKey, sim_world: &mut ee_sim::World) {
         let Some(player) = player.key() else { return };
-        let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(player), sim_world) else {
+        let Some(mut pl) = super::PlayerRetirement::destroy(player).finish(owner, sim_world) else {
             return;
         };
         ee_sim::units::player_civ::civ_free(&mut pl.civilization);
@@ -111,7 +98,7 @@ fn script_reset_keeps_the_staged_player_and_controller_registered() {
     });
     let removed = sim_world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
     drop(sim_world.take_player_by_addr(removed).unwrap());
-    assert!(retire(&owner, PlayerRetirement::destroy(removed), sim_world).is_none());
+    assert!(PlayerRetirement::destroy(removed).finish(&owner, sim_world).is_none());
 }
 
 #[test]
@@ -127,7 +114,7 @@ fn create_and_destroy_publish_the_same_allocation() {
         let tree = p.objects.technologies.unwrap();
         assert_eq!(world.tech().tree_fields(tree).player, Some(player));
     });
-    let released = retire(&owner, PlayerRetirement::destroy(player), sim_world).unwrap();
+    let released = PlayerRetirement::destroy(player).finish(&owner, sim_world).unwrap();
     assert_eq!(released.handle(), player);
     ({
         let world = &*sim_world;

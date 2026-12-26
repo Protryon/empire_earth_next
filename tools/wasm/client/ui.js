@@ -26,7 +26,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
     let panel, summary;
     async function loadHud(canvas) {
         const art = new Set([...hud,"eegenericbutton_gold","eegenericback_gold","eegenericback",
-            "civ buttons_01","civ buttons_02","uicontrols"]);
+            "civ buttons_01","civ buttons_02","uicontrols","network","ingamebackground_01a"]);
         for (let row=1; row<=3; row++) {
             for (let col=1; col<=4; col++) {
                 art.add("camped_"+row+"_"+col);
@@ -77,7 +77,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
     document.addEventListener("fullscreenchange", resize);
     const pointer = (e, button, down) => {
         const rect = canvas.getBoundingClientRect();
-        ui.pointer(e.clientX - rect.left, e.clientY - rect.top, button, down);
+        ui.pointer(e.clientX - rect.left, e.clientY - rect.top, button, down, e.shiftKey);
     };
     canvas.onpointerdown = e => {
         // A synthesized mouse click would take focus from the keyboard again.
@@ -107,8 +107,8 @@ export async function menus(canvas, assets, games, root, player, action, failed)
         keyboard.focus({preventScroll:true});
     };
     canvas.onpointermove = e => pointer(e, -1, false);
-    canvas.onpointerleave = () => ui.pointer(-1, -1, -1, false);
-    canvas.onpointercancel = () => ui.pointer(-1, -1, 0, false);
+    canvas.onpointerleave = () => ui.pointer(-1, -1, -1, false, false);
+    canvas.onpointercancel = () => ui.pointer(-1, -1, 0, false, false);
     canvas.oncontextmenu = e => e.preventDefault();
     canvas.addEventListener("wheel", e => {
         e.preventDefault();

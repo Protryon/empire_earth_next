@@ -17,7 +17,7 @@
 //! pointers.
 
 pub use ee_base::net_slot::NetSlot;
-pub use ee_data::ids::{AreaEffectId, CalamityId, CivPower, CivUpgrade, ClassId, FamilyId, TechnologyId};
+pub use ee_data::ids::{AreaEffectId, CalamityId, CivPower, CivUpgrade, ClassId, FamilyId, PlayerId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
 use core::fmt;
@@ -58,45 +58,6 @@ impl BehaviorId {
     }
 
     /// Returns the raw `u8` index.
-    pub const fn raw(self) -> u8 {
-        self.0
-    }
-}
-
-/// Player slot index (`0..17`), matching `RTSWorld::mPlayers`.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-pub struct PlayerId(u8);
-
-impl PlayerId {
-    /// Total number of fixed player slots in a world (`EE_WORLD_PLAYER_SLOTS`).
-    pub const MAX_SLOTS: usize = 17;
-    /// Nature, player 0.
-    pub const GAIA: Self = Self(0);
-
-    /// Creates a `PlayerId` if `slot < MAX_SLOTS`, otherwise `None`.
-    pub const fn new(slot: u8) -> Option<Self> {
-        if (slot as usize) < Self::MAX_SLOTS {
-            Some(Self(slot))
-        } else {
-            None
-        }
-    }
-
-    /// Creates a `PlayerId` from a `usize` slot index if `< MAX_SLOTS`.
-    pub const fn from_index(index: usize) -> Option<Self> {
-        if index < Self::MAX_SLOTS {
-            Some(Self(index as u8))
-        } else {
-            None
-        }
-    }
-
-    /// Returns the slot index as `usize`.
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    /// Returns the raw `u8` slot index.
     pub const fn raw(self) -> u8 {
         self.0
     }
@@ -163,7 +124,7 @@ impl LobbySeat {
 
     /// The player who sits here in a game whose players are the seats' in their order.
     pub const fn player(self) -> PlayerId {
-        PlayerId(self.0 + 1)
+        PlayerId::new(self.0 + 1).expect("lobby seat has a player")
     }
 
     /// Every seat, the host's first.
