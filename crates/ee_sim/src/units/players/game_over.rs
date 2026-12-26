@@ -281,12 +281,6 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
     })
 }
 
-/// The countdown's winning entry, sorted by time and then by player.
-pub fn winning_entry(mut entries: Vec<(u32, PlayerId)>, needed: u32) -> (u32, PlayerId) {
-    entries.sort();
-    entries[needed as usize - 1]
-}
-
 pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
     let left = (victory_time as u32).wrapping_sub(game_time.wrapping_sub(built) / 1000) as i32;
     left.max(0) as u32
@@ -298,13 +292,10 @@ pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize
         return Vec::new();
     }
     let limit = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32).long_value;
-    teams_ffi::snapshot_with_wonders(world, needed)
-        .standings
-        .into_iter()
-        .filter_map(|team| {
-            let (built, winner) = winning_entry(team.wonders, needed);
-            player(world, winner)?;
-            Some((team.team_index, winner, seconds_left(limit, time_ms, built)))
+    teams_ffi::standings_in(world, needed as usize)
+        .filter_map(|(team, wonder)| {
+            player(world, wonder.player)?;
+            Some((team, wonder.player, seconds_left(limit, time_ms, wonder.built_ms)))
         })
         .collect()
 }

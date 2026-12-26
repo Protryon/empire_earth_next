@@ -250,14 +250,6 @@ fn recovery_uses_the_citizen_price_without_spending_the_players_resources() {
 }
 
 #[test]
-fn the_winning_wonder_is_the_counts_by_time_then_player() {
-    let entries = vec![(5000, seat_id(3)), (1000, seat_id(2)), (1000, seat_id(1)), (9000, seat_id(2))];
-    assert_eq!(winning_entry(entries.clone(), 1), (1000, seat_id(1)));
-    assert_eq!(winning_entry(entries.clone(), 2), (1000, seat_id(2)));
-    assert_eq!(winning_entry(entries, 3), (5000, seat_id(3)));
-}
-
-#[test]
 fn the_countdown_is_unsigned_and_stops_at_zero() {
     assert_eq!(seconds_left(600, 70_000, 10_000), 540);
     assert_eq!(seconds_left(600, 700_000, 10_000), 0);
