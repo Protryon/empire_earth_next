@@ -49,6 +49,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
         ui.resize(canvas.width, canvas.height, w, h);
     }
     window.addEventListener("resize", resize);
+    document.addEventListener("fullscreenchange", resize);
     const pointer = (e, button, down) => {
         const rect = canvas.getBoundingClientRect();
         ui.pointer(e.clientX - rect.left, e.clientY - rect.top, button, down);

@@ -734,12 +734,38 @@ front.ondrop = e => {
     e.preventDefault();
     openFile(e.dataTransfer.files[0]);
 };
-$("fullscreen").onclick = async () => {
+function fullscreenChanged() {
+    $("fullscreen").textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+    resize();
+}
+
+async function fullscreen() {
     try {
         if (document.fullscreenElement) await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-    } catch { $("graphics").textContent = "Full screen is unavailable in this browser."; }
-};
+        else await document.documentElement.requestFullscreen({navigationUI:"hide"});
+    } catch {
+        const message = "Full screen is unavailable in this browser.";
+        if (dialog.open) $("graphics").textContent = message;
+        else if (frontEnd?.running) frontNotice(message);
+        else notify(message);
+    }
+}
+
+// The browser requires a user gesture, before the next Iced frame.
+$("fullscreen").onclick = fullscreen;
+document.addEventListener("fullscreenchange", fullscreenChanged);
+window.addEventListener("keydown", e => {
+    if (e.isComposing || e.repeat || e.ctrlKey || e.metaKey) return;
+    if (e.key === "F11" || (e.altKey && e.key === "Enter")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        fullscreen();
+    } else if (e.key === "Escape" && document.fullscreenElement) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        fullscreen();
+    }
+}, true);
 $("pause").onclick = () => setPaused(!paused);
 $("speed").onclick = () => {
     speed = speed === 4 ? 0.5 : speed * 2;

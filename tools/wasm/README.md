@@ -9,6 +9,8 @@ python -I tools/wasm/client.py build
 python -I tools/wasm/client.py serve
 ```
 
+Press Alt+Enter or F11 to toggle fullscreen from a menu or during play. Esc leaves fullscreen.
+
 Open [the local game](http://127.0.0.1:8787/). Choose **Single Player**, then **Play Random Map**.
 Pick the map type, starting epoch, difficulty and the computer's AI in Game Setup. Press **Start Game**.
 The title, single-player, setup and pause screens, confirmations, save dialog and file pickers

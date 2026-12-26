@@ -36,6 +36,11 @@ async function main(url, out, ...args) {
         await page.goto(url + (gl ? "?renderer=gl" : ""));
         await iced.widget(page, "single_player");
         assert.equal(await page.isChecked("#high"), false);
+        const inFullscreen = value => page.waitForFunction(flag => Boolean(document.fullscreenElement) === flag, value);
+        await press("Alt+Enter");
+        await inFullscreen(true);
+        await press("F11");
+        await inFullscreen(false);
         await capture("menu");
         await iced.start(page);
         await until("#epoch", "Prehistoric");
@@ -47,6 +52,10 @@ async function main(url, out, ...args) {
         const status = await page.textContent("#graphics");
         if (gl) assert.match(status, /WebGL 2/);
         assert.equal(upgrades.size, 0, "4x request without consent");
+        await click("#fullscreen");
+        await inFullscreen(true);
+        await click("#fullscreen");
+        await inFullscreen(false);
         await click("#high");
         await until("#graphics", "[1-9][0-9]* enhanced");
         assert.ok(upgrades.size > 0);
@@ -55,6 +64,11 @@ async function main(url, out, ...args) {
         await click("#resume");
         await iced.click(page, "return_to_game");
         await page.waitForSelector("#lobby", {state:"hidden"});
+        await press("Alt+Enter");
+        await inFullscreen(true);
+        await press("Escape");
+        await inFullscreen(false);
+        assert.equal(await page.isVisible("#lobby"), false);
         await capture("start");
         // At this viewport Green Valley starts centered over the Capitol.
         await target(0, -15);
