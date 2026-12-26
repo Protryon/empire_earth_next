@@ -532,6 +532,69 @@ fn native_missing_leader_uses_finished_hp_and_keeps_first_tie_and_saved_leader()
 }
 
 #[test]
+fn a_held_newborn_stays_with_its_parent_across_a_terrain_region_change() {
+    use crate::cp::herd::{EeHerdFields, EeHerdPoint, EeHerdUnit};
+    let mut world = crate::World::new();
+    world.set_player(crate::ids::PlayerId::GAIA, Box::new(crate::world::Player::new()));
+    let owner = world.player_key(crate::ids::PlayerId::GAIA);
+    let point = EeHerdPoint::new(67, 91);
+    let mut saved = EeHerdFields {
+        player: crate::units::obj_fields::ImageLink::to(owner),
+        animal_id: 5,
+        max_units: 4,
+        continent: 2,
+        radius_squared: 400,
+        ..Default::default()
+    };
+    saved.lists.loaded_tiles = Some(vec![point]);
+    saved.lists.units = vec![37, 38];
+    let home = stage_native(&mut world, &saved).unwrap();
+    saved.lists.units = vec![35, 36];
+    let other = stage_native(&mut world, &saved).unwrap();
+
+    let mut parent = Box::new(crate::world::Unit::new(true));
+    parent.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    parent.rts.unit_id = 37;
+    parent.rts.tile_xy = Some([67, 91]);
+    parent.rts.is_valid = true;
+    parent.complex.growth = 1.0;
+    parent.complex.herd = Some(home);
+    let (parent_id, holder) = world.units_mut().insert(parent, false);
+    world.unit_ids.register(37, holder);
+    let mut chick = Box::new(crate::world::Unit::new(true));
+    chick.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    chick.rts.unit_id = 570;
+    chick.rts.is_valid = true;
+    chick.rts.tile_xy = Some([67, 91]);
+    chick.complex.growth = 0.45;
+    chick.complex.holder = Some(parent_id);
+    let (child_id, child) = world.units_mut().insert(chick, false);
+    world.unit_ids.register(570, child);
+    world.units_mut().get_mut(parent_id).unwrap().complex.held_units.push(Some(child_id));
+    let young = EeHerdUnit { player: owner, animal_id: 5, ..member_record(&world, child) };
+    assert_eq!((young.tile, young.holder), (point, Some(holder)));
+
+    // The herd was founded in region 2. This tile now reports a different region.
+    assert!(can_join(&world, home, &young));
+    assert!(!can_join(&world, other, &young));
+    assert!(!can_join(&world, home, &EeHerdUnit { holder: None, ..young }));
+    assert!(!can_join(&world, home, &EeHerdUnit { growth: 1.0, ..young }));
+    assert!(!can_join(&world, home, &EeHerdUnit { player: None, ..young }));
+    assert!(!can_join(&world, home, &EeHerdUnit { animal_id: 6, ..young }));
+    world.areas_mut().herd_fields_mut(home).unwrap().max_units = 2;
+    assert!(!can_join(&world, home, &young));
+    world.areas_mut().herd_fields_mut(home).unwrap().max_units = 4;
+    world.units_mut().get_mut(parent_id).unwrap().rts.is_valid = false;
+    assert!(!can_join(&world, home, &young));
+    world.units_mut().get_mut(parent_id).unwrap().rts.is_valid = true;
+    world.units_mut().get_mut(parent_id).unwrap().complex.held_units.clear();
+    assert!(!can_join(&world, home, &young));
+    // An ordinary local candidate still uses the existing territory check.
+    world.areas_mut().herd_fields_mut(other).unwrap().continent = 0;
+    assert!(can_join(&world, other, &EeHerdUnit { holder: None, growth: 1.0, ..young }));
+}
+
+#[test]
 fn native_herd_restores_saved_territory_and_each_member_hold() {
     use crate::cp::herd::{EeHerdFields, EeHerdPoint};
     let mut world = crate::World::new();

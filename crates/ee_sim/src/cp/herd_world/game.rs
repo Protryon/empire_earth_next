@@ -30,18 +30,6 @@ pub fn is_animal_on_map_in(world: &crate::World, unit: UnitHandle, already_compl
     }
 }
 
-fn within_range(w: &crate::World, herd: HerdHandle, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
-    let id = order_terrain(w).map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }));
-    if id != continent && continent != 0 {
-        return false;
-    }
-    let point = TilePoint::new(x, y);
-    let inside = crate::astar::area_ops::hull_contains_in(w, herd, point);
-    within_radius([x, y], radius_squared, inside, || {
-        crate::astar::area_ops::closest_in(w, herd, point).map(|p| (p.x, p.y)).unwrap_or_default()
-    })
-}
-
 /// A placed animal has already passed the roster's eligibility check.
 /// Read the unit once for the entire candidate walk.
 pub(crate) fn placed_animal(world: &crate::World, unit: UnitHandle) -> Option<EeHerdUnit> {
@@ -53,15 +41,6 @@ pub(crate) fn placed_animal(world: &crate::World, unit: UnitHandle) -> Option<Ee
         unit_record(w, u, &mut record);
         record
     })
-}
-
-pub(crate) fn can_join(world: &crate::World, herd: HerdHandle, u: &EeHerdUnit) -> bool {
-    let Some(fields) = world.areas().herd_fields(herd) else { return false };
-    if !fields.has_room_for(u) {
-        return false;
-    }
-    objects::area_ref_in(world.areas(), world.towns(), herd).is_none_or(|a| a.tiles.set.size() == 0)
-        || within_range(world, herd, [u.tile.x, u.tile.y], fields.continent, fields.radius_squared)
 }
 
 pub(crate) type Game<'a> = crate::cp::player_game::Cp<'a, HerdContext>;
