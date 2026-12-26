@@ -39,6 +39,7 @@ pub struct Game {
     sequence: u8,
     result: String,
     history: Vec<(u8, Vec<Order>)>,
+    legacy_turns: usize,
 }
 
 impl Game {
@@ -92,11 +93,22 @@ impl Game {
             pending: Vec::new(),
             sequence: 0,
             history: Vec::new(),
+            legacy_turns: saved.as_ref().map_or(0, |s| s.legacy_turns),
             result: String::new(),
         };
         if let Some(saved) = saved {
             if replay {
-                for (ticks, orders) in &saved.history {
+                // The first locally generated games omitted civilization
+                // bonuses and timer messages. Reproduce only that recorded
+                // prefix, even after a player continues and saves again.
+                let (legacy, current) = saved.history.split_at(game.legacy_turns);
+                let choices = std::mem::take(&mut game.civilizations);
+                for (ticks, orders) in legacy {
+                    game.advance(*ticks, &[(game.viewer, orders)])?;
+                    game.pending.clear();
+                }
+                game.civilizations = choices;
+                for (ticks, orders) in current {
                     game.advance(*ticks, &[(game.viewer, orders)])?;
                 }
             } else {
@@ -124,11 +136,12 @@ impl Game {
             self.sequence,
             [sample.completed, sample.oos, sample.rng, sample.ai, self.session.processed_inputs()],
             &self.history,
+            self.legacy_turns,
         ))
         .map_err(|e| e.to_string())?;
         bytes.extend_from_slice(&header);
         bytes.extend((header.len() as u32).to_le_bytes());
-        bytes.extend(b"EEWB2");
+        bytes.extend(b"EEWB3");
         fs::write("/checkpoint.bin", bytes).map_err(|e| e.to_string())
     }
 
@@ -250,17 +263,30 @@ struct Save<'a> {
     sequence: u8,
     sample: [u32; 5],
     history: Vec<(u8, Vec<Order>)>,
+    legacy_turns: usize,
     archive: &'a [u8],
 }
 
 impl<'a> Save<'a> {
     fn read(bytes: &'a [u8]) -> Result<Self, String> {
-        let data = bytes.strip_suffix(b"EEWB2").ok_or("Unknown save format")?;
+        let (data, version) = bytes.split_last_chunk::<5>().ok_or("Empty save")?;
         let (data, len) = data.split_last_chunk::<4>().ok_or("Empty save")?;
         let header = data.len().checked_sub(u32::from_le_bytes(*len) as usize).ok_or("Truncated save")?;
         let (archive, header) = data.split_at(header);
-        let (counters, sequence, sample, history) = serde_json::from_slice(header).map_err(|e| e.to_string())?;
-        Ok(Self { counters, sequence, sample, history, archive })
+        let (counters, sequence, sample, history, legacy_turns) = match version {
+            b"EEWB2" => {
+                let (counters, sequence, sample, history) =
+                    serde_json::from_slice::<(_, _, _, Vec<_>)>(header).map_err(|e| e.to_string())?;
+                let turns = history.len();
+                (counters, sequence, sample, history, turns)
+            }
+            b"EEWB3" => serde_json::from_slice(header).map_err(|e| e.to_string())?,
+            _ => return Err("Unknown save format".into()),
+        };
+        if legacy_turns > history.len() {
+            return Err("Invalid save history".into());
+        }
+        Ok(Self { counters, sequence, sample, history, legacy_turns, archive })
     }
 
     fn matches(&self, session: &NativeSession) -> bool {

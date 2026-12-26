@@ -33,6 +33,35 @@ async function main(url) {
         });
         assert.deepEqual(result.after, result.before);
         console.log("PASS", result.size, "bytes, identical in a fresh worker through tick", result.before.at(-1)[0]);
+
+        // Make a command-only v2 save before the first computer turn, so
+        // the test uses the installed game data and no archived world.
+        const migration = await page.evaluate(async () => {
+            const start = await fixture({classic:true});
+            const save = async (resume, ticks, orders = []) => {
+                const game = window.connectSimulation();
+                try {
+                    await game.send({start, resume});
+                    const {checkpoint, frame} = await game.step({ticks, orders, save:true});
+                    const size = new DataView(checkpoint.buffer).getUint32(checkpoint.length - 9, true);
+                    const header = JSON.parse(new TextDecoder().decode(checkpoint.slice(-9 - size, -9)));
+                    return {header, log:checkpoint.slice(-9 - size), checksum:frame.checksum};
+                } finally {
+                    game.stop();
+                }
+            };
+            const first = await save(null, 0, [{kind:"explore", units:[16777219]}]);
+            const payload = new TextEncoder().encode(JSON.stringify(first.header.slice(0, 4)));
+            const old = new Uint8Array(payload.length + 9);
+            old.set(payload);
+            new DataView(old.buffer).setUint32(payload.length, payload.length, true);
+            old.set(new TextEncoder().encode("EEWB2"), payload.length + 4);
+            const next = await save(old, 150);
+            const reopened = await save(next.log, 0);
+            return [next.header[4], reopened.header[4], next.checksum === reopened.checksum];
+        });
+        assert.deepEqual(migration, [1, 1, true]);
+        console.log("PASS old command history, continued play and second restore");
     } finally {
         await browser.close();
     }

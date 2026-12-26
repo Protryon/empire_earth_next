@@ -69,8 +69,9 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
   to export. At the title screen, use **Single Player**, **Play Saved Game**, Ctrl+O to open
   that file, or drop it on the title screen. The `.eeweb` file keeps the seed,
   rules, input history and a simulation checkpoint when available. Rust verifies the state
-  on restore. Older saves with a compatible complete checkpoint can load locally.
-  Earlier saves that only recorded commands against a retired opening cannot be reconstructed.
+  on restore. Games created with local generation can replay the commands recorded
+  before the civilization and timer fixes. Games created with a hosted opening require
+  a compatible complete checkpoint because a command log alone lacks the original world.
   Opening an exported game leaves existing saves intact.
 - Original textures load first. Choose **Textures: 4x Upscale** under **Video** in **Game Settings**, then press **OK** to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
