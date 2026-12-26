@@ -122,7 +122,7 @@ fn generate(
 
 // The offline scheduler chooses the civilization on each computer's first
 // turn. Resolve the same files as desktop while the game data path is live.
-fn computer_civilizations(world: &World) -> Civilizations {
+fn match_civilizations(world: &World) -> Civilizations {
     use ee_sim::{cp::events::named_civilization, tech::capture_rec::CivilizationFiles};
 
     let files = CivilizationFiles::from_world(world);
@@ -219,10 +219,9 @@ pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: 
         score_report(start),
         || {
             let start = start.ok_or("This older save does not contain a compatible world.")?;
-            let world = cell.command(|w| generate(&session, cell, start, w))?;
-            let choices = if seat.is_none() { computer_civilizations(&world) } else { Civilizations::new() };
-            Ok((world, choices))
+            cell.command(|w| generate(&session, cell, start, w))
         },
+        match_civilizations,
     )
     .map(|game| game.with_interface(crate::iced_ui::worker::interface(cell, seat.is_some())))
 }

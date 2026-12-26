@@ -35,6 +35,16 @@ impl BrowserUi {
         }
     }
 
+    pub fn match_dialog(&self) -> bool {
+        self.forms.as_ref().and_then(|f| f.match_forms.as_ref()?.active).is_some()
+    }
+
+    pub fn close_match_dialog(&mut self) {
+        if let Some(view) = self.forms.as_mut().and_then(|f| f.match_forms.as_mut()) {
+            view.reset();
+        }
+    }
+
     /// Pictures arrive as compressed and verified assets, just like the menu skins.
     pub fn game_hud(
         &mut self,
@@ -43,9 +53,13 @@ impl BrowserUi {
         controls: &str,
         buttons: &str,
     ) -> Result<HudCanvas, JsValue> {
-        let assets = theme::with_pictures(std::mem::take(&mut self.pictures), || {
-            hud::Assets::from_bytes(&self.db, backs.as_bytes(), controls.as_bytes(), buttons.as_bytes())
+        let (assets, view) = theme::with_pictures(std::mem::take(&mut self.pictures), || -> Result<_, String> {
+            Ok((
+                hud::Assets::from_bytes(&self.db, backs.as_bytes(), controls.as_bytes(), buttons.as_bytes())?,
+                hud::dialogs::View::new(&self.db)?,
+            ))
         })?;
+        self.forms.as_mut().ok_or("Missing menu skins")?.match_forms = Some(view);
         Ok(HudCanvas {
             hud: remote::Session::new(assets),
             canvas: Canvas::new(target),
@@ -121,9 +135,10 @@ impl HudCanvas {
         self.hud.close_panel()
     }
 
-    pub fn query(&mut self, client: &Client, paused: bool, now: f64) -> String {
+    pub fn query(&mut self, ui: &mut BrowserUi, client: &Client, paused: bool, now: f64) -> String {
+        let Some(dialogs) = ui.forms.as_mut().and_then(|f| f.match_forms.as_mut()) else { return String::new() };
         self.hud
-            .query(&client.game, self.canvas.size, paused, now as u64)
+            .query(&client.game, dialogs, self.canvas.size, paused, now as u64)
             .map(|interface| serde_json::to_string(&remote::Envelope { interface }).unwrap())
             .unwrap_or_default()
     }
@@ -132,10 +147,28 @@ impl HudCanvas {
         self.hud.shortcut(code)
     }
 
-    pub fn sync(&mut self, client: &mut Client, reply: &str) -> Result<String, JsValue> {
+    pub fn sync(&mut self, ui: &mut BrowserUi, client: &mut Client, reply: &str) -> Result<String, JsValue> {
         let shown = serde_json::from_str::<remote::Envelope<remote::Presentation>>(reply)
             .map_err(|e| format!("Invalid HUD response: {e}"))?;
-        if !self.hud.present(&mut client.game, shown.interface) {
+        let dialogs = ui.forms.as_mut().and_then(|f| f.match_forms.as_mut()).ok_or("Missing game dialogs")?;
+        let changed = shown.interface.dialog.is_some();
+        let presented = self.hud.present(&mut client.game, dialogs, shown.interface);
+        if changed {
+            let screen = dialogs.active;
+            let alert = dialogs.alert.take();
+            let question = dialogs.question.take();
+            if let Some(id) = screen.filter(|&id| ui.screen != id) {
+                ui.show(id);
+            }
+            if let Some(message) = alert {
+                ui.prompt(message, false, false);
+            }
+            if let Some(message) = question {
+                ui.dialog(message, super::dialogs::Response::MatchQuestion);
+            }
+            ui.canvas.dirty = true;
+        }
+        if !presented {
             return Ok(String::new());
         }
         let size = self.canvas.size;

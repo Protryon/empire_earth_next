@@ -23,7 +23,7 @@ pub(crate) enum LoadType {
 
 /// What the game starts and the ways out of a map ask of the game. The calls that wait for another thread take no
 /// World and are made with the World released, because that thread may need it to finish.
-pub(crate) trait StartHost {
+pub(crate) trait StartHost: CivilizationRules {
     /// Leaving a match with only Gaia recorded skips the post-game summary.
     fn only_gaia_recorded(&mut self, world: &mut World) -> bool {
         world.stats_history.records.len() == 1
@@ -158,10 +158,6 @@ pub(crate) trait StartHost {
     /// The builder form's music file.
     fn builder_music(&mut self) -> Vec<u8>;
     fn set_builder_music(&mut self, file: &[u8]);
-    fn can_buy_civilization(&mut self, world: &mut World) -> bool;
-    fn custom_civilizations(&mut self, world: &mut World) -> bool;
-    /// The current player's civilization was chosen.
-    fn civilization_chosen(&mut self, world: &mut World) -> bool;
     /// The predefined civilization's choice: the button no more blinking, the player's civilization chosen and
     /// locked, the choice's screen pushed.
     fn choose_civilization(&mut self, world: &mut World);
@@ -619,6 +615,19 @@ pub(crate) fn restart_game(h: &mut impl StartHost, world: &mut ReleasedWorld<'_>
     });
 }
 
+/// The original builder consults these in order, stopping as soon as
+/// the player's civilization cannot be picked from the presets.
+pub(crate) trait CivilizationRules {
+    fn can_buy_civilization(&mut self, world: &mut World) -> bool;
+    fn custom_civilizations(&mut self, world: &mut World) -> bool;
+    /// The current player's civilization was chosen.
+    fn civilization_chosen(&mut self, world: &mut World) -> bool;
+
+    fn use_predefined(&mut self, world: &mut World) -> bool {
+        self.can_buy_civilization(world) && !self.custom_civilizations(world) && !self.civilization_chosen(world)
+    }
+}
+
 /// What the builder opens on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BuilderRequest {
@@ -639,7 +648,7 @@ pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: Builder
     }
     match request {
         BuilderRequest::Player => {
-            if h.can_buy_civilization(world) && !h.custom_civilizations(world) && !h.civilization_chosen(world) {
+            if h.use_predefined(world) {
                 h.choose_civilization(world);
             } else {
                 h.edit_civilization(world);

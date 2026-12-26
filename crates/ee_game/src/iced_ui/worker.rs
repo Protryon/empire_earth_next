@@ -10,9 +10,12 @@ use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_sim::{ids::SavedUnitId, World};
 
-pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, _online: bool) -> ee_web_sim::Interface {
+mod dialogs;
+
+pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool) -> ee_web_sim::Interface {
     use crate::hud::main_game::{next_hidden_mode, HiddenUnits};
     let mut hidden = HiddenUnits::default();
+    let mut forms = dialogs::Forms::default();
     let mut form: Option<FormKey> = None;
     Box::new(move |session, seat, input| {
         let mut q: Query = serde_json::from_value(input).map_err(|e| e.to_string())?;
@@ -25,6 +28,7 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, _online: boo
                 *group = group.filter(|&id| owned(id));
             }
         });
+        let command = q.dialog.take();
         session.present(seat, &q.selected, |world| {
             let first = form.is_none();
             let key = *form.get_or_insert_with(|| {
@@ -33,6 +37,7 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, _online: boo
                 key
             });
             let mut shown = present(key, first, &q, world)?;
+            shown.dialog = command.and_then(|command| forms.process(command, seat, online, &cell.camera, world));
             if q.toggle_hidden {
                 let (mode, id) = next_hidden_mode(hidden);
                 hidden = mode;

@@ -449,7 +449,7 @@ impl Game {
             value,
             queued: mods.shift,
             control: mods.ctrl,
-            cheat: None,
+            ..Default::default()
         });
         if location || target.is_some() {
             self.ping = Some(Ping {

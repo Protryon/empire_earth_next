@@ -145,6 +145,18 @@ trait Record {
     }
 }
 
+impl<R: Record> CivilizationRules for R {
+    fn can_buy_civilization(&mut self, _: &mut World) -> bool {
+        self.ask(Op::CanBuyCiv, &[]) != 0
+    }
+    fn custom_civilizations(&mut self, _: &mut World) -> bool {
+        self.ask(Op::CustomCivs, &[]) != 0
+    }
+    fn civilization_chosen(&mut self, _: &mut World) -> bool {
+        self.ask(Op::CivChosen, &[]) != 0
+    }
+}
+
 impl<R: Record> StartHost for R {
     fn only_gaia_recorded(&mut self, world: &mut World) -> bool {
         self.only_gaia(world)
@@ -367,15 +379,6 @@ impl<R: Record> StartHost for R {
     fn set_builder_music(&mut self, file: &[u8]) {
         assert!(file.is_empty() || file == MUSIC);
         self.ask(Op::BuilderMusic, &[if file.is_empty() { 1 } else { 2 }]);
-    }
-    fn can_buy_civilization(&mut self, _: &mut World) -> bool {
-        self.ask(Op::CanBuyCiv, &[]) != 0
-    }
-    fn custom_civilizations(&mut self, _: &mut World) -> bool {
-        self.ask(Op::CustomCivs, &[]) != 0
-    }
-    fn civilization_chosen(&mut self, _: &mut World) -> bool {
-        self.ask(Op::CivChosen, &[]) != 0
     }
     fn choose_civilization(&mut self, _: &mut World) {
         self.ask(Op::CivChoose, &[]);

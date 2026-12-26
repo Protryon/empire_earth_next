@@ -17,7 +17,7 @@ pub(crate) fn list_needs_scrollbar(item_count: usize, list_height: f32, row_heig
 }
 
 /// Which scrollable list in the Civilization Builder a scroll event targets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ScrollList {
     Available,
     Purchased,
@@ -26,7 +26,7 @@ pub enum ScrollList {
 }
 
 /// Per-list row scroll offsets (`UIListBox::mStartingDisplayLine` / `EeUiListCall::DisplayLine`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ScrollOffsets {
     pub available: usize,
     pub purchased: usize,

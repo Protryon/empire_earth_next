@@ -8,7 +8,10 @@ use ee_sim::{
     controls::{Click, Command, PathTo, Selection, CONTROL, SHIFT},
     ids::{PlayerId, SavedUnitId, UnitHandle},
     message_ids::GameMessageKind as Kind,
-    netmsg::{bodies::replay::Message, records::EE_NETMSG_RECORD_BYTES},
+    netmsg::{
+        bodies::replay::{Message, Supplement},
+        records::EE_NETMSG_RECORD_BYTES,
+    },
     World,
 };
 use ee_web_api::Order;
@@ -19,11 +22,19 @@ pub struct Packet {
     fast: u8,
     fields: [u8; EE_NETMSG_RECORD_BYTES],
     list: Vec<u8>,
+    grant: Option<Grant>,
+}
+
+struct Grant {
+    name: Vec<u8>,
+    resource: i32,
+    can_buy: bool,
+    allow_custom: bool,
 }
 
 impl Packet {
     fn new(slot: u8, kind: Kind, fast: u8) -> Self {
-        Self { slot, kind, fast, fields: [0; EE_NETMSG_RECORD_BYTES], list: Vec::new() }
+        Self { slot, kind, fast, fields: [0; EE_NETMSG_RECORD_BYTES], list: Vec::new(), grant: None }
     }
 
     // Commands with no unit target also need the sender's fast-selection id.
@@ -38,6 +49,90 @@ impl Packet {
     pub fn speed(world: &World, player: PlayerId, speed: f32, sequence: u8) -> Result<Vec<Self>, &'static str> {
         let slot = world.player(player).ok_or("Missing player")?.rts.slot;
         Self::player(slot, Command::new(Kind::GameSpeed, &[speed.into()]), sequence)
+    }
+
+    pub fn supplement(&self) -> Supplement<'_> {
+        match &self.grant {
+            Some(g) => Supplement::Civilization {
+                name: &g.name,
+                resource: g.resource,
+                can_buy: g.can_buy,
+                allow_custom: g.allow_custom,
+            },
+            None => Supplement::None,
+        }
+    }
+
+    fn civilization(
+        world: &World,
+        me: PlayerId,
+        choice: &ee_web_api::Civilization,
+        catalog: &super::Civilizations,
+    ) -> Result<Self, &'static str> {
+        use ee_sim::{
+            ids::{CivUpgrade, NetSlot},
+            tech::{
+                civ_file::{RequestOptions, RequestRules, UpgradeRequest},
+                civilization::{civ_base_cost, upgrade_cost},
+            },
+        };
+
+        let player = world.player(me).ok_or("Missing player")?;
+        let refused = "Civilization selection refused";
+        if !choice.bounded() {
+            return Err("Invalid civilization");
+        }
+        if player.saved.civ_upgrades_purchased || player.saved.civilization_locked {
+            return Err("Civilization already locked");
+        }
+        if player.saved.game_result != 0 {
+            return Err("Game over");
+        }
+        let options = super::rules(world);
+        let allow_custom = options.allow_custom_civs;
+        let scenario = options.is_scenario_game;
+        let tables = world.tech().civ_tables();
+        let mut points = player.civilization.available_points;
+        let mut owned = player.civilization.purchased_upgrades.as_slice().to_vec();
+        let upgrades: Vec<_> = choice.upgrades.iter().copied().map(CivUpgrade::from_record).collect();
+        if !allow_custom && !scenario && !catalog.get(choice.name.as_bytes()).is_some_and(|c| c.upgrades == upgrades) {
+            return Err("Invalid preset civilization");
+        }
+        for &upgrade in &upgrades {
+            if allow_custom && !tables.lookup_level(upgrade).is_some_and(|level| level.value != 0.) {
+                return Err("Invalid civilization upgrade");
+            }
+            if owned.contains(&upgrade) {
+                return Err("Duplicate civilization upgrade");
+            }
+            if allow_custom {
+                let cost = upgrade_cost(civ_base_cost(tables, upgrade), tables.extra_cost(upgrade), &owned, upgrade);
+                points = points.checked_sub(cost).ok_or("Not enough civilization points")?;
+            }
+            owned.push(upgrade);
+        }
+        let request = UpgradeRequest { name: choice.name.as_bytes(), upgrades: &upgrades };
+        let rules = RequestRules {
+            game: Some(RequestOptions { allow_custom, scenario }),
+            editor: false,
+            lobby_custom: allow_custom,
+        };
+        let key = world.player_key(me);
+        let resource = request.validate(world, key, key, rules).map_err(|_| refused)?;
+        let name = u16::try_from(resource)
+            .ok()
+            .filter(|&id| id != 0)
+            .and_then(ee_base::util::strings::resource_string_for_get)
+            .unwrap_or_else(|| choice.name.as_bytes().to_vec());
+
+        // Both peers derive this host approval from the same pre-turn
+        // state. A relay input cannot submit the privileged grant directly.
+        let mut grant = Packet::new(NetSlot::Host.raw(), Kind::CivUpgradesPurchased, 0);
+        grant.fields[0] = me.raw();
+        grant.fields[1..5].copy_from_slice(&resource.to_le_bytes());
+        grant.list = choice.upgrades.iter().flat_map(|id| id.to_le_bytes()).collect();
+        grant.grant = Some(Grant { name, resource, can_buy: !scenario, allow_custom });
+        Ok(grant)
     }
 
     pub fn civilization_timer(notice: ee_sim::units::physics_tick::CivNotice) -> Self {
@@ -317,8 +412,18 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
     Ok(command)
 }
 
-pub fn encode(world: &World, me: PlayerId, order: &Order, sequence: u8) -> Result<Vec<Packet>, &'static str> {
+pub fn encode(
+    world: &World,
+    me: PlayerId,
+    order: &Order,
+    sequence: u8,
+    catalog: &super::Civilizations,
+) -> Result<Vec<Packet>, &'static str> {
     let slot = world.player(me).ok_or("Missing player")?.rts.slot;
+    if order.kind == "civilization" {
+        let choice = order.civilization.as_ref().ok_or("Missing civilization")?;
+        return Ok(vec![Packet::civilization(world, me, choice, catalog)?]);
+    }
     if order.kind == "cheat" {
         let [code, parameter] = order.cheat.ok_or("Missing cheat code")?;
         return Packet::player(slot, Command::new(Kind::CheatCode, &[code.into(), parameter.into()]), sequence);

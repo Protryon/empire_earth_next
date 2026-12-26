@@ -12,12 +12,15 @@ mod assets;
 mod dialogs;
 mod geometry;
 mod lists;
+#[cfg(not(target_os = "unknown"))]
+pub(crate) mod live;
 mod main_form;
 mod scrolling;
 mod snapshot;
 mod widgets;
 
 use super::ScreenId;
+#[cfg(not(target_os = "unknown"))]
 use ee_base::string_ids;
 use ee_iced::probe::ProbeTag;
 use ee_iced::{ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, Rgba, SkinnedButton, SkinnedPanel, UiRenderer};
@@ -33,10 +36,15 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::civilization::civ_builder::CivBuilderEvent;
-use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog, ShownPoints};
+use crate::civilization::civ_builder_model::{BuilderForm, FileDialog};
+#[cfg(not(target_os = "unknown"))]
+use crate::civilization::civ_builder_model::{CivBuilderForms, ShownPoints};
+#[cfg(not(target_os = "unknown"))]
 use crate::civilization::civ_list::UpgradeLine;
+#[cfg(not(target_os = "unknown"))]
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::NameField;
+#[cfg(not(target_os = "unknown"))]
 use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
 pub use assets::Assets;
@@ -46,7 +54,9 @@ pub(crate) use geometry::*;
 use scrolling::WHEEL_STEP_ROWS;
 pub(crate) use scrolling::{list_needs_scrollbar, visible_row_count, wheel_delta_rows, ScrollGeometry, ScrollRange};
 pub use scrolling::{ScrollList, ScrollOffsets};
-pub use snapshot::{upgrade_rows, CivTexts, DialogSnapshot, MainSnapshot, Snapshot, UpgradeRow};
+#[cfg(not(target_os = "unknown"))]
+pub use snapshot::{upgrade_rows, CivTexts};
+pub use snapshot::{DialogSnapshot, MainSnapshot, Snapshot, UpgradeRow};
 use widgets::{clip_text, ModalLayer, ScrollListViewport, ToolkitScrollbar};
 
 /// The help banner's delay (`dbuiforms.csv` civbuilder_main_form and its dialogs: `mHelpTextTimeDelay` 800).
@@ -78,7 +88,7 @@ pub enum Message {
 }
 
 /// Actions returned to the UI thread for dispatch through `civilization::civ_builder` / `civilization::civ_whole`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     Event(CivBuilderEvent),
     BuyUpgrade {

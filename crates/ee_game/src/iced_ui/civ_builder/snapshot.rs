@@ -3,23 +3,26 @@
 use super::*;
 
 /// What the builder's snapshot asks of the game besides its model.
+#[cfg(not(target_os = "unknown"))]
 pub trait CivTexts {
     fn string(&mut self, id: u32) -> String;
     fn is_power_level(&mut self, level: u32) -> bool;
 }
 
+#[cfg(not(target_os = "unknown"))]
 pub(super) fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// One row of an `EECBUIListBox` (`Available Bonuses` or `Purchased Bonuses`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UpgradeRow {
     Header { category: String, is_special: bool },
     Upgrade { line: u32, label: String, points: String, selected: bool },
 }
 
 /// The rows of a list as the toolkit's `EECBUIListBox::DrawTextA` drew them.
+#[cfg(not(target_os = "unknown"))]
 pub fn upgrade_rows(host: &mut impl CivTexts, list: &CivListBox<UpgradeLine>, special_powers: &str) -> Vec<UpgradeRow> {
     let selected = list.current();
     let mut row = |(line, entry): (usize, &UpgradeLine)| match entry {
@@ -44,7 +47,7 @@ pub fn upgrade_rows(host: &mut impl CivTexts, list: &CivListBox<UpgradeLine>, sp
 }
 
 /// Snapshot of the main Civilization Builder form (form 7).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MainSnapshot {
     pub civ_name: String,
     pub purchased_label: String,
@@ -73,6 +76,7 @@ pub struct MainSnapshot {
 }
 
 impl MainSnapshot {
+    #[cfg(not(target_os = "unknown"))]
     pub fn read(model: &CivBuilderForms, host: &mut impl CivTexts) -> Self {
         let special = host.string(IDS_SPECIAL_POWERS);
         let available = upgrade_rows(host, &model.available, &special);
@@ -110,7 +114,7 @@ impl MainSnapshot {
 }
 
 /// Snapshot of an active Civilization Builder sub-dialog (forms 15, 16, 17).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DialogSnapshot {
     #[default]
     None,
@@ -141,6 +145,7 @@ pub enum DialogSnapshot {
 }
 
 impl DialogSnapshot {
+    #[cfg(not(target_os = "unknown"))]
     pub fn read(model: &CivBuilderForms, form: BuilderForm, host: &mut impl CivTexts) -> Self {
         let files = |list: &CivListBox<Vec<u8>>| {
             let names = list.lines.iter().map(|line| text(line)).collect();
@@ -192,7 +197,7 @@ impl DialogSnapshot {
 }
 
 /// Complete snapshot of the Civilization Builder and any active sub-dialog.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub main: MainSnapshot,
     pub dialog: DialogSnapshot,
@@ -201,6 +206,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    #[cfg(not(target_os = "unknown"))]
     pub fn read(model: &CivBuilderForms, form: BuilderForm, host: &mut impl CivTexts) -> Self {
         let main = MainSnapshot::read(model, host);
         let dialog = DialogSnapshot::read(model, form, host);

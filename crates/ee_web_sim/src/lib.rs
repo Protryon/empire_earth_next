@@ -26,7 +26,7 @@ pub type Civilizations = BTreeMap<Vec<u8>, ee_sim::tech::civ_file::Civilization>
 
 // Portable saves restore the simulation rules. The original setup UI and
 // its scratch options can be gone by the time this session is opened.
-fn rules(world: &ee_sim::World) -> &ee_sim::app::options_fields::EeAppOptionsFields {
+pub fn rules(world: &ee_sim::World) -> &ee_sim::app::options_fields::EeAppOptionsFields {
     world.standalone_options.as_ref().unwrap_or(&world.game_options.fields)
 }
 
@@ -68,7 +68,8 @@ impl Game {
         checkpoint: Option<&[u8]>,
         seat: Option<u8>,
         report: ScoreReport,
-        generate: impl FnOnce() -> Result<(ee_sim::World, Civilizations), String>,
+        generate: impl FnOnce() -> Result<ee_sim::World, String>,
+        load_civilizations: fn(&ee_sim::World) -> Civilizations,
     ) -> Result<Self, String> {
         if seat.is_some_and(|n| n > 1 || checkpoint.is_some()) {
             return Err("A duel needs two valid seats and a new game".into());
@@ -92,14 +93,14 @@ impl Game {
             .ok()
         });
         let replay = restored.is_none();
-        let (session, duel, civilizations) = if let Some(session) = restored {
-            // A restored AI already owns its civilization and upgrades.
-            (session, None, Civilizations::new())
+        let (session, duel) = if let Some(session) = restored {
+            (session, None)
         } else {
-            let (world, civilizations) = generate()?;
-            let (session, duel) = NativeSession::from_generated(world, seat.is_some())?;
-            (session, duel, civilizations)
+            NativeSession::from_generated(generate()?, seat.is_some())?
         };
+        // Both peers and restored humans verify presets against the exact
+        // catalog used by the AI, including the mod's ordered upgrades.
+        let civilizations = session.inspect(load_civilizations);
         let me = match (duel, seat) {
             (Some(players), Some(index)) => players[usize::from(index)],
             _ => session.local_player().ok_or("No local seat")?,
@@ -195,6 +196,7 @@ impl Game {
         // Both copies resolve the same commands against the same pre-turn
         // world. Neither an order nor the viewing perspective can set its sender.
         for &(player, orders) in batches {
+            let mut chose = false;
             for order in orders {
                 self.sequence = self.sequence % 254 + 1;
                 if order.kind == "cheat" && !cheats_enabled {
@@ -222,8 +224,18 @@ impl Game {
                     }
                     continue;
                 }
-                match self.session.inspect(|world| orders::encode(world, player, order, self.sequence)) {
-                    Ok(commands) => packets.extend(commands),
+                match self
+                    .session
+                    .inspect(|world| orders::encode(world, player, order, self.sequence, &self.civilizations))
+                {
+                    Ok(commands) => {
+                        // Grants are validated before this turn is applied. Never
+                        // approve multiple purchases against the same balance.
+                        if order.kind == "civilization" && std::mem::replace(&mut chose, true) {
+                            continue;
+                        }
+                        packets.extend(commands)
+                    }
                     Err(note) if player == self.viewer => notes.push(note.to_string()),
                     Err(_) => {}
                 }
@@ -233,13 +245,17 @@ impl Game {
             // Desktop puts clock notifications on the next input batch.
             // A redraw or a save alone must not consume a pending message.
             let pending = self.pending.drain(..).map(orders::Packet::civilization_timer).collect::<Vec<_>>();
+            let supplements = pending.iter().chain(&packets).map(orders::Packet::supplement).collect::<Vec<_>>();
             let mut messages = pending.iter().chain(&packets).map(orders::Packet::message).collect::<Vec<_>>();
             let header = TickHeader { inputs: messages.len() as u32, ticks, speed_divisor: 40 };
             let mut batch = Some(Batch { header, messages: &mut messages, ticks_per_second: 40, cheats_enabled });
             for _ in 0..ticks.max(1) {
                 let scripts =
                     Scripts { catalog: self.engines, civilizations: &self.civilizations, replies: &mut self.replies };
-                let step = self.session.step(batch.take(), scripts, Default::default(), &[], None);
+                // Supplementary fields belong to the input batch, which runs
+                // once even when the host advances several ticks at a time.
+                let fields = if batch.is_some() { supplements.as_slice() } else { &[] };
+                let step = self.session.step(batch.take(), scripts, Default::default(), fields, None);
                 let outcome = step.tick.map_err(|e| format!("Simulation stopped: {e:?}"))?;
                 if ticks > 0 && outcome.is_none() {
                     return Err("Unexpected end of simulation batch".into());

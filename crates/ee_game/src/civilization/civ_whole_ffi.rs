@@ -42,33 +42,39 @@ impl CbHost for Host {
     fn close_top_form(&mut self) {
         Ffi.cbh_close_form()
     }
-    /// `UIFileListBox::CreateEntries(1)`: the civilization files listed, sorted.
     fn fill_files(&mut self, dialog: FileDialog) {
-        let names = crate::ui_runtime::startup_files::file_names(&civilizations_directory());
-        let lines = crate::civilization::civ_builder_model::civilization_file_lines(names);
-        self.forms(|m| {
-            let list = m.files(dialog);
-            list.delete_all();
-            list.lines = lines;
-            list.scroll = 0;
-        });
+        fill_files(self, dialog);
     }
-    /// `UIFileListBox::DeleteSelectedFile`: the selected line's file deleted and its line removed.
     fn delete_selected_file(&mut self, dialog: FileDialog) -> bool {
-        let Some((index, name)) =
-            self.forms(|m| m.files(dialog).current().zip(m.files(dialog).current_line().cloned()))
-        else {
-            return false;
-        };
-        let mut path = civilizations_directory();
-        path.extend_from_slice(&name);
-        path.extend_from_slice(b".civ");
-        let deleted = crate::ui_runtime::startup_files::native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok());
-        if deleted {
-            self.forms(|m| m.files(dialog).delete(index));
-        }
-        deleted
+        delete_selected_file(self, dialog)
     }
+}
+
+/// `UIFileListBox::CreateEntries(1)`: the civilization files listed, sorted.
+pub(crate) fn fill_files(host: &mut impl CbHost, dialog: FileDialog) {
+    let names = crate::ui_runtime::startup_files::file_names(&civilizations_directory());
+    let lines = crate::civilization::civ_builder_model::civilization_file_lines(names);
+    host.forms(|m| {
+        let list = m.files(dialog);
+        list.delete_all();
+        list.lines = lines;
+        list.scroll = 0;
+    });
+}
+/// `UIFileListBox::DeleteSelectedFile`: the selected line's file deleted and its line removed.
+pub(crate) fn delete_selected_file(host: &mut impl CbHost, dialog: FileDialog) -> bool {
+    let Some((index, name)) = host.forms(|m| m.files(dialog).current().zip(m.files(dialog).current_line().cloned()))
+    else {
+        return false;
+    };
+    let mut path = civilizations_directory();
+    path.extend_from_slice(&name);
+    path.extend_from_slice(b".civ");
+    let deleted = crate::ui_runtime::startup_files::native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok());
+    if deleted {
+        host.forms(|m| m.files(dialog).delete(index));
+    }
+    deleted
 }
 
 /// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the

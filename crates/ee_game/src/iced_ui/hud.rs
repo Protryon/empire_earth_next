@@ -18,6 +18,7 @@
 mod assets;
 mod builtin;
 mod controls;
+pub mod dialogs;
 mod form;
 mod minimap;
 pub mod remote;

@@ -9,24 +9,15 @@ use super::super::{civ_builder, civ_choice};
 use crate::civilization::civ_builder_model::BuilderForm;
 #[cfg(test)]
 use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms};
-use crate::civilization::civ_list::{CivilizationLine, UpgradeLine};
+#[cfg(test)]
+use crate::civilization::civ_list::CivilizationLine;
 
 #[cfg(not(test))]
 pub(crate) fn read_random_map_snapshot(sim_world: &mut ee_sim::World) -> random_map::Snapshot {
     random_map::Snapshot::read(&mut crate::lobby::lobby_form_ffi::LobbyFormHost, sim_world)
 }
 
-struct GameTexts;
-
-impl civ_builder::CivTexts for GameTexts {
-    fn string(&mut self, id: u32) -> String {
-        String::from_utf8_lossy(&crate::ui_host::game_calls::string(id)).into_owned()
-    }
-
-    fn is_power_level(&mut self, level: u32) -> bool {
-        ee_sim::tech::civ::is_power_level(&crate::gamecpp::database::data().rules, level)
-    }
-}
+use super::super::civ_builder::live::GameTexts;
 
 /// The builder's snapshot from its model (its forms are model-backed: `civilization::civ_builder_model`), with the
 /// dialog identified by the screen being read.
@@ -38,74 +29,8 @@ pub(crate) fn read_civ_builder_snapshot(screen: super::super::ScreenId) -> civ_b
 
 #[cfg(not(test))]
 fn dispatch_civ_builder_action(action: civ_builder::Action, sim_world: &mut ee_sim::World) {
-    use crate::civilization::civ_builder::CivBuilderEvent;
-    use crate::civilization::civ_builder_ffi::dispatch;
-    match action {
-        civ_builder::Action::Event(event) => {
-            dispatch(event, sim_world);
-        }
-        civ_builder::Action::BuyUpgrade { line } => {
-            crate::iced_ui::with_civ_builder(|m| m.available.select(line, false));
-            dispatch(CivBuilderEvent::PotentialSelected, sim_world);
-            dispatch(CivBuilderEvent::Purchase, sim_world);
-        }
-        civ_builder::Action::ReturnUpgrade { line } => {
-            crate::iced_ui::with_civ_builder(|m| m.bought.select(line, false));
-            dispatch(CivBuilderEvent::PurchasedSelected, sim_world);
-            dispatch(CivBuilderEvent::Returned, sim_world);
-        }
-        civ_builder::Action::TypeName(field, text) => {
-            crate::iced_ui::with_civ_builder(|m| *m.typed(field) = text.into_bytes());
-        }
-        civ_builder::Action::SelectFile { dialog, line, event } => {
-            crate::iced_ui::with_civ_builder(|m| m.files(dialog).select(line, false));
-            if let Some(ev) = event {
-                dispatch(ev, sim_world);
-            }
-        }
-        civ_builder::Action::Scroll { list, offset } => {
-            use civ_builder::ScrollList;
-            crate::iced_ui::with_civ_builder(|m| {
-                *match list {
-                    ScrollList::Available => &mut m.available.scroll,
-                    ScrollList::Purchased => &mut m.bought.scroll,
-                    ScrollList::SaveFiles => &mut m.save_files.scroll,
-                    ScrollList::LoadFiles => &mut m.load_files.scroll,
-                } = offset;
-            });
-        }
-    }
-}
-
-impl civ_choice::CivChoiceUiHost for crate::civilization::civ_choice::CivChoiceForm {
-    fn string(&mut self, id: u32) -> String {
-        String::from_utf8_lossy(&crate::ui_host::game_calls::string(id)).into_owned()
-    }
-
-    fn civ_list(&mut self) -> (Vec<CivilizationLine>, Option<usize>) {
-        let civs = &self.civs;
-        (civs.lines.clone(), civs.current().map(|s| s as usize))
-    }
-
-    fn stats_list(&mut self) -> Vec<UpgradeLine> {
-        self.stats.lines.clone()
-    }
-
-    fn is_power_level(&mut self, level: u32) -> bool {
-        ee_sim::tech::civ::is_power_level(&crate::gamecpp::database::data().rules, level)
-    }
-
-    fn is_visible(&mut self, control: civ_choice::Control) -> bool {
-        // the Cancel button stays hidden (its table row's); the label as its model says
-        control == civ_choice::Control::Loading && self.label_shown
-    }
-
-    fn label_text(&mut self, control: civ_choice::Control) -> String {
-        if control == civ_choice::Control::Loading {
-            String::from_utf8_lossy(&self.label).into_owned()
-        } else {
-            String::new()
-        }
+    for event in crate::iced_ui::with_civ_builder(|m| action.apply(m)) {
+        crate::civilization::civ_builder_ffi::dispatch(event, sim_world);
     }
 }
 

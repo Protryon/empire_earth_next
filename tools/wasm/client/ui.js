@@ -25,7 +25,15 @@ export async function menus(canvas, assets, games, root, player, action, failed)
     const {hud, tables} = assets.ui;
     let panel, summary;
     async function loadHud(canvas) {
-        await Promise.all(hud.map(name => picture(name)));
+        const art = new Set([...hud,"eegenericbutton_gold","eegenericback_gold","eegenericback",
+            "civ buttons_01","civ buttons_02","uicontrols"]);
+        for (let row=1; row<=3; row++) {
+            for (let col=1; col<=4; col++) {
+                art.add("camped_"+row+"_"+col);
+                art.add("civbuilder_back_"+row+"_"+col);
+            }
+        }
+        await Promise.all(Array.from(art, name => picture(name)));
         return ui.game_hud(canvas.getContext("2d"), tables.dbuiback, tables.dbuicontrols, tables.dbbuttons);
     }
     let running = false, token = 0, uiScale = 0;

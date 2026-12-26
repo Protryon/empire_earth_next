@@ -45,6 +45,8 @@ impl Turn {
         for order in &self.orders {
             if order.cheat.is_some()
                 || matches!(order.kind.as_str(), "cheat" | "speed-up" | "speed-down")
+                || (order.kind == "civilization") != order.civilization.is_some()
+                || order.civilization.as_ref().is_some_and(|choice| !choice.bounded())
                 || order.units.len() > 200
                 || !(1..=32).contains(&order.kind.len())
                 || !order.kind.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
@@ -249,6 +251,23 @@ mod tests {
         }
         let mut turn = proposal(1);
         turn.orders[0].cheat = Some([5, 0]);
+        assert!(turn.validate().is_err());
+    }
+
+    #[test]
+    fn civilization_choices_are_bounded_and_cannot_ride_on_other_orders() {
+        let mut turn = proposal(1);
+        turn.orders[0].kind = "civilization".into();
+        assert!(turn.validate().is_err());
+        turn.orders[0].civilization = Some(crate::Civilization { name: "Test".into(), upgrades: vec![1] });
+        assert!(turn.validate().is_ok());
+        turn.orders[0].civilization.as_mut().unwrap().upgrades = vec![1; 513];
+        assert!(turn.validate().is_err());
+        turn.orders[0].civilization.as_mut().unwrap().upgrades.clear();
+        turn.orders[0].civilization.as_mut().unwrap().name = "A\0B".into();
+        assert!(turn.validate().is_err());
+        turn.orders[0].civilization.as_mut().unwrap().name = "Test".into();
+        turn.orders[0].kind = "move".into();
         assert!(turn.validate().is_err());
     }
 

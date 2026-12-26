@@ -1,6 +1,7 @@
 //! The builder's forms' model.
 
 use super::*;
+use crate::iced_ui::ScreenId;
 
 #[test]
 fn the_forms_start_as_their_table_rows() {

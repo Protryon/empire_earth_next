@@ -36,6 +36,23 @@ pub struct Order {
     /// Parsed by the installed language table. Only local games may submit this order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cheat: Option<[i32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub civilization: Option<Civilization>,
+}
+
+/// An untrusted selection. Only the simulation supplies the purchasing
+/// player, localized name, price and permissions.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Civilization {
+    pub name: String,
+    pub upgrades: Vec<u32>,
+}
+
+impl Civilization {
+    pub fn bounded(&self) -> bool {
+        self.name.len() <= 256 && !self.name.chars().any(char::is_control) && self.upgrades.len() <= 512
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

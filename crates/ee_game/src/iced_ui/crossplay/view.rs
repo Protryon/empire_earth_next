@@ -36,6 +36,8 @@ enum Dialog {
     Loading,
     Result,
     Confirm(OptionsEvent),
+    MatchQuestion,
+    Notice,
     Disband,
 }
 
@@ -45,6 +47,7 @@ pub(in crate::iced_ui) struct View {
     map: Option<Gpu>,
     images: HashMap<String, Option<Image>>,
     hud: hud::remote::Session,
+    match_forms: hud::dialogs::View,
     pause: pause_menu::PauseMenu,
     chat: chat_input::ChatInputDialog,
     modal: modal::ModalDialogScreen,
@@ -87,6 +90,7 @@ impl View {
             map: None,
             images: Default::default(),
             hud,
+            match_forms: hud::dialogs::View::new(db)?,
             pause: pause_menu::PauseMenu::new(pause_menu::Assets::load(db)?, pause_text(false)),
             chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(db)?, Default::default()),
             modal: modal::ModalDialogScreen::new(modal::Assets::load(db)?, Default::default()),
@@ -109,7 +113,7 @@ impl View {
     }
 
     fn prompt(&mut self, dialog: Dialog, message: String) {
-        let confirm = matches!(dialog, Dialog::Confirm(_) | Dialog::Disband);
+        let confirm = matches!(dialog, Dialog::Confirm(_) | Dialog::Disband | Dialog::MatchQuestion);
         let mode = if confirm {
             modal::DialogMode::Question
         } else if matches!(dialog, Dialog::Loading) {
@@ -131,6 +135,7 @@ impl View {
     fn answer(&mut self, yes: bool) {
         match self.dialog.take() {
             Some(Dialog::Loading | Dialog::Result) => self.session.exit(),
+            Some(Dialog::MatchQuestion) => self.match_forms.answer(yes),
             Some(Dialog::Confirm(event)) if yes => self.options(event),
             Some(Dialog::Disband) if yes => {
                 if let Some(game) = &mut self.game {
@@ -202,6 +207,10 @@ impl View {
                     _ => {}
                 }
             }
+            Message::CivBuilder(msg) => {
+                self.match_forms.build(msg);
+            }
+            Message::CivChoice(msg) => self.match_forms.choose(msg),
             Message::Hud(message) => {
                 let mut events = Vec::new();
                 if let Some(game) = &mut self.game {
@@ -277,7 +286,7 @@ impl View {
                 }
             }
             if let Some(shown) = interface {
-                self.hud.present(game, shown);
+                self.hud.present(game, &mut self.match_forms, shown);
             }
             if self.controls.focused
                 && !self.ended
@@ -285,6 +294,7 @@ impl View {
                 && !self.menu
                 && !self.composing
                 && !self.reading
+                && self.match_forms.active.is_none()
             {
                 let dt = self.last.elapsed().as_secs_f32().min(0.1);
                 self.controls.move_camera(game, dt);
@@ -299,6 +309,12 @@ impl View {
                 self.hud.message(String::new(), std::mem::take(&mut game.notice), clock());
             }
         }
+        if let Some(message) = self.match_forms.alert.take() {
+            self.prompt(Dialog::Notice, message);
+        }
+        if let Some(message) = self.match_forms.question.take() {
+            self.prompt(Dialog::MatchQuestion, message);
+        }
         self.last = Instant::now();
         let lines = std::mem::take(&mut self.session.chat.lock().incoming);
         for (name, line, mine) in lines {
@@ -306,13 +322,14 @@ impl View {
         }
         if !self.ended && error.is_none() && !finished {
             if let Some(game) = self.game.as_ref().filter(|game| game.terrain.side > 0) {
-                if let Some(query) = self.hud.query(game, size, self.paused, clock()) {
+                if let Some(query) = self.hud.query(game, &mut self.match_forms, size, self.paused, clock()) {
                     self.send(Input::Interface(Box::new(query)));
                 }
             }
         }
         if !self.ended && (error.is_some() || finished) {
             self.ended = true;
+            self.match_forms.reset();
             self.reading = false;
             self.menu = false;
             self.composing = false;
@@ -418,7 +435,11 @@ impl View {
                     self.controls.hit = self.hud.screen.hit_rects(size);
                     self.hud.screen.set_pointer(
                         pointer,
-                        !self.menu && !self.composing && !self.reading && self.dialog.is_none(),
+                        !self.menu
+                            && !self.composing
+                            && !self.reading
+                            && self.match_forms.active.is_none()
+                            && self.dialog.is_none(),
                         size,
                         clock(),
                     );
@@ -429,6 +450,17 @@ impl View {
                         element: self.hud.screen.view::<ee_iced::Renderer>(size).map(Message::Hud),
                     });
                 }
+            }
+            if let Some(key) = self.match_forms.active {
+                self.match_forms.scale(target.scale());
+                drawn.push(key);
+                let element = match key {
+                    ScreenId::CivBuilder => {
+                        self.match_forms.builder.view::<ee_iced::Renderer>(size).map(Message::CivBuilder)
+                    }
+                    _ => self.match_forms.choice.view::<ee_iced::Renderer>(size).map(Message::CivChoice),
+                };
+                layers.push(Layer { key, initial_focus: None, element });
             }
             if self.showing_summary {
                 self.summary.set_render_scale(target.scale());

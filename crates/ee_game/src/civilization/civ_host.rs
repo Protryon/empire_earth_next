@@ -31,7 +31,7 @@ impl<C: Cpp> Host<C> {
 
     /// A host whose tables are the world's as they are now.
     #[cfg(not(test))]
-    pub(super) fn catalog(io: C, world: &ee_sim::World) -> Self {
+    pub(crate) fn catalog(io: C, world: &ee_sim::World) -> Self {
         Self { io, owner: None, files: std::cell::OnceCell::from(CivilizationFiles::from_world(world)) }
     }
     #[cfg(not(test))]

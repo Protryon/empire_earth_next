@@ -9,7 +9,7 @@ use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::ui_host::ui_calls::{new_client, pause_graphics};
-use crate::ui_runtime::ui_game::{LoadType, StartHost};
+use crate::ui_runtime::ui_game::{CivilizationRules, LoadType, StartHost};
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields};
 use crate::ui_runtime::world_stack;
 use ee_base::string_ids;
@@ -34,6 +34,18 @@ impl<C: Cpp> GameHost<'_, C> {
     /// A message's text from the language strings (the original's `GetString` then `DisplayMessage`).
     fn message(&mut self, id: u32) {
         self.c.display_message(Text::of(&string(id)), true);
+    }
+}
+
+impl<C: Cpp> CivilizationRules for GameHost<'_, C> {
+    fn can_buy_civilization(&mut self, world: &mut World) -> bool {
+        self.c.ug_can_buy_civ(world)
+    }
+    fn custom_civilizations(&mut self, world: &mut World) -> bool {
+        self.c.ug_custom_civs(world)
+    }
+    fn civilization_chosen(&mut self, world: &mut World) -> bool {
+        hud_views::civilization_chosen(world)
     }
 }
 
@@ -301,15 +313,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
     fn set_builder_music(&mut self, file: &[u8]) {
         self.c.form_set_music(ScreenId::CivBuilder, Text::of(file));
-    }
-    fn can_buy_civilization(&mut self, world: &mut World) -> bool {
-        self.c.ug_can_buy_civ(world)
-    }
-    fn custom_civilizations(&mut self, world: &mut World) -> bool {
-        self.c.ug_custom_civs(world)
-    }
-    fn civilization_chosen(&mut self, world: &mut World) -> bool {
-        hud_views::civilization_chosen(world)
     }
     fn choose_civilization(&mut self, world: &mut World) {
         self.c.civ_builder_button_blinking(false, world);

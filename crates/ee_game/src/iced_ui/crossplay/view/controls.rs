@@ -129,6 +129,13 @@ fn command_key(key: &Key) -> Option<String> {
 
 impl View {
     fn key(&mut self, key: &Key, repeat: bool) -> bool {
+        if self.match_forms.active.is_some() && self.dialog.is_none() {
+            if matches!(key, Key::Named(Named::Escape)) && !repeat {
+                self.match_forms.cancel();
+                return false;
+            }
+            return true;
+        }
         if self.showing_summary {
             if matches!(key, Key::Named(Named::Escape | Named::Enter)) && !repeat {
                 self.session.exit();
@@ -236,7 +243,12 @@ impl View {
                     true
                 }
                 Event::Mouse(e)
-                    if !self.ended && !self.menu && !self.composing && !self.reading && self.dialog.is_none() =>
+                    if !self.ended
+                        && !self.menu
+                        && !self.composing
+                        && !self.reading
+                        && self.match_forms.active.is_none()
+                        && self.dialog.is_none() =>
                 {
                     self.game.as_mut().is_some_and(|game| self.controls.mouse(game, point, e))
                 }

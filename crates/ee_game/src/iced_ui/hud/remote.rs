@@ -20,6 +20,7 @@ pub struct Query {
     pub targeting: String,
     pub command: u32,
     pub toggle_hidden: bool,
+    pub dialog: Option<super::dialogs::Command>,
     pub paused: bool,
     pub messages: u32,
     pub clock: ClockMode,
@@ -52,6 +53,7 @@ pub struct Presentation {
     pub opacity: BTreeMap<u32, f32>,
     pub hidden_mode: u32,
     pub notice: Option<String>,
+    pub dialog: Option<super::dialogs::Change>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -97,6 +99,7 @@ pub struct Session {
     clock: ClockMode,
     frames: FrameRate,
     toggle_hidden: bool,
+    open: Option<super::dialogs::Command>,
     menu: Option<Panel>,
     selection: Vec<u32>,
     pending: bool,
@@ -116,6 +119,7 @@ impl Session {
             clock: ClockMode::Hidden,
             frames: Default::default(),
             toggle_hidden: false,
+            open: None,
             menu: None,
             pending: false,
             last: None,
@@ -136,6 +140,7 @@ impl Session {
         self.clock = ClockMode::Hidden;
         self.frames = Default::default();
         self.toggle_hidden = false;
+        self.open = None;
         self.menu = None;
         self.last = None;
         self.pending = false;
@@ -184,7 +189,14 @@ impl Session {
 
     /// Send only local viewer state, never a proposed turn or simulation mutation.
     /// Keep one request in flight. Clicks and resizes preempt the normal refresh rate.
-    pub fn query(&mut self, game: &Game, size: Size, paused: bool, now: u64) -> Option<Query> {
+    pub fn query(
+        &mut self,
+        game: &Game,
+        dialogs: &mut super::dialogs::View,
+        size: Size,
+        paused: bool,
+        now: u64,
+    ) -> Option<Query> {
         if self.pending || !game.frame.result.is_empty() {
             return None;
         }
@@ -198,6 +210,7 @@ impl Session {
             size: [size.width, size.height],
             targeting: game.intent.clone(),
             command: game.tech,
+            dialog: self.open.take().or_else(|| dialogs.next()),
             toggle_hidden: std::mem::take(&mut self.toggle_hidden),
             paused,
             messages: self.history.len() as u32,
@@ -207,7 +220,8 @@ impl Session {
             groups: std::array::from_fn(|i| game.groups[i].first().copied()),
             chat: std::mem::take(&mut self.chat),
         };
-        if !query.toggle_hidden
+        if query.dialog.is_none()
+            && !query.toggle_hidden
             && query.chat.is_empty()
             && self.last.as_ref() == Some(&query)
             && now.saturating_sub(self.refreshed) < 90
@@ -220,8 +234,11 @@ impl Session {
         Some(query)
     }
 
-    pub fn present(&mut self, game: &mut Game, mut shown: Presentation) -> bool {
+    pub fn present(&mut self, game: &mut Game, dialogs: &mut super::dialogs::View, mut shown: Presentation) -> bool {
         self.pending = false;
+        if let Some(change) = shown.dialog.take() {
+            dialogs.receive(change, game);
+        }
         if let Some(text) = shown.notice.take() {
             self.message(String::new(), text, 0);
         }
@@ -403,6 +420,7 @@ impl Session {
                 match event {
                     MainGameEvent::CancelMode => game.cancel(),
                     MainGameEvent::Options => events.push(Intent::Menu),
+                    MainGameEvent::CivBuilder => self.open = Some(super::dialogs::Command::Civilization),
                     MainGameEvent::ToggleClock => self.clock = self.clock.next(),
                     MainGameEvent::PreviousMessages => events.push(Intent::Messages),
                     MainGameEvent::Chat => events.push(Intent::Chat),

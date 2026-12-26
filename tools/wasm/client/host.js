@@ -324,6 +324,7 @@ function shutdown(keepRoom = false) {
     touches.clear();
     click = single = null;
     onHud = panelDirty = false;
+    frontEnd?.ui.close_match_dialog();
     delete overlay.dataset.controls;
     delete canvas.dataset.state;
     delete canvas.dataset.paused;
@@ -405,7 +406,13 @@ async function begin(map, save, duel = false) {
                     prepared = true;
                     show();
                 } else if (data.interface) {
-                    const report = hud.sync(driver, data.interface);
+                    const ui = frontEnd.ui;
+                    const wasOpen = ui.match_dialog();
+                    const report = hud.sync(ui, driver, data.interface);
+                    if (ui.match_dialog() !== wasOpen) {
+                        if (wasOpen) resume();
+                        else showOverGame();
+                    }
                     if (report) presentHud(JSON.parse(report));
                     else panelDirty = true;
                 } else if (data.reply) {
@@ -517,7 +524,7 @@ function loop(time, token) {
             if (active) panelDirty = true;
             graphics();
         }
-        if (active) drawHud(time);
+        if (active || frontEnd.ui.match_dialog()) drawHud(time);
         requestAnimationFrame(t => loop(t, token));
     } catch (e) { failure(e); }
 }
@@ -529,13 +536,15 @@ function presentHud({ controls, units, images }) {
 }
 
 function drawHud(now) {
-    if (panelDirty) {
-        const request = hud.query(driver, paused, now);
+    const ui = frontEnd.ui;
+    if (panelDirty || ui.match_dialog()) {
+        const request = hud.query(ui, driver, paused, now);
         if (request) {
             panelDirty = false;
             worker.postMessage({ interface: request });
         }
     }
+    if (ui.match_dialog()) return;
     const update = hud.frame(driver, now);
     if (!update) return;
     refresh();
@@ -649,7 +658,10 @@ async function summary(token) {
 
 function menu(which = "pause") {
     if (which === "help") return tell("Select units with a click or box. Right-click for orders. Shift queues orders. Tab cycles idle citizens, H finds a town centre, and comma cycles idle military. Ctrl + a digit saves a group.\n\nF3 pauses. F4 saves. Shift+F4 loads. Esc opens the game menu. In Play Saved Game press Ctrl+O to open a file or Ctrl+S to export a selection.");
-    if (which === "end") return summary(run);
+    if (which === "end") {
+        frontEnd.ui.close_match_dialog();
+        return summary(run);
+    }
     showOverGame();
     if (which === "messages") frontEnd.ui.history(hud);
     else if (which === "chat") frontEnd.ui.chat_input(lobby.playing);

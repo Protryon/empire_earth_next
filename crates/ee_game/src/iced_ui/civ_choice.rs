@@ -5,6 +5,7 @@
 //! form 35).
 
 use super::ScreenId;
+#[cfg(not(target_os = "unknown"))]
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, KeyShortcuts, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::keyboard::key::Named;
@@ -15,7 +16,9 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::civilization::civ_choice::CivChoiceEvent;
+#[cfg(not(target_os = "unknown"))]
 use crate::civilization::civ_list::{CivilizationLine, UpgradeLine};
+#[cfg(not(target_os = "unknown"))]
 use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
 crate::menu::menu_event::screen_events! {
@@ -55,10 +58,11 @@ const STATS_HEADER_COLOR: Color = Color::from_rgb(0.18, 0.18, 0.28);
 const LIST_FOCUS_BORDER: Color = Color::from_rgb8(255, 255, 0);
 const LIST_HOVER_BG: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.45);
 /// Leading indent for upgrade/civ rows (`civ_list::INDENT`, 7 spaces).
+#[cfg(not(target_os = "unknown"))]
 const ROW_INDENT: &str = "       ";
 
 /// One row of an `EECBUIListBox` on form 35 (civilizations list or stats/upgrades list).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ListRow {
     /// Category / era heading.
     Header { text: String, bold: bool },
@@ -67,6 +71,7 @@ pub enum ListRow {
 }
 
 /// Read-only host surface for building a [`Snapshot`] of form 35 on the UI thread (testable with a mock host).
+#[cfg(not(target_os = "unknown"))]
 pub trait CivChoiceUiHost {
     fn string(&mut self, id: u32) -> String;
     /// The lines and the selected one of `predefined_list_box` (control index 3).
@@ -79,12 +84,14 @@ pub trait CivChoiceUiHost {
     fn label_text(&mut self, control: Control) -> String;
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// The civilizations as the toolkit's `EECBUIListBox::DrawTextA` drew them: two spaces stand for the value that an
 /// upgrade's line has.
+#[cfg(not(target_os = "unknown"))]
 fn civilization_rows(lines: &[CivilizationLine], special_powers: &str) -> Vec<ListRow> {
     let row = |(line, entry): (usize, &CivilizationLine)| match entry {
         CivilizationLine::Era(name) => heading(name, special_powers),
@@ -94,6 +101,7 @@ fn civilization_rows(lines: &[CivilizationLine], special_powers: &str) -> Vec<Li
 }
 
 /// A civilization's upgrades as that list drew them, a special power without its value.
+#[cfg(not(target_os = "unknown"))]
 fn upgrade_rows(host: &mut impl CivChoiceUiHost, lines: &[UpgradeLine], special_powers: &str) -> Vec<ListRow> {
     let mut row = |(line, entry): (usize, &UpgradeLine)| match entry {
         UpgradeLine::Category { name, .. } => heading(name, special_powers),
@@ -111,10 +119,44 @@ fn upgrade_rows(host: &mut impl CivChoiceUiHost, lines: &[UpgradeLine], special_
     lines.iter().enumerate().map(&mut row).collect()
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn heading(name: &[u8], special_powers: &str) -> ListRow {
     let text = text(name);
     let bold = !special_powers.is_empty() && text == special_powers;
     ListRow::Header { text, bold }
+}
+
+#[cfg(not(target_os = "unknown"))]
+impl CivChoiceUiHost for crate::civilization::civ_choice::CivChoiceForm {
+    fn string(&mut self, id: u32) -> String {
+        String::from_utf8_lossy(&crate::ui_host::game_calls::string(id)).into_owned()
+    }
+
+    fn civ_list(&mut self) -> (Vec<CivilizationLine>, Option<usize>) {
+        let civs = &self.civs;
+        (civs.lines.clone(), civs.current().map(|s| s as usize))
+    }
+
+    fn stats_list(&mut self) -> Vec<UpgradeLine> {
+        self.stats.lines.clone()
+    }
+
+    fn is_power_level(&mut self, level: u32) -> bool {
+        ee_sim::tech::civ::is_power_level(&crate::gamecpp::database::data().rules, level)
+    }
+
+    fn is_visible(&mut self, control: Control) -> bool {
+        // the Cancel button stays hidden (its table row's); the label as its model says
+        control == Control::Loading && self.label_shown
+    }
+
+    fn label_text(&mut self, control: Control) -> String {
+        if control == Control::Loading {
+            String::from_utf8_lossy(&self.label).into_owned()
+        } else {
+            String::new()
+        }
+    }
 }
 
 /// Messages produced by the Civilization Choice widgets.
@@ -129,7 +171,7 @@ pub enum Message {
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     /// A click on the civilization list's line `line` (its selection, then its button-down event).
     SelectCiv(u32),
@@ -138,7 +180,7 @@ pub enum Action {
 }
 
 /// Snapshot of form 35's labels, civilizations, selected index, and statistics/upgrades list.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub title: String,
     pub ok_label: String,
@@ -150,6 +192,7 @@ pub struct Snapshot {
     pub stats: Vec<ListRow>,
 }
 
+#[cfg(not(target_os = "unknown"))]
 impl Snapshot {
     /// Reads localized labels, civilization entries, and stats list from `host`.
     pub fn read(host: &mut impl CivChoiceUiHost) -> Snapshot {

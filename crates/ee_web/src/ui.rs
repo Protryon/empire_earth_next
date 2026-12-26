@@ -35,6 +35,8 @@ enum Message {
     Staging(ee_game::iced_ui::lobby_staging::Message),
     Settings(ee_game::iced_ui::settings::Message),
     Summary(post_game::Message),
+    Choice(ee_game::iced_ui::civ_choice::Message),
+    Builder(ee_game::iced_ui::civ_builder::Message),
     Chat(chat_input::Message),
     History(chat_log::Message),
     Main(main_menu::Message),
@@ -50,6 +52,7 @@ struct Forms {
     lobby_button: ee_iced::ButtonSkin,
     chat: chat_input::ChatInputDialog,
     online_chat: bool,
+    match_forms: Option<ee_game::iced_ui::hud::dialogs::View>,
     history: chat_log::ChatLogDialog,
     summary: Option<post_game::PostGameScreen>,
     result: String,
@@ -149,6 +152,7 @@ impl BrowserUi {
                 summary: None,
                 result: String::new(),
                 online_chat: false,
+                match_forms: None,
                 chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(&self.db)?, Default::default()),
                 history: chat_log::ChatLogDialog::new(chat_log::Assets::load(&self.db)?, Default::default()),
                 pause: pause_menu::PauseMenu::new(
@@ -198,6 +202,9 @@ impl BrowserUi {
             }
             forms.chat.set_render_scale(self.scale);
             forms.history.set_render_scale(self.scale);
+            if let Some(view) = &mut forms.match_forms {
+                view.scale(self.scale);
+            }
             forms.setup.set_render_scale(self.scale);
             forms.settings.set_render_scale(self.scale);
             forms.pause.set_render_scale(self.scale);
@@ -277,6 +284,7 @@ impl BrowserUi {
     pub fn frame(&mut self, now: f64) -> Result<String, JsValue> {
         let Some(forms) = self.forms.as_mut() else { return Ok(String::new()) };
         let help = match self.screen {
+            ScreenId::CivBuilder => forms.match_forms.as_ref().and_then(|v| v.builder.help_key()),
             ScreenId::PostGame => forms.summary.as_ref().and_then(|screen| screen.help_key()),
             ScreenId::PauseMenu => forms.pause.help_key(),
             ScreenId::MainMenu => forms.main.help_key(),
@@ -291,6 +299,7 @@ impl BrowserUi {
         }
         let elapsed = Duration::from_millis((now - self.hover_since) as u64);
         let delay = match self.screen {
+            ScreenId::CivBuilder => ee_game::iced_ui::civ_builder::HELP_DELAY,
             ScreenId::PostGame => post_game::HELP_DELAY,
             ScreenId::PauseMenu => pause_menu::HELP_DELAY,
             ScreenId::MainMenu => main_menu::HELP_DELAY,
@@ -311,6 +320,14 @@ impl BrowserUi {
                     let screen = forms.summary.as_mut().ok_or("Missing summary screen")?;
                     screen.set_pointer_rest(elapsed, self.canvas.position);
                     screen.view(size).map(Message::Summary)
+                }
+                ScreenId::CivBuilder => {
+                    let builder = &mut forms.match_forms.as_mut().ok_or("Missing game dialogs")?.builder;
+                    builder.set_pointer_rest(elapsed, self.canvas.position);
+                    builder.view(size).map(Message::Builder)
+                }
+                ScreenId::CivChoice => {
+                    forms.match_forms.as_ref().ok_or("Missing game dialogs")?.choice.view(size).map(Message::Choice)
                 }
                 ScreenId::ChatInput => forms.chat.view(size).map(Message::Chat),
                 ScreenId::ChatLog => forms.history.view(size).map(Message::History),
@@ -396,6 +413,9 @@ impl BrowserUi {
                         report["graph"] = json!(summary.graph_index());
                     }
                 }
+                ScreenId::CivChoice => {
+                    report["selected"] = json!(forms.match_forms.as_ref().and_then(|v| v.choice.selected()))
+                }
                 ScreenId::ModalDialog => report["message"] = json!(forms.dialog.message()),
                 ScreenId::InGameLoad | ScreenId::LoadSave => report["count"] = json!(forms.picker.files().len()),
                 _ => {}
@@ -456,6 +476,13 @@ impl BrowserUi {
                     PostGameEvent::Page(tab) => json!({"summaryPage":tab.page(),"click":true}),
                     _ => json!({"click":true}),
                 });
+            }
+            Message::Builder(msg) => {
+                return forms.match_forms.as_mut()?.build(msg).then(|| json!({"click":true}));
+            }
+            Message::Choice(msg) => {
+                forms.match_forms.as_mut()?.choose(msg);
+                return Some(json!({"click":true}));
             }
             Message::Chat(msg) => return self.chat_message(msg),
             Message::History(msg) => {

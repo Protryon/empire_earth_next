@@ -225,9 +225,23 @@ pub mod hud {
 }
 
 #[cfg(target_os = "unknown")]
+pub mod civilization {
+    #[path = "civ_builder/events.rs"]
+    pub mod civ_builder;
+    #[path = "civ_builder_model/events.rs"]
+    pub mod civ_builder_model;
+    #[path = "civ_choice/events.rs"]
+    pub mod civ_choice;
+    #[path = "civ_whole/events.rs"]
+    pub mod civ_whole;
+}
+
+#[cfg(target_os = "unknown")]
 pub mod iced_ui {
     pub mod chat_input;
     pub mod chat_log;
+    pub mod civ_builder;
+    pub mod civ_choice;
     mod drop_list;
     pub mod file_picker;
     pub mod hud;

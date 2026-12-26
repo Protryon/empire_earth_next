@@ -17,6 +17,7 @@ use wasm_bindgen::prelude::*;
 pub(super) enum Response {
     Message,
     Confirm,
+    MatchQuestion,
     Game(OptionsEvent),
 }
 
@@ -128,6 +129,10 @@ impl BrowserUi {
         self.canvas.session.reset_layer(ScreenId::ModalDialog);
         self.canvas.dirty = true;
         match result {
+            Response::MatchQuestion => {
+                self.forms.as_mut()?.match_forms.as_mut()?.answer(yes);
+                Some(json!({"click":true}))
+            }
             Response::Game(command) if yes => self.options(command),
             Response::Game(_) => Some(json!({"click":true})),
             _ => Some(json!({"answer":yes, "click":true})),
@@ -172,6 +177,10 @@ impl BrowserUi {
         match self.screen {
             ScreenId::Settings => self.change_settings(ee_game::iced_ui::settings::Message::Cancel),
             ScreenId::LobbyInternet | ScreenId::LobbyDialogs | ScreenId::LobbyStaging => self.lobby_escape(),
+            ScreenId::CivChoice | ScreenId::CivBuilder => {
+                self.forms.as_mut()?.match_forms.as_mut()?.cancel();
+                Some(json!({"click":true}))
+            }
             ScreenId::ChatInput | ScreenId::ChatLog => Some(json!({"open":"resume"})),
             ScreenId::PostGame => Some(json!({"open":"home"})),
             ScreenId::PauseMenu => self.options(OptionsEvent::ReturnToGame),

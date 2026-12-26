@@ -279,14 +279,8 @@ fn get_name<H: CbHost>(h: &mut H) -> Vec<u8> {
     h.forms(|m| m.title.clone())
 }
 
-/// The builder's two boxes for a name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NameField {
-    /// The name dialog's (`CivBuilderGetTypedName`).
-    Civilization,
-    /// The save dialog's (`CivBuilderGetTypedFileName`).
-    File,
-}
+mod events;
+pub use events::NameField;
 
 /// The name typed in a box.
 fn typed_name<H: CbHost>(h: &mut H, field: NameField) -> Vec<u8> {
