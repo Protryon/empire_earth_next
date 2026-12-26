@@ -88,6 +88,7 @@ pub trait FsFile {
 /// Reads the `length` bytes a file claims to have into `out`, which is emptied first and grows only as they arrive: a
 /// length from a damaged file must not reserve memory for bytes that are not there. At least one read, also of
 /// nothing. `read` is the file's byte or text read; `short` the error of a file that ends before.
+#[cfg(not(target_os = "unknown"))]
 pub(crate) fn read_claimed(
     out: &mut Vec<u8>,
     length: usize,

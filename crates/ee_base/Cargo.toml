@@ -21,14 +21,17 @@ parking_lot = "0.12"
 # fs: GameFile, TempSpec and MemoryFile seen as the FileSpec they wrap (repr(transparent) casts, checked)
 bytemuck = { version = "1.22.0", features = ["derive"] }
 
-# A headless Emscripten worker has no desktop window, clipboard or network adapters.
+# Both desktop and browser menus use the same text renderer.
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 # plat_ui/ttf.rs: the TrueType tables, cmap, metrics and glyph outlines (the rasteriser stays stb's port)
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
+raw-window-handle = "0.6"
+
+# Browser targets receive input from the host. Neither owns an OS window or network adapters.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # net_info.rs: local host name
 gethostname = "1.1.0"
 winit = "0.30"
-raw-window-handle = "0.6"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 rfd = "0.15"
 open = "5"

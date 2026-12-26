@@ -9,13 +9,17 @@
 
 use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
+#[cfg(not(target_os = "unknown"))]
 use iced_core::keyboard::{Key, Modifiers};
 use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
 
 use super::theme::{self, DESIGN};
+#[cfg(not(target_os = "unknown"))]
 use crate::hud::main_game::MainGameEvent;
-use crate::menu::menus::{MenuCommand, MenuHost, MenuText};
+use crate::menu::command::MenuCommand;
+#[cfg(not(target_os = "unknown"))]
+use crate::menu::menus::{MenuHost, MenuText};
 
 /// The help banner's delay (`dbuiforms.csv` main_menu_screen: `mHelpTextTimeDelay` 2000).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(2000);
@@ -68,7 +72,7 @@ const BUTTONS: [Button; 5] = [
     },
 ];
 /// The screen event of form 12's control `control` (the fixture's `click 12 n`, EE-SIM's), if it has one.
-pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
+pub fn control_event(control: u32) -> Option<MenuCommand> {
     match control {
         // the form's test button, `test_form_button_credits_here`: never drawn, its event does nothing
         6 => Some(MenuCommand::TestButton),
@@ -77,6 +81,7 @@ pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
 }
 
 /// The hot keys: Ctrl+D dumps the loaded media (`EEUIEMGDumpLoadedMedia`), Ctrl+Shift+D all of it.
+#[cfg(not(target_os = "unknown"))]
 pub(crate) fn hot_key_event(key: &Key, modifiers: Modifiers) -> Option<MainGameEvent> {
     let d = matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("d"));
     (d && modifiers.control()).then(|| MainGameEvent::DumpMedia { replace: modifiers.shift(), leaks: true })
@@ -101,13 +106,16 @@ pub struct Texts {
 }
 
 impl Texts {
+    #[cfg(not(target_os = "unknown"))]
     pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
-        let mut string =
-            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
-        let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
-        let copyright = string(string_ids::IDS_2002_SIERRA_ENTERTAINMENT_INC, sim_world);
         let version = String::from_utf8_lossy(&host.text(MenuText::Version, sim_world)).into_owned();
+        Self::from_strings(|id| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned(), version)
+    }
+
+    pub fn from_strings(mut string: impl FnMut(u32) -> String, version: String) -> Texts {
+        let labels = BUTTONS.iter().map(|b| string(b.label)).collect();
+        let helps = BUTTONS.iter().map(|b| string(b.help)).collect();
+        let copyright = string(string_ids::IDS_2002_SIERRA_ENTERTAINMENT_INC);
         Texts { labels, helps, copyright, version }
     }
 }

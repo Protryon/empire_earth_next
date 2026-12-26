@@ -6,15 +6,20 @@
 // keeps both lints.
 #![cfg_attr(test, allow(unused_variables, dead_code))]
 
+#[cfg(not(target_os = "unknown"))]
 mod graphics_owner;
 /// The records that several modules share.
+#[cfg(not(target_os = "unknown"))]
 pub mod records;
+#[cfg(not(target_os = "unknown"))]
 pub mod rts;
 // the Low-Level Engine's network messages
+#[cfg(not(target_os = "unknown"))]
 pub mod lle;
 
 /// Initialize a session and return the world that owns its game callbacks. Call once: it installs the panic hook too
 /// (a Rust panic gives `log` one line, then the process aborts).
+#[cfg(not(target_os = "unknown"))]
 pub fn init_with_owner(
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
@@ -27,6 +32,7 @@ pub fn init_with_owner(
 }
 
 /// The game entry keeps the same owner for its startup and shutdown work.
+#[cfg(not(target_os = "unknown"))]
 fn init_game(
     owner: &'static sim_world::WorldCell,
     log: impl Fn(&str) + Send + Sync + 'static,
@@ -59,64 +65,95 @@ fn init_game(
 }
 
 /// The crate ee_app before the restructure.
+#[cfg(not(target_os = "unknown"))]
 pub mod app;
+#[cfg(not(target_os = "unknown"))]
 pub mod commands;
+#[cfg(not(target_os = "unknown"))]
 pub mod editor;
+#[cfg(not(target_os = "unknown"))]
 pub mod hud;
+#[cfg(not(target_os = "unknown"))]
 pub mod input;
+#[cfg(not(target_os = "unknown"))]
 pub mod menu;
+#[cfg(not(target_os = "unknown"))]
 mod native_runtime;
+#[cfg(not(target_os = "unknown"))]
 pub mod ui_host;
+#[cfg(not(target_os = "unknown"))]
 pub mod ui_runtime;
 // EE-SIM's driver (TEST ONLY): the headless simulation's options, menus, run, samples and report
+#[cfg(not(target_os = "unknown"))]
 pub mod sim_driver;
 // the in-process UI fixture (TEST ONLY, EE_TEST_UI): the fixture driver's ui-state file and commands
+#[cfg(not(target_os = "unknown"))]
 pub mod fixture;
 // the game log (ee/EEGameLog.h): Logs/game-<time>.log's lines
+#[cfg(not(target_os = "unknown"))]
 pub mod game_log;
+#[cfg(not(target_os = "unknown"))]
 pub mod iced_ui;
+#[cfg(not(target_os = "unknown"))]
 pub mod mods;
+#[cfg(not(target_os = "unknown"))]
 pub mod restart;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
+#[cfg(not(target_os = "unknown"))]
 pub mod cp_engine;
 // port: the computer player menu (the LAN lobby's and Diplomacy's)
+#[cfg(not(target_os = "unknown"))]
 pub mod computer_menu;
 // startup, saves, sessions and the adapters to the simulation (was the game's own C++ files)...
+#[cfg(not(target_os = "unknown"))]
 pub mod gamecpp;
 // the tech tree classes' bodies (EETechTree, EETechTreeEpoch and EETechTreeNode)
+#[cfg(not(target_os = "unknown"))]
 pub mod tech_tree;
 
 // a player's civilization (EECivilization's bodies) and the wonder victory's countdown (game core round 10, lane D;
 // out of gamecpp since the player/tech lane round 1)
+#[cfg(not(target_os = "unknown"))]
 pub mod civilization;
 
 // the physics thread's bodies (EEPhysics.cpp's methods; world lane round 1)
+#[cfg(not(target_os = "unknown"))]
 pub mod physics;
 
 // the data pre-loading thread's bodies (EEDataPreLoading.cpp; world lane round 1)
+#[cfg(not(target_os = "unknown"))]
 pub mod preload;
 
 // the pre-loading thread's media objects' bodies (EEGraphicObject, EEGraphicEffect, EESoundObject, EEMusicObject;
 // world lane round 2)
+#[cfg(not(target_os = "unknown"))]
 pub mod preload_media;
+#[cfg(not(target_os = "unknown"))]
 pub(crate) mod preload_queue;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
+#[cfg(not(target_os = "unknown"))]
 pub mod campaign;
 // game-side ownership of the simulation World (Phase 3 WP0)
+#[cfg(not(target_os = "unknown"))]
 pub mod sim_world;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)
+#[cfg(not(target_os = "unknown"))]
 pub mod ai_host;
 // the multiplayer lobby's shell, settings, texts and launched sessions (lobby/mod.rs)
+#[cfg(not(target_os = "unknown"))]
 pub mod lobby;
 /// The lobby's entry points where the graphics thread's shims name them (rts/graphics.rs).
+#[cfg(not(target_os = "unknown"))]
 pub mod won_glue {
     pub use crate::lobby::entry;
 }
 // direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
+#[cfg(not(target_os = "unknown"))]
 pub mod test_fixture;
 
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
+#[cfg(not(target_os = "unknown"))]
 pub fn run_aoc(args: &[String]) -> i32 {
     restart::remember_start();
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
@@ -133,6 +170,7 @@ pub fn run_aoc(args: &[String]) -> i32 {
 }
 
 /// A panic leaves a text file in the game's folder, or beside the user's config.yaml when that folder can't be written.
+#[cfg(not(target_os = "unknown"))]
 fn install_crash_report() {
     let folders = [ee_base::plat_core::path::native_data_root().ok(), ee_base::plat_core::config::user_folder()];
     let folders: Vec<_> = folders.into_iter().flatten().collect();
@@ -141,6 +179,7 @@ fn install_crash_report() {
     }
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn run_windowed(owner: &'static sim_world::WorldCell, args: &[String]) -> i32 {
     #[cfg(windows)]
     {
@@ -154,6 +193,7 @@ fn run_windowed(owner: &'static sim_world::WorldCell, args: &[String]) -> i32 {
 }
 
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
+#[cfg(not(target_os = "unknown"))]
 pub fn run_sim(args: &[String]) -> i32 {
     // the headless session's own media (its model cache; it never draws)
     static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
@@ -167,4 +207,33 @@ pub fn run_sim(args: &[String]) -> i32 {
     {
         gamecpp::posix_main::run(owner, args)
     }
+}
+
+// Both hosts compile these screens from the same source. The page receives
+// assets and world snapshots asynchronously instead of running an OS pump.
+#[cfg(target_os = "unknown")]
+pub mod iced_ui {
+    mod drop_list;
+    pub mod main_menu;
+    pub mod random_map;
+    mod screen_ids;
+    pub use screen_ids::ScreenId;
+    pub mod single_player;
+    pub mod theme;
+    pub mod toolkit_text;
+    pub mod ui_db;
+}
+
+#[cfg(target_os = "unknown")]
+pub mod menu {
+    pub mod command;
+}
+
+#[cfg(target_os = "unknown")]
+pub mod lobby {
+    pub mod lobby_form {
+        mod controls;
+        pub use controls::Control;
+    }
+    pub mod setup;
 }

@@ -2,7 +2,7 @@
 //! setting or player row, but cannot pair it with an unrelated event number.
 
 /// One of the rows shown in the single-player lobby.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Seat(u8);
 
 impl Seat {
@@ -14,6 +14,10 @@ impl Seat {
 
     pub fn all() -> impl Iterator<Item = Self> {
         (0..Self::COUNT as u8).map(Self)
+    }
+
+    pub fn raw(self) -> u8 {
+        self.0
     }
 
     pub fn index(self) -> u32 {
@@ -65,7 +69,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub(crate) fn plays_click_sound(self) -> bool {
+    pub fn plays_click_sound(self) -> bool {
         matches!(self, Self::Start | Self::Cancel | Self::CycleColor { .. })
     }
 }

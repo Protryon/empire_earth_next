@@ -1,8 +1,14 @@
 //! The setup's controls: those that hold a value or start something. What is only shown belongs to the iced screen.
 
 use crate::lobby::setup::{Choice, Flag, Seat};
+#[cfg(not(target_os = "unknown"))]
 use ee_sim::app::options_fields::LobbyOption;
+#[cfg(not(target_os = "unknown"))]
 use ee_sim::ids::LobbySeat;
+
+// The browser setup needs only the visible seats. It never invents a player id.
+#[cfg(target_os = "unknown")]
+type LobbySeat = Seat;
 
 /// A control of the setup. The live tests and EE-SIM name one by its number in the database, and the order here is
 /// that of the numbers: the fixture reports the controls in it.
@@ -111,6 +117,7 @@ impl Control {
     }
 
     /// The seat whose row it is in.
+    #[cfg(not(target_os = "unknown"))]
     pub(crate) fn seat(self) -> Option<LobbySeat> {
         match self {
             Self::Ready(seat)
@@ -124,19 +131,28 @@ impl Control {
     }
 }
 
+#[cfg(not(target_os = "unknown"))]
 impl From<Seat> for LobbySeat {
     fn from(seat: Seat) -> Self {
         Self::from_index(seat.place()).expect("the setup shows fewer seats than the lobby has")
     }
 }
 
+fn visible_seat(seat: Seat) -> LobbySeat {
+    #[cfg(target_os = "unknown")]
+    let result = seat;
+    #[cfg(not(target_os = "unknown"))]
+    let result = seat.into();
+    result
+}
+
 impl From<Choice> for Control {
     fn from(choice: Choice) -> Self {
         match choice {
-            Choice::PlayerType(seat) => Self::PlayerType(seat.into()),
-            Choice::Team(seat) => Self::Team(seat.into()),
-            Choice::Citizens(seat) => Self::Citizens(seat.into()),
-            Choice::Engine(seat) => Self::Engine(seat.into()),
+            Choice::PlayerType(seat) => Self::PlayerType(visible_seat(seat)),
+            Choice::Team(seat) => Self::Team(visible_seat(seat)),
+            Choice::Citizens(seat) => Self::Citizens(visible_seat(seat)),
+            Choice::Engine(seat) => Self::Engine(visible_seat(seat)),
             Choice::MapSize => Self::MapSize,
             Choice::MapType => Self::MapType,
             Choice::Resources => Self::Resources,
@@ -163,6 +179,7 @@ impl From<Flag> for Control {
     }
 }
 
+#[cfg(not(target_os = "unknown"))]
 impl Flag {
     pub(super) fn option(self) -> LobbyOption {
         match self {

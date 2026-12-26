@@ -15,12 +15,16 @@ use iced_widget::{button, image, mouse_area, row, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::lobby::lobby_form::{self, LobbyRule, LobbySource, SetupValues};
+use crate::lobby::lobby_form;
+#[cfg(not(target_os = "unknown"))]
+use crate::lobby::lobby_form::{LobbyRule, LobbySource, SetupValues};
+#[cfg(not(target_os = "unknown"))]
 use crate::lobby::options::unit_limit_line;
+#[cfg(not(target_os = "unknown"))]
 use crate::lobby::players::TypeMenu;
 pub use crate::lobby::setup::Command as Action;
 use crate::lobby::setup::{Choice, Flag, Seat};
-use ee_sim::app::options_fields::PlayerKind;
+pub use ee_data::player::PlayerKind;
 
 /// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
 pub const VISIBLE_SLOTS: usize = Seat::COUNT;
@@ -269,10 +273,12 @@ pub struct Snapshot {
     pub checks: Vec<OptionCheck>,
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn utf8(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn player_rgb(color_index: u32) -> [u8; 3] {
     #[cfg(not(test))]
     {
@@ -328,26 +334,77 @@ impl Snapshot {
         }
     }
 
-    /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
-    pub fn read(host: &mut impl SetupValues, sim_world: &ee_sim::World) -> Snapshot {
-        let title = utf8(host.string(string_ids::IDS_GAME_SETUP));
-        let header_players = utf8(host.string(string_ids::IDS_MENU_PLAYERS));
-        let header_team = utf8(host.string(string_ids::IDS_SE_TEAM));
-        let header_citizens = utf8(host.string(string_ids::IDS_CITIZENS));
-        let header_ai = utf8(host.string(string_ids::IDS_LOBBY_AI));
-        let header_game_options = utf8(host.string(string_ids::IDS_GAME_OPTIONS));
-        let start_game_label = utf8(host.string(string_ids::IDS_START_GAME));
-        let cancel_label = utf8(host.string(string_ids::IDS_MENU_CANCEL));
-        let game_type_label = utf8(host.string(string_ids::IDS_GAME_TYPE));
-        let game_type_value = utf8(host.string(string_ids::IDS_GAMETYPE_RANDOM_MAP));
+    pub fn player_types(mut string: impl FnMut(u32) -> String) -> Vec<String> {
+        let open_s = string(string_ids::IDS_OPEN);
+        let computer_s = string(string_ids::IDS_COMPUTER);
+        let closed_s = string(string_ids::IDS_CLOSED);
+        vec![open_s, computer_s, closed_s]
+    }
 
-        let open_s = utf8(host.string(string_ids::IDS_OPEN));
-        let computer_s = utf8(host.string(string_ids::IDS_COMPUTER));
-        let closed_s = utf8(host.string(string_ids::IDS_CLOSED));
-        let player_type_options = vec![open_s, computer_s, closed_s];
+    /// The two hosts supply the available game settings. The screen owns their
+    /// layout, labels, selection limits, player fields and command bindings.
+    pub fn from_options(
+        mut string: impl FnMut(u32) -> String,
+        slots: Vec<PlayerSlot>,
+        engine_options: Vec<String>,
+        combo_data: [(Vec<String>, usize); 10],
+        check_values: [bool; 5],
+    ) -> Snapshot {
+        let title = string(string_ids::IDS_GAME_SETUP);
+        let header_players = string(string_ids::IDS_MENU_PLAYERS);
+        let header_team = string(string_ids::IDS_SE_TEAM);
+        let header_citizens = string(string_ids::IDS_CITIZENS);
+        let header_ai = string(string_ids::IDS_LOBBY_AI);
+        let header_game_options = string(string_ids::IDS_GAME_OPTIONS);
+        let start_game_label = string(string_ids::IDS_START_GAME);
+        let cancel_label = string(string_ids::IDS_MENU_CANCEL);
+        let game_type_label = string(string_ids::IDS_GAME_TYPE);
+        let game_type_value = string(string_ids::IDS_GAMETYPE_RANDOM_MAP);
+
+        let player_type_options = Self::player_types(&mut string);
         let team_options: Vec<String> = ["-".to_string(), "1".into(), "2".into(), "3".into(), "4".into()].into();
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
 
+        let combos: Vec<OptionCombo> = OPTION_COMBOS
+            .iter()
+            .zip(combo_data)
+            .map(|(spec, (options, selected))| {
+                let sel = if options.is_empty() { 0 } else { selected.min(options.len() - 1) };
+                OptionCombo { label: string(spec.label_str), options, selected: sel }
+            })
+            .collect();
+
+        let checks: Vec<OptionCheck> = OPTION_CHECKS
+            .iter()
+            .zip(check_values)
+            .map(|(spec, checked)| OptionCheck { label: string(spec.label_str), checked })
+            .collect();
+
+        Snapshot {
+            title,
+            header_players,
+            header_team,
+            header_citizens,
+            header_ai,
+            header_game_options,
+            start_game_label,
+            cancel_label,
+            game_type_label,
+            game_type_value,
+            player_type_options,
+            team_options,
+            citizens_options,
+            engine_options,
+            slots,
+            combos,
+            checks,
+        }
+    }
+
+    /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
+    #[cfg(not(target_os = "unknown"))]
+    pub fn read(host: &mut impl SetupValues, sim_world: &ee_sim::World) -> Snapshot {
+        let player_type_options = Self::player_types(|id| utf8(host.string(id)));
         let engines = host.engine_choices();
         let engine_options: Vec<String> = engines.iter().map(|&choice| utf8(host.engine_name(choice))).collect();
 
@@ -467,41 +524,8 @@ impl Snapshot {
             (difficulties, o.difficulty as usize),
             (speeds, o.speed as usize),
         ];
-        let combos: Vec<OptionCombo> = OPTION_COMBOS
-            .iter()
-            .zip(combo_data)
-            .map(|(spec, (options, selected))| {
-                let sel = if options.is_empty() { 0 } else { selected.min(options.len() - 1) };
-                OptionCombo { label: utf8(host.string(spec.label_str)), options, selected: sel }
-            })
-            .collect();
-
         let check_values = [o.reveal_map, o.custom_civs, o.lock_teams, o.lock_speed, o.cheat_codes];
-        let checks: Vec<OptionCheck> = OPTION_CHECKS
-            .iter()
-            .zip(check_values)
-            .map(|(spec, checked)| OptionCheck { label: utf8(host.string(spec.label_str)), checked })
-            .collect();
-
-        Snapshot {
-            title,
-            header_players,
-            header_team,
-            header_citizens,
-            header_ai,
-            header_game_options,
-            start_game_label,
-            cancel_label,
-            game_type_label,
-            game_type_value,
-            player_type_options,
-            team_options,
-            citizens_options,
-            engine_options,
-            slots,
-            combos,
-            checks,
-        }
+        Self::from_options(|id| utf8(host.string(id)), slots, engine_options, combo_data, check_values)
     }
 }
 
@@ -618,7 +642,7 @@ impl Control {
             Self::GameTypeLabel => 174,
             Self::GameType => 194,
             // the port's menu of AIs is a copy of the menu of citizens, and not in the database
-            Self::Choice(Choice::Engine(seat)) => lobby_form::Control::Citizens(seat.into()).number(),
+            Self::Choice(Choice::Engine(seat)) => lobby_form::Control::from(Choice::Citizens(seat)).number(),
             Self::Choice(choice) => lobby_form::Control::from(choice).number(),
             // the control before its combo box
             Self::Label(option) => lobby_form::Control::from(option).number() - 1,
