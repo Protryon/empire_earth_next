@@ -232,6 +232,9 @@ impl UnitArchive {
                         continue;
                     }
                     _ if remains == Some(Remains::Bird) && self.activity.deactivating(id) => continue,
+                    // A killed worker can lose its final map image before
+                    // the deactivation list releases its own reference.
+                    _ if remains == Some(Remains::Citizen) && row.dying && self.activity.deactivating(id) => continue,
                     _ if matches!(remains, Some(Remains::Food | Remains::Citizen | Remains::Building)) => {}
                     _ => return Err("invalid retired unit class"),
                 }
@@ -476,6 +479,27 @@ mod tests {
             assert!(target.map().unwrap().tile(2, 1).unwrap().is_units_empty());
             assert_eq!(target.units().get(restored).unwrap().complex.f220, bob);
             assert_eq!(capture(&target).unwrap().unwrap().encode().unwrap(), bytes);
+            if kind == CITIZEN {
+                // Exchange the sole image reference for the deactivation
+                // reference. Only a dying citizen can use it on its own.
+                source.active_lists.deactivate.push(id.raw());
+                let pending = UnitArchive::capture_for_match(&source, MatchUnits::All, [], [], [], Some(Vec::new()));
+                if life == UnitLife::Live {
+                    assert_eq!(pending.err(), Some("unretained ghost"));
+                } else {
+                    let bytes = pending.unwrap().unwrap().encode().unwrap();
+                    let saved = UnitArchive::decode(&bytes).unwrap();
+                    let mut fresh = coast(owner, kind);
+                    saved.install(&mut fresh).unwrap();
+                    assert_eq!(fresh.active_lists.deactivate, [id.raw()]);
+                    let unit = UnitLookup::Live.resolve_in(&fresh, id.raw()).unwrap();
+                    let key = fresh.units().id_of_handle(unit).unwrap();
+                    assert_eq!(fresh.units().holders(key), Some(1));
+                    assert_eq!(fresh.units().life(key), Some(UnitLife::Dying));
+                    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+                }
+                source.active_lists.deactivate.clear();
+            }
         }
     }
 }

@@ -131,21 +131,12 @@ impl TechHost for TreeWalk<'_> {
             self.walks.begin();
         }
     }
-    fn walk_step(&mut self, id: TechnologyId, action: i32) {
+    fn walk_step(&mut self, id: TechnologyId, action: Option<MemberAction>) {
         self.walks.step(id, action);
     }
-    fn walk(
-        &mut self,
-        kind: i32,
-        with_tree: bool,
-        node: Option<TechNodeId>,
-        a: i32,
-        b: i32,
-        result: i32,
-        sim_world: &crate::World,
-    ) {
+    fn walk(&mut self, visit: TechVisit, sim_world: &crate::World) {
         let steps = self.walks.finish();
-        cap::walk(self, self.t, cap::Walk { kind, with_tree, node, a, b, result }, &steps, sim_world);
+        cap::walk(self, self.t, visit, &steps, sim_world);
     }
     fn capture_epochs(&mut self, change: EpochChange, sim_world: &crate::World) {
         cap::epochs_record(self, self.t, change, sim_world)
