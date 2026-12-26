@@ -18,6 +18,21 @@ def samples():
 
 
 class EconomyWindows(unittest.TestCase):
+    def test_only_recorded_deliveries_inside_the_observation_window_count(self):
+        lines = ["EE-AI 999 p1 - deposit res=2 amount=8",
+                 "EE-AI 1000 p1 - deposit res=2 amount=5",
+                 "EE-AI 1001 p2 - deposit res=3 amount=7",
+                 "EE-AI 1040 p1 - deposit res=5 amount=4",
+                 "EE-AI 1090 p1 - deposit res=6 amount=11",
+                 "EE-AI 1100 p1 - deposit res=4 amount=20"]
+        self.assertEqual(windows.deliveries(lines, 1, 1000, 1100),
+                         dict(delivered=20, food=5, wood=0, stone=0, gold=4, iron=11))
+        self.assertEqual(windows.deliveries(lines, 2, 2000, 2100)["delivered"], 0)
+        self.assertIsNone(windows.deliveries([], 1, 1000, 1100)["delivered"])
+        for bad in ("res=7 amount=2", "res=2 amount=-10"):
+            with self.assertRaises(ValueError):
+                windows.deliveries(["EE-AI 10 p1 - deposit " + bad], 1, 0, 11)
+
     def test_elapsed_time_and_start_balance(self):
         result = windows.summarize(samples(), {}, [], 30, 60)
         self.assertEqual(result["gathered"], 35)

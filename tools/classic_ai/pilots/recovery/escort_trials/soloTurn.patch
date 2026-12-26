@@ -1,0 +1,13 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -610,8 +610,8 @@
+ -- behind the nearest live tower, or behind the town if none is close.
+ local function siege_post(view, memory, u, target, tx, ty)
+     local post = memory.siege_post
+-    if post and post.id == u.id and view.time < post.start + 45000 then
+-        if view.time >= post.start + 12000 then return false end
++    if post and post.id == u.id and view.time < post.start + 90000 then
++        if view.time >= post.start + 45000 then return false end
+     else
+         local best, ax, ay, building
+         local function consider(x, y, id)

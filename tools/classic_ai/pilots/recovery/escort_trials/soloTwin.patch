@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -678,7 +678,7 @@
+             end
+         end
+     end
+-    if #here >= 3 then
++    if #here >= 2 then
+         post.released = true
+         print(string.format("classic_lua siege.ready gun=%d nearby=%d elapsed=%d",
+             target.id, #here, view.time - post.start))
