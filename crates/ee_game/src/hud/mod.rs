@@ -15,6 +15,7 @@ pub mod icon_bar;
 #[cfg(not(test))]
 mod icon_bar_ffi;
 pub(crate) mod icon_bar_ops;
+pub mod icons;
 pub mod main_form;
 pub(crate) mod main_form_calls;
 #[cfg(not(test))]
@@ -44,6 +45,7 @@ pub mod status_button;
 pub(crate) mod status_button_calls;
 #[cfg(not(test))]
 mod status_button_ffi;
+pub mod types;
 pub mod unit_hack;
 pub(crate) mod unit_hack_calls;
 pub mod upgrade;

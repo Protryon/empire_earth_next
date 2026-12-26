@@ -157,8 +157,7 @@ pub enum FormAction {
     Calamity,
 }
 
-/// The rows of the form's chat.
-pub(crate) const CHAT_LINES: usize = 7;
+pub(crate) use super::types::CHAT_LINES;
 
 /// The chat lines, from the top, and the message being shown on them.
 pub trait ChatHost {

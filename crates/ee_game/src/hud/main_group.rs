@@ -27,14 +27,7 @@ pub struct UnitTraits {
     pub market: bool,
 }
 
-/// The behaviors with a button face, in the order the panel asks about them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Behavior {
-    Scout,
-    StandGround,
-    Guard,
-    Aggressive,
-}
+pub use super::types::Behavior;
 
 impl Behavior {
     /// The button of its face in the menu of behaviors.

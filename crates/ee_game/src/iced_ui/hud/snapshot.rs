@@ -122,14 +122,14 @@ pub struct Snapshot {
 
 /// Form 11 uses proportional offsets throughout. Its bounds are inclusive and its controls
 /// round each edge before pulling the right and bottom edges in by one pixel.
-pub(crate) fn layout_pixels(rect: [f32; 4], size: (f32, f32)) -> [f32; 4] {
+pub fn layout_pixels(rect: [f32; 4], size: (f32, f32)) -> [f32; 4] {
     let (w, h) = (size.0 + 1.0, size.1 + 1.0);
     let edge = |fraction: f32, span: f32| (fraction * span + 0.5).floor();
     [edge(rect[0], w), edge(rect[1], h), edge(rect[2], w) - 1.0, edge(rect[3], h) - 1.0]
 }
 
 impl ControlDef {
-    pub(crate) fn layout_pixels(&self, size: (f32, f32)) -> [f32; 4] {
+    pub fn layout_pixels(&self, size: (f32, f32)) -> [f32; 4] {
         let mut rect = layout_pixels(self.rect_frac, size);
         // The status box constructs these from the rounded rectangle's width and height.
         if self.role == ControlRole::StatusBar || self.control.is_icon() {
@@ -150,7 +150,7 @@ pub(super) fn normalize_rect(px: [f32; 4], w: f32, h: f32, fallback: [f32; 4]) -
 
 impl Snapshot {
     /// Reads the current live HUD state from `host` using form 11's `db` definitions.
-    pub fn read_with_db(host: &mut impl HudHost, db: &Form11Db, sim_world: &mut ee_sim::World) -> Snapshot {
+    pub fn read_with_db<W>(host: &mut impl HudHost<W>, db: &Form11Db, sim_world: &mut W) -> Snapshot {
         let (fw, fh) = host.form_size();
         let mut backgrounds = Vec::with_capacity(db.backgrounds.len());
         for bg in &db.backgrounds {
@@ -256,7 +256,7 @@ impl Snapshot {
     }
 
     /// Reads the current live HUD state using the built-in form 11 table (convenience for callers/tests).
-    pub fn read(host: &mut impl HudHost, sim_world: &mut ee_sim::World) -> Snapshot {
+    pub fn read<W>(host: &mut impl HudHost<W>, sim_world: &mut W) -> Snapshot {
         Self::read_with_db(host, &Form11Db::builtin(), sim_world)
     }
 }

@@ -10,53 +10,7 @@ use crate::input::mouse_modes::MouseMode;
 use ee_base::string_ids;
 use ee_sim::formations::FormationKind;
 
-/// What the main game form's buttons, hot keys and posted events ask for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MainGameEvent {
-    /// The cancel button: the mouse mode left.
-    CancelMode,
-    /// The loaded media written to a file: the main menu's two hot keys, the scenario editor's.
-    DumpMedia {
-        replace: bool,
-        leaks: bool,
-    },
-    ScenarioDialog,
-    Statistics,
-    CivBuilder,
-    Chat,
-    Diplomacy,
-    Options,
-    /// Shift pressed or released.
-    Shift(bool),
-    Flare,
-    Rally(RallyTimer),
-    EnterEditor,
-    QuickSave,
-    QuickLoad(QuickSave),
-    /// F3, the status button's pause and the server's posted pause.
-    Pause,
-    /// Escape: the mouse mode or the scenario's message left, else the in-game menu.
-    Escape,
-    ToggleClock,
-    Kill {
-        all: bool,
-    },
-    /// The current player attacks the others (its allies too).
-    Attack {
-        allies: bool,
-    },
-    ToggleHidden,
-    /// Follow the lead unit.
-    Follow,
-    Perspective,
-    Speed {
-        faster: bool,
-    },
-    Behavior(Behavior),
-    PreviousMessages,
-    /// The formation menu's eight buttons.
-    Formation(FormationKind),
-}
+pub use super::types::MainGameEvent;
 
 impl MainGameEvent {
     /// The number of the first event: a script of the fixture names an event by its number.
@@ -143,13 +97,7 @@ pub const EE_SCREENS_GAME_MG_SPEED_TABLE: u32 = 0x234; // (0 step, 1 lowest, 2 h
 
 // the controls (ee/EEUIManager.h), forms and strings (ee/EEStringIDs.h)
 
-/// The airport's three rally timers, by the number their message carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RallyTimer {
-    Fighter = 1,
-    Bomber,
-    Atomic,
-}
+pub use super::types::RallyTimer;
 
 /// The entries of the world's game speed table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,12 +107,7 @@ pub enum SpeedEntry {
     Highest,
 }
 
-/// The save a quick load takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuickSave {
-    Last,
-    Auto,
-}
+pub use super::types::QuickSave;
 
 /// The input messages of the main game's events.
 #[derive(Clone, Copy, Debug, PartialEq)]

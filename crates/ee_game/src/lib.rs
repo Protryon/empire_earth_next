@@ -211,9 +211,16 @@ pub fn run_sim(args: &[String]) -> i32 {
 // Both hosts compile these screens from the same source. The page receives
 // assets and world snapshots asynchronously instead of running an OS pump.
 #[cfg(target_os = "unknown")]
+pub mod hud {
+    pub mod icons;
+    pub mod types;
+}
+
+#[cfg(target_os = "unknown")]
 pub mod iced_ui {
     mod drop_list;
     pub mod file_picker;
+    pub mod hud;
     pub mod lan_lobby;
     pub mod lobby_internet;
     pub mod lobby_screens {

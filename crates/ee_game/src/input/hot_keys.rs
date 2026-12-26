@@ -98,12 +98,7 @@ pub trait HotKeyHost {
     fn center(&mut self, index: usize, sim_world: &mut ee_sim::World);
 }
 
-/// The two idle-unit selectors shared by the form's event factory and the HUD.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IdleUnit {
-    Citizen,
-    Military,
-}
+pub use crate::hud::types::IdleUnit;
 
 impl IdleUnit {
     fn selection(self) -> UnitSelection {
