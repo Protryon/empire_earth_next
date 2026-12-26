@@ -104,6 +104,16 @@ class RaidPartiesTests(unittest.TestCase):
         self.assertEqual((row["gold"], row["last_iron"], row["metal_at_work_or_recent"]), (1, 1, 1))
         self.assertEqual(dead[0][:3], (11, 1, "gold"))
 
+    def test_participation_counts_a_striker_once_across_an_upgrade(self):
+        logs = [*launch(), hit(11), hit(12, victim=9), note(13, "classic_lua party.swap id=9 old=4 new=6"),
+                hit(14, source=6), hit(15, source=4), hit(16, source=7), hit(17, source=5)]
+        row, = raid_parties.measure(logs, 2, 16, participation=True)
+        self.assertEqual((row["members"], row["hits"], row["strikers"]), (2, 3, 1))
+        row, = raid_parties.measure(logs, 2, 17, participation=True)
+        self.assertEqual((row["hits"], row["strikers"]), (4, 2))
+        original, = raid_parties.measure(logs, 2, 17)
+        self.assertNotIn("strikers", original)
+
     def test_pushes_follow_upgrades_and_ignore_raid_logs(self):
         lines = [
             note(5, "classic_lua push.edge ready=900 top=30 all=90"),

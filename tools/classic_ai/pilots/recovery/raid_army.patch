@@ -1,0 +1,22 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4612,6 +4612,19 @@
+     g.raid_n, g.raid_sent = #g.units, view.time
+     if view.era >= ERA.copper then
+         log_members(g, view.epoch, "party")
++        local guns, held, free = 0, 0, 0
++        for _, id in ipairs(g.units) do
++            local u = ai.unit(id)
++            if u and TAC.SIEGE[u.type] then guns = guns + 1 end
++        end
++        for _, id in ipairs(pool.units) do
++            local u = ai.unit(id)
++            if u and TAC.SIEGE[u.type] then
++                held = held + 1
++                if not u.inside then free = free + 1 end
++            end
++        end
++        print(string.format("classic_lua raid.engines id=%d n=%d guns=%d left=%d free=%d",g.id,#g.units,guns,held,free))
+     end
+     if warning then
+         warning.answered, g.same_land = true, true

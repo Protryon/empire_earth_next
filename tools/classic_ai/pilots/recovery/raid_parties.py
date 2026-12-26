@@ -117,6 +117,7 @@ class Party:
         self.aim = aim
         self.members = set()
         self.contacts = set()
+        self.strikers = set()
         self.first = self.flee = self.back = ""
         self.sent = None
         self.c = Counter()
@@ -142,6 +143,7 @@ class Party:
             if self.first == "":
                 self.first = ms - self.at
             self.contacts.add(h["victim"])
+            self.strikers.add(h["source"])
             self.c["hits"] += 1
         if player == self.opponent and int(h["owner"]) == seat and h["victim"] in self.members:
             self.c["incoming"] += 1
@@ -198,7 +200,7 @@ class Party:
 
 
 def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False, miner_deaths=None,
-            split_metal=False):
+            split_metal=False, participation=False):
     role, roster = ("army.push ", "push.") if pushes else ("army.raid ", "party.")
     work = RecentWork(miner_deaths) if recent_work or miner_deaths is not None else None
     if split_metal and not (work and returns):
@@ -206,6 +208,8 @@ def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False,
 
     def finish(party, ms, why):
         row = party.finish(ms, why)
+        if participation:
+            row["strikers"] = len(party.strikers)
         if split_metal:
             # The final hit and withdrawal can share a timestamp. Use
             # the counters at the command, in the original event order.
@@ -266,6 +270,9 @@ def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False,
                 elif msg.startswith(roster + "swap ") and d["old"] in active.members:
                     active.members.remove(d["old"])
                     active.members.add(d["new"])
+                    if d["old"] in active.strikers:
+                        active.strikers.remove(d["old"])
+                        active.strikers.add(d["new"])
                     active.c["swaps"] += 1
         elif active and active.sent is not None:
             if ms != tick:
