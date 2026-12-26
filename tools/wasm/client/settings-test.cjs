@@ -69,18 +69,32 @@ async function main(url, out, ...args) {
         await p.waitForSelector("#lobby", {state:"hidden"});
         await p.keyboard.press("NumpadAdd");
         await p.keyboard.press("NumpadAdd");
-        const first = await p.waitForFunction(async () => {
-            const {list} = await import("./saves.js");
-            return (await list()).find(s => s.slot.startsWith("auto:"))?.slot;
-        }, null, {timeout:180000,polling:400});
-        await p.waitForFunction(async previous => {
-            const {list} = await import("./saves.js");
-            const items = await list();
-            return items.length === 3 && items.some(s => s.slot.startsWith("auto:") && s.slot !== previous)
-                && items.some(s => s.slot === "local") && items.some(s => s.name === "Keep this");
-        }, await first.jsonValue(), {timeout:180000,polling:400});
+        // Poll the resolved IndexedDB values. A pending Promise by itself
+        // says nothing about whether a new record is visible yet.
+        async function nextAuto(previous) {
+            const until = Date.now() + 180000;
+            while (Date.now() < until) {
+                const items = await p.evaluate(async () => (await import("./saves.js")).list());
+                const auto = items.find(s => s.slot.startsWith("auto:"));
+                if (auto && auto.slot !== previous && items.length === 3) {
+                    assert.ok(items.some(s => s.slot === "local"));
+                    assert.ok(items.some(s => s.name === "Keep this"));
+                    return auto;
+                }
+                await p.waitForTimeout(400);
+            }
+            throw Error("Autosave did not rotate");
+        }
+        const first = await nextAuto();
+        const saved = await nextAuto(first.slot);
+        assert.ok(saved.ms >= first.ms + 60000);
+        await p.keyboard.press("Control+F4");
+        await click("ok");
+        await iced.paused(p);
+        await iced.match(p,"ms","^"+saved.ms+"$");
+        assert.equal((await iced.state(p)).checksum,saved.checksum);
         assert.deepEqual(errors,[]);
-        console.log("PASS two automatic saves rotated with the named and quick saves intact");
+        console.log("PASS Ctrl+F4 restored the latest autosave with the named and quick saves intact");
     } finally { await browser.close(); }
 }
 main(...process.argv.slice(2)).catch(e => {console.error(e);process.exitCode=1;});

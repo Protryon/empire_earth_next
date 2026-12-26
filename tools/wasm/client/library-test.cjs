@@ -23,6 +23,8 @@ async function main(url) {
         await iced.match(p, "epoch", "Prehistoric");
         await p.keyboard.press("F3");
         await iced.paused(p);
+        await p.keyboard.press("Control+F4");
+        await p.waitForFunction(()=>document.querySelector("#notice")?.textContent==="No autosave");
         await p.keyboard.press("Tab");
         await p.keyboard.press("Control+3");
         await p.keyboard.press("Period");
@@ -66,6 +68,22 @@ async function main(url) {
         await iced.click(p, "ok");
         await iced.paused(p);
         await iced.match(p, "selected.name", "Capitol");
+        // Delete affects only the first unit. Shift+Delete kills the
+        // remaining selection even with the first death animation on screen.
+        const population = (await iced.state(p)).player.population[0];
+        for (const key of ["Tab","Shift+Tab","Shift+Tab"]) await p.keyboard.press(key);
+        await iced.match(p,"count","^3$");
+        await p.keyboard.press("Delete");
+        await iced.match(p,"count","^2$");
+        assert.equal((await iced.state(p)).player.population[0],population-1);
+        await p.keyboard.press("Shift+Delete");
+        await iced.match(p,"count","^0$");
+        assert.equal((await iced.state(p)).player.population[0],population-3);
+        await p.keyboard.press("Tab");
+        await iced.match(p,"count","^1$");
+        await p.keyboard.press("Backspace");
+        await iced.match(p,"count","^0$");
+        assert.equal((await iced.state(p)).player.population[0],population-4);
         await p.context().close();
 
         const other = await visit();

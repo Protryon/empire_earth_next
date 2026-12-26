@@ -67,7 +67,10 @@ pub struct Envelope<T> {
 #[serde(rename_all = "lowercase")]
 pub enum Intent {
     Menu,
-    Disband,
+    Pause,
+    QuickSave,
+    QuickLoad,
+    AutoLoad,
     Messages,
     Chat,
     Flare,
@@ -179,12 +182,32 @@ impl Session {
         self.frames.tick(now);
     }
 
-    pub fn shortcut(&mut self, code: &str) -> bool {
-        match code {
-            "F5" => self.toggle_hidden = true,
-            "F11" => self.clock = self.clock.next(),
-            _ => return false,
+    /// Physical key adapters report the code and edge. Buttons and keys
+    /// both dispatch the main form event, including the Shift variants.
+    pub fn key(
+        &mut self,
+        game: &mut Game,
+        code: &str,
+        mods: Modifiers,
+        alt: bool,
+        released: bool,
+        online: bool,
+        events: &mut Vec<Intent>,
+    ) -> bool {
+        let Some(binding) = crate::hud::types::bindings::lookup(code, mods.shift, mods.ctrl, alt) else {
+            return !released && game.key(code, mods, alt);
+        };
+        // Reserve the press of a release binding before a host shortcut can take it.
+        if binding.release != released {
+            return !released;
         }
+        let event = binding.event;
+        match event {
+            MainGameEvent::Speed { .. } | MainGameEvent::Attack { .. } if online => return false,
+            MainGameEvent::EnterEditor => return false,
+            _ => {}
+        }
+        self.apply(game, Action::MainGameEvent(event), mods.ctrl, events);
         true
     }
 
@@ -403,10 +426,6 @@ impl Session {
                         self.menu = Some(if name == "formations" { Panel::Formations } else { Panel::Behaviors });
                         return;
                     }
-                    "disband" => {
-                        events.push(Intent::Disband);
-                        return;
-                    }
                     other => other,
                 };
                 game.action(command, value, Modifiers { shift, ctrl: false });
@@ -419,8 +438,32 @@ impl Session {
                 game.action(action, 0, Modifiers { shift, ctrl });
             }
             Action::MainGameEvent(event) => {
+                if event == MainGameEvent::Escape {
+                    if game.drag.is_some() || !game.intent.is_empty() {
+                        game.cancel()
+                    } else if !self.close_panel() {
+                        events.push(Intent::Menu)
+                    }
+                    return;
+                }
                 self.menu = None;
                 match event {
+                    MainGameEvent::QuickSave => events.push(Intent::QuickSave),
+                    MainGameEvent::QuickLoad(crate::hud::types::QuickSave::Last) => events.push(Intent::QuickLoad),
+                    MainGameEvent::QuickLoad(crate::hud::types::QuickSave::Auto) => events.push(Intent::AutoLoad),
+                    MainGameEvent::Pause => events.push(Intent::Pause),
+                    MainGameEvent::Speed { faster } => {
+                        game.action(if faster { "speed-up" } else { "speed-down" }, 0, plain)
+                    }
+                    MainGameEvent::Kill { all } => {
+                        if game.mine().and_then(|a| game.frame.abilities.get(&a.class)).is_some_and(|a| a.delete) {
+                            game.action(if all { "delete" } else { "delete-one" }, 0, plain)
+                        }
+                    }
+                    MainGameEvent::Attack { allies } => {
+                        game.action(if allies { "attack-all" } else { "attack-enemies" }, 0, plain)
+                    }
+                    MainGameEvent::Follow => game.action("follow", 0, plain),
                     MainGameEvent::CancelMode => game.cancel(),
                     MainGameEvent::Options => events.push(Intent::Menu),
                     MainGameEvent::Diplomacy => self.open = Some(super::dialogs::Command::Diplomacy),

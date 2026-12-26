@@ -260,10 +260,17 @@ pub struct Shortcuts {
 }
 
 impl Frame {
+    /// A death animation can outlive the unit it represents. The map
+    /// keeps drawing it, but commands and control groups skip it. A
+    /// resource (including an animal carcass) can still be gathered.
+    pub fn selectable_on_map(&self) -> impl Iterator<Item = &Actor> {
+        self.actors.iter().filter(|a| a.hp[0] > 0 || a.amount > 0)
+    }
+
     /// Parked aircraft participate in control groups and shortcuts at their
     /// base's position. Transport cargo is released through the carrier.
     pub fn selectable(&self) -> impl Iterator<Item = &Actor> {
-        self.actors.iter().chain(self.cargo.iter().filter(|p| p.parked).map(|p| &p.actor))
+        self.selectable_on_map().chain(self.cargo.iter().filter(|p| p.parked && p.actor.hp[0] > 0).map(|p| &p.actor))
     }
 }
 

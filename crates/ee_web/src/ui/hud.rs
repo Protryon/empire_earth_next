@@ -131,6 +131,7 @@ impl HudCanvas {
     pub fn modifiers(&mut self, flags: u8) {
         self.canvas.modifiers(flags);
     }
+
     pub fn close_panel(&mut self) -> bool {
         self.hud.close_panel()
     }
@@ -143,8 +144,14 @@ impl HudCanvas {
             .unwrap_or_default()
     }
 
-    pub fn shortcut(&mut self, code: &str) -> bool {
-        self.hud.shortcut(code)
+    pub fn key(&mut self, client: &mut Client, code: &str, flags: u8, released: bool, online: bool) -> String {
+        let mut events = Vec::new();
+        let mods = ee_play::game::Modifiers { shift: flags & 1 != 0, ctrl: flags & 2 != 0 };
+        if self.hud.key(&mut client.game, code, mods, flags & 4 != 0, released, online, &mut events) {
+            serde_json::to_string(&events).unwrap()
+        } else {
+            String::new()
+        }
     }
 
     pub fn sync(&mut self, ui: &mut BrowserUi, client: &mut Client, reply: &str) -> Result<String, JsValue> {

@@ -227,6 +227,9 @@ impl Game {
                     }
                     continue;
                 }
+                if self.duel.is_some() && matches!(order.kind.as_str(), "attack-all" | "attack-enemies") {
+                    continue;
+                }
                 if order.kind == "cheat" && !cheats_enabled {
                     continue;
                 }

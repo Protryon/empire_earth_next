@@ -62,7 +62,8 @@ async function main(url, out) {
         await guest.p.keyboard.press("Enter");
         for (const c of clients) {
             await c.p.waitForFunction(() => document.getElementById("notice").textContent === "Hello from the map");
-            await iced.hud(c.p, "messages");
+            if (c === host) await c.p.keyboard.press("PageUp");
+            else await iced.hud(c.p, "messages");
             await c.wait("close");
             await c.shot("messages");
             await c.click("close");
