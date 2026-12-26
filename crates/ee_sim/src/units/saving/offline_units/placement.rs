@@ -202,7 +202,7 @@ impl Placement {
         self.chain.iter().any(|node| !node.tiled)
     }
 
-    pub(super) fn validate(&self, rows: &Rows) -> Result<(), &'static str> {
+    pub(super) fn validate(&self, rows: &Rows, cargo: &super::Cargo) -> Result<(), &'static str> {
         if (self.chain.is_empty() && self.tile_only.is_empty())
             || (self.side == 0 && self.region_size != 0)
             || self.side > usize::from(u16::MAX)
@@ -213,15 +213,24 @@ impl Placement {
         let mut seen = BTreeSet::new();
         let mut regions = Lists::new();
         let mut remaining: usize = self.regions.values().map(Vec::len).sum();
-        let mut last_x = 0;
+        let departed: BTreeSet<_> = cargo.spell_departures().collect();
+        let mut last_x = None;
         for &Node { id, tiled, region_width } in &self.chain {
             let row = rows.get(&id).ok_or("unknown placed unit")?;
+            if !seen.insert(id) || !row.valid || row.node_freed {
+                return Err("invalid unit chain entry");
+            }
+            // A spell can leave its passenger in the x chain while
+            // removing the tile. The off-map sentinel sorts before x=0.
+            if !tiled && region_width == 1 && last_x.is_none() && departed.contains(&id) {
+                continue;
+            }
             let [x, y] = row.tile.map(|v| v as usize);
             let limit = if self.side == 0 { usize::from(u16::MAX) + 1 } else { self.side };
-            if !seen.insert(id) || !row.valid || row.node_freed || x < last_x || x >= limit || y >= limit {
+            if last_x.is_some_and(|prev| x < prev) || x >= limit || y >= limit {
                 return Err("invalid unit chain order or coordinates");
             }
-            last_x = x;
+            last_x = Some(x);
             let class = row.binding.class.as_ref();
             let kinds = class.map_or(ClassKinds::NONE, |c| class_kinds_of(c.category));
             if region_width != 1 && (!tiled || self.region_size == 0 || !building(kinds)) {

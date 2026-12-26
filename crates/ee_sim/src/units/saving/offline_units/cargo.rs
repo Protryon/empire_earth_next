@@ -40,6 +40,10 @@ pub(super) struct Cargo {
 }
 
 impl Cargo {
+    pub(super) fn spell_departures(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
+        self.away.iter().filter_map(|rec| SpellDeparture::from_record(rec.reason).map(|_| rec.unit))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.holds.is_empty() && self.away.is_empty()
     }

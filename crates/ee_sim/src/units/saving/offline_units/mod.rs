@@ -681,7 +681,7 @@ impl UnitArchive {
         self.selections.validate(self)?;
         self.patrols.validate(self)?;
         if let Some(order) = &self.placement {
-            order.validate(&self.rows)?;
+            order.validate(&self.rows, &self.cargo)?;
         }
         for id in &self.walkers {
             let row = self.rows.get(id).ok_or("missing pending walker")?;
