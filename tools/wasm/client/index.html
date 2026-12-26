@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#101a22">
+    <title>Empire Earth · Skirmish</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="icon" href="data:,">
+    <script type="module" src="host.js"></script>
+</head>
+<body>
+    <main id="lobby">
+        <div id="art" aria-hidden="true"></div>
+        <div id="banner">
+            <div class="crest" aria-hidden="true"><i></i></div>
+            <h1>Empire<br>Earth</h1>
+            <p class="subtitle">The Art of Conquest</p>
+        </div>
+        <section id="setup" class="panel">
+            <small>Single player</small>
+            <h2>Skirmish</h2>
+            <form id="settings">
+                <label>Battlefield<select id="map" required></select></label>
+                <label>Starting age<select id="age" required></select></label>
+                <label>AI difficulty<select id="difficulty" required></select></label>
+                <label class="toggle"><input type="checkbox" id="quality">4× textures <span>Stream on demand</span></label>
+                <button class="primary" id="begin" disabled>Start game</button>
+                <button type="button" id="load" hidden>Continue saved game</button>
+            </form>
+            <div id="loading" hidden>
+                <progress id="progress" max="100" value="0"></progress>
+                <p id="status" role="status">Preparing terrain…</p>
+                <button id="abort">Back</button>
+            </div>
+            <p id="setup-message" role="alert"></p>
+        </section>
+    </main>
+    <section id="battle" hidden>
+        <header>
+            <button id="menu" title="Menu (Esc)" aria-label="Game menu">☰</button>
+            <strong id="epoch"></strong>
+            <div id="stock">
+                <span title="Food"><i class="food"></i><b>0</b></span>
+                <span title="Wood"><i class="wood"></i><b>0</b></span>
+                <span title="Stone"><i class="stone"></i><b>0</b></span>
+                <span title="Gold"><i class="gold"></i><b>0</b></span>
+                <span title="Iron"><i class="iron"></i><b>0</b></span>
+                <span title="Population"><i class="pop"></i><b>0</b></span>
+            </div>
+            <time id="clock">00:00</time>
+            <button id="speed" title="Game speed">1×</button>
+            <button id="pause" title="Pause (F3)" aria-label="Pause">Ⅱ</button>
+        </header>
+        <div id="arena">
+            <canvas id="world" tabindex="0" aria-label="Game map"></canvas>
+            <div id="groups"></div>
+            <button id="idle" data-action="idle" title="Idle citizen (.)">Idle</button>
+            <div id="paused" hidden>Paused</div>
+            <div id="notice" role="status" hidden></div>
+            <div id="intent" hidden></div>
+            <div id="focus" hidden></div>
+        </div>
+        <footer>
+            <div id="chart">
+                <canvas id="overview" width="168" height="168" aria-label="Minimap"></canvas>
+            </div>
+            <section id="selection"></section>
+            <section id="orders" aria-label="Orders"></section>
+            <aside>
+                <button data-action="home" title="Home base (Home)">⌂</button>
+                <button data-action="army" title="Select military units">⚔</button>
+                <button data-action="health" title="Show health bars (F4)">♥</button>
+                <button id="help" title="Controls (F1)">?</button>
+            </aside>
+        </footer>
+    </section>
+    <dialog id="overlay" class="panel">
+        <small id="mode-title">Skirmish</small>
+        <h2 id="heading">Game paused</h2>
+        <div id="options">
+            <button id="resume" class="primary">Resume</button>
+            <button id="save">Save game</button>
+            <button id="controls">Controls</button>
+            <div class="row">
+                <button id="audio">Sound on</button>
+                <button id="fullscreen">Full screen</button>
+            </div>
+            <label class="toggle"><input type="checkbox" id="high">4× textures</label>
+            <p id="graphics"></p>
+            <button id="resign">Resign</button>
+        </div>
+        <section id="instructions" hidden>
+            <dl>
+                <dt>Select</dt><dd>Click or drag a box</dd>
+                <dt>Same type</dt><dd>Double click</dd>
+                <dt>Order</dt><dd>Right click a target</dd>
+                <dt>Queue</dt><dd>Hold Shift</dd>
+                <dt>Groups</dt><dd>Ctrl + number to assign</dd>
+                <dt>Recall</dt><dd>Number, twice to center</dd>
+                <dt>Scroll</dt><dd>WASD, arrows or middle drag</dd>
+                <dt>Zoom</dt><dd>Mouse wheel</dd>
+                <dt>Rotate</dt><dd>Q and E</dd>
+                <dt>Idle citizen</dt><dd>Period</dd>
+                <dt>Home base</dt><dd>Home</dd>
+                <dt>Pause</dt><dd>F3 or P</dd>
+                <dt>Cancel</dt><dd>Esc or right click</dd>
+            </dl>
+            <button id="close-help" class="primary">Back</button>
+        </section>
+        <div id="confirm" hidden>
+            <p id="prompt"></p>
+            <div class="row">
+                <button id="cancel">Cancel</button><button id="accept" class="primary">Confirm</button>
+            </div>
+        </div>
+        <p id="summary" hidden></p>
+        <button id="restart">Restart match</button>
+        <button id="exit">Main menu</button>
+    </dialog>
+    <noscript>Enable JavaScript to start the WebAssembly client.</noscript>
+</body>
+</html>
