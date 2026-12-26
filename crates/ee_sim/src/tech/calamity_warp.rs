@@ -241,7 +241,7 @@ impl Event {
                 }
             }
             Event::OffMap(complex) => {
-                calamity_placement::off_map(owner, complex, 3, sim_world);
+                calamity_placement::off_map(owner, complex, calamity_placement::SpellDeparture::TimeWarp, sim_world);
                 step.fields.bool_place_holder1 = true;
                 step.commit(sim_world);
             }

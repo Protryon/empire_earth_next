@@ -1559,6 +1559,42 @@ fn loaded_fortress() -> (World, [UnitId; 3]) {
 }
 
 #[test]
+fn spell_departures_keep_one_off_map_hold_without_a_carrier() {
+    use ee_sim::units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo};
+    for reason in [3, 4] {
+        let (mut w, key) = actor();
+        let unit = ImageLink::to(w.units().key_of(key));
+        let record = EeUnitsOffMapInfo { location: [4, 8], unit, time: 92, reason };
+        w.player_mut(owner()).unwrap().lists.get_or_insert_with(Default::default).off_map.push(record);
+        assert!(UnitArchive::capture(&w).is_err());
+        w.units_mut().add_holder(key).unwrap();
+        let bytes = UnitArchive::capture(&w).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut dest = prepared();
+        archive.install(&mut dest).unwrap();
+        let actor = dest.units().id_by_saved(saved()).unwrap();
+        for _ in 0..2 {
+            archive.restore(&mut dest).unwrap();
+            let rows = &dest.player(owner()).unwrap().lists.as_ref().unwrap().off_map;
+            assert_eq!(rows.len(), 1);
+            assert_eq!((rows[0].location, rows[0].time, rows[0].reason), ([4, 8], 92, reason));
+            assert_eq!(rows[0].unit.live(), dest.units().key_of(actor));
+            assert_eq!(dest.units().holders(actor), Some(2));
+            assert!(dest.units().get(actor).unwrap().complex.container.is_none());
+            assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        }
+        w.units_mut().get_mut(key).unwrap().rts.tile_xy = Some([4, 8]);
+        assert!(UnitArchive::capture(&w).is_err());
+        w.units_mut().get_mut(key).unwrap().rts.tile_xy = None;
+        w.player_mut(owner()).unwrap().lists.as_mut().unwrap().off_map[0].reason = 1;
+        assert!(UnitArchive::capture(&w).is_err());
+    }
+    let (mut w, _) = loaded_fortress();
+    w.player_mut(owner()).unwrap().lists.as_mut().unwrap().off_map[0].reason = 3;
+    assert!(UnitArchive::capture(&w).is_err());
+}
+
+#[test]
 fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
     use ee_sim::{
         units::{cu_body::game::Game, cu_cargo::release_cargo},
