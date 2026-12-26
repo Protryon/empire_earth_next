@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("probe", Path(__file__).with_name("probe.py"))
 probe = importlib.util.module_from_spec(spec)
@@ -83,6 +84,31 @@ class CatalogTests(unittest.TestCase):
 
 
 class MatchInputTests(unittest.TestCase):
+    def test_stage_copies_and_hashes_native_line_endings(self):
+        # Native packages copy the checkout's files. Crossplay checks both
+        # the size and the full bytes of each staged file against that copy.
+        spec = importlib.util.spec_from_file_location("open_data", probe.ROOT / "tools/open_data.py")
+        data = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(data)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "checkout"
+            stage = Path(folder) / "stage"
+            for directory, file, key, refresh, digest in [
+                ("ai", "bot/main.lua", "AI_SCRIPTS", data.refresh_scripts, data.scripts_hash),
+                ("db", "rules.yaml", "DB_TEXT", data.refresh_db, data.db_hash),
+            ]:
+                with self.subTest(directory=directory), patch.object(data, key, source / directory):
+                    original = source / directory / file
+                    original.parent.mkdir(parents=True)
+                    original.write_bytes(b"first\r\nsecond\n")
+                    stamp = refresh(stage)
+                    installed = stage / "Data" / directory / file
+                    self.assertEqual(installed.read_bytes(), original.read_bytes())
+                    original.write_bytes(b"first\nsecond\n")
+                    self.assertNotEqual(stamp, digest())
+                    refresh(stage)
+                    self.assertEqual(installed.read_bytes(), original.read_bytes())
+
     def test_only_the_selected_recording_and_simulation_data_reach_the_worker(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "Data"
