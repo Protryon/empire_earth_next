@@ -273,6 +273,7 @@ impl Worker {
                         | kActionCheckBuildSiteVisibility
                         | kActionCheckBuildSiteValidity
                         | kActionCheckForOpenPosition
+                        | kActionGetContainerProgress
                         | kActionCheckOwner
                         | kActionInsufficientResources
                         | kActionSpecialLocation
@@ -422,6 +423,10 @@ impl Worker {
         }
     }
 
+    pub(super) fn checking_container(&self) -> bool {
+        matches!(self.command, Some((EEUnitActionID::kActionGetContainerProgress, _)))
+    }
+
     pub(super) fn accepts_goal(&self, category: EEUnitCategory, goal: Option<EEUnitGoalKind>) -> bool {
         use EEUnitActionID::*;
         let Some((kind, _)) = self.command else {
@@ -451,7 +456,8 @@ impl Worker {
             }
             kActionSpecialLocation => goal == Some(kGoalLocation),
             kActionMoveToStorage if goal == Some(kGoalBuildRepair) => self.citizen && self.ship.is_none(),
-            kActionLoadIntoContainer
+            kActionGetContainerProgress
+            | kActionLoadIntoContainer
             | kActionReacquireLoadContainer
             | kActionWaitForTransport
             | kActionCannotReachContainer => matches!(goal, Some(kGoalLoadTransport | kGoalLoadGarrison)),
@@ -571,6 +577,7 @@ impl Worker {
             kActionRepairBuilding,
             kActionMoveToRepairSite,
             kActionWaitForBuildSiteToClear,
+            kActionGetContainerProgress,
             kActionLoadIntoContainer,
             kActionReacquireLoadContainer,
             kActionWaitForTransport,
@@ -1119,6 +1126,8 @@ fn transition_commands_need_their_actor_and_current_goal() {
         (kActionSpecialLocation, kUnitCategoryLandCitizen, true, kGoalLocation),
         (kActionCheckBuildSiteValidity, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
         (kActionCheckForOpenPosition, kUnitCategoryLandCitizen, true, kGoalGather),
+        (kActionGetContainerProgress, kUnitCategoryLandCitizen, true, kGoalLoadGarrison),
+        (kActionGetContainerProgress, kUnitCategoryLandCitizen, true, kGoalLoadTransport),
         (kActionInsufficientResources, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
         (kActionCheckOwner, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
         (kActionReacquireGoal, kUnitCategoryBuilding, false, kGoalLoadGarrison),
