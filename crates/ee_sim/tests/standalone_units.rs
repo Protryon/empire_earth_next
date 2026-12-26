@@ -1143,6 +1143,7 @@ fn a_bomb_rebinds_its_projectile_motion_and_retains_the_launcher_once() {
     dest.class_mut(SHOT).unwrap().links.physics_model = Some(pm::Kind::Projectile);
     archive.install(&mut dest).unwrap();
     let id = |seq| dest.units().id_by_saved(SavedUnitId::from_parts(seat(), seq)).unwrap();
+    let (source_shot, source_owner) = (shot, actor);
     let (shot, actor) = (id(1), id(3));
     for _ in 0..2 {
         archive.restore(&mut dest).unwrap();
@@ -1152,6 +1153,30 @@ fn a_bomb_rebinds_its_projectile_motion_and_retains_the_launcher_once() {
         assert_eq!(dest.units().holders(actor), Some(2));
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
+
+    // A spell drops the same bomb without an external launcher. Its own
+    // class, owner and reference count must all describe the same launch.
+    source.units_mut().release_holder(source_owner).unwrap();
+    source.units_mut().add_holder(source_shot).unwrap();
+    source.units_mut().get_mut(source_shot).unwrap().complex.owner = Some(source_shot);
+    assert_eq!(UnitArchive::capture(&source).err(), Some("invalid projectile owner"));
+    source.units_mut().get_mut(source_shot).unwrap().complex.launcher_class = Some(SHOT);
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let drop = UnitArchive::decode(&bytes).unwrap();
+    assert!(drop.restore(&mut dest).is_err());
+    let (mut new, player, _, _) = content(true);
+    new.set_player(seat(), player);
+    content_for_bomb(&mut new);
+    drop.install(&mut new).unwrap();
+    let bomb = new.units().id_by_saved(SavedUnitId::from_parts(seat(), 1)).unwrap();
+    for _ in 0..2 {
+        drop.restore(&mut new).unwrap();
+        assert_eq!(new.units().get(bomb).unwrap().complex.owner, Some(bomb));
+        assert_eq!(new.units().holders(bomb), Some(2));
+        assert_eq!(UnitArchive::capture(&new).unwrap().encode().unwrap(), bytes);
+    }
+    new.units_mut().release_holder(bomb).unwrap();
+    assert!(UnitArchive::capture(&new).is_err());
 }
 
 #[test]
