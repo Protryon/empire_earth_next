@@ -461,6 +461,19 @@ function describe() {
         }
         card.append(list);
     }
+    if (state.cargo.length) {
+        const list = node("div", undefined, "unitline");
+        for (const p of state.cargo) {
+            const b = control("release", "", p.id);
+            const status = p.ready ? p.action : "Orders pending for";
+            b.title = status + " " + p.name + " (" + p.hp.join(" / ") + " HP)";
+            b.disabled = !p.ready;
+            b.setAttribute("aria-label", b.title);
+            b.append(p.icon ? picture(p.icon) : p.name.charAt(0));
+            list.append(b);
+        }
+        card.append(list);
+    }
     if (state.count > 1) {
         const list = node("div", undefined, "unitline");
         for (const [id, name, icon] of state.units) {
@@ -560,7 +573,7 @@ function refresh() {
     const hover = state.hover;
     $("focus").hidden = !hover;
     if (hover) $("focus").textContent = hover.name + (hover.amount > 0 ? " · " + hover.amount : "");
-    const ui = JSON.stringify([state.selected, state.units, state.count]);
+    const ui = JSON.stringify([state.selected, state.units, state.count, state.cargo]);
     if (lastUi !== ui) { lastUi = ui; describe(); }
     const commands = JSON.stringify([state.selected?.class, state.selected?.owner, state.selected?.built,
         state.selected?.behavior, state.selected?.locked, state.count, state.intent, state.choices, state.commands,

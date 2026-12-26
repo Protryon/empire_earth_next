@@ -40,7 +40,9 @@ impl Game {
         let current = a.current.map(|t| self.technology(t));
         let queue = a.queue.iter().map(|&t| (t, self.technology(t))).collect::<Vec<_>>();
         let abilities = self.frame.abilities.get(&a.class).copied().unwrap_or_default();
-        let status = if !a.built {
+        let status = if self.frame.cargo.iter().any(|p| p.parked && p.actor.id == a.id) {
+            "At air base"
+        } else if !a.built {
             "Under construction"
         } else if a.owner == 0 {
             ""
@@ -114,6 +116,18 @@ impl Game {
                 Some(json!([unit.id, o.name, self.assets.url(root, &o.icon)]))
             })
             .collect::<Vec<_>>();
+        let cargo = self
+            .frame
+            .cargo
+            .iter()
+            .filter(|p| self.selected.as_slice() == [p.carrier])
+            .map(|p| {
+                let o = self.assets.object(&p.actor);
+                let action = if p.parked { "Launch" } else { "Unload" };
+                json!({"id":p.actor.id, "name":o.name,"icon":self.assets.url(root,&o.icon), "hp":p.actor.hp,
+                "ready":p.ready,"action":action})
+            })
+            .collect::<Vec<_>>();
         let hovered = self.hover.and_then(|id| self.get(id)).map(|a| self.describe(a, root));
         let mode = match self.intent.as_str() {
             "place" => format!("Place {}", self.technology(self.tech)),
@@ -132,7 +146,7 @@ impl Game {
         json!({
             "pt":self.frame.pt,"ms":self.frame.ms,"checksum":self.frame.checksum,"inputs":self.frame.inputs,
             "local":self.frame.local,"player":me,"epoch":age(me.map_or(0,|s|s.epoch)),"result":self.frame.result,
-            "selected":selected,"count":self.selected.len(),"units":units,"choices":choices,"hover":hovered,
+            "selected":selected,"count":self.selected.len(),"units":units,"cargo":cargo,"choices":choices,"hover":hovered,
             "commands":self.commands(root),"mode":mode,"intent":self.intent,"idle":idle,"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
         }).to_string()
     }

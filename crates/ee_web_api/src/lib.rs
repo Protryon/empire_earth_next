@@ -46,6 +46,14 @@ pub struct Seat {
     pub color: [f32; 3],
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Passenger {
+    pub actor: Actor,
+    pub carrier: u32,
+    pub parked: bool,
+    pub ready: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Actor {
     pub id: u32,
@@ -161,6 +169,9 @@ pub struct Frame {
     pub players: Vec<Seat>,
     pub visibility: String,
     pub actors: Vec<Actor>,
+    /// Owned passengers have an icon, but no presence on the map.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cargo: Vec<Passenger>,
     pub abilities: std::collections::BTreeMap<u16, Abilities>,
     pub choices: Vec<Choice>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -178,6 +189,14 @@ pub struct Shortcuts {
     pub town_centers: Vec<u32>,
     pub buildings: std::collections::BTreeMap<u32, Vec<u32>>,
     pub aircraft: std::collections::BTreeMap<u32, Vec<u32>>,
+}
+
+impl Frame {
+    /// Parked aircraft participate in control groups and shortcuts at their
+    /// base's position. Transport cargo is released through the carrier.
+    pub fn selectable(&self) -> impl Iterator<Item = &Actor> {
+        self.actors.iter().chain(self.cargo.iter().filter(|p| p.parked).map(|p| &p.actor))
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

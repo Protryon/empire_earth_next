@@ -119,11 +119,11 @@ impl Game {
         if let Some(last) = reply.frame.notices.last() {
             self.notice.clone_from(last)
         }
-        self.selected.retain(|&id| reply.frame.actors.iter().any(|a| a.id == id));
+        self.selected.retain(|&id| reply.frame.selectable().any(|a| a.id == id));
         self.frame = reply.frame;
         for group in &mut self.groups {
             group.retain(|&id| {
-                self.frame.actors.iter().any(|a| a.id == id && a.owner == self.frame.local && a.commandable)
+                self.frame.selectable().any(|a| a.id == id && a.owner == self.frame.local && a.commandable)
             });
         }
         if let Some(id) = self.follow {
@@ -143,7 +143,7 @@ impl Game {
     }
 
     pub fn get(&self, id: u32) -> Option<&Actor> {
-        self.frame.actors.iter().find(|a| a.id == id)
+        self.frame.selectable().find(|a| a.id == id)
     }
 
     pub fn active(&self) -> Option<&Actor> {
@@ -405,14 +405,17 @@ impl Game {
             self.notice = "Outside the map".to_owned();
             return;
         }
-        let units = self
-            .selected
-            .iter()
-            .copied()
-            .filter(|&id| self.get(id).is_some_and(|a| a.owner == self.frame.local && a.commandable))
-            .collect();
+        let units = if kind == "release" {
+            let Some(passenger) = self.frame.cargo.iter().find(|p| p.actor.id == arg && p.ready) else {
+                self.notice = "Passenger no longer available".into();
+                return;
+            };
+            vec![passenger.carrier]
+        } else {
+            self.selected.iter().copied().filter(|&id| self.controlled(id)).collect()
+        };
         let (tech, value) = match kind {
-            "formation" | "behavior" | "upgrade" | "cancel-upgrade" | "exchange" | "airport" => (0, arg),
+            "formation" | "behavior" | "upgrade" | "cancel-upgrade" | "exchange" | "airport" | "release" => (0, arg),
             "gate" => (arg, self.gate_direction),
             "cancel-current" | "cancel-queued" | "research" | "cast" | "place" | "wall" => (arg, 0),
             _ => (0, 0),
@@ -537,7 +540,9 @@ impl Game {
             }
             "stop" | "explore" | "resign" | "delete" | "delete-one" | "disband" | "formation" | "behavior"
             | "cancel-current" | "cancel-queued" | "replant" | "lock" | "unlock" | "upgrade" | "cancel-upgrade"
-            | "exchange" | "self-destruct" | "clear-airport" => self.issue(action, [0.; 2], None, value, mods),
+            | "exchange" | "self-destruct" | "clear-airport" | "release" => {
+                self.issue(action, [0.; 2], None, value, mods)
+            }
             "fighters" | "bombers" | "atomic" if self.mine().is_some() => {
                 self.intent = "airport".into();
                 self.tech = value;

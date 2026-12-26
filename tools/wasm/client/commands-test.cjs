@@ -60,10 +60,32 @@ async function play({scenario, test}) {
             const fighter = frame.shortcuts.aircraft[33][0];
             results.parked = owned(66)[0].cargo;
             const units = ids(66);
+            const parked = frame.cargo.find(p => p.actor.id === fighter);
+            results.atBase = parked.carrier === units[0] && parked.parked && parked.ready;
+            // Resume this ordinary game on the real page after the headless checks.
+            const {checkpoint} = await match.step({save: true});
+            const config = await (await fetch("match.json")).json();
+            const saves = await import("./saves.js");
+            const info = {slot: "local", name: "At the airport", date: Date.now(), key: scenario,
+                start: config.maps.find(m => m.key === scenario).name, version: config.parts.map(p => p.name).join("."),
+                ms: frame.ms, checksum: frame.checksum};
+            const view = {selected: units, focus: owned(66)[0].pos.slice(0, 2), angle: 0, zoom: 70,
+                groups: Array.from({length:10}, () => []), follow: null, health: false};
+            await saves.write(info, JSON.stringify(view), checkpoint);
             await run(450, {kind: "airport", units, value: 9, at: [36, 50]});
             const plane = owned(210)[0];
             results.flying = plane.id === fighter && plane.pos[0] < 44 && !owned(66)[0].cargo;
             await run(420, {kind: "clear-airport", units});
+        } else if (test === "transport") {
+            await run(800, build(10008, [51, 55]));
+            await run(1700, train(66, 13203));
+            const ship = owned(3)[0];
+            await run(700, {kind: "board", units: workers.slice(0, 2), target: ship.id, at: ship.pos.slice(0, 2)});
+            const aboard = frame.cargo.filter(p => p.carrier === ship.id && p.ready && !p.parked);
+            results.boarded = aboard.length;
+            const unit = aboard[0].actor.id;
+            await run(450, {kind: "release", units: [ship.id], value: unit});
+            results.unloaded = ids(32, 480).includes(unit) && owned(3)[0].cargo === 1;
         } else if (test === "prophet") {
             await run(1500, build(1075, [46, 52]));
             await run(660, {kind: "move", units: workers, at: [46, 41]});
@@ -95,7 +117,8 @@ async function main(url, out) {
         for (const [test, age, expected] of [
             ["upgrades", 0, {cost, spent: cost, running: true, refunded: true, level: 1}],
             ["gates", 5, {parts: 5, lock: true, unlock: true}],
-            ["flight", 12, {parked: 1, flying: true}],
+            ["flight", 12, {parked: 1, atBase: true, flying: true}],
+            ["transport", 12, {boarded: 2, unloaded: true}],
             ["prophet", 5, {cost: 50, cast: true}],
         ]) {
             const scenario = "valley-" + age + "-easy";
@@ -104,6 +127,26 @@ async function main(url, out) {
             fs.writeFileSync(path.join(out, scenario + "." + test + ".turns.json"), JSON.stringify(journal));
             console.log("PASS", test, scenario, "at PT", journal.at(-1).pt);
         }
+        await page.goto(url + "?renderer=gl");
+        await page.click("#load");
+        await page.waitForSelector('#selection [data-action="release"]', {timeout: 60000});
+        // At the airport F trains a new fighter. Leave that panel first.
+        await page.keyboard.press("h");
+        await page.waitForSelector('#orders [data-action="tech"][data-value="1074"]');
+        await page.keyboard.press("f");
+        await page.waitForSelector('#orders [data-action="release"]');
+        assert.match(await page.textContent("#selection"), /At air base/);
+        await page.click('#orders [data-action="select"]');
+        await page.click('#selection [data-action="release"]');
+        await page.keyboard.press("F3");
+        await page.waitForSelector('#selection [data-action="release"]', {state: "detached"});
+        // At the airport F trains a new fighter. Leave that panel first.
+        await page.keyboard.press("h");
+        await page.waitForSelector('#orders [data-action="tech"][data-value="1074"]');
+        await page.keyboard.press("f");
+        await page.waitForSelector('#orders [data-action="move"]');
+        assert.doesNotMatch(await page.textContent("#selection"), /At air base/);
+        console.log("PASS restored airport, selected the parked fighter, launched it and selected it in flight");
     } finally {
         await browser.close();
     }

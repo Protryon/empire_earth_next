@@ -113,6 +113,19 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
         "replant" => press(ButtonMessage::ReplantFarms)?,
         "lock" | "unlock" => press(ButtonMessage::Lock(order.kind == "lock"))?,
         "disband" => press(ButtonMessage::Disband)?,
+        "release" => {
+            let passenger =
+                ee_sim::world::UnitView::from_world_saved_id(world, value).ok_or("Passenger unavailable")?;
+            if passenger.player_id() != Some(me)
+                || passenger.queued_for_delete()
+                || !passenger.is_complex()
+                || passenger.container_key() != Some(units[0])
+            {
+                return Err("No longer aboard this transport");
+            }
+            let action = ee_hud::cargo::release(world, &passenger).ok_or("Unit has a pending order")?;
+            ee_hud::cargo::icon_bar(action)
+        }
         "self-destruct" => {
             check_slot(Button::SelfDestruct)?;
             press(ButtonMessage::SelfDestruct)?
@@ -257,7 +270,13 @@ pub fn encode(world: &World, me: PlayerId, order: &Order, sequence: u8) -> Resul
             && unit.rts.is_valid
             && !unit.rts.is_queued_for_delete
             && unit.complex.is_commandable
-            && unit.complex.container.is_none()
+            && unit.complex.container.is_none_or(|carrier| {
+                ee_sim::world::UnitView::from_world_id(world, carrier).is_some_and(|u| {
+                    u.valid()
+                        && u.player_id() == Some(me)
+                        && u.class().is_some_and(|c| c.unit_class().fields.is_air_base())
+                })
+            })
             && unit.unit.unit_class != Some(ee_data::known::unit::PATHPOINT)
             && !active.contains(&key)
         {

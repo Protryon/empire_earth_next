@@ -2,9 +2,7 @@
 //! on the UI thread, then resolves the buttons to atlas entries before publishing.
 //! The old drawing and capture operations are used only for replay comparison.
 
-use ee_data::known;
 use ee_iced::UnitIconClick;
-use ee_sim::ids::FamilyId;
 
 #[cfg(not(test))]
 pub(crate) use crate::hud::icon_bar_ffi::Bar::{self, HudInput};
@@ -18,26 +16,12 @@ mod replay;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct IconUnit(pub UnitHandle);
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct UnitClass {
-    pub transport: bool,
-    pub air_base: bool,
-    pub paratrooper_bomber: bool,
-    pub family: FamilyId,
-}
+pub(crate) use ee_hud::cargo::{Order, UnitClass};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Sound {
     Press,
     Collect,
-}
-
-#[derive(Debug)]
-pub(crate) enum Order {
-    Select(SavedUnitId),
-    Remove(SavedUnitId),
-    Unload { transport: SavedUnitId, cargo: SavedUnitId },
-    Scramble { aircraft: SavedUnitId, tile: (i32, i32) },
 }
 
 /// The card a mod puts a unit on: units for which the same handler gave the same number share one.
@@ -393,12 +377,7 @@ impl IconSelection {
                 h.send(Order::Unload { transport, cargo });
             } else if class.air_base {
                 let aircraft = h.class(unit, sim_world);
-                let queue = match aircraft.family {
-                    known::family::AIRCRAFT | known::family::SPACE_FIGHTER => Some(1),
-                    known::family::BOMBER if !aircraft.paratrooper_bomber => Some(2),
-                    known::family::ATOMIC_BOMBER => Some(3),
-                    _ => None,
-                };
+                let queue = aircraft.queue();
                 if !queue.is_some_and(|q| h.queued_goal(first, q, sim_world)) && h.no_goals(unit, sim_world) {
                     let aircraft = h.id(unit, sim_world);
                     let tile = h.tile(first, sim_world);

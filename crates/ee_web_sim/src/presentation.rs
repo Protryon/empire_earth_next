@@ -94,6 +94,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         }
     }
     let mut actors = Vec::new();
+    let mut cargo = Vec::new();
     let mut abilities = BTreeMap::new();
     for (id, unit) in world.units().iter() {
         if !unit.rts.is_valid || unit.rts.is_queued_for_delete {
@@ -159,6 +160,37 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             .lookup(graphic)
             .map(|row| crate::models::names(&row.definition.names[..], unit.complex.animation as usize))
             .unwrap_or_default();
+        if is_complex && owner == local.raw() && !unit.complex.cargo.is_empty() {
+            let parked = view.class().is_some_and(|c| c.unit_class().fields.is_air_base());
+            for passenger in (0..view.cargo_len()).filter_map(|i| view.cargo(i)) {
+                if !passenger.valid()
+                    || passenger.queued_for_delete()
+                    || passenger.player_id() != Some(local)
+                    || passenger.container_id() != Some(id)
+                    || !passenger.is_complex()
+                {
+                    continue;
+                }
+                let Some(kind) = passenger.class_id() else { continue };
+                let hp = passenger.unit_fields().hit_points;
+                let ready = ee_hud::cargo::release(world, &passenger).is_some();
+                cargo.push(ee_web_api::Passenger {
+                    carrier: view.id(),
+                    parked,
+                    ready,
+                    actor: Actor {
+                        id: passenger.id(),
+                        class: kind.raw(),
+                        owner,
+                        pos,
+                        built: true,
+                        commandable: parked && passenger.commandable(),
+                        hp: [hp, passenger.stats().map_or(hp, |s| s.max_hit_points() as i32)],
+                        ..Default::default()
+                    },
+                });
+            }
+        }
         actors.push(Actor {
             mesh,
             texture,
@@ -209,6 +241,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         abilities,
         local: local.raw(),
         actors,
+        cargo,
         players: seats(world, local),
         visibility,
         ..Default::default()

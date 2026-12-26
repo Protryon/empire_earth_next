@@ -8,7 +8,6 @@
 //! that read an object (the first selected unit, the button's tech, the physics' time) are not here.
 
 use crate::commands::game_actions::ActionValue;
-use crate::hud::icon_bar::Order;
 use crate::hud::main_game::MainGameMessage;
 use crate::hud::portrait::Cancellation;
 use crate::hud::resource::Resource;
@@ -116,20 +115,7 @@ pub(crate) fn tribute(to: PlayerId, amounts: &[u32; 5]) -> Msg {
     Msg { kind: Kind::PayTribute, values: vec![m(0), m(2), m(4), m(3), m(1), byte(to.raw().into())] }
 }
 
-/// Selection orders carry saved IDs and signed tile coordinates until
-/// encoding the network record. No packed tile or unit handle leaves the HUD.
-pub(crate) fn icon_bar(order: Order) -> Msg {
-    let id = |id: ee_sim::ids::SavedUnitId| long(i64::from(id.raw()));
-    let (kind, values) = match order {
-        Order::Select(unit) => (Kind::SelectUnit, vec![id(unit)]),
-        Order::Unload { transport, cargo } => (Kind::ImmediateCargoUnload, vec![id(transport), id(cargo), flag(0)]),
-        Order::Scramble { aircraft, tile: (x, y) } => {
-            (Kind::ScrambleAircraft, vec![long(i64::from(x)), long(i64::from(y)), id(aircraft)])
-        }
-        Order::Remove(unit) => (Kind::RemoveUnitFromSelectedGroup, vec![id(unit)]),
-    };
-    Msg { kind, values }
-}
+pub(crate) use ee_hud::cargo::icon_bar;
 
 /// Research cancellation includes two additional wire flags. Improvement
 /// cancellation contains only the selected unit and improvement.

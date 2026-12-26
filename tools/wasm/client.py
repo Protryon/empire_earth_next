@@ -164,7 +164,7 @@ def verify():
 def compare_matches(data, exe):
     """Re-run exactly the browser orders against the same opening on native Rust."""
     for key in ("valley-0-easy.upgrades", "valley-5-easy.gates", "valley-12-easy.flight",
-                "valley-5-easy.prophet", "valley-0-easy", "valley"):
+                "valley-12-easy.transport", "valley-5-easy.prophet", "valley-0-easy", "valley"):
         turns = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
         save = OUT / "maps" / key.partition(".")[0] / "start.ees"
         print(f"+ {exe} {data} {save}", flush=True)

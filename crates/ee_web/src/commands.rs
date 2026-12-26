@@ -28,6 +28,12 @@ impl Game {
     pub(super) fn commands(&self, root: &str) -> Vec<Value> {
         let mut cards = Vec::new();
         let Some(a) = self.mine() else { return cards };
+        if let Some(plane) = self.frame.cargo.iter().find(|p| p.actor.id == a.id && p.parked) {
+            return vec![
+                json!({"action":"release","value":a.id,"name":"Take off","symbol":"\u{2708}","disabled":!plane.ready}),
+                json!({"action":"select","value":plane.carrier,"name":"Air base","symbol":"\u{2691}"}),
+            ];
+        }
         let Some(can) = self.frame.abilities.get(&a.class) else { return cards };
         let object = self.assets.object(a);
         let bindings = self.command_keys();
