@@ -19,9 +19,13 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   list of browser command cards. Parked aircraft participate in keyboard selection at their
   base while only flying aircraft are drawn on the map.
 - [ee_web](../crates/ee_web/src/lib.rs) handles projection, selection and WebGPU or
-  WebGL 2 rendering. The DOM hosts menus, command cards and browser storage. The client
-  decodes original PNGs in a separate worker and upgrades visible materials only on opt-in.
-- The launch menu chooses among 48 EE-SIM starts. Local saves contain a portable checkpoint
+  WebGL 2 rendering. [The browser host](../crates/ee_web/src/ui.rs) runs the same Iced
+  Main Menu, Single Player and Random Map Setup views as desktop, including the UI database,
+  fonts and input handlers. It presents those widgets through the desktop pixel tests' renderer.
+  The browser still has a separate in-game HUD and dialogs. The client decodes game PNGs
+  in a separate worker and upgrades visible materials only on opt-in.
+- Game Setup chooses among 360 EE-SIM starts across four maps, all 15 epochs, three difficulties,
+  and Age of AI or Classic. Local saves contain a portable checkpoint
   when the engine can encode it. The browser retains the input sequence as well, so a
   transient movement state can be replayed from the same opening and checked before resuming.
 - Static hosting can serve the complete first release. No account, remote simulation or

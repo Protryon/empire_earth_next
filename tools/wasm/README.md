@@ -9,9 +9,12 @@ python -I tools/wasm/client.py build
 python -I tools/wasm/client.py serve
 ```
 
-Open [the local game](http://127.0.0.1:8787/). Choose a battlefield, age and difficulty.
-The 48 opening saves come from EE-SIM, each with a human player and an Age of AI opponent.
-The browser simulates each game locally. Restarting a setting repeats its initial terrain and seed.
+Open [the local game](http://127.0.0.1:8787/). Choose **Single Player**, then **Play Random Map**.
+Pick the map type, starting epoch, difficulty and the computer's AI in Game Setup. Press **Start Game**.
+The title, single-player and setup screens use the desktop game's Iced views, layout, art, text and events.
+The browser plays one human against Age of AI or Classic on four Tiny maps. There are 360 EE-SIM
+openings across 15 epochs and three difficulties. Restarting repeats the initial terrain and seed.
+Other setup parameters are fixed by these saves. The browser runs the simulation locally.
 The default build compiles the native scenario generator. To reuse a release binary built from
 this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 
@@ -43,11 +46,11 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 - Use F1 for controls, F3 to pause and F10 or Esc for the menu. F4 saves in IndexedDB on the
   current browser origin. Shift+F4 loads that quick save with confirmation. Saved games lets
   you add named saves, which quick saves leave intact. Camera, selection, follow mode and
-  control groups are kept with each game. Continue opens the most recent compatible save.
+  control groups are kept with each game. Use **Single Player** and **Play Saved Game** to load one.
 - To play on another device or origin, export a game from Saved games. Choose Open file
-  from the launcher's Saved games dialog on the same game build. The `.eeweb` file contains
+  from **Play Saved Game** on the same game build. The `.eeweb` file contains
   a browser checkpoint and input history. Opening it leaves existing browser saves intact.
-- Original textures load first. Enable 4x in the launcher or game menu to stream upgrades.
+- Original textures load first. Enable 4x in Game Settings or the game menu to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
 - The rendering backend is shown in the pause menu. WebGPU is preferred and WebGL 2 is the
@@ -71,7 +74,9 @@ transport and Prophet scenarios. Every batch must match on ticks, clock, inputs,
 checksum and outcome. Screenshots
 and generated data stay in `build/wasm-client`.
 Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
-maps and catalog together after changing data, scripts or the simulation format.
+maps and catalog together after changing data, scripts or the simulation format. A map build
+checks the generator binary, data, arguments, opening and trace hashes and reuses matching outputs.
+To update an older checkout, run one complete build to include the UI tables and all openings.
 
 ## Static hosting
 

@@ -65,6 +65,12 @@ def textures(data, high, root):
     return result
 
 
+def epoch_names(data):
+    # IDS_EPOCH_NAME_FIRST through IDS_SPACE_AGE, as on the desktop.
+    strings = {r["id"]: r["text"] for r in entries(data / "lang/en/strings.csv")}
+    return [strings[str(i)] for i in range(30145, 30160)]
+
+
 def build(data, high, site):
     db = data / "db"
     root = site / "assets"
@@ -100,12 +106,19 @@ def build(data, high, site):
             select=sample(row["mSelectionSound1"]), confirm=sample(row["mAcknowledgeSound1"]),
             create=sample(row["mCreationSound"]),
         )
-    tech = {}
+    tech = {str(i): dict(name=name, icon="", button=True, hotkey=hotkeys.get("a_key", 0))
+            for i, name in enumerate(epoch_names(data))}
     for row in entries(db / "dbtechtree.csv"):
         label = strings.get(row["mNameID"]) or names.get(row["mUnitClass"]) or row["label"]
         tech[row["mID"]] = dict(name=label, icon=icon(row), button=row["mButton"] != "whoops",
                                 hotkey=hotkeys.get(row["mHotKey"], 0))
-    doc = dict(objects=objects, tech=tech, images=images, buttons=bindings, command_icons=command_icons)
+    # UiDb::load compiles these same text tables for the native screens.
+    tables = {name: (db / f"{name}.csv").read_text(encoding="utf-8")
+              for name in ("dbuiforms", "dbuifonts", "dbuicontrols", "dbuicontrolevents")}
+    ui = dict(strings=strings, tables=tables)
+    if "button3" in samples:
+        ui["click"] = publish(root / "audio", samples["button3"])["sha256"]
+    doc = dict(objects=objects, tech=tech, images=images, buttons=bindings, command_icons=command_icons, ui=ui)
     (site / "media.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 

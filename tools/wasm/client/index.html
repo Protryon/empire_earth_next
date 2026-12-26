@@ -11,31 +11,13 @@
 </head>
 <body>
     <main id="lobby">
-        <div id="art" aria-hidden="true"></div>
-        <div id="banner">
-            <div class="crest" aria-hidden="true"><i></i></div>
-            <h1>Empire<br>Earth</h1>
-            <p class="subtitle">The Art of Conquest</p>
+        <canvas id="front" tabindex="0" aria-label="Empire Earth"></canvas>
+        <div id="loading" class="panel">
+            <progress id="progress" max="100"></progress>
+            <p id="status" role="status">Loading Empire Earth…</p>
+            <button id="abort" hidden>Back</button>
         </div>
-        <section id="setup" class="panel">
-            <small>Single player</small>
-            <h2>Skirmish</h2>
-            <form id="settings">
-                <label>Battlefield<select id="map" required></select></label>
-                <label>Starting age<select id="age" required></select></label>
-                <label>AI difficulty<select id="difficulty" required></select></label>
-                <label class="toggle"><input type="checkbox" id="quality">4× textures <span>Stream on demand</span></label>
-                <button class="primary" id="begin" disabled>Start game</button>
-                <button type="button" id="load" hidden>Continue saved game</button>
-                <button type="button" id="library" disabled>Saved games</button>
-            </form>
-            <div id="loading" hidden>
-                <progress id="progress" max="100" value="0"></progress>
-                <p id="status" role="status">Preparing terrain…</p>
-                <button id="abort">Back</button>
-            </div>
-            <p id="setup-message" role="alert"></p>
-        </section>
+        <p id="setup-message" role="alert"></p>
     </main>
     <section id="battle" hidden>
         <header>

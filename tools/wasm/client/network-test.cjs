@@ -1,4 +1,5 @@
 // Test the published JS and WASM through a browser with controlled network failures.
+const iced = require("./iced.cjs");
 const assert = require("node:assert/strict");
 const {chromium} = require("playwright-core");
 
@@ -41,14 +42,14 @@ async function main(url) {
             return route.continue();
         });
         await page.goto(url + "?renderer=gl");
-        await page.waitForSelector("#begin:enabled");
+        await iced.widget(page, "single_player");
         assert.equal(catalogs, 2);
         async function reject(state, reason, attempts) {
             mode = state;
             parts = 0;
-            await page.click("#begin");
+            await iced.start(page);
             await page.waitForFunction(text => document.querySelector("#setup-message").textContent.includes(text), reason);
-            await page.waitForSelector("#begin:enabled");
+            await iced.widget(page, "single_player");
             assert.equal(parts, attempts);
         }
         await reject("updated", "Refresh the page", 0);
@@ -56,7 +57,7 @@ async function main(url) {
         await reject("damaged", "checksum mismatch", 3);
         mode = "recover";
         parts = 0;
-        await page.click("#begin");
+        await iced.start(page);
         await page.waitForFunction(() => document.querySelector("#epoch").textContent.includes("Prehistoric"));
         assert.deepEqual([parts, maps, programs], [2, 2, 2]);
         assert.deepEqual(failures, []);

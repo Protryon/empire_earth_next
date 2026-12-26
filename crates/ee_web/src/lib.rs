@@ -22,3 +22,5 @@ mod gpu;
 mod page;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod textures;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod ui;

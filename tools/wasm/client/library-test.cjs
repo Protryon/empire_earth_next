@@ -1,5 +1,6 @@
 // A named save and the quick slot must survive independently on one origin.
 // Export to a fresh browser context and restore using only the public file picker.
+const iced = require("./iced.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const { chromium } = require("playwright-core");
@@ -13,12 +14,12 @@ async function main(url) {
         page.setDefaultTimeout(45000);
         page.on("pageerror", e => errors.push(e.message));
         await page.goto(url + "?renderer=gl");
-        await page.waitForSelector("#begin:enabled");
+        await iced.widget(page, "single_player");
         return page;
     };
     try {
         const p = await visit();
-        await p.click("#begin");
+        await iced.start(p);
         await p.waitForFunction(() => document.querySelector("#epoch").textContent.includes("Prehistoric"));
         await p.keyboard.press("F3");
         await p.waitForSelector("#paused");
@@ -61,7 +62,7 @@ async function main(url) {
         await p.context().close();
 
         const other = await visit();
-        await other.click("#library");
+        await iced.saved(other);
         await other.waitForSelector("#slots p");
         const file = {name: "test.eeweb", mimeType: "application/octet-stream"};
         await other.setInputFiles("#file", {...file, buffer: buffer.subarray(0, 12)});
@@ -95,8 +96,9 @@ async function main(url) {
         await other.click("#menu");
         await other.click("#exit");
         await other.click("#accept");
-        await other.waitForSelector("#settings");
-        assert.equal(await other.isVisible("#load"), false);
+        await iced.saved(other);
+        await other.waitForSelector("#slots p");
+        assert.equal(await other.locator("#slots article").count(), 0);
         assert.deepEqual(errors, []);
         console.log("PASS named and quick saves, removal, quick load, invalid file, version mismatch, fresh-profile import, groups and failed write");
     } finally {

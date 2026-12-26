@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
@@ -31,15 +32,19 @@ MAPS = [
     ("isles", "Twin Shores", "Large Islands", 42),
     ("ridge", "The Highlands", "Highlands", 10),
 ]
-AGES = {0: "Prehistoric Age", 3: "Bronze Age", 5: "Middle Ages", 12: "Digital Age"}
+OPPONENTS = {"ageofai": "Age of AI", "classic_lua": "Classic"}
 
 
-def settings():
+def settings(data):
+    epochs = media.epoch_names(data)
     for code, title, kind, seed in MAPS:
-        for age, label in AGES.items():
+        for age, label in enumerate(epochs):
             for difficulty in ("Medium", "Easy", "Hard"):
-                key = code if age == 0 and difficulty == "Medium" else f"{code}-{age}-{difficulty.lower()}"
-                yield dict(key=key, title=title, kind=kind, seed=seed, difficulty=difficulty, age=age, epoch=label)
+                base = code if age == 0 and difficulty == "Medium" else f"{code}-{age}-{difficulty.lower()}"
+                for engine, opponent in OPPONENTS.items():
+                    key = base if engine == "ageofai" else f"{base}-classic"
+                    yield dict(key=key, title=title, kind=kind, seed=seed, difficulty=difficulty, age=age,
+                               epoch=label, engine=engine, opponent=opponent)
 
 
 def build_worker():
@@ -65,17 +70,41 @@ def build_page():
                   probe.cargo_target() / probe.PAGE / "release/ee_web.wasm")
 
 
-def scenarios(stage, exe):
-    for item in settings():
+def file_hash(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def scenarios(stage, exe, parts, choices):
+    """Cache only exact openings from this executable, catalog and set of options."""
+    generator = [file_hash(exe), [p["name"] for p in parts]]
+    reused = 0
+    for index, item in enumerate(choices):
         folder = OUT / "maps" / item["key"]
         folder.mkdir(parents=True, exist_ok=True)
-        probe.command(*sim.command(exe, stage, [
-            "--ai", "1", "--keep-human", "--human-defeat", "--seed", str(item["seed"]), "--engine", "ageofai",
+        args = [
+            "--ai", "1", "--keep-human", "--human-defeat", "--seed", str(item["seed"]), "--engine", item["engine"],
             "--cheats", "none", "--difficulty", item["difficulty"], "--map-size", "Tiny", "--map-type", item["kind"],
-            "--lobby", f"183=#{item['age']}",
-            "--game-seconds", "12", "--save-at", f"1000={folder / 'start.ees'}",
-            "--checksum-trace", str(folder / "full.txt"),
-        ]))
+            "--lobby", f"183=#{item['age']}", "--game-seconds", "6",
+        ]
+        save, trace = folder / "start.ees", folder / "full.txt"
+        receipt = folder / "build.json"
+        key = hashlib.sha256(json.dumps([generator, args, "--save-at=1000"]).encode()).hexdigest()
+        if (receipt.is_file() and save.is_file() and trace.is_file()
+                and receipt.read_text() == json.dumps([key, file_hash(save), file_hash(trace)])):
+            reused += 1
+            continue
+        print(f"[{index + 1}/{len(choices)}] {item['key']}", flush=True)
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            opening, reference = Path(tmp) / save.name, Path(tmp) / trace.name
+            cmd = sim.command(exe, stage, [*args, "--save-at", f"1000={opening}", "--checksum-trace", str(reference)])
+            result = subprocess.run(cmd, capture_output=True, timeout=180)
+            if result.returncode or not opening.is_file() or not reference.is_file():
+                raise SystemExit(f"Failed to generate {item['key']}: {result.stderr[-1500:].decode(errors='replace')}")
+            opening.replace(save)
+            reference.replace(trace)
+        receipt.write_text(json.dumps([key, file_hash(save), file_hash(trace)]), encoding="ascii")
+    print(f"Openings: {len(choices)} total, {reused} unchanged")
 
 
 def publish(blob, suffix):
@@ -110,14 +139,19 @@ def packs(data):
     return blocks
 
 
-def catalog(data, url):
+def catalog(stage, url, exe):
+    data = stage / "Data"
     if url != "./assets/" and (urlsplit(url).scheme != "https" or not url.endswith("/")):
         raise SystemExit("--assets needs an HTTPS directory URL ending in /")
     maps = []
-    for item in settings():
+    choices = list(settings(data))
+    parts = packs(data)
+    if exe is not None:
+        scenarios(stage, exe, parts, choices)
+    for item in choices:
         blob = (OUT / "maps" / item["key"] / "start.ees").read_bytes()
         maps.append(dict(**item, name=publish(blob, "ees"), bytes=len(blob)))
-    doc = dict(assets=url, maps=maps, parts=packs(data))
+    doc = dict(assets=url, maps=maps, parts=parts)
     (SITE / "match.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 
@@ -199,21 +233,22 @@ def main():
             build_worker()
         if parts & {"maps", "catalog", "media"}:
             stage = sim.prepare(args.data, "web-client")
+            exe = None
             if "maps" in parts:
                 exe = args.exe
                 if exe is None:
                     probe.command("cargo", "build", "--locked", "-p", "ee_game", "--bin", "ee-sim")
                     exe = probe.cargo_target() / "debug" / ("ee-sim.exe" if os.name == "nt" else "ee-sim")
-                scenarios(stage, exe.resolve(strict=True))
+                exe = exe.resolve(strict=True)
             if parts & {"maps", "catalog"}:
-                catalog(stage / "Data", args.assets)
+                catalog(stage, args.assets, exe)
             if "media" in parts:
                 data = stage / "Data"
                 media.build(data, media.upscale_dir(data, sim.main_checkout(), args.upscale), SITE)
         if "page" in parts:
             build_page()
         if "shell" in parts:
-            for name in ["index.html", "style.css", "host.js", "network.js", "saves.js", "worker.js", "_headers"]:
+            for name in ["index.html", "style.css", "host.js", "ui.js", "network.js", "saves.js", "worker.js", "_headers"]:
                 shutil.copyfile(HERE / "client" / name, SITE / name)
             shutil.copyfile(HERE / "site/decode-worker.js", SITE / "decode-worker.js")
         print(SITE)
@@ -231,7 +266,7 @@ def main():
     else:
         verify()
         tests = [("worker", []), ("network", []), ("controls", []), ("commands", []),
-                 ("age", []), ("save", []), ("play", []), ("play", ["--gl"]), ("library", [])]
+                 ("age", []), ("save", []), ("setup", []), ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:
             tests.append(("maps", []))
         if args.full_matches:
