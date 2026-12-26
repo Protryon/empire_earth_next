@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Classic can [equip a second waiting army](CLASSIC_SECOND_BATTERY.md)
+while the first two guns are in the field. Across 12 comparisons on
+three affected maps, the groups killed 119 workers in 30 minutes
+against 31 before. They lost every gun. The number of wins before
+the time limit fell from five to three.
+
 Try responding to the defenders on contact. In [544 battles with
 guards seen in real games](CLASSIC_GUARD_SIGHTINGS.md), choosing an
 escort from two minutes of sightings gained 60 resources on average

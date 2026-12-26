@@ -1771,7 +1771,8 @@ local function muster(g, available)
 end
 
 -- A paid engine can finish just after the three-minute muster.
--- Allow up to one more minute to collect it. An unpaid request
+-- Allow one more minute, or finish a late payment for a second
+-- army within a minute of the order. An unpaid request
 -- in the town's wish list is no reason to delay a formed army.
 function M.finish_battery(view, memory, g, list, used)
     if view.era < ERA.bronze or view.era > ERA.industrial then return end
@@ -1790,7 +1791,7 @@ function M.finish_battery(view, memory, g, list, used)
         end
     end
     -- Keep the full request. Only the first pair can delay departure.
-    if guns < 2 and view.time - g.phase_t < 240000 then
+    if guns < 2 and (view.time - g.phase_t < 240000 or view.time < (g.gun_collect_until or 0)) then
         local function wait(name, reason)
             if not g.waited_for_gun then
                 print(string.format("classic_lua army.wait_gun id=%d ready=%d guns=%d need=%s reason=%s",

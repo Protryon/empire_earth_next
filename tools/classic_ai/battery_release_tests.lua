@@ -182,4 +182,31 @@ assert(#g.slots==1 and #g.units==12, "home defense keeps priority")
 view.time = 600000
 fill(view, memory)
 assert(#g.slots==0 and #g.units==12 and not taken[72], "expired teams keep the original deadline")
+-- A late purchase for this column can extend the four-minute wait.
+-- The queue, a missing gun and the original deadline still matter.
+reset()
+g = group(1, {cat})
+g.gun_collect_until = 260000
+queue[cat] = true
+view.time = 259999
+fill(view, memory)
+assert(#g.slots==1 and cancelled==0)
+view.time = 260000
+fill(view, memory)
+assert(#g.slots==0 and cancelled==1)
+
+for _, change in ipairs({
+    function() queue[cat]=nil end,
+    function() queue[cat], queue[treb]=nil, true end,
+    function() g.deadline=view.time end,
+    function() g.units[1], g.units[2]=601,602 end,
+}) do
+    reset()
+    g = group(1, {cat})
+    view.time, g.gun_collect_until, queue[cat] = 240000, 260000, true
+    change()
+    fill(view, memory)
+    assert(#g.slots==0 and cancelled==1)
+end
+
 print("Classic siege release checks passed")

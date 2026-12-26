@@ -55,6 +55,10 @@ which tower attacks to abandon.
    knowledge of the guard. In [544 battles based on live sightings](CLASSIC_GUARD_SIGHTINGS.md),
    one map accounted for 89% of the gain from two minutes of memory.
    Test changes in assignments when the defenders come into view.
+   Classic now [funds a second attack's guns](CLASSIC_SECOND_BATTERY.md)
+   if it has the soldiers but the first pair is elsewhere. The
+   additional siege improved the attack and left a problem to solve
+   with keeping the guns alive.
 2. **Compare the approaches to two targets.** The port's
    [army](../../data/ai/ageofai/army.lua) uses both visible danger and
    places where the army took more damage than it dealt. Upstream
