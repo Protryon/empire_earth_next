@@ -23,6 +23,7 @@ to its own [result tables](results/).
 * [Decide when an idle siege factory has an army to support](CLASSIC_SIEGE_PURCHASE.md).
 * [Equip a second army while the first two guns are in the field](CLASSIC_SECOND_BATTERY.md).
 * [Rally the idle escort around the guns and test ranged focus fire](CLASSIC_SIEGE_PURSUIT.md).
+* [Trace metal income and test saving for Dark while replacing the army](CLASSIC_DARK_FUNDING.md).
 * [Measure Classic's default siege purchases, tower damage and gun losses](CLASSIC_SIEGE_RELEASE.md).
 * [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
 * [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
