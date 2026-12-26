@@ -1,7 +1,7 @@
 # Should the escort turn to fight?
 
-**Keep the rally to the guns. Fix the delay in recognizing towers
-before teaching cavalry to charge.** On the first attack order that
+**Keep the rally to the guns.** The [tower sighting study](CLASSIC_TOWER_SIGHT.md)
+follows up on the delay in recognizing towers. On the first attack order that
 changed in a Classic game, eleven Cataphracts had run about 21 tiles
 ahead of their guns. Two bowmen came into reach. [Classic](CLASSIC_SIEGE_PURSUIT.md)
 sent the riders back. Letting them attack got three more enemy workers

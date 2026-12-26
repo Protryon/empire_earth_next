@@ -18,7 +18,7 @@ panel = confirm.panel
 audit = panel.audit
 HORIZONS = (1800, 9000, 12000, 18000)
 BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua",),
-             "nearCrew": ("lib/groups.lua",),
+             "nearCrew": ("lib/groups.lua",), "sightNow": ("lib/groups.lua",),
              "stayBorderAid": ("army.lua", "lib/groups.lua"),
              "stoneColumn": ("civ.lua",),
              "scopepost": ("units.lua", "siege.lua"), "safeplant": ("units.lua", "siege.lua"),
@@ -291,6 +291,10 @@ def ranged_focus(anchor, candidate):
 
 def policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army=False, replace_after=None):
     original = BASELINES[baseline]
+    if (baseline, trial) == ("sightNow", "spotNow"):
+        if tuple(modules) != original or offset or from_start or replace_siege or replace_army or replace_after:
+            raise ValueError("expected only the visible raid destination check")
+        return original, original
     if baseline == "nearCrew":
         if (trial != "nearFocus" or tuple(modules) != original or offset or from_start or replace_siege
                 or replace_army or replace_after):
@@ -549,7 +553,16 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
             # the hold. Keep all commands and simulation checks exact.
             audit.check_replay(runs[1], runs[0].path, observation=passive_marker(baseline, trial, modules))
     anchor, pilot = [audit.verified_modules(g.path/"scripts", seat) for g in runs]
-    if baseline == "nearCrew":
+    if (baseline, trial) == ("sightNow", "spotNow"):
+        # These two snapshots differ only in tower_near and its one caller.
+        if (anchor["trial_groups.lua"], pilot["trial_groups.lua"]) != (
+            "13c899ccf77a0d4362b61d52b73c09b81b309435b2a36bbad41eb82a3035491f",
+            "f78677cfd99a93622d5bf20d0c07a201ed6efc00694fb445eccc5b70dc9ae7d9",
+        ):
+            raise ValueError("unexpected tower or raid orders")
+        check_reference((name for name in anchor if name != "trial_groups.lua"), anchor, pilot)
+        original = ()
+    elif baseline == "nearCrew":
         script = Path("scripts") / audit.bank.duel.ENGINES[seat-1] / "trial_groups.lua"
         ranged_focus(*[(run.path/script).read_bytes() for run in runs])
         check_reference((name for name in anchor if name != "trial_groups.lua"), anchor, pilot)

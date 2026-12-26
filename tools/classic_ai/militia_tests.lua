@@ -96,6 +96,23 @@ assert(m.militia.fight[6] == nil)
 hit(m, 4000, 300, "fight 4,5,6")
 assert(m.militia.fight[6] == 24000)
 
+-- Only one raider is targetable. Log the number behind the odds
+-- as well, including when the defender decides to hold.
+do
+    local say, notes = print, {}
+    print = function(s) notes[#notes + 1] = s end
+    m = start()
+    m.cp, m.t.sees_all = {epoch=2, era=ERA.copper}, true
+    ai.enemy_force = function() return 3, 100, 2 end
+    hit(m, 0, 100, "fight 4,5")
+    ai.enemy_force = function() return 16, 1511, 199 end
+    hit(m, 4000, 100, "")
+    print, ai.enemy_force = say, nil
+    local text = table.concat(notes, "\n")
+    assert(text:match("militia fight citizens=0 soldiers=2 raiders=1 [^\n]*at=1,1 assessed=3 remote=1"))
+    assert(text:match("militia%.hold at=1,1 [^\n]*raiders=1 alarm=0 assessed=16 remote=1"))
+end
+
 m = start()
 m.cp = {epoch=1, era=ERA.stone}
 hit(m, 0, 100, "fight 6,5,4")

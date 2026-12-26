@@ -1,0 +1,50 @@
+"""Protect direct order comparisons from shifts in the RNG stream and sampling clocks."""
+from collections import Counter
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tower_orders as t
+
+
+class TowerOrders(unittest.TestCase):
+    attack = "attack n=3 a=123 result=ok"
+    gather = "gather n=1 a=10 result=ok"
+
+    def test_timing_only_change(self):
+        # Both streams may contain the attack, on different turns.
+        self.assertEqual(t.difference(([self.gather], [self.gather, self.attack])),
+                         dict(before="", after=self.attack, shared_orders=1))
+        self.assertEqual(t.difference(([self.attack], []))["before"], self.attack)
+
+    def test_reject_an_unrelated_or_failed_order(self):
+        for turns in (([], [self.gather]), ([self.attack], [self.attack]), (["stop n=3 result=no"], [])):
+            with self.assertRaises(ValueError):
+                t.difference(turns)
+
+    def test_own_and_enemy_credits_are_separate(self):
+        ledger = [(7, True, Counter(tower=45, military=45)), (8, False, Counter(military=60)),
+                  (8, True, Counter(workers_lost=1)), (9, True, Counter(military=30))]
+        self.assertEqual(t.window(ledger, 7)["exchange"], -45)
+        cut = t.window(ledger, 8)
+        self.assertEqual((cut["tower"], cut["enemy_tower"], cut["exchange"]), (45, 0, 15))
+        self.assertEqual((cut["workers_lost"], cut["enemy_workers_lost"]), (1, 0))
+
+    def test_account_for_both_sides_before_clipping_to_the_decision(self):
+        score = dict(sample_ms=20, lost_army=0, enemy_lost_army=0, military_cost=0, enemy_military_cost=0,
+                     land_combat_deaths=2, enemy_land_combat_deaths=1)
+        def line(ms, player, other):
+            return (f"EE-AI {ms} p{player} cp unit.death unit=citizen x=7 y=9 d=1 goal=idle "
+                    f"killer={other}:archer:s id=10 | f=0")
+        lines = [line(2, 1, 2), line(9, 2, 1), line(10, 1, 2), line(18, 1, 0), line(21, 1, 2)]
+        with patch.object(t.losses, "observe", return_value=[]):
+            actual = t.window(t.costs(lines, 1, 8, score, {}, set()), 20)
+            self.assertEqual((actual["workers_lost"], actual["enemy_workers_lost"]), (1, 1))
+            with self.assertRaisesRegex(ValueError, "worker losses"):
+                t.costs(lines, 1, 8, dict(score, land_combat_deaths=3), {}, set())
+
+
+if __name__ == "__main__":
+    unittest.main()

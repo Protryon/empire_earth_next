@@ -131,11 +131,11 @@ local function militia(memory, victim, attacker_player, time)
     local raiders, rhp, rat = soldiers_of(ai.seen{player = attacker_player, near = {x, y, MILITIA_RANGE}})
     -- (with the manifest's sees_all the odds count every raider, seen or not, as the classic's: ai.enemy_force; the
     -- fighters still go for the raiders seen)
-    local force = #raiders
+    local force, assessed = #raiders, #raiders
     if memory.t.sees_all and ai.enemy_force ~= nil then
         local n, ahp, aat = ai.enemy_force(attacker_player, x, y, MILITIA_RANGE)
         if n ~= nil and n > 0 then
-            rhp, rat = ahp, aat
+            rhp, rat, assessed = ahp, aat, n
             -- Use the same head count as the strength estimate for the
             -- decision to commit workers. Keep targeting visible units.
             if limited_militia(memory) then force = math.max(force, n) end
@@ -260,8 +260,10 @@ local function militia(memory, victim, attacker_player, time)
             mobilized[#mobilized + 1] = c.id
         end
         R.add_idle_batch(rm, mobilized)
-        print(string.format("classic_lua militia fight citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", #all - #soldiers,
-            #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower and 1 or 0))
+        print(string.format("classic_lua militia fight citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d"
+                .. " at=%d,%d assessed=%d remote=%d", #all - #soldiers,
+            #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower and 1 or 0,
+            x, y, assessed, remote and 1 or 0))
         -- each to the nearest raider (batched by target)
         local by = {}
         for _, u in ipairs(all) do
@@ -309,8 +311,8 @@ local function militia(memory, victim, attacker_player, time)
             local alarm = army_only and not remote and #citizens > DEFENDERS
                 and #raiders > DEFENDERS and #raiders > #soldiers
             if alarm then mi.home_evacuation = time end
-            print(string.format("classic_lua militia.hold at=%d,%d workers=%d soldiers=%d raiders=%d alarm=%d",
-                x, y, #citizens, #soldiers, #raiders, alarm and 1 or 0))
+            print(string.format("classic_lua militia.hold at=%d,%d workers=%d soldiers=%d raiders=%d alarm=%d assessed=%d remote=%d",
+                x, y, #citizens, #soldiers, #raiders, alarm and 1 or 0, assessed, remote and 1 or 0))
         end
     end
 end

@@ -1,0 +1,128 @@
+"""Compare Classic orders on first sight of a tower, including timing-only changes."""
+import argparse
+from collections import Counter
+import csv
+from itertools import zip_longest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copper_battle_losses as losses
+import march_support as support
+
+rolls = support.rolls
+WATCH = ("military", "tower", "raid_tower", "push_tower", "departed_tower", "workers_lost")
+
+
+def difference(turns):
+    """The same order one update earlier is a real change. Never pair it with a later turn."""
+    for i, (left, right) in enumerate(zip_longest(*turns, fillvalue="")):
+        if left != right:
+            if not any(c.startswith(("stop ", "attack ", "move ")) and "result=ok" in c.split()
+                       for c in (left, right)):
+                raise ValueError("unexpected first changed group order")
+            return dict(before=left, after=right, shared_orders=i)
+    raise ValueError("no changed order on this turn")
+
+
+def costs(lines, seat, start, score, prices, ships):
+    """Use both armies, including Stone raiders dispatched before roster logging begins."""
+    finish = int(score["sample_ms"])
+    ledger = list(losses.observe(lines, seat, finish, prices, ships))
+    for line in lines:
+        if ".death unit=citizen " not in line:
+            continue
+        event = losses.panel.audit.bank.TRACE.match(line)
+        if event and int(event[1]) <= finish:
+            ms, player, msg = int(event[1]), int(event[2]), event[3]
+            if (f" killer={3-player}:" in msg and not losses.panel.audit.LOG.off_map_citizen(msg)
+                    and (death := losses.exchange.DEATH.match(msg)) and death[1] == "citizen"):
+                ledger.append((ms, seat == player, Counter(workers_lost=1)))
+    for own, prefix in ((True, ""), (False, "enemy_")):
+        total = Counter()
+        for _, side, counts in ledger:
+            if side == own:
+                total.update(counts)
+        losses.check(total, score, prefix)
+        if total["workers_lost"] != int(score[prefix+"land_combat_deaths"]):
+            raise ValueError("different worker losses")
+    return [(ms, side, c) for ms, side, c in ledger if ms >= start]
+
+
+def window(entries, until):
+    sides = {True: Counter(), False: Counter()}
+    for ms, own, counts in entries:
+        if ms <= until:
+            sides[own].update(counts)
+    result = {prefix+k: sides[side][k] for side, prefix in ((True, ""), (False, "enemy_")) for k in WATCH}
+    return dict(result, exchange=result["enemy_military"]-result["military"])
+
+
+def measure(root, seed, seat, at, a, b, counts, periods=(120, 300, 900, 1800), *, decision="march"):
+    prices = losses.exchange.prices()
+    ships = losses.classes(losses.exchange.TREE.with_name("dbobjects.csv"))
+    pairs = rolls.load_pairs(root, seed, seat, at, a, b, counts, 12000, decision=decision)
+    initial = None
+    for n, pair in pairs.items():
+        runs = [run for _, run, _ in pair]
+        scores = rolls.cf.opening_rows(runs)
+        rolls.first_change(scores[1], b, at)
+        order = difference(tuple(rolls.turn_orders(runs, at)))
+        if initial is not None and initial != order:
+            raise ValueError("the draws changed the decision itself")
+        initial = order
+        ledgers = []
+        for run, score, source in zip(runs, scores, (a, b), strict=True):
+            if not n and any(str(score[k]) != source[k] for k in support.FINAL):
+                raise ValueError("different anchor outcome")
+            lines = (run.path / "game.log").read_text().splitlines()
+            ledgers.append(costs(lines, seat, at, score, prices, ships))
+        stop = min(int(s["sample_ms"]) for s in scores)
+        for seconds in periods:
+            until = at+1000*seconds
+            if until > stop:
+                continue
+            clock = None
+            for (arm, run, draws), score, ledger in zip(pair, scores, ledgers, strict=True):
+                town = support.economy(run, at, until)
+                sample = town["before_ms"], town["after_ms"]
+                if clock and clock != sample:
+                    raise ValueError("different samples")
+                clock = sample
+                yield dict(seed=seed, seat=seat, count=n, draws="/".join(map(str, draws)), policy=arm,
+                           order_ms=at, seconds=seconds, **order, **window(ledger, until), **town,
+                           **{"final_"+k: score[k] for k in support.FINAL})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path, help="path prefix before seat number")
+    parser.add_argument("tables", nargs="+", type=Path)
+    parser.add_argument("--counts", type=int, nargs="+", default=[0])
+    parser.add_argument("--prepare", type=Path)
+    args = parser.parse_args()
+    counts = args.counts
+    if counts[0] != 0 or len(set(counts)) != len(counts) or any(n not in range(11) for n in counts):
+        parser.error("start with zero and use distinct counts up to ten")
+    rows, games = [], []
+    for table in args.tables:
+        with table.open(newline="") as f:
+            games.extend(csv.DictReader(f))
+    for seed, seat, at, a, b in rolls.cases(games, set()):
+        if (a["policy"], b["policy"]) != ("home", "sightNow"):
+            raise ValueError("expected a sighting test")
+        root = Path(f"{args.root}{seat}")
+        if args.prepare:
+            rolls.prepare(args.prepare, rolls.plan(root, seed, seat, at, a, b, counts, 12000, decision="march"))
+        else:
+            rows.extend(measure(root, seed, seat, at, a, b, counts))
+    if not args.prepare:
+        if not rows:
+            parser.error("no decisions with follow-up")
+        writer = csv.DictWriter(sys.stdout, list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    main()

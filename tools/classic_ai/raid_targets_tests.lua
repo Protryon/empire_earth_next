@@ -26,6 +26,7 @@ ai = {
     memory = function(opts)
         return opts.near[1] == 40 and {{type = "tower"}} or {}
     end,
+    seen = function() return {} end,
     class = function() return {attack = 10} end,
     unit = function(id) return {id = id, x = 6, y = 7, hp = 10, attack = 2, player = 1} end,
     reach = function(_, _, x) return x ~= 30 end,
