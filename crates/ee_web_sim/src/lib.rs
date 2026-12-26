@@ -23,6 +23,12 @@ use std::{collections::BTreeMap, path::Path};
 
 pub type Civilizations = BTreeMap<Vec<u8>, ee_sim::tech::civ_file::Civilization>;
 
+// Portable saves restore the simulation rules. The original setup UI and
+// its scratch options can be gone by the time this session is opened.
+fn rules(world: &ee_sim::World) -> &ee_sim::app::options_fields::EeAppOptionsFields {
+    world.standalone_options.as_ref().unwrap_or(&world.game_options.fields)
+}
+
 pub struct Game {
     engines: &'static [Entry],
     civilizations: Civilizations,
@@ -160,22 +166,30 @@ impl Game {
         Ok(fallback)
     }
 
+    fn cheats_enabled(&self) -> bool {
+        self.duel.is_none() && self.session.inspect(|world| rules(world).cheat_codes)
+    }
+
     fn advance(&mut self, ticks: u8, batches: &[(PlayerId, &[Order])]) -> Result<Vec<String>, String> {
         let mut notes = Vec::new();
         let mut packets = Vec::new();
         let mut next_speed = None;
+        let cheats_enabled = self.cheats_enabled();
         // Both copies resolve the same commands against the same pre-turn
         // world. Neither an order nor the viewing perspective can set its sender.
         for &(player, orders) in batches {
             for order in orders {
                 self.sequence = self.sequence % 254 + 1;
+                if order.kind == "cheat" && !cheats_enabled {
+                    continue;
+                }
                 if matches!(order.kind.as_str(), "speed-up" | "speed-down") {
                     // The operating system clock continues at 40 Hz. Only a verified simulation
                     // message changes the game clock. Never accept speed edits from a relay peer.
                     if self.duel.is_none() {
                         self.session.inspect(|world| {
                             use ee_sim::netmsg::bodies::GameSpeed;
-                            if world.game_options.fields.lock_speed {
+                            if rules(world).lock_speed {
                                 return;
                             }
                             let speed = next_speed.unwrap_or_else(|| GameSpeed::current(world));
@@ -204,8 +218,7 @@ impl Game {
             let pending = self.pending.drain(..).map(orders::Packet::civilization_timer).collect::<Vec<_>>();
             let mut messages = pending.iter().chain(&packets).map(orders::Packet::message).collect::<Vec<_>>();
             let header = TickHeader { inputs: messages.len() as u32, ticks, speed_divisor: 40 };
-            let mut batch =
-                Some(Batch { header, messages: &mut messages, ticks_per_second: 40, cheats_enabled: false });
+            let mut batch = Some(Batch { header, messages: &mut messages, ticks_per_second: 40, cheats_enabled });
             for _ in 0..ticks.max(1) {
                 let scripts =
                     Scripts { catalog: self.engines, civilizations: &self.civilizations, replies: &mut self.replies };
@@ -280,6 +293,7 @@ impl Game {
             }
         }
         response.frame.result = self.result.clone();
+        response.frame.cheats_enabled = self.cheats_enabled();
         response.frame.notices = notes;
         Ok(response)
     }

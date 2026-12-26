@@ -48,6 +48,7 @@ enum Message {
 struct Forms {
     lobby_button: ee_iced::ButtonSkin,
     chat: chat_input::ChatInputDialog,
+    online_chat: bool,
     history: chat_log::ChatLogDialog,
     main: main_menu::MainMenu,
     single: single_player::SinglePlayer,
@@ -142,6 +143,7 @@ impl BrowserUi {
             let kind = file_picker::FilePickerKind::LoadGame;
             Ok(Forms {
                 lobby_button: theme::load_gold_button_skin()?,
+                online_chat: false,
                 chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(&self.db)?, Default::default()),
                 history: chat_log::ChatLogDialog::new(chat_log::Assets::load(&self.db)?, Default::default()),
                 pause: pause_menu::PauseMenu::new(

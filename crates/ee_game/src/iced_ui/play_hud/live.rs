@@ -188,7 +188,8 @@ impl HudHost<()> for Live<'_> {
             Control::ChatLine(n) => self.chat.get(n as usize).is_some(),
             Control::Behavior(_) => self.menu == "behaviors",
             Control::Formation(_) => self.menu == "formations",
-            Control::Chat | Control::Flare => self.online,
+            Control::Chat => self.online || self.game.frame.cheats_enabled,
+            Control::Flare => self.online,
             Control::UnitIcons => !self.selected.is_empty(),
             Control::SavedGroup(_)
             | Control::Resource(_)

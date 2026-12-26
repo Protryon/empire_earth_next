@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cheat_codes;
 pub mod civ_text;
 pub mod content;
 pub mod db_tables;

@@ -30,6 +30,9 @@ pub struct Order {
     pub tech: u32,
     pub queued: bool,
     pub control: bool,
+    /// Parsed by the installed language table. Only local games may submit this order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cheat: Option<[i32; 2]>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -173,6 +176,8 @@ pub struct Frame {
     pub speed: f32,
     #[serde(default)]
     pub speed_locked: bool,
+    #[serde(default)]
+    pub cheats_enabled: bool,
     pub checksum: u32,
     pub inputs: u32,
     pub local: u8,

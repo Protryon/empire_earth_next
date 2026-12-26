@@ -275,6 +275,10 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
 
 pub fn encode(world: &World, me: PlayerId, order: &Order, sequence: u8) -> Result<Vec<Packet>, &'static str> {
     let slot = world.player(me).ok_or("Missing player")?.rts.slot;
+    if order.kind == "cheat" {
+        let [code, parameter] = order.cheat.ok_or("Missing cheat code")?;
+        return Packet::player(slot, Command::new(Kind::CheatCode, &[code.into(), parameter.into()]), sequence);
+    }
     if order.kind == "resign" {
         return Packet::player(slot, Command::new(Kind::Resign, &[]), sequence);
     }

@@ -443,6 +443,7 @@ impl Game {
             value,
             queued: mods.shift,
             control: mods.ctrl,
+            cheat: None,
         });
         if location || target.is_some() {
             self.ping = Some(Ping {

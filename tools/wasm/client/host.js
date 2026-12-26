@@ -569,6 +569,10 @@ function graphics() {
 
 function frontAction(event) {
     lobby.action(event);
+    if (event.soloLine && driver && !lobby.playing) {
+        notify(event.soloLine, scenario.selection?.name || "", true);
+        for (const line of frontEnd.ui.local_line(driver, event.soloLine)) notify(line);
+    }
     if (event.notice) tell(event.notice);
     if (event.preferences) applyPreferences(event.preferences, true);
     if (event.name !== undefined) remember("name", event.name);
@@ -625,7 +629,7 @@ function menu(which = "pause") {
     if (which === "end") return tell(state.result + "\n" + state.epoch + " · " + formatTime(state.ms), shutdown);
     showOverGame();
     if (which === "messages") frontEnd.ui.history(hud);
-    else if (which === "chat") frontEnd.ui.chat_input();
+    else if (which === "chat") frontEnd.ui.chat_input(lobby.playing);
     else frontEnd.ui.pause(paused, lobby.playing);
 }
 
@@ -853,7 +857,7 @@ window.addEventListener("keydown", e => {
         else menu();
     } else if (key === "F1") menu("help");
     else if (key === "F10") menu();
-    else if ((key === "Enter" || key === "NumpadEnter") && lobby.playing && !e.altKey) menu("chat");
+    else if ((key === "Enter" || key === "NumpadEnter") && (lobby.playing || state.cheats) && !e.altKey) menu("chat");
     else if (key === "F3") pause(!paused);
     else if (key === "F4" && !e.altKey && !ctrl) {
         if (lobby.playing) notify("Saving is available in single player.");

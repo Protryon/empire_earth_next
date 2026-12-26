@@ -50,6 +50,10 @@ async function main(url) {
         await p.mouse.move(610,341);
         for (let j=0; j<16; j++) await p.mouse.wheel(0,100);
         assert.equal(await save(),44);
+        await p.reload();
+        await iced.load(p);
+        await iced.paused(p);
+        assert.equal((await iced.state(p)).speed_locked,true);
 
         await p.reload();
         await settings(8);

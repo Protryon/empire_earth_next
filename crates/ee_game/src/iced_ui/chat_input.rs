@@ -252,6 +252,37 @@ impl ChatInputDialog {
         (!text.is_empty()).then_some((text, team_only))
     }
 
+    /// Use the installed desktop parser. Only a numeric game command enters
+    /// the saved journal, so a change of language cannot change a replay.
+    pub fn local_line(game: &mut ee_play::game::Game, text: &str, string: impl Fn(u32) -> Vec<u8>) -> Vec<String> {
+        use ee_data::cheat_codes::{Codes, Input};
+        if !game.frame.cheats_enabled || !game.frame.result.is_empty() {
+            return Vec::new();
+        }
+        let mut parameter = 0;
+        match Codes::new(&string).parse(text.as_bytes(), &mut parameter, || false) {
+            Input::Goto(at) if at.iter().all(|v| v.is_finite()) => game.camera.jump(&game.terrain, at),
+            Input::Find(id) => {
+                if let Some(a) = game.get(id) {
+                    let at = [a.pos[0], a.pos[1]];
+                    game.camera.jump(&game.terrain, at);
+                }
+            }
+            Input::Code(code) if code != 0 && game.orders.len() < 64 => {
+                game.orders.push(ee_web_api::Order {
+                    kind: "cheat".into(),
+                    cheat: Some([code, parameter]),
+                    ..Default::default()
+                });
+                if code == 0x17 {
+                    return Codes::list(string).into_iter().map(|s| String::from_utf8_lossy(&s).into_owned()).collect();
+                }
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
     /// Processes a widget message and returns actions for the UI thread.
     pub fn update(&mut self, message: Message) -> Vec<Action> {
         match message {

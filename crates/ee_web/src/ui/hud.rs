@@ -11,14 +11,21 @@ use web_sys::CanvasRenderingContext2d;
 
 #[wasm_bindgen]
 impl BrowserUi {
-    pub fn chat_input(&mut self) {
+    pub fn chat_input(&mut self, online: bool) {
         if let Some(forms) = &mut self.forms {
+            forms.online_chat = online;
             forms.chat.set_snapshot(chat_input::Snapshot::localized(
                 |id| self.strings.get(&id).cloned().unwrap_or_default(),
                 forms.chat.recipient(),
             ));
             self.show(ScreenId::ChatInput);
         }
+    }
+
+    pub fn local_line(&self, client: &mut Client, text: &str) -> Vec<String> {
+        chat_input::ChatInputDialog::local_line(&mut client.game, text, |id| {
+            self.strings.get(&id).map(|s| s.as_bytes().to_vec()).unwrap_or_default()
+        })
     }
 
     pub fn history(&mut self, hud: &BrowserHud) {

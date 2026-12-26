@@ -43,7 +43,9 @@ impl Turn {
             return Err("Invalid turn");
         }
         for order in &self.orders {
-            if order.units.len() > 200
+            if order.cheat.is_some()
+                || matches!(order.kind.as_str(), "cheat" | "speed-up" | "speed-down")
+                || order.units.len() > 200
                 || !(1..=32).contains(&order.kind.len())
                 || !order.kind.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
                 || order.at.iter().chain(order.end.iter().flatten()).any(|n| !n.is_finite() || n.abs() >= 65536.)
@@ -236,6 +238,18 @@ mod tests {
         let hello = a.joined().unwrap();
         assert!(hello.start && b.receive(&hello.packets[0]).unwrap().start);
         (a, b)
+    }
+
+    #[test]
+    fn single_player_commands_cannot_enter_the_relay() {
+        for kind in ["cheat", "speed-up", "speed-down"] {
+            let mut turn = proposal(1);
+            turn.orders[0].kind = kind.to_owned();
+            assert!(turn.validate().is_err());
+        }
+        let mut turn = proposal(1);
+        turn.orders[0].cheat = Some([5, 0]);
+        assert!(turn.validate().is_err());
     }
 
     fn proposal(player: u32) -> Turn {

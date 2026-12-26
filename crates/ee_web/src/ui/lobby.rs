@@ -252,11 +252,15 @@ impl BrowserUi {
 
 impl BrowserUi {
     pub(super) fn chat_message(&mut self, message: chat_input::Message) -> Option<Value> {
-        let form = &mut self.forms.as_mut()?.chat;
+        let forms = self.forms.as_mut()?;
+        let form = &mut forms.chat;
         for action in form.update(message) {
             if let chat_input::Action::Event(event) = action {
                 if event == ee_game::menu::chat::ChatEvent::Send {
                     if let Some((text, team_only)) = form.lobby_line() {
+                        if !forms.online_chat {
+                            return Some(json!({"open":"resume", "soloLine":text}));
+                        }
                         self.lobby.as_mut()?.model.backend_mut().send(LobbyAction::StagingChat { text, team_only });
                         return Some(json!({"open":"resume","lobby":true}));
                     }
