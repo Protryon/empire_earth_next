@@ -319,7 +319,7 @@ impl QueuedGoals {
         for (&id, row) in &archive.rows {
             let Some(worker) = row.idle.as_ref().and_then(|cx| cx.worker.as_deref()) else { continue };
             let goal = self.queues.get(&(id, 0)).and_then(|q| q.first()).filter(|g| g.current).map(|g| g.base.kind);
-            if !worker.accepts_goal(goal) {
+            if row.binding.class.as_ref().is_none_or(|class| !worker.accepts_goal(class.category, goal)) {
                 return Err("worker command needs a matching goal");
             }
         }
