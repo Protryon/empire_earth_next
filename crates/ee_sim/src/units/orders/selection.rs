@@ -9,6 +9,7 @@
 use crate::ids::{AreaEffectId, ClassId};
 use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
+use crate::units::improvement::StatChange;
 use ee_data::known;
 
 /// Selection decisions use the same generation for the unit, fog of war and player.
@@ -727,8 +728,10 @@ pub struct UpgradeValues {
 /// Read the roster in the edit that finishes the upgrade. Each member is
 /// checked again after previous members' hit-point and area-effect callbacks.
 pub(super) struct UpgradeBatch {
-    before: UpgradeValues,
-    after: UpgradeValues,
+    unit_type: ClassId,
+    health: Option<StatChange>,
+    flight: Option<StatChange>,
+    rebuild_effects: bool,
     units: std::vec::IntoIter<UnitHandle>,
     resume_flight: Option<UnitHandle>,
     effects: Option<super::cu_world::UnitEffects>,
@@ -741,15 +744,17 @@ impl UpgradeBatch {
         before: UpgradeValues,
         after: UpgradeValues,
     ) -> Option<Self> {
-        if before.hit_points == after.hit_points
-            && before.flight == after.flight
-            && before.area_effect == after.area_effect
-        {
+        let health = StatChange::between(before.hit_points, after.hit_points);
+        let flight = StatChange::between(before.flight, after.flight);
+        let rebuild_effects = before.area_effect != after.area_effect;
+        if health.is_none() && flight.is_none() && !rebuild_effects {
             return None;
         }
         Some(Self {
-            before,
-            after,
+            unit_type: after.unit_type,
+            health,
+            flight,
+            rebuild_effects,
             units: records.player_units(player).into_iter(),
             resume_flight: None,
             effects: None,
@@ -757,50 +762,20 @@ impl UpgradeBatch {
     }
 }
 
-/// A value scaled from `old` to `new` as the original did: `(float)value / old * new`, rounded up (`UMCeil`).
-fn rescale(value: i32, old: i32, new: i32) -> i32 {
-    let scaled = (value as f32 / old as f32) * new as f32;
-    crate::units::load::um_ceil(scaled) as f32 as i32
-}
-
-pub(super) fn scaled_flight(value: i32, old: i32, new: i32) -> Option<i32> {
-    let result = rescale(value, old, new);
-    (result > 0).then_some(result)
-}
-
 impl super::step::UnitStep<'_> {
     /// Re-resolve after the hit-point callback. A depleted aircraft stays depleted.
-    pub(super) fn rescale_flight_time(self, old: i32, new: i32) {
+    pub(super) fn rescale_flight_time(self, change: StatChange) {
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
         let time = &mut unit.complex.flight_time;
-        if let Some(value) = scaled_flight(*time, old, new) {
+        if let Some(value) = change.positive(*time) {
             *time = value;
         }
     }
 }
 
-pub(super) struct MemberUpgrade {
-    pub complex: Option<UnitHandle>,
-    pub hit_points: Option<i32>,
-}
-
-impl MemberUpgrade {
-    pub(super) fn plan(
-        records: &impl GroupRecords,
-        unit: UnitHandle,
-        before: UpgradeValues,
-        after: UpgradeValues,
-    ) -> Option<Self> {
-        let u = records.snapshot(unit);
-        if u.unit_type != after.unit_type {
-            return None;
-        }
-        let complex = u.complex;
-        let hit_points = (before.hit_points != after.hit_points && complex.is_none_or(|c| records.snapshot(c).built))
-            .then(|| rescale(u.hit_points as i32, before.hit_points, after.hit_points))
-            .filter(|v| *v > 0);
-        Some(Self { complex, hit_points })
-    }
+struct MemberUpgrade {
+    complex: Option<UnitHandle>,
+    hit_points: Option<i32>,
 }
 
 pub(super) enum UpgradeAction {
@@ -809,6 +784,19 @@ pub(super) enum UpgradeAction {
 }
 
 impl UpgradeBatch {
+    fn member(&self, records: &impl GroupRecords, unit: UnitHandle) -> Option<MemberUpgrade> {
+        let u = records.snapshot(unit);
+        if u.unit_type != self.unit_type {
+            return None;
+        }
+        let complex = u.complex;
+        let hit_points = self
+            .health
+            .filter(|_| complex.is_none_or(|c| records.snapshot(c).built))
+            .and_then(|change| change.positive(u.hit_points as i32));
+        Some(MemberUpgrade { complex, hit_points })
+    }
+
     fn advance(&mut self, world: &mut crate::World) -> Option<UpgradeAction> {
         loop {
             if let Some(effects) = &mut self.effects {
@@ -821,7 +809,7 @@ impl UpgradeBatch {
                 complex
             } else {
                 let unit = self.units.next()?;
-                let Some(plan) = MemberUpgrade::plan(world, unit, self.before, self.after) else { continue };
+                let Some(plan) = self.member(world, unit) else { continue };
                 if let Some(hp) = plan.hit_points {
                     if let Some(panel) = super::eu_body::set_points_in(world, Some(unit), i64::from(hp)) {
                         self.resume_flight = plan.complex;
@@ -831,11 +819,10 @@ impl UpgradeBatch {
                 let Some(complex) = plan.complex else { continue };
                 complex
             };
-            if self.before.flight != self.after.flight {
-                super::step::UnitStep::for_tick(world, complex)
-                    .rescale_flight_time(self.before.flight, self.after.flight);
+            if let Some(flight) = self.flight {
+                super::step::UnitStep::for_tick(world, complex).rescale_flight_time(flight);
             }
-            if self.before.area_effect != self.after.area_effect {
+            if self.rebuild_effects {
                 self.effects = Some(super::cu_world::UnitEffects::rebuild(Some(complex)));
             }
         }
