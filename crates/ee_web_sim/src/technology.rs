@@ -1,4 +1,5 @@
 //! Resolve producer-specific costs and requirements against the local player's live tree.
+use ee_sim::tech::calamity_class::{target_kind, ClassKey, TargetKind};
 use ee_sim::{
     game_ids::ResourceType,
     ids::{ClassId, PlayerId, TechnologyId},
@@ -6,7 +7,7 @@ use ee_sim::{
     unit_ids::EEUnitCategory,
     World,
 };
-use ee_web_api::{Actor, Choice};
+use ee_web_api::{Actor, Choice, Quote, Spell, Upgrade};
 use std::collections::BTreeSet;
 
 pub fn choice(world: &World, me: PlayerId, producer: ClassId, tech: u32) -> Option<Choice> {
@@ -18,7 +19,19 @@ pub fn choice(world: &World, me: PlayerId, producer: ClassId, tech: u32) -> Opti
     if !data.contains_class(producer) || s.is_obsolete(node) || !matches!(f.kind, 1..=7) {
         return None;
     }
-    let product = f.unit_class.filter(|_| f.makes_unit);
+    let spell = if f.kind == ee_sim::tech_tree_ids::EETechKind::kTechKindCalamity as i32 {
+        let class = world.calamity_classes.class(ClassKey::Index(f.calamity?))?;
+        let target = target_kind(class.kind?);
+        Some(Spell {
+            cost: class.cost,
+            range: class.range,
+            unit: target == TargetKind::Unit,
+            global: target == TargetKind::Global || tech == ee_data::known::tech::CONQUISTADORS_SPELL.raw() as u32,
+        })
+    } else {
+        None
+    };
+    let product = f.unit_class.filter(|_| f.makes_unit && spell.is_none());
     let unit = product.and_then(|id| world.class(id));
     let place = unit.is_some_and(|c| {
         c.fields.is_land_building_class
@@ -35,6 +48,7 @@ pub fn choice(world: &World, me: PlayerId, producer: ClassId, tech: u32) -> Opti
         price: ResourceType::STOCKED.map(|r| cost.resource(world, r, 1.)),
         duration: build_time(world, node),
         kind: f.kind,
+        spell,
         place,
         wall: unit.is_some_and(|c| c.fields.is_wall && c.fields.category != EEUnitCategory::kUnitCategoryGate),
         gate: unit.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryGate),
@@ -73,4 +87,32 @@ pub fn menu(world: &World, me: PlayerId, actors: &[Actor]) -> Vec<Choice> {
         }
     }
     options
+}
+
+pub fn upgrades(world: &World, local: PlayerId, class: ClassId) -> Vec<Upgrade> {
+    ee_sim::game_ids::EEImprovementKind::all()
+        .filter_map(|kind| {
+            let offer = ee_hud::economy::upgrade(world, local, class, kind)?;
+            Some(Upgrade {
+                kind: offer.kind as u32,
+                level: offer.level,
+                pending: offer.waiting + usize::from(offer.running),
+                running: offer.running,
+                affordable: offer.affordable,
+                maxed: offer.maxed,
+                cost: offer.cost,
+            })
+        })
+        .collect()
+}
+
+pub fn trades(world: &World, local: PlayerId) -> Vec<Quote> {
+    use ee_hud::panel::{Command, TRADES};
+    TRADES
+        .into_iter()
+        .filter_map(|trade| {
+            let (gold, affordable) = ee_hud::economy::exchange(world, local, trade)?;
+            Some(Quote { button: Command::Trade(trade).button(), gold, affordable })
+        })
+        .collect()
 }

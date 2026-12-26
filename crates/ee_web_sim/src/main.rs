@@ -36,6 +36,9 @@ impl Game {
         let catalog = Catalog::read(root);
         let world = || {
             let mut w = catalog.world();
+            // NativeSession carries the simulation. These EE-SIM starts use
+            // the normal skirmish UI rule from the desktop world constructor.
+            w.world_record.unit_improvements_allowed = true;
             catalog.ai.install(&mut w, chunks.seed);
             w
         };

@@ -22,7 +22,13 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   a building or technology means it counts toward the next age. For example, build a
   settlement and a barracks, then gather food to advance from Prehistoric to Stone Age.
 - Right-click a drop site to return resources. Use Garrison explicitly to add a citizen
-  to a building. Right-click a transport to board it. Use Unload to pick a landing point.
+  to a building. Right-click a transport to board it. Use Unload to pick a landing point
+  or click one passenger's portrait to disembark just that unit.
+- Choose a military unit to improve its class. Each button lists the next price. Pending
+  upgrades can be cancelled for a refund. A Prophet's powers show their cost and use a
+  unit or map location as the target. A market, when available, quotes trades in gold.
+- Select an airport for fighter or bomber orders. Click a parked plane to launch it.
+  With no conflicting training key, F selects a fighter at a base or in the air. Right-click to direct it.
 - Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
   Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
 - Pan with the arrows or middle drag. Zoom with the wheel or brackets. Hold the backquote key
@@ -58,8 +64,9 @@ The default test drives commands, economy, age advancement, AI, fog, game result
 Chromium. It clicks the actual interface with both graphics backends, toggles 4x, saves,
 reloads and continues. `--all-maps` additionally compares each opening and its first three
 turns to the desktop trace. Add `--full-matches` to play two complete games through victory
-and defeat, record their orders, then replay them against the same starts on the native
-simulation. Every batch must match on ticks, clock, inputs, checksum and outcome. Screenshots
+and defeat. The native runner replays both games and the shorter upgrade, wall, flight,
+transport and Prophet scenarios. Every batch must match on ticks, clock, inputs,
+checksum and outcome. Screenshots
 and generated data stay in `build/wasm-client`.
 Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
 maps and catalog together after changing data, scripts or the simulation format.

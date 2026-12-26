@@ -119,11 +119,11 @@ impl Game {
         if let Some(last) = reply.frame.notices.last() {
             self.notice.clone_from(last)
         }
-        self.selected.retain(|&id| reply.frame.actors.iter().any(|a| a.id == id));
+        self.selected.retain(|&id| reply.frame.selectable().any(|a| a.id == id));
         self.frame = reply.frame;
         for group in &mut self.groups {
             group.retain(|&id| {
-                self.frame.actors.iter().any(|a| a.id == id && a.owner == self.frame.local && a.commandable)
+                self.frame.selectable().any(|a| a.id == id && a.owner == self.frame.local && a.commandable)
             });
         }
         if let Some(id) = self.follow {
@@ -143,7 +143,7 @@ impl Game {
     }
 
     pub fn get(&self, id: u32) -> Option<&Actor> {
-        self.frame.actors.iter().find(|a| a.id == id)
+        self.frame.selectable().find(|a| a.id == id)
     }
 
     pub fn active(&self) -> Option<&Actor> {
@@ -303,6 +303,13 @@ impl Game {
                 self.notice = "Choose a visible unit or resource".into();
                 return;
             }
+            if kind == "cast"
+                && target.is_none()
+                && self.choice(self.tech).and_then(|c| c.spell).is_some_and(|s| s.unit)
+            {
+                self.notice = "Choose a visible unit".into();
+                return;
+            }
             self.issue(&kind, at, target, self.tech, mods);
             if mods.shift && kind == "wall" {
                 self.wall_start = Some(at);
@@ -378,26 +385,41 @@ impl Game {
         if kind != "resign" && self.mine().is_none() {
             return;
         }
-        let location =
-            matches!(kind, "move" | "context" | "place" | "wall" | "gate" | "rally" | "ground" | "unload" | "patrol");
+        let location = matches!(
+            kind,
+            "move"
+                | "context"
+                | "place"
+                | "wall"
+                | "gate"
+                | "rally"
+                | "ground"
+                | "unload"
+                | "patrol"
+                | "airport"
+                | "cast"
+        );
         if location
             && (at.iter().any(|&v| v < 0.) || camera::index(&self.terrain, at[0] as i32, at[1] as i32).is_none())
         {
             self.notice = "Outside the map".to_owned();
             return;
         }
-        let units = self
-            .selected
-            .iter()
-            .copied()
-            .filter(|&id| self.get(id).is_some_and(|a| a.owner == self.frame.local && a.commandable))
-            .collect();
-        let value = match kind {
-            "formation" | "behavior" => arg,
-            "gate" => self.gate_direction,
-            _ => 0,
+        let units = if kind == "release" {
+            let Some(passenger) = self.frame.cargo.iter().find(|p| p.actor.id == arg && p.ready) else {
+                self.notice = "Passenger no longer available".into();
+                return;
+            };
+            vec![passenger.carrier]
+        } else {
+            self.selected.iter().copied().filter(|&id| self.controlled(id)).collect()
         };
-        let tech = if matches!(kind, "behavior" | "formation") { 0 } else { arg };
+        let (tech, value) = match kind {
+            "formation" | "behavior" | "upgrade" | "cancel-upgrade" | "exchange" | "airport" | "release" => (0, arg),
+            "gate" => (arg, self.gate_direction),
+            "cancel-current" | "cancel-queued" | "research" | "cast" | "place" | "wall" => (arg, 0),
+            _ => (0, 0),
+        };
         let (start, end) = self.wall_start.map_or((at, None), |start| (start, Some(at)));
         self.orders.push(Order {
             kind: kind.into(),
@@ -492,7 +514,14 @@ impl Game {
             }
             "tech" => {
                 if let Some(choice) = self.choice(value).filter(|c| c.available) {
-                    if choice.place {
+                    if let Some(spell) = choice.spell {
+                        if spell.global {
+                            self.issue("cast", [0.; 2], None, value, mods);
+                        } else {
+                            self.tech = value;
+                            self.intent = "cast".into();
+                        }
+                    } else if choice.place {
                         self.intent = if choice.wall {
                             "wall"
                         } else if choice.gate {
@@ -510,9 +539,16 @@ impl Game {
                 }
             }
             "stop" | "explore" | "resign" | "delete" | "delete-one" | "disband" | "formation" | "behavior"
-            | "cancel-current" | "cancel-queued" | "replant" | "lock" | "unlock" => {
+            | "cancel-current" | "cancel-queued" | "replant" | "lock" | "unlock" | "upgrade" | "cancel-upgrade"
+            | "exchange" | "self-destruct" | "clear-airport" | "release" => {
                 self.issue(action, [0.; 2], None, value, mods)
             }
+            "fighters" | "bombers" | "atomic" if self.mine().is_some() => {
+                self.intent = "airport".into();
+                self.tech = value;
+            }
+            "assimilate" => self.intent = "convert".into(),
+            "restore" => self.intent = "heal".into(),
             "move" | "attack" | "rally" | "ground" | "gather" | "repair" | "garrison" | "drop" | "unload" | "heal"
             | "convert" | "farm" | "board" | "patrol"
                 if self.mine().is_some() =>

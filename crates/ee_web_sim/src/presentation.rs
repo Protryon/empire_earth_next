@@ -94,6 +94,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         }
     }
     let mut actors = Vec::new();
+    let mut cargo = Vec::new();
     let mut abilities = BTreeMap::new();
     for (id, unit) in world.units().iter() {
         if !unit.rts.is_valid || unit.rts.is_queued_for_delete {
@@ -119,6 +120,8 @@ fn frame(world: &World, local: PlayerId) -> Frame {
                 let Some(c) = world.class(class) else { return Abilities::default() };
                 let f = &c.fields;
                 Abilities {
+                    commands: f.commands,
+                    market: class == known::B_MARKET_CP,
                     rally: f.can_set_rally_point,
                     gather: matches!(
                         f.category,
@@ -157,6 +160,37 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             .lookup(graphic)
             .map(|row| crate::models::names(&row.definition.names[..], unit.complex.animation as usize))
             .unwrap_or_default();
+        if is_complex && owner == local.raw() && !unit.complex.cargo.is_empty() {
+            let parked = view.class().is_some_and(|c| c.unit_class().fields.is_air_base());
+            for passenger in (0..view.cargo_len()).filter_map(|i| view.cargo(i)) {
+                if !passenger.valid()
+                    || passenger.queued_for_delete()
+                    || passenger.player_id() != Some(local)
+                    || passenger.container_id() != Some(id)
+                    || !passenger.is_complex()
+                {
+                    continue;
+                }
+                let Some(kind) = passenger.class_id() else { continue };
+                let hp = passenger.unit_fields().hit_points;
+                let ready = ee_hud::cargo::release(world, &passenger).is_some();
+                cargo.push(ee_web_api::Passenger {
+                    carrier: view.id(),
+                    parked,
+                    ready,
+                    actor: Actor {
+                        id: passenger.id(),
+                        class: kind.raw(),
+                        owner,
+                        pos,
+                        built: true,
+                        commandable: parked && passenger.commandable(),
+                        hp: [hp, passenger.stats().map_or(hp, |s| s.max_hit_points() as i32)],
+                        ..Default::default()
+                    },
+                });
+            }
+        }
         actors.push(Actor {
             mesh,
             texture,
@@ -177,6 +211,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             garrisoned: unit.complex.garrison_count,
             cargo: unit.complex.cargo.iter().flatten().count(),
             locked: unit.complex.is_locked,
+            power: if owner == local.raw() && is_complex { unit.complex.power } else { 0 },
             production: unit.complex.production_time,
             queue: if owner == local.raw() && is_complex {
                 (0..view.build_queue_len())
@@ -189,12 +224,24 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         });
     }
     let choices = crate::technology::menu(world, local, &actors);
+    let upgrades = abilities
+        .keys()
+        .filter_map(|&id| {
+            let items = crate::technology::upgrades(world, local, ee_sim::ids::ClassId::new(id));
+            (!items.is_empty()).then_some((id, items))
+        })
+        .collect();
+    let trades =
+        if abilities.values().any(|a| a.market) { crate::technology::trades(world, local) } else { Vec::new() };
     Frame {
+        upgrades,
+        trades,
         shortcuts: shortcuts(world, local),
         choices,
         abilities,
         local: local.raw(),
         actors,
+        cargo,
         players: seats(world, local),
         visibility,
         ..Default::default()

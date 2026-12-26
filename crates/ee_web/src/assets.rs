@@ -15,8 +15,6 @@ pub struct Object {
     pub select: String,
     pub confirm: String,
     pub create: String,
-    #[serde(default)]
-    pub commands: Vec<u32>,
 }
 
 #[derive(Deserialize)]

@@ -1,5 +1,9 @@
 //! Resolve IDs and permissions at the worker boundary. Both clients pass
 //! screen input to ee_sim::controls, then submit records to the same engine.
+use ee_hud::{
+    buttons::{self, AirportCommand, ButtonMessage, EeScreensButtonFacts, EeScreensButtonUnit},
+    panel::Command as Button,
+};
 use ee_sim::{
     controls::{Click, Command, PathTo, Selection, CONTROL, SHIFT},
     ids::{PlayerId, SavedUnitId, UnitHandle},
@@ -66,6 +70,15 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
     }
     let target = order.target.map(|t| visible(world, me, t)).transpose()?;
     let picked = || order.target.ok_or("Choose a target");
+    let class = actor.unit.unit_class.ok_or("Missing unit class")?;
+    let check_slot = |button: Button| {
+        if actor.complex.is_built && world.class(class).is_some_and(|c| c.fields.commands.contains(&button.button())) {
+            Ok(())
+        } else {
+            Err("This unit has no such command")
+        }
+    };
+    let press = |message| buttons::status_button(message).ok_or("Command needs a target");
     let command = match order.kind.as_str() {
         "context" => {
             let modifiers = (u32::from(queued) * SHIFT) | (u32::from(order.control) * CONTROL);
@@ -77,8 +90,8 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
         "unload" => Command::unload(id, at.map(|p| p as i32)),
         "rally" => Command::rally(at, order.target, id, queued),
         "patrol" => Command::new(Kind::AddPatrolPoint, &[at.into()]),
-        "stop" => Command::new(Kind::StopActiveGroup, &[]),
-        "explore" => Command::new(Kind::Explore, &[]),
+        "stop" => press(ButtonMessage::Stop)?,
+        "explore" => press(ButtonMessage::Explore)?,
         "attack" | "convert" => Command::attack(picked()?, queued, order.kind == "convert"),
         "heal" => Command::heal(picked()?),
         "board" => Command::new(Kind::LoadTransport, &[picked()?.into(), (-1).into(), 0.into()]),
@@ -97,9 +110,101 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
         "gather" => Command::new(Kind::GatherResource, &[picked()?.into(), queued.into()]),
         "repair" => Command::new(Kind::RepairUnit, &[picked()?.into(), queued.into()]),
         "farm" => Command::new(Kind::SmartFarmers, &[picked()?.into(), queued.into()]),
-        "replant" => Command::new(Kind::ReplantFarms, &[(-1).into()]),
-        "lock" | "unlock" => Command::new(Kind::LockUnlock, &[(order.kind == "lock").into()]),
-        "disband" => Command::new(Kind::Disband, &[]),
+        "replant" => press(ButtonMessage::ReplantFarms)?,
+        "lock" | "unlock" => press(ButtonMessage::Lock(order.kind == "lock"))?,
+        "disband" => press(ButtonMessage::Disband)?,
+        "release" => {
+            let passenger =
+                ee_sim::world::UnitView::from_world_saved_id(world, value).ok_or("Passenger unavailable")?;
+            if passenger.player_id() != Some(me)
+                || passenger.queued_for_delete()
+                || !passenger.is_complex()
+                || passenger.container_key() != Some(units[0])
+            {
+                return Err("No longer aboard this transport");
+            }
+            let action = ee_hud::cargo::release(world, &passenger).ok_or("Unit has a pending order")?;
+            ee_hud::cargo::icon_bar(action)
+        }
+        "self-destruct" => {
+            check_slot(Button::SelfDestruct)?;
+            press(ButtonMessage::SelfDestruct)?
+        }
+        "clear-airport" => {
+            check_slot(Button::ClearAirport)?;
+            press(ButtonMessage::ClearAirport)?
+        }
+        "airport" => {
+            let button = Button::in_slot(value).ok_or("Unknown airport order")?;
+            let command = AirportCommand::from_button(button).ok_or("Unknown airport order")?;
+            check_slot(button)?;
+            buttons::airport(command, at, order.target.map(SavedUnitId::new), queued)
+        }
+        "exchange" => {
+            if !actor.complex.is_built || class != ee_data::known::unit::B_MARKET_CP {
+                return Err("Select a market");
+            }
+            let Button::Trade(trade) = Button::from_button(value) else { return Err("Invalid exchange") };
+            let (_, affordable) = ee_hud::economy::exchange(world, me, trade).ok_or("Trade unavailable")?;
+            let facts = EeScreensButtonFacts { affordable, ..Default::default() };
+            if !buttons::available(buttons::command_test(Button::Trade(trade)), &facts, &[]) {
+                return Err("Insufficient resources");
+            }
+            press(ButtonMessage::Exchange { trade, shift: queued })?
+        }
+        "upgrade" | "cancel-upgrade" => {
+            let kind = ee_sim::game_ids::EEImprovementKind::from_id(value).ok_or("Unknown attribute")?;
+            let offer = ee_hud::economy::upgrade(world, me, class, kind).ok_or("Cannot improve this class")?;
+            let buy = order.kind == "upgrade";
+            if buy && (!actor.complex.is_built || !offer.affordable) {
+                return Err(if offer.maxed { "Upgrade limit reached" } else { "Cannot afford this improvement" });
+            }
+            if !buy && !offer.running && offer.waiting == 0 {
+                return Err("Improvement already completed");
+            }
+            buttons::improvement(id, kind, buy)
+        }
+        "cast" => {
+            let option = crate::technology::choice(world, me, class, tech).ok_or("No such ability")?;
+            let spell = option.spell.ok_or("No such ability")?;
+            if !option.available || !actor.complex.is_built {
+                return Err("Ability unavailable");
+            }
+            let test = buttons::tech_test(true, spell.cost);
+            let facts = EeScreensButtonFacts {
+                has_group: true,
+                can_produce: option.available,
+                calamity_cost: spell.cost,
+                ..Default::default()
+            };
+            let selected = units
+                .iter()
+                .filter_map(|&key| {
+                    let u = world.units().get_by_handle(Some(key))?;
+                    let unit_type = u.unit.unit_class?;
+                    Some(EeScreensButtonUnit {
+                        present: true,
+                        unit_type,
+                        power: u.complex.power,
+                        in_node: unit_type == class
+                            || crate::technology::choice(world, me, unit_type, tech).is_some_and(|c| c.available),
+                        ..Default::default()
+                    })
+                })
+                .collect::<Vec<_>>();
+            if !buttons::available(test, &facts, &selected) {
+                return Err("Not enough power");
+            }
+            let (victim, tile) = if spell.global {
+                (-1, actor.rts.tile_xy.ok_or("Caster is off the map")?)
+            } else if spell.unit {
+                let victim = world.units().get_by_handle(target).ok_or("Choose a unit")?;
+                (victim.rts.unit_id as i32, victim.rts.tile_xy.ok_or("Target is off the map")?)
+            } else {
+                (-1, at.map(|x| x as i32))
+            };
+            buttons::cast(id as i32, victim, tile, ee_sim::ids::TechnologyId::new(tech as i32))
+        }
         // Older saved order journals use "delete" for whole-group deletion.
         "delete" | "delete-one" => Command::new(Kind::KillUnit, &[(order.kind == "delete").into()]),
         "formation" if value <= 7 => Command::new(Kind::ChangeFormation, &[value.into(), true.into()]),
@@ -112,9 +217,9 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
             Command::cancel(id, tech as i32, current, !current && queued)
         }
         "build" | "place" | "wall" | "gate" | "research" => {
-            let class = actor.unit.unit_class.ok_or("Missing producer")?;
             let option = crate::technology::choice(world, me, class, tech).ok_or("Cannot produce that here")?;
             if !option.available
+                || option.spell.is_some()
                 || option.place != (order.kind != "research")
                 || option.wall != (order.kind == "wall")
                 || option.gate != (order.kind == "gate")
@@ -165,7 +270,13 @@ pub fn encode(world: &World, me: PlayerId, order: &Order, sequence: u8) -> Resul
             && unit.rts.is_valid
             && !unit.rts.is_queued_for_delete
             && unit.complex.is_commandable
-            && unit.complex.container.is_none()
+            && unit.complex.container.is_none_or(|carrier| {
+                ee_sim::world::UnitView::from_world_id(world, carrier).is_some_and(|u| {
+                    u.valid()
+                        && u.player_id() == Some(me)
+                        && u.class().is_some_and(|c| c.unit_class().fields.is_air_base())
+                })
+            })
             && unit.unit.unit_class != Some(ee_data::known::unit::PATHPOINT)
             && !active.contains(&key)
         {
