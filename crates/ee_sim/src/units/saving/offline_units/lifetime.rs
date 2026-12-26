@@ -134,6 +134,15 @@ impl Row {
             {
                 Some(Remains::Citizen)
             }
+            // Fishing boats keep their citizen bit and ship motion. They
+            // only collect food, and must have emptied the final load.
+            kUnitCategoryNavalCitizen
+                if idle.retired_from_combat()
+                    && idle.retired_ship()
+                    && matches!(resource, ResourceType::NONE | ResourceType::FOOD) =>
+            {
+                Some(Remains::Citizen)
+            }
             kUnitCategoryBuilding
                 if idle.retired_building()
                     && matches!(resource, ResourceType::NONE | ResourceType::ANY | ResourceType::FOOD) =>
@@ -308,7 +317,8 @@ mod tests {
     };
 
     use ee_data::known::unit::{
-        B_FARM, B_GUARD_TOWER_PALEO, B_SETTLEMENT, B_TOWN_CENTER, CITIZEN, S02_STONE_FRIGATE_WAR_RAFT as RAFT,
+        B_FARM, B_GUARD_TOWER_PALEO, B_SETTLEMENT, B_TOWN_CENTER, CITIZEN, S02_FISHING_BOAT_STONE as BOAT,
+        S02_STONE_FRIGATE_WAR_RAFT as RAFT,
     };
     const FISH: ClassId = ClassId::new(315);
 
@@ -322,8 +332,12 @@ mod tests {
             class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
             class.fields.domains = Domains::LAND;
             class.links.physics_model = Some(pm::Kind::Land);
-        } else if kind == FISH || kind == RAFT {
-            class.fields.category = EEUnitCategory::kUnitCategoryNaval;
+        } else if matches!(kind, FISH | RAFT | BOAT) {
+            class.fields.category = if kind == BOAT {
+                EEUnitCategory::kUnitCategoryNavalCitizen
+            } else {
+                EEUnitCategory::kUnitCategoryNaval
+            };
             class.fields.domains = Domains::SEA;
             class.links.physics_model = Some(pm::Kind::Naval);
         } else {
@@ -368,6 +382,13 @@ mod tests {
     }
 
     #[test]
+    fn a_fishing_boat_keeps_its_motion_and_empty_load_through_deactivation() {
+        for resource in [ResourceType::FOOD, ResourceType::NONE] {
+            round_trip(BOAT, resource);
+        }
+    }
+
+    #[test]
     fn a_warship_requires_a_victim_even_if_an_image_names_it() {
         round_trip(RAFT, ResourceType::NONE);
     }
@@ -376,6 +397,7 @@ mod tests {
         let owner = PlayerId::new(0).unwrap();
         let id = SavedUnitId::from_parts(owner, 7);
         let mut source = coast(owner, kind);
+        let citizen = matches!(kind, CITIZEN | BOAT);
         let mut removed = Box::new(Unit::new(true));
         removed.rts.player = Some(owner);
         removed.rts.unit_id = id.raw();
@@ -385,7 +407,7 @@ mod tests {
         removed.rts.is_queued_for_delete = true;
         removed.unit.unit_class = Some(kind);
         removed.unit.resource_type = resource;
-        if kind == FISH || kind == RAFT {
+        if matches!(kind, FISH | RAFT | BOAT) {
             removed.complex.f220 = 1.5;
         }
         if kind != FISH {
@@ -393,7 +415,7 @@ mod tests {
             removed.complex.is_deletable = true;
         }
         removed.complex.is_commandable = kind == RAFT;
-        removed.complex.is_detached_from_ai = kind == RAFT || kind == CITIZEN;
+        removed.complex.is_detached_from_ai = kind == RAFT || citizen;
         removed.complex.command = script::class_action(&source, source.class(kind).unwrap(), kActionDead);
         let bob = removed.complex.f220;
         let (key, handle) = source.units_mut().insert(removed, false);
@@ -407,10 +429,18 @@ mod tests {
             assert_eq!(capture(&source).err(), Some("wrong movement class"));
             let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
             cx.is_built = true;
-            cx.is_citizen = kind == CITIZEN;
+            cx.is_citizen = citizen;
             source.units_mut().get_mut(key).unwrap().unit.hit_points = 1;
             assert_eq!(capture(&source).err(), Some("wrong movement class"));
             source.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
+        }
+        if kind == BOAT {
+            source.units_mut().get_mut(key).unwrap().unit.resource_type = ResourceType::GOLD;
+            assert_eq!(capture(&source).err(), Some("wrong movement class"));
+            source.units_mut().get_mut(key).unwrap().unit.resource_type = resource;
+            source.units_mut().get_mut(key).unwrap().complex.is_citizen = false;
+            assert_eq!(capture(&source).err(), Some("wrong movement class"));
+            source.units_mut().get_mut(key).unwrap().complex.is_citizen = true;
         }
         source.units_mut().get_mut(key).unwrap().unit.resource_amount = 1;
         assert_eq!(capture(&source).err(), Some("wrong movement class"));
@@ -479,7 +509,7 @@ mod tests {
             assert!(target.map().unwrap().tile(2, 1).unwrap().is_units_empty());
             assert_eq!(target.units().get(restored).unwrap().complex.f220, bob);
             assert_eq!(capture(&target).unwrap().unwrap().encode().unwrap(), bytes);
-            if kind == CITIZEN {
+            if citizen {
                 // Exchange the sole image reference for the deactivation
                 // reference. Only a dying citizen can use it on its own.
                 source.active_lists.deactivate.push(id.raw());

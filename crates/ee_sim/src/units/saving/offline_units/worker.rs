@@ -486,7 +486,11 @@ impl Worker {
     pub(super) fn dead_motion(&self, unit_type: ClassId, category: EEUnitCategory) -> bool {
         unit_type != known::unit::PATHPOINT
             && self.ship.is_some() == has_ship_motion(category)
-            && self.citizen == (category == EEUnitCategory::kUnitCategoryLandCitizen)
+            && self.citizen
+                == matches!(
+                    category,
+                    EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+                )
             && self.dead()
     }
 
