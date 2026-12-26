@@ -37,8 +37,8 @@ def latest_roster(lines, seat, group, departure, time):
     return units
 
 
-def survivors(lines, seat, group, departure, team, time):
-    """Allow a new destination in the field only for an independently verified roster."""
+def active_members(lines, seat, group, departure, team, time):
+    """Keep the latest roster in formation order, following upgrades and deaths."""
     if iter(lines) is lines:
         lines = list(lines)
     # Upgrades replace a unit's ID in place. Overwrite that slot without
@@ -57,7 +57,14 @@ def survivors(lines, seat, group, departure, team, time):
     for ms, player, verb, _, data in march.escort.events(lines, time):
         if ms >= departure and player == seat and verb in ("unit.death", "next.death"):
             slots.pop(original.get(data["id"]), None)
-    members = dict(slots.values())
+    return dict(slots.values())
+
+
+def survivors(lines, seat, group, departure, team, time):
+    """Allow a new destination in the field only for an independently verified roster."""
+    if iter(lines) is lines:
+        lines = list(lines)
+    members = active_members(lines, seat, group, departure, team, time)
     # The command includes the size, first unit and the checksum of
     # the complete ordered selection. Do not infer who survived from
     # the reported group size alone.
