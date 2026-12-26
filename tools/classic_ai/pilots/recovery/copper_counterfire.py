@@ -18,6 +18,7 @@ panel = confirm.panel
 audit = panel.audit
 HORIZONS = (1800, 9000, 12000, 18000)
 BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua",),
+             "nearCrew": ("lib/groups.lua",),
              "stayBorderAid": ("army.lua", "lib/groups.lua"),
              "stoneColumn": ("civ.lua",),
              "scopepost": ("units.lua", "siege.lua"), "safeplant": ("units.lua", "siege.lua"),
@@ -280,8 +281,21 @@ def check_reference(original, anchor, pilot):
             raise ValueError(f"reference module changed: {name}")
 
 
+def ranged_focus(anchor, candidate):
+    """An isolated targeting comparison must keep the same rally and siege orders."""
+    old = b"if g.focus then"
+    new = b'if g.focus or (weapon and ranged and c.kind == "soldier") then'
+    if anchor.count(old) != 1 or candidate != anchor.replace(old, new):
+        raise ValueError("expected only the ranged focus change")
+
+
 def policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army=False, replace_after=None):
     original = BASELINES[baseline]
+    if baseline == "nearCrew":
+        if (trial != "nearFocus" or tuple(modules) != original or offset or from_start or replace_siege
+                or replace_army or replace_after):
+            raise ValueError("expected only the ranged focus change")
+        return original, original
     if replace_after:
         # The live training trials already have the tower dodge on both sides.
         if baseline == "oreSlot" and trial == "guardHire":
@@ -354,6 +368,10 @@ def passive_marker(baseline, trial, modules):
     # case keeping its aim adds no command. Still compare every tick.
     if tuple(modules) == ("siege.lua",) and (baseline, trial) in (
             ("home", "keepCrew"), ("splitPosts", "splitCrew")):
+        return "fort.cover"
+    # A distant candidate may also have lost the ordinary target ranking.
+    if tuple(modules) == ("lib/groups.lua",) and baseline == "home" and trial in (
+            "stayGuns", "stayCrew", "waitCrew", "nearCrew", "nearFocus"):
         return "fort.cover"
     if tuple(modules) == ("econ.lua",) and baseline == "home" and trial in ("plotAudit", "plotCrew"):
         return "forage.drop"
@@ -526,7 +544,12 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
             # the hold. Keep all commands and simulation checks exact.
             audit.check_replay(runs[1], runs[0].path, observation=passive_marker(baseline, trial, modules))
     anchor, pilot = [audit.verified_modules(g.path/"scripts", seat) for g in runs]
-    if "lib/groups.lua" in modules:
+    if baseline == "nearCrew":
+        script = Path("scripts") / audit.bank.duel.ENGINES[seat-1] / "trial_groups.lua"
+        ranged_focus(*[(run.path/script).read_bytes() for run in runs])
+        check_reference((name for name in anchor if name != "trial_groups.lua"), anchor, pilot)
+        original = ()
+    elif "lib/groups.lua" in modules:
         anchor = audit.private_reference(runs[0].path/"scripts"/audit.bank.duel.ENGINES[seat-1], anchor)
     if replace_siege or replace_army or replace_after:
         changed_file = replace_after or ("army.lua" if replace_army else "siege.lua")
