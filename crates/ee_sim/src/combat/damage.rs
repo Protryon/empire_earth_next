@@ -5,6 +5,7 @@
 
 #[cfg(not(test))]
 use crate::combat::reads::Stored;
+use crate::combat::store::EeCombatStoredUnit;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
 use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn};
@@ -546,23 +547,17 @@ pub(super) struct Hunt {
     splash: bool,
 }
 impl Hunt {
-    fn remaining(
-        self,
-        before: i32,
-        hp: i32,
-        category: Option<EEUnitCategory>,
-        resource: ResourceType,
-        amount: i32,
-    ) -> Option<i32> {
+    fn remaining(self, before: i32, victim: &EeCombatStoredUnit) -> Option<i32> {
         if self.category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
             || self.victim.is_none()
             || before == 0
-            || hp != 0
-            || category != Some(EEUnitCategory::kUnitCategoryLand)
-            || resource != ResourceType::FOOD
+            || victim.hit_points != 0
+            || victim.category != Some(EEUnitCategory::kUnitCategoryLand)
+            || victim.resource_type != ResourceType::FOOD
         {
             return None;
         }
+        let amount = victim.resource_amount;
         let food = amount as f32 * self.share;
         let remaining = if self.splash { ceil(food) } else { lrintf(food) };
         (amount != remaining).then_some(remaining)
@@ -598,18 +593,18 @@ impl Hit {
     /// Resolve the direct target and the hunted complex unit independently.
     fn settle_in(self, world: &mut crate::World, source: Option<crate::ids::UnitId>, hunt: Option<Hunt>) {
         use super::store::unit_of_in;
-        if unit_of_in(world, self.target).is_none_or(|u| u.hit_points <= 0) {
+        let target = unit_of_in(world, self.target);
+        if target.is_none_or(|u| u.hit_points <= 0) {
             if let Some(u) = source.and_then(|key| world.units_mut().get_mut(key)) {
                 u.complex.experience = u.complex.experience.wrapping_add(1);
             }
         }
         let Some(hunt) = hunt else { return };
-        let Some(victim) = unit_of_in(world, hunt.victim) else { return };
-        let resource =
-            super::query_views::class_value(world, hunt.victim, false, |u, _| u.resource_type()).unwrap_or_default();
-        if let Some(food) =
-            hunt.remaining(self.before, victim.hit_points, victim.category, resource, victim.resource_amount)
-        {
+        // The experience award only changes the attacker. A separate
+        // complex victim still needs its own post-reaction record.
+        let victim = if hunt.victim == self.target { target } else { unit_of_in(world, hunt.victim) };
+        let Some(victim) = victim else { return };
+        if let Some(food) = hunt.remaining(self.before, &victim) {
             if let Some(u) = world.units_mut().get_by_handle_mut(hunt.victim) {
                 u.unit.resource_amount = food;
             }
