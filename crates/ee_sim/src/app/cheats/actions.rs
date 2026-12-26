@@ -33,8 +33,8 @@ enum Pending {
 }
 
 impl CheatAction {
-    pub fn apply(self, owner: &dyn GameWorld, player: u32, sim_world: &mut crate::World) -> Option<CheatOutput> {
-        let mut cursor = Resume::Start(PlayerId::from_index(player as usize)?);
+    pub fn apply(self, owner: &dyn GameWorld, player: PlayerId, sim_world: &mut crate::World) -> Option<CheatOutput> {
+        let mut cursor = Resume::Start(player);
         loop {
             let pending = (|world: &mut crate::World| match cursor {
                 Resume::Start(slot) => self.begin(world, slot),

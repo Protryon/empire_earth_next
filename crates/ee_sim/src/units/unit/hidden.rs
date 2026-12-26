@@ -9,6 +9,7 @@
 use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
+use crate::units::uu_tiles::TileSquare;
 use crate::world::view::{MapView, UnitView, WorldView};
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
@@ -90,10 +91,8 @@ pub struct HiddenFacts {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HiddenSelf {
     pub complex: bool,
-    /// `None`: off the map
-    pub tile: Option<(i64, i64)>,
-    /// its class's `tile_size`
-    pub tile_size: i64,
+    /// The class footprint at the current tile. Absent off the map.
+    pub footprint: Option<TileSquare>,
     /// (complex only) `can_be_hidden`, `is_cloakable && is_cloaked`, `is_foundation`
     pub can_be_hidden: bool,
     pub cloaked: bool,
@@ -134,27 +133,16 @@ fn due(host: &dyn HiddenHost, flags: HiddenFlags) -> bool {
     flags.hidden() && i32::from(flags.phase()) <= host.game_time() / 1000 % 3
 }
 
-/// The tiles a unit is checked against, in the order the walk reads them (from the last): a large unit's own
-/// tile, then its west column from the far row up and its far row from the east; a one-tile unit's own tile,
-/// south, south-west and west.
-fn check_tiles(x: i64, y: i64, size: i64) -> Vec<(i64, i64)> {
-    let mut tiles = Vec::new();
-    if size > 1 {
-        tiles.push((x, y));
-        let mut ty = y + size;
-        while ty >= y {
-            tiles.push((x - 1, ty));
-            ty -= 1;
-        }
-        let mut tx = x - 1 + size;
-        while tx >= x {
-            tiles.push((tx, y + size));
-            tx -= 1;
-        }
-    } else {
-        tiles.extend([(x, y), (x, y + 1), (x - 1, y + 1), (x - 1, y)]);
+/// Test the front edge first and the unit's own tile last. Single-tile
+/// units start at the west neighbour. Larger units start on the far row.
+/// Widen before stepping past a signed map edge.
+fn occluded(square: TileSquare, mut occupied: impl FnMut(i64, i64) -> bool) -> bool {
+    let [x, y] = square.origin.map(i64::from);
+    let size = i64::from(square.side);
+    if size <= 1 {
+        return [(x - 1, y), (x - 1, y + 1), (x, y + 1), (x, y)].into_iter().any(|(tx, ty)| occupied(tx, ty));
     }
-    tiles
+    (x..x + size).any(|tx| occupied(tx, y + size)) || (y..=y + size).any(|ty| occupied(x - 1, ty)) || occupied(x, y)
 }
 
 /// Whether a unit on a checked tile hides the unit: a complex one that can be hidden and is alive (or an
@@ -179,19 +167,16 @@ fn blocks(host: &dyn HiddenHost, node_unit: UnitHandle) -> bool {
 fn check(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf, chain: bool) {
     clear(host, unit, HiddenFlags(HiddenFlags::HIDDEN.0 | HiddenFlags::PHASE));
     let phase = next_phase(host);
-    let tiles = me.tile.map(|(x, y)| check_tiles(x, y, me.tile_size)).unwrap_or_default();
-    for &(x, y) in tiles.iter().rev() {
-        let Some(units) = host.tile_units(x, y) else { continue };
-        if let Some(_found) = units.into_iter().find(|&u| blocks(host, u)) {
-            mark(host, unit, phase);
-            if chain {
-                let mut part = me.next_part;
-                while let Some(next) = part {
-                    mark(host, next, phase);
-                    part = host.facts(next).next_part;
-                }
-            }
-            return;
+    let Some(square) = me.footprint else { return };
+    if !occluded(square, |x, y| host.tile_units(x, y).is_some_and(|units| units.into_iter().any(|u| blocks(host, u)))) {
+        return;
+    }
+    mark(host, unit, phase);
+    if chain {
+        let mut part = me.next_part;
+        while let Some(next) = part {
+            mark(host, next, phase);
+            part = host.facts(next).next_part;
         }
     }
 }
@@ -200,9 +185,10 @@ fn check(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf, chain: bo
 /// and no foundation.
 pub fn update_hidden(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf) -> bool {
     if me.complex {
-        if let Some((x, y)) = me.tile.filter(|_| me.can_be_hidden && (!me.cloaked || me.seen_by_local)) {
+        if let Some(square) = me.footprint.filter(|_| me.can_be_hidden && (!me.cloaked || me.seen_by_local)) {
             if !host.in_cinematic() {
                 if host.flags(unit).moved() {
+                    let [x, y] = square.origin.map(i64::from);
                     // the obstacles on its tile and north, north-east and east of it are hidden behind it
                     let phase = next_phase(host);
                     for (dx, dy) in [(0, 0), (0, -1), (1, -1), (1, 0)] {
@@ -261,8 +247,7 @@ impl<'w> WorldHidden<'w> {
         let class = u.class_in(self.world)?;
         let mut me = HiddenSelf {
             complex: u.is_complex(),
-            tile: u.tile_xy(),
-            tile_size: class.tile_size(),
+            footprint: u.rts_fields().tile_xy.map(|at| TileSquare::new(at, class.unit_class().fields.tile_size)),
             ..HiddenSelf::default()
         };
         if me.complex {

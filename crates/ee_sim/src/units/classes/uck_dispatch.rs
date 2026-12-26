@@ -6,6 +6,7 @@ use crate::ids::{ClassId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::*;
+use crate::units::uu_tiles::TileSquare;
 use ee_data::known;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -383,8 +384,7 @@ pub(super) fn adjust_population(
 /// final releases and ambient kills, then read the resulting tile chains.
 struct FootprintNote {
     note: super::uu_note::OpenNote,
-    at: [i32; 2],
-    size: Option<i64>,
+    square: Option<TileSquare>,
 }
 
 impl FootprintNote {
@@ -392,15 +392,15 @@ impl FootprintNote {
         let record = super::uu::UuView(super::uu::unit_record(world, unit));
         let note = super::uu_note::Note::begin(world, tag);
         note.i(if record.obj().is_none() { -2 } else { i64::from(record.id()) });
-        let size = record.0.class_fields.as_ref().map(|class| i64::from(class.tile_size));
-        (record, Self { note: note.pause(), at: record.tile(), size })
+        let square = record.0.class_fields.as_ref().map(|class| TileSquare::new(record.tile(), class.tile_size));
+        (record, Self { note: note.pause(), square })
     }
 
     /// Note the occupants of the footprint. The call stays open.
     fn footprint(self, world: &crate::World) -> Self {
         let note = self.note.resume(world);
-        if let Some(size) = self.size {
-            note.foot(self.at[0].into(), self.at[1].into(), size);
+        if let Some(square) = self.square {
+            note.foot(square);
         }
         Self { note: note.pause(), ..self }
     }
@@ -446,7 +446,7 @@ fn begin_tiles(
         TilePlacement::Footprint => {
             let (record, note) = FootprintNote::begin(world, actor.unit, if add { 66 } else { 67 });
             let size = record.class().tile_size();
-            let at = note.at;
+            let at = record.tile();
             *capture = Some(note);
             (actor.unit, at, size)
         }

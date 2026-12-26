@@ -5,10 +5,12 @@
 //! tile list or combat region. A mapless chain records side zero.
 use super::{Row, UnitArchive};
 use crate::{
+    combat::regions::RegionLayout,
     ids::{SavedUnitId, TilePos},
     units::{
         kinds::{class_kinds_of, ClassKinds},
         placement::link_in,
+        uu_tiles::TileSquare,
     },
     world::{
         unit::{Before, UnitsById},
@@ -67,13 +69,6 @@ fn building(kinds: crate::units::kinds::ClassKinds) -> bool {
     kinds.is(ClassKinds::BUILDING | ClassKinds::FORTRESS)
 }
 
-// Mirror EeCombatUnitRegions::footprint (signed division for
-// zero-width classes), clipping to the table before walking.
-fn region_axis(coord: i32, width: u16, size: usize, side: usize) -> std::ops::RangeInclusive<i32> {
-    let end = (coord + i32::from(width) - 1) / size as i32;
-    coord / size as i32..=end.min(side as i32 - 1)
-}
-
 fn region_width(
     class: Option<&crate::world::UnitClass>,
     tile: [i32; 2],
@@ -84,12 +79,9 @@ fn region_width(
     let width = u16::try_from(class.fields.tile_size).map_err(|_| "invalid combat region footprint")?;
     // Keep the original format whenever membership is just the origin,
     // including large buildings entirely within one combat region.
-    let side = side.div_ceil(size);
-    Ok(if tile.into_iter().all(|v| region_axis(v, width, size, side) == region_axis(v, 1, size, side)) {
-        1
-    } else {
-        width
-    })
+    let layout = RegionLayout::full(side.div_ceil(size) as u32, size as i32);
+    let covered = layout.footprint(TileSquare::new(tile, i32::from(width)));
+    Ok(if covered == layout.footprint(TileSquare::new(tile, 1)) { 1 } else { width })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,8 +275,9 @@ impl Placement {
             }
             let side = self.side.div_ceil(size);
             let member = if row.idle.is_some() { id } else { NO_COMPLEX };
-            let [xs, ys] = row.tile.map(|coord| region_axis(coord, region_width, size, side));
-            let count = xs.clone().count() * ys.clone().count();
+            let square = TileSquare::new(row.tile, i32::from(region_width));
+            let [xs, ys] = RegionLayout::full(side as u32, size as i32).footprint(square);
+            let count = xs.len() * ys.len();
             if region_width != 1 && count == 1 {
                 return Err("redundant combat region footprint");
             }

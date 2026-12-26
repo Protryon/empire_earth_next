@@ -226,7 +226,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     let mut capture = None;
     assert!(matches!(begin_tiles(&mut world, actor, true, &mut capture), TileWork::Done));
     let note = capture.take().unwrap();
-    assert_eq!((note.at, note.size), ([0, 0], Some(2)));
+    assert_eq!(note.square, Some(TileSquare::new([0, 0], 2)));
     note.footprint(&world).end(&world);
     assert_eq!(world.units_mut().release_holder(key), Some(1));
     let TileWork::Release { fixed_map, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut capture) else {

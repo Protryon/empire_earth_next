@@ -8,18 +8,12 @@
 //! upgrades' improvement levels, and the camera's location. Last, a code applied with the cheats off (it does
 //! nothing). Each CHEF player section uses a single borrowed world after all command callbacks return.
 
+use ee_sim::app::cheats::CheatCall;
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::PlayerId;
 use ee_sim::world::{Header, PlayerView, WorldView};
 
 use crate::app::map_capture::{tag, Fnv, Payload};
-
-/// A parsed cheat invocation.
-#[derive(Clone, Copy)]
-pub struct CheatCall {
-    pub code: i32,
-    pub player: i32,
-    pub parameter: i32,
-}
 
 /// The host calls of the cheat sweep.
 pub trait CheatSweepHost {
@@ -37,61 +31,61 @@ pub trait CheatSweepHost {
     fn camera(&mut self, _world: &ee_sim::World) -> [f32; 3];
 }
 
-/// One chat line of the sweep: whether it is applied, and another player to apply it for (-1 none).
+/// One chat line of the sweep: whether it is applied, and any additional recipient.
 struct Line {
     text: &'static str,
     apply: bool,
-    other: i32,
+    other: Option<PlayerId>,
 }
 
-const fn line(text: &'static str, apply: bool, other: i32) -> Line {
+const fn line(text: &'static str, apply: bool, other: Option<PlayerId>) -> Line {
     Line { text, apply, other }
 }
 
 /// The two that end the game ("somebody set up us the bomb", "ahhhcool") are parsed only.
 const CHEAT_LINES: [Line; 42] = [
-    line("atm", true, 2),
-    line("ATM", true, -1),
-    line("boston food sucks", true, -1),
-    line("you said wood", true, 3),
-    line("rock&roll", true, -1),
-    line("creatine", true, -1),
-    line("all your base are belong to us", true, -1),
-    line("bam", true, -1),
-    line("bam 3", true, 2),
-    line("bam 12", true, -1),
-    line("brainstorm", true, -1),
-    line("BrainStorm", true, 3),
-    line("boston rent", true, -1),
-    line("uh, smoke?", true, -1),
-    line("slimfast", true, 2),
-    line("mine your own business", true, -1),
-    line("girlyman", true, -1),
-    line("the big dig", true, 3),
-    line("columbus", true, -1),
-    line("asus drivers", true, -1),
-    line("the quotable patella", true, 2),
-    line("display cheats", true, -1),
-    line("i have the power", true, 2),
-    line("coffee train", true, 3),
-    line("friendly skies", true, -1),
-    line("atm 0", true, -1),
-    line("atm 77", true, -1),
-    line("goto 40 50", true, -1),
-    line("goto 100000 5", true, -1),
-    line("goto 12", true, -1),
-    line("find 2 5", true, -1),
-    line("find 33554440", true, -1),
-    line("find", true, -1),
-    line("find x y z", true, -1),
-    line("nothing here", true, -1),
-    line("", true, -1),
-    line("a", true, -1),
-    line("9", true, -1),
-    line("somebody set up us the bomb", false, -1),
-    line("ahhhcool", false, -1),
-    line("headshot 10", true, -1),
-    line("my name is methos", true, -1),
+    line("atm", true, PlayerId::new(2)),
+    line("ATM", true, None),
+    line("boston food sucks", true, None),
+    line("you said wood", true, PlayerId::new(3)),
+    line("rock&roll", true, None),
+    line("creatine", true, None),
+    line("all your base are belong to us", true, None),
+    line("bam", true, None),
+    line("bam 3", true, PlayerId::new(2)),
+    line("bam 12", true, None),
+    line("brainstorm", true, None),
+    line("BrainStorm", true, PlayerId::new(3)),
+    line("boston rent", true, None),
+    line("uh, smoke?", true, None),
+    line("slimfast", true, PlayerId::new(2)),
+    line("mine your own business", true, None),
+    line("girlyman", true, None),
+    line("the big dig", true, PlayerId::new(3)),
+    line("columbus", true, None),
+    line("asus drivers", true, None),
+    line("the quotable patella", true, PlayerId::new(2)),
+    line("display cheats", true, None),
+    line("i have the power", true, PlayerId::new(2)),
+    line("coffee train", true, PlayerId::new(3)),
+    line("friendly skies", true, None),
+    line("atm 0", true, None),
+    line("atm 77", true, None),
+    line("goto 40 50", true, None),
+    line("goto 100000 5", true, None),
+    line("goto 12", true, None),
+    line("find 2 5", true, None),
+    line("find 33554440", true, None),
+    line("find", true, None),
+    line("find x y z", true, None),
+    line("nothing here", true, None),
+    line("", true, None),
+    line("a", true, None),
+    line("9", true, None),
+    line("somebody set up us the bomb", false, None),
+    line("ahhhcool", false, None),
+    line("headshot 10", true, None),
+    line("my name is methos", true, None),
 ];
 
 /// A player's part of CHEF.
@@ -163,7 +157,9 @@ pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<Header>, s
         return;
     }
     let enabled = h.set_enabled(true, sim_world);
-    let local = world.and_then(|w| w.of(sim_world).in_arena(sim_world).current_player()).map_or(0, |p| p.id() as i32);
+    let local = world
+        .and_then(|w| w.of(sim_world).in_arena(sim_world).current_player())
+        .map_or(PlayerId::GAIA, |p| p.player_id());
     for l in &CHEAT_LINES {
         let (code, parameter) = h.parse(l.text, sim_world);
         let mut r = Payload::default();
@@ -174,8 +170,8 @@ pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<Header>, s
             continue;
         }
         h.apply(CheatCall { code, player: local, parameter }, sim_world);
-        if l.other >= 0 {
-            h.apply(CheatCall { code, player: l.other, parameter }, sim_world);
+        if let Some(player) = l.other {
+            h.apply(CheatCall { code, player, parameter }, sim_world);
         }
         effect(h, world, l.text, sim_world);
     }
@@ -211,7 +207,7 @@ mod tests {
             (if text == "atm" { 5 } else { 0 }, 0)
         }
         fn apply(&mut self, call: CheatCall, _sim_world: &mut ee_sim::World) {
-            self.calls.push((self.enabled, call.code, call.player));
+            self.calls.push((self.enabled, call.code, call.player.raw().into()));
         }
         fn set_enabled(&mut self, enabled: bool, _sim_world: &mut ee_sim::World) -> bool {
             std::mem::replace(&mut self.enabled, enabled)
@@ -248,7 +244,7 @@ mod tests {
     fn the_lines() {
         let sim_world = &mut ee_sim::World::new();
         assert_eq!(CHEAT_LINES.iter().filter(|l| !l.apply).count(), 2);
-        assert_eq!(CHEAT_LINES.iter().filter(|l| l.other >= 0).count(), 9);
+        assert_eq!(CHEAT_LINES.iter().filter(|l| l.other.is_some()).count(), 9);
         assert!(CHEAT_LINES.iter().all(|l| !l.text.contains('\0')));
         let mut inactive = Trace::default();
         capture_cheat_sweep(&mut inactive, None, sim_world);
