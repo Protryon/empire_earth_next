@@ -73,7 +73,7 @@ fn terrain(game: &Game, list: &mut DrawList) {
     let cam = &game.camera;
     let side = map.side as i32;
     let visible = game.frame.visibility.as_bytes();
-    let radius = ((cam.size[0] + cam.size[1] * 1.75) * 0.52 / cam.zoom + 8.).ceil() as i32;
+    let radius = ((cam.size[0] + cam.ground_height()) * 0.52 / cam.zoom + 8.).ceil() as i32;
     let [cx, cy, _] = cam.focus;
     let light = |x, y| match camera::index(map, x, y).and_then(|i| visible.get(i)) {
         Some(b'2') => 1.,

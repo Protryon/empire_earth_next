@@ -13,14 +13,11 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeQuaternion, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
 
-/// The file's degree factor (`kCameraDegreesToRadians`).
-const DEG: f32 = 0.017453292;
-/// The pitch at the closest and the farthest zoom (`sCameraPitchNear`, `sCameraPitchFar`).
-const PITCH_NEAR: f32 = DEG * -5.0;
-const PITCH_FAR: f32 = DEG * -35.0;
-/// The free camera's (`sCameraFreePitchNear`, `sCameraFreePitchFar`).
-const FREE_PITCH_NEAR: f32 = DEG * 0.0;
-const FREE_PITCH_FAR: f32 = DEG * -35.0;
+pub use ee_base::math::camera::pitch;
+use ee_base::math::camera::{DEG, HALF_PI, ORTHO_PITCH};
+#[cfg(test)]
+use ee_base::math::camera::{FREE_PITCH_FAR, FREE_PITCH_NEAR, PITCH_FAR, PITCH_NEAR};
+
 /// The view ray tilt the rear limit scales with, and the extra range (85 - 85: none).
 const TILT_LIMIT: f32 = DEG * 25.0;
 const REAR_MAXIMUM: f32 = 85.0;
@@ -38,11 +35,8 @@ const NEAR_DISTANCE: f32 = 10.0;
 const MOVE_SPEED: f32 = 15.0;
 const FOLLOW_SPEED: f32 = 15.0;
 const MINIMUM_TIME: f32 = 2.5;
-const ZOOM_EXPONENT: f64 = 0.3;
-const HALF_PI: f32 = 1.5707964;
 const ORTHO_WIDTH: f32 = 800.0;
 const ORTHO_YAW: f32 = 0.7853982;
-const ORTHO_PITCH: f32 = -0.5235988;
 const ORTHO_HEIGHT: f32 = -40.0;
 const ORTHO_NEAR: f32 = -5.0;
 const ORTHO_FAR: f32 = -48.0;
@@ -76,49 +70,6 @@ pub fn minimum_height(mode: i32) -> f32 {
         MINIMUM_HEIGHT
     } else {
         MINIMUM_HEIGHT_FREE
-    }
-}
-
-/// The C++'s `(float)pow((double)base, exponent)`: the C library's `pow` itself. The exponent goes through
-/// `black_box` so LLVM cannot rewrite `pow(x, 0.5)` as `fabs(sqrt(x))`, whose NaN for a negative base has the other
-/// sign (the golden's mode-3 pitch past zoom 1 showed it).
-#[inline]
-fn pow(base: f32, exponent: f64) -> f32 {
-    (base as f64).powf(std::hint::black_box(exponent)) as f32
-}
-
-/// `GetPitch(zoom, mode)`: linear (0), curved (1), the world camera's own pitch (2: `world` is
-/// `gWorld.transformation`), the free camera's (3), else 0. Modes 0 and 1 hold the pitch past zoom 1 (the port's
-/// farther zoom-out), and so does mode 3 past |zoom| 1 (a port change: the original's pitch is NaN there).
-pub fn pitch(zoom: f32, mode: i32, world: &GeTransformation) -> f32 {
-    let mut zoom = zoom;
-    if (mode == 0 || mode == 1) && zoom > 1.0 {
-        zoom = 1.0;
-    }
-    match mode {
-        0 => (PITCH_FAR - PITCH_NEAR) * (1.0 - pow(1.0 - zoom, 1.0)) + PITCH_NEAR,
-        1 => (PITCH_FAR - PITCH_NEAR) * (1.0 - pow(1.0 - zoom, ZOOM_EXPONENT)) + PITCH_NEAR,
-        2 => {
-            let rotated = world.apply_vector(GeVector::new(0.0, 1.0, 0.0));
-            um_arccos(-rotated.z) - HALF_PI
-        }
-        3 => {
-            let mut z = zoom;
-            if z < 0.0 {
-                z = -z;
-            }
-            // Port change: the free camera holds its pitch past |zoom| 1 as modes 0 and 1 do (the original's
-            // pow(1 - |zoom|, 0.5) is NaN there, and the table cosine faults on a NaN angle).
-            if z > 1.0 {
-                z = 1.0;
-            }
-            let mut result = (FREE_PITCH_FAR - FREE_PITCH_NEAR) * (1.0 - pow(1.0 - z, 0.5)) + FREE_PITCH_NEAR;
-            if zoom < 0.0 {
-                result = -result;
-            }
-            result
-        }
-        _ => 0.0,
     }
 }
 

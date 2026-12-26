@@ -22,6 +22,7 @@ pub struct Game {
     pub terrain: Terrain,
     pub frame: Frame,
     pub camera: Camera,
+    pub camera_input: crate::camera_input::Controls,
     pub selected: Vec<u32>,
     pub ghosts: HashMap<u32, Actor>,
     pub drag: Option<Point>,
@@ -52,6 +53,7 @@ impl Game {
             terrain: Terrain::default(),
             frame: Frame::default(),
             camera: Camera::default(),
+            camera_input: Default::default(),
             selected: vec![],
             ghosts: HashMap::new(),
             drag: None,
@@ -146,7 +148,7 @@ impl Game {
         }
         if start {
             self.home();
-            self.camera.zoom = (self.camera.size[1] / 6.6).clamp(54., 115.);
+            self.camera.set_zoom((self.camera.size[1] / 6.6).clamp(54., 115.));
         }
         self.hover = self.hit(self.cursor);
         self.dirty = true;

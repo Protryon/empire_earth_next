@@ -4,6 +4,15 @@ use ee_data::formation::FormationKind;
 
 pub(crate) mod bindings;
 
+pub(crate) fn zoom_message(mode: ee_base::math::camera::ZoomMode) -> u32 {
+    use ee_base::{math::camera::ZoomMode, string_ids};
+    match mode {
+        ZoomMode::Normal => string_ids::IDS_NORMAL_ZOOM_MODE,
+        ZoomMode::Epic => string_ids::IDS_EPIC_ZOOM_MODE,
+        ZoomMode::Isometric => string_ids::IDS_ISOMETRIC_ZOOM_MODE,
+    }
+}
+
 /// The three states of the clock label on form 11.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ClockMode {

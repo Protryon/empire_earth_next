@@ -83,6 +83,10 @@ async function main(url, out, ...args) {
         // The active game receives the native display shortcuts. No local
         // visibility or clock operation should advance a paused simulation.
         const unchanged = await iced.state(page);
+        for (const mode of [1,2,0]) {
+            await press("F2");
+            await iced.match(page,"zoom_style","^"+mode+"$");
+        }
         await press("F5");
         await iced.control(page,"hidden",2);
         await iced.hud(page,"hidden");

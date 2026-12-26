@@ -104,6 +104,7 @@ pub struct Session {
     targets: BTreeMap<Control, Target>,
     clock: ClockMode,
     frames: FrameRate,
+    zoom_text: [String; 3],
     toggle_hidden: bool,
     open: Option<super::dialogs::Command>,
     menu: Option<Panel>,
@@ -116,7 +117,7 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(assets: hud::Assets) -> Self {
+    pub fn new(assets: hud::Assets, mut text: impl FnMut(u32) -> String) -> Self {
         Self {
             map: Default::default(),
             flare: crate::iced_ui::minimap_flare::Sprite::from_skin(),
@@ -126,6 +127,7 @@ impl Session {
             targets: Default::default(),
             clock: ClockMode::Hidden,
             frames: Default::default(),
+            zoom_text: ee_base::math::camera::ZoomMode::ALL.map(|mode| text(crate::hud::types::zoom_message(mode))),
             toggle_hidden: false,
             open: None,
             menu: None,
@@ -195,6 +197,9 @@ impl Session {
         online: bool,
         events: &mut Vec<Intent>,
     ) -> bool {
+        if game.camera_input.key(code, mods, alt, released) {
+            return true;
+        }
         let Some(binding) = crate::hud::types::bindings::lookup(code, mods.shift, mods.ctrl, alt) else {
             return !released && game.key(code, mods, alt);
         };
@@ -464,6 +469,12 @@ impl Session {
                     }
                     MainGameEvent::Attack { allies } => {
                         game.action(if allies { "attack-all" } else { "attack-enemies" }, 0, plain)
+                    }
+                    MainGameEvent::Perspective => {
+                        let next = game.camera.mode().next();
+                        game.camera.set_mode(next);
+                        game.dirty = true;
+                        self.message(String::new(), self.zoom_text[next as usize].clone(), 0);
                     }
                     MainGameEvent::Follow => game.action("follow", 0, plain),
                     MainGameEvent::CancelMode => game.cancel(),

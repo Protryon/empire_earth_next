@@ -55,12 +55,10 @@ impl BrowserUi {
     ) -> Result<HudCanvas, JsValue> {
         let (hud, view) = theme::with_pictures(std::mem::take(&mut self.pictures), || -> Result<_, String> {
             Ok((
-                remote::Session::new(hud::Assets::from_bytes(
-                    &self.db,
-                    backs.as_bytes(),
-                    controls.as_bytes(),
-                    buttons.as_bytes(),
-                )?),
+                remote::Session::new(
+                    hud::Assets::from_bytes(&self.db, backs.as_bytes(), controls.as_bytes(), buttons.as_bytes())?,
+                    |id| self.strings.get(&id).cloned().unwrap_or_default(),
+                ),
                 hud::dialogs::View::new(&self.db)?,
             ))
         })?;

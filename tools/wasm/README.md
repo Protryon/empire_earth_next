@@ -50,7 +50,8 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
   With no conflicting training key, F selects a fighter at a base or in the air. Right-click to direct it.
 - Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
   Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
-- Pan with the arrows or middle drag. Zoom with the wheel or brackets. Hold the backquote key
+- F2 cycles through Normal, Epic and Isometric camera modes. Pan with the arrows or middle
+  drag. Zoom with the wheel or brackets. Hold the backquote key
   to rotate, with Shift for the other direction. In **Game Settings**, the **Interface** tab
   offers an optional WASD camera. It uses Q/E for rotation
   and takes priority over the six affected command keys. Right-click on the minimap to move.

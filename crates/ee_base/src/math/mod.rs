@@ -10,6 +10,7 @@
 )]
 
 pub mod bbox;
+pub mod camera;
 #[cfg(test)]
 mod golden;
 pub mod hull;

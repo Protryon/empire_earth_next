@@ -79,7 +79,7 @@ impl Client {
     }
 
     pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
-        self.game.camera.size = [width.max(1) as f32, height.max(1) as f32];
+        self.game.camera.resize([width.max(1) as f32, height.max(1) as f32]);
         self.gpu.resize((width as f32 * scale) as u32, (height as f32 * scale) as u32);
         self.game.dirty = true;
     }
@@ -96,22 +96,35 @@ impl Client {
     pub fn action(&mut self, key: &str, value: u32, shift: bool, ctrl: bool) {
         self.game.action(key, value, Modifiers { shift, ctrl })
     }
-    pub fn pan(&mut self, x: f32, y: f32) {
-        self.game.follow = None;
-        self.game.camera.pan(&self.game.terrain, x, y);
-        self.game.dirty = true;
-    }
-    pub fn zoom_limit(&mut self, percent: u32) {
+    pub fn camera_settings(&mut self, percent: u32, wasd: bool, side: i32, grab: i32, mouse: i32) {
+        use ee_game::menu::settings::slider_factor;
         self.game.camera.maximum_zoom_out(percent);
+        self.game.camera_input.settings = ee_play::camera_input::Settings {
+            wasd,
+            side_scroll: slider_factor(side),
+            grab_scroll: slider_factor(grab),
+            sensitivity: slider_factor(mouse),
+        };
+        self.game.camera_input.clear();
         self.game.dirty = true;
     }
-    pub fn zoom(&mut self, x: f32, y: f32, steps: f32) {
-        self.game.camera.wheel(&self.game.terrain, [x, y], steps);
-        self.game.dirty = true;
+    pub fn clear_keys(&mut self) {
+        self.game.camera_input.clear();
     }
-    pub fn rotate(&mut self, radians: f32) {
-        self.game.camera.turn(radians);
-        self.game.dirty = true;
+    pub fn move_camera(&mut self, seconds: f32) {
+        self.game.move_camera(seconds);
+    }
+    pub fn grab(&mut self, dx: f32, dy: f32) {
+        self.game.grab_camera([dx, dy]);
+    }
+    pub fn wheel(&mut self, x: f32, y: f32, steps: f32, shift: bool) {
+        self.game.wheel_camera([x, y], steps, shift);
+    }
+    pub fn touch_move(&mut self, x: f32, y: f32, dx: f32, dy: f32, ratio: f32) {
+        self.game.pan_camera([dx, dy]);
+        if ratio > 0. && ratio != 1. {
+            self.game.camera.wheel(&self.game.terrain, [x, y], ratio.ln() / 0.16);
+        }
     }
     pub fn draw(&mut self, seconds: f32) -> Result<bool, JsValue> {
         if self.game.terrain.side == 0 {

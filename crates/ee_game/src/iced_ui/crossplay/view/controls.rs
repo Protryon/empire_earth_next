@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 pub(super) struct Controls {
     pub focused: bool,
     pub hit: Vec<Rectangle>,
-    arrows: [bool; 4],
     modifiers: keyboard::Modifiers,
     last_click: Option<(Point, Instant)>,
     pan: Option<Point>,
@@ -24,7 +23,6 @@ impl Default for Controls {
         Self {
             focused: true,
             hit: Vec::new(),
-            arrows: [false; 4],
             modifiers: keyboard::Modifiers::empty(),
             last_click: None,
             pan: None,
@@ -34,22 +32,13 @@ impl Default for Controls {
 }
 
 impl Controls {
-    pub fn move_camera(&mut self, game: &mut Game, seconds: f32) {
-        let [left, right, up, down] = self.arrows.map(u8::from).map(f32::from);
-        if left != right || up != down {
-            game.follow = None;
-            game.camera.pan(&game.terrain, (right - left) * 700. * seconds, (down - up) * 700. * seconds);
-        }
-    }
-
     pub(super) fn mods(&self) -> Modifiers {
         Modifiers { shift: self.modifiers.shift(), ctrl: self.modifiers.control() }
     }
 
     fn point(&mut self, game: &mut Game, p: Point) {
         if let Some(last) = &mut self.pan {
-            game.follow = None;
-            game.camera.pan(&game.terrain, last.x - p.x, last.y - p.y);
+            game.grab_camera([last.x - p.x, last.y - p.y]);
             *last = p;
         }
         game.point([p.x, p.y]);
@@ -75,11 +64,7 @@ impl Controls {
                     ScrollDelta::Lines { y, .. } => *y,
                     ScrollDelta::Pixels { y, .. } => y / 48.,
                 };
-                if self.modifiers.shift() {
-                    game.camera.turn(steps * 0.15);
-                } else {
-                    game.camera.wheel(&game.terrain, at, steps);
-                }
+                game.wheel_camera(at, steps, self.modifiers.shift());
             }
             M::ButtonPressed(Button::Left | Button::Right) => {
                 let right = matches!(event, M::ButtonPressed(Button::Right));
@@ -100,12 +85,12 @@ impl Controls {
     }
 }
 
-fn arrow(key: &Key) -> Option<usize> {
-    [Named::ArrowLeft, Named::ArrowRight, Named::ArrowUp, Named::ArrowDown].iter().position(|k| key == &Key::Named(*k))
-}
-
 fn command_key(key: &Key) -> Option<String> {
     Some(match key {
+        Key::Named(Named::ArrowLeft) => "ArrowLeft".to_owned(),
+        Key::Named(Named::ArrowRight) => "ArrowRight".to_owned(),
+        Key::Named(Named::ArrowUp) => "ArrowUp".to_owned(),
+        Key::Named(Named::ArrowDown) => "ArrowDown".to_owned(),
         Key::Named(Named::Tab) => "Tab".to_owned(),
         Key::Named(Named::F2) => "F2".to_owned(),
         Key::Named(Named::F3) => "F3".to_owned(),
@@ -122,11 +107,13 @@ fn command_key(key: &Key) -> Option<String> {
         Key::Character(c) if c.len() == 1 => match c.as_bytes()[0] {
             b'0'..=b'9' => format!("Digit{c}"),
             b'a'..=b'z' | b'A'..=b'Z' => format!("Key{}", c.to_ascii_uppercase()),
+            b'[' | b'{' => "BracketLeft".to_owned(),
+            b']' | b'}' => "BracketRight".to_owned(),
             b',' => "Comma".to_owned(),
             b'.' => "Period".to_owned(),
             b';' => "Semicolon".to_owned(),
             b'\'' => "Quote".to_owned(),
-            b'`' => "Backquote".to_owned(),
+            b'`' | b'~' => "Backquote".to_owned(),
             b'\\' => "Backslash".to_owned(),
             b'/' => "Slash".to_owned(),
             _ => return None,
@@ -196,9 +183,7 @@ impl View {
         if self.menu {
             return true;
         }
-        if let Some(i) = arrow(key) {
-            self.controls.arrows[i] = true;
-        } else if !repeat {
+        if !repeat {
             self.game_key(key, false);
         }
         false
@@ -216,6 +201,7 @@ impl View {
                 Event::Window(iced_core::window::Event::Unfocused) => {
                     self.controls = Controls { focused: false, ..Default::default() };
                     if let Some(game) = &mut self.game {
+                        game.camera_input.clear();
                         game.drag = None;
                     }
                     true
@@ -234,9 +220,7 @@ impl View {
                 }
                 Event::Keyboard(keyboard::Event::KeyReleased { key, modifiers, .. }) => {
                     self.controls.modifiers = *modifiers;
-                    if let Some(i) = arrow(key) {
-                        self.controls.arrows[i] = false;
-                    } else if !self.ended
+                    if !self.ended
                         && !self.menu
                         && !self.composing
                         && !self.reading

@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+ee_base = { path = "../ee_base" }
 ee_hud = { path = "../ee_hud" }
 ee_web_api = { path = "../ee_web_api" }
 bytemuck = { version = "1", features = ["derive"] }

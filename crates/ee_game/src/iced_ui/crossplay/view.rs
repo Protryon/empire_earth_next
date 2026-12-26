@@ -82,7 +82,7 @@ fn pause_text(paused: bool) -> pause_menu::Texts {
 
 impl View {
     pub(in crate::iced_ui) fn new(session: Arc<Session>, db: &UiDb) -> Result<Self, String> {
-        let hud = hud::remote::Session::new(hud::Assets::load(db)?);
+        let hud = hud::remote::Session::new(hud::Assets::load(db)?, text);
         let mut view = Self {
             session,
             game: None,
@@ -264,8 +264,15 @@ impl View {
         };
         if let Some(assets) = assets {
             let mut game = Game::new(assets);
-            let zoom = crate::gamecpp::global_objects::with_settings(|s| s.maximum_zoom_out);
-            game.camera.maximum_zoom_out(zoom as u32);
+            crate::gamecpp::global_objects::with_settings(|s| {
+                game.camera.maximum_zoom_out(s.maximum_zoom_out as u32);
+                game.camera_input.settings = ee_play::camera_input::Settings {
+                    sensitivity: s.mouse_sensitivity,
+                    side_scroll: s.side_scroll_speed,
+                    grab_scroll: s.grab_scroll_speed,
+                    ..Default::default()
+                };
+            });
             self.game = Some(game)
         }
         if self.paused != paused {
@@ -274,7 +281,7 @@ impl View {
         }
         let mut error = error;
         if let Some(game) = &mut self.game {
-            game.camera.size = [size.width, size.height];
+            game.camera.resize([size.width, size.height]);
             if let Some((response, models)) = state {
                 if let Err(problem) = game.receive(response, &models) {
                     error = Some(problem.to_owned());
@@ -294,7 +301,9 @@ impl View {
                 && self.match_forms.active.is_none()
             {
                 let dt = self.last.elapsed().as_secs_f32().min(0.1);
-                self.controls.move_camera(game, dt);
+                game.move_camera(dt);
+            } else {
+                game.camera_input.clear();
             }
             if let Some(ping) = &mut game.ping {
                 ping.remaining -= self.last.elapsed().as_secs_f32();

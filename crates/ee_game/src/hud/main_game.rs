@@ -134,24 +134,7 @@ pub(crate) fn next_hidden_mode(mode: HiddenUnits) -> (HiddenUnits, u32) {
     }
 }
 
-/// The camera's zoom mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ZoomMode {
-    Normal = 0,
-    Epic = 1,
-    Isometric = 2,
-}
-
-impl ZoomMode {
-    /// The camera's number. The game goes from any other to the first, as from the last.
-    pub fn from_number(number: u32) -> Self {
-        match number {
-            0 => Self::Normal,
-            1 => Self::Epic,
-            _ => Self::Isometric,
-        }
-    }
-}
+pub use ee_base::math::camera::ZoomMode;
 
 /// What the events read and do: the session, the world, the main game's form and the HUD's controls.
 pub trait MainGameHost {
@@ -394,11 +377,8 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
             h.follow_lead(sim_world);
         }
         MainGameEvent::Perspective => {
-            let (next, id) = match h.camera_mode(sim_world) {
-                ZoomMode::Normal => (ZoomMode::Epic, string_ids::IDS_EPIC_ZOOM_MODE),
-                ZoomMode::Epic => (ZoomMode::Isometric, string_ids::IDS_ISOMETRIC_ZOOM_MODE),
-                ZoomMode::Isometric => (ZoomMode::Normal, string_ids::IDS_NORMAL_ZOOM_MODE),
-            };
+            let next = h.camera_mode(sim_world).next();
+            let id = super::types::zoom_message(next);
             h.set_camera_mode(next, sim_world);
             let text = h.string(id, sim_world);
             h.save_zoom_style(sim_world);

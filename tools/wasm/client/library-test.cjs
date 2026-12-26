@@ -39,6 +39,8 @@ async function main(url) {
         const clock = (await iced.state(p)).ms;
         await p.keyboard.press("KeyH");
         await p.waitForSelector("#notice", {state:"hidden"});
+        await p.keyboard.press("F2");
+        await iced.match(p,"zoom_style","^1$");
         await p.keyboard.press("F4");
         await p.waitForSelector("#notice");
         assert.match(await p.textContent("#notice"), /^Saved/);
@@ -68,6 +70,7 @@ async function main(url) {
         await iced.click(p, "ok");
         await iced.paused(p);
         await iced.match(p, "selected.name", "Capitol");
+        await iced.match(p,"zoom_style","^1$");
         // Delete affects only the first unit. Shift+Delete kills the
         // remaining selection even with the first death animation on screen.
         const population = (await iced.state(p)).player.population[0];

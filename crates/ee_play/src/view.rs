@@ -1,6 +1,7 @@
 //! Local view state saved beside a simulation checkpoint. The simulation owns
 //! entities. Restore camera settings and saved IDs only after the first frame.
 use crate::game::Game;
+use ee_base::math::camera::ZoomMode;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -8,6 +9,8 @@ struct View {
     focus: [f32; 2],
     angle: f32,
     zoom: f32,
+    #[serde(default)]
+    zoom_style: u32,
     selected: Vec<u32>,
     groups: [Vec<u32>; 10],
     follow: Option<u32>,
@@ -21,6 +24,7 @@ impl Game {
             focus: [x, y],
             angle: self.camera.angle,
             zoom: self.camera.zoom,
+            zoom_style: self.camera.mode() as u32,
             selected: self.selected.clone(),
             groups: self.groups.clone(),
             follow: self.follow,
@@ -37,6 +41,7 @@ impl Game {
         let side = self.terrain.side as f32;
         if !view.focus.iter().all(|x| (0.0..=side).contains(x))
             || !(44. / 3.0..=210.0).contains(&view.zoom)
+            || view.zoom_style > ZoomMode::Isometric as u32
             || !view.angle.is_finite()
         {
             return false;
@@ -57,6 +62,7 @@ impl Game {
         self.follow = view.follow.filter(|id| self.selected.contains(id));
         self.show_health = view.health;
         self.camera.turn(view.angle - self.camera.angle);
+        self.camera.set_mode(ZoomMode::from_number(view.zoom_style));
         self.camera.set_zoom(view.zoom);
         self.camera.jump(&self.terrain, view.focus);
         self.dirty = true;
@@ -129,7 +135,8 @@ mod tests {
         start.follow = Some(77);
         start.camera.jump(&start.terrain, [2., 4.]);
         start.camera.turn(0.7);
-        start.camera.zoom = 119.;
+        start.camera.set_mode(ZoomMode::Epic);
+        start.camera.set_zoom(119.);
         start.show_health = true;
         let mut game = fixture();
         assert!(game.restore_view(&start.save_view()));
@@ -139,6 +146,7 @@ mod tests {
         assert_eq!(game.camera.focus, [2., 4., 0.5]);
         assert_eq!(game.camera.angle, start.camera.angle);
         assert_eq!(game.camera.zoom, 119.);
+        assert_eq!(game.camera.mode(), ZoomMode::Epic);
         assert!(game.show_health);
         assert!(game.orders.is_empty());
     }

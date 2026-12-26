@@ -8,14 +8,11 @@
 use super::camera_io::CameraIoHost;
 use ee_sim::world::game_hooks::SharedWorld;
 
+use ee_base::math::camera::CAMERA_FIELD_OF_VIEW;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture_record::Record;
 
 use crate::app::camera::{self, CameraSlot, CameraUpdate, EeAppCameraFields};
-
-/// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
-/// float as the C++ did).
-const CAMERA_FIELD_OF_VIEW: f32 = 0.017453292f32 * 30.0f32;
 
 // Neither the render model lookup nor the terrain query may retain the world borrow.
 enum Focus {

@@ -4,6 +4,7 @@
 
 pub mod assets;
 pub mod camera;
+pub mod camera_input;
 pub mod game;
 pub mod input;
 mod match_state;

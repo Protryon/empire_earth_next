@@ -11,7 +11,6 @@ const canvas = $("world"), overlay = $("hud");
 let hud, onHud = false, panelDirty = false;
 const front = $("front");
 const empty = new Uint8Array();
-const controls = new Set();
 let config, root, scenario, driver, worker, disposeDecoder, state, module, opening, run = 0;
 let busy = false, paused = false, saving = false, settled = false, needsHud = false;
 let lastTime = 0, debt = 0, hudTime = 0, shown = 0;
@@ -194,6 +193,11 @@ function notify(text, name = "", mine = false) {
     toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3000);
 }
 
+function cameraSettings() {
+    const {wasd, side_scroll, grab_scroll, mouse_sensitivity} = prefs.state;
+    driver?.camera_settings(prefs.zoom, wasd, side_scroll, grab_scroll, mouse_sensitivity);
+}
+
 function applyPreferences(settings, persist = false) {
     prefs = settings;
     const values = settings.state;
@@ -205,7 +209,7 @@ function applyPreferences(settings, persist = false) {
         remember("settings", JSON.stringify(values));
         if ((values.window_mode === 0) !== Boolean(document.fullscreenElement)) fullscreen();
         driver?.high(Boolean(values.texture_resolution));
-        driver?.zoom_limit(settings.zoom);
+        cameraSettings();
         if (state) {
             resize();
             panelDirty = true;
@@ -343,7 +347,6 @@ function shutdown(keepRoom = false) {
     disposeDecoder?.();
     driver?.free();
     driver = worker = disposeDecoder = opening = state = null;
-    controls.clear();
     paused = settled = busy = saving = false;
     pressed = dragFrom = null;
     debt = shown = 0;
@@ -466,7 +469,7 @@ async function begin(map, save, duel = false) {
         if (token !== run) { view.free(); return; }
         hud = panel;
         driver = view;
-        driver.zoom_limit(prefs.zoom);
+        cameraSettings();
         show();
     } catch (e) { if (token === run) failure(e); }
 }
@@ -509,16 +512,8 @@ function loop(time, token) {
             }
         }
         if (active) {
-            const pressed = (...keys) => keys.some(k => controls.has(k)) ? 1 : 0;
-            const x = pressed("ArrowRight", "KeyD") - pressed("ArrowLeft", "KeyA");
-            const y = pressed("ArrowDown", "KeyS") - pressed("ArrowUp", "KeyW");
-            const pan = elapsed * 0.65 * prefs.state.side_scroll / 200;
-            if (x || y) driver.pan(x * pan, y * pan);
+            driver.move_camera(elapsed / 1000);
             if (!paused) autosave();
-            const turn = pressed("KeyQ", "Backquote") - pressed("KeyE", "reverse");
-            if (turn) driver.rotate(turn * elapsed * 0.0016);
-            const zoom = pressed("BracketRight") - pressed("BracketLeft");
-            if (zoom) driver.zoom(canvas.clientWidth / 2, canvas.clientHeight / 2, zoom * elapsed * 0.006);
         }
         if (prefs.fps <= 0 || time - lastDraw >= 1000 / prefs.fps - 0.8) {
             if (driver.draw(Math.min(0.2, (time - lastDraw) / 1000))) shown++;
@@ -637,7 +632,7 @@ function frontAction(event) {
 }
 
 function showOverGame() {
-    controls.clear();
+    driver?.clear_keys();
     debt = 0;
     $("lobby").hidden = false;
     $("lobby").classList.add("in-game");
@@ -658,7 +653,7 @@ function tell(text, answer) { promptPlayer(text, false, answer); }
 function ask(text, yes) { promptPlayer(text, true, yes); }
 
 async function summary(token) {
-    controls.clear();
+    driver?.clear_keys();
     try {
         await frontEnd.prepareSummary();
         if (run !== token || !driver) return;
@@ -800,8 +795,7 @@ canvas.onpointermove = e => {
             const [oldX, oldY, before] = fingers();
             touches.set(e.pointerId, [x, y]);
             const [cx, cy, after] = fingers();
-            driver.pan(oldX - cx, oldY - cy);
-            if (before > 5 && after > 5) driver.zoom(cx, cy, Math.log(after / before) / 0.16);
+            driver.touch_move(cx, cy, oldX - cx, oldY - cy, before > 5 && after > 5 ? after / before : 1);
             panelDirty = true;
             return;
         }
@@ -819,8 +813,7 @@ canvas.onpointermove = e => {
     }
     hud.pointer(-1, -1, -1, false, 0);
     if (dragFrom) {
-        const grab = prefs.state.grab_scroll / 20;
-        driver.pan((dragFrom[0] - x) * grab, (dragFrom[1] - y) * grab);
+        driver.grab(dragFrom[0] - x, dragFrom[1] - y);
         dragFrom = [x, y];
     }
     driver.point(x, y);
@@ -865,11 +858,11 @@ canvas.onpointerleave = () => {
 canvas.addEventListener("wheel", e => {
     if (!state) return;
     e.preventDefault();
-    driver.zoom(...pointer(e, canvas), -Math.sign(e.deltaY) * prefs.state.mouse_sensitivity / 31);
+    driver.wheel(...pointer(e, canvas), -Math.sign(e.deltaY), e.shiftKey);
 }, { passive: false });
 
-const held = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "BracketLeft", "BracketRight"];
-const cameraKeys = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE"];
+// Suppress browser repeat only for keys claimed on the original press.
+const capturedKeys = new Set();
 window.addEventListener("keydown", e => {
     if (fileMode && !confirmAction && (e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat) {
         if (e.code === "KeyO" && !driver) {
@@ -881,21 +874,19 @@ window.addEventListener("keydown", e => {
         }
     }
     if (!state || settled || frontEnd?.running || e.target instanceof HTMLSelectElement) return;
-    const key = e.code, ctrl = e.ctrlKey || e.metaKey;
     if (e.key === "Shift" || e.key === "Control" || e.key === "Alt") hud.modifiers(modifiers(e));
-    if (!ctrl && !e.altKey && (held.includes(key) || (prefs.state.wasd && cameraKeys.includes(key)))) {
-        controls.add(key);
-    } else if (e.repeat) {
-        if (!controls.has(key) && key !== "Tab" && !/^Key[A-Z]$/.test(key)) return;
-    } else if (key === "Backquote" && !ctrl && !e.altKey) controls.add(e.shiftKey ? "reverse" : key);
-    else {
-        const update = hud.key(driver, key, modifiers(e), false, lobby.playing);
-        if (!update) return;
-        dispatchHud(update);
+    if (e.repeat) {
+        if (capturedKeys.has(e.code)) e.preventDefault();
+        return;
     }
+    const update = hud.key(driver, e.code, modifiers(e), false, lobby.playing);
+    if (!update) return;
+    capturedKeys.add(e.code);
+    dispatchHud(update);
     e.preventDefault();
 });
 window.addEventListener("keyup", e => {
+    capturedKeys.delete(e.code);
     if (state && !settled && !frontEnd.running) {
         const update = hud.key(driver, e.code, modifiers(e), true, lobby.playing);
         if (update) {
@@ -904,11 +895,10 @@ window.addEventListener("keyup", e => {
         }
     }
     if (state && !frontEnd.running && ["Shift","Control","Alt"].includes(e.key)) hud.modifiers(modifiers(e));
-    controls.delete(e.code);
-    if (e.code === "Backquote") controls.delete("reverse");
 });
 window.addEventListener("blur", () => {
-    controls.clear();
+    capturedKeys.clear();
+    driver?.clear_keys();
     touches.clear();
     cancelPointer();
 });
@@ -916,6 +906,7 @@ window.addEventListener("resize", resize);
 document.addEventListener("visibilitychange", () => {
     lastTime = performance.now();
     debt = 0;
-    controls.clear();
+    capturedKeys.clear();
+    driver?.clear_keys();
 });
 boot().catch(failure);

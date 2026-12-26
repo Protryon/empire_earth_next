@@ -7,6 +7,7 @@
 //!
 //! The update runs in the simulation tick, so its `f32` operations keep their order (RUST_PLAN 2.1).
 
+use ee_base::math::camera::{ZOOM_DISTANCE, ZOOM_HEIGHT};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeQuaternion, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
@@ -19,9 +20,7 @@ use ee_sim::ids::SavedUnitId;
 const NO_X: f32 = -10000.0;
 #[allow(clippy::approx_constant)] // the original's .rdata value
 const DEFAULT_YAW: f32 = 0.7853982;
-const ZOOM_HEIGHT: f32 = 0.1;
 const ZOOM_HEIGHT_FREE: f32 = 0.0;
-const ZOOM_DISTANCE: f32 = -20.5;
 const ZOOM_DISTANCE_FREE: f32 = -42.0;
 const FOLLOW_RISE: f32 = -0.1;
 const UPDATE_ZOOM: f32 = -1.1;

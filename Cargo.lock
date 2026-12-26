@@ -1575,6 +1575,7 @@ name = "ee_play"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "ee_base",
  "ee_hud",
  "ee_web_api",
  "serde",
