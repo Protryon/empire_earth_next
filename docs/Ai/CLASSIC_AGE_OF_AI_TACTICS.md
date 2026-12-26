@@ -38,6 +38,9 @@ against the current player before changing those switches.
    [standing reinforcements](CLASSIC_STANDING_FORCE.md). Protect the
    minimum line, artillery, builder and citizen budgets. Test the same
    budget on a fixed archer order as a control.
+   In the [early tower tests](CLASSIC_SAMPSONS.md), adding five more
+   Sampsons in place of macemen cost 350, increased casualties and
+   left more barracks standing against a single guarded tower.
 2. **Compare the approaches to two targets.** The port's
    [army](../../data/ai/ageofai/army.lua) uses both visible danger and
    places where the army took more damage than it dealt. Upstream

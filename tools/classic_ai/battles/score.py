@@ -9,7 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from scenarios import Battle, BARRACKS, BUILDINGS, EARLY, GUNS, TOWERS, WALLS, WINGS, cost, matchup, objects, WEAPONS
+from scenarios import Battle, BARRACKS, BUILDINGS, COPPER, EARLY, GUNS, TOWERS, WALLS, WINGS, cost, matchup, objects, WEAPONS
 import counter_orders
 
 
@@ -50,6 +50,21 @@ def max_hp(name, epoch):
     if name == BARRACKS:
         return hp + (hp//2) * ((epoch >= 4) + (epoch >= 8))
     return hp
+
+
+def crew_start(battle, seat, data):
+    """Check current HP, reported maximum and attack separately for the early fixtures."""
+    current, maximum, attack = (int(data[k]) for k in ("hp", "max", "attack"))
+    if battle.epoch in (2, 3) and set(battle.attack).intersection(COPPER):
+        # economy.civ occupies seat 1 and Germany occupies seat 2.
+        # All German Bronze workers spawn with one HP above the
+        # reported limit. Do not accept a tolerance for any other unit.
+        profile = {(2, 1): (65, 65, 5), (2, 2): (84, 84, 5),
+                   (3, 1): (110, 110, 8), (3, 2): (130, 129, 8)}
+        require((current, maximum, attack) == profile[battle.epoch, seat], "unexpected early repair crew")
+    else:
+        require(current == maximum, "unexpected starting health")
+    return current
 
 
 def heartbeat(total, parts, seat, roster, dead, epoch, crew_hp=None):
@@ -96,6 +111,7 @@ def trace(lines, battle, engine, end):
     riders, moves, receipt = {}, {}, None
     repair_order = None
     crew_stats = None
+    crew_hp = None
     first_order, contact, unrelated = None, None, []
     for raw in lines:
         line = raw.removeprefix("debugstring ").partition(" |")[0].rstrip()
@@ -141,6 +157,7 @@ def trace(lines, battle, engine, end):
                 base = objects()[name]
                 stats = int(data["max"]), int(data["attack"])
                 expected = max_hp(name, battle.epoch), int(base["mAttack"])
+                starting_hp = stats[0]
                 if name == "citizen":
                     # The civilization and starting age have already
                     # upgraded these workers. Compare their exact stats
@@ -149,7 +166,8 @@ def trace(lines, battle, engine, end):
                             "invalid repair worker")
                     crew_stats = crew_stats or stats
                     expected = crew_stats
-                require(int(data["hp"]) == stats[0] and stats == expected and
+                    crew_hp = starting_hp = crew_start(battle, seat, data)
+                require(int(data["hp"]) == starting_hp and stats == expected and
                         int(data["range"]) == round(100*float(base["mRange"])), "unexpected health, attack or range")
                 roster[i] = (seat, name, int(data["x"]), int(data["y"]))
             elif tag == "battle.go":
@@ -285,7 +303,7 @@ def trace(lines, battle, engine, end):
             live_before[key].update(roster.keys()-existing)
     require(len(pulses) == 2 and all(0 <= end-t < 6500 for t in pulses.values()), "missing final pulse")
     sample = [(key[0], heartbeat(count, items, key[1], roster, live_before[key], battle.epoch,
-                                crew_stats[0] if crew_stats else None))
+                                crew_hp))
               for key, (count, items) in chunks.items()]
     require(checks and 0 <= checks[0][0] < 1000 and 0 <= end-checks[-1][0] < 11000, "incomplete hash trace")
     # The death record retains the last hostile attacker or zero. A

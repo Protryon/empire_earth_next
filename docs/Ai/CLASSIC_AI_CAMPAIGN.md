@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Check the size of an escort when an early attack meets a tower.
+In [672 battles with early armies](CLASSIC_SAMPSONS.md), six soldiers
+including two Sampsons cleared a lone tower 12 times out of 12.
+Four guards stopped them every time. Twelve soldiers including two
+Sampsons took the guarded tower and rear barracks every time.
+
 Classic now [checks the worker's last accepted job](CLASSIC_TREE_JOBS.md)
 before counting a death against a tree. Five workers in game five had
 already started repairs when they came under fire. A worker attacked

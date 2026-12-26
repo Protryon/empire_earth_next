@@ -40,7 +40,8 @@ TREBUCHET = "gun_siege06_trebuchet"
 BASILISK = "gun_siege07_basilisk_cannon"
 SERPENTINE = "gun_siege09_serpentine_cannon"
 GUNS = (GUN, TREBUCHET, BASILISK, SERPENTINE)
-TOWERS = (TOWER, "b_guard_tower_middle", "b_guard_tower_imperial")
+EARLY_TOWERS = ("b_guard_tower_paleo", "b_guard_tower_copper")
+TOWERS = (TOWER, "b_guard_tower_middle", "b_guard_tower_imperial", *EARLY_TOWERS)
 WALLS = (WALL, "b_wall_middle", "b_wall_imperial")
 KNIGHT = "cav06_knight"
 ROYAL = "cav07_royal_cuirassier_sword"
@@ -53,7 +54,8 @@ BUILDINGS = (*TOWERS, *WALLS, BARRACKS)
 COLUMN_TROOPS = (ELEPHANT, "arch04_chariot_archer", "arch05_cross_bow", "arch06_cavalry_archer", "cav05_persian_cavalry",
                  "gun_spear04_stone_thrower", "gun_spear06_balistae", "inf05_viking", "inf06_longsword",
                  "siege06_heavy_ram", "cav04_war_elephant")
-TROOPS = (*COLUMN_TROOPS, *FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
+COPPER = ("inf02_sampson", "inf02_spearman", "inf03_maceman")
+TROOPS = (*COPPER, *COLUMN_TROOPS, *FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
           LONGBOW, ARQUEBUS, MUSKETEER)
 WEAPONS = (*TROOPS, *BUILDINGS)
 EPOCHS = ("prehistoric_age", "stone_age", "copper_age", "bronze_age", "dark_age",
@@ -220,11 +222,12 @@ class Battle:
 
     @property
     def minimum_epoch(self):
-        return max(3, max(EPOCHS.index(objects()[u]["mEpoch"]) for u in set(self.attack+self.defense)))
+        return max(2, max(EPOCHS.index(objects()[u]["mEpoch"]) for u in set(self.attack+self.defense)))
 
     @property
     def epoch(self):
-        return self.start_epoch if self.start_epoch is not None else self.minimum_epoch
+        # Preserve the original Bronze start on older replays with early units.
+        return self.start_epoch if self.start_epoch is not None else max(3, self.minimum_epoch)
 
     def record(self):
         # Keep the exact case and script token for earlier replays.

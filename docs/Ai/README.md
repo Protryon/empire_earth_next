@@ -47,6 +47,7 @@ to its own [result tables](results/).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Which tactics from the Age of AI port and upstream could help Classic?](CLASSIC_AGE_OF_AI_TACTICS.md)
 * [Choose a town reserve against scouted siege escorts at a fixed price](CLASSIC_RESERVE_CHOICE.md).
+* [When should Sampsons and their escort stay under tower fire?](CLASSIC_SAMPSONS.md)
 * [When should archers fight from behind a wall?](CLASSIC_WALL_POSTS.md)
 * [When should a raid reinforce a siege?](CLASSIC_RAID_REINFORCEMENTS.md)
 * [Is a wall a good destination for siege?](CLASSIC_WALL_OBJECTIVES.md)
