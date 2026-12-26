@@ -4286,6 +4286,19 @@ local function note_deaths(view, memory, events)
             local by = e.attacker ~= nil and ai.unit(e.attacker) or nil
             if by ~= nil and by.player ~= nil and by.player ~= memory.me then
                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)
+                -- Remember a fight near a completed granary. A tower can
+                -- cover a later raid once the builders have a safe route.
+                if u and view.era and view.era >= ERA.copper and (e.damage or 0) > 0
+                    and by.player > 0 and not (memory.allies and memory.allies[by.player])
+                    and not (memory.t.deathmatch or memory.t.island or memory.t.planets) then
+                    for _, id in ipairs(R.of_type(C.granary)) do
+                        local granary = R.unit(id)
+                        if granary and granary.built and d2(u.x, u.y, granary.x, granary.y) <= GUARD_RADIUS^2 then
+                            a.field_alarm = a.field_alarm or {}
+                            a.field_alarm[id] = view.time + 15 * 60000
+                        end
+                    end
+                end
                 if u and by.armed and (TAC.SIEGE[u.type] or by.category == "building") then
                     view.guard_hits = view.guard_hits or {}
                     view.guard_hits[e.unit] = e.attacker
@@ -4319,6 +4332,11 @@ local function note_deaths(view, memory, events)
     end
     -- old hits go
     if view.time % 60000 < 1000 then
+        if a.field_alarm then
+            for _, id in ipairs(ai.keys(a.field_alarm)) do
+                if view.time >= a.field_alarm[id] then a.field_alarm[id] = nil end
+            end
+        end
         for _, id in ipairs(ai.keys(a.hits)) do
             if view.time - a.hits[id].t > 60000 then
                 a.hits[id] = nil
