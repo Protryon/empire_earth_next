@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+The [Age of AI review](CLASSIC_AGE_OF_AI_TACTICS.md) suggests buying
+reinforcements for the next fight. In [560 new battles](CLASSIC_RESERVE_CHOICE.md),
+the strongest evidence against recorded Classic attacks came in Dark
+Age (+400 resources mean, +210 median in 22 settings). Bronze needs
+a separate check. Seeing the first rank and one gun was enough for
+a useful estimate. The live test must still establish what the town
+can see, pay for and deploy in time.
+
 Classic now considers a [tower beside a working granary](CLASSIC_FIELD_TOWERS.md)
 after a nearby attack if a pending tower has no other site. On four
 draws of the game five opening, nearby citizen deaths fell from
