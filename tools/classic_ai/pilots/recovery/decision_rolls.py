@@ -13,6 +13,7 @@ rolls = recruit.m
 cf = rolls.cf
 HOOKS = {"train": ("units.lua", recruit.LINE),
          "standing": ("units.lua", "local function standing(view, memory, um, room, workers)\n"),
+         "departure": ("army.lua", "local function update_groups(view, memory)\n"),
          "development": ("civ.lua", "function M.update(view, memory)\n"),
          "allocation": ("econ.lua", "function M.update(view, memory)\n"),
          "demand": ("econ.lua", "local function split_by_demand(view, memory)\n"),
@@ -299,19 +300,29 @@ def first_change(actual, template, start, *, runs=None, original=None):
     raise ValueError(f"did not repeat the same first order, expected {expected}, got {observed}")
 
 
-def measure(root, seed, seat, time, a, b, counts, seconds=9000):
+def load_pairs(root, seed, seat, time, a, b, counts, seconds=9000, *, decision=None):
+    """Require matching histories, effective modules and draw sequences for both policies."""
     seen, history = {}, {}
-    screen = event(b) == HOOKS["screen"]
-    phase = "-" if screen else "next"
+    hook = event(b) if decision is None else HOOKS[decision]
+    phase = "-" if hook == HOOKS["screen"] else "next"
     marker = f"EE-AI {time} p{seat} {phase} next.print classic_lua {TAG} draws="
     records = {n: [] for n in counts}
-    for policy, original, arm, n, data, modules in plan(root, seed, seat, time, a, b, counts, seconds):
+    for policy, original, arm, n, data, modules in plan(
+            root, seed, seat, time, a, b, counts, seconds, decision=decision):
         run = cf.audit.load(root, seed, arm, tuple(k for k in data if k != "main.lua"),
                             0, seen, keep_openings=True, from_start=True)
         if run.seat != seat or run.seconds != seconds or cf.audit.verified_modules(run.path/"scripts", seat) != modules:
             raise ValueError(f"incorrect pilot in {run.path}")
         values = rolls.check_prefix(run.path, original, time, n, history, TAG, marker)
         records[n].append((policy, run, values))
+    if any(len(pair) != 2 or pair[0][2] != pair[1][2] for pair in records.values()):
+        raise ValueError("unmatched draw sequences")
+    return records
+
+
+def measure(root, seed, seat, time, a, b, counts, seconds=9000):
+    screen = event(b) == HOOKS["screen"]
+    records = load_pairs(root, seed, seat, time, a, b, counts, seconds)
     for n in counts:
         bundle = records[n]
         runs = [r for _, r, _ in bundle]
