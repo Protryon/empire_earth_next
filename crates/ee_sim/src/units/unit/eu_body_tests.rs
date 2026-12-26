@@ -209,7 +209,7 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
         let mut w = world.borrow_mut();
         let mut player = Box::new(crate::world::Player::new());
         // Transfer the unit's only existing reference into the loaded list.
-        player.lists.get_or_insert_with(Default::default).off_map_add(&mut Vec::new(), unit, 3, 4, 5);
+        player.lists.get_or_insert_with(Default::default).off_map_add(&mut Vec::new(), unit, [3, 4], 5);
         w.register_unplaced_player(player)
     };
     let mut owner = MoveOwner { world: &world, edits: 0 };

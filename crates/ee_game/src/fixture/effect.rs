@@ -96,13 +96,10 @@ pub(super) fn run_unit(line: &[u8], owner: &crate::sim_world::WorldCell, sim_wor
     let class = sim_world.unit_classes().handle_at(row);
     let (Some(player), Some(class)) = (player, class) else { return "unit-unknown" };
     let tile = (x as i64 / 100, y as i64 / 100);
-    let id = if percent < 100 {
-        unit_sweep::create_partly_built(owner, class, player, tile, percent, sim_world)
-    } else {
-        unit_sweep::create_finished(owner, class, player, tile, sim_world)
-    };
+    let created = unit_sweep::create_for_fixture(owner, class, player, tile, percent, sim_world);
+    let id = created.map_or(0, ee_sim::ids::SavedUnitId::raw);
     host::stderr(&format!("TEST UI unit {object} id {id}\n"));
-    if id != 0 {
+    if created.is_some() {
         "unit-made"
     } else {
         "unit-refused"

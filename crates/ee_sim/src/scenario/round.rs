@@ -950,6 +950,7 @@ impl<'w> EeScenarioRoundHost<'w> {
 mod tests {
     use super::*;
     use crate::ids::UnitHandle;
+    use crate::scenario::trigger_members::TriggerEffect;
 
     #[test]
     fn trigger_difficulty_belongs_to_the_update() {
@@ -1160,9 +1161,9 @@ mod tests {
         c.has_trigger_fired = true;
         c.is_trigger_on = false;
         c.trigger = 0;
-        store.trigger_entries(first).set_effect(0, 2, 0);
+        store.trigger_entries(first).set_effect(0, TriggerEffect { delay: 2, effect: 0 });
         store.trigger_entries(second).set_condition(0, false, 1);
-        store.trigger_entries(second).set_effect(0, 0, 1);
+        store.trigger_entries(second).set_effect(0, TriggerEffect { delay: 0, effect: 1 });
         let m = store.manager_mut(manager).unwrap();
         m.lists.list_mut(Triggers).extend([first, second]);
         m.lists.list_mut(Conditions).extend([always, fired]);
@@ -1321,7 +1322,7 @@ mod tests {
             let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields;
             assert!(!fields.has_fired);
             fields.is_in_cinematic = true;
-            store.trigger_entries(trigger).set_effect(0, 9, 7);
+            store.trigger_entries(trigger).set_effect(0, TriggerEffect { delay: 9, effect: 7 });
         });
         schedule.pending.as_mut().unwrap().check.answer(true);
         let (work, record) = owner.update(|world| host.resume(world, &mut schedule));

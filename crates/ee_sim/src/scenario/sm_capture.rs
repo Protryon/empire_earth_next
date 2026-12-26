@@ -9,10 +9,13 @@
 //! C++ did).
 
 use super::condition::PlayerCapture;
+use super::effect_types::AttributeChange;
+use super::player::SetAttribute;
 use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::ClassId;
 use crate::ids::PlayerId;
+use crate::ids::SavedUnitId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId, UnitHandle};
 use crate::save_versions::SaveVersion;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -856,22 +859,19 @@ pub(super) fn round_in(
 }
 
 /// SMPA: a Set Player Attribute (`player` an index into `players`).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn player_attribute<W: CaptureWorld>(
     w: &mut W,
     player: PlayerId,
-    attribute: u32,
-    mode: i32,
-    amount: i32,
+    request: SetAttribute,
     seed: u32,
     version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     let mut r = R::new(w, b"SMPA");
     r.i32(player.raw().into());
-    r.u32(attribute);
-    r.i32(mode);
-    r.i32(amount);
+    r.u32(request.attribute);
+    r.i32(request.mode);
+    r.i32(request.amount);
     r.u32(seed);
     let now = r.seed(sim_world);
     r.u32(now);
@@ -942,36 +942,58 @@ pub(super) fn placement<W: CaptureWorld>(
 
 /// SMCU stores either the surviving unit or the affected player's class.
 /// Class fields are resolved alongside the player and class ID.
-pub enum ChangeTarget<'a> {
-    Unit(Option<crate::world::unit::UnitKey>),
-    Class { player: Option<PlayerId>, upgrade: Option<&'a EeUnitsUnitClassUpgradeFields> },
+#[derive(Clone, Copy)]
+pub(super) enum ChangeTarget<'a> {
+    Unit { saved: Option<SavedUnitId>, maximum: u32, random: bool },
+    Class { player: Option<PlayerId>, unit_type: Option<ClassId>, upgrade: Option<&'a EeUnitsUnitClassUpgradeFields> },
 }
+
+impl ChangeTarget<'_> {
+    /// SMCU has a common two-word prefix after the selector. The
+    /// remaining five words have different meanings for units and classes.
+    fn write_arguments(self, r: &mut Record, change: AttributeChange) {
+        r.i32(i32::from(matches!(self, Self::Class { .. })));
+        r.u32(change.attribute);
+        r.i32(i32::from(change.percent));
+        match self {
+            Self::Unit { saved, maximum, random } => {
+                r.i32(SavedUnitId::to_record(saved));
+                r.i32(change.amount);
+                r.u32(maximum);
+                r.i32(i32::from(random));
+                r.i32(change.mode);
+            }
+            Self::Class { player, unit_type, .. } => {
+                r.i32(player.map_or(-1, |player| player.raw().into()));
+                r.i32(unit_type.map_or(-1, |ty| ty.raw() as i32));
+                r.i32(change.amount);
+                r.i32(change.mode);
+                r.i32(0);
+            }
+        }
+    }
+}
+
 pub(super) fn unit_change<W: CaptureWorld>(
     w: &mut W,
     target: ChangeTarget<'_>,
-    args: &[i32; 7],
+    change: AttributeChange,
     seed: u32,
     version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     let mut r = R::new(w, b"SMCU");
-    r.i32(match target {
-        ChangeTarget::Unit(_) => 0,
-        ChangeTarget::Class { .. } => 1,
-    });
-    for a in args {
-        r.i32(*a);
-    }
+    target.write_arguments(&mut r.r, change);
     r.u32(seed);
     let now = r.seed(sim_world);
     r.u32(now);
     let unit = match target {
-        ChangeTarget::Unit(None) => {
+        ChangeTarget::Unit { saved: None, .. } => {
             r.u32(0);
             None
         }
-        ChangeTarget::Unit(key) => key,
-        ChangeTarget::Class { player, upgrade } => {
+        ChangeTarget::Unit { saved: Some(id), .. } => Some(crate::world::unit::UnitKey::PlayerBucket(id.raw())),
+        ChangeTarget::Class { player, upgrade, .. } => {
             class_change(&mut r.r, player, upgrade);
             None
         }
@@ -987,7 +1009,10 @@ pub(super) fn unit_change<W: CaptureWorld>(
                     let target = key.resolve(archive.world);
                     archive.record.u32(u32::from(target.is_some()));
                     if let Some((_, part)) = target {
-                        let identity = UnitIdentity { handle: part.key(), id: part.rts.unit_id as i32 };
+                        let identity = UnitIdentity {
+                            handle: part.key(),
+                            saved: SavedUnitId::from_record(part.rts.unit_id as i32),
+                        };
                         change_fields(archive.record, archive.world, identity);
                     }
                 }
@@ -1002,7 +1027,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
 }
 
 fn change_fields(r: &mut Record, world: &crate::World, identity: UnitIdentity) {
-    r.u32(identity.id as u32);
+    r.i32(SavedUnitId::to_record(identity.saved));
     let state = checked_unit(r, world, identity.handle);
     r.i32(state.hp);
     r.i32(state.amount);

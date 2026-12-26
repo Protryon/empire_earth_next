@@ -23,7 +23,7 @@ impl goal_obj::GoalMutation for StartNavalSearch {
         let worker = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
         let computer = worker.player_in(world).is_some_and(|p| p.has_computer_player());
         if let Some(action) = NavalAction::immediate(resource, kind, computer, || {
-            let range = crate::units::physics::lrintf(unit_line_of_sight(&worker) * 5.);
+            let range = ee_base::math::um::indefinite::lrintf(unit_line_of_sight(&worker) * 5.);
             (target.resource_type(), range)
         }) {
             return Break(action);

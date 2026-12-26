@@ -4,6 +4,7 @@
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 use ee_data::unit_roles::Role;
@@ -35,7 +36,7 @@ pub(crate) struct Fake {
     pub epoch: i32,
     pub threats: BTreeSet<Tile>,
     pub corner_queries: usize,
-    pub effects: BTreeSet<(i32, i32, i32)>,
+    pub effects: Vec<(EEAreaEffectKind, Tile)>,
     pub centers: Vec<(Vec<u32>, u32, bool)>,
     pub draws: Vec<i32>,
     pub random_value: i32,
@@ -60,7 +61,7 @@ impl Default for Fake {
             epoch: 1,
             threats: BTreeSet::new(),
             corner_queries: 0,
-            effects: BTreeSet::new(),
+            effects: Vec::new(),
             centers: Vec::new(),
             draws: Vec::new(),
             random_value: 0,
@@ -171,7 +172,6 @@ impl PlaceHost for Fake {
             .collect()
     }
     fn units_of_type(&mut self, unit_type: ClassId, _player: PlayerId, units: &mut Vec<UnitHandle>) {
-        units.clear();
         for &u in &self.own {
             if self.units[u.fixture_tag() - 1].unit_type == unit_type {
                 units.push(u);
@@ -317,9 +317,9 @@ impl PlaceHost for Fake {
             Some(t)
         })
     }
-    fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
+    fn corner_tiles(&mut self, t: Tile, size: i32) -> [Tile; 4] {
         self.corner_queries += 1;
-        corner_tiles_all(t[0], t[1], size)
+        corner_tiles_all(t, size)
     }
     fn site_safety(&mut self, t: Tile, strict_class: Option<ClassId>, access: SiteAccess<'_>) -> SiteSafety {
         match access {
@@ -351,13 +351,18 @@ impl PlaceHost for Fake {
         order.sort_by_key(|&i| keys[i]);
         order
     }
-    fn has_area_effect(&mut self, kind: i32, site: super::place_host::AreaSite, _player: PlayerId) -> bool {
+    fn has_area_effect(
+        &mut self,
+        kind: EEAreaEffectKind,
+        site: super::place_host::AreaSite,
+        _player: PlayerId,
+    ) -> bool {
         use super::place_host::AreaSite;
         let (tile, size) = match site {
             AreaSite::Unit(u) => (self.unit(u).tile, 1),
             AreaSite::Footprint(class, t) => (t, self.building(class).size.unwrap_or_default()),
         };
-        super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, x, y)))
+        super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, [x, y])))
     }
     fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing {
         let anchor = anchor.map(|a| (self.unit_continent(a), self.unit(a).tile));
@@ -413,14 +418,30 @@ fn epoch_classes() {
 }
 
 #[test]
+fn square_ring_keeps_side_and_corner_order_at_the_map_edge() {
+    assert_eq!(
+        square_block_ring_all([0, 2], 2),
+        [[-1, 2], [2, 2], [-1, 3], [2, 3], [0, 1], [0, 4], [1, 1], [1, 4], [-1, 1], [-1, 4], [2, 1], [2, 4],]
+    );
+    assert_eq!(square_block_ring_all([3, 1], 0), [[2, 0], [2, 1], [3, 0], [3, 1]]);
+    assert_eq!(square_block_ring_all([3, 1], -1), [[2, 0]; 4]);
+}
+
+#[test]
+fn corner_offsets_wrap_at_signed_limits() {
+    let (lo, hi) = (i32::MIN, i32::MAX);
+    assert_eq!(corner_tiles_all([lo, hi], 1), [[hi, hi - 1], [hi, lo], [lo + 1, hi - 1], [lo + 1, lo]]);
+}
+
+#[test]
 fn tile_math() {
     assert_eq!(distance_squared([1, 2], [4, 6]), 25);
     assert_eq!(distance_to([0, 0], [3, 4]), 5);
     assert_eq!(distance_to([0, 0], [1, 1]), 1);
     assert!(within([0, 0], [3, 4], 25.0) && !within([0, 0], [3, 4], 24.9));
     // the block ring: the sides per row and column, then the corners
-    assert_eq!(square_block_ring_all(5, 5, 1), vec![[4, 5], [6, 5], [5, 4], [5, 6], [4, 4], [4, 6], [6, 4], [6, 6]]);
-    assert_eq!(corner_tiles_all(5, 5, 2), vec![[4, 4], [4, 7], [7, 4], [7, 7]]);
+    assert_eq!(square_block_ring_all([5, 5], 1), vec![[4, 5], [6, 5], [5, 4], [5, 6], [4, 4], [4, 6], [6, 4], [6, 6]]);
+    assert_eq!(corner_tiles_all([5, 5], 2), [[4, 4], [4, 7], [7, 4], [7, 7]]);
     let mut r = Rect::point([3, 4]);
     r.extend([9, 1]);
     assert_eq!(r.center(), [6, 2]);

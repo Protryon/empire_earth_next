@@ -1,7 +1,8 @@
 //! cheats.rs over a mock host: the table, the parse, the list and the dispatch.
 
-use crate::app::cheats::{CheatAction, CheatHost, CheatPlan, EeAppCheats};
+use crate::app::cheats::{CheatAction, CheatCall, CheatHost, CheatPlan, EeAppCheats};
 use crate::game_ids::ResourceType;
+use crate::ids::PlayerId;
 
 #[derive(Default)]
 struct Mock {
@@ -100,7 +101,10 @@ fn the_list_has_six_lines_of_five_slots() {
 #[test]
 fn the_dispatch_checks_the_player_and_runs_each_cheat() {
     use CheatAction::*;
-    let plan = |code, player, parameter| CheatPlan::decode(code, player, parameter, true, 3).map(CheatPlan::into_parts);
+    let plan = |code, player, parameter| {
+        CheatPlan::decode(CheatCall { code, player: PlayerId::new(player)?, parameter }, true, 3)
+            .map(CheatPlan::into_parts)
+    };
     assert_eq!(plan(5, 1, 0), Some((1, vec![AddResource(ResourceType::GOLD, 1000)], false)));
     assert_eq!(plan(5, 3, 0), None);
     assert_eq!(plan(0xc, 2, 4), Some((2, vec![AdvanceEpoch(3)], false)));
@@ -125,5 +129,22 @@ fn the_dispatch_checks_the_player_and_runs_each_cheat() {
     assert_eq!(plan(0x1a, 1, 0), Some((1, vec![EndGame { win: false }], false)));
     assert_eq!(plan(99, 1, 0), None);
     assert_eq!(plan(0x17, 1, 0), Some((1, vec![], true)));
-    assert!(CheatPlan::decode(5, 1, 0, false, 3).is_none());
+    assert!(
+        CheatPlan::decode(CheatCall { code: 5, player: PlayerId::new(1).unwrap(), parameter: 0 }, false, 3).is_none()
+    );
+}
+
+#[test]
+fn kill_uses_the_parameter_and_prefers_a_direct_slot_on_large_maps() {
+    let kill = |parameter, count| {
+        CheatPlan::decode(CheatCall { code: 1, player: PlayerId::new(16).unwrap(), parameter }, true, count)
+            .map(CheatPlan::into_parts)
+    };
+    assert_eq!(kill(12, 3), Some((2, vec![CheatAction::Kill { all: false }], false)));
+    assert_eq!(kill(12, 13), Some((12, vec![CheatAction::Kill { all: true }], false)));
+    assert_eq!(kill(26, 17), Some((16, vec![CheatAction::Kill { all: false }], false)));
+    for invalid in [-1, i32::MIN, 4, 9, 13, 256, i32::MAX] {
+        assert_eq!(kill(invalid, 3), None);
+    }
+    assert_eq!(kill(17, 18), None);
 }

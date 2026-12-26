@@ -2,6 +2,7 @@
 //! float helpers the UI arithmetic goes through.
 
 pub use crate::math::types::GeRectangle as UiRect;
+pub use crate::math::um::{floor as um_floor, floor_unsigned as um_floor_unsigned, lrintf as float_to_long};
 
 const _: () = assert!(core::mem::size_of::<UiRect>() == 0x10);
 
@@ -39,48 +40,6 @@ impl UiRect {
         self.left = um_floor(self.left + 0.5) as f32;
         self.right = um_floor(self.right + 0.5) as f32;
         self.bottom = um_floor(self.bottom + 0.5) as f32;
-    }
-}
-
-/// `UMFloatToLong`: `lrintf` (round to nearest, ties to even) into a C `long`, with the C runtime's answer for NaN and
-/// values out of range, which differs per system (Rust's `as` saturates, which only arm64 does):
-/// - Windows (the UCRT, measured from the clang-cl build): inside [-2^31, 2^31] the `cvtss2si` result (2^31 itself
-///   gives `LONG_MIN`), anything else and NaN give 0;
-/// - x86-64 glibc: `cvtss2si` on 64 bits, the "integer indefinite" `LONG_MIN` out of range and for NaN;
-/// - arm64: `fcvtns`, saturating, NaN 0.
-#[inline]
-pub fn float_to_long(value: f32) -> i32 {
-    if (-2_147_483_648.0..=2_147_483_648.0).contains(&value) {
-        let rounded = crate::math::um::rint(value);
-        if rounded < 2_147_483_648.0 {
-            rounded as i32
-        } else {
-            i32::MIN
-        }
-    } else {
-        0
-    }
-}
-
-/// `UMFloor`: round to nearest, then one less when that is above the input (compared as a float).
-#[inline]
-pub fn um_floor(value: f32) -> i32 {
-    let r = float_to_long(value);
-    if (r as f32) > value {
-        r.wrapping_sub(1) // -fwrapv
-    } else {
-        r
-    }
-}
-
-/// `UMFloorUnsigned`: as [`um_floor`], on the `unsigned long` the rounding gives.
-#[inline]
-pub fn um_floor_unsigned(value: f32) -> u32 {
-    let r = float_to_long(value) as u32;
-    if (r as f32) > value {
-        r.wrapping_sub(1)
-    } else {
-        r
     }
 }
 

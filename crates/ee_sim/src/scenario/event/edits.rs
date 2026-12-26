@@ -132,7 +132,7 @@ pub trait EvHost: EventEffects {
     /// EVUN: the walk's record (`UnitSteps::commit`).
     fn unit_walk(&mut self, record: WalkRecord);
     /// EVHP (`capture_rescale`).
-    fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32);
+    fn rescale(&mut self, unit: SavedUnitId, value: RescaledValue);
     /// `ee_units_uu_player_units_of_type(unit_type, index)` into an empty list.
     fn units_of_type(&mut self, unit_type: ClassId, index: i32, sim_world: &crate::World) -> Vec<UnitHandle>;
 }

@@ -291,13 +291,15 @@ impl World {
             }
             if let Some(hunt) = hunt {
                 let v = hunt.victim;
-                if let Some(food) = hunt.remaining(
-                    hit.before,
-                    self.hit_points(v),
-                    self.category(v),
-                    ResourceType::from_saved(self.resource_type(sim_world, v)),
-                    self.resource_amount(v),
-                ) {
+                let record = EeCombatStoredUnit {
+                    object: v,
+                    hit_points: self.hit_points(v),
+                    category: self.category(v),
+                    resource_type: ResourceType::from_saved(self.resource_type(sim_world, v)),
+                    resource_amount: self.resource_amount(v),
+                    ..Default::default()
+                };
+                if let Some(food) = hunt.remaining(hit.before, &record) {
                     self.log.push((Event::Food, v, None, food));
                 }
             }
@@ -681,6 +683,17 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     world.units_mut().get_mut(key).unwrap().unit.resource_amount = 149;
     hit.settle_in(&mut world, Some(source_key), Some(Hunt { splash: true, ..hunt }));
     assert_eq!(world.units().get(key).unwrap().unit.resource_amount, 38);
+
+    // A reaction may change the animal's resource or replace the direct
+    // target. A hunt checks the animal's new state in either case.
+    world.units_mut().get_mut(key).unwrap().unit.resource_type = ResourceType::WOOD;
+    world.units_mut().get_mut(key).unwrap().unit.resource_amount = 149;
+    hit.settle_in(&mut world, Some(source_key), Some(hunt));
+    assert_eq!(world.units().get(key).unwrap().unit.resource_amount, 149);
+    world.units_mut().get_mut(key).unwrap().unit.resource_type = ResourceType::FOOD;
+    let separate = Hit { target: Some(source), ..hit };
+    separate.settle_in(&mut world, None, Some(hunt));
+    assert_eq!(world.units().get(key).unwrap().unit.resource_amount, 37);
 
     // A reaction may remove the attacker. The animal still yields food.
     world.units_mut().remove(source_key);

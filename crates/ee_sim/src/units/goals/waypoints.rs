@@ -12,6 +12,7 @@ use crate::units::{
     rust_goal::GoalAction,
     step::UnitStep,
 };
+pub use ee_base::math::um::ceil as um_ceil;
 use std::collections::VecDeque;
 
 use ee_base::math::um;
@@ -34,16 +35,6 @@ pub struct EeUnitsWaypoints {
 }
 
 const PATH_SPEED_SCALE: f32 = 5.0;
-
-/// `UMCeil`: rounds to nearest, then up when that went down.
-pub fn um_ceil(v: f32) -> i32 {
-    let r = um::lrintf(v);
-    if (r as f32) < v {
-        r.wrapping_add(1)
-    } else {
-        r
-    }
-}
 
 /// `ShouldMoveToNextAutoWaypoint`'s waypoint limit for a far path: two region sizes, a sea unit's one (scaled by
 /// its formation rank when it has one).

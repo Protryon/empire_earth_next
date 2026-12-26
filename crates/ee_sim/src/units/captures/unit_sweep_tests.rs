@@ -3,8 +3,26 @@
 use super::*;
 
 #[test]
+fn a_search_can_stop_at_the_first_tile_even_at_a_signed_limit() {
+    let origin = [i32::MIN, i32::MAX];
+    assert_eq!(ring_tiles(origin, 0).next(), None);
+    assert_eq!(ring_tiles(origin, u16::MAX).next(), Some((i64::from(i32::MIN) - 1, i64::from(i32::MAX) - 1)));
+    let mut ring = ring_tiles([3, -8], 40);
+    for r in 1_i64..=40 {
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx.abs().max(dy.abs()) == r {
+                    assert_eq!(ring.next(), Some((3 + dx, -8 + dy)));
+                }
+            }
+        }
+    }
+    assert_eq!(ring.next(), None);
+}
+
+#[test]
 fn the_rings_go_row_sides_row() {
-    let t = ring_tiles(5, 5, 2);
+    let t: Vec<_> = ring_tiles([5, 5], 2).collect();
     assert_eq!(&t[..8], &[(4, 4), (5, 4), (6, 4), (4, 5), (6, 5), (4, 6), (5, 6), (6, 6)]);
     // ring 2: its top row of five, then the sides of the three middle rows, then the bottom row
     assert_eq!(t.len(), 8 + 16);
@@ -93,7 +111,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
         producer: Producer { unit: head, class: None },
         before: 10,
     };
-    let next = next_production(&world, p, head, &[0; 5], &mut classes, Some(request), &mut failed);
+    let next = next_production(&world, p, head, &ProducerIds::default(), &mut classes, Some(request), &mut failed);
     assert!(matches!(next, Some(ProductionStep::Order { unit, attack: true, .. }) if unit == tail));
     assert_eq!((classes.start, failed), (5, 0)); // order runs before scanning another class
     world.units_mut().remove(second);
@@ -123,16 +141,19 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     u.unit.complex_unit = Some(id);
     u.rts.tile_node = Some(id);
     world.units_mut().register_saved_id(SavedUnitId::new(42), id);
+    assert_eq!(producer_in(&world, None), None);
+    assert_eq!(producer_in(&world, Some(SavedUnitId::new(42))), Some(handle));
     let mut owner = crate::world::Player::new();
     owner.objects.first_unit = Some(handle);
     let player = PlayerView::from_player(&owner);
     assert_eq!(anchor(&world, player), Some(handle));
-    let producers = [42, 0, 0, 0, 0];
+    let mut producers = ProducerIds::default();
+    producers[AIRPORT] = Some(SavedUnitId::new(42));
     let mut failed = 0;
     let mut classes = (0..world.class_count()).step_by(2);
     let anchor = world.units().get(id).unwrap();
-    assert_eq!(producer_plan(&world, anchor, 42, 2), None);
-    assert_eq!(producer_plan(&world, anchor, 0, 3), None);
+    assert_eq!(producer_plan(&world, anchor, producers[AIRPORT], 2), None);
+    assert_eq!(producer_plan(&world, anchor, None, 3), None);
     let Some(ProductionStep::Produce(plan)) =
         next_production(&world, player, UnitHandle::fixture(100), &producers, &mut classes, None, &mut failed)
     else {
@@ -143,7 +164,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     assert_eq!(failed, 0);
     world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
     assert_eq!(super::anchor(&world, player), None);
-    let replacement = producer_plan(&world, world.units().get(id).unwrap(), 42, 2).unwrap();
+    let replacement = producer_plan(&world, world.units().get(id).unwrap(), producers[AIRPORT], 2).unwrap();
     assert_eq!(replacement.0, plan.class);
     // The first producer reported success without adding a unit. The same
     // scan must count that miss and the second class's now-dead producer.

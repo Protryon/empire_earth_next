@@ -52,11 +52,10 @@ fn part(tag: usize) -> UnitHandle {
     UnitHandle::fixture(tag)
 }
 
-fn complex_me(x: i64, y: i64) -> HiddenSelf {
+fn complex_me(x: i32, y: i32) -> HiddenSelf {
     HiddenSelf {
         complex: true,
-        tile: Some((x, y)),
-        tile_size: 1,
+        footprint: Some(TileSquare::new([x, y], 1)),
         can_be_hidden: true,
         seen_by_local: true,
         ..Default::default()
@@ -65,8 +64,29 @@ fn complex_me(x: i64, y: i64) -> HiddenSelf {
 
 #[test]
 fn check_tiles_order() {
-    assert_eq!(check_tiles(5, 6, 1), vec![(5, 6), (5, 7), (4, 7), (4, 6)]);
-    assert_eq!(check_tiles(5, 6, 2), vec![(5, 6), (4, 8), (4, 7), (4, 6), (6, 8), (5, 8)]);
+    let visited = |side| {
+        let mut seen = Vec::new();
+        assert!(!occluded(TileSquare::new([5, 6], side), |x, y| {
+            seen.push((x, y));
+            false
+        }));
+        seen
+    };
+    assert_eq!(visited(1), [(4, 6), (4, 7), (5, 7), (5, 6)]);
+    assert_eq!(visited(0), visited(1));
+    assert_eq!(visited(2), [(5, 8), (6, 8), (4, 6), (4, 7), (4, 8), (5, 6)]);
+}
+
+#[test]
+fn edge_probe_stops_on_the_first_blocker() {
+    let mut seen = Vec::new();
+    let square = TileSquare::new([i32::MAX, i32::MIN], 3);
+    assert!(occluded(square, |x, y| {
+        seen.push((x, y));
+        x > i64::from(i32::MAX)
+    }));
+    let (x, y) = (i64::from(i32::MAX), i64::from(i32::MIN) + 3);
+    assert_eq!(seen, [(x, y), (x + 1, y)]);
 }
 
 #[test]
@@ -136,7 +156,7 @@ fn cloaked_enemy_rechecks_behind_obstacles_in_phase() {
 #[test]
 fn simple_unit_hidden_by_a_moving_object_or_an_unowned_food_source() {
     let mut m = Mock { time: 3000, ..Default::default() };
-    let me = HiddenSelf { tile: Some((3, 3)), tile_size: 1, foundation: false, ..Default::default() };
+    let me = HiddenSelf { footprint: Some(TileSquare::new([3, 3], 1)), foundation: false, ..Default::default() };
     m.flags.insert(1, bits(HIDDEN));
     // a moving object (no complex unit, no obstacle)
     m.tiles.insert((3, 4), vec![40]);

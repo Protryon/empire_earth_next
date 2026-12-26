@@ -7,7 +7,8 @@
 
 use crate::terrain::mesh::GeTmTile;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
-use ee_base::math::um::lrintf;
+pub use ee_base::math::um::floor;
+use ee_base::math::um::floor_unsigned;
 
 /// `GETerrainMesh::GETMPoint`: height, quantized normal (an entry of the quantized-vector table; `None` where the
 /// C++ stored NULL), colour index.
@@ -52,40 +53,6 @@ const FRONT: usize = 0;
 const BACK: usize = 1;
 const LEFT: usize = 2;
 const RIGHT: usize = 3;
-
-/// `UMFloorUnsigned` on `unsigned long`: `lrintf` (a `long`), then down when it went up.
-fn floor_unsigned(value: f32) -> u32 {
-    let result = long_lrintf(value) as u32;
-    if result as f32 > value {
-        result.wrapping_sub(1)
-    } else {
-        result
-    }
-}
-
-/// `UMFloor` on `long`.
-pub fn floor(value: f32) -> i32 {
-    let result = long_lrintf(value);
-    if result as f32 > value {
-        result.wrapping_sub(1)
-    } else {
-        result
-    }
-}
-
-/// `lrintf` as a `long`: 32 bits on Windows (with the "indefinite" `INT_MIN`), 64 on LP64 (`LONG_MIN`).
-fn long_lrintf(value: f32) -> i32 {
-    if core::mem::size_of::<i32>() == 4 {
-        lrintf(value) as i32
-    } else {
-        let rounded = ee_base::math::um::rint(value);
-        if (-9.223_372e18..9.223_372e18).contains(&rounded) {
-            rounded as i64 as i32
-        } else {
-            i32::MIN
-        }
-    }
-}
 
 impl GeTerrainView<'_> {
     /// The point at map column `x` of point row `y` (`mPoints[x - start]`).

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use ee_base::math::types::GeTransformation;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeVector};
-use ee_base::math::um::lrintf;
+use ee_base::math::um::{ceil, floor, lrintf};
 use ee_data::pixel::PixelFormatId::R5G6B5;
 pub use ee_sim::app::minimap::EeAppMiniMapItem;
 
@@ -186,26 +186,6 @@ fn blend_channel<const SHIFT: u16, const TOP: u16>(
 fn apply2(t: &GeTransformation, x: f32, y: f32) -> Ge2DPoint {
     let m = &t.m;
     Ge2DPoint { x: y * m[0][1] + x * m[0][0] + m[0][3], y: x * m[1][0] + y * m[1][1] + m[1][3] }
-}
-
-/// `UMCeil`: the rounded value, one up when below.
-fn ceil(v: f32) -> i32 {
-    let r = lrintf(v) as i32;
-    if (r as f32) < v {
-        r + 1
-    } else {
-        r
-    }
-}
-
-/// `UMFloor`: the rounded value, one down when above.
-fn floor(v: f32) -> i32 {
-    let r = lrintf(v) as i32;
-    if (r as f32) > v {
-        r - 1
-    } else {
-        r
-    }
 }
 
 fn u(v: i32) -> u32 {

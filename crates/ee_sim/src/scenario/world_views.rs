@@ -471,7 +471,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
                     let mut geography = records.geography();
                     geography.continents = edit.continents;
                     let hit = geography.query(&records.current_lists(), scan.area, super::area::AreaPoint::Unit(unit));
-                    Resume::Area(unit, super::object_reads::area_result(hit.map(|(_, hit, _)| hit)))
+                    Resume::Area(unit, hit.map(|(_, hit, _)| hit))
                 }
                 Boundary::Owners { from_parent, choice } => {
                     let Ok(players) = fixed(choice) else { return boundary };
@@ -836,13 +836,6 @@ impl super::objeval::Members for ObjectMembers<'_, '_, '_> {
     }
 }
 
-pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
-impl super::object::ClassQuery for Catalog<'_> {
-    fn read_class(&mut self, op: ScenarioRead, _sim_world: &crate::World) -> i64 {
-        self.query(op).expect("scenario class filter query")
-    }
-}
-
 /// Walk the owners in scenario choice order and preserve each linked list's order.
 /// The filter reads class slots by type number, which can differ from the unit's own slot.
 pub(super) fn matching_player_units(
@@ -851,19 +844,17 @@ pub(super) fn matching_player_units(
     offline_manager: Option<crate::ids::ScenarioManagerId>,
     players: &[PlayerId],
     filter: &super::object::EeScenarioObjectFilter,
-    sim_world: &crate::World,
 ) -> Vec<u32> {
     // A missing publication alone does not select the installed roster.
     if view.is_none() && offline_manager.is_none() {
         return Vec::new();
     }
-    let mut catalog = Catalog(world);
     let mut matches = Vec::new();
     for &player in players {
         let Some(owner) = roster_player(world, view, player) else { continue };
         for unit in owner.units_in(world) {
             let class = unit.class_in(world).map(|k| k.unit_type()).unwrap_or_default();
-            if super::object::accepts_class(&mut catalog, filter, class, sim_world) {
+            if super::object::accepts_class(world, filter, class) {
                 matches.push(unit.id());
             }
         }
@@ -879,10 +870,8 @@ pub(super) fn matching_parent_units(
     fields: &super::fields::EeScenarioObjectFields,
     members: &[u32],
     owners: &[PlayerId],
-    sim_world: &crate::World,
 ) -> Vec<u32> {
     let filter = super::object::EeScenarioObjectFilter::from(fields);
-    let mut catalog = Catalog(world);
     members
         .iter()
         .copied()
@@ -898,7 +887,7 @@ pub(super) fn matching_parent_units(
             let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
             let unit = UnitView::from_world_handle(world, handle);
             let class = unit.as_ref().and_then(|u| u.class_in(world)).map(|k| k.unit_type()).unwrap_or_default();
-            super::object::accepts_class(&mut catalog, &filter, class, sim_world)
+            super::object::accepts_class(world, &filter, class)
                 && owners.contains(
                     &unit.and_then(|u| u.player_in(world)).map_or(PlayerId::GAIA, |player| player.player_id()),
                 )
@@ -926,9 +915,9 @@ pub(super) fn placement_source(
     world: &crate::World,
     view: Option<WorldView<'_>>,
     id: u32,
-    mode: u32,
+    mode: super::placement::NearMode,
 ) -> super::placement::PlacementSource {
-    use super::placement::PlacementSource;
+    use super::placement::{NearMode, PlacementSource};
     let handle = match view {
         Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, id),
         None => crate::units::uu_cases::scenario_unit_in(world, id),
@@ -940,10 +929,12 @@ pub(super) fn placement_source(
     let (x, y) = unit.tile_or_far();
     let (x, y) = (x as i32, y as i32);
     match mode {
-        0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
-        1 => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
-        2 => PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32)),
-        _ => PlacementSource::Clear,
+        NearMode::Sight => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
+        NearMode::Reach => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
+        NearMode::Adjacent => {
+            PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32))
+        }
+        NearMode::Unknown => PlacementSource::Clear,
     }
 }
 
@@ -1125,7 +1116,11 @@ impl<'a> ScenarioRecords<'a> {
         super::unit_views::read_attribute(self.world, handle, attribute, percent)
     }
 
-    pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
+    pub(super) fn placement_sources(
+        &self,
+        object: usize,
+        mode: super::placement::NearMode,
+    ) -> Vec<super::placement::PlacementSource> {
         let lists = self.lists();
         let units = &lists.object(object).expect("live object").units.items;
         units.iter().map(|&id| placement_source(self.world, self.view, id, mode)).collect()
@@ -1222,10 +1217,6 @@ impl<'a> ScenarioRecords<'a> {
 
     pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
         super::placement_effects::CreationView::new(self.world)
-    }
-
-    pub(super) fn catalog(&self) -> Catalog<'a> {
-        Catalog(self.world)
     }
 }
 
@@ -1466,12 +1457,6 @@ impl ScenarioEdit<'_, '_> {
     }
 }
 
-impl Catalog<'_> {
-    pub(super) fn query(&self, op: ScenarioRead) -> Option<i64> {
-        super::unit_views::class_read(self.0, op)
-    }
-}
-
 /// Published fields and recursive queries never acquire the record arenas here.
 /// The rest of a scalar query runs to completion on a single borrowed generation.
 pub(super) fn fixed_player_condition(
@@ -1526,80 +1511,54 @@ pub(super) fn fixed_player_condition(
 }
 
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world: &crate::World) -> Option<i64> {
-    use super::area::AreaPoint;
     use ScenarioRead::*;
-    let point = match op {
-        AreaContainsUnit(index, unit) => Some((index as u32, AreaPoint::Unit(unit))),
-        AreaContainsTile(index, x, y) => Some((index as u32, AreaPoint::Tile(x, y))),
-        ClassTileSize(_) if scene.header.is_none() && scene.offline.is_none() => return Some(0),
-        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.header.is_none() && scene.offline.is_none() => return None,
-        ClassCount
-        | ClassExists(_)
-        | ClassSelectable(_)
-        | ClassCategory(_)
-        | ClassEpoch(_)
-        | ClassFamily(_)
-        | ClassAiKind(_)
-        | ClassType(_)
-        | ClassTileSize(_)
-        | CategoryInSet(..)
-        | UnitSetCount
-        | UnitSetHas(..)
-        | ObjectExists(_)
-        | ObjectSelectedByCheck(_)
-        | Population(_)
-        | BlockTakes(..)
-        | MapTileDry(..)
-        | AreaOffMap(_)
-        | ObjectUnitCount(_)
-        | ObjectUnitAt(..) => None,
-        Random(..) | CaptureSeed | EvaluateObject(..) | PopulationLimit(_) => return None,
+    match op {
+        Population(_) => {}
+        Random(..) | CaptureSeed | PopulationLimit(_) => return None,
         _ if scene.offline.is_none() => return published_field(sim_world, scene.view(sim_world), op),
-        _ => None,
-    };
-    let (value, record) = scene.records(
-        |records| {
-            let Some((index, point)) = point else { return (records.scalar(op), None) };
-            let mut geography = records.geography();
-            geography.continents = scene.inputs.continents;
-            let query = geography.query(&records.current_lists(), index, point);
-            let value = match op {
-                AreaContainsUnit(..) => super::object_reads::area_result(query.as_ref().map(|v| v.1)),
-                _ => i64::from(query.as_ref().expect("live area").1),
-            };
-            // Number the area against the retained lists before delivering capture.
-            let record = query
-                .filter(|_| scene.capturing())
-                .and_then(|(id, _, result)| super::sm_capture::area(scene.capture_scope, &records.lists(), id, result));
-            (Some(value), record)
-        },
-        sim_world,
-    );
-    scene.deliver_area(record);
-    value
+        _ => {}
+    }
+    scene.records(|records| records.scalar(op), sim_world)
+}
+
+impl ScenarioContext<'_> {
+    pub(super) fn selection_check(self, index: u32, world: &crate::World) -> Option<u32> {
+        if self.header.is_none() && self.offline.is_none() {
+            return None;
+        }
+        self.records(
+            |records| records.lists().object(index as usize).map(|object| object.fields.selected_by_check),
+            world,
+        )
+    }
+
+    pub(super) fn area_contains(self, index: u32, point: super::area::AreaPoint, world: &crate::World) -> Option<bool> {
+        let (value, record) = self.records(
+            |records| {
+                let mut geography = records.geography();
+                geography.continents = self.inputs.continents;
+                let Some((id, hit, result)) = geography.query(&records.current_lists(), index, point) else {
+                    return (None, None);
+                };
+                // Number the area against the retained lists before delivering capture.
+                let record = if self.capturing() {
+                    super::sm_capture::area(self.capture_scope, &records.lists(), id, result)
+                } else {
+                    None
+                };
+                (Some(hit), record)
+            },
+            world,
+        );
+        self.deliver_area(record);
+        value
+    }
 }
 
 impl ScenarioRecords<'_> {
     fn scalar(&self, op: ScenarioRead) -> Option<i64> {
         use ScenarioRead::*;
         Some(match op {
-            AreaOffMap(index) => {
-                i64::from(self.current_lists().area(index as usize).is_some_and(|area| area.fields.is_off_map()))
-            }
-            ObjectUnitCount(index) => {
-                self.current_lists().object(index as usize).expect("live object").units.items.len() as i64
-            }
-            ObjectUnitAt(index, i) => {
-                i64::from(self.current_lists().object(index as usize).expect("live object").units.items[i as usize])
-            }
-            #[cfg(not(test))]
-            BlockTakes(class, x, y, span) => i64::from(crate::units::uu_ffi::block_takes_at(
-                self.world,
-                None,
-                ClassId::from_record(class).unwrap_or_default(),
-                [x, y],
-                [span; 2],
-            )),
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
                     return Some(0);
@@ -1611,23 +1570,10 @@ impl ScenarioRecords<'_> {
                 let count = crate::units::player::PlayerQuery::read(query, self.world, Some(player.key()));
                 i64::from(count)
             }
-            MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
-                self.geography().tile(x, y).map(crate::world::Tile::terrain_type),
-            )),
-            ObjectExists(index) => i64::from(self.lists().object(index as u32 as usize).is_some()),
-            ObjectSelectedByCheck(index) => {
-                self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.fields.selected_by_check))
-            }
             PlayerComputer(i) if self.offline.is_some() => {
                 i64::from(roster_player(self.world, None, i).is_some_and(|p| p.player().is_computer()))
             }
-            MapTileExists(x, y) if self.offline.is_some() => i64::from(self.geography().tile(x, y).is_some()),
-            _ => {
-                return self
-                    .catalog()
-                    .query(op)
-                    .or_else(|| player_field(op, |i| roster_player(self.world, self.view, i)))
-            }
+            _ => return player_field(op, |i| roster_player(self.world, self.view, i)),
         })
     }
 }
@@ -1676,12 +1622,8 @@ fn published_field(world: &crate::World, view: Option<WorldView<'_>>, op: Scenar
     };
     let w = w.in_arena(world);
     let slot = |a: PlayerId| w.player(a.index());
-    let fl = |v: bool| Some(i64::from(v));
     match op {
         ScenarioRead::World => Some(w.handle() as i64),
-        ScenarioRead::MapTileExists(a, b) => {
-            fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
-        }
         _ => player_field(op, slot),
     }
 }
@@ -1760,7 +1702,11 @@ impl ScenarioRecords<'_> {
                 return false;
             }
             if fields.in_area_check != 0 {
-                let hit = geography.query(&lists, fields.area, super::area::AreaPoint::Unit(id as i32));
+                let hit = geography.query(
+                    &lists,
+                    fields.area,
+                    super::area::AreaPoint::Unit(crate::ids::SavedUnitId::new(id)),
+                );
                 if !hit.is_some_and(|(_, inside, _)| inside == (fields.in_area_check == 1)) {
                     return false;
                 }
@@ -1778,7 +1724,6 @@ impl ScenarioRecords<'_> {
         &self,
         mut index: u32,
         geography: &mut super::area::Geography<'_, '_>,
-        sim_world: &crate::World,
     ) -> Option<RebuildCandidates> {
         use super::condition::PlayerChoice;
         let lists = self.current_lists();
@@ -1803,15 +1748,8 @@ impl ScenarioRecords<'_> {
         for (fields, include_dead) in chain.into_iter().rev() {
             let owners = PlayerChoice::installed_slots(self.world, (fields.owner as i32).into());
             let mut ids = match source {
-                Some(parent) => matching_parent_units(self.world, None, fields, &parent, &owners, sim_world),
-                None => matching_player_units(
-                    self.world,
-                    None,
-                    Some(self.offline?.manager),
-                    &owners,
-                    &fields.into(),
-                    sim_world,
-                ),
+                Some(parent) => matching_parent_units(self.world, None, fields, &parent, &owners),
+                None => matching_player_units(self.world, None, Some(self.offline?.manager), &owners, &fields.into()),
             };
             self.filter_candidates(fields, include_dead, &mut ids, geography);
             if ids.len().min(limit) < fields.min_count as usize || fields.max_count == 0 {
@@ -1832,7 +1770,6 @@ impl ScenarioRecords<'_> {
         &self,
         current: &super::store::ScenarioLists<'_>,
         mut index: u32,
-        sim_world: &crate::World,
     ) -> super::object::ClassPick {
         use super::object::{ClassPick, EeScenarioObjectFilter};
         let published = self.lists();
@@ -1840,7 +1777,7 @@ impl ScenarioRecords<'_> {
             let fields = &current.object(index as usize).expect("live object").fields;
             let filter = EeScenarioObjectFilter::from(fields);
             let Some(parent) = published.object(filter.parent as usize).filter(|_| filter.parent != 0) else {
-                return ClassPick::filtered(&mut self.catalog(), filter, sim_world);
+                return ClassPick::filtered(self.world, filter);
             };
             if parent.fields.is_select_on_map {
                 return ClassPick::Fixed(self.first_unit_type(parent));
@@ -1946,6 +1883,24 @@ impl<'w> ScenarioContext<'w> {
             ..Default::default()
         }
     }
+    /// Flares follow the published map, which can be a staged editor
+    /// map. Standalone scenarios have only the simulation map.
+    pub(super) fn tile_exists(self, [x, y]: [i32; 2], world: &crate::World) -> bool {
+        if self.offline.is_some() {
+            return world.map().and_then(|map| map.tile(x.into(), y.into())).is_some();
+        }
+        self.view(world).and_then(|v| v.in_arena(world).map()).is_some_and(|map| map.tile(x.into(), y.into()).is_some())
+    }
+
+    /// An empty scenario has no class table, even when another game
+    /// has a matching row installed.
+    pub(super) fn class_tile_size(self, class: ClassId, world: &crate::World) -> i32 {
+        if self.header.is_none() && self.offline.is_none() {
+            return 0;
+        }
+        world.unit_classes().get(class).map_or(0, |row| row.fields.tile_size)
+    }
+
     /// The published records, read from the World as it is now.
     pub(super) fn view(self, world: &crate::World) -> Option<WorldView<'_>> {
         self.header.map(|header| header.of(world))

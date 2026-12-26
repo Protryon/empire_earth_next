@@ -313,7 +313,7 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
         let (tx, ty) = target;
         let (ix, iy) = (tx as i64 as i32, ty as i64 as i32);
         for (p, units) in per.iter().map(|(p, units)| (*p, units)) {
-            if unset || h.read(ScenarioRead::AreaOffMap(area), sim_world) != 0 {
+            if unset || h.area_off_map(area, sim_world) {
                 break;
             }
             if units.is_empty() {

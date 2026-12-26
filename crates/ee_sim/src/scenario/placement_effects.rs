@@ -1071,7 +1071,7 @@ mod tests {
                             assert_eq!((u.complex.u0dc.x, u.complex.u0dc.y), (8., 9.));
                             let p = world.player_mut(slot).unwrap();
                             p.objects.air_traffic[0] = Some(second);
-                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), handle, 8, 9, 0);
+                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), handle, [8, 9], 0);
                         }
                     },
                 )
@@ -1262,7 +1262,7 @@ mod tests {
             assert!(matches!(
                 CreationView::new(world).placed_unit(Some(handle), Some(object)),
                 Err(PendingChange { target, change, maximum: 42, random: true })
-                    if change.amount == 7 && target.id == 0x0100_0002 && target.handle == Some(handle)
+                    if change.amount == 7 && target.saved == Some(crate::ids::SavedUnitId::new(0x0100_0002)) && target.handle == Some(handle)
             ));
             assert!(matches!(
                 CreationView::new(world).placed_unit(Some(handle), None),

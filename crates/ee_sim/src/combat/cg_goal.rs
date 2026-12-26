@@ -251,7 +251,7 @@ pub(crate) mod game {
             let w = state.world;
             let target = state.target(kind, unit);
             let complex = UnitView::from_world_handle(w, target).and_then(|u| u.complex_key_in(w));
-            store::fill_condition(w, record, kind as i32, unit, event, target, complex);
+            store::fill_condition(w, record, kind, unit, event, target, complex);
             record.human = i32::from(
                 w.units()
                     .get_by_handle(unit)
@@ -330,15 +330,14 @@ pub(crate) mod game {
                         .then(|| GeTransformation {
                             m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
                         });
-                    let pending =
-                        goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind, class });
+                    let pending = goals::prepare(&mut record, &mut Borrowed { goal, state, unit, target, kind, class });
                     (recording, (target, ground, location), pending)
                 },
                 sim_world,
             );
             let (target, ground, location) = ctx_input;
             let mut ctx = Context { owner, kind, unit, class, event, target, ground, location };
-            (recording, goals::condition(kind, &mut record, &mut ctx, pending, sim_world))
+            (recording, goals::condition(&mut record, &mut ctx, pending, sim_world))
         };
         if let Some(recording) = recording {
             crate::combat::capture_fold::capture_condition(&recording, &record, &out);
@@ -369,9 +368,9 @@ pub(crate) mod game {
             }
             use goals::StepAction;
             let target = GoalRecord::in_world(step.world, goal).target(kind, unit);
-            store::fill_step(step.world, record, kind as i32, unit, target);
+            store::fill_step(step.world, record, kind, unit, target);
             let recording = step.capture.then(|| step.world.shared.recording.clone());
-            let action = StepAction::select(kind, record);
+            let action = StepAction::select(record);
             if matches!(action, StepAction::FaceGround) {
                 goals::PathEnd::FaceGround.apply(step, goal);
                 return Some(ActionSample { recording, action, turn: None, frames: None, released: true });

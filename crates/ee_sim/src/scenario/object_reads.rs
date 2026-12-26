@@ -29,12 +29,14 @@ pub(super) fn selected_by(
         || p.objects.viewed_unit == unit
 }
 
-pub(super) fn dry_tile(terrain: Option<TerrainType>) -> bool {
-    terrain.is_some_and(|t| !t.is_water())
+// Placement checks terrain in the simulation, even while an editor
+// header publishes a different map.
+pub(super) fn dry_tile_at(world: &crate::World, [x, y]: [i32; 2]) -> bool {
+    dry_tile(world.map().and_then(|m| m.tile(x.into(), y.into())).map(crate::world::Tile::terrain_type))
 }
 
-pub(super) fn area_result(result: Option<bool>) -> i64 {
-    result.map_or(-1, i64::from)
+fn dry_tile(terrain: Option<TerrainType>) -> bool {
+    terrain.is_some_and(|t| !t.is_water())
 }
 
 /// The condition and last chat are copied together, then folded outside the world borrow.
@@ -137,10 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_area_and_water_tiles_are_distinct() {
-        assert_eq!(area_result(None), -1);
-        assert_eq!(area_result(Some(true)), 1);
-        assert_eq!(area_result(Some(false)), 0);
+    fn missing_tiles_and_water_are_not_dry() {
         assert!(dry_tile(Some(TerrainType::MUD)));
         assert!(!dry_tile(Some(TerrainType::DEEP_WATER)));
         assert!(!dry_tile(Some(TerrainType::SHALLOW_WATER)));

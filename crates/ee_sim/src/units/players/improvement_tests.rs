@@ -4,6 +4,33 @@ use super::*;
 use crate::game_ids::EEImprovementKind::*;
 use std::collections::VecDeque;
 
+#[test]
+fn scenario_effects_and_class_improvements_keep_distinct_rounding_rules() {
+    use crate::tech::effects::MaximumChange;
+    let signed = |old, new| StatChange { old, new };
+    let effect = |old, new| MaximumChange { old, new };
+    // The same bits represent a negative divisor for an improvement and
+    // a large positive one for an effect.
+    assert_eq!(signed(-1, 25).rounded_up(20), -500.0);
+    assert_eq!(effect(u32::MAX, 25).rescale(20), 1.0);
+    assert_eq!(effect(3, -7).rescale(2), -4.0);
+    // On conversion overflow the improvement uses the x86 indefinite
+    // integer and the effect uses the Windows runtime. At exactly 2^31
+    // the latter wraps, too. Both paths store a float after rounding.
+    let indefinite = i32::MIN as f32;
+    for value in [1, 2] {
+        assert_eq!(signed(1, i32::MAX).rounded_up(value), indefinite);
+        assert_eq!(signed(1, i32::MAX).positive(value), None);
+    }
+    assert_eq!(effect(1, i32::MAX).rescale(1), indefinite);
+    assert_eq!(effect(1, i32::MAX).rescale(2), 1.0);
+    // The capture reader can encounter zero even when live effects
+    // skip rescaling an empty stat.
+    assert_eq!(effect(0, 1).rescale(1), 1.0);
+    assert_eq!(effect(0, 1).rescale(0), 0.0);
+    assert_eq!(signed(0, 1).rounded_up(1), indefinite);
+}
+
 /// ChangeLevel raises the level and the points (one point a level); the file is a list of words.
 struct Mock {
     levels: [i32; 16],

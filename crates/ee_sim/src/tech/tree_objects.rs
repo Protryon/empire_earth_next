@@ -78,13 +78,11 @@ pub fn build_time(world: &crate::World, node: TechNodeId) -> i32 {
         return time;
     }
     let owner = TreeOwner(n.fields.tree.expect("live tech tree")).read(world, None);
-    let human = i32::from(
-        world
-            .player_by_handle(owner)
-            .is_some_and(|p| p.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
-    );
-    let result = crate::tech::tree::epoch_build_time(human, time);
-    crate::tech::nodes_capture::node_walk(world, 6, None, human, time, result);
+    let human = world
+        .player_by_handle(owner)
+        .is_some_and(|p| p.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Human);
+    let result = crate::tech::tree::epoch_build_time(i32::from(human), time);
+    crate::tech::nodes_capture::epoch_time(&world.shared.recording, human, time, result);
     result
 }
 
@@ -218,10 +216,22 @@ mod tests {
         fields.tree = Some(t);
         fields.data = Some(data);
         assert_eq!(TreeOwner(t).read(&w, None), Some(h));
-        assert_eq!(build_time(&w, epoch), 321);
-        w.tech_mut().tree_mut(t).unwrap().player = None;
-        assert_eq!(TreeOwner(t).read(&w, None), None);
-        assert_eq!(build_time(&w, epoch), 160);
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        let bytes = recorded_on("epoch build time", w.shared.recording.clone(), |_| {
+            assert_eq!(build_time(&w, epoch), 321);
+            w.tech_mut().tree_mut(t).unwrap().player = None;
+            assert_eq!(TreeOwner(t).read(&w, None), None);
+            assert_eq!(build_time(&w, epoch), 160);
+        });
+        let expected = [(1, 321), (0, 160)]
+            .into_iter()
+            .flat_map(|(human, result)| {
+                let payload =
+                    [6_i32, -1, human, 321, result, 0].into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>();
+                record_bytes(u32::from_le_bytes(*b"TNMT"), &payload)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(bytes, expected);
     }
 
     #[test]

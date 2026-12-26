@@ -3,8 +3,9 @@
 //! Resolve stats when queried because upgrades modify their values in place.
 //! Float fields retain their exact bit patterns.
 
-use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
+use crate::combat::goals::{CombatGoal, EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
+use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, PlayerId, RecordedPlayer, StatsHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -64,7 +65,8 @@ pub struct EeCombatStoredUnit {
     /// the class's `family`, `cloak_radius` (0: no class)
     pub family: FamilyId,
     pub cloak_radius: i32,
-    /// `EEUnit::mResourceAmount`
+    /// Read both fields after a damage reaction, before settling a hunt.
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
     /// `stats` (the upgrade's handle): the stats table's key ([`stats_of_in`])
     pub stats: Option<StatsHandle>,
@@ -143,6 +145,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
     if object_kind.is_unit() {
         out.complex = if u.unit.complex_unit.is_some() { StoredComplex::Itself } else { StoredComplex::None };
         out.hit_points = u.unit.hit_points;
+        out.resource_type = u.unit.resource_type;
         out.resource_amount = u.unit.resource_amount;
         out.stats = u.unit.stats;
         if let Some(cls) = u.unit.unit_class.and_then(|cid| w.class(cid)) {
@@ -238,7 +241,7 @@ pub(super) fn at_war_in(w: &crate::World, player: Option<PlayerHandle>, other: R
 pub fn fill_condition(
     w: &crate::World,
     i: &mut EeCombatConditionIn,
-    kind: i32,
+    kind: CombatGoal,
     unit: Option<UnitHandle>,
     event: EEUnitTriggerID,
     target: Option<UnitHandle>,
@@ -299,7 +302,7 @@ pub fn fill_condition(
 pub fn fill_step(
     w: &crate::World,
     i: &mut EeCombatStepIn,
-    kind: i32,
+    kind: CombatGoal,
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
 ) {

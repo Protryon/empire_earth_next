@@ -213,21 +213,13 @@ impl TechHost for World {
     fn walk_begin(&mut self) {
         self.log.push("begin".into())
     }
-    fn walk_step(&mut self, id: TechnologyId, action: i32) {
-        self.log.push(format!("step {} {action}", id.raw()))
+    fn walk_step(&mut self, id: TechnologyId, action: Option<MemberAction>) {
+        self.log.push(format!("step {} {}", id.raw(), action.map_or(0, MemberAction::trace)))
     }
-    fn walk(
-        &mut self,
-        kind: i32,
-        with_tree: bool,
-        node: Option<TechNodeId>,
-        a: i32,
-        b: i32,
-        result: i32,
-        sim_world: &crate::World,
-    ) {
+    fn walk(&mut self, visit: TechVisit, sim_world: &crate::World) {
+        let (node, [kind, a, b, result]) = visit.header();
         let node_id = node.map_or(-1, |n| self.node_id(n, sim_world).raw());
-        self.log.push(format!("walk {kind} {a} {b} {result} {} {node_id}", i32::from(with_tree)))
+        self.log.push(format!("walk {kind} {a} {b} {result} 1 {node_id}"))
     }
     fn capture_epochs(&mut self, change: EpochChange, _sim_world: &crate::World) {
         self.log.push(format!("epochs {change:?}"))

@@ -91,7 +91,7 @@ impl Triggers for Answers {
     }
 }
 fn rec(kind: CombatGoal, event: Trigger) -> EeCombatConditionIn {
-    EeCombatConditionIn { kind: kind as i32, event, goal_kind: None, ..Default::default() }
+    EeCombatConditionIn { kind, event, goal_kind: None, ..Default::default() }
 }
 
 fn target(mut r: EeCombatConditionIn) -> EeCombatConditionIn {
@@ -110,21 +110,12 @@ fn run(
     sim_world: &mut crate::World,
 ) -> (EeCombatConditionOut, Vec<Read>, EeCombatConditionIn) {
     let mut host = Answers::with(answers);
-    let kinds = [
-        CombatGoal::AttackUnit,
-        CombatGoal::AttackGround,
-        CombatGoal::Heal,
-        CombatGoal::Projectile,
-        CombatGoal::Missile,
-        CombatGoal::Torpedo,
-    ];
-    let kind = kinds[r.kind as usize];
-    let out = if let Some(test) = ImpactTest::select(kind, r.event) {
+    let out = if let Some(test) = ImpactTest::select(r.kind, r.event) {
         let found = host.answer(Read::ImpactUnit) != 0;
         test.resolve(&mut r, found, || host.answer(Read::Targetable) != 0)
     } else {
-        let pending = prepare(kind, &mut r, &mut host);
-        condition(kind, &mut r, &mut host, pending, sim_world)
+        let pending = prepare(&mut r, &mut host);
+        condition(&mut r, &mut host, pending, sim_world)
     };
     (out, host.asked, r)
 }
@@ -140,13 +131,13 @@ fn facing_logs_after_release_and_only_when_movement_is_positive() {
     let mut host = Answers::with(&[(Read::FacesMoving, 1)]);
     for speed in [0., -1., f32::NAN] {
         rec.target_velocity = speed;
-        assert!(matches!(prepare(CombatGoal::AttackUnit, &mut rec, &mut host), Condition::Done(false)));
+        assert!(matches!(prepare(&mut rec, &mut host), Condition::Done(false)));
     }
     rec.target_velocity = 0.1;
-    let pending = prepare(CombatGoal::AttackUnit, &mut rec, &mut host);
+    let pending = prepare(&mut rec, &mut host);
     assert!(host.asked.is_empty());
     assert_eq!(rec.reads, 0);
-    let result = condition(CombatGoal::AttackUnit, &mut rec, &mut host, pending, sim_world);
+    let result = condition(&mut rec, &mut host, pending, sim_world);
     assert_eq!(result.result, 0);
     assert_eq!(host.asked, [Read::FacesMoving]);
     assert_eq!(rec.reads, 1);
@@ -318,9 +309,9 @@ fn reach_checks_read_their_result_only_after_goal_preparation() {
     ] {
         let mut host = Answers::with(&[(code, 1)]);
         let mut record = target(rec(CombatGoal::AttackUnit, event));
-        let pending = prepare(CombatGoal::AttackUnit, &mut record, &mut host);
+        let pending = prepare(&mut record, &mut host);
         assert!(host.asked.is_empty());
-        assert_eq!(condition(CombatGoal::AttackUnit, &mut record, &mut host, pending, sim_world).result, 1);
+        assert_eq!(condition(&mut record, &mut host, pending, sim_world).result, 1);
         assert_eq!(host.asked, [code]);
     }
 }
@@ -333,7 +324,7 @@ fn bordering_and_enemy_search_finish_within_the_borrowed_goal() {
     ] {
         let mut host = Answers::with(&[(code, 1)]);
         let mut record = target(rec(CombatGoal::AttackUnit, event));
-        assert!(matches!(prepare(CombatGoal::AttackUnit, &mut record, &mut host), Condition::Done(true)));
+        assert!(matches!(prepare(&mut record, &mut host), Condition::Done(true)));
         assert_eq!(host.asked, [code]);
     }
 }
@@ -433,7 +424,7 @@ fn a_shot_that_hits_a_unit_attacks_it() {
     assert_eq!(run(base, &[found], sim_world).0, EeCombatConditionOut { result: 1, action: TriggerAction::None });
     assert_eq!(run(base, &[], sim_world).0, EeCombatConditionOut::default());
     // the missile attacks anything it hits, and with nothing hit ends when its lifetime flag is 0
-    let missile = EeCombatConditionIn { kind: CombatGoal::Missile as i32, ..base };
+    let missile = EeCombatConditionIn { kind: CombatGoal::Missile, ..base };
     let (out, asked, _) = run(missile, &[found], sim_world);
     assert_eq!(out, EeCombatConditionOut { result: 1, action: TriggerAction::AttackImpactUnit });
     assert_eq!(asked, vec![Read::ImpactUnit]);
@@ -492,16 +483,12 @@ fn the_shots_other_triggers() {
     };
     assert_eq!(run(p, &[], sim_world).0.result, 1);
     assert_eq!(run(EeCombatConditionIn { flight_time: 2, ..p }, &[], sim_world).0.result, 0);
-    let (out, asked, _) =
-        run(EeCombatConditionIn { kind: CombatGoal::Missile as i32, ..p }, &[(Read::Base, 0)], sim_world);
+    let (out, asked, _) = run(EeCombatConditionIn { kind: CombatGoal::Missile, ..p }, &[(Read::Base, 0)], sim_world);
     assert_eq!((out.result, asked), (0, vec![Read::Base]));
     // space: nothing for the missile, the base class for the projectile
     let s = rec(CombatGoal::Missile, Trigger::kTriggerUnitHitSpace);
     assert!(run(s, &[], sim_world).1.is_empty());
-    assert_eq!(
-        run(EeCombatConditionIn { kind: CombatGoal::Projectile as i32, ..s }, &[], sim_world).1,
-        vec![Read::Base]
-    );
+    assert_eq!(run(EeCombatConditionIn { kind: CombatGoal::Projectile, ..s }, &[], sim_world).1, vec![Read::Base]);
 }
 
 #[test]
@@ -610,9 +597,9 @@ fn plan(
     answers: &[(Step, i32)],
     sim_world: &mut crate::World,
 ) -> (Vec<(Step, i32)>, EeCombatStepIn) {
-    let mut r = EeCombatStepIn { kind: kind as i32, command, reload_time: 1500, fire_over_walls, ..Default::default() };
+    let mut r = EeCombatStepIn { kind, command, reload_time: 1500, fire_over_walls, ..Default::default() };
     let mut world = World { answers: answers.to_vec(), issued: Vec::new() };
-    step(StepAction::select(kind, &r), &mut r, &mut world, sim_world);
+    step(StepAction::select(&r), &mut r, &mut world, sim_world);
     let logged: Vec<_> = r.log[..r.count as usize].iter().map(|o| (o.op, o.arg)).collect();
     assert_eq!(logged, world.issued.iter().map(|&(o, arg)| (o as i32, arg)).collect::<Vec<_>>());
     (world.issued, r)
@@ -743,15 +730,15 @@ fn captured_tags_and_signed_base_results_keep_their_wire_values() {
     let (out, _, trigger) =
         run(rec(CombatGoal::Torpedo, Trigger::kTriggerProjectileHitUnit), &[(Read::Base, u32::MAX)], sim_world);
     assert_eq!(out.result, -1);
-    assert_eq!(trigger.kind, 5);
+    assert_eq!(trigger.kind, CombatGoal::Torpedo);
     assert_eq!(trigger.log[0], EeCombatRead { code: 14, value: u32::MAX });
     let (_, _, shot) =
         run(rec(CombatGoal::Projectile, Trigger::kTriggerProjectileHitUnit), &[(Read::ImpactUnit, 1)], sim_world);
-    assert_eq!((shot.kind, shot.reads), (3, 2));
+    assert_eq!((shot.kind, shot.reads), (CombatGoal::Projectile, 2));
     assert_eq!(shot.log[..2], [EeCombatRead { code: 19, value: 1 }, EeCombatRead { code: 20, value: 0 }]);
     let (_, step) =
         plan(CombatGoal::AttackUnit, Command::kActionAttackEnemyUnit, 0, &[(Step::SoundFrame, 4)], sim_world);
-    assert_eq!(step.kind, 0);
+    assert_eq!(step.kind, CombatGoal::AttackUnit);
     assert_eq!(step.log[..9].iter().map(|entry| entry.op).collect::<Vec<_>>(), [1, 7, 8, 4, 9, 11, 12, 5, 13]);
 }
 
@@ -771,7 +758,7 @@ fn goal_command_stops_only_the_turn_or_shot_before_animation_delivery() {
         let row = world.units_mut().get_mut(key).unwrap();
         row.complex.animation = 6;
         row.complex.current_physics_action = 3;
-        let action = StepAction::select(kind, &EeCombatStepIn { command, ..Default::default() });
+        let action = StepAction::select(&EeCombatStepIn { kind, command, ..Default::default() });
         let anim = action.stop(&mut crate::units::step::UnitStep::retained(&mut world, key));
         assert_eq!(anim, if stops { 6 } else { 0 });
         assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, if stops { 1 } else { 3 });
@@ -788,10 +775,10 @@ fn surface_impacts_record_only_after_the_goal_borrow() {
         ] {
             let mut record = rec(kind, event);
             let mut host = Answers::with(&[(tag, 1)]);
-            let sample = prepare(kind, &mut record, &mut host);
+            let sample = prepare(&mut record, &mut host);
             assert_eq!(record.reads, 0);
             assert!(host.asked.is_empty());
-            let out = condition(kind, &mut record, &mut host, sample, sim_world);
+            let out = condition(&mut record, &mut host, sample, sim_world);
             let ignored = kind == CombatGoal::Torpedo && event == Trigger::kTriggerProjectileHitWater;
             assert_eq!(out.result, i32::from(!ignored));
             assert_eq!(record.reads, i32::from(!ignored));

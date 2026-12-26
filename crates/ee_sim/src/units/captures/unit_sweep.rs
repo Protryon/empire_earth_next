@@ -20,7 +20,7 @@
 //! Placement and completion can each change the arena, so the sweep
 //! passes stable unit IDs across those boundaries and resolves them again.
 
-use crate::ids::ClassId;
+use crate::ids::{ClassId, SavedUnitId};
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{PlayerView, UnitView};
@@ -63,22 +63,24 @@ const PRODUCER_TYPES: [ClassId; 5] = [
     known::unit::S11_ENTERPRISE_AIRCRAFT_CARRIER,
     known::unit::SP15_SPACE_CARRIER,
 ];
+/// Each player retains saved identities across placement and production.
+/// Resolve a producer in the current arena before issuing an order.
+pub type ProducerIds = [Option<SavedUnitId>; PRODUCER_TYPES.len()];
+
 const TRAFFIC: [Option<usize>; 5] = [None, Some(AIRPORT), Some(CARRIER), Some(2), Some(SPACE_CARRIER)];
 
-/// The tiles of the rings around (cx, cy) in the sweep's order: each ring's row y - r, then its sides, then row y + r.
-pub fn ring_tiles(cx: i64, cy: i64, rings: i64) -> Vec<(i64, i64)> {
-    let mut out = Vec::new();
-    for r in 1..=rings {
-        for y in cy - r..=cy + r {
-            let step = if y == cy - r || y == cy + r { 1 } else { 2 * r };
-            let mut x = cx - r;
-            while x <= cx + r {
-                out.push((x, y));
-                x += step;
-            }
-        }
-    }
-    out
+/// Visit each perimeter from top to bottom and left to right. A producer
+/// stops at the first usable tile, usually well before the outer ring.
+/// Widen the signed origin before adding offsets at either map edge.
+pub fn ring_tiles(origin: [i32; 2], rings: u16) -> impl Iterator<Item = (i64, i64)> {
+    let [cx, cy] = origin.map(i64::from);
+    (1..=rings).flat_map(move |radius| {
+        let r = i64::from(radius);
+        (-r..=r).flat_map(move |dy| {
+            let step = if dy.abs() == r { 1 } else { 2 * usize::from(radius) };
+            (-r..=r).step_by(step).map(move |dx| (cx + dx, cy + dy))
+        })
+    })
 }
 
 /// Whether a class (its host info, category) is one of the swept models'.
@@ -164,14 +166,14 @@ fn anchor(world: &crate::World, player: PlayerView<'_>) -> Option<UnitHandle> {
 fn producer_plan(
     world: &crate::World,
     anchor: &crate::world::Unit,
-    id: u32,
+    id: Option<SavedUnitId>,
     index: usize,
-) -> Option<(UnitClassHandle, (i64, i64))> {
+) -> Option<(UnitClassHandle, [i32; 2])> {
     if producer_in(world, id).is_some() {
         return None;
     }
     let class = world.unit_classes().handle_at(index)?;
-    Some((class, anchor.rts.tile_or_far().map(i64::from).into()))
+    Some((class, anchor.rts.tile_or_far()))
 }
 
 /// Select the first anchor once, then validate its live unit after
@@ -189,8 +191,8 @@ impl ProducerPlans {
         &mut self,
         world: &crate::World,
         player: PlayerView<'_>,
-        ids: &[u32; 5],
-    ) -> Option<(usize, ClassId, UnitClassHandle, (i64, i64))> {
+        ids: &ProducerIds,
+    ) -> Option<(usize, ClassId, UnitClassHandle, [i32; 2])> {
         self.anchor = self.anchor.or_else(|| anchor(world, player));
         let unit = world.units().get_by_handle(self.anchor)?;
         while let Some(&ty) = PRODUCER_TYPES.get(self.next) {
@@ -215,10 +217,8 @@ pub struct Production {
     before: u32,
 }
 
-fn producer_in(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    if id == 0 {
-        return None;
-    }
+fn producer_in(world: &crate::World, id: Option<SavedUnitId>) -> Option<UnitHandle> {
+    let id = id?.raw();
     UnitView::from_world_saved_id(world, id)
         .or_else(|| UnitView::from_world_handle(world, world.unit_store.object_of(id)?))
         .filter(|u| u.hit_points() > 0 && u.has_tile_node() && u.tile_xy().is_some())
@@ -238,7 +238,7 @@ fn next_production(
     world: &crate::World,
     player: PlayerView<'_>,
     anchor: UnitHandle,
-    producers: &[u32; 5],
+    producers: &ProducerIds,
     classes: &mut impl Iterator<Item = usize>,
     pending: Option<Production>,
     failed: &mut i64,
@@ -323,7 +323,7 @@ pub struct Orders {
 }
 
 impl Orders {
-    pub fn start(w: &crate::World, first: usize, end: usize, opponent: &[u32; 5], town: UnitHandle) -> Self {
+    pub fn start(w: &crate::World, first: usize, end: usize, opponent: &ProducerIds, town: UnitHandle) -> Self {
         Self {
             candidates: (first..end).step_by(2),
             targets: [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, opponent[i])),
@@ -336,7 +336,7 @@ impl Orders {
         w: &crate::World,
         player: PlayerView<'_>,
         anchor: UnitHandle,
-        producers: &[u32; 5],
+        producers: &ProducerIds,
         pending: Option<Production>,
         failed: &mut i64,
     ) -> Option<Command> {

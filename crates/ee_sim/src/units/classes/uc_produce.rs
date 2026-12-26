@@ -9,6 +9,7 @@ use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uu_tiles::TileSquare;
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
+use ee_base::math::um::floor;
 use ee_data::known;
 
 /// `k447AFC` (the location's rings per outer sphere)
@@ -63,16 +64,6 @@ fn identity() -> [[f32; 4]; 4] {
         row[i] = 1.0;
     }
     m
-}
-
-/// `UMFloor` (cu_body.rs's)
-fn floor(value: f32) -> i32 {
-    let rounded = ee_base::math::um::lrintf(value);
-    if rounded as f32 > value {
-        rounded.wrapping_sub(1)
-    } else {
-        rounded
-    }
 }
 
 #[derive(Default)]

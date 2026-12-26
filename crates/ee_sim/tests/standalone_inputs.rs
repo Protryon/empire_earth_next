@@ -1004,6 +1004,40 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
 }
 
 #[test]
+fn pending_land_route_checks_the_unit_detours_before_acquiring_references() {
+    use ee_sim::astar::pm::land;
+    use ee_sim::world::unit_fields::EeUnitsTilePoint;
+    let (source, first) = land_session();
+    let (target, second) = land_session_after(9);
+    let blocked = [(10, 32), (11, 32), (10, 32)].map(|(x, y)| EeUnitsTilePoint { x, y });
+    let edit = |store: &WorldStore, unit, tiles: &[EeUnitsTilePoint]| {
+        store.update(|world| {
+            let walker = world.units_mut().get_by_handle_mut(unit).unwrap();
+            walker.complex.bounded_path_tiles = tiles.to_vec();
+            walker.reference_count
+        })
+    };
+    queue_land(&source.store, first);
+    edit(&source.store, first, &blocked);
+    let bytes = source.store.inspect(land::checkpoint).unwrap();
+    let count = edit(&target.store, second, &[]);
+    let mut changed = blocked;
+    changed.swap(0, 1);
+    for wrong in [&[][..], &blocked[..2], &changed[..]] {
+        assert_eq!(edit(&target.store, second, wrong), count);
+        let before = target.store.inspect(land::checkpoint).unwrap();
+        assert!(target.store.update(|w| land::restore(w, &bytes)).is_err());
+        assert_eq!(target.store.inspect(land::checkpoint).unwrap(), before);
+    }
+    assert_eq!(edit(&target.store, second, &blocked), count);
+    target.store.update(|w| land::restore(w, &bytes)).unwrap();
+    assert_eq!(target.store.inspect(land::checkpoint).unwrap(), bytes);
+    advance_land(&source.store, first);
+    advance_land(&target.store, second);
+    assert_eq!(source.store.inspect(land::checkpoint).unwrap(), target.store.inspect(land::checkpoint).unwrap());
+}
+
+#[test]
 fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     use ee_sim::astar::pm::{call, land, PathCall, PathReply};
     let (a, first) = land_session();
@@ -1236,15 +1270,21 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
 
 #[test]
 fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
-    match_with_pending_route(false);
+    match_with_pending_route(false, &[]);
+}
+
+#[test]
+fn full_match_rebuilds_the_ordered_detours_before_restoring_a_search() {
+    match_with_pending_route(false, &[(9, 32), (10, 32), (9, 32)]);
 }
 
 #[test]
 fn full_match_restores_pending_unit_graph_without_reissuing_the_route() {
-    match_with_pending_route(true);
+    match_with_pending_route(true, &[]);
 }
 
-fn match_with_pending_route(graph: bool) {
+fn match_with_pending_route(graph: bool, tiles: &[(i32, i32)]) {
+    let blocked = tiles.iter().map(|&(x, y)| ee_sim::world::unit_fields::EeUnitsTilePoint { x, y }).collect::<Vec<_>>();
     use ee_sim::{
         astar::pm::land,
         units::{
@@ -1286,6 +1326,7 @@ fn match_with_pending_route(graph: bool) {
     source.store.update(World::start_offline_projectiles);
     assert_ne!(first, second);
     queue_route(&source.store, first, graph);
+    source.store.update(|world| world.units_mut().get_mut(a).unwrap().complex.bounded_path_tiles.clone_from(&blocked));
     let holds = 3;
     source.store.update(|world| {
         drop(world.take_outputs());
@@ -1306,6 +1347,7 @@ fn match_with_pending_route(graph: bool) {
 
     target.store.update(|world| {
         units.restore(world).unwrap();
+        assert_eq!(world.units().get(b).unwrap().complex.bounded_path_tiles, blocked);
         assert_eq!(world.units().holders(b), Some(1));
     });
     if graph {

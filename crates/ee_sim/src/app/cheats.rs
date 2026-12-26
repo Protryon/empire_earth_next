@@ -7,6 +7,7 @@
 //! C++ called them.
 
 use crate::game_ids::ResourceType;
+use crate::ids::PlayerId;
 use ee_base::plat_core::utf8;
 use std::collections::BTreeMap;
 #[cfg(not(test))]
@@ -300,31 +301,42 @@ impl EeAppCheats {
     }
 }
 
+/// A parsed invocation, after resolving the sender's network slot.
+/// The kill command can name a different player in its parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheatCall {
+    pub code: i32,
+    pub player: PlayerId,
+    pub parameter: i32,
+}
+
 /// An admitted code can issue several actions. Pause at a local output
 /// so a visibility message is sent before the next action runs.
 pub struct CheatPlan {
-    player: u32,
+    player: PlayerId,
     actions: std::vec::IntoIter<CheatAction>,
     list: bool,
 }
 
 impl CheatPlan {
-    pub fn decode(code: i32, mut player: u32, parameter: i32, enabled: bool, count: u32) -> Option<Self> {
+    pub fn decode(call: CheatCall, enabled: bool, count: u32) -> Option<Self> {
         use CheatAction::*;
-        if !enabled || (code != 1 && code != 0x17 && player >= count) {
+        let CheatCall { code, mut player, parameter } = call;
+        if !enabled || (code != 1 && code != 0x17 && u32::from(player.raw()) >= count) {
             return None;
         }
         let resources = || ALL.map(|r| AddResource(r, 100000));
         let actions = match code {
             1 => {
-                player = parameter as u32;
-                let all = player < count;
-                if !all {
-                    player = player.wrapping_sub(10);
-                    if player >= count {
-                        return None;
-                    }
+                // With eleven or more players, a direct slot has priority
+                // over the alternate form that adds ten to the slot.
+                let target = parameter as u32;
+                let all = target < count;
+                let slot = if all { target } else { target.checked_sub(10)? };
+                if slot >= count {
+                    return None;
                 }
+                player = PlayerId::from_index(slot as usize)?;
                 vec![Kill { all }]
             }
             2 => vec![EndGame { win: true }],
@@ -362,7 +374,7 @@ impl CheatPlan {
 
     #[cfg(test)]
     pub(super) fn into_parts(self) -> (u32, Vec<CheatAction>, bool) {
-        (self.player, self.actions.collect(), self.list)
+        (self.player.raw().into(), self.actions.collect(), self.list)
     }
 
     #[cfg(not(test))]

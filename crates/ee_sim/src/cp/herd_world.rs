@@ -2,7 +2,7 @@
 //! formations and births can reenter the simulation after the borrow ends.
 
 use crate::astar::kinds::{AreaType, ContinentCategory};
-use crate::ids::{AreaRef, ClassId, HerdHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaRef, ClassId, HerdHandle, SavedUnitId, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -55,12 +55,12 @@ use crate::units::rec::order_terrain;
 
 /// Saved herd IDs can resolve to shadowed units during reload. Missing IDs
 /// keep their place, including when a prey list is read after releasing a target.
-struct SavedMember(u32);
+struct SavedMember(Option<SavedUnitId>);
 
 impl Selection for SavedMember {
     type Matched<'w> = &'w crate::world::Unit;
     fn select_in(self, w: &crate::World) -> Option<Self::Matched<'_>> {
-        crate::units::ffi::resolve_unit_in(w, self.0)
+        crate::units::ffi::resolve_unit_in(w, self.0?.raw())
     }
 }
 
@@ -84,7 +84,7 @@ impl From<&crate::world::Unit> for super::herd::Member {
     }
 }
 
-struct HerdMembers<'a>(&'a [u32]);
+struct HerdMembers<'a>(&'a [Option<SavedUnitId>]);
 
 impl Selection for HerdMembers<'_> {
     /// A member that is gone keeps its place.
@@ -215,7 +215,7 @@ fn units_in_rect(
 }
 
 enum Region<'a> {
-    Grazers(&'a [u32]),
+    Grazers(&'a [Option<SavedUnitId>]),
     Ships { search: ShipSearch, continent: u16, bounds: EeHerdRect },
     Prey { hunter: Option<HerdHandle>, search: PreySearch },
 }
@@ -326,7 +326,7 @@ fn stand_nodes<'a>(
     w: &'a crate::World,
     mover: &crate::world::Unit,
     pos: crate::ids::TilePos,
-    members: &[u32],
+    members: &[Option<SavedUnitId>],
 ) -> Option<impl Iterator<Item = (Option<UnitHandle>, bool)> + 'a> {
     let tile = w.map()?.tile_at_pos(pos)?;
     let units = w.units();
@@ -352,8 +352,7 @@ fn stand_nodes<'a>(
 fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::herd::EeHerdUnit) {
     let c = u.complex_fields();
     let stats = w.upgrade(u.unit_fields().stats);
-    r.unit_id = u.id();
-    r.handle = r.unit_id;
+    r.saved = SavedUnitId::from_record(u.id() as i32);
     r.tile = u.rts_fields().tile_or_far().into();
     r.hit_points = u.unit_fields().hit_points;
     r.growth = c.growth;
@@ -488,7 +487,7 @@ fn vulnerable(w: &crate::World, u: crate::world::UnitView<'_>, ammo: i32) -> boo
 pub(super) fn counter_attack(
     world: &crate::World,
     member: &super::herd::EeHerdUnit,
-    ids: &[u32],
+    ids: &[Option<SavedUnitId>],
 ) -> Option<(UnitHandle, Vec<Option<UnitHandle>>)> {
     if member.attack <= 0 {
         return None;
@@ -502,39 +501,35 @@ pub(super) fn counter_attack(
 
 /// Save repair starts from the player bucket, then resolves the resulting ID
 /// through the shadow-aware roster before adding a reference.
-struct RestoredMember(u32);
+struct RestoredMember(SavedUnitId);
 
 impl Selection for RestoredMember {
-    type Matched<'w> = u32;
+    type Matched<'w> = SavedUnitId;
 
-    fn select_in(self, world: &crate::World) -> Option<u32> {
+    fn select_in(self, world: &crate::World) -> Option<SavedUnitId> {
         if crate::world::WorldView::from_world(world).is_none() {
             // Native setup has installed the same player buckets, but has
             // no published RTS header to index them through.
-            let slot = crate::ids::PlayerId::from_index((self.0 >> 24) as usize)?;
-            let bucket = world.player(slot)?.buckets[self.0 as usize & 0x7f];
-            let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, self.0);
+            let slot = self.0.player()?;
+            let bucket = world.player(slot)?.buckets[self.0.raw() as usize & 0x7f];
+            let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, self.0.raw());
             let unit = world.units().get_by_handle(handle)?;
             return unit.rts.object_kind.is_complex().then_some(self.0);
         }
-        let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0).resolve(world)?;
-        Some(world.units().get_by_handle(handle)?.rts.unit_id)
+        let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0.raw()).resolve(world)?;
+        SavedUnitId::from_record(world.units().get_by_handle(handle)?.rts.unit_id as i32)
     }
 }
 
-fn restore_link(world: &mut crate::World, saved: u32, herd: Option<HerdHandle>) -> u32 {
-    use super::herd::NO_UNIT;
-    if saved == NO_UNIT {
-        return NO_UNIT;
-    }
-    let id = RestoredMember(saved).select_in(world).unwrap_or(NO_UNIT);
-    if let Some(key) = SavedMember(id).handle_in(world).and_then(|h| world.units().id_of_handle(h)) {
+fn restore_link(world: &mut crate::World, saved: Option<SavedUnitId>, herd: Option<HerdHandle>) -> Option<SavedUnitId> {
+    let id = RestoredMember(saved?).select_in(world)?;
+    if let Some(key) = SavedMember(Some(id)).handle_in(world).and_then(|h| world.units().id_of_handle(h)) {
         let _ = world.units_mut().add_holder(key);
         if herd.is_some() {
             world.units_mut().get_mut(key).unwrap().complex.herd = herd;
         }
     }
-    id
+    Some(id)
 }
 
 /// The unit holder increment and the herd link have no callbacks. Restore
@@ -552,7 +547,7 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: Option<HerdHandle>,
         *saved = restore_link(world, *saved, herd);
     }
     f.lists.units.retain(|&id| SavedMember(id).handle_in(world).is_some());
-    if let Some(unit) = f.lists.units.first().and_then(|&id| crate::units::ffi::resolve_unit_in(world, id)) {
+    if let Some(unit) = f.lists.units.first().and_then(|&id| SavedMember(id).select_in(world)) {
         let actual = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.animal_id);
         if animal.is_none_or(|a| a.animal_id != actual) {
             f.animal = world.data().animal_handle(actual);
@@ -599,8 +594,7 @@ pub(crate) fn link_native(world: &mut crate::World, handle: HerdHandle) -> Resul
 /// saved fraction using that member's upgraded maximum hit points.
 pub(crate) fn elect_native_leader(world: &mut crate::World, herd: HerdHandle) -> Result<(), &'static str> {
     let fields = world.areas().herd_fields(herd).ok_or("missing native herd")?;
-    if fields.leader != super::herd::NO_UNIT || !world.data().animal_fields(fields.animal).is_some_and(|a| a.has_leader)
-    {
+    if fields.leader.is_some() || !world.data().animal_fields(fields.animal).is_some_and(|a| a.has_leader) {
         return Ok(());
     }
     let best = super::herd::leader_candidate(
@@ -614,7 +608,7 @@ pub(crate) fn elect_native_leader(world: &mut crate::World, herd: HerdHandle) ->
         let key = world.units().id_of_handle(best).ok_or("missing native herd leader")?;
         let id = world.units().get(key).unwrap().rts.unit_id;
         world.units_mut().add_holder(key).ok_or("missing native herd leader")?;
-        world.areas_mut().herd_fields_mut(herd).unwrap().leader = id;
+        world.areas_mut().herd_fields_mut(herd).unwrap().leader = SavedUnitId::from_record(id as i32);
     }
     Ok(())
 }
@@ -796,8 +790,8 @@ impl PlayerMutation for Newborn {
     }
 }
 
-fn destination(world: &crate::World, [x, y]: [i32; 2], continent: u16) -> Option<i32> {
-    let tile = crate::astar::continent_grid::TilePoint { x, y };
+fn destination(world: &crate::World, point: super::herd::EeHerdPoint, continent: u16) -> Option<i32> {
+    let tile = crate::astar::continent_grid::TilePoint::new(point.x, point.y);
     let r = order_terrain(world)?;
     if tile.x as u32 >= r.width || tile.y as u32 >= r.height {
         return None;
@@ -819,7 +813,7 @@ fn circle_radius(draw: f32) -> f32 {
 /// Publish the centre before choosing a radius. Draw in this edit only
 /// when the original session is still active and no callback must run.
 enum CirclePlacement<'a> {
-    Start(super::herd::Formation, &'a [u32], &'a SharedWorld),
+    Start(super::herd::Formation, &'a [Option<SavedUnitId>], &'a SharedWorld),
     Resume(Circle, f32),
 }
 
@@ -842,7 +836,7 @@ impl PlayerMutation for CirclePlacement<'_> {
                 };
                 let (units, center) = match plan {
                     Formation::MoveTo { tile, continent, .. } => {
-                        let [x, y] = tile;
+                        let super::herd::EeHerdPoint { x, y } = tile;
                         let height = w
                             .map()
                             .and_then(|m| m.tile(i64::from(x), i64::from(y)).map(|_| m.terrain.z(x as u32, y as u32)))
@@ -858,7 +852,7 @@ impl PlayerMutation for CirclePlacement<'_> {
                     }
                     Formation::Chase { target_id } => {
                         let units = members();
-                        let target = SavedMember(target_id).handle_in(w);
+                        let target = SavedMember(Some(target_id)).handle_in(w);
                         (units, position(target))
                     }
                     Formation::Surround { target } => {

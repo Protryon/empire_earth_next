@@ -13,14 +13,17 @@ pub struct SavedHerd {
 impl SavedHerd {
     pub(crate) fn read(world: &crate::World, handle: Option<HerdHandle>) -> Self {
         let mut fields = world.areas().herd_fields(handle).cloned().unwrap_or_default();
-        let unit = |id, missing| crate::units::ffi::resolve_unit_in(world, id).map_or(missing, |u| u.rts.unit_id);
+        let unit = |id: SavedUnitId| {
+            let u = crate::units::ffi::resolve_unit_in(world, id.raw())?;
+            SavedUnitId::from_record(u.rts.unit_id as i32)
+        };
         fields.animal = world.data().animal_fields(fields.animal).unwrap_or_default().animal_id as u32 as u64;
         let player = world.player_by_handle(fields.player.live());
         fields.player = crate::units::obj_fields::ImageLink::Saved(player.map_or(0, |p| p.raw_id()));
-        fields.leader = unit(fields.leader, NO_UNIT);
-        fields.target = unit(fields.target, NO_UNIT);
+        fields.leader = fields.leader.and_then(unit);
+        fields.target = fields.target.and_then(unit);
         for id in &mut fields.lists.units {
-            *id = unit(*id, 0);
+            *id = id.and_then(unit);
         }
         let mut points = Vec::new();
         if let Some(area) = crate::astar::objects::area_ref_in(world.areas(), world.towns(), handle) {
@@ -42,7 +45,12 @@ impl SavedHerd {
             }
         }
         let f = &self.fields;
-        for id in [f.animal as u32, f.player.saved(), f.leader, f.target] {
+        for id in [
+            f.animal as u32,
+            f.player.saved(),
+            SavedUnitId::to_record(f.leader) as u32,
+            SavedUnitId::to_record(f.target) as u32,
+        ] {
             check(file.write_ulong(id))?;
         }
         let b = f.bounds2;
@@ -63,7 +71,9 @@ impl SavedHerd {
         check(write_point(file, f.p94))?;
         check(file.write_ulong(f.lists.units.len() as u32))?;
         for &id in &f.lists.units {
-            check(file.write_ulong(id))?;
+            // The native writer uses zero for a missing roster member.
+            // In the leader and target fields absence is all ones.
+            check(file.write_ulong(id.map_or(0, SavedUnitId::raw)))?;
         }
         for word in [f.hunt_time, f.chase_time, f.lc8] {
             check(file.write_ulong(word))?;

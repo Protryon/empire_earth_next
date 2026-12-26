@@ -14,7 +14,7 @@ use super::sed_host::{self as x, num};
 use ee_render::cformat::format_g;
 use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 use ee_sim::scenario::kinds::Join;
-use ee_sim::scenario::trigger_members::TriggerList;
+use ee_sim::scenario::trigger_members::{TriggerEffect, TriggerList};
 
 use crate::civilization::profile::Text;
 use crate::editor::editor_players::{options::GameOptions, SliderField};
@@ -259,15 +259,15 @@ impl ScriptLists {
         entries.set_condition(0, true, 1);
         entries.set_operator(TriggerList::Conditions, 0, Join::Or);
         entries.set_condition(1, false, conditions.len() as u32 + 3);
-        entries.set_effect(0, 4, 1);
+        entries.set_effect(0, TriggerEffect { delay: 4, effect: 1 });
         entries.set_operator(TriggerList::Effects, 0, Join::And);
-        entries.set_effect(1, 0, effects.len() as u32 + 2);
+        entries.set_effect(1, TriggerEffect { delay: 0, effect: effects.len() as u32 + 2 });
         let f = &mut store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().fields;
         f.kind = 1;
         f.object_action = 10;
         store.element_mut(effects[2]).unwrap().as_effect_mut().unwrap().fields.kind = 0;
         store.element_mut(triggers[1]).unwrap().as_trigger_mut().unwrap().fields.is_looping = true;
-        store.trigger_entries(triggers[1]).set_effect(0, 0, 2);
+        store.trigger_entries(triggers[1]).set_effect(0, TriggerEffect { delay: 0, effect: 2 });
         if objects.len() >= 4 && areas >= 4 {
             store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().objects.items.push(1);
             store.element_mut(objects[3]).unwrap().as_object_mut().unwrap().fields.parent = 2;
@@ -286,9 +286,9 @@ impl ScriptLists {
             entries.set_condition(0, false, (j + 1) % nc);
             entries.set_operator(TriggerList::Conditions, 0, Join::And);
             entries.set_condition(1, true, (j + 2) % nc);
-            entries.set_effect(0, 0, (j + 1) % ne);
+            entries.set_effect(0, TriggerEffect { delay: 0, effect: (j + 1) % ne });
             entries.set_operator(TriggerList::Effects, 0, Join::And);
-            entries.set_effect(1, 5, (j + 2) % ne);
+            entries.set_effect(1, TriggerEffect { delay: 5, effect: (j + 2) % ne });
         }
         for (j, &c) in conditions.iter().enumerate() {
             let j = j as u32;

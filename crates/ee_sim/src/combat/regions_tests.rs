@@ -155,3 +155,32 @@ fn clipped_windows_keep_global_region_coordinates_and_duplicate_members() {
         assert!(copy.values(empty).is_empty());
     }
 }
+
+#[test]
+fn far_edges_only_visit_the_intersecting_cells() {
+    let mut grid = EeCombatUnitRegions::new(3, 1);
+    let unit = Some(UnitHandle::fixture(7));
+    let square = TileSquare::new([1, 1], i32::MAX);
+    grid.footprint(square, unit, true);
+    let whole = TileRect { left: i32::MIN, top: i32::MIN, right: i32::MAX, bottom: i32::MAX };
+    assert_eq!(grid.values(whole), vec![unit; 4]);
+    let one = grid.search_window(TileRect { left: 2, top: 2, ..whole });
+    assert_eq!(one.count(), 1);
+    assert_eq!(one.walk(whole), vec![unit]);
+    assert_eq!(one.under(whole).count(), 1);
+    grid.footprint(square, unit, false);
+    assert!(grid.values(whole).is_empty());
+}
+
+#[test]
+fn signed_edges_and_zero_width_match_the_original_region_walk() {
+    let mut grid = EeCombatUnitRegions::new(3, 3);
+    let unit = Some(UnitHandle::fixture(7));
+    for (start, side, expected) in [(-3, 1, 0), (-1, 1, 1), (0, 0, 1), (3, 0, 0), (4, 0, 1), (2, 2, 4), (7, 12, 1)] {
+        let square = TileSquare::new([start, start], side);
+        grid.footprint(square, unit, true);
+        assert_eq!(grid.regions.iter().map(Vec::len).sum::<usize>(), expected, "{square:?}");
+        grid.footprint(square, unit, false);
+        assert!(grid.regions.iter().all(Vec::is_empty));
+    }
+}

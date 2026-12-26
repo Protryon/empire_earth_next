@@ -345,7 +345,7 @@ pub fn replay(data: &[u8]) -> Result<Replay, String> {
                 let old_maximum = r.u32()?;
                 let new_maximum = r.i32()?;
                 let amount = r.f32()?;
-                let want = effects::rescale(value, old_maximum, new_maximum);
+                let want = effects::MaximumChange { old: old_maximum, new: new_maximum }.rescale(value);
                 out.check("EVHP", index, want.to_bits() == amount.to_bits(), || {
                     format!("{value} of {old_maximum} -> {new_maximum}: {want} (game {amount})")
                 });

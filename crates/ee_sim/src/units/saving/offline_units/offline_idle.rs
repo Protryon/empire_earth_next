@@ -272,7 +272,7 @@ impl Idle {
         self.built && self.paid && self.deletable && !self.foundation && self.jobs.is_none()
     }
 
-    pub(super) fn retired_ship(&self) -> bool {
+    pub(super) fn retired_paid_unit(&self) -> bool {
         self.detached && self.deletable && self.built && self.paid
     }
 

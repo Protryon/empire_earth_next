@@ -40,6 +40,7 @@ impl PlayerQuery for SlotAt {
 
 use super::player::ImprovementOrder;
 use super::player::{Class, Improvement, PlayerQuery};
+use super::player_units::Capacity;
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle, StatsHandle, TechnologyId, UnitClassHandle, UnitHandle};
 use ee_data::known;
@@ -125,13 +126,26 @@ impl PlayerQuery for UpgradeAt {
     }
 }
 
+/// A class improvement rescales either flying time or power. The base
+/// class selects the field, even if the linked upgrade uses another class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UpgradeLimits {
+    pub capacity: Capacity,
+    pub hit_points: i32,
+}
+
 pub(crate) struct UpgradeStats(pub ClassId);
 impl PlayerQuery for UpgradeStats {
-    type Output = Option<[i32; 4]>;
+    type Output = Option<UpgradeLimits>;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = w.class(self.0)?;
         let u = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(self.0.index())?)?;
-        Some([class.fields.flight_time, u.fields.flight_time, u.fields.power, u.fields.max_hit_points])
+        let capacity = if class.fields.flight_time > 0 {
+            Capacity::Flight(u.fields.flight_time)
+        } else {
+            Capacity::Power(u.fields.power)
+        };
+        Some(UpgradeLimits { capacity, hit_points: u.fields.max_hit_points })
     }
 }
 

@@ -30,6 +30,7 @@
 //! - [`civ_apply`]: an upgrade applied to a player, a level on a class's upgrade and a power granted, over a host.
 //! - [`civ_file`]: a civilization file's bytes read, a file applied to a player, a player's upgrade request granted.
 
+pub use ee_base::math::um::ceil as um_ceil;
 pub mod area_effect;
 pub mod area_effect_save;
 pub(crate) mod area_manager;
@@ -97,17 +98,6 @@ pub fn ftol(value: f32) -> i32 {
         value as i32
     } else {
         i32::MIN
-    }
-}
-
-/// `UMCeil` (`LowLevelEngineCore.h`): `lrintf`, then one up when that is below the value (compared as a float).
-#[inline]
-pub fn um_ceil(value: f32) -> i32 {
-    let result = ee_base::math::um::lrintf(value);
-    if (result as f32) < value {
-        result.wrapping_add(1)
-    } else {
-        result
     }
 }
 

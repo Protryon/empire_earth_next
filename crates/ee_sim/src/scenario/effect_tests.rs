@@ -55,6 +55,7 @@ struct World {
     answers: BTreeMap<Trace, i64>,
     tiles: Vec<(i32, i32)>,
     occupants: BTreeMap<(i32, i32), Vec<UnitHandle>>,
+    replace_on_explore: Option<(i32, Vec<i64>)>,
     refused_once: Option<u64>,
     group: Vec<i64>,
 }
@@ -77,6 +78,21 @@ impl World {
 }
 
 impl Host for World {
+    fn member_count(&self, object: u32, _world: &crate::World) -> usize {
+        self.objects.get(&(object as i32)).map_or(0, |o| o.1.len())
+    }
+    fn member_at(&self, object: u32, index: usize, _world: &crate::World) -> Option<crate::ids::SavedUnitId> {
+        self.objects.get(&(object as i32))?.1.get(index).map(|&id| crate::ids::SavedUnitId::new(id as u32))
+    }
+    fn selection_check(&self, index: u32, _world: &crate::World) -> Option<u32> {
+        self.objects.get(&(index as i32)).map(|o| o.0.selected_by_check)
+    }
+    fn area_off_map(&mut self, index: u32, _world: &crate::World) -> bool {
+        self.area_state(index).is_some_and(|s| s.1)
+    }
+    fn tile_exists(&self, [x, _]: [i32; 2], _world: &crate::World) -> bool {
+        x >= 0
+    }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {
         self.occupants.get(&(x, y)).cloned().unwrap_or_default()
     }
@@ -90,9 +106,6 @@ impl Host for World {
             ScenarioRead::PlayerId(a) => a.raw().into(),
             ScenarioRead::Enemy(a, b) => (a != b) as i64,
             ScenarioRead::CaptureSeed => -1,
-            ScenarioRead::ClassSelectable(a) => (a != 99) as i64,
-            ScenarioRead::ObjectExists(a) => self.objects.contains_key(&a) as i64,
-            ScenarioRead::MapTileExists(a, _b) => (a >= 0) as i64,
             ScenarioRead::Random(a, b) => {
                 self.log.push(format!("random {a} {b}"));
                 if self.draws.is_empty() {
@@ -101,9 +114,6 @@ impl Host for World {
                     self.draws.remove(0)
                 }
             }
-            ScenarioRead::AreaOffMap(index) => i64::from(self.area_state(index).is_some_and(|s| s.1)),
-            ScenarioRead::ObjectUnitCount(a) => self.objects[&a].1.len() as i64,
-            ScenarioRead::ObjectUnitAt(a, b) => self.objects[&a].1[b as usize],
             _ => panic!("read {op:?}"),
         }
     }
@@ -166,6 +176,11 @@ impl Host for World {
             Trace::ObjectEvaluate => {
                 self.log.push(format!("evaluate {}", a[0]));
                 return self.objects.contains_key(&(a[0] as i32)) as i64;
+            }
+            Trace::StanceExplore => {
+                if let Some((index, members)) = self.replace_on_explore.take() {
+                    self.objects.get_mut(&index).unwrap().1 = members;
+                }
             }
             Trace::GroupNew => self.group.clear(),
             Trace::GroupAdd | Trace::GroupAddTasked => self.group.push(a[0]),
@@ -292,6 +307,24 @@ fn end_cinematic_waits_for_the_dialogue() {
     w.answers.insert(Trace::DialogIdle, 1);
     execute(&mut w, &e, false, sim_world);
     assert_eq!(w.calls(), vec!["9", "79"]);
+}
+
+#[test]
+fn explore_rechecks_members_after_each_order_and_keeps_the_original_bound() {
+    let other = 0x8000_0007;
+    for (replacement, expected) in [(vec![1], vec!["35 1"]), (vec![1, other, 2], vec!["35 1", "35 2147483655"])] {
+        let mut w = World::new(2)
+            .object(0, &[1, 2])
+            .unit(1, living(1, 0, 0))
+            .unit(2, living(1, 1, 0))
+            .unit(other, living(1, 2, 0));
+        w.replace_on_explore = Some((0, replacement));
+        let mut e = effect(1);
+        e.object = 0;
+        e.stance = 0;
+        super::set_units_stance(&mut w, &e, &mut crate::World::new());
+        assert_eq!(of(&w, Trace::StanceExplore), expected);
+    }
 }
 
 #[test]

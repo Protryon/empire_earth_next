@@ -6,11 +6,10 @@
 //! player's 16-bit half, but increment and decrement operate on the word.
 
 use crate::ids::{PlayerHandle, TileHandle};
-use crate::units::load::um_floor;
-use crate::units::physics::lrintf;
 use crate::units::player_stats::Statistic;
 use crate::world::{view::Header, PlayerView, WorldView};
 use crate::World;
+use ee_base::math::um::indefinite::{floor as um_floor, lrintf};
 
 /// Tile visibility is tested against the published player, which can still
 /// be staged during setup. A missing tile never counts, even with sees-all.

@@ -136,7 +136,6 @@ fn installed_classes(
     geography: &mut crate::scenario::area::Geography<'_, '_>,
     e: &EeScenarioEffectFields,
     action: ObjectAction,
-    sim_world: &crate::World,
 ) -> bool {
     use crate::scenario::{class_effects::installed_upgrade, object::ClassPick, world_views::ScenarioRecords};
     let records = ScenarioRecords::installed(world, trigger);
@@ -147,7 +146,7 @@ fn installed_classes(
     if selected || (rename && !object.units.items.is_empty()) {
         let candidates;
         let (ids, nonempty) = if rebuild {
-            let Some(rebuilt) = records.rebuild_candidates(e.object, geography, sim_world) else { return false };
+            let Some(rebuilt) = records.rebuild_candidates(e.object, geography) else { return false };
             candidates = rebuilt;
             (candidates.members.as_slice(), candidates.guaranteed_nonempty)
         } else {
@@ -179,7 +178,7 @@ fn installed_classes(
     }
     // The final predicates may reject every candidate. Validate the class
     // name fallback as well, without making its optional random draw.
-    let classes = match records.class_pick(&records.current_lists(), e.object, sim_world) {
+    let classes = match records.class_pick(&records.current_lists(), e.object) {
         ClassPick::Fixed(Some(class)) => vec![class],
         ClassPick::Fixed(None) => return false,
         ClassPick::Draw(ids) => ids,
@@ -206,7 +205,6 @@ fn check_object(
     e: &EeScenarioEffectFields,
     action: ObjectAction,
     inputs: crate::scenario::round::OfflineInputs<'_>,
-    sim_world: &crate::World,
 ) -> Result<(), EffectError> {
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = unsupported(e);
@@ -309,7 +307,7 @@ fn check_object(
         {
             return Ok(());
         }
-        return crate::scenario::create::installed_creation(world, trigger, object, inputs.continents, sim_world)
+        return crate::scenario::create::installed_creation(world, trigger, object, inputs.continents)
             .then_some(())
             .ok_or(unsupported);
     }
@@ -330,7 +328,7 @@ fn check_object(
     // cycles first and cover every candidate before the live shuffle.
     if action == ObjectAction::Owner {
         let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
-        let candidates = records.rebuild_candidates(e.object, &mut geography, sim_world).ok_or(unsupported)?;
+        let candidates = records.rebuild_candidates(e.object, &mut geography).ok_or(unsupported)?;
         return crate::scenario::create::installed_conversion(world, &candidates.members, e.new_owner)
             .then_some(())
             .ok_or(unsupported);
@@ -348,8 +346,7 @@ fn check_object(
             // Check all possible targets before selecting or shuffling either object.
             if matches!(task, TaskAction::Normal | TaskAction::Patrol | TaskAction::Load) {
                 let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
-                let targets =
-                    records.rebuild_candidates(e.task_object, &mut geography, sim_world).ok_or(unsupported)?;
+                let targets = records.rebuild_candidates(e.task_object, &mut geography).ok_or(unsupported)?;
                 for id in targets.members {
                     let saved = records.saved(id);
                     let Some(target) = saved.effect() else { continue };
@@ -403,7 +400,7 @@ fn check_object(
             return Err(unsupported);
         }
         let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
-        let candidates = records.rebuild_candidates(e.object, &mut geography, sim_world).ok_or(unsupported)?;
+        let candidates = records.rebuild_candidates(e.object, &mut geography).ok_or(unsupported)?;
         for id in candidates.members {
             let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
             let Some(unit) = saved.effect() else { continue };
@@ -492,7 +489,7 @@ fn check_object(
     }
     let attribute = matches!(action, ObjectAction::UnitAttribute | ObjectAction::ClassAttribute);
     if (action == ObjectAction::ClassName || (attribute && UnitAttribute::is_of_classes(e.attribute)))
-        && !installed_classes(world, object, trigger, &mut geography, e, action, sim_world)
+        && !installed_classes(world, object, trigger, &mut geography, e, action)
     {
         return Err(unsupported);
     }
@@ -801,7 +798,7 @@ impl TimedEffect {
             #[cfg(not(test))]
             Some(action) if needs_live(action, &e) => {
                 match action {
-                    EffectAction::Object(action) => check_object(world, trigger, &e, action, inputs, world)?,
+                    EffectAction::Object(action) => check_object(world, trigger, &e, action, inputs)?,
                     EffectAction::Media(MediaKind::PlaySound | MediaKind::ChangeText) => {}
                     EffectAction::Media(kind @ (MediaKind::SendDialogue | MediaKind::SendChat)) => {
                         let text = store.element(id).and_then(|element| element.as_effect()).unwrap().message.bytes();

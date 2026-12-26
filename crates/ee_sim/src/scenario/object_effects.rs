@@ -87,9 +87,7 @@ impl<T: super::host::Host> ObjectEffects for T {
         if let ObjectUse::Task(target) = purpose {
             self.object(target as i32)?;
         }
-        if purpose
-            .needs_scan(&fields, || self.read(super::host::ScenarioRead::ObjectUnitCount(index as i32), sim_world) == 0)
-        {
+        if purpose.needs_scan(&fields, || self.member_count(index, sim_world) == 0) {
             self.evaluate_object(index, sim_world);
         }
         Some(fields)

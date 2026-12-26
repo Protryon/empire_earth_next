@@ -494,10 +494,17 @@ fn native_running_block_preserves_history_repair_and_allocator_through_replay() 
 
 #[test]
 fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
+    restore_herd(0);
+}
+
+#[test]
+fn herd_between_departure_and_growth_keeps_the_last_count() {
+    restore_herd(2);
+}
+
+fn restore_herd(young: i32) {
     use ee_data::tables::SimulationData;
-    use ee_sim::{
-        astar::cm_host, cp::herd::NO_UNIT, ids::PlayerId, units::tick_driver::offline::UnitArchive, world::Player,
-    };
+    use ee_sim::{astar::cm_host, ids::PlayerId, units::tick_driver::offline::UnitArchive, world::Player};
     let gaia = PlayerId::new(0).unwrap();
     let setup = |world: &mut World| {
         let mut data = SimulationData::default();
@@ -523,9 +530,10 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     group.id = 7;
     group.player = owner;
     group.animal = 1;
-    group.leader = NO_UNIT;
-    group.target = NO_UNIT;
+    group.leader = None;
+    group.target = None;
     group.graze_area_id = 2;
+    group.max_units = 3;
     source.area_ids.herd = 8;
     source.player_mut(gaia).unwrap().lists.get_or_insert_with(Default::default).herds.push(Some(h));
     grid.last_serial = 41;
@@ -533,6 +541,11 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     pm::install_standalone(&mut source, grid);
     assert!(TerrainArchive::save(&source).is_err());
     assert!(TerrainArchive::save_with_units(&source, &stale).is_err());
+    for invalid in [-1, 4] {
+        source.areas_mut().herd_fields_mut(h).unwrap().num_young = invalid;
+        assert_eq!(UnitArchive::capture(&source).err(), Some("inconsistent herd record"));
+    }
+    source.areas_mut().herd_fields_mut(h).unwrap().num_young = young;
     let units = UnitArchive::capture(&source).unwrap();
     let bytes = TerrainArchive::save_with_units(&source, &units).unwrap();
     let saved = units.encode().unwrap();
@@ -547,6 +560,7 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     UnitArchive::decode(&saved).unwrap().install(&mut destination).unwrap();
     let restored = destination.player(gaia).unwrap().lists.as_ref().unwrap().herds[0].unwrap();
     assert_ne!(restored, h);
+    assert_eq!(destination.areas().herd_fields(restored).unwrap().num_young, young);
     assert_eq!(cm_io::area_bytes(&destination, restored), area);
     let recaptured = UnitArchive::capture(&destination).unwrap();
     assert_eq!(recaptured.encode().unwrap(), saved);

@@ -114,6 +114,18 @@ impl QueuedGoals {
         })
     }
 
+    pub(super) fn current_garrisons(&self) -> impl Iterator<Item = (SavedUnitId, &Manifest)> {
+        self.queues.iter().filter_map(|(&(id, _), entries)| {
+            let entry = entries.first()?;
+            match &entry.body {
+                Body::Boarding(order) if entry.current && entry.base.kind == EEUnitGoalKind::kGoalLoadGarrison => {
+                    Some((id, order))
+                }
+                _ => None,
+            }
+        })
+    }
+
     pub(super) fn gather_targets(&self) -> impl Iterator<Item = (SavedUnitId, SavedUnitId)> + '_ {
         self.queues.iter().flat_map(|(&(owner, _), entries)| {
             entries
@@ -318,8 +330,17 @@ impl QueuedGoals {
         }
         for (&id, row) in &archive.rows {
             let Some(worker) = row.idle.as_ref().and_then(|cx| cx.worker.as_deref()) else { continue };
-            let goal = self.queues.get(&(id, 0)).and_then(|q| q.first()).filter(|g| g.current).map(|g| g.base.kind);
-            if !worker.accepts_goal(goal) {
+            let current = self.queues.get(&(id, 0)).and_then(|q| q.first()).filter(|g| g.current);
+            // The container and each passenger can own a copy of the
+            // same load order. Only a passenger checks its progress.
+            if worker.checking_container()
+                && !matches!(current.map(|g| &g.body),
+                Some(Body::Boarding(order)) if order.units.contains(&id))
+            {
+                return Err("container progress requires a passenger");
+            }
+            let goal = current.map(|g| g.base.kind);
+            if row.binding.class.as_ref().is_none_or(|class| !worker.accepts_goal(class.category, goal)) {
                 return Err("worker command needs a matching goal");
             }
         }

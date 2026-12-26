@@ -11,6 +11,7 @@ use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
+use ee_base::math::um::ceil;
 
 use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::quake_rows::{build_rows, hold_time, rows, segment_polygons, QUAKE_ROW_U};
@@ -64,16 +65,6 @@ impl Default for EffectQuake {
 pub trait QuakeHost: EffectHost + MeshHost {
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint;
     fn space_tile(&mut self, x: u32, y: u32) -> bool;
-}
-
-/// `UMCeil`: round to nearest, then up when below.
-fn ceil(value: f32) -> i32 {
-    let r = um::lrintf(value);
-    if (r as f32) < value {
-        r.wrapping_add(1)
-    } else {
-        r
-    }
 }
 
 /// `BuildModel`: five ground-hugging vertices across per row, eight triangles a segment, the first row on

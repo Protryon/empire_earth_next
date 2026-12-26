@@ -114,10 +114,11 @@ fn plain_lists_lose_only_the_first_match() {
 fn the_off_map_records_find_the_last_remove_and_repair() {
     let mut h = Units::default();
     let mut l = EeUnitsPlayerLists::default();
-    l.off_map_add(&mut h, UnitHandle::fixture(0x110), 4, 5, 600);
-    l.off_map_add(&mut h, UnitHandle::fixture(0x120), 6, 7, 700);
-    l.off_map_add(&mut h, UnitHandle::fixture(0x110), 8, 9, 800);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x110), [4, 5], 600);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x120), [6, 7], 700);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x110), [8, 9], 800);
     assert_eq!(h.counts[&0x110], 2);
+    assert_eq!(l.off_map_find(UnitHandle::fixture(0x120)).unwrap().location, [6, 7]);
     let r = l.off_map_find(UnitHandle::fixture(0x110)).unwrap();
     assert_eq!((r.location, r.time), ([8, 9], 800));
     r.reason = 5;
@@ -176,7 +177,7 @@ fn off_map_edits_follow_the_staged_owner_and_the_last_matching_entry() {
     let mut p = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     for time in [10, 11] {
-        lists.off_map_add(&mut Vec::new(), unit, 7, 3, time);
+        lists.off_map_add(&mut Vec::new(), unit, [7, 3], time);
     }
     p.lists = Some(lists);
     let handle = world.register_unplaced_player(p);
@@ -298,7 +299,7 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
     let (b, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     register_site(&mut world, old);
     register_site(&mut world, old);
-    assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: old, x: 1, y: 2, time: 3 }).is_none());
+    assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: old, location: [1, 2], time: 3 }).is_none());
     assert_eq!(set_reason_in(&mut world, old, -7), Some(()));
     assert_eq!(world.units().holders(a), Some(3));
     let mut changes = Vec::new();
@@ -449,7 +450,7 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
     let [a, b, c] = [1, 2, 3].map(|x| {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         if x != 3 {
-            assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit, x, y: 4, time: 5 }).is_none());
+            assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit, location: [x, 4], time: 5 }).is_none());
             world.units_mut().release_holder(id);
         }
         unit
@@ -457,7 +458,7 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
     let route = PatrolGroupId::from_raw(1 << 32 | 81).unwrap();
     let mut drain = ListDrain::new([ListEdit::OffMap(owner, OffMapOp::Clear), ListEdit::ClearPatrols(owner)]);
     assert!(matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == Some(a)));
-    assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: c, x: 1, y: 2, time: 3 }).is_none());
+    assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: c, location: [1, 2], time: 3 }).is_none());
     world.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap().patrols.push(route);
     assert!(matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == Some(b)));
     assert!(!drain.done());

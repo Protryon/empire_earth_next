@@ -28,12 +28,11 @@ use ee_data::known;
 use ee_data::unit_roles::Role;
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
-use crate::units::load::{um_ceil, um_floor};
-use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsBuildUnit, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 use crate::world::ui_posts::IconRefresh;
+use ee_base::math::um::indefinite::{ceil as um_ceil, floor as um_floor, lrintf};
 
 pub(super) use saved::load_state;
 pub use saved::{checksum, debug_line, dump, load, repair, save};

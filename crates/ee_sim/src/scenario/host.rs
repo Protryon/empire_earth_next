@@ -1,13 +1,15 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
+use super::area::AreaPoint;
 use super::condition::PlayerCapture;
 use crate::game_ids::ResourceType;
 use crate::ids::PlayerId;
 use crate::ids::{ClassId, UnitHandle};
-use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
+use crate::scenario::placement::{NearMode, NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
 use crate::units::player_stats::Statistic;
+use crate::units::uu_tiles::TileSquare;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// The inputs to a single scenario query. No query holds a world borrow.
@@ -32,31 +34,8 @@ pub enum ScenarioRead {
     MiningLimit(PlayerId),
     #[cfg(test)]
     Condition(i32),
-    ClassCount,
-    ClassExists(i32),
-    ClassSelectable(i32),
-    ClassCategory(i32),
-    ClassEpoch(i32),
-    ClassFamily(i32),
-    ClassAiKind(i32),
-    ClassType(i32),
-    CategoryInSet(i32, i32),
-    UnitSetCount,
-    UnitSetHas(i32, i32),
-    ObjectExists(i32),
     CaptureSeed,
     PlayerId(PlayerId),
-    EvaluateObject(i32, i32),
-    AreaOffMap(u32),
-    AreaContainsUnit(i32, i32),
-    AreaContainsTile(i32, i32, i32),
-    ObjectUnitCount(i32),
-    ObjectUnitAt(i32, i32),
-    ObjectSelectedByCheck(i32),
-    ClassTileSize(i32),
-    BlockTakes(i32, i32, i32, i32),
-    MapTileDry(i32, i32),
-    MapTileExists(i32, i32),
     World,
 }
 
@@ -104,8 +83,40 @@ pub enum AreaTarget {
 }
 
 pub trait Host {
-    fn class_query(&mut self, op: ScenarioRead, sim_world: &crate::World) -> i64 {
-        super::world_views::Catalog(sim_world).query(op).expect("scenario class filter query")
+    /// Effects use the starting count as a bound. Each lookup consults the
+    /// current list because a callback can replace or remove members.
+    fn member_count(&self, _object: u32, _world: &crate::World) -> usize {
+        panic!("unexpected object member count")
+    }
+    fn member_at(&self, _object: u32, _index: usize, _world: &crate::World) -> Option<crate::ids::SavedUnitId> {
+        panic!("unexpected object member")
+    }
+    /// The retained object's selection filter, including zero for an
+    /// object that is present but doesn't filter by selection.
+    fn selection_check(&self, _object: u32, _world: &crate::World) -> Option<u32> {
+        panic!("unexpected object selection lookup")
+    }
+    fn evaluate_members(&mut self, _object: u32, _include_dead: bool, _world: &mut crate::World) -> bool {
+        panic!("unexpected member evaluation")
+    }
+    /// No area differs from a missing unit in an existing area.
+    fn area_contains(&mut self, _index: u32, _point: AreaPoint, _world: &crate::World) -> Option<bool> {
+        panic!("unexpected area query")
+    }
+    fn area_off_map(&mut self, _index: u32, _world: &crate::World) -> bool {
+        panic!("unexpected off-map query")
+    }
+    fn tile_exists(&self, _tile: [i32; 2], _world: &crate::World) -> bool {
+        panic!("unexpected tile lookup")
+    }
+    fn dry_tile(&self, _tile: [i32; 2], _world: &crate::World) -> bool {
+        panic!("unexpected terrain lookup")
+    }
+    fn class_tile_size(&self, _class: ClassId, _world: &crate::World) -> i32 {
+        panic!("unexpected class size query")
+    }
+    fn block_takes(&self, _class: ClassId, _square: TileSquare, _world: &crate::World) -> bool {
+        panic!("unexpected placement block query")
     }
     fn map_size(&mut self, _sim_world: &crate::World) -> (i32, i32) {
         panic!("unexpected map_size query")
@@ -118,8 +129,8 @@ pub trait Host {
     }
     fn placement_sources(
         &mut self,
-        _object: i32,
-        _mode: u32,
+        _object: u32,
+        _mode: NearMode,
         _sim_world: &crate::World,
     ) -> Vec<super::placement::PlacementSource> {
         panic!("unexpected placement query")
@@ -177,7 +188,7 @@ pub trait Host {
         } else if off {
             AreaTarget::OffMap
         } else {
-            AreaTarget::Tiles(self.tiles(TileQuery::Area(index as i32), sim_world))
+            AreaTarget::Tiles(self.tiles(TileQuery::Area(index), sim_world))
         })
     }
     #[cfg(not(test))]
@@ -269,6 +280,54 @@ impl EeScenarioHost<'_> {
 
 #[cfg(not(test))]
 impl Host for EeScenarioHost<'_> {
+    fn member_count(&self, object: u32, world: &crate::World) -> usize {
+        self.scene.records(
+            |records| records.current_lists().object(object as usize).map_or(0, |object| object.units.items.len()),
+            world,
+        )
+    }
+    fn member_at(&self, object: u32, index: usize, world: &crate::World) -> Option<crate::ids::SavedUnitId> {
+        self.scene.records(
+            |records| {
+                records
+                    .current_lists()
+                    .object(object as usize)?
+                    .units
+                    .items
+                    .get(index)
+                    .copied()
+                    .map(crate::ids::SavedUnitId::new)
+            },
+            world,
+        )
+    }
+    fn selection_check(&self, object: u32, world: &crate::World) -> Option<u32> {
+        self.scene.selection_check(object, world)
+    }
+    fn evaluate_members(&mut self, object: u32, include_dead: bool, world: &mut crate::World) -> bool {
+        super::entry::evaluate_indexed(self.scene, object, include_dead, world).unwrap_or(false)
+    }
+    fn area_contains(&mut self, index: u32, point: AreaPoint, world: &crate::World) -> Option<bool> {
+        self.scene.area_contains(index, point, world)
+    }
+    fn area_off_map(&mut self, index: u32, world: &crate::World) -> bool {
+        self.scene.records(
+            |records| records.current_lists().area(index as usize).is_some_and(|area| area.fields.is_off_map()),
+            world,
+        )
+    }
+    fn tile_exists(&self, tile: [i32; 2], world: &crate::World) -> bool {
+        self.scene.tile_exists(tile, world)
+    }
+    fn dry_tile(&self, tile: [i32; 2], world: &crate::World) -> bool {
+        super::object_reads::dry_tile_at(world, tile)
+    }
+    fn class_tile_size(&self, class: ClassId, world: &crate::World) -> i32 {
+        self.scene.class_tile_size(class, world)
+    }
+    fn block_takes(&self, class: ClassId, square: TileSquare, world: &crate::World) -> bool {
+        crate::units::uu_ffi::block_takes_at(world, None, class, square.origin, [square.side; 2])
+    }
     fn map_size(&mut self, sim_world: &crate::World) -> (i32, i32) {
         self.scene
             .view(sim_world)
@@ -295,8 +354,8 @@ impl Host for EeScenarioHost<'_> {
 
     fn placement_sources(
         &mut self,
-        object: i32,
-        mode: u32,
+        object: u32,
+        mode: NearMode,
         sim_world: &crate::World,
     ) -> Vec<super::placement::PlacementSource> {
         self.scene.records(|records| records.placement_sources(object as usize, mode), sim_world)
@@ -329,8 +388,7 @@ impl Host for EeScenarioHost<'_> {
     }
     fn tiles(&mut self, op: TileQuery, sim_world: &mut crate::World) -> Vec<(i32, i32)> {
         if let TileQuery::Area(index) = op {
-            return match crate::scenario::entry::area_tiles(self.scene, index as u32, AreaRequest::Placement, sim_world)
-            {
+            return match crate::scenario::entry::area_tiles(self.scene, index, AreaRequest::Placement, sim_world) {
                 Some(AreaTarget::Tiles(tiles)) => tiles,
                 _ => Vec::new(),
             };

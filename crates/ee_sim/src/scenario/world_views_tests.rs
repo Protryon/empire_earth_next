@@ -3,6 +3,7 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::scenario::host::ScenarioRead;
+use crate::scenario::placement::NearMode;
 use crate::units::player_stats::Statistic;
 
 use super::*;
@@ -287,33 +288,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         Some(0)
     );
     assert_eq!(ScenarioContext::default().player_choice(3.into(), sim_world).fixed().ok(), Some(vec![]));
-    assert_eq!(
-        fixture_scene(None).owner().update(|sim_world| read_from(
-            ScenarioContext::default(),
-            ScenarioRead::ObjectExists(0),
-            sim_world
-        )),
-        None
-    );
-    assert_eq!(
-        fixture_scene(None).owner().update(|sim_world| read_from(
-            ScenarioContext::default(),
-            ScenarioRead::ClassTileSize(1),
-            sim_world
-        )),
-        Some(0)
-    );
-    assert_eq!(
-        fixture_scene(None).owner().update(|sim_world| read_from(
-            ScenarioContext::default(),
-            ScenarioRead::EvaluateObject(1, 0),
-            sim_world
-        )),
-        None
-    );
+    assert_eq!(ScenarioContext::default().selection_check(0, sim_world), None);
+    assert_eq!(ScenarioContext::default().class_tile_size(ClassId::new(1), sim_world), 0);
     let rd =
         |op| fixture_scene(None).owner().update(|sim_world| read_from(fixture_scene(Some(published)), op, sim_world));
-    assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
+    assert_eq!(read_world(|world| fixture_scene(Some(published)).selection_check(0, world)), None);
     let class = |id| {
         fixture_scene(None).owner().update(|sim_world| {
             fixture_scene(Some(published)).records(
@@ -335,9 +314,14 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         Default::default(),
         crate::app::unit_sets::DbUnitSet { id: 2, unit_types: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
     ]);
-    assert_eq!(rd(ScenarioRead::UnitSetCount), Some(3));
-    assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
-    assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
+    read_world(|world| {
+        use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
+        assert_eq!(count_in(world), 3);
+        assert!(set_handle_in(world, 1).is_none());
+        assert!(set_handle_in(world, 2).is_some());
+        assert!(contains_in(world, 2, ClassId::new(9)));
+        assert!(!contains_in(world, 2, ClassId::new(8)));
+    });
     write_world(|w| {
         w.player_by_handle_mut(f.player_key).unwrap().stats_store.raise(
             Statistic::Conversions,
@@ -351,9 +335,6 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::Population(p(16))), Some(0));
     assert_eq!(rd(ScenarioRead::Statistic(p(1), Statistic::Conversions)), Some(19));
     assert_eq!(rd(ScenarioRead::Statistic(p(0), Statistic::Conversions)), Some(0));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
     assert_eq!(read_world(|w| state.player_choice(7.into(), w)).fixed().ok(), Some(vec![p(1)]));
     assert_eq!(read_world(|w| state.player_choice(8.into(), w)).fixed().ok(), Some(vec![]));
     fixture_scene(None).owner().update(|sim_world| {
@@ -375,22 +356,31 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         let filter =
             crate::scenario::object::EeScenarioObjectFilter { class: Some(ClassId::new(0x2e7)), ..Default::default() };
         assert_eq!(
-            matching_player_units(arena, world, None, &[p(0), p(1), p(16), p(1)], &filter, sim_world),
+            matching_player_units(arena, world, None, &[p(0), p(1), p(16), p(1)], &filter),
             [SOLDIER as u32, SOLDIER as u32]
         );
-        assert!(matching_player_units(arena, None, None, &[p(1)], &filter, sim_world).is_empty());
+        assert!(matching_player_units(arena, None, None, &[p(1)], &filter).is_empty());
     });
     assert_eq!(read_world(|world| line_of_sight(world, None::<crate::ids::UnitHandle>)), 0.0);
     assert_eq!(read_world(|world| unit_tile(world, soldier)), Some((1, 1)));
     assert_eq!(class(SOLDIER as u32), ClassId::new(0x2e7));
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
-        assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));
-        assert_eq!(placement_source(arena, Some(w), u32::MAX, 1), PlacementSource::Reuse);
-        assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 9), PlacementSource::Clear);
+        assert_eq!(
+            placement_source(arena, Some(w), SOLDIER as u32, NearMode::Reach),
+            PlacementSource::Radius(1, 1, 5.5)
+        );
+        assert_eq!(placement_source(arena, Some(w), u32::MAX, NearMode::Reach), PlacementSource::Reuse);
+        assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, NearMode::from_record(9)), PlacementSource::Clear);
     });
-    assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
-    assert_eq!((rd(ScenarioRead::MapTileExists(0, 0)), rd(ScenarioRead::MapTileExists(-1, 0))), (Some(1), Some(0)));
+    assert_eq!(read_world(|world| fixture_scene(Some(published)).selection_check(4, world)), None);
+    read_world(|world| {
+        let scene = fixture_scene(Some(published));
+        assert!(scene.tile_exists([0, 0], world));
+        assert!(!scene.tile_exists([-1, 0], world));
+        assert!(!scene.tile_exists([0, -1], world));
+        assert!(!fixture_scene(None).tile_exists([0, 0], world));
+    });
     assert_eq!(rd(ScenarioRead::Random(0, 9)), None);
 }
 
@@ -546,7 +536,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let header = fixture.world.publish_installed();
     let sim_manager =
         |lists: &crate::scenario::store::ScenarioLists<'_>| lists.manager().map(|m| m.lists.list(Objects).to_vec());
-    let read = |op| read_world(|sim_world| read_from(fixture_scene(Some(header)), op, sim_world));
+    let selection = |i| read_world(|world| fixture_scene(Some(header)).selection_check(i, world));
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(header)).records(
             |records| {
@@ -583,13 +573,13 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let scene = fixture_scene(Some(header));
     let pick = |index| {
         fixture_scene(None).owner().update(|sim_world| {
-            let pick = scene.records(|records| records.class_pick(&lists, index, sim_world), sim_world);
+            let pick = scene.records(|records| records.class_pick(&lists, index), sim_world);
             scene.choose_class(pick, sim_world)
         })
     };
     assert_eq!(pick(0), Some(crate::ids::ClassId::new(9))); // parent missing from retained manager
-    assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
-    assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));
+    assert_eq!(selection(0), Some(0));
+    assert_eq!(selection(1), None);
     write_world(|world| {
         let store = world.scenario_mut();
         let second = store.new_element(Objects);
@@ -603,7 +593,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     assert_eq!(pick(0), Some(crate::ids::ClassId::new(17))); // parent filter comes from installed manager
     assert_eq!(pick(2), None); // cycle in the installed list
-    assert_eq!(read(ScenarioRead::ObjectSelectedByCheck(0)), Some(3));
+    assert_eq!(selection(0), Some(3));
     let parent = write_world(|world| {
         let store = world.scenario_mut();
         let parent = store.manager(manager).unwrap().lists.list(Objects)[1];
@@ -621,7 +611,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         .owner()
         .update(|sim_world| fixture_scene(Some(header))
             .records(|records| records.saved(u32::MAX).selected_by(None), sim_world)));
-    assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
+    read_world(|world| assert!(!crate::scenario::object_reads::dry_tile_at(world, [-1, -1])));
     let member = crate::scenario::objeval::MemberCheck { index: 0, include_dead: true };
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(header)).records(
@@ -633,7 +623,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
                 // The header's roster names the player whose bucket holds the soldier.
                 assert_eq!(selection.candidate.unwrap().id, SOLDIER as i32);
                 assert_eq!(records.saved(u32::MAX).attribute(0, false), 0);
-                assert_eq!(records.placement_sources(0, 1), [PlacementSource::Radius(1, 1, 5.5)]);
+                assert_eq!(records.placement_sources(0, NearMode::Reach), [PlacementSource::Radius(1, 1, 5.5)]);
                 assert_eq!(records.attribute(u32::MAX, 0, false), 0);
             },
             sim_world,
@@ -652,7 +642,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         )
     });
     write_world(|world| world.scenario_mut().remove_manager(manager));
-    assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
+    assert_eq!(selection(0), None);
     assert_eq!(pick(0), Some(crate::ids::ClassId::new(9)));
 }
 
@@ -929,7 +919,7 @@ fn task_area_requires_a_live_source_before_refreshing_tiles() {
 }
 
 #[test]
-fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
+fn area_queries_keep_missing_unit_distinct_from_missing_area() {
     use crate::scenario::{lists::ScenarioElementKind::Areas, trigger_members::OfflineTrigger};
     let owner = TestOwner::new();
     let manager = owner.update(|world| {
@@ -944,7 +934,13 @@ fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
     });
     let mut scene = owner.scene();
     scene.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsUnit(1, 7), sim_world)), Some(-1));
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsUnit(0, 7), sim_world)), Some(0));
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsTile(0, 2, 4), sim_world)), Some(1));
+    use crate::scenario::area::AreaPoint;
+    owner.update(|world| {
+        let unit = AreaPoint::Unit(crate::ids::SavedUnitId::new(7));
+        assert_eq!(scene.area_contains(1, unit, world), None);
+        assert_eq!(scene.area_contains(0, unit, world), Some(false));
+        assert_eq!(scene.area_contains(0, AreaPoint::Tile(2, 4), world), Some(true));
+        assert_eq!(scene.area_contains(0, AreaPoint::Tile(6, 4), world), Some(false));
+        assert_eq!(scene.area_contains(u32::MAX, AreaPoint::Tile(2, 4), world), None);
+    });
 }

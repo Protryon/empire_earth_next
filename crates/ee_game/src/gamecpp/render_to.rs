@@ -10,7 +10,7 @@ use crate::rts::graphics::GraphicsWorker;
 use crate::sim_world::{WorldCell, WorldScope};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeRectangle, GeTransformation};
-use ee_base::math::um::{lrintf, um_cos};
+use ee_base::math::um::{ceil as um_ceil, um_cos};
 use ee_render::renderer::settings::FrameImage;
 use ee_sim::world::game_hooks::SharedWorld;
 
@@ -26,15 +26,6 @@ const RT_MINUS_HALF: f64 = -0.5;
 const RT_HALF: f64 = 0.5;
 const RT_TILE_FACTOR: f64 = 0.707_106_77_f32 as f64;
 const RT_ONE: f64 = 1.0;
-
-/// `UMCeil`: rounds to nearest, then steps up when that went down.
-fn um_ceil(value: f32) -> i32 {
-    let mut result = lrintf(value) as i32;
-    if (result as f32) < value {
-        result += 1;
-    }
-    result
-}
 
 /// `GE3DLine::SolveForZ(z, t, point)`: the point written only when the line is not parallel.
 fn solve_for_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {

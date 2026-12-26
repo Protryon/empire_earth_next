@@ -33,6 +33,7 @@ use crate::ids::{ClassId, MapHandle, PlayerHandle, PlayerId, TechnologyId, UnitH
 #[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, EEUnitCategory, WonderPower};
+use crate::units::improvement::StatChange;
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 use ee_data::known;
@@ -106,19 +107,16 @@ pub struct EeUnitsPlayerUnit {
     pub build_queue: i32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Capacity {
     Flight(i32),
     Power(i32),
 }
 
 impl Capacity {
-    pub(super) fn from_stats([base, flight, power, _]: [i32; 4]) -> Self {
-        if base > 0 {
-            Self::Flight(flight)
-        } else {
-            Self::Power(power)
-        }
+    pub(super) fn maximum(self) -> i32 {
+        let (Self::Flight(value) | Self::Power(value)) = self;
+        value
     }
 
     /// Updating flight time and power never triggers callbacks. The saved
@@ -138,17 +136,16 @@ impl Capacity {
         }
     }
     pub(super) fn scale(self, value: i32, old: i32) -> i32 {
-        let (Self::Flight(new) | Self::Power(new)) = self;
-        trunc_long(value as f32 / old as f32 * new as f32)
+        let change = StatChange { old, new: self.maximum() };
+        trunc_long(change.scaled(value))
     }
 }
 impl EeUnitsPlayerUnit {
-    pub(super) fn rescaled_health(&self, old: i32, new: i32) -> Option<i32> {
-        if self.hit_points <= 0 || (self.complex.is_some() && !self.built) || old == 0 {
+    pub(super) fn rescaled_health(&self, change: StatChange) -> Option<i32> {
+        if self.hit_points <= 0 || (self.complex.is_some() && !self.built) || change.old == 0 {
             return None;
         }
-        let scaled = self.hit_points as f32 / old as f32 * new as f32;
-        Some(trunc_long(crate::units::load::um_ceil(scaled) as f32))
+        Some(trunc_long(change.rounded_up(self.hit_points)))
     }
 
     pub(super) fn starts_active(&self) -> bool {
@@ -1009,14 +1006,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let ty = order.unit_type;
                 let raises_sight = order.kind == crate::game_ids::EEImprovementKind::kImprovementRange;
                 if raises_sight {
-                    if self.h.upgrade_values(ty).is_none() {
+                    if !self.h.has_upgrade_stats(ty) {
                         return;
                     }
                     self.complex_sight(session, ty, false, sim_world);
                 }
-                if let Some((old, hit_points)) = self.h.change_level(order, if lower { -1 } else { 1 }) {
+                if let Some(change) = self.h.change_level(order, if lower { -1 } else { 1 }) {
                     for (x, _) in self.units_of(ty) {
-                        if let Some(value) = self.unit(x).rescaled_health(old, hit_points) {
+                        if let Some(value) = self.unit(x).rescaled_health(change) {
                             self.h.changes().hit_points(x, value);
                         }
                     }

@@ -271,6 +271,13 @@ impl Worker {
                         | kActionShouldIFollowEnemyUnit
                         | kActionShouldIReturnToInitialContactLocation
                         | kActionCheckBuildSiteVisibility
+                        | kActionCheckBuildSiteValidity
+                        | kActionCheckForOpenPosition
+                        | kActionGetContainerProgress
+                        | kActionCheckOwner
+                        | kActionInsufficientResources
+                        | kActionSpecialLocation
+                        | kActionUnderAttack
                         | kActionCheckRepairSiteAccessibility
                         | kActionTaskSmartCitizen
                         | kActionReacquireEnemyUnit
@@ -279,6 +286,8 @@ impl Worker {
                     return self.citizen;
                 }
                 ![
+                    kActionRetaliateAgainstAttacker,
+                    kActionLookForHealee,
                     kActionUnloadTransport,
                     kActionPickedUpLoadableUnits,
                     kActionTrackEnemyUnit,
@@ -305,7 +314,11 @@ impl Worker {
             EEUnitCategory::kUnitCategoryNavalCitizen => self.command.is_none_or(|(kind, _)| {
                 if matches!(
                     kind,
-                    kActionRepathAroundObstacle | kActionTurnToUnitFacing | kActionDying | kActionUnitRotting
+                    kActionRepathAroundObstacle
+                        | kActionTurnToUnitFacing
+                        | kActionDying
+                        | kActionUnitRotting
+                        | kActionResourcesRotting
                 ) {
                     return self.citizen;
                 }
@@ -327,13 +340,23 @@ impl Worker {
                             kind,
                             kActionIdle
                                 | kActionTrackEnemyUnit
+                                | kActionReacquireGoal
+                                | kActionUnderAttack
+                                | kActionAttackEnemyUnit
                                 | kActionPickedUpLoadableUnits
+                                | kActionResourcesRotting
                                 | kActionDying
                                 | kActionUnitRotting
                         )
                     })
             }
-            EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategoryLandPriest => {
+            EEUnitCategory::kUnitCategorySubmergedNaval => {
+                !self.citizen
+                    && self
+                        .command
+                        .is_none_or(|(kind, _)| matches!(kind, kActionIdle | kActionLookForEnemies | kActionAdvance))
+            }
+            EEUnitCategory::kUnitCategoryLandPriest => {
                 !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle)
             }
             EEUnitCategory::kUnitCategoryGate => {
@@ -361,6 +384,11 @@ impl Worker {
                                 EEUnitCategory::kUnitCategoryLand | EEUnitCategory::kUnitCategoryNaval
                             ) && [
                                 kActionGetNextPatrolPoint,
+                                kActionFindUnexploredArea,
+                                kActionShouldIReturnToInitialContactLocation,
+                                kActionReacquireGoal,
+                                kActionReacquireEnemyUnit,
+                                kActionInitialAttackState,
                                 kActionResourcesRotting,
                                 kActionResourcesDepleting,
                                 kActionUnitRotting,
@@ -378,12 +406,11 @@ impl Worker {
                             || (category == EEUnitCategory::kUnitCategoryLand
                                 && matches!(
                                     kind,
-                                    kActionShouldIReturnToInitialContactLocation
-                                        | kActionDead
-                                        | kActionReacquireGoal
+                                    kActionDead
+                                        | kActionRetaliateAgainstAttacker
+                                        | kActionLookForHealee
                                         | kActionTurnToFaceHealee
                                         | kActionHealUnit
-                                        | kActionReacquireEnemyUnit
                                         | kActionRepathAroundObstacle
                                 ))
                             || (category == EEUnitCategory::kUnitCategoryLandTransport
@@ -397,7 +424,11 @@ impl Worker {
         }
     }
 
-    pub(super) fn accepts_goal(&self, goal: Option<EEUnitGoalKind>) -> bool {
+    pub(super) fn checking_container(&self) -> bool {
+        matches!(self.command, Some((EEUnitActionID::kActionGetContainerProgress, _)))
+    }
+
+    pub(super) fn accepts_goal(&self, category: EEUnitCategory, goal: Option<EEUnitGoalKind>) -> bool {
         use EEUnitActionID::*;
         let Some((kind, _)) = self.command else {
             return true;
@@ -407,15 +438,27 @@ impl Worker {
             kActionGetNextPatrolPoint => goal == Some(kGoalPatrol),
             kActionFindUnexploredArea => goal == Some(kGoalExplore),
             kActionUnloadTransport => goal == Some(kGoalUnloadTransport),
+            kActionCheckForOpenPosition => goal == Some(kGoalGather),
+            // A building can resume its incoming garrison order. Mobile
+            // units also reacquire orders without an active goal.
+            kActionReacquireGoal if category == EEUnitCategory::kUnitCategoryBuilding => {
+                goal == Some(kGoalLoadGarrison)
+            }
             kActionRepairBuilding
+            | kActionInsufficientResources
+            | kActionCheckOwner
             | kActionMoveToRepairSite
             | kActionWaitForBuildSiteToClear
             | kActionCheckRepairSiteAccessibility
             | kActionTaskSmartCitizen => goal == Some(kGoalBuildRepair),
             // The order can change before the worker finishes its previous command.
-            kActionCheckBuildSiteVisibility => matches!(goal, Some(kGoalBuildRepair | kGoalLocation)),
+            kActionCheckBuildSiteVisibility | kActionCheckBuildSiteValidity => {
+                matches!(goal, Some(kGoalBuildRepair | kGoalLocation))
+            }
+            kActionSpecialLocation => goal == Some(kGoalLocation),
             kActionMoveToStorage if goal == Some(kGoalBuildRepair) => self.citizen && self.ship.is_none(),
-            kActionLoadIntoContainer
+            kActionGetContainerProgress
+            | kActionLoadIntoContainer
             | kActionReacquireLoadContainer
             | kActionWaitForTransport
             | kActionCannotReachContainer => matches!(goal, Some(kGoalLoadTransport | kGoalLoadGarrison)),
@@ -462,12 +505,20 @@ impl Worker {
     pub(super) fn dead_motion(&self, unit_type: ClassId, category: EEUnitCategory) -> bool {
         unit_type != known::unit::PATHPOINT
             && self.ship.is_some() == has_ship_motion(category)
-            && self.citizen == (category == EEUnitCategory::kUnitCategoryLandCitizen)
+            && self.citizen
+                == matches!(
+                    category,
+                    EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+                )
             && self.dead()
     }
 
     pub(super) fn dead(&self) -> bool {
         matches!(self.command, Some((EEUnitActionID::kActionDead, _)))
+    }
+
+    pub(super) fn resources_rotting(&self) -> bool {
+        matches!(self.command, Some((EEUnitActionID::kActionResourcesRotting, _)))
     }
 
     fn rotting(&self) -> bool {
@@ -480,6 +531,14 @@ impl Worker {
         use EEUnitActionID::*;
         let actions = [
             kActionCheckBuildSiteVisibility,
+            kActionCheckBuildSiteValidity,
+            kActionCheckForOpenPosition,
+            kActionCheckOwner,
+            kActionInsufficientResources,
+            kActionSpecialLocation,
+            kActionRetaliateAgainstAttacker,
+            kActionUnderAttack,
+            kActionLookForHealee,
             kActionTaskSmartCitizen,
             kActionPickedUpLoadableUnits,
             kActionReacquireEnemyUnit,
@@ -523,6 +582,7 @@ impl Worker {
             kActionRepairBuilding,
             kActionMoveToRepairSite,
             kActionWaitForBuildSiteToClear,
+            kActionGetContainerProgress,
             kActionLoadIntoContainer,
             kActionReacquireLoadContainer,
             kActionWaitForTransport,
@@ -533,7 +593,7 @@ impl Worker {
             // Resources accumulate up to one four-second interval. Corpses
             // count down from a class-specific lifetime that can be longer.
             || self.rot_time < 0
-            || (self.rot_time > 4000 && self.command.is_some_and(|(kind, _)| kind == kActionResourcesRotting))
+            || (self.rot_time > 4000 && self.resources_rotting())
             || (self.rot_time != 0 && !self.rotting())
             || self.action > 6
             || self.ship.as_ref().is_some_and(|s| {
@@ -911,10 +971,10 @@ fn following_an_enemy_needs_a_live_attack_order() {
     assert!(worker.validate().is_ok());
     assert!(worker.accepts_class(known::unit::CITIZEN, kUnitCategoryLandCitizen));
     assert!(!worker.accepts_class(known::unit::CITIZEN, kUnitCategoryBuilding));
-    assert!(worker.accepts_goal(Some(kGoalAttackUnit)));
-    assert!(!worker.accepts_goal(Some(kGoalAttackGround)));
-    assert!(!worker.accepts_goal(Some(kGoalGather)));
-    assert!(!worker.accepts_goal(None));
+    assert!(worker.accepts_goal(kUnitCategoryLandCitizen, Some(kGoalAttackUnit)));
+    assert!(!worker.accepts_goal(kUnitCategoryLandCitizen, Some(kGoalAttackGround)));
+    assert!(!worker.accepts_goal(kUnitCategoryLandCitizen, Some(kGoalGather)));
+    assert!(!worker.accepts_goal(kUnitCategoryLandCitizen, None));
 
     let land = Worker { citizen: false, ..worker };
     assert!(!land.accepts_class(known::unit::CITIZEN, kUnitCategoryLandCitizen));
@@ -933,14 +993,14 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     assert!(worker.accepts_class(ClassId::new(31), EEUnitCategory::kUnitCategoryLand));
     assert!(!worker.accepts_class(ClassId::new(31), EEUnitCategory::kUnitCategoryLandTransport));
     assert!(!worker.accepts_class(known::unit::PATHPOINT, EEUnitCategory::kUnitCategoryLand));
-    assert!(!worker.accepts_goal(None));
-    assert!(!worker.accepts_goal(Some(EEUnitGoalKind::kGoalExplore)));
-    assert!(worker.accepts_goal(Some(EEUnitGoalKind::kGoalPatrol)));
+    assert!(!worker.accepts_goal(EEUnitCategory::kUnitCategoryLand, None));
+    assert!(!worker.accepts_goal(EEUnitCategory::kUnitCategoryLand, Some(EEUnitGoalKind::kGoalExplore)));
+    assert!(worker.accepts_goal(EEUnitCategory::kUnitCategoryLand, Some(EEUnitGoalKind::kGoalPatrol)));
     assert!(!worker.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryNaval));
     let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker };
     assert!(ship.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryNaval));
     assert!(!ship.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryLand));
-    assert!(!ship.accepts_goal(None));
+    assert!(!ship.accepts_goal(EEUnitCategory::kUnitCategoryNaval, None));
 }
 
 #[test]
@@ -1068,6 +1128,14 @@ fn transition_commands_need_their_actor_and_current_goal() {
     use EEUnitCategory::*;
     use EEUnitGoalKind::*;
     for (action, category, citizen, goal) in [
+        (kActionSpecialLocation, kUnitCategoryLandCitizen, true, kGoalLocation),
+        (kActionCheckBuildSiteValidity, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionCheckForOpenPosition, kUnitCategoryLandCitizen, true, kGoalGather),
+        (kActionGetContainerProgress, kUnitCategoryLandCitizen, true, kGoalLoadGarrison),
+        (kActionGetContainerProgress, kUnitCategoryLandCitizen, true, kGoalLoadTransport),
+        (kActionInsufficientResources, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionCheckOwner, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
+        (kActionReacquireGoal, kUnitCategoryBuilding, false, kGoalLoadGarrison),
         (kActionCheckBuildSiteVisibility, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
         (kActionCheckBuildSiteVisibility, kUnitCategoryLandCitizen, true, kGoalLocation),
         (kActionCheckRepairSiteAccessibility, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
@@ -1075,9 +1143,11 @@ fn transition_commands_need_their_actor_and_current_goal() {
         (kActionTaskSmartCitizen, kUnitCategoryLandCitizen, true, kGoalBuildRepair),
         (kActionHealUnit, kUnitCategoryLand, false, kGoalHealUnit),
         (kActionTurnToFaceHealee, kUnitCategoryLand, false, kGoalHealUnit),
+        (kActionAttackEnemyUnit, kUnitCategoryBuilding, false, kGoalAttackUnit),
         (kActionAttackEnemyUnit, kUnitCategoryLand, false, kGoalAttackUnit),
         (kActionAttackEnemyUnit, kUnitCategoryNaval, false, kGoalAttackUnit),
         (kActionPickedUpLoadableUnits, kUnitCategoryBuilding, false, kGoalLoadGarrison),
+        (kActionReacquireEnemyUnit, kUnitCategoryNaval, false, kGoalAttackUnit),
         (kActionReacquireEnemyUnit, kUnitCategoryLand, false, kGoalAttackUnit),
         (kActionReacquireEnemyUnit, kUnitCategoryLandCitizen, true, kGoalAttackUnit),
         (kActionRepathAroundObstacle, kUnitCategoryLand, false, kGoalPatrol),
@@ -1094,15 +1164,15 @@ fn transition_commands_need_their_actor_and_current_goal() {
         if category != kUnitCategoryNaval {
             assert!(!worker.accepts_class(id, kUnitCategoryNaval));
         }
-        assert!(worker.accepts_goal(Some(goal)));
-        assert!(!worker.accepts_goal(None));
+        assert!(worker.accepts_goal(category, Some(goal)));
+        assert!(!worker.accepts_goal(category, None));
         if action != kActionRepathAroundObstacle {
-            assert!(!worker.accepts_goal(Some(kGoalExplore)));
+            assert!(!worker.accepts_goal(category, Some(kGoalExplore)));
         }
         if category == kUnitCategoryLandCitizen {
             let wrong = Worker { citizen: false, ..worker };
             if action == kActionMoveToStorage {
-                assert!(!wrong.accepts_goal(Some(goal)));
+                assert!(!wrong.accepts_goal(category, Some(goal)));
             } else {
                 assert!(!wrong.accepts_class(id, category));
             }
@@ -1117,6 +1187,7 @@ fn ship_turns_and_building_deaths_keep_the_correct_motion_fields() {
     let id = ClassId::new(24);
     for (kind, category) in [
         (kActionDying, kUnitCategoryBuilding),
+        (kActionResourcesRotting, kUnitCategoryBuilding),
         (kActionUnitRotting, kUnitCategoryBuilding),
         (kActionReacquireGoal, kUnitCategoryLand),
     ] {
@@ -1129,6 +1200,60 @@ fn ship_turns_and_building_deaths_keep_the_correct_motion_fields() {
     assert!(turn.validate().is_ok() && turn.accepts_class(id, kUnitCategoryNavalCitizen));
     assert!(!turn.accepts_class(id, kUnitCategoryLandCitizen));
     let carry = Worker { command: Some((kActionMoveToStorage, 1)), ..turn };
-    assert!(carry.accepts_goal(Some(EEUnitGoalKind::kGoalGather)));
-    assert!(!carry.accepts_goal(Some(EEUnitGoalKind::kGoalBuildRepair)));
+    assert!(carry.accepts_goal(kUnitCategoryNavalCitizen, Some(EEUnitGoalKind::kGoalGather)));
+    assert!(!carry.accepts_goal(kUnitCategoryNavalCitizen, Some(EEUnitGoalKind::kGoalBuildRepair)));
+}
+
+#[test]
+fn exploration_and_initial_attacks_rebind_only_to_matching_orders() {
+    use EEUnitActionID::*;
+    use EEUnitCategory::*;
+    use EEUnitGoalKind::*;
+    for category in [kUnitCategoryLand, kUnitCategoryNaval] {
+        let ship = has_ship_motion(category).then_some(ShipMotion { water_state: 1, bob_phase: 0.25 });
+        for (action, goal) in [
+            (kActionFindUnexploredArea, kGoalExplore),
+            (kActionInitialAttackState, kGoalAttackGround),
+            (kActionInitialAttackState, kGoalAttackUnit),
+        ] {
+            let worker = Worker { ship: ship.clone(), command: Some((action, 17)), ..Default::default() };
+            assert!(worker.validate().is_ok());
+            assert!(worker.accepts_class(ClassId::new(24), category));
+            assert!(!worker.accepts_class(ClassId::new(24), kUnitCategoryBuilding));
+            assert!(worker.accepts_goal(category, Some(goal)));
+            assert!(!worker.accepts_goal(category, None));
+            assert!(!worker.accepts_goal(category, Some(kGoalBuildRepair)));
+        }
+    }
+}
+
+#[test]
+fn reactions_keep_the_actor_and_motion_model_through_a_round_trip() {
+    use EEUnitActionID::*;
+    use EEUnitCategory::*;
+    for (action, category, citizen) in [
+        (kActionUnderAttack, kUnitCategoryBuilding, false),
+        (kActionReacquireGoal, kUnitCategoryBuilding, false),
+        (kActionUnderAttack, kUnitCategoryLandCitizen, true),
+        (kActionRetaliateAgainstAttacker, kUnitCategoryLand, false),
+        (kActionLookForHealee, kUnitCategoryLand, false),
+        (kActionShouldIReturnToInitialContactLocation, kUnitCategoryNaval, false),
+        (kActionReacquireGoal, kUnitCategoryNaval, false),
+        (kActionLookForEnemies, kUnitCategorySubmergedNaval, false),
+        (kActionAdvance, kUnitCategorySubmergedNaval, false),
+        (kActionResourcesRotting, kUnitCategoryNavalCitizen, true),
+    ] {
+        let ship = has_ship_motion(category).then_some(ShipMotion { water_state: 2, bob_phase: 0.75 });
+        let worker = Worker { ship, citizen, command: Some((action, 55)), ..Default::default() };
+        assert!(worker.validate().is_ok());
+        let id = ClassId::new(31);
+        assert!(worker.accepts_class(id, category));
+        assert!(!worker.accepts_class(id, kUnitCategoryGate));
+        let mut file = MemoryBuffer::new(256, true, 1);
+        worker.write(&mut file).unwrap();
+        let mut bytes = MemoryBuffer::over(file.contents().into(), 256, true);
+        assert_eq!(Worker::read(&mut bytes).unwrap(), worker);
+        let other = Worker { citizen: !citizen, ..worker };
+        assert!(!other.accepts_class(id, category));
+    }
 }

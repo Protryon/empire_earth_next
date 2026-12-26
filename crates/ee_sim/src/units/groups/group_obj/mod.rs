@@ -939,7 +939,7 @@ pub fn set_player_formation_in(player: PlayerHandle, order: FormationOrder, sim_
     GroupSetup::Order { player, order }.apply_in(sim_world);
 }
 
-use crate::units::load::um_floor;
+use ee_base::math::um::indefinite::floor as um_floor;
 
 // ---- the hot-key group (EESavedGroup)
 
@@ -1312,12 +1312,21 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
 
 #[test]
 fn flight_rescale_rounds_up_and_keeps_nonpositive_results_unchanged() {
+    use crate::units::improvement::StatChange;
     use crate::units::step::UnitStep;
     let mut world = World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    for (time, old, new, expected) in [(3, 4, 9, 7), (1, 4, 0, 1), (0, 10, 20, 0), (-1, 10, 20, -1)] {
+    for (time, old, new, expected) in [
+        (3, 4, 9, 7),
+        (1, 4, 0, 1),
+        (0, 10, 20, 0),
+        (-1, 10, 20, -1),
+        (3, -4, -9, 7),
+        (3, 0, 9, 3),
+        (1, 1, 16_777_217, 16_777_216),
+    ] {
         world.units_mut().get_mut(id).unwrap().complex.flight_time = time;
-        UnitStep::new(&mut world, handle, false).rescale_flight_time(old, new);
+        UnitStep::new(&mut world, handle, false).rescale_flight_time(StatChange { old, new });
         assert_eq!(world.units().get(id).unwrap().complex.flight_time, expected);
     }
 }

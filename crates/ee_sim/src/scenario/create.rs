@@ -143,12 +143,13 @@ fn installed_near(
     map: &crate::world::Map,
     records: &super::world_views::ScenarioRecords<'_>,
     f: &EeScenarioObjectFields,
-    sim_world: &crate::World,
 ) -> bool {
     let lists = records.lists();
     let Some(source) = lists.object(f.near_object as usize) else { return false };
     let anchor = &source.fields;
-    if !matches!(f.near_mode, 0 | 2)
+    use super::placement::NearMode;
+    let mode = NearMode::from_record(f.near_mode);
+    if !matches!(mode, NearMode::Sight | NearMode::Adjacent)
         || anchor.near_check != 0
         || anchor.parent != 0
         || (!anchor.is_select_on_map && f.max_count > 1)
@@ -164,12 +165,12 @@ fn installed_near(
     let members = if anchor.selected_by_check != 0 && !source.units.items.is_empty() {
         source.units.items.clone()
     } else {
-        let Some(candidates) = records.rebuild_candidates(f.near_object, &mut geometry, sim_world) else {
+        let Some(candidates) = records.rebuild_candidates(f.near_object, &mut geometry) else {
             return false;
         };
         candidates.members
     };
-    members.into_iter().all(|id| valid_source(map, super::world_views::placement_source(world, None, id, f.near_mode)))
+    members.into_iter().all(|id| valid_source(map, super::world_views::placement_source(world, None, id, mode)))
 }
 
 #[cfg(not(test))]
@@ -295,7 +296,6 @@ pub(super) fn installed_creation(
     trigger: super::trigger_members::OfflineTrigger,
     object: &super::elements::EESMObject,
     continents: Option<&crate::astar::cm::EeAStarCmRecord>,
-    sim_world: &crate::World,
 ) -> bool {
     use crate::unit_ids::EEUnitCategory as Category;
 
@@ -364,7 +364,7 @@ pub(super) fn installed_creation(
         (0, 0, _) if off_map => marker,
         (1, 0, Some(a)) if a.fields.select_mode == 1 => land && installed_continent(world, map, a, continents),
         (1, 0, Some(a)) => installed_rectangle(map, a),
-        (0, 1, _) => land && installed_near(world, map, &records, f, sim_world),
+        (0, 1, _) => land && installed_near(world, map, &records, f),
         _ => false,
     };
     if !supported {
@@ -782,7 +782,7 @@ pub(super) fn create_new<H: Host + super::object_effects::ObjectEffects>(
                 continue;
             }
             let Some(unit_type) = h.pick_object_class(object, sim_world) else { continue };
-            if h.read(ScenarioRead::ClassExists(unit_type.raw().into()), sim_world) != 0 {
+            if sim_world.unit_classes().get(unit_type).is_some() {
                 h.create_unit(player, unit_type, sim_world);
             }
         }
@@ -818,7 +818,6 @@ mod tests {
                 ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
                 ScenarioRead::PlayerComputer(a) => (a.raw() >= 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
-                ScenarioRead::ClassExists(a) => (a != 9) as i64,
                 _ => panic!("read {op:?}"),
             }
         }
@@ -874,6 +873,7 @@ mod tests {
     #[test]
     fn an_empty_object_creates_a_random_count_for_the_chosen_owner() {
         let sim_world = &mut crate::World::new();
+        sim_world.unit_classes_mut().insert(ClassId::new(5), crate::world::UnitClass::new());
         let mut w = world();
         w.picks = vec![5, -1, 9];
         // owner 9: player 3; the draw answers the maximum
@@ -891,6 +891,7 @@ mod tests {
     #[test]
     fn an_object_containing_units_copies_the_living_ones_for_the_first_units_player() {
         let sim_world = &mut crate::World::new();
+        sim_world.unit_classes_mut().insert(ClassId::new(7), crate::world::UnitClass::new());
         let mut w = world();
         // unit 0 is gone, unit 2 dead: the player is unit 1's (2); units 1 and 3 copied
         w.list = vec![0, 1, 2, 3];

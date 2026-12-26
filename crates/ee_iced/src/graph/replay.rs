@@ -8,23 +8,13 @@
 //! times and counts), the line, every draw and the copies; each text, line and label goes back to the host through
 //! [`GraphHost`] / [`SeriesHost`] in the C++'s order, and the last draw's result is returned as the C++ returned it.
 
-use ee_base::plat_ui::rect::{float_to_long, um_floor, UiPoint, UiRect};
+pub use ee_base::math::um::ceil as um_ceil;
+use ee_base::plat_ui::rect::{um_floor, UiPoint, UiRect};
 
 /// `kTextSpacing`: the gap around the title, the axis labels and the grid values.
 pub const TEXT_SPACING: f32 = 5.0;
 /// `kMaximumZoomScale`.
 pub const MAXIMUM_ZOOM: f32 = 4.0;
-
-/// `UMCeil`: round to nearest, then one more when that is below the input (compared as a float).
-#[inline]
-pub fn um_ceil(value: f32) -> i32 {
-    let r = float_to_long(value);
-    if (r as f32) < value {
-        r.wrapping_add(1)
-    } else {
-        r
-    }
-}
 
 /// `UMCeilFloat` (`UIGraph.h`): `UMCeil` as a float.
 #[inline]

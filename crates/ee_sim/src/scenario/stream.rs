@@ -758,6 +758,7 @@ impl Bytes {
 #[allow(clippy::field_reassign_with_default)] // the tests set a few fields of a sample
 mod tests {
     use super::*;
+    use crate::scenario::trigger_members::TriggerEffect;
 
     #[test]
     fn file_scalars_keep_the_saved_bytes_and_bypass_record_dispatch() {
@@ -868,7 +869,7 @@ mod tests {
                         let mut entries = store.trigger_entries(id);
                         entries.set_condition(0, true, 8);
                         entries.set_operator(TriggerList::Effects, 0, super::super::kinds::Join::And);
-                        entries.set_effect(1, u32::MAX, 17);
+                        entries.set_effect(1, TriggerEffect { delay: u32::MAX, effect: 17 });
                     }
                     id
                 };

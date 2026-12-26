@@ -9,6 +9,35 @@ use crate::world::{UnitClass, UnitClassUpgrade};
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
 
+/// Class improvements use two signed maxima. Scenario effects read the
+/// old maximum as an unsigned word and use a different conversion on overflow.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub struct StatChange {
+    pub old: i32,
+    pub new: i32,
+}
+
+impl StatChange {
+    pub(super) fn between(old: i32, new: i32) -> Option<Self> {
+        (old != new).then_some(Self { old, new })
+    }
+
+    pub(super) fn scaled(self, value: i32) -> f32 {
+        value as f32 / self.old as f32 * self.new as f32
+    }
+
+    /// Keep the float conversion after UMCeil. Callers apply their own
+    /// integer conversion and eligibility check.
+    pub(super) fn rounded_up(self, value: i32) -> f32 {
+        ee_base::math::um::indefinite::ceil(self.scaled(value)) as f32
+    }
+
+    pub(super) fn positive(self, value: i32) -> Option<i32> {
+        let value = self.rounded_up(value) as i32;
+        (value > 0).then_some(value)
+    }
+}
+
 impl crate::world::player_fields::EeUnitsQueued {
     /// The native and portable codecs both retain empty entries until the
     /// next advance. Repeated orders are distinct.

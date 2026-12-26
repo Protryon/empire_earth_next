@@ -12,6 +12,7 @@
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
+use ee_base::math::um::floor;
 use ee_sim::geom::viewport::GeViewport;
 
 use crate::view::golden_mouse::{check, Log, Rng};
@@ -67,11 +68,6 @@ fn on_ray(vp: &GeViewport, ortho: bool, sx: f32, sy: f32, depth: f32) -> Ge3DPoi
     let r = screen_ray(vp, ortho, Ge2DPoint { x: sx, y: sy });
     let (a, b) = (r.front, r.rear);
     Ge3DPoint::new((b.x - a.x) * depth + a.x, (b.y - a.y) * depth + a.y, (b.z - a.z) * depth + a.z)
-}
-
-/// `UMFloor`.
-fn floor(v: f32) -> i32 {
-    ee_base::math::um::floor(v)
 }
 
 #[test]

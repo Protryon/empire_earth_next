@@ -23,12 +23,12 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalOrder;
-use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
+use ee_base::math::um::indefinite::{ceil as um_ceil, floor as um_floor};
 use ee_data::known;
 use std::sync::Arc;
 
@@ -380,26 +380,6 @@ pub trait LoadHost: GoalHost {
     /// the typed `float` file calls
     fn write_f32(&mut self, value: f32) -> i32;
     fn read_f32(&mut self, value: &mut f32) -> i32;
-}
-
-/// `UMFloor`: rounds to nearest, then steps down when that went up.
-pub(crate) fn um_floor(value: f32) -> i32 {
-    let result = lrintf(value);
-    if (result as f32) > value {
-        result.wrapping_sub(1)
-    } else {
-        result
-    }
-}
-
-/// `UMCeil`
-pub(crate) fn um_ceil(value: f32) -> i32 {
-    let result = lrintf(value);
-    if (result as f32) < value {
-        result.wrapping_add(1)
-    } else {
-        result
-    }
 }
 
 /// `DistanceSquaredTo`: from the container to the unit, y difference first

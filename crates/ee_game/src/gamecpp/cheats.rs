@@ -1,10 +1,10 @@
 //! Cheat text, camera and transport for the simulation's cheat decoder.
 use std::ffi::CString;
 
-use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
+use crate::app::cheat_capture::{capture_cheat_sweep, CheatSweepHost};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture::Recording;
-use ee_sim::app::cheats::{CheatHost, CheatOutput, CheatPlan, EeAppCheats};
+use ee_sim::app::cheats::{CheatCall, CheatHost, CheatOutput, CheatPlan, EeAppCheats};
 
 /// `gCommunications->GetIsMultiplayerSession()`.
 pub(crate) fn multiplayer_session() -> bool {
@@ -152,13 +152,9 @@ impl CheatSweepHost for SweepHost<'_> {
     }
 
     fn apply(&mut self, cheat: CheatCall, sim_world: &mut ee_sim::World) {
-        if let Some(plan) = CheatPlan::decode(
-            cheat.code,
-            cheat.player as u32,
-            cheat.parameter,
-            sim_world.world_record.cheats_enabled,
-            sim_world.rts_record.num_players,
-        ) {
+        if let Some(plan) =
+            CheatPlan::decode(cheat, sim_world.world_record.cheats_enabled, sim_world.rts_record.num_players)
+        {
             apply(self.1, plan, self.0, sim_world);
         }
     }

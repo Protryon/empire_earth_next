@@ -21,6 +21,8 @@ mod game_walk;
 mod records;
 mod saved;
 mod trees;
+mod visit;
+pub use visit::{AvailabilityChange, MemberAction, ObsoleteChange, TechVisit};
 
 use crate::ids::TechnologyId;
 use crate::ids::{CalamityId, ClassId};
@@ -319,18 +321,8 @@ pub trait TechHost: TreeRecords {
     fn add_sol(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn update_availability(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn walk_begin(&mut self);
-    fn walk_step(&mut self, id: TechnologyId, action: i32);
-    #[allow(clippy::too_many_arguments)]
-    fn walk(
-        &mut self,
-        kind: i32,
-        with_tree: bool,
-        node: Option<TechNodeId>,
-        a: i32,
-        b: i32,
-        result: i32,
-        sim_world: &crate::World,
-    );
+    fn walk_step(&mut self, id: TechnologyId, action: Option<MemberAction>);
+    fn walk(&mut self, visit: TechVisit, sim_world: &crate::World);
     fn capture_epochs(&mut self, change: EpochChange, sim_world: &crate::World);
     /// Suppress event execution only for the duration of this epoch walk.
     fn begin_epoch_steps(&mut self, epoch: i32, sim_world: &crate::World) -> EpochWalk;
@@ -572,7 +564,7 @@ pub(crate) fn grant_scenario_node(world: &mut crate::World, node: TechNodeId, re
     let Some(id) = tree else { return };
     store.mark_editor_nodes(id, node, false, false);
     if world.shared.recording.active() {
-        let walk = cap::Walk { kind: 5, with_tree: true, node: Some(node), a: 0, b: 0, result: 4 };
+        let walk = TechVisit::SetObsolete { node, change: ObsoleteChange::Cleared };
         cap::walk_in(&world.shared.recording, world.tech(), Tree(id), walk, &[]);
     }
 }
@@ -652,7 +644,6 @@ pub fn node_set_editor_obsoleted<H: TechHost + ?Sized>(
 /// `EETechTreeNode::SetObsolete`: obsoleting fires the obsolete event and refreshes the interface; clearing only clears the flag.
 pub fn node_set_obsolete<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, value: bool, sim_world: &mut crate::World) {
     h.walk_begin();
-    let mut action = if value { 0 } else { 4 };
     let fires = h.commit_node(
         |s| {
             let fields = s.fields_mut(n);
@@ -666,11 +657,15 @@ pub fn node_set_obsolete<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, value: 
         },
         sim_world,
     );
-    if fires {
-        action |= 1;
+    let change = if fires {
         h.finish_obsolete(sim_world);
-    }
-    h.walk(5, true, Some(n), i32::from(value), 0, action, sim_world);
+        ObsoleteChange::Set
+    } else if value {
+        ObsoleteChange::AlreadySet
+    } else {
+        ObsoleteChange::Cleared
+    };
+    h.walk(TechVisit::SetObsolete { node: n, change }, sim_world);
 }
 
 struct Prerequisites<'a> {

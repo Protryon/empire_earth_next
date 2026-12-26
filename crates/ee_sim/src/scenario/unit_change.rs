@@ -2,7 +2,7 @@
 //! Reads, draws and writes are ordered so later changes see earlier results.
 
 use crate::game_ids::ResourceType;
-use crate::ids::UnitHandle;
+use crate::ids::{SavedUnitId, UnitHandle};
 use crate::scenario::aivar::lrintf;
 use crate::scenario::class_attribute::unit_amount;
 use crate::scenario::effect_types::AttributeChange;
@@ -17,17 +17,17 @@ use crate::units::uck_kinds::ActionChange;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitIdentity {
     pub(super) handle: Option<UnitHandle>,
-    pub(super) id: i32,
+    pub(super) saved: Option<SavedUnitId>,
 }
 
 impl UnitIdentity {
-    pub(super) const MISSING: Self = Self { handle: None, id: -1 };
+    pub(super) const MISSING: Self = Self { handle: None, saved: None };
     pub(super) fn read(world: &crate::World, handle: Option<UnitHandle>) -> Self {
         if handle.is_none() {
             return Self::MISSING;
         }
-        let id = world.units().get_by_handle(handle).map_or(0, |unit| unit.rts.unit_id as i32);
-        Self { handle, id }
+        let raw = world.units().get_by_handle(handle).map_or(0, |unit| unit.rts.unit_id);
+        Self { handle, saved: SavedUnitId::from_record(raw as i32) }
     }
 }
 

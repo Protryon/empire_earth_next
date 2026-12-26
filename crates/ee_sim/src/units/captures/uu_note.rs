@@ -16,7 +16,7 @@ use crate::ids::{PlayerHandle, UnitHandle};
 use std::cell::Cell;
 
 use super::uu;
-use crate::units::uu_tiles::{Tile, TileFootprint};
+use crate::units::uu_tiles::{Tile, TileFootprint, TileSquare};
 
 /// Each square query writes just the side length. The corresponding
 /// rectangular query writes both dimensions. The order is part of UUTL.
@@ -349,9 +349,12 @@ impl<'w> Note<'w> {
         }
         self
     }
-    /// The units on each tile of the `size` x `size` footprint at (x, y), each tile's list closed by -3.
-    pub(crate) fn foot(&self, x: i64, y: i64, size: i64) -> &Self {
-        if let Some((world, _)) = self.0.as_ref().filter(|_| size > 0) {
+    /// Record columns in order, closing each tile list with -3. A zero
+    /// width has no recorded tiles even when placement visits the origin.
+    pub(crate) fn foot(&self, square: TileSquare) -> &Self {
+        if let Some((world, _)) = self.0.as_ref().filter(|_| square.side > 0) {
+            let [x, y] = square.origin.map(i64::from);
+            let size = i64::from(square.side);
             let map = crate::units::rec::MapSource::Published.select(world);
             for tx in x..x + size {
                 for ty in y..y + size {
@@ -632,7 +635,11 @@ mod tests {
         {
             // the point, matrix and point-list words, and a footprint's empty tiles (-3 each)
             let n = Note::begin(&world, 14);
-            n.p([1.0, 2.0, 3.0]).m(&[[0.5; 4]; 4]).ps(&[[4.0, 5.0, 6.0]]).foot(0, 0, 2);
+            n.p([1.0, 2.0, 3.0])
+                .m(&[[0.5; 4]; 4])
+                .ps(&[[4.0, 5.0, 6.0]])
+                .foot(TileSquare::new([0, 0], 0))
+                .foot(TileSquare::new([i32::MAX, 0], 2));
         }
         let mut second = vec![14u32, 1.5f32.to_bits(), 1, 1, 2, 2, (-2i32) as u32, 5, (-2i32) as u32, 4];
         second.extend([14, 1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]);

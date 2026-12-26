@@ -854,7 +854,7 @@ fn check_attribute_members(
     assert_eq!(variable(sim_world), 8);
     let mut walk = AttributeWalk::new(targets, change);
     let (unit, next) = scene.edit(|edit| edit.apply_attributes(&mut walk, true), sim_world).unwrap();
-    assert_eq!(unit.id, saved as i32);
+    assert_eq!(unit.saved, Some(crate::ids::SavedUnitId::new(saved)));
     assert_eq!(next, None);
     assert_eq!(variable(sim_world), 10);
     sim_world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
@@ -1067,7 +1067,6 @@ fn names_graphics_and_casts_resolve_only_current_members() {
                 &obj.fields,
                 &obj.units.items,
                 &[PlayerId::GAIA],
-                world
             ),
             [saved, saved]
         );
@@ -1077,7 +1076,6 @@ fn names_graphics_and_casts_resolve_only_current_members() {
             &obj.fields,
             &obj.units.items,
             &[PlayerId::new(1).unwrap()],
-            world
         )
         .is_empty());
     });

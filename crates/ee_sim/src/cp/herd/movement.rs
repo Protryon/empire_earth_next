@@ -10,19 +10,18 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         if let Targets::Ships(targets) = self.h.targets(TargetQuery::Ships(ShipSearch::Chase), self.f, sim_world) {
-            self.f.target = NO_UNIT;
+            self.f.target = None;
             if !targets.is_empty() {
                 let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1), sim_world);
                 let t = targets[i as usize];
-                let handle = self.h.unit(Some(t), sim_world).handle;
-                self.f().target = handle;
+                self.f().target = self.h.unit(Some(t), sim_world).saved;
                 self.h.reference(t, sim_world);
                 let u = self.h.unit(Some(t), sim_world);
                 self.f().center = u.tile;
             }
         }
-        if self.target_moving(sim_world) {
-            let plan = Formation::Chase { target_id: self.f.target };
+        if let Some(target_id) = self.moving_target(sim_world) {
+            let plan = Formation::Chase { target_id };
             let (mut units, slots) = self.h.formation(plan, &self.f.lists.units, sim_world);
             while let Some(&u) = units.last() {
                 let info = self.h.unit(u, sim_world);
@@ -55,12 +54,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `MoveTo`: every animal walks through all the slots of a ring of `radius` round the tile (on the herd's
     /// continent). Whether any animal was ordered.
-    pub fn move_to(&mut self, x: i32, y: i32, radius: u32, sim_world: &mut crate::World) -> bool
+    pub fn move_to(&mut self, tile: EeHerdPoint, radius: u32, sim_world: &mut crate::World) -> bool
     where
         H: HerdTickHost,
     {
         let mut result = false;
-        let plan = Formation::MoveTo { tile: [x, y], continent: self.f.continent, radius: radius as f32 };
+        let plan = Formation::MoveTo { tile, continent: self.f.continent, radius: radius as f32 };
         let (mut units, slots) = self.h.formation(plan, &self.f.lists.units, sim_world);
         while let Some(&u) = units.last() {
             let info = self.h.unit(u, sim_world);
@@ -88,19 +87,19 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let Targets::Ships(units) = self.h.targets(TargetQuery::Ships(ShipSearch::Hunt), self.f, sim_world) else {
             return false;
         };
-        self.f.target = NO_UNIT;
+        self.f.target = None;
         if units.is_empty() {
             return false;
         }
         let i = self.h.random_long(0, (units.len() as i32).wrapping_sub(1), sim_world);
         let t = units[i as usize];
         let info = self.h.unit(Some(t), sim_world);
-        self.f().target = info.handle;
+        self.f().target = info.saved;
         self.h.reference(t, sim_world);
         let info = self.h.unit(Some(t), sim_world);
         self.f().center = info.tile;
         let radius = self.h.random_long(2, 5, sim_world);
-        self.move_to(info.tile.x, info.tile.y, radius as u32, sim_world)
+        self.move_to(info.tile, radius as u32, sim_world)
     }
 }
 
@@ -148,7 +147,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 if attempt != 0 {
                     tile = self.h.area_point(area, sim_world);
                 }
-                if self.stand(unit, tile.x, tile.y, sim_world) {
+                if self.stand(unit, tile, sim_world) {
                     found = true;
                     break;
                 }
@@ -157,7 +156,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let mut j = 0;
         while j < 15 && !found {
             tile = self.random_tile(sim_world);
-            found = self.stand(unit, tile.x, tile.y, sim_world);
+            found = self.stand(unit, tile, sim_world);
             j += 1;
         }
         tile
@@ -207,7 +206,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                     other.x = self.h.random_long(0, right.wrapping_sub(left), sim_world).wrapping_add(left);
                     other.y = self.h.random_long(0, bottom.wrapping_sub(top), sim_world).wrapping_add(top);
                     if !tried.contains(&other) {
-                        found = self.stand(young, other.x, other.y, sim_world);
+                        found = self.stand(young, other, sim_world);
                     }
                     m += 1;
                 }
@@ -246,7 +245,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let Targets::Prey(target) = self.h.targets(TargetQuery::Prey, self.f, sim_world) else { return false };
-        self.f.target = NO_UNIT;
+        self.f.target = None;
         if let Some(target) = target {
             self.surround(target, sim_world);
         }

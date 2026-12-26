@@ -18,12 +18,31 @@ pub enum TriggerList {
 }
 use TriggerList::*;
 
+/// The two fields a trigger row edits together. Delay is in seconds.
+/// The next operator belongs to the chain and survives this edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TriggerEffect {
+    pub delay: u32,
+    pub effect: u32,
+}
+
 impl ScenarioStore {
     fn trigger(&self, id: ScenarioElementId) -> &super::elements::EESMTrigger {
         self.element(id).and_then(|e| e.as_trigger()).expect("live trigger")
     }
     fn trigger_mut(&mut self, id: ScenarioElementId) -> &mut super::elements::EESMTrigger {
         self.element_mut(id).and_then(|e| e.as_trigger_mut()).expect("live trigger")
+    }
+
+    /// A row can disappear between displaying the trigger and committing
+    /// a form event. Resolve both the generation and the current row.
+    pub fn trigger_entries_at(
+        &mut self,
+        id: ScenarioElementId,
+        list: TriggerList,
+        index: usize,
+    ) -> Option<store::TriggerEntries<'_>> {
+        self.try_trigger_entries(id).filter(|rows| index < rows.len(list))
     }
 
     pub(super) fn entry_count(&self, t: ScenarioElementId, k: TriggerList) -> usize {
@@ -64,7 +83,7 @@ impl store::TriggerEntries<'_> {
         c.value = condition;
     }
 
-    pub fn set_effect(&mut self, index: usize, delay: u32, effect: u32) {
+    pub fn set_effect(&mut self, index: usize, TriggerEffect { delay, effect }: TriggerEffect) {
         let id = self.trigger.effects.items[index];
         let e = self.effects.get_mut(id).expect("live effect entry");
         e.delay = delay;
@@ -97,12 +116,17 @@ impl store::TriggerEntries<'_> {
     pub(super) fn put(&mut self, k: TriggerList, index: usize, entry: EeScenarioEntry) {
         match k {
             Conditions => self.set_condition(index, entry.first != 0, entry.value),
-            Effects => self.set_effect(index, entry.first, entry.value),
+            Effects => self.set_effect(index, TriggerEffect { delay: entry.first, effect: entry.value }),
         }
         self.set_operator(k, index, Join::from_code(entry.op));
     }
 
-    pub fn delete(&mut self, k: TriggerList, index: usize) {
+    /// Each chain keeps at least one entry, including a new blank trigger.
+    pub fn delete(&mut self, k: TriggerList, index: usize) -> bool {
+        let len = self.len(k);
+        if len <= 1 || index >= len {
+            return false;
+        }
         match k {
             Conditions => {
                 let id = self.trigger.conditions.items[index];
@@ -115,9 +139,10 @@ impl store::TriggerEntries<'_> {
                 self.trigger.effects.items.remove(index);
             }
         }
-        if index == self.len(k) {
+        if index == len - 1 {
             self.set_operator(k, index - 1, Join::End);
         }
+        true
     }
 }
 

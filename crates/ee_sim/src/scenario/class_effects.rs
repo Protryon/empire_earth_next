@@ -177,18 +177,6 @@ fn queue_change(
     store.remove_element(effect);
 }
 
-fn capture_args(change: AttributeChange, player: Option<PlayerId>, unit_type: Option<ClassId>) -> [i32; 7] {
-    [
-        change.attribute as i32,
-        i32::from(change.percent),
-        player.map_or(-1, |player| player.raw().into()),
-        unit_type.map_or(-1, |ty| ty.raw() as i32),
-        change.amount,
-        change.mode,
-        0,
-    ]
-}
-
 /// The value is computed before any removal callbacks run. Keep only the
 /// list handles that need their sight reinstated after the upgrade changes.
 pub(super) struct SightChange {
@@ -371,12 +359,14 @@ impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
             phase = action.resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit, on, sim_world));
         }
         if let Some((seed, record)) = seed.zip(record) {
-            let args = capture_args(change, record.id, record.unit_type);
-            crate::scenario::entry::capture_class_change(
+            crate::scenario::sm_capture_game::capture_unit_change(
                 self.scene,
-                &args,
-                record.id,
-                record.fields.as_ref(),
+                super::sm_capture::ChangeTarget::Class {
+                    player: record.id,
+                    unit_type: record.unit_type,
+                    upgrade: record.fields.as_ref(),
+                },
+                change,
                 seed,
                 sim_world,
             );
@@ -562,8 +552,6 @@ mod tests {
         assert_eq!((e.attribute_unit, e.kind, e.object_action), (u32::MAX, 1, 8));
         assert_eq!((e.attribute_unit_type, e.attribute_player, e.object), (0x2e7, 3, 0));
         assert_eq!((e.attribute, e.uses_percent, e.attribute_amount as i32, e.attribute_mode), (27, true, -15, 2));
-        assert_eq!(capture_args(change, PlayerId::new(3), Some(ClassId::new(0x2e7))), [27, 1, 3, 0x2e7, -15, 2, 0]);
-        assert_eq!(capture_args(change, None, None), [27, 1, -1, -1, -15, 2, 0]);
         // a change for no player is saved as player -1, not as Gaia's
         queue_change(&mut store, manager, None, ClassId::new(7), change);
         let pending = store.manager(manager).unwrap().lists.list(Pending);

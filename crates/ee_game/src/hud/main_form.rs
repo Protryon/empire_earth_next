@@ -21,7 +21,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_audio::sound::managerobj::SampleId;
 use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
-use ee_base::math::um::lrintf;
+use ee_base::math::um::{ceil as um_ceil, lrintf};
 use ee_base::string_ids;
 use ee_data::known;
 use ee_sim::game_ids::EESoundID;
@@ -531,16 +531,6 @@ pub enum Retired {
     BackgroundMedia {
         only_if_visible: bool,
     },
-}
-
-/// `UMCeil`: rounded to nearest (`lrintf`), then up when below the value.
-fn um_ceil(value: f32) -> i32 {
-    let r = lrintf(value);
-    if (r as f32) < value {
-        r.wrapping_add(1)
-    } else {
-        r
-    }
 }
 
 /// `EEUIFMainGame::CopyData` (0x264dc4): `UIForm::CopyData`'s result.

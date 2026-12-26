@@ -137,12 +137,11 @@ pub fn tree_research_to_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i
 pub fn tree_set_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32, sim_world: &mut crate::World) {
     h.capture_epochs(EpochChange::Set(epoch), sim_world);
     h.walk_begin();
-    if !h.progress(EpochProgress::Set(epoch), sim_world) {
-        h.walk(7, true, None, epoch, 0, 0, sim_world);
-        return;
+    let changed = h.progress(EpochProgress::Set(epoch), sim_world);
+    if changed {
+        tree_research_to_epoch(h, t, epoch, sim_world);
     }
-    tree_research_to_epoch(h, t, epoch, sim_world);
-    h.walk(7, true, None, epoch, 0, 1, sim_world);
+    h.walk(TechVisit::SetEpoch { epoch, changed }, sim_world);
 }
 
 /// `EETechTree::AdvanceEpoch`: the next epoch unless past the end.
@@ -158,12 +157,11 @@ pub(super) fn finish_advance<H: TechHost + ?Sized>(h: &mut H, t: Tree, v: TreeVi
         tree_set_epoch(h, t, epoch, sim_world);
     }
     h.walk(
-        8,
-        true,
-        None,
-        v.current.wrapping_add(1),
-        tree_view(h, sim_world).end,
-        i32::from(advance.is_some()),
+        TechVisit::AdvanceEpoch {
+            next: v.current.wrapping_add(1),
+            end: tree_view(h, sim_world).end,
+            advanced: advance.is_some(),
+        },
         sim_world,
     );
 }
@@ -207,20 +205,20 @@ pub fn tree_set_node_available<H: TechHost + ?Sized>(
 ) {
     h.walk_begin();
     let tree = h.tree();
-    let (n, action) = h.write_store(
+    let change = h.write_store(
         |s| {
-            let Some(n) = s.tree_get(tree.0, id) else { return (None, 0) };
+            let Some(n) = s.tree_get(tree.0, id) else { return AvailabilityChange::Missing };
             let fields = s.fields_mut(n);
             if tree::node_availability_settable(fields.research_delay) {
                 fields.is_available = value;
-                (Some(n), 1)
+                AvailabilityChange::Set(n)
             } else {
-                (Some(n), 2)
+                AvailabilityChange::Delayed(n)
             }
         },
         sim_world,
     );
-    h.walk(9, true, n, id.raw(), i32::from(value), action, sim_world);
+    h.walk(TechVisit::SetAvailable { id, value, change }, sim_world);
 }
 
 /// Keep verification out of the store borrow. Every unresolved id still

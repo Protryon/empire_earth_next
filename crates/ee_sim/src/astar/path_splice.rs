@@ -9,24 +9,13 @@
 //! Part of the deterministic game (RUST_PLAN 2.1): the points are compared by their tiles through `UMFloor`
 //! (`lrintf`, then one down when that went up), `long` is `i32`, the loops walk as the C++'s.
 
-use crate::astar::sectors::lrintf;
-
+pub use ee_base::math::um::indefinite::floor as um_floor;
 /// A path point (`GE3DPoint`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathPoint {
     pub x: f32,
     pub y: f32,
     pub z: f32,
-}
-
-/// `UMFloor`: rounds to nearest, then steps down when that went up.
-pub fn um_floor(value: f32) -> i32 {
-    let result = lrintf(value);
-    if (result as f32) > value {
-        result.wrapping_sub(1)
-    } else {
-        result
-    }
 }
 
 fn tile(p: &EePathPoint) -> (i32, i32) {

@@ -3,6 +3,7 @@
 use super::*;
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle};
+use crate::units::improvement::StatChange;
 use crate::units::player_upgrades::{ClassAt, Quote, UpgradeLevel};
 
 /// One level of one improvement for a player's units of one type.
@@ -294,28 +295,27 @@ impl PlayerEdit<'_> {
         Advance::Started
     }
 
-    pub(super) fn change_level(&mut self, order: Order, delta: i32) -> Option<(i32, i32)> {
+    pub(super) fn change_level(&mut self, order: Order, delta: i32) -> Option<StatChange> {
         use crate::units::player_upgrades::UpgradeStats;
         let world = &mut *self.world;
         let unit_type = order.unit_type;
-        let [base, flight, power, old] = UpgradeStats(unit_type).read(world, Some(self.player))?;
+        let before = UpgradeStats(unit_type).read(world, Some(self.player))?;
         let handle = *world.player_by_handle(self.player)?.objects.upgrades.get(unit_type.index())?;
         let (upgrade, classes, data) = world.upgrade_with_data_mut(handle)?;
         let (class, projectile) = upgrade.linked_classes(classes);
         crate::units::improvement::change_level_with_classes(data, upgrade, class, projectile, order.kind, delta);
         match order.kind {
             EEImprovementKind::kImprovementFlightTimeOrPower => {
-                let capacity = if base > 0 { flight } else { power };
-                let stats = UpgradeStats(unit_type).read(world, Some(self.player)).unwrap_or_default();
-                crate::units::player_units::Capacity::from_stats(stats).rescale(
-                    world,
-                    self.player,
-                    crate::units::player_units::ImprovedUnits(unit_type),
-                    capacity,
-                );
+                use crate::units::player_units::{Capacity, ImprovedUnits};
+                let after = UpgradeStats(unit_type)
+                    .read(world, Some(self.player))
+                    .map_or(Capacity::Power(0), |stats| stats.capacity);
+                after.rescale(world, self.player, ImprovedUnits(unit_type), before.capacity.maximum());
                 None
             }
-            EEImprovementKind::kImprovementHitPoints if old != 0 => Some((old, upgrade.fields.max_hit_points)),
+            EEImprovementKind::kImprovementHitPoints if before.hit_points != 0 => {
+                Some(StatChange { old: before.hit_points, new: upgrade.fields.max_hit_points })
+            }
             _ => None,
         }
     }
@@ -330,15 +330,14 @@ enum LevelNotice {
 
 struct HealthChange {
     units: std::vec::IntoIter<UnitHandle>,
-    old: i32,
-    new: i32,
+    maximum: StatChange,
 }
 
 impl HealthChange {
     fn resume(&mut self, world: &mut crate::World) -> Option<LevelNotice> {
         for unit in self.units.by_ref() {
             let u = crate::units::player_views::unit_info(world, unit);
-            let Some(value) = u.rescaled_health(self.old, self.new) else { continue };
+            let Some(value) = u.rescaled_health(self.maximum) else { continue };
             if let Some(ui) = crate::units::eu_body::set_points_in(world, Some(unit), i64::from(value)) {
                 return Some(LevelNotice::Selected(ui));
             }
@@ -360,7 +359,10 @@ fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
         u.complex.is_built = built;
         (id, handle)
     });
-    let mut change = HealthChange { units: units.map(|(_, handle)| handle).to_vec().into_iter(), old: 10, new: 15 };
+    let mut change = HealthChange {
+        units: units.map(|(_, handle)| handle).to_vec().into_iter(),
+        maximum: StatChange { old: 10, new: 15 },
+    };
     assert!(change.resume(&mut world).is_none());
     assert_eq!(units.map(|(id, _)| world.units().get(id).unwrap().unit.hit_points), [5, 7, 0]);
 }
@@ -410,14 +412,14 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
             if raises_sight {
                 return Some(LevelNotice::Sight(sight(edit), true));
             }
-            let (old, new) = change?;
+            let maximum = change?;
             let units = ImprovedUnits(unit_type)
                 .read(edit.world, Some(player))
                 .into_iter()
                 .map(|(unit, _)| unit)
                 .collect::<Vec<_>>()
                 .into_iter();
-            health.insert(HealthChange { units, old, new }).resume(edit.world)
+            health.insert(HealthChange { units, maximum }).resume(edit.world)
         };
         loop {
             let notice = sim_world.prepare_update(|_world| {

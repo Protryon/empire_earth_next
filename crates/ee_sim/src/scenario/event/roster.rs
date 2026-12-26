@@ -395,6 +395,10 @@ pub(super) enum RosterWalk {
 }
 
 impl RosterWalk {
+    pub(super) fn is_pending(&self) -> bool {
+        matches!(self, Self::Pending { .. })
+    }
+
     pub(super) fn next(&mut self, records: &impl EventRoster) -> Option<TargetUnit> {
         let handle = match self {
             Self::Linked { player, previous } => {
@@ -445,14 +449,6 @@ impl RosterWalk {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Rescale {
-    pub(super) flight: bool,
-    pub(super) unit_type: ClassId,
-    pub(super) old: u32,
-    pub(super) new: i32,
-}
-
 /// The read side of an event can inspect its current targets without
 /// receiving an owner or mutable access to the roster. Only the cursor
 /// and owned values survive a media, capture or gameplay callback.
@@ -483,14 +479,15 @@ impl<'a, R: EventRoster> EventTargets<'a, R> {
     pub(super) fn next_rescale(
         self,
         roster: &mut RosterWalk,
-        walk: EeTechUnitWalk,
         change: Rescale,
         record_steps: bool,
         capture: bool,
-    ) -> Option<(TargetUnit, effects::EeTechUnitStep)> {
+    ) -> Option<(TargetUnit, Option<RescaledValue>)> {
+        let pending = roster.is_pending();
         roster.next_work(self.0, |unit| {
-            let step = effects::unit_step(walk, &unit.state.view, change.unit_type, change.old, change.new);
-            (record_steps || step.applies || (capture && step.rescaled)).then_some(step)
+            let step = change.step(&unit.state.view, pending);
+            // EVUN records a skipped unit too. EVHP only records a calculation.
+            (record_steps || step.is_some_and(|value| value.applies || capture)).then_some(step)
         })
     }
 

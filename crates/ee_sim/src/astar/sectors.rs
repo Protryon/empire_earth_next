@@ -8,6 +8,7 @@
 //! and rounded as `lrintf` does.
 
 use super::{continent_grid::TilePoint, storage::AStarRect};
+use ee_base::math::um::indefinite::ceil as um_ceil;
 
 /// The sector and region sizes of a map (`CreatePathSectors`: `theSectorSize`, `gEEAIRegionSize`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,26 +49,6 @@ pub fn choke_passes(size_class: i32) -> i32 {
         6
     } else {
         7
-    }
-}
-
-/// `lrintf` on x86-64: round half to even; the conversion's "indefinite" value out of range.
-pub(crate) fn lrintf(value: f32) -> i32 {
-    let rounded = ee_base::math::um::rint(value);
-    if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
-        rounded as i32
-    } else {
-        i32::MIN
-    }
-}
-
-/// `UMCeil`: rounds to nearest, then steps up when that went down.
-fn um_ceil(value: f32) -> i32 {
-    let result = lrintf(value);
-    if (result as f32) < value {
-        result.wrapping_add(1)
-    } else {
-        result
     }
 }
 

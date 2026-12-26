@@ -3,15 +3,17 @@
 //! then kept or dropped by the state, attribute, selected-by, visible-by, area and nearness filters, shuffled and
 //! capped. Release the borrowed phase before recursive evaluations, draws and capture delivery.
 
-use crate::ids::PlayerId;
+use super::area::AreaPoint;
+use crate::ids::{PlayerId, SavedUnitId};
 use crate::scenario::condition::PlayerReference;
 use crate::scenario::fields::EeScenarioObjectFields;
+#[cfg(test)]
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 #[cfg(test)]
 use crate::scenario::object::accepts_class;
 use crate::scenario::object::EeScenarioObjectFilter;
-use crate::scenario::placement::near_unit;
+use crate::scenario::placement::{near_unit, NearMode};
 use crate::unit_ids::EEUnitActionID;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,17 +49,10 @@ impl ObjectEdit<'_> {
             }
             Self::FilterParent(owners) => {
                 let object = super::store::ScenarioLists::current(world).object_by_id(id).expect("live object");
-                super::world_views::matching_parent_units(
-                    world,
-                    view,
-                    &object.fields,
-                    &object.units.items,
-                    owners,
-                    world,
-                )
+                super::world_views::matching_parent_units(world, view, &object.fields, &object.units.items, owners)
             }
             Self::Rebuild(players, filter) => {
-                super::world_views::matching_player_units(world, view, manager, players, filter, world)
+                super::world_views::matching_player_units(world, view, manager, players, filter)
             }
             _ => Vec::new(),
         };
@@ -188,8 +183,8 @@ pub(super) enum Resume {
     Owners { from_parent: bool, players: Vec<PlayerId> },
     Selected(Candidate, Vec<PlayerId>),
     Visible(i32, Vec<PlayerId>),
-    Area(i32, i64),
-    Near(i64),
+    Area(SavedUnitId, Option<bool>),
+    Near(Option<bool>),
     Shuffled(Vec<u32>),
     Next,
 }
@@ -199,8 +194,8 @@ pub(super) enum Boundary {
     Owners { from_parent: bool, choice: u32 },
     Selected(Candidate, u32),
     Visible(i32, u32),
-    Area(i32),
-    Near(i32, i32),
+    Area(SavedUnitId),
+    Near(SavedUnitId, NearMode),
     Shuffle(Vec<u32>),
     Complete(bool),
 }
@@ -306,13 +301,13 @@ impl Scan {
                 }
                 Resume::Area(id, inside) => {
                     let fields = object.selection(None).fields;
-                    let passed = inside == i64::from(fields.in_area_check == 1);
+                    let passed = inside == Some(fields.in_area_check == 1);
                     if passed && fields.near_check != 0 {
-                        return Boundary::Near(id, fields.near_mode as i32);
+                        return Boundary::Near(id, NearMode::from_record(fields.near_mode));
                     }
                     passed
                 }
-                Resume::Near(near) => near == i64::from(object.selection(None).fields.near_check == 1),
+                Resume::Near(near) => near == Some(object.selection(None).fields.near_check == 1),
                 Resume::Shuffled(items) => {
                     object.edit_object(ObjectEdit::FinishRebuild(items));
                     return Boundary::Complete(object.selection(None).count != 0);
@@ -340,10 +335,11 @@ fn visibility_or_area(id: i32, fields: &EeScenarioObjectFields) -> Option<Bounda
 }
 
 fn area_or_near(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
+    let id = SavedUnitId::new(id as u32);
     if fields.in_area_check != 0 {
         Some(Boundary::Area(id))
     } else if fields.near_check != 0 {
-        Some(Boundary::Near(id, fields.near_mode as i32))
+        Some(Boundary::Near(id, NearMode::from_record(fields.near_mode)))
     } else {
         None
     }
@@ -382,21 +378,19 @@ impl Boundary {
         Continue(match self {
             Boundary::Complete(result) => return Break(result),
             Boundary::Parent(index) => {
-                h.read(ScenarioRead::EvaluateObject(index as i32, scan.include_dead as i32), sim_world);
+                h.evaluate_members(index, scan.include_dead, sim_world);
                 Resume::Parent(index as usize)
             }
             Boundary::Owners { from_parent, choice } => Resume::Owners { from_parent, players: players(h, choice) },
             Boundary::Selected(candidate, choice) => Resume::Selected(candidate, players(h, choice)),
             Boundary::Visible(id, choice) => Resume::Visible(id, players(h, choice)),
-            Boundary::Area(id) => {
-                Resume::Area(id, h.read(ScenarioRead::AreaContainsUnit(scan.area as i32, id), sim_world))
-            }
+            Boundary::Area(id) => Resume::Area(id, h.area_contains(scan.area, AreaPoint::Unit(id), sim_world)),
             Boundary::Near(id, mode) => {
-                let target = scan.near_object as i32;
-                let near = if h.read(ScenarioRead::ObjectExists(target), sim_world) == 0 {
-                    -1
+                let target = scan.near_object;
+                let near = if h.selection_check(target, sim_world).is_none() {
+                    None
                 } else {
-                    near_unit(h, target, id, mode, false, sim_world) as i64
+                    Some(near_unit(h, target, id, mode, false, sim_world))
                 };
                 Resume::Near(near)
             }
@@ -456,44 +450,54 @@ mod tests {
     }
 
     impl Proximity for World {
-        fn members(&self, _: i32) -> &[u32] {
+        fn members(&self, _: u32) -> &[u32] {
             &[1]
         }
-        fn exists(&self, id: i32) -> bool {
-            self.units.get(id.max(0) as usize).is_some_and(|u| u.0.is_some())
+        fn exists(&self, id: SavedUnitId) -> bool {
+            self.units.get(id.raw() as usize).is_some_and(|u| u.0.is_some())
         }
-        fn complex(&self, id: i32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(id as u64)
+        fn complex(&self, id: SavedUnitId) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id.raw().into())
         }
-        fn handle(&self, id: i32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(id as u64)
+        fn handle(&self, id: SavedUnitId) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id.raw().into())
         }
-        fn unit_tile(&self, id: i32) -> Option<(i32, i32)> {
-            Some(match id {
+        fn unit_tile(&self, id: SavedUnitId) -> Option<(i32, i32)> {
+            Some(match id.raw() {
                 0 => (0, 0),
                 1 => (5, 1),
                 3 => (5, 0),
                 _ => (20, 20),
             })
         }
-        fn nearest_tile(&self, id: i32, _: i32) -> (i32, i32) {
+        fn nearest_tile(&self, id: SavedUnitId, _: SavedUnitId) -> (i32, i32) {
             self.unit_tile(id).expect("a placed unit")
         }
-        fn line_of_sight(&self, _: i32) -> f32 {
+        fn line_of_sight(&self, _: SavedUnitId) -> f32 {
             1.5
         }
-        fn footprint_distance(&self, _: i32, _: (i32, i32)) -> f32 {
+        fn footprint_distance(&self, _: SavedUnitId, _: (i32, i32)) -> f32 {
             unreachable!()
         }
     }
 
     impl Host for World {
-        fn class_query(&mut self, op: ScenarioRead, _: &crate::World) -> i64 {
-            match op {
-                ScenarioRead::ClassSelectable(_) | ScenarioRead::ClassExists(_) => 1,
-                ScenarioRead::ClassCategory(_) | ScenarioRead::CategoryInSet(_, _) => 0,
-                _ => panic!("unexpected class query {op:?}"),
-            }
+        fn member_count(&self, _object: u32, _world: &crate::World) -> usize {
+            1
+        }
+        fn member_at(&self, _object: u32, index: usize, _world: &crate::World) -> Option<crate::ids::SavedUnitId> {
+            (index == 0).then(|| crate::ids::SavedUnitId::new(1))
+        }
+        fn selection_check(&self, _object: u32, _world: &crate::World) -> Option<u32> {
+            Some(0)
+        }
+        fn evaluate_members(&mut self, object: u32, include_dead: bool, _world: &mut crate::World) -> bool {
+            self.log.push(format!("parent {object} {}", u8::from(include_dead)));
+            true
+        }
+        fn area_contains(&mut self, index: u32, point: AreaPoint, _world: &crate::World) -> Option<bool> {
+            let AreaPoint::Unit(unit) = point else { panic!("expected unit") };
+            (index != 9).then_some(unit.raw() == 0)
         }
         fn proximity(&mut self, scan: &mut NearScan, _sim_world: &crate::World) -> NearStep {
             scan.step(self)
@@ -509,23 +513,7 @@ mod tests {
                 ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
                 ScenarioRead::PlayerComputer(a) => (a.raw() == 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
-                ScenarioRead::ClassSelectable(_a) | ScenarioRead::ClassExists(_a) => 1,
-                ScenarioRead::ClassCategory(_) | ScenarioRead::CategoryInSet(_, _) => 0,
-                ScenarioRead::EvaluateObject(a, b) => {
-                    self.log.push(format!("parent {a} {b}"));
-                    1
-                }
-                ScenarioRead::AreaContainsUnit(a, b) => {
-                    if a == 9 {
-                        -1
-                    } else {
-                        (b == 0) as i64
-                    }
-                }
                 // the target object's one unit 1 at (5, 1), unit 3 at (5, 0), the rest further; sight 1.5
-                ScenarioRead::ObjectExists(_a) => 1,
-                ScenarioRead::ObjectUnitCount(_a) => 1,
-                ScenarioRead::ObjectUnitAt(_a, _b) => 1,
                 _ => panic!("read {op:?}"),
             }
         }
@@ -565,7 +553,16 @@ mod tests {
             Selection { fields: self.f, count: self.list.len(), candidate }
         }
         fn edit_object(&mut self, op: ObjectEdit<'_>) {
-            let sim_world = &crate::World::new();
+            let mut world = crate::World::new();
+            for (_, raw, ..) in &self.units {
+                let id = ClassId::from_saved(raw.cast_signed());
+                if world.unit_classes().get(id).is_none() {
+                    let mut row = crate::world::UnitClass::new();
+                    row.fields.is_scenario_selectable = true;
+                    row.fields.unit_type = id;
+                    world.unit_classes_mut().insert(id, row);
+                }
+            }
             match op {
                 ObjectEdit::Created(_) => unreachable!("creation only runs in effects"),
                 ObjectEdit::Clear => self.list.clear(),
@@ -576,7 +573,7 @@ mod tests {
                     units.retain(|&id| {
                         let (unit, class, owner, _, _) = self.units[id as usize];
                         unit.is_some()
-                            && accepts_class(self, &filter, ClassId::from_saved(class.cast_signed()), sim_world)
+                            && accepts_class(&world, &filter, ClassId::from_saved(class.cast_signed()))
                             && owners.iter().any(|player| i32::from(player.raw()) == owner)
                     });
                     self.list = units;
@@ -588,7 +585,7 @@ mod tests {
                     for &player in players {
                         for id in self.chains[player.index()].clone() {
                             let class = self.units[id as usize].1;
-                            if accepts_class(self, filter, ClassId::from_saved(class.cast_signed()), sim_world) {
+                            if accepts_class(&world, filter, ClassId::from_saved(class.cast_signed())) {
                                 self.list.push(id);
                             }
                         }

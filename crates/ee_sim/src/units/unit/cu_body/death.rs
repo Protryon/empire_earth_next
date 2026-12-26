@@ -1,6 +1,7 @@
 //! A unit's death: what it leaves, whom it tells, and the insurance.
 
 use super::*;
+pub(super) use ee_base::math::um::floor;
 
 /// A policy covers only members of its unit set. A farm must also be built.
 /// Copy the amount before paying, since the refund can reenter the simulation.
@@ -50,16 +51,6 @@ impl RecordQuery for Insurance {
 #[cfg(test)]
 pub(super) fn bits(value: f32) -> i64 {
     i64::from(value.to_bits())
-}
-
-/// `UMFloor`: the nearest integer (`lrintf`), one lower when that is above `value` (compared as a float)
-pub(super) fn floor(value: f32) -> i32 {
-    let rounded = ee_base::math::um::lrintf(value);
-    if rounded as f32 > value {
-        rounded.wrapping_sub(1)
-    } else {
-        rounded
-    }
 }
 
 /// A spawn can run scripts, so resolve the two choices independently.
