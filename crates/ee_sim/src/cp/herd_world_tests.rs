@@ -222,7 +222,7 @@ fn disengage_resolves_after_release_but_applies_to_the_pre_shuffle_roster() {
     let (b, second) = animal();
     world.units_mut().set_holders(id, 1);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old), (8, first)], false);
-    let mut fields = crate::cp::herd::EeHerdFields { target: 7, ..Default::default() };
+    let mut fields = crate::cp::herd::EeHerdFields { target: Some(SavedUnitId::new(7)), ..Default::default() };
     fields.lists.units = vec![8, 9];
     let data = world.data().clone();
     let start = |query| TargetSearch::Begin { hunter: None, fields: &fields, data: &data, query };
@@ -269,8 +269,8 @@ fn prey_search_keeps_the_leader_but_rechecks_the_roster_after_final_release() {
     player.lists.get_or_insert_default().herds = vec![Some(prey)];
     let fields = crate::cp::herd::EeHerdFields {
         player: crate::units::obj_fields::ImageLink::Live(w.name_player(&mut player)),
-        leader: 8,
-        target: 7,
+        leader: Some(SavedUnitId::new(8)),
+        target: Some(SavedUnitId::new(7)),
         animal_id: 1,
         continent: 4,
         ..Default::default()
@@ -481,7 +481,9 @@ fn only_chase_keeps_the_circle_and_moves_never_request_a_draw() {
     assert_eq!(w.gameplay_seed(), expected.seed());
     formation_dereference_in(&mut w, deferred.handle);
     w.observe_draws(|_, _| panic!("draw inside placement"));
-    for (plan, keep) in [(Formation::Surround { target }, false), (Formation::Chase { target_id: 7 }, true)] {
+    for (plan, keep) in
+        [(Formation::Surround { target }, false), (Formation::Chase { target_id: SavedUnitId::new(7) }, true)]
+    {
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target)], false);
         let start = CirclePlacement::Start(plan, &[7], &session);
         let pending = start.apply_in(&mut w).continue_value().unwrap();
@@ -510,7 +512,7 @@ fn native_missing_leader_uses_finished_hp_and_keeps_first_tie_and_saved_leader()
     world.install_data(std::sync::Arc::new(data));
     let (_, herd) = world.areas_mut().alloc_herd(AreaType::Herd);
     let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
-    fields.leader = crate::cp::herd::NO_UNIT;
+    fields.leader = None;
     fields.animal = 1;
     fields.lists.units = vec![31, 18, 9];
     let [weak, first, tied] = [(31, 1.0f32, 10), (18, 0.5, 80), (9, 1.0, 40)].map(|(id, fraction, max)| {
@@ -526,7 +528,7 @@ fn native_missing_leader_uses_finished_hp_and_keeps_first_tie_and_saved_leader()
     elect_native_leader(&mut world, herd).unwrap();
     world.units_mut().get_mut(tied).unwrap().unit.hit_points = 100;
     elect_native_leader(&mut world, herd).unwrap();
-    assert_eq!(world.areas().herd_fields(herd).unwrap().leader, 18);
+    assert_eq!(world.areas().herd_fields(herd).unwrap().leader, Some(SavedUnitId::new(18)));
     assert_eq!(world.units().holders(first), Some(before + 1));
     assert_eq!(world.units().holders(weak), Some(before));
     assert_eq!(world.units().holders(tied), Some(before));
@@ -548,7 +550,12 @@ fn native_herd_restores_saved_territory_and_each_member_hold() {
     player.buckets[17].count = 1;
     world.set_player(slot, player);
     let before = world.units().holders(key).unwrap();
-    let mut saved = EeHerdFields { leader: 17, target: 17, continent: 4, ..Default::default() };
+    let mut saved = EeHerdFields {
+        leader: Some(SavedUnitId::new(17)),
+        target: Some(SavedUnitId::new(17)),
+        continent: 4,
+        ..Default::default()
+    };
     saved.lists.units = vec![17, 42];
     saved.lists.loaded_tiles = Some(vec![EeHerdPoint::new(5, 6), EeHerdPoint::new(6, 6)]);
     let area = stage_native(&mut world, &saved).unwrap();
@@ -557,7 +564,10 @@ fn native_herd_restores_saved_territory_and_each_member_hold() {
     let herd = world.areas().herd_fields(area).unwrap();
     assert!(herd.is_active);
     assert_eq!(herd.lists.units, [17]);
-    assert_eq!((herd.leader, herd.target, herd.num_young, herd.continent), (17, 17, 1, 4));
+    assert_eq!(
+        (herd.leader, herd.target, herd.num_young, herd.continent),
+        (Some(SavedUnitId::new(17)), Some(SavedUnitId::new(17)), 1, 4)
+    );
     assert_eq!(herd.player, crate::units::obj_fields::ImageLink::to(world.player_key(slot)));
     assert_eq!(world.units().holders(key), Some(before + 3));
     assert_eq!(world.units().get(key).unwrap().complex.herd, Some(area));
@@ -574,13 +584,13 @@ fn roster_repair_resolves_player_and_drops_missing_members_before_media() {
     let mut f = crate::cp::herd::EeHerdFields {
         player: crate::units::obj_fields::ImageLink::Saved(2),
         animal: 0,
-        leader: 42,
+        leader: Some(SavedUnitId::new(42)),
         ..Default::default()
     };
     f.lists.units = vec![42, u32::MAX, 13];
     restore_roster(&mut world, Some(HerdHandle::fixture(37)), &mut f);
     assert_eq!(f.player, crate::units::obj_fields::ImageLink::to(world.player_key(slot)));
-    assert_eq!((f.animal, f.radius_squared, f.leader), (1, 81, u32::MAX));
+    assert_eq!((f.animal, f.radius_squared, f.leader), (1, 81, None));
     assert!(f.lists.units.is_empty());
 }
 
@@ -589,10 +599,10 @@ fn saved_member_selection_observes_shadowing_and_retains_empty_slots() {
     let mut w = crate::World::new();
     let (_, prior) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let (_, current) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert_eq!(RestoredMember(42).select_in(&w), None);
+    assert_eq!(RestoredMember(SavedUnitId::new(42)).select_in(&w), None);
     let generations = [(42, prior), (42, current)];
     w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
-    let mut fields = crate::cp::herd::EeHerdFields { leader: u32::MAX, ..Default::default() };
+    let mut fields = crate::cp::herd::EeHerdFields { leader: None, ..Default::default() };
     fields.lists.units = vec![42, 7];
     let search = PreySearch::begin(&w, None, &fields, w.data());
     assert_eq!(search.leader, Some(current));
@@ -657,7 +667,7 @@ fn tile_checks_keep_prepend_order_and_exempt_held_members() {
     w.units_mut().get_mut(id).unwrap().complex.last_attacker = Some(other);
     let mut info = crate::cp::herd::EeHerdUnit::default();
     unit_record(&w, crate::world::UnitView::from_world_handle(&w, handle).unwrap(), &mut info);
-    assert_eq!((info.unit_id, info.attack, info.last_attacker), (41, 17, Some(member)));
+    assert_eq!((info.saved, info.attack, info.last_attacker), (Some(SavedUnitId::new(41)), 17, Some(member)));
 }
 
 fn boat() -> FilterUnit {

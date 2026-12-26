@@ -859,7 +859,7 @@ pub fn forget_loaded_units(world: &mut crate::World, player: PlayerHandle) {
     for herd in herds.into_iter().flatten() {
         if let Some(herd) = world.areas_mut().herd_fields_mut(herd) {
             herd.lists.units.clear();
-            (herd.leader, herd.target) = (crate::cp::herd::NO_UNIT, crate::cp::herd::NO_UNIT);
+            (herd.leader, herd.target) = (None, None);
         }
     }
 }
@@ -880,14 +880,15 @@ fn a_player_whose_load_ended_early_releases_no_units() {
     owner.lists.as_mut().unwrap().herds = vec![None, Some(herd)];
     let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
     fields.lists.units = vec![1];
-    (fields.leader, fields.target) = (1, 1);
+    fields.leader = Some(crate::ids::SavedUnitId::new(1));
+    fields.target = fields.leader;
     let player = world.register_unplaced_player(owner);
     world.unit_ids.register(1, Some(UnitHandle::fixture(101)));
 
     forget_loaded_units(&mut world, player);
     let fields = world.areas().herd_fields(herd).unwrap();
     assert!(fields.lists.units.is_empty());
-    assert_eq!([fields.leader, fields.target], [crate::cp::herd::NO_UNIT; 2]);
+    assert_eq!([fields.leader, fields.target], [None; 2]);
     // (with the center's unit there the first step would be to release it)
     let ended = RetirePlayer::Delete.advance(&mut world, crate::ai::CpHandle(player)).unwrap();
     assert!(ended.is_break());

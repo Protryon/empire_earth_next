@@ -504,9 +504,7 @@ fn herd_between_departure_and_growth_keeps_the_last_count() {
 
 fn restore_herd(young: i32) {
     use ee_data::tables::SimulationData;
-    use ee_sim::{
-        astar::cm_host, cp::herd::NO_UNIT, ids::PlayerId, units::tick_driver::offline::UnitArchive, world::Player,
-    };
+    use ee_sim::{astar::cm_host, ids::PlayerId, units::tick_driver::offline::UnitArchive, world::Player};
     let gaia = PlayerId::new(0).unwrap();
     let setup = |world: &mut World| {
         let mut data = SimulationData::default();
@@ -532,8 +530,8 @@ fn restore_herd(young: i32) {
     group.id = 7;
     group.player = owner;
     group.animal = 1;
-    group.leader = NO_UNIT;
-    group.target = NO_UNIT;
+    group.leader = None;
+    group.target = None;
     group.graze_area_id = 2;
     group.max_units = 3;
     source.area_ids.herd = 8;

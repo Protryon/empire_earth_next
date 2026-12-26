@@ -37,7 +37,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.h.reference(target, sim_world);
         self.release_target(sim_world);
         let u = self.h.unit(Some(target), sim_world);
-        self.f().target = u.handle;
+        self.f().target = u.saved;
         self.f().center = u.tile;
     }
 

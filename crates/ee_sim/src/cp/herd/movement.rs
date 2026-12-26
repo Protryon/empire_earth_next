@@ -10,19 +10,18 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         if let Targets::Ships(targets) = self.h.targets(TargetQuery::Ships(ShipSearch::Chase), self.f, sim_world) {
-            self.f.target = NO_UNIT;
+            self.f.target = None;
             if !targets.is_empty() {
                 let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1), sim_world);
                 let t = targets[i as usize];
-                let handle = self.h.unit(Some(t), sim_world).handle;
-                self.f().target = handle;
+                self.f().target = self.h.unit(Some(t), sim_world).saved;
                 self.h.reference(t, sim_world);
                 let u = self.h.unit(Some(t), sim_world);
                 self.f().center = u.tile;
             }
         }
-        if self.target_moving(sim_world) {
-            let plan = Formation::Chase { target_id: self.f.target };
+        if let Some(target_id) = self.moving_target(sim_world) {
+            let plan = Formation::Chase { target_id };
             let (mut units, slots) = self.h.formation(plan, &self.f.lists.units, sim_world);
             while let Some(&u) = units.last() {
                 let info = self.h.unit(u, sim_world);
@@ -88,14 +87,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let Targets::Ships(units) = self.h.targets(TargetQuery::Ships(ShipSearch::Hunt), self.f, sim_world) else {
             return false;
         };
-        self.f.target = NO_UNIT;
+        self.f.target = None;
         if units.is_empty() {
             return false;
         }
         let i = self.h.random_long(0, (units.len() as i32).wrapping_sub(1), sim_world);
         let t = units[i as usize];
         let info = self.h.unit(Some(t), sim_world);
-        self.f().target = info.handle;
+        self.f().target = info.saved;
         self.h.reference(t, sim_world);
         let info = self.h.unit(Some(t), sim_world);
         self.f().center = info.tile;
@@ -246,7 +245,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let Targets::Prey(target) = self.h.targets(TargetQuery::Prey, self.f, sim_world) else { return false };
-        self.f.target = NO_UNIT;
+        self.f.target = None;
         if let Some(target) = target {
             self.surround(target, sim_world);
         }

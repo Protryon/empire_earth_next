@@ -2,7 +2,7 @@
 //! formations and births can reenter the simulation after the borrow ends.
 
 use crate::astar::kinds::{AreaType, ContinentCategory};
-use crate::ids::{AreaRef, ClassId, HerdHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaRef, ClassId, HerdHandle, SavedUnitId, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -108,8 +108,9 @@ impl PreySearch {
         fields: &super::herd::EeHerdFields,
         data: &ee_data::tables::SimulationData,
     ) -> Self {
-        let leader = SavedMember(fields.leader)
-            .handle_in(world)
+        let leader = fields
+            .leader
+            .and_then(|id| SavedMember(id.raw()).handle_in(world))
             .or_else(|| fields.lists.units.first().and_then(|&id| SavedMember(id).handle_in(world)));
         let mut herds = Vec::new();
         if let Some(owner) = fields.player.live().and_then(|p| super::Owner::Installed(p).select_in(world)) {
@@ -281,7 +282,7 @@ impl<'a> PlayerMutation for TargetSearch<'a> {
                         Region::Prey { hunter, search: PreySearch::begin(world, hunter, fields, data) }
                     }
                 };
-                let Some(old) = SavedMember(fields.target).select_in(world) else {
+                let Some(old) = fields.target.and_then(|id| SavedMember(id.raw()).select_in(world)) else {
                     return Break(region.scan(world));
                 };
                 if matches!(&region, Region::Ships { search: ShipSearch::Chase, .. })
@@ -352,8 +353,7 @@ fn stand_nodes<'a>(
 fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::herd::EeHerdUnit) {
     let c = u.complex_fields();
     let stats = w.upgrade(u.unit_fields().stats);
-    r.unit_id = u.id();
-    r.handle = r.unit_id;
+    r.saved = SavedUnitId::from_record(u.id() as i32);
     r.tile = u.rts_fields().tile_or_far().into();
     r.hit_points = u.unit_fields().hit_points;
     r.growth = c.growth;
@@ -462,39 +462,35 @@ pub(super) fn counter_attack(
 
 /// Save repair starts from the player bucket, then resolves the resulting ID
 /// through the shadow-aware roster before adding a reference.
-struct RestoredMember(u32);
+struct RestoredMember(SavedUnitId);
 
 impl Selection for RestoredMember {
-    type Matched<'w> = u32;
+    type Matched<'w> = SavedUnitId;
 
-    fn select_in(self, world: &crate::World) -> Option<u32> {
+    fn select_in(self, world: &crate::World) -> Option<SavedUnitId> {
         if crate::world::WorldView::from_world(world).is_none() {
             // Native setup has installed the same player buckets, but has
             // no published RTS header to index them through.
-            let slot = crate::ids::PlayerId::from_index((self.0 >> 24) as usize)?;
-            let bucket = world.player(slot)?.buckets[self.0 as usize & 0x7f];
-            let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, self.0);
+            let slot = self.0.player()?;
+            let bucket = world.player(slot)?.buckets[self.0.raw() as usize & 0x7f];
+            let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, self.0.raw());
             let unit = world.units().get_by_handle(handle)?;
             return unit.rts.object_kind.is_complex().then_some(self.0);
         }
-        let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0).resolve(world)?;
-        Some(world.units().get_by_handle(handle)?.rts.unit_id)
+        let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0.raw()).resolve(world)?;
+        SavedUnitId::from_record(world.units().get_by_handle(handle)?.rts.unit_id as i32)
     }
 }
 
-fn restore_link(world: &mut crate::World, saved: u32, herd: Option<HerdHandle>) -> u32 {
-    use super::herd::NO_UNIT;
-    if saved == NO_UNIT {
-        return NO_UNIT;
-    }
-    let id = RestoredMember(saved).select_in(world).unwrap_or(NO_UNIT);
-    if let Some(key) = SavedMember(id).handle_in(world).and_then(|h| world.units().id_of_handle(h)) {
+fn restore_link(world: &mut crate::World, saved: Option<SavedUnitId>, herd: Option<HerdHandle>) -> Option<SavedUnitId> {
+    let id = RestoredMember(saved?).select_in(world)?;
+    if let Some(key) = SavedMember(id.raw()).handle_in(world).and_then(|h| world.units().id_of_handle(h)) {
         let _ = world.units_mut().add_holder(key);
         if herd.is_some() {
             world.units_mut().get_mut(key).unwrap().complex.herd = herd;
         }
     }
-    id
+    Some(id)
 }
 
 /// The unit holder increment and the herd link have no callbacks. Restore
@@ -509,7 +505,7 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: Option<HerdHandle>,
         f.radius_squared = a.herd_radius.wrapping_mul(a.herd_radius);
     }
     for saved in f.lists.units.iter_mut().rev() {
-        *saved = restore_link(world, *saved, herd);
+        *saved = SavedUnitId::to_record(restore_link(world, SavedUnitId::from_record(*saved as i32), herd)) as u32;
     }
     f.lists.units.retain(|&id| SavedMember(id).handle_in(world).is_some());
     if let Some(unit) = f.lists.units.first().and_then(|&id| crate::units::ffi::resolve_unit_in(world, id)) {
@@ -559,8 +555,7 @@ pub(crate) fn link_native(world: &mut crate::World, handle: HerdHandle) -> Resul
 /// saved fraction using that member's upgraded maximum hit points.
 pub(crate) fn elect_native_leader(world: &mut crate::World, herd: HerdHandle) -> Result<(), &'static str> {
     let fields = world.areas().herd_fields(herd).ok_or("missing native herd")?;
-    if fields.leader != super::herd::NO_UNIT || !world.data().animal_fields(fields.animal).is_some_and(|a| a.has_leader)
-    {
+    if fields.leader.is_some() || !world.data().animal_fields(fields.animal).is_some_and(|a| a.has_leader) {
         return Ok(());
     }
     let best = super::herd::leader_candidate(
@@ -574,7 +569,7 @@ pub(crate) fn elect_native_leader(world: &mut crate::World, herd: HerdHandle) ->
         let key = world.units().id_of_handle(best).ok_or("missing native herd leader")?;
         let id = world.units().get(key).unwrap().rts.unit_id;
         world.units_mut().add_holder(key).ok_or("missing native herd leader")?;
-        world.areas_mut().herd_fields_mut(herd).unwrap().leader = id;
+        world.areas_mut().herd_fields_mut(herd).unwrap().leader = SavedUnitId::from_record(id as i32);
     }
     Ok(())
 }
@@ -818,7 +813,7 @@ impl PlayerMutation for CirclePlacement<'_> {
                     }
                     Formation::Chase { target_id } => {
                         let units = members();
-                        let target = SavedMember(target_id).handle_in(w);
+                        let target = SavedMember(target_id.raw()).handle_in(w);
                         (units, position(target))
                     }
                     Formation::Surround { target } => {

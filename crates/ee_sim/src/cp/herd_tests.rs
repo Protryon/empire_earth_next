@@ -1,6 +1,6 @@
 //! The herd over a fake world: the units by address, a scripted random stream, the calls recorded.
 
-use crate::ids::{AreaHandle, AreaRef, HerdHandle, PathRequestId, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, AreaRef, HerdHandle, PathRequestId, PlayerHandle, SavedUnitId, UnitHandle};
 use crate::save_versions::SaveVersion;
 use std::collections::BTreeMap;
 
@@ -74,8 +74,7 @@ impl World {
     }
     fn unit(&mut self, p: UnitHandle, id: u32, x: i32, y: i32, hp: i32) {
         let u = EeHerdUnit {
-            unit_id: id as _,
-            handle: id,
+            saved: Some(SavedUnitId::new(id)),
             tile: EeHerdPoint::new(x, y),
             hit_points: hp as _,
             growth: 1.0,
@@ -90,7 +89,7 @@ impl World {
 
 impl World {
     fn lookup(&self, id: u32) -> Option<UnitHandle> {
-        self.units.iter().find(|(_, u)| u.handle == id).map(|(&p, _)| p)
+        self.units.iter().find(|(_, u)| u.saved == Some(SavedUnitId::new(id))).map(|(&p, _)| p)
     }
     fn hull_bounds(&mut self) -> EeHerdRect {
         let xs = self.hull.iter().map(|t| t.0 as i32);
@@ -172,7 +171,9 @@ impl HerdHost for World {
         if let TargetQuery::Ships(_) = query {
             return Targets::Keep;
         }
-        if let Some(target) = self.lookup(fields.target).filter(|_| !matches!(query, TargetQuery::Rest)) {
+        if let Some(target) =
+            fields.target.and_then(|id| self.lookup(id.raw())).filter(|_| !matches!(query, TargetQuery::Rest))
+        {
             self.dereference(target, sim_world);
         }
         if matches!(query, TargetQuery::Rest | TargetQuery::Disengage) {
@@ -300,7 +301,7 @@ impl HerdTickHost for World {
         };
         let center = match plan {
             Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
-            Formation::Chase { target_id } => self.position(self.lookup(target_id), sim_world),
+            Formation::Chase { target_id } => self.position(self.lookup(target_id.raw()), sim_world),
             Formation::Surround { target } => self.position(Some(target), sim_world),
         };
         self.formation_center = [center.x, center.y, center.z];
@@ -339,8 +340,8 @@ fn record() -> EeHerdFields {
         animal: 0,
         path_request: None,
         player: crate::units::obj_fields::ImageLink::None,
-        leader: NO_UNIT,
-        target: NO_UNIT,
+        leader: None,
+        target: None,
         fb8: 0.0,
         animal_id: 0,
         graze_area_id: 0,
@@ -466,7 +467,7 @@ fn units_join_lead_and_leave() {
     let mut f = herd_of(&mut w, &[A, B], sim_world);
     assert_eq!(units_of(&f), vec![11, 12]);
     // the second, stronger animal leads (referenced twice: the herd, the leader)
-    assert_eq!(f.leader, 12);
+    assert_eq!(f.leader, Some(SavedUnitId::new(12)));
     assert_eq!((w.refs[&A], w.refs[&B]), (1, 2));
     assert_eq!(w.units[&A].herd, Some(HERD));
     // the graze time: the clock plus the draw (the minimum here)
@@ -479,7 +480,7 @@ fn units_join_lead_and_leave() {
     assert!(!h.remove_unit(B, sim_world));
     assert!(!h.has_unit(B, sim_world));
     assert_eq!(units_of(&f), vec![11]);
-    assert_eq!(f.leader, NO_UNIT);
+    assert_eq!(f.leader, None);
     assert_eq!(w.refs[&B], 0);
     assert_eq!(w.units[&B].herd, None);
     free(&f);
@@ -540,6 +541,16 @@ fn save_and_load_keep_the_record() {
     let record_to_write = SavedHerd::read(&world, Some(herd));
     world.units_mut().remove(key);
     assert_eq!(record_to_write.write(SaveVersion::minor(300), &mut test_file::file(&mut bytes)), 0);
+    assert_eq!(&bytes.data[8..16], &[11, 0, 0, 0, 255, 255, 255, 255]);
+    // Zero names a real unit. Every bit but the all-ones marker survives
+    // the interval between decoding a save and repairing its player links.
+    let mut redirected = test_file::Bytes { data: bytes.data.clone(), ..Default::default() };
+    redirected.data[8..12].copy_from_slice(&0u32.to_le_bytes());
+    redirected.data[12..16].copy_from_slice(&0x8100_0001u32.to_le_bytes());
+    let mut other = record();
+    assert_eq!(other.load_saved(SaveVersion::minor(300), &mut test_file::file(&mut redirected)), 0);
+    assert_eq!(other.leader, Some(SavedUnitId::new(0)));
+    assert_eq!(other.target, Some(SavedUnitId::new(0x8100_0001)));
     let mut g = record();
     bytes.at = 0;
     assert_eq!(Herd::new(&mut w, &mut g).load(SaveVersion::minor(300), &mut test_file::file(&mut bytes)), 0);
@@ -547,7 +558,7 @@ fn save_and_load_keep_the_record() {
     // the animal and player as their saved ids, the leader as its unit id
     assert_eq!(
         (g.animal, g.player, g.leader, g.target),
-        (3, crate::units::obj_fields::ImageLink::Saved(4), 11, NO_UNIT)
+        (3, crate::units::obj_fields::ImageLink::Saved(4), Some(SavedUnitId::new(11)), None)
     );
     assert_eq!((g.state, g.center, g.fb8, g.id), (7, EeHerdPoint { x: 3, y: 4 }, 1.5, 1));
     assert_eq!((g.bounds2, g.max_units, g.breeds), (f.bounds2, f.max_units, f.breeds));
@@ -665,7 +676,7 @@ fn hunting_follows_the_roster_after_releasing_the_old_target() {
     w.unit(C, 13, 21, 10, 40);
     w.unit(D, 14, 22, 10, 40);
     let mut f = herd_of(&mut w, &[A], sim_world);
-    f.target = 12;
+    f.target = Some(SavedUnitId::new(12));
     f.is_active = true;
     f.breeds = false;
     f.follow_time = 0;
@@ -675,7 +686,7 @@ fn hunting_follows_the_roster_after_releasing_the_old_target() {
     // Resolve the new members in order. Reverse iteration and <= favor
     // the first member when two targets are equally far away.
     Herd::new(&mut w, &mut f).update(1, sim_world);
-    assert_eq!((f.state, f.target), (2, 13));
+    assert_eq!((f.state, f.target), (2, Some(SavedUnitId::new(13))));
     assert_eq!(w.refs.get(&C), Some(&1));
     free(&f);
 }
@@ -690,7 +701,7 @@ fn a_surrounding_herd_attacks_when_its_follow_time_is_up() {
     // the last slot (taken first) is by the second animal
     w.slots = vec![[10.0, 10.0, 0.0, 0.0], [20.0, 10.0, 0.0, 0.0]];
     let mut f = herd_of(&mut w, &[A, B], sim_world);
-    f.target = 50;
+    f.target = Some(SavedUnitId::new(50));
     f.state = 2;
     f.follow_time = 9000;
     // the target moved: the herd surrounds it, the nearest animal to each slot from the last
@@ -770,7 +781,7 @@ fn attacking_herd_rechecks_the_next_members_goal_after_each_order() {
     w.unit(B, 12, 20, 10, 40);
     w.unit(FOE, 50, 15, 10, 80);
     let mut f = herd_of(&mut w, &[A, B], sim_world);
-    f.target = 50;
+    f.target = Some(SavedUnitId::new(50));
     f.state = 3;
     w.busy_after_attack = Some(A);
     Herd::new(&mut w, &mut f).update(5000, sim_world);

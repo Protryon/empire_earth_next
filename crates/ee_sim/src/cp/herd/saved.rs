@@ -17,8 +17,9 @@ impl SavedHerd {
         fields.animal = world.data().animal_fields(fields.animal).unwrap_or_default().animal_id as u32 as u64;
         let player = world.player_by_handle(fields.player.live());
         fields.player = crate::units::obj_fields::ImageLink::Saved(player.map_or(0, |p| p.raw_id()));
-        fields.leader = unit(fields.leader, NO_UNIT);
-        fields.target = unit(fields.target, NO_UNIT);
+        let link = |id: SavedUnitId| SavedUnitId::from_record(unit(id.raw(), NO_UNIT) as i32);
+        fields.leader = fields.leader.and_then(link);
+        fields.target = fields.target.and_then(link);
         for id in &mut fields.lists.units {
             *id = unit(*id, 0);
         }
@@ -42,7 +43,12 @@ impl SavedHerd {
             }
         }
         let f = &self.fields;
-        for id in [f.animal as u32, f.player.saved(), f.leader, f.target] {
+        for id in [
+            f.animal as u32,
+            f.player.saved(),
+            SavedUnitId::to_record(f.leader) as u32,
+            SavedUnitId::to_record(f.target) as u32,
+        ] {
             check(file.write_ulong(id))?;
         }
         let b = f.bounds2;

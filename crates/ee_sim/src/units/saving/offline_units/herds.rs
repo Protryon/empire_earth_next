@@ -82,7 +82,7 @@ fn handles(world: &World, owner: PlayerId) -> &[Option<HerdHandle>] {
 impl Group {
     fn targets(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
         let f = &self.fields;
-        f.lists.units.iter().copied().chain([f.leader, f.target]).filter(|&id| id != NO_UNIT).map(SavedUnitId::new)
+        f.lists.units.iter().copied().filter(|&id| id != NO_UNIT).map(SavedUnitId::new).chain(f.leader).chain(f.target)
     }
 
     fn check(&self, world: &World, archive: &UnitArchive) -> Result<(), &'static str> {
@@ -200,7 +200,7 @@ impl Herds {
                 // growth pass recounts the young at the next herd update.
                 || f.num_young < 0
                 || (f.num_young > f.max_units && f.num_young as usize > f.lists.units.len())
-                || (f.leader != NO_UNIT && !f.lists.units.contains(&f.leader))
+                || f.leader.is_some_and(|leader|!f.lists.units.contains(&leader.raw()))
             {
                 return Err("inconsistent herd record");
             }
@@ -318,8 +318,8 @@ impl Herds {
                 file.write_i32(v)?;
             }
             for v in [
-                f.leader,
-                f.target,
+                SavedUnitId::to_record(f.leader) as u32,
+                SavedUnitId::to_record(f.target) as u32,
                 f.fb8.to_bits(),
                 f.animal_id,
                 f.graze_area_id,
@@ -381,8 +381,8 @@ impl Herds {
             ] {
                 *v = file.read_i32()?;
             }
-            f.leader = file.read_u32()?;
-            f.target = file.read_u32()?;
+            f.leader = SavedUnitId::from_record(file.read_i32()?);
+            f.target = SavedUnitId::from_record(file.read_i32()?);
             f.fb8 = file.read_f32()?;
             for v in [
                 &mut f.animal_id,
