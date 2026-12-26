@@ -115,13 +115,14 @@ def members_after_upgrades(lines, seat, group, start, team):
 
     The owner learns the new ID at the next roster refresh. Shots can land
     under the new ID before the refresh and under the old ID after it.
+    Pass group=None to keep following these soldiers after reassignment.
     """
     classes = dict(team)
     members = {uid: uid for uid in team}
     active = set(members)
     swaps = (line for line in lines if ".swap " in line)
     for ms, body, data in decisions(swaps, seat, prefixes=("army.swap ", "party.swap ", "push.swap ")):
-        if ms < start or data["id"] != str(group):
+        if ms < start or (group is not None and data["id"] != str(group)):
             continue
         old, new = data["old"], data["new"]
         if old not in members:

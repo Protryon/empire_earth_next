@@ -1,9 +1,11 @@
 # Classic AI campaign
 
-The [breach study](CLASSIC_BREACH_FOLLOW.md) found a wall opening
-that Classic forgot while fighting off cavalry. A 29-unit raid reached
-twelve workers after the change. Another group lost time at a tower.
-The next test separates keeping targets from moving the guns.
+Classic now [remembers a breach during a fight](CLASSIC_BREACH_RAID.md).
+Raids can pass a nearby gate on the same wall. All 29 raiders in
+one attack survived and killed twelve workers. A second raid lost
+nine of 24 soldiers instead of all 24. The raid timer affected that
+result. The [broader rule](CLASSIC_BREACH_FOLLOW.md) had delayed
+an ordinary attack, so only raids get the extra targeting rule.
 
 The [small army tests](CLASSIC_SMALL_ARMIES.md) traced what happened
 to the same soldiers when a partial force stayed home. Pooling them

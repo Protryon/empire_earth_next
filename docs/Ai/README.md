@@ -58,6 +58,7 @@ to its own [result tables](results/).
 * [Keep firing under overlapping tower fire and test active repairs](CLASSIC_CROSSFIRE.md).
 * [Move a column through a new wall opening and test the cost of bringing the escort](CLASSIC_CROSSINGS.md).
 * [Trace a forgotten wall opening and compare both attacking seats](CLASSIC_BREACH_FOLLOW.md).
+* [Follow raiders through a breach and into their next assignments](CLASSIC_BREACH_RAID.md).
 * [Send home cavalry around an approaching escort](CLASSIC_CAVALRY_FLANK.md).
 * [Follow a requested battery from the factory to the first five minutes of fighting](CLASSIC_ARMY_MARCH.md).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).

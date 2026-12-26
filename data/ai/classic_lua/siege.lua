@@ -3,6 +3,7 @@
 local G = require("lib.groups")
 local weapon = require("lib.tactics").SIEGE
 local M = {}
+local OPENING_MS = 180000
 
 local function d2(x, y, a, b)
     return (a-x)*(a-x) + (b-y)*(b-y)
@@ -37,37 +38,99 @@ end
 -- it can still block the way to the target.
 function M.passed(g, u, now)
     local h = g.opening
-    if not h or now-(h.confirmed or h.at) >= 180000 or not same_goal(g, h) then return false end
+    if not h or now-(h.confirmed or h.at) >= OPENING_MS or not same_goal(g, h) then return false end
+    -- On a shallow approach a nearby gate along the broken wall can
+    -- project well beyond the gap. A raid should press on to the target.
+    -- Seeing the hole again doesn't refresh our knowledge of the wall.
+    if now-h.at < OPENING_MS then
+        if h.axis == "x" and u.y == h.y and math.abs(u.x-h.x) <= G.ENGAGE then return true end
+        if h.axis == "y" and u.x == h.x and math.abs(u.y-h.y) <= G.ENGAGE then return true end
+    end
     local x, y = h.gx-h.x, h.gy-h.y
     return (u.x-h.x)*x + (u.y-h.y)*y <= 4*math.sqrt(x*x+y*y)
 end
 
--- Keep an opening useful while we can see it. A visible
--- replacement wall blocks the passage immediately, even if its
--- owner has only just laid the foundation.
-local function check_opening(g, now)
-    local h = g.opening
-    if not h or not same_goal(g, h) or now < (h.check or 0) then return end
-    h.check = now + 5000
+-- Fog leaves the tile unknown. Even a replacement foundation closes the gap.
+local function wall_gap(h)
     local tile = ai.tile(h.x, h.y)
     if not (tile and tile.visible) then return end
     for _, id in ipairs(ai.seen{enemy=true, category="building", near={h.x, h.y, 1}}) do
         local u = ai.unit(id)
-        if u and u.x == h.x and u.y == h.y and G.is_wall(u.type) then
-            g.opening, g.advance_until, g.wait_until = nil, nil, nil
-            return
-        end
+        if u and u.x == h.x and u.y == h.y and G.is_wall(u.type) then return false end
     end
-    h.confirmed = now
+    return true
 end
 
-local function passage(g, x, y, now)
+local function check_opening(g, now, force)
+    local h = g.opening
+    if not h or not same_goal(g, h) or (not force and now < (h.check or 0)) then return end
+    h.check = now + 5000
+    local open = wall_gap(h)
+    if open == false then
+        g.opening, g.advance_until, g.wait_until = nil, nil, nil
+    elseif open then
+        h.confirmed = now
+        return true
+    end
+end
+
+local function stage(g, now, fighting)
+    g.way_t, g.path = 0, nil
+    if not fighting then g.aims = {} end
+    g.wait_until, g.advance_until = now + 9000, now + 41000
+end
+
+local function passage(g, x, y, now, fighting)
     g.opening = {x=x, y=y, gx=g.x, gy=g.y, task=g.task, at=now}
-    g.way_t, g.aims, g.path = 0, {}, nil
     local dx, dy = g.x-x, g.y-y
     local step = 5 / math.max(5, math.sqrt(dx*dx+dy*dy))
     g.opening.ax, g.opening.ay = x + round(dx*step), y + round(dy*step)
-    g.wait_until, g.advance_until = now + 9000, now + 41000
+    stage(g, now, fighting)
+end
+
+-- Infer the axis only from a visible straight section. A corner,
+-- a demolished foundation or a raid aimed along the wall is ambiguous.
+local function raid_axis(h)
+    local row, column = false, false
+    for _, id in ipairs(ai.seen{enemy=true, category="building", near={h.x, h.y, 1}}) do
+        local u = ai.unit(id)
+        if u and G.is_wall(u.type) then
+            if u.y == h.y and math.abs(u.x-h.x) == 1 then row = true end
+            if u.x == h.x and math.abs(u.y-h.y) == 1 then column = true end
+        end
+    end
+    if row and not column and h.gy ~= h.y then return "x" end
+    if column and not row and h.gx ~= h.x then return "y" end
+end
+
+local function breach(g, line, now, fighting)
+    passage(g, line.x, line.y, now, fighting)
+    g.opening.move_guns = true
+    if g.task == "raid" and line.built then g.opening.axis = raid_axis(g.opening) end
+    print(string.format("classic_lua fort.passage group=%d task=%s target=%d at=%d,%d",
+        g.id, g.task, line.id, line.x, line.y))
+end
+
+-- Move up to the near edge once, while the group is still assembling.
+-- A quick sortie can delay this move. After a long fight the column may
+-- already be beyond the opening, so don't call its guns back.
+local function approach(g, guns, sx, sy, tower, now)
+    local h = g.opening
+    if not h or not h.move_guns then return end
+    h.move_guns = nil
+    if tower or now >= g.wait_until or not same_goal(g, h) then return end
+    if now > h.at then
+        if not check_opening(g, now, true) then return end
+        stage(g, now)
+    end
+    local dx, dy = h.x-sx, h.y-sy
+    local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
+    local x, y = h.x-round(dx/dist), h.y-round(dy/dist)
+    if not near(sx, sy, x, y, 1) and ai.reach(sx, sy, x, y) then
+        local advance = {}
+        for _, u in ipairs(guns) do advance[#advance+1] = u.id end
+        ai.move(advance, x, y, {forced=true})
+    end
 end
 
 local function crossing(g, now)
@@ -291,7 +354,15 @@ function M.battery(g, recs, view)
     end
     if escorts < 3 and #guns < 2 then return end
     local ok, tower, wall, blocked, threat = choose(g, recs, view, sx, sy, range)
-    if not ok then return end
+    if not ok then
+        -- Combat takes over before the ordinary breach check. Keep the
+        -- fighters' targets, but remember the gap before the volley expires.
+        if line and line.wall and not ai.unit(line.id) and wall_gap(line) then
+            breach(g, line, now, true)
+            g.line = nil
+        end
+        return
+    end
     -- Once the defenders are gone, keep the battery together to
     -- open one passage. Do not relax the guard against a sortie.
     local alone = #guns >= 2 and not tower and threat == 0
@@ -311,26 +382,15 @@ function M.battery(g, recs, view)
         end
         if tile and tile.visible then
             if line.wall then
-                passage(g, line.x, line.y, now)
-                print(string.format("classic_lua fort.passage group=%d task=%s target=%d at=%d,%d",
-                    g.id, g.task, line.id, line.x, line.y))
+                breach(g, line, now)
                 if wall and M.passed(g, wall, now) then wall = nil end
-                if not tower then
-                    local dx, dy = line.x-sx, line.y-sy
-                    local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
-                    local x, y = line.x-round(dx/dist), line.y-round(dy/dist)
-                    if not near(sx, sy, x, y, 1) and ai.reach(sx, sy, x, y) then
-                        local advance = {}
-                        for _, u in ipairs(guns) do advance[#advance+1] = u.id end
-                        ai.move(advance, x, y, {forced=true})
-                    end
-                end
             elseif g.opening and M.passed(g, g.opening, now) then
                 g.advance_until, g.way_t = now + 32000, 0
             end
             g.line, line = nil, nil
         end
     end
+    approach(g, guns, sx, sy, tower, now)
     if not tower and (not wall or now < (g.wait_until or 0)) then return crossing(g, now) end
     -- If the party is already past the obstacle, do not call it
     -- back to a slow gun. A tower still warrants a withdrawal.
@@ -351,6 +411,7 @@ function M.battery(g, recs, view)
         line.hp, line.last = t.hp, now
     end
     local h = g.opening
+    if line.wall then line.built = t.built end
     if not aim(line, guns, t, range, now, h and M.passed(g, h, now) and h, view.guard_hits) then
         g.line, g.retry_at = nil, now + 10000
         return
