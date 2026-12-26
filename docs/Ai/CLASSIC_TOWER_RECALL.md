@@ -106,6 +106,32 @@ the six comparable groups had lost 71 soldiers against 43 and killed
 43 workers against 15. Keeping soldiers alive can give up an
 opportunity to disrupt production.
 
+## Should the group stay a few seconds to kill workers?
+
+Keep the immediate order for now. The [delay trials](results/classic_tower_recall_delay.csv)
+start with the same roster at the same hit. Classic tried to stay
+for 20 seconds if it saw at least four enemy workers within eight
+tiles of the group center. Having fewer than two in sight ended the
+grace period. The player can see workers it cannot reach.
+
+* `workBack` checked again on the next building hit. On eleven
+  openings it gained 12 worker kills and lost 31 extra soldiers
+  in five minutes relative to returning right away. A pause between
+  hits could leave the group exposed for 50 seconds or longer.
+* `timeBack` checked on each update. Across six selected openings
+  it gained eight worker kills and lost 15 extra soldiers in five
+  minutes. At 30 minutes it had gained four worker kills and lost
+  ten extra soldiers. Exchange was 1,230 resources worse and the
+  returning groups had destroyed six buildings against one.
+
+The strict deadline is a separate comparison on 2774, 2784, 2801,
+2802, 2804 and 2806. On 2804 the attackers initially saw just one
+worker, so even the delayed rule brought them straight back. The
+reference went on to kill 16 workers. On 2801 the attackers already
+saw at least 16. The original group killed 17, the delayed group
+five and the immediately returning group three. A count of workers
+close to the formation cannot identify both opportunities.
+
 ## What is paired
 
 Use Prehistoric starts, random civilizations on standard maps, seat

@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+Give a small army a ranged weapon before attacking a guarded tower.
+In [2,304 battles](CLASSIC_TOWER_BUDGET.md), a gun and five more
+swordsmen took the rear Barracks in 192 of 192 positions with
+infantry guards or no guards. Two guns were faster when successful.
+
 Classic now [brings small armies home](CLASSIC_TOWER_RECALL.md)
 when a building hits them and they lack siege support. In 32 matched
 replays, the groups lost 49 soldiers in five minutes against 293

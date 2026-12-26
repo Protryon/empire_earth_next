@@ -46,6 +46,9 @@ which tower attacks to abandon.
    In the [early tower tests](CLASSIC_SAMPSONS.md), adding five more
    Sampsons in place of macemen cost 350, increased casualties and
    left more barracks standing against a single guarded tower.
+   In the [next purchases for eight small armies](CLASSIC_TOWER_BUDGET.md),
+   one ranged weapon beat a Ram and two archers in seven-minute fights.
+   A short cutoff reversed the result for the rear Barracks.
 2. **Compare the approaches to two targets.** The port's
    [army](../../data/ai/ageofai/army.lua) uses both visible danger and
    places where the army took more damage than it dealt. Upstream
