@@ -43,6 +43,18 @@ async function main(url, out, ...args) {
     const press = key => page.keyboard.press(key);
     const menu = () => iced.hud(page, "menu");
     const citizen = () => iced.hud(page, "tech", 1074);
+    // Choose only the map seed. Restore the browser RNG on the first draw.
+    const nextSeed = seed => page.evaluate(id => {
+        const random = crypto.getRandomValues.bind(crypto);
+        crypto.getRandomValues = values => {
+            if (values instanceof Uint32Array && values.length === 1) {
+                delete crypto.getRandomValues;
+                values[0] = id;
+                return values;
+            }
+            return random(values);
+        };
+    }, seed);
     const selected = async (name, count = 1) => {
         await iced.match(page, "selected.name", "^" + name + "$");
         await iced.match(page, "count", "^" + count + "$");
@@ -64,19 +76,7 @@ async function main(url, out, ...args) {
         await inFullscreen(false);
         await capture("menu");
         // Fixed placement coordinates need clear ground next to the Capitol.
-        // Supply just the random map seed for this one launch. The all-map
-        // and full-match suites exercise the other terrain layouts.
-        await page.evaluate(() => {
-            const random = crypto.getRandomValues.bind(crypto);
-            crypto.getRandomValues = values => {
-                if (values instanceof Uint32Array && values.length === 1) {
-                    delete crypto.getRandomValues;
-                    values[0] = 2;
-                    return values;
-                }
-                return random(values);
-            };
-        });
+        await nextSeed(2);
         await iced.start(page);
         await iced.match(page, "epoch", "Prehistoric");
         await press("F3");
@@ -296,6 +296,31 @@ async function main(url, out, ...args) {
         }
         await iced.click(page, "exit");
         await iced.widget(page, "single_player");
+        // This start has fully explored rocky sand around the Capitol. Three
+        // original PNGs have zero alpha. Cutting them out like a unit exposes
+        // thousands of clear-colour pixels in the middle of the terrain.
+        await page.reload();
+        await iced.widget(page, "single_player");
+        await nextSeed(3668339987);
+        await iced.start(page);
+        await iced.match(page, "epoch", "Prehistoric");
+        await press("F3");
+        await iced.paused(page);
+        await graphics("[1-9][0-9]* originals .* 0 enhanced$");
+        const sand = await page.screenshot({clip:{x:440,y:316,width:400,height:168}});
+        const holes = await page.evaluate(async png => {
+            const image = await createImageBitmap(new Blob([png], {type:"image/png"}));
+            const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+            ctx.drawImage(image, 0, 0);
+            const {data} = ctx.getImageData(0, 0, image.width, image.height);
+            image.close();
+            let count = 0;
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i] === 8 && data[i+1] === 14 && data[i+2] === 20) count++;
+            }
+            return count;
+        }, new Uint8Array(sand));
+        assert.ok(holes < 100, `Rocky sand missing at ${holes} pixels`);
         assert.deepEqual(errors, []);
         console.log("PASS", browser.version(), status, original.size, "original PNGs,", upgrades.size,
             "4x, build, train, groups, move, IndexedDB restore at", clock, "and end of match");

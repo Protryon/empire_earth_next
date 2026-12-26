@@ -32,7 +32,12 @@ async function main(url, out) {
                 frames.push(frame);
                 if (frames.length === 1) {
                     if (!terrain || terrain.side ** 2 !== frame.visibility.length) return reject(Error("Bad terrain"));
-                    const {ground,tint,surfaces,textures} = terrain;
+                    const {ground,tint,surfaces,textures,opaque} = terrain;
+                    // Original rocky sand has valid RGB under zero alpha. Its
+                    // desktop material must ignore the alpha of all four tiles.
+                    if (opaque.length !== textures.length || ![1,2,3,4].every(n => opaque[textures.indexOf("rockysand_1_"+n)])) {
+                        return reject(Error("Lost desktop terrain opacity"));
+                    }
                     if (ground.length !== frame.visibility.length || tint.length !== ground.length ||
                         !surfaces.some(s => s.layers[1][1]) ||
                         ground.some(i => i < -1 || i >= surfaces.length)) {

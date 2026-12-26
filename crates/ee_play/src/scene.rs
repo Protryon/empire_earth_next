@@ -21,6 +21,7 @@ type Color = [f32; 4];
 pub struct Batch {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    pub(crate) ignore_file_alpha: bool,
 }
 
 impl Batch {
@@ -124,7 +125,10 @@ fn terrain(game: &Game, list: &mut DrawList) {
             });
             let mut draw = |pass, texture: u16, mask: u8, opacity| {
                 let Some(key) = map.textures.get(texture as usize) else { return };
-                let batch = list.entry((pass, key.clone())).or_default();
+                let batch = list.entry((pass, key.clone())).or_insert_with(|| Batch {
+                    ignore_file_alpha: map.opaque.get(texture as usize).copied().unwrap_or(false),
+                    ..Default::default()
+                });
                 let first = batch.vertices.len() as u32;
                 for (i, mut vertex) in vertices.into_iter().enumerate() {
                     vertex.color[3] *= if mask & (1 << i) != 0 { opacity } else { 0. };
@@ -416,6 +420,35 @@ mod tests {
     use super::*;
     use crate::assets::{Assets, Mesh};
     use ee_web_api::{Material, Seat, UnitMarks};
+
+    #[test]
+    fn opaque_terrain_keeps_fog_and_corner_masks_without_changing_other_materials() {
+        let mut game = Game::new(Assets::default());
+        game.terrain = ee_web_api::Terrain {
+            side: 4,
+            height: vec![0.; 16],
+            ground: vec![0; 16],
+            textures: vec!["sand".into(), "detail".into()],
+            opaque: vec![true, false],
+            surfaces: vec![ee_web_api::Surface {
+                layers: [(0, 15), (1, 5), (0, 0), (0, 0)],
+                corners: [0, 1, 2, 2, 3, 0],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        game.frame.visibility = "1".repeat(16);
+        let list = build(&game);
+        let sand = &list[&(-5, "sand".into())];
+        let detail = &list[&(-4, "detail".into())];
+        assert!(sand.ignore_file_alpha);
+        assert!(!detail.ignore_file_alpha);
+        assert!(!sand.vertices.is_empty());
+        for (i, (ground, layer)) in sand.vertices.iter().zip(&detail.vertices).enumerate() {
+            assert!((0.0..0.4).contains(&ground.color[3]));
+            assert_eq!(layer.color[3], if i % 2 == 0 { ground.color[3] } else { 0. });
+        }
+    }
 
     #[test]
     fn unit_shadows_fade_with_altitude_and_leave_the_ring_when_switched_off() {

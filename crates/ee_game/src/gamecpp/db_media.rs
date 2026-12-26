@@ -480,19 +480,23 @@ fn pixel_depth() -> u32 {
     super::records::with_settings(|s| s.texture_bit_depth) as u32
 }
 
+pub(super) fn terrain_texture_request(terrain: TerrainIndex) -> TextureRequest {
+    TextureRequest {
+        pixel_depth: pixel_depth(),
+        has_alpha: terrain_record(terrain).has_alpha,
+        mip_maps: true,
+        drop_levels: super::records::with_settings(|s| s.terrain_mip_levels_to_drop),
+        frame_format: 0,
+        use_pack: true,
+    }
+}
+
 /// EETerrainTable::LoadTexture: one terrain texture (the renderer's, R4.5b step 5 part 2) with its terrain stage
 /// modes (modulated, clamped, MIP bias -1; the filters are the terrain pass's sampler's). One use of it, released
 /// with the terrain's textures.
 pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedTextureId> {
     let load = TextureLoading {
-        request: TextureRequest {
-            pixel_depth: pixel_depth(),
-            has_alpha: terrain_record(terrain).has_alpha,
-            mip_maps: true,
-            drop_levels: super::records::with_settings(|s| s.terrain_mip_levels_to_drop),
-            frame_format: 0,
-            use_pack: true,
-        },
+        request: terrain_texture_request(terrain),
         stage: TextureStage { mip_map_bias: -1.0, address_mode: AddressMode::Clamp, ..TextureStage::default() },
     };
     with_terrain(terrain, |row| row.library.load(name, &load))

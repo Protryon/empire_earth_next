@@ -90,6 +90,10 @@ pub struct Terrain {
     pub ground: Vec<i32>,
     pub surfaces: Vec<Surface>,
     pub textures: Vec<String>,
+    /// Per texture, whether the desktop surface ignores file alpha. The
+    /// terrain's vertex masks still control layer blending and visibility.
+    #[serde(default)]
+    pub opaque: Vec<bool>,
     pub colors: Vec<[f32; 3]>,
     pub tint: Vec<u8>,
     pub water: Vec<u16>,

@@ -16,6 +16,13 @@ struct Output {
     return o;
 }
 
+// An opaque terrain surface can have a completely transparent PNG (rocky
+// sand). Its RGB is valid. Only the corner masks and fog set coverage.
+@fragment fn terrain(i: Output) -> @location(0) vec4<f32> {
+    let texel = textureSampleBias(picture, sampling, i.uv, levels.x);
+    return vec4(texel.rgb * i.tint.rgb, i.tint.a);
+}
+
 // Original soft shadows have alpha below the opaque model cutout.
 @fragment fn shadow(i: Output) -> @location(0) vec4<f32> {
     return textureSample(picture, sampling, i.uv) * i.tint;

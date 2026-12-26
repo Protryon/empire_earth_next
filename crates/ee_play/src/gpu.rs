@@ -12,6 +12,7 @@ pub struct Gpu {
     format: w::TextureFormat,
     depth: w::TextureView,
     pipeline: w::RenderPipeline,
+    terrain: w::RenderPipeline,
     shadows: w::RenderPipeline,
     sampling: Option<(TerrainSampler, [w::BindGroup; 2])>,
     blank: Image,
@@ -43,9 +44,9 @@ fn buffer(device: &w::Device, usage: w::BufferUsages, bytes: u64) -> w::Buffer {
     })
 }
 
-/// Both passes share texture and sampler bind groups. A shadow tests depth
+/// All passes share texture and sampler bind groups. A shadow tests depth
 /// against the terrain but never hides a unit or its selection ring.
-fn pipelines(device: &w::Device, format: w::TextureFormat) -> [w::RenderPipeline; 2] {
+fn pipelines(device: &w::Device, format: w::TextureFormat) -> [w::RenderPipeline; 3] {
     let slot =
         |binding, ty| w::BindGroupLayoutEntry { binding, visibility: w::ShaderStages::FRAGMENT, ty, count: None };
     let images = device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
@@ -82,9 +83,10 @@ fn pipelines(device: &w::Device, format: w::TextureFormat) -> [w::RenderPipeline
         label: Some("native map"),
         source: w::ShaderSource::Wgsl(include_str!("scene.wgsl").into()),
     });
-    [false, true].map(|shadow| {
+    let passes = [("Skirmish", "fs", true), ("Opaque terrain", "terrain", true), ("Ground shadows", "shadow", false)];
+    passes.map(|(label, fragment, depth_write_enabled)| {
         device.create_render_pipeline(&w::RenderPipelineDescriptor {
-            label: Some(if shadow { "Ground shadows" } else { "Skirmish" }),
+            label: Some(label),
             layout: Some(&layout),
             vertex: w::VertexState {
                 module: &module,
@@ -99,7 +101,7 @@ fn pipelines(device: &w::Device, format: w::TextureFormat) -> [w::RenderPipeline
             primitive: w::PrimitiveState::default(),
             depth_stencil: Some(w::DepthStencilState {
                 format: w::TextureFormat::Depth24Plus,
-                depth_write_enabled: !shadow,
+                depth_write_enabled,
                 depth_compare: w::CompareFunction::LessEqual,
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -107,7 +109,7 @@ fn pipelines(device: &w::Device, format: w::TextureFormat) -> [w::RenderPipeline
             multisample: Default::default(),
             fragment: Some(w::FragmentState {
                 module: &module,
-                entry_point: Some(if shadow { "shadow" } else { "fs" }),
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &[Some(w::ColorTargetState {
                     format,
@@ -209,7 +211,7 @@ fn samplers(
 impl Gpu {
     pub fn new(device: &w::Device, queue: &w::Queue, format: w::TextureFormat, size: (u32, u32)) -> Self {
         let depth = depth(device, size);
-        let [pipeline, shadows] = pipelines(device, format);
+        let [pipeline, terrain, shadows] = pipelines(device, format);
         let blank = upload(device, queue, &pipeline.get_bind_group_layout(0), 1, 1, &[255; 4]);
         let vertices = buffer(device, w::BufferUsages::VERTEX, 1 << 20);
         let indices = buffer(device, w::BufferUsages::INDEX, 1 << 18);
@@ -220,6 +222,7 @@ impl Gpu {
             format,
             depth,
             pipeline,
+            terrain,
             shadows,
             sampling: None,
             blank,
@@ -263,7 +266,7 @@ impl Gpu {
             let start = indices.len() as u32;
             vertices.extend_from_slice(&batch.vertices);
             indices.extend(batch.indices.iter().map(|i| i + base));
-            spans.push((*phase, key, start..indices.len() as u32));
+            spans.push((*phase, key, batch.ignore_file_alpha, start..indices.len() as u32));
         }
         for (dst, usage, src) in [
             (&mut self.vertices, w::BufferUsages::VERTEX, bytemuck::cast_slice::<_, u8>(&vertices)),
@@ -300,7 +303,7 @@ impl Gpu {
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             pass.set_index_buffer(self.indices.slice(..), w::IndexFormat::Uint32);
             let mut previous = None;
-            for (phase, key, range) in spans {
+            for (phase, key, opaque, range) in spans {
                 let shadow = phase == SHADOWS;
                 let ground = phase <= SHADOWS;
                 // An unstreamed shadow has no opaque substitute.
@@ -309,10 +312,16 @@ impl Gpu {
                     None if shadow => continue,
                     None => &self.blank,
                 };
-                if previous != Some((ground, shadow)) {
-                    pass.set_pipeline(if shadow { &self.shadows } else { &self.pipeline });
+                if previous != Some((ground, shadow, opaque)) {
+                    pass.set_pipeline(if shadow {
+                        &self.shadows
+                    } else if opaque {
+                        &self.terrain
+                    } else {
+                        &self.pipeline
+                    });
                     pass.set_bind_group(1, &samplers[usize::from(ground)], &[]);
-                    previous = Some((ground, shadow));
+                    previous = Some((ground, shadow, opaque));
                 }
                 pass.set_bind_group(0, &texture.0, &[]);
                 pass.draw_indexed(range, 0, 0..1);
