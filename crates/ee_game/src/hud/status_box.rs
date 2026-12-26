@@ -15,29 +15,7 @@ use crate::iced_ui::hud::Background;
 #[cfg(test)]
 mod golden;
 
-/// A control of the box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoxControl {
-    /// One of the nine attribute icons.
-    Icon(u32),
-    /// The label of one of the nine attribute icons.
-    Label(u32),
-    Bar(BoxBar),
-    Portrait,
-    Name,
-    /// The civilization's name (absent in the scenario editor).
-    Civilization,
-    ArmorTitle,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoxBar {
-    HitPoints,
-    Middle,
-    /// Absent in the scenario editor, as the fourth.
-    Third,
-    Fourth,
-}
+pub use super::types::{BoxBar, BoxControl};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarColor {
@@ -452,72 +430,6 @@ pub fn update_queued_counts<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World)
     }
 }
 
-/// One cell of the three unit improvement textures: its corners and size.
-struct Cell {
-    top_left: (f32, f32),
-    bottom_right: (f32, f32),
-    #[cfg(test)]
-    size: (i32, i32),
-}
-
-const fn c(l: f32, t: f32, r: f32, b: f32, _w: i32, _h: i32) -> Cell {
-    Cell {
-        top_left: (l, t),
-        bottom_right: (r, b),
-        #[cfg(test)]
-        size: (_w, _h),
-    }
-}
-
-/// The original's `sIconCells` (0x564890): every cell's texture flag is set.
-#[rustfmt::skip]
-const CELLS: [Cell; 50] = [
-    c(1.0, 1.0, 80.0, 80.0, 80, 80), c(0.0, 0.0, 79.0, 79.0, 80, 80),
-    c(161.0, 1.0, 240.0, 80.0, 80, 80), c(160.0, 0.0, 239.0, 79.0, 80, 80),
-    c(81.0, 1.0, 160.0, 80.0, 80, 80), c(80.0, 0.0, 159.0, 79.0, 80, 80),
-    c(161.0, 161.0, 240.0, 240.0, 80, 80), c(160.0, 160.0, 239.0, 239.0, 80, 80),
-    c(1.0, 81.0, 80.0, 160.0, 80, 80), c(0.0, 80.0, 79.0, 159.0, 80, 80),
-    c(161.0, 81.0, 240.0, 160.0, 80, 80), c(160.0, 80.0, 239.0, 159.0, 80, 80),
-    c(81.0, 81.0, 160.0, 160.0, 80, 80), c(80.0, 80.0, 159.0, 159.0, 80, 80),
-    c(1.0, 161.0, 80.0, 240.0, 80, 80), c(0.0, 160.0, 79.0, 239.0, 80, 80),
-    c(0.0, 40.0, 35.0, 57.0, 35, 17), c(35.0, 40.0, 70.0, 57.0, 35, 17),
-    c(81.0, 161.0, 160.0, 240.0, 80, 80), c(80.0, 160.0, 159.0, 239.0, 80, 80),
-    c(96.0, 0.0, 131.0, 17.0, 35, 17), c(131.0, 0.0, 166.0, 17.0, 35, 17),
-    c(96.0, 0.0, 131.0, 17.0, 35, 17), c(131.0, 0.0, 166.0, 17.0, 35, 17),
-    c(1.0, 81.0, 63.0, 143.0, 63, 63), c(0.0, 80.0, 62.0, 142.0, 63, 63),
-    c(1.0, 144.0, 63.0, 206.0, 63, 63), c(0.0, 143.0, 62.0, 205.0, 63, 63),
-    c(160.0, 1.0, 239.0, 80.0, 80, 80), c(160.0, 1.0, 239.0, 80.0, 80, 80),
-    c(1.0, 80.0, 80.0, 159.0, 80, 80), c(1.0, 80.0, 80.0, 159.0, 80, 80),
-    c(81.0, 1.0, 160.0, 80.0, 80, 80), c(81.0, 1.0, 160.0, 80.0, 80, 80),
-    c(1.0, 1.0, 80.0, 80.0, 80, 80), c(1.0, 1.0, 80.0, 80.0, 80, 80),
-    c(81.0, 80.0, 160.0, 159.0, 80, 80), c(81.0, 80.0, 160.0, 159.0, 80, 80),
-    c(196.0, 143.0, 218.0, 160.0, 22, 17), c(196.0, 143.0, 218.0, 160.0, 22, 17),
-    c(196.0, 41.0, 218.0, 58.0, 22, 17), c(196.0, 41.0, 218.0, 58.0, 22, 17),
-    c(81.0, 1.0, 160.0, 81.0, 80, 80), c(80.0, 0.0, 159.0, 80.0, 80, 80),
-    c(1.0, 1.0, 80.0, 81.0, 80, 80), c(0.0, 0.0, 79.0, 80.0, 80, 80),
-    c(1.0, 1.0, 80.0, 81.0, 80, 80), c(0.0, 0.0, 79.0, 80.0, 80, 80),
-    c(160.0, 80.0, 239.0, 159.0, 80, 80), c(160.0, 80.0, 239.0, 159.0, 80, 80),
-];
-
-/// The texture (1..3) of icon cell `i`.
-pub fn cell_texture(i: usize) -> i64 {
-    match i {
-        24..=27 | 42..=47 => 2,
-        28..=37 | 48 | 49 => 3,
-        _ => 1,
-    }
-}
-
-/// Texture stem and texel rectangle `[left, top, right, bottom]` of unit-improvement icon cell `i` (`0..50`).
-pub fn icon_cell_spec(i: usize) -> Option<(&'static str, [i32; 4])> {
-    let cell = CELLS.get(i)?;
-    let tex = match cell_texture(i) {
-        2 => "unit improvements_02",
-        3 => "unit upgrades_03",
-        _ => "unit improvements_01",
-    };
-    Some((
-        tex,
-        [cell.top_left.0 as i32, cell.top_left.1 as i32, cell.bottom_right.0 as i32, cell.bottom_right.1 as i32],
-    ))
-}
+#[cfg(test)]
+use super::icons::CELLS;
+pub use super::icons::{cell_texture, icon_cell_spec};

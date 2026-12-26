@@ -174,7 +174,7 @@ pub(super) fn csv_col<'a>(hdr: &HashMap<String, usize>, row: &'a [String], name:
 }
 
 impl Form11Db {
-    pub(crate) fn initial_label(&self, control: Control, string: impl FnOnce(u32) -> String) -> String {
+    pub fn initial_label(&self, control: Control, string: impl FnOnce(u32) -> String) -> String {
         match self.initial_labels.get(&control) {
             Some(InitialLabel::Number(value)) => value.to_string(),
             Some(InitialLabel::StringId(id)) => string(*id),
@@ -192,6 +192,7 @@ impl Form11Db {
 
     /// Loads form 11's backgrounds and controls from `Data/db/{dbuiback.csv, dbuicontrols.csv}` under `root`
     /// using the game's `ee_data::text::parse_csv` loader. Fails loudly on missing or corrupt tables.
+    #[cfg(not(target_os = "unknown"))]
     pub fn load_from_root(root: &Path) -> Result<Self, String> {
         let back_path = root.join("Data/db/dbuiback.csv");
         let ctl_path = root.join("Data/db/dbuicontrols.csv");

@@ -1,7 +1,7 @@
 //! Form 11 built in, for the tests without `Data/db`.
 
 use super::*;
-use crate::hud::resource::Resource;
+use ee_hud::panel::Resource;
 
 impl Form11Db {
     /// Faithful built-in form 11 definition for unit tests when `Data/db/` is not on disk.

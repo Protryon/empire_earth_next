@@ -94,10 +94,15 @@ pub(super) fn filter_alert([w, h]: [u32; 2], pixels: &[u8], [dw, dh]: [u32; 2]) 
     image::Handle::from_rgba(dw, dh, out)
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String> {
     let path = root.join("Data/db/dbbuttons.csv");
     let bytes = std::fs::read(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    let (hdr, rows) = parse_eedata_csv(&bytes, "dbbuttons.csv")?;
+    parse_buttons(&bytes)
+}
+
+fn parse_buttons(bytes: &[u8]) -> Result<HashMap<i32, ButtonIconSpec>, String> {
+    let (hdr, rows) = parse_eedata_csv(bytes, "dbbuttons.csv")?;
     let mut out = HashMap::with_capacity(rows.len());
     for row in &rows {
         let Ok(id) = csv_col(&hdr, row, "row").parse::<i32>() else {
@@ -135,12 +140,14 @@ pub(in crate::iced_ui) fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgb
 
 /// The editor only needs portraits and improvement cells from the HUD atlases.
 #[derive(Clone, Debug, Default)]
+#[cfg(not(target_os = "unknown"))]
 pub(crate) struct UnitArt {
     pub icons: HashMap<usize, image::Handle>,
     specs: HashMap<i32, ButtonIconSpec>,
     cache: Arc<Mutex<ButtonIconCache>>,
 }
 
+#[cfg(not(target_os = "unknown"))]
 impl UnitArt {
     pub(crate) fn load() -> Self {
         Self {
@@ -180,7 +187,7 @@ pub(super) fn button_icon(
 pub(super) fn status_icons(raw_textures: &mut HashMap<String, Rgba>) -> HashMap<usize, image::Handle> {
     let mut status_icons = HashMap::new();
     for i in 0..50 {
-        if let Some((stem, uv)) = crate::hud::status_box::icon_cell_spec(i) {
+        if let Some((stem, uv)) = crate::hud::icons::icon_cell_spec(i) {
             if !raw_textures.contains_key(stem) {
                 if let Ok(img) = theme::texture(stem) {
                     raw_textures.insert(stem.to_owned(), img);
@@ -305,8 +312,17 @@ impl Assets {
     }
 
     /// Loads form 11's db definitions and preloads + cuts every referenced HUD texture from `Data/Textures/`.
+    #[cfg(not(target_os = "unknown"))]
     pub fn load(ui_db: &UiDb) -> Result<Self, String> {
-        let mut db = Form11Db::load_from_root(Path::new("."))?;
+        Self::from_tables(ui_db, Form11Db::load_from_root(Path::new("."))?, load_button_specs(Path::new("."))?)
+    }
+
+    /// Build the same sprites and button table from data that the host supplied in memory.
+    pub fn from_bytes(ui_db: &UiDb, backgrounds: &[u8], controls: &[u8], buttons: &[u8]) -> Result<Self, String> {
+        Self::from_tables(ui_db, Form11Db::parse_bytes(backgrounds, controls)?, parse_buttons(buttons)?)
+    }
+
+    fn from_tables(ui_db: &UiDb, mut db: Form11Db, button_specs: HashMap<i32, ButtonIconSpec>) -> Result<Self, String> {
         db.resolve_fonts(ui_db);
         let designed_height = ui_db.form(ScreenId::Hud).ok_or("dbuiforms: no form 11")?.designed_height;
         let mut raw_textures: HashMap<String, Rgba> = HashMap::new();
@@ -347,7 +363,6 @@ impl Assets {
 
         let status_icons = status_icons(&mut raw_textures);
         let dither = theme::texture("dither").ok().map(|img| img.handle());
-        let button_specs = load_button_specs(Path::new("."))?;
 
         Ok(Assets {
             db,

@@ -169,6 +169,7 @@ impl BrowserUi {
             return self.answer(false);
         }
         match self.screen {
+            ScreenId::Settings => self.change_settings(ee_game::iced_ui::settings::Message::Cancel),
             ScreenId::LanLobby => self.lobby_escape(),
             ScreenId::LobbyStaging => Some(json!({"open":"leaveRoom","click":true})),
             ScreenId::PauseMenu => self.options(OptionsEvent::ReturnToGame),

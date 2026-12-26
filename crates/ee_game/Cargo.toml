@@ -28,6 +28,9 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.143"
 
 # The bare WASM module runs the same Iced screens. The worker owns simulation and Lua.
+[target.'cfg(target_os = "unknown")'.dependencies]
+ee_hud = { path = "../ee_hud" }
+
 [target.'cfg(not(target_os = "unknown"))'.dependencies]
 ee_hud = { path = "../ee_hud", features = ["world"] }
 ee_audio = { path = "../ee_audio" }

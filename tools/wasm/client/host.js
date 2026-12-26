@@ -9,7 +9,7 @@ import { catalog, compile } from "./network.js";
 const $ = id => document.getElementById(id);
 const canvas = $("world"), mini = $("overview");
 const chart = mini.getContext("2d");
-const front = $("front"), dialog = $("overlay");
+const front = $("front");
 const empty = new Uint8Array();
 const stock = [...document.querySelectorAll("#stock b")];
 const resources = ["Food", "Wood", "Stone", "Gold", "Iron"];
@@ -18,7 +18,7 @@ let config, root, scenario, driver, worker, disposeDecoder, state, module, openi
 let busy = false, paused = false, speed = 1, saving = false, settled = false, needsHud = false;
 let lastTime = 0, debt = 0, hudTime = 0, lastUi = "", lastCommands = "", previousGroups = "", shown = 0;
 let dragFrom, pressed, confirmAction, toastTimer, frontEnd, messageTimeout;
-let soundEnabled = preference("sound", "on") === "on";
+let prefs, volume, lastDraw = 0, nextAuto = 0;
 let media, saveKey, lobby;
 const progress = $("progress");
 const deviceScale = () => Math.min(2, devicePixelRatio || 1);
@@ -148,6 +148,10 @@ async function savedData(checkpoint) {
     const record = {...destination, date: Date.now(), key: scenario.key, start: scenario.name,
         ms: state.ms, checksum: state.checksum, version: saveKey};
     await saves.write(record, driver.save_view(), checkpoint);
+    if (record.slot.startsWith("auto:")) {
+        const auto = (await saves.list()).filter(s => s.slot.startsWith("auto:"));
+        for (const old of auto.slice(prefs.state.autosave_count)) await saves.remove(old.slot);
+    }
     await listSaves();
     return record;
 }
@@ -164,10 +168,35 @@ function notify(text) {
     toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3000);
 }
 
-function quality(enabled) {
-    remember("4x", enabled ? "yes" : "no");
-    $("high").checked = enabled;
-    driver?.high(enabled);
+function applyPreferences(settings, persist = false) {
+    prefs = settings;
+    const values = settings.state;
+    front.dataset.textures = values.texture_resolution ? "4x" : "original";
+    volume = values.sound_volume * values.master_volume / 10000;
+    canvas.style.filter = settings.brightness === 100 ? "" : "brightness(" + settings.brightness + "%)";
+    frontEnd.scale(settings.scale);
+    if (persist) {
+        remember("settings", JSON.stringify(values));
+        if ((values.window_mode === 0) !== Boolean(document.fullscreenElement)) fullscreen();
+        driver?.high(Boolean(values.texture_resolution));
+        if (state) {
+            resize();
+            commandButtons();
+            scheduleAuto();
+        }
+    }
+}
+
+function scheduleAuto() {
+    nextAuto = !lobby.playing && prefs.state.autosave_minutes ?
+        state.ms + prefs.state.autosave_minutes * 60000 : 0;
+}
+
+function autosave() {
+    if (saving || !nextAuto || state.ms < nextAuto || settled || lobby.playing) return;
+    scheduleAuto();
+    const slot = "auto:" + crypto.randomUUID();
+    requestSave({slot, name:"Auto " + scenario.title + " " + formatTime(state.ms)});
 }
 
 function frontNotice(text) {
@@ -185,17 +214,18 @@ async function boot() {
     config = match;
     root = new URL(config.assets, location.href).href.replace(/\/$/, "");
     saveKey = config.parts.map(p => p.name).join(".");
-    quality(preference("4x", "no") === "yes");
-    $("wasd").checked = preference("wasd", "no") === "yes";
     const cue = assets.ui.click && new Audio(root + "/audio/" + assets.ui.click + ".wav");
     frontEnd = await menus(front, assets, config.maps, root, preference("name", "Player 1"), event => {
-        if (event.click && cue && soundEnabled) {
+        const level = event.testVolume === undefined ? volume : event.testVolume / 10000;
+        if ((event.click || event.testVolume !== undefined) && cue && level) {
             cue.currentTime = 0;
-            cue.volume = 0.38;
+            cue.volume = 0.38 * level;
             cue.play().catch(() => {});
         }
         frontAction(event);
     }, failure);
+    applyPreferences(JSON.parse(frontEnd.ui.preferences(preference("settings", ""),
+        preference("4x","no") === "yes", preference("sound","on") === "on", preference("wasd","no") === "yes")));
     lobby = multiplayer(frontEnd.ui, config, assets.ui.lobby, {
         start: map => begin(map, null, true),
         pause: setPaused,
@@ -274,7 +304,6 @@ function shutdown(keepRoom = false) {
     slots = [];
     $("lobby").classList.remove("in-game");
     delete canvas.dataset.match;
-    if (dialog.open) dialog.close();
     opening?.abort();
     worker?.terminate();
     disposeDecoder?.();
@@ -294,7 +323,7 @@ function shutdown(keepRoom = false) {
 
 function resize() {
     if (!driver || $("battle").hidden) return;
-    const scale = deviceScale();
+    const scale = deviceScale() * prefs.render / 100;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     canvas.width = Math.floor(w * scale);
     canvas.height = Math.floor(h * scale);
@@ -353,6 +382,7 @@ async function begin(map, save, duel = false) {
                         if (save?.view) driver.restore_view(save.view);
                         refresh();
                         if (save && state.checksum !== save.checksum) throw Error("Save did not restore correctly.");
+                        scheduleAuto();
                         lastTime = performance.now();
                         setPaused(duel ? lobby.paused : Boolean(save));
                         if (save && save.version !== saveKey) notify("Save verified. Continuing with updated game data.");
@@ -382,7 +412,7 @@ async function begin(map, save, duel = false) {
         local.postMessage({ scenario: scenario.key, revision: config.revision, resume: resumed, seat:lobby.seat },
             resumed ? [resumed.buffer] : []);
         const gl = new URLSearchParams(location.search).get("renderer") === "gl";
-        const view = await start(canvas, media, root, decoderBridge(module), $("high").checked, gl);
+        const view = await start(canvas, media, root, decoderBridge(module), Boolean(prefs.state.texture_resolution), gl);
         if (token !== run) { view.free(); return; }
         driver = view;
         show();
@@ -418,7 +448,7 @@ function loop(time, token) {
     try {
         const elapsed = Math.max(0, Math.min(time - lastTime, 200));
         lastTime = time;
-        const active = !frontEnd.running && !dialog.open && !document.hidden && !settled;
+        const active = !frontEnd.running && !document.hidden && !settled;
         if (!lobby.playing && active && !paused) debt = Math.min(250, debt + elapsed * speed);
         if (!lobby.playing && !busy && !settled) {
             const ticks = !active || paused ? 0 : Math.min(10, Math.floor(debt / 25));
@@ -431,18 +461,23 @@ function loop(time, token) {
             const pressed = (...keys) => keys.some(k => controls.has(k)) ? 1 : 0;
             const x = pressed("ArrowRight", "KeyD") - pressed("ArrowLeft", "KeyA");
             const y = pressed("ArrowDown", "KeyS") - pressed("ArrowUp", "KeyW");
-            if (x || y) driver.pan(x * elapsed * 0.65, y * elapsed * 0.65);
+            const pan = elapsed * 0.65 * prefs.state.side_scroll / 200;
+            if (x || y) driver.pan(x * pan, y * pan);
+            if (!paused) autosave();
             const turn = pressed("KeyQ", "Backquote") - pressed("KeyE", "reverse");
             if (turn) driver.rotate(turn * elapsed * 0.0016);
             const zoom = pressed("BracketRight") - pressed("BracketLeft");
             if (zoom) driver.zoom(canvas.clientWidth / 2, canvas.clientHeight / 2, zoom * elapsed * 0.006);
         }
-        if (driver.draw(elapsed / 1000)) shown++;
+        if (prefs.fps <= 0 || time - lastDraw >= 1000 / prefs.fps - 0.8) {
+            if (driver.draw(Math.min(0.2, (time - lastDraw) / 1000))) shown++;
+            lastDraw = time;
+        }
         if (time - hudTime > 90 || needsHud && !shown) {
             hudTime = time;
             if (needsHud) refresh();
             drawMap();
-            if (dialog.open) graphics();
+            graphics();
         }
         requestAnimationFrame(t => loop(t, token));
     } catch (e) { failure(e); }
@@ -551,7 +586,7 @@ function commandButtons() {
     const panel = $("orders"), a = state.selected;
     panel.replaceChildren();
     function badge(button, key) {
-        if (!key || ($("wasd").checked && "WASDQE".includes(key))) return;
+        if (!key || (prefs.state.wasd && "WASDQE".includes(key))) return;
         button.title += " (" + key + ")";
         button.append(node("kbd", key));
     }
@@ -655,9 +690,9 @@ function refresh() {
     const notice = driver.notice();
     if (notice) notify(notice);
     const sound = driver.sound();
-    if (sound && soundEnabled && !document.hidden) {
+    if (sound && volume && prefs.state.max_sounds && (!document.hidden || !prefs.state.mute_in_background)) {
         const cue = new Audio(root + "/audio/" + sound + ".wav");
-        cue.volume = 0.38;
+        cue.volume = 0.38 * volume;
         cue.play().catch(() => {});
     }
     if (state.result && !settled) {
@@ -668,13 +703,14 @@ function refresh() {
 
 function graphics() {
     const [original, high, pending, failed] = driver.stats();
-    $("graphics").textContent = [driver.backend(), original + " originals", high + " enhanced",
+    canvas.dataset.graphics = [driver.backend(), original + " originals", high + " enhanced",
         pending && pending + " loading", failed && failed + " unavailable"].filter(Boolean).join(" · ");
 }
 
 function frontAction(event) {
     lobby.action(event);
     if (event.notice) tell(event.notice);
+    if (event.preferences) applyPreferences(event.preferences, true);
     if (event.name !== undefined) remember("name", event.name);
     if (event.answer !== undefined) {
         const action = confirmAction;
@@ -688,7 +724,8 @@ function frontAction(event) {
         case "resign": resume(); action("resign"); pause(false); break;
         case "restart": begin(scenario); break;
         case "home": shutdown(); break;
-        case "settings": settingsMenu(); break;
+        case "settings": frontEnd.ui.settings(JSON.stringify(prefs.state), !!document.fullscreenElement); break;
+        case "defaults": ask("Restore the default game settings?", () => frontEnd.ui.settings_defaults()); break;
         case "exit":
             if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
             tell("Close this tab to exit the game.");
@@ -739,14 +776,6 @@ function resume() {
     debt = 0;
 }
 
-function settingsMenu() {
-    $("audio").textContent = soundEnabled ? "Sound on" : "Sound off";
-    if (driver) graphics();
-    else $("graphics").textContent = "";
-    dialog.showModal();
-}
-
-
 function action(key, value = 0, e = {}) {
     if (key === "delete" || key === "disband") {
         const can = state.selected?.abilities;
@@ -764,19 +793,8 @@ function action(key, value = 0, e = {}) {
 }
 
 $("abort").onclick = () => shutdown();
-$("high").onchange = e => quality(e.target.checked);
-$("audio").onclick = () => {
-    soundEnabled = !soundEnabled;
-    remember("sound", soundEnabled ? "on" : "off");
-    $("audio").textContent = soundEnabled ? "Sound on" : "Sound off";
-};
 $("menu").onclick = () => menu();
 $("help").onclick = () => menu("help");
-$("resume").onclick = () => dialog.close();
-$("wasd").onchange = e => {
-    remember("wasd", e.target.checked ? "yes" : "no");
-    if (state) commandButtons();
-};
 $("file").onchange = e => {
     const [file] = e.target.files;
     e.target.value = "";
@@ -787,26 +805,19 @@ front.ondrop = e => {
     e.preventDefault();
     openFile(e.dataTransfer.files[0]);
 };
-function fullscreenChanged() {
-    $("fullscreen").textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
-    resize();
-}
-
 async function fullscreen() {
     try {
         if (document.fullscreenElement) await document.exitFullscreen();
         else await document.documentElement.requestFullscreen({navigationUI:"hide"});
     } catch {
         const message = "Full screen is unavailable in this browser.";
-        if (dialog.open) $("graphics").textContent = message;
-        else if (frontEnd?.running) frontNotice(message);
+        if (frontEnd?.running) frontNotice(message);
         else notify(message);
     }
 }
 
 // The browser requires a user gesture, before the next Iced frame.
-$("fullscreen").onclick = fullscreen;
-document.addEventListener("fullscreenchange", fullscreenChanged);
+document.addEventListener("fullscreenchange", resize);
 window.addEventListener("keydown", e => {
     if (e.isComposing || e.repeat || e.ctrlKey || e.metaKey) return;
     if (e.key === "F11" || (e.altKey && e.key === "Enter")) {
@@ -824,7 +835,6 @@ $("speed").onclick = () => {
     speed = speed === 4 ? 0.5 : speed * 2;
     $("speed").textContent = speed + "×";
 };
-dialog.onclose = () => front.focus();
 $("battle").addEventListener("click", e => {
     const target = e.target.closest("[data-action]");
     if (target && driver && state && !settled) action(target.dataset.action, Number(target.dataset.value) || 0, e);
@@ -840,12 +850,12 @@ canvas.onpointerdown = e => {
     canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = pointer(e, canvas);
-    pressed = e.button;
+    pressed = prefs.state.right_handed || e.button === 1 ? e.button : 2 - e.button;
     if (pressed === 1) {
         dragFrom = [x, y];
         e.preventDefault();
     } else {
-        driver.press(x, y, e.button === 2, e.shiftKey, e.ctrlKey);
+        driver.press(x, y, pressed === 2, e.shiftKey, e.ctrlKey);
         needsHud = true;
     }
 };
@@ -853,7 +863,8 @@ canvas.onpointermove = e => {
     if (!state || settled) return;
     const [x, y] = pointer(e, canvas);
     if (dragFrom) {
-        driver.pan(dragFrom[0] - x, dragFrom[1] - y);
+        const grab = prefs.state.grab_scroll / 20;
+        driver.pan((dragFrom[0] - x) * grab, (dragFrom[1] - y) * grab);
         dragFrom = [x, y];
     }
     driver.point(x, y);
@@ -876,7 +887,7 @@ canvas.onpointerleave = () => { if (driver && !dragFrom) { driver.point(-10000, 
 canvas.addEventListener("wheel", e => {
     if (!state) return;
     e.preventDefault();
-    driver.zoom(...pointer(e, canvas), -Math.sign(e.deltaY));
+    driver.zoom(...pointer(e, canvas), -Math.sign(e.deltaY) * prefs.state.mouse_sensitivity / 31);
 }, { passive: false });
 
 function miniAction(e, order) {
@@ -903,9 +914,9 @@ window.addEventListener("keydown", e => {
             exportSlot();
         }
     }
-    if (!state || settled || dialog.open || frontEnd?.running || e.target instanceof HTMLSelectElement) return;
+    if (!state || settled || frontEnd?.running || e.target instanceof HTMLSelectElement) return;
     const key = e.code, ctrl = e.ctrlKey || e.metaKey;
-    if (!ctrl && !e.altKey && (held.includes(key) || ($("wasd").checked && cameraKeys.includes(key)))) {
+    if (!ctrl && !e.altKey && (held.includes(key) || (prefs.state.wasd && cameraKeys.includes(key)))) {
         controls.add(key);
     } else if (e.repeat) {
         if (!controls.has(key) && key !== "Tab" && !/^Key[A-Z]$/.test(key)) return;

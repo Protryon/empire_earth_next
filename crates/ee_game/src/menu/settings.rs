@@ -8,6 +8,7 @@
 use crate::menu::settings_ids::SettingsId as Id;
 
 /// The graphics check boxes in the order `GetGraphicsQuality` tests them.
+#[cfg(not(target_os = "unknown"))]
 pub(crate) const CHECK_CONTROLS: [Id; 9] = [
     Id::TrilinearFilter,
     Id::UnitLighting,
@@ -27,6 +28,7 @@ pub(crate) const EFFECT_RADIOS: [Id; 3] = [Id::EffectsHigh, Id::EffectsMedium, I
 /// The lines of the graphics quality combo box: the presets of the detail controls, and Custom for any other setting of
 /// them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(target_os = "unknown", derive(serde::Deserialize, serde::Serialize))]
 pub enum Quality {
     Lowest,
     Low,
@@ -50,6 +52,7 @@ impl Quality {
     }
 
     /// The hidden radio button that stands for it.
+    #[cfg(not(target_os = "unknown"))]
     pub(crate) fn radio(self) -> Id {
         match self {
             Self::Lowest => Id::QualityLowest,
@@ -85,6 +88,7 @@ impl Quality {
 
 /// How detailed the models or the effects are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(target_os = "unknown", derive(serde::Deserialize, serde::Serialize))]
 pub enum DetailLevel {
     #[default]
     Low,

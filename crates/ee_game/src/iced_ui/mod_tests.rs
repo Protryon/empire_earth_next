@@ -1003,7 +1003,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl hud::HudHost for RealStringHost {
+    impl hud::HudHost<ee_sim::World> for RealStringHost {
         fn form_size(&mut self) -> (f32, f32) {
             (1024.0, 768.0)
         }

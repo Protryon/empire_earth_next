@@ -29,7 +29,7 @@ impl LiveHudHost<'_> {
 }
 
 #[cfg(not(test))]
-impl hud::HudHost for LiveHudHost<'_> {
+impl hud::HudHost<ee_sim::World> for LiveHudHost<'_> {
     fn form_size(&mut self) -> (f32, f32) {
         self.size
     }

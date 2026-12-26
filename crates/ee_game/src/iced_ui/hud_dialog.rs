@@ -2,12 +2,7 @@
 //! As in ScrollTextFor, a fitting message waits for its sound and end delay. Longer messages begin
 //! scrolling after half a page's share of the sound, at half a line per second.
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Frame {
-    pub lines: std::sync::Arc<[String]>,
-    pub line_height: u32,
-    pub offset: u32,
-}
+pub use crate::hud::types::DialogFrame as Frame;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Dialog {

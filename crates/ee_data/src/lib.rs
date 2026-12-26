@@ -7,6 +7,7 @@ pub mod content;
 pub mod db_tables;
 pub mod dump;
 pub mod era;
+pub mod formation;
 pub mod gate;
 pub mod ids;
 pub mod keys;

@@ -3,6 +3,7 @@
 mod canvas;
 mod dialogs;
 mod lobby;
+mod settings;
 mod setup;
 
 use canvas::Canvas;
@@ -31,6 +32,7 @@ struct Catalog {
 enum Message {
     Browser(ee_game::iced_ui::lan_lobby::Message),
     Staging(ee_game::iced_ui::lobby_staging::Message),
+    Settings(ee_game::iced_ui::settings::Message),
     Main(main_menu::Message),
     Single(single_player::Message),
     Setup(random_map::Message),
@@ -44,6 +46,7 @@ struct Forms {
     main: main_menu::MainMenu,
     single: single_player::SinglePlayer,
     setup: random_map::RandomMap,
+    settings: ee_game::iced_ui::settings::SettingsScreen,
     pause: pause_menu::PauseMenu,
     picker: file_picker::FilePicker,
     picker_assets: file_picker::Assets,
@@ -141,6 +144,10 @@ impl BrowserUi {
                     save_game::Assets::load()?,
                     save_game::Snapshot::localized(false, text),
                 ),
+                settings: ee_game::iced_ui::settings::SettingsScreen::new(
+                    ee_game::iced_ui::settings::Assets::load(&self.db)?,
+                    settings::texts(&self.strings, Default::default()),
+                ),
                 main: main_menu::MainMenu::new(
                     main_menu::Assets::load()?,
                     main_menu::Texts::from_strings(text, ee_game::menu::command::BUILD_VERSION.to_owned()),
@@ -160,10 +167,10 @@ impl BrowserUi {
         Ok(())
     }
 
-    pub fn resize(&mut self, width: u32, height: u32, x: f32, y: f32) -> Result<(), JsValue> {
+    pub fn resize(&mut self, width: u32, height: u32, x: f32, y: f32, scale: u32) -> Result<(), JsValue> {
         // Forms have bitmap borders, fixed-size checkboxes and a minimum row height.
         // Lay out the complete form before fitting it onto a small browser viewport.
-        self.css_scale = 1.0_f32.min(x / 900.0).min(y / 640.0);
+        self.css_scale = (scale.max(100) as f32 / 100.).min(x / 900.0).min(y / 640.0);
         let logical = Size::new(x / self.css_scale, y / self.css_scale);
         if let Some(forms) = &mut self.forms {
             self.scale = height as f32 / logical.height;
@@ -171,6 +178,7 @@ impl BrowserUi {
                 lobby.scale(self.scale);
             }
             forms.setup.set_render_scale(self.scale);
+            forms.settings.set_render_scale(self.scale);
             forms.pause.set_render_scale(self.scale);
             forms.picker.set_render_scale(self.scale);
             forms.dialog.set_render_scale(self.scale);
@@ -264,6 +272,7 @@ impl BrowserUi {
                 ScreenId::LobbyStaging => {
                     self.lobby.as_ref().ok_or("Missing room")?.room.view(size).map(Message::Staging)
                 }
+                ScreenId::Settings => forms.settings.view(size).map(Message::Settings),
                 ScreenId::RandomMap => forms.setup.view(size).map(Message::Setup),
                 _ => return Err("Unknown menu".into()),
             };
@@ -348,6 +357,7 @@ impl BrowserUi {
                 return self.options(command);
             }
             Message::Load(_) | Message::Save(_) => return forms.file_action(message, self.screen),
+            Message::Settings(msg) => return self.change_settings(msg),
             Message::Dialog(msg) => return self.modal(msg),
             Message::Main(msg) => forms.main.update(msg)?,
             Message::Single(msg) => match forms.single.update(msg)? {

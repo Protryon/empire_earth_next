@@ -1,12 +1,8 @@
 //! The controls and backgrounds of the game's main form, and the controls' names for probes and mods.
 
-use crate::hud::main_game::RallyTimer;
-use crate::hud::main_group::Behavior;
-use crate::hud::resource::Resource;
-use crate::hud::status_box::{BoxBar, BoxControl};
-use crate::input::hot_keys::IdleUnit;
-use ee_sim::formations::FormationKind;
+use super::{Behavior, BoxBar, BoxControl, FormationKind, IdleUnit, RallyTimer, Resource};
 
+#[cfg(not(target_os = "unknown"))]
 use super::super::hud_mods::button_name;
 
 /// A control of the main form. The tables (`dbuicontrols`, `mFormIndex`) and the live tests number them:
@@ -83,7 +79,7 @@ impl Control {
     pub const RESEARCHES: u32 = 96;
     /// The status box's icons, and their labels.
     pub const ICONS: u32 = 9;
-    pub const CHAT_LINES: u32 = crate::hud::main_form::CHAT_LINES as u32;
+    pub const CHAT_LINES: u32 = crate::hud::types::CHAT_LINES as u32;
     pub const SAVED_GROUPS: u32 = 10;
 
     pub(crate) const PORTRAIT: Self = Self::Box(BoxControl::Portrait);
@@ -257,6 +253,7 @@ impl Control {
             Self::Box(BoxControl::Bar(BoxBar::Third)) => "hud_secondary_bar",
             Self::Action(slot) => COMMAND_KEYS[slot as usize],
             Self::SavedGroup(group) => SAVED_GROUP_KEYS[group as usize],
+            #[cfg(not(target_os = "unknown"))]
             Self::Mod(button) => button_name(button),
             _ => "",
         }

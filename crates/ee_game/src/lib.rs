@@ -211,9 +211,16 @@ pub fn run_sim(args: &[String]) -> i32 {
 // Both hosts compile these screens from the same source. The page receives
 // assets and world snapshots asynchronously instead of running an OS pump.
 #[cfg(target_os = "unknown")]
+pub mod hud {
+    pub mod icons;
+    pub mod types;
+}
+
+#[cfg(target_os = "unknown")]
 pub mod iced_ui {
     mod drop_list;
     pub mod file_picker;
+    pub mod hud;
     pub mod lan_lobby;
     pub mod lobby_internet;
     pub mod lobby_screens {
@@ -232,6 +239,7 @@ pub mod iced_ui {
     pub mod random_map;
     pub mod save_game;
     mod screen_ids;
+    pub mod settings;
     pub use screen_ids::ScreenId;
     pub mod single_player;
     pub mod theme;
@@ -246,6 +254,8 @@ pub mod menu {
     pub(crate) mod numbers;
     pub(crate) use numbers as menu_event;
     pub mod save_load;
+    pub mod settings;
+    pub mod settings_ids;
 }
 
 #[cfg(target_os = "unknown")]

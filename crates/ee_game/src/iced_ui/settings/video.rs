@@ -18,6 +18,8 @@ impl SettingsScreen {
         let tk = self.text_layout(size);
         // the check boxes and radio buttons draw their 20 px column at the window's height scale
         let sy = size.height / DESIGN.height;
+        #[cfg(target_os = "unknown")]
+        let sy = sy.min(size.width / DESIGN.width * 1.35);
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
         let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
             match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
@@ -37,7 +39,8 @@ impl SettingsScreen {
         ));
 
         // Port display combo boxes (hidden in-game for 112..=114)
-        if !self.state.in_game {
+        // The browser can change the canvas size and fullscreen state during play.
+        if !self.state.in_game || cfg!(target_os = "unknown") {
             layers.push(place(
                 SkinnedCombo::new(
                     combo_skin.clone(),

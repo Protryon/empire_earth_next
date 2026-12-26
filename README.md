@@ -16,10 +16,11 @@ Open the game in a browser with WebGPU or WebGL 2. On phones, rotate to landscap
 - **Play a friend** ? Both players open **Multiplayer** in their browsers. One hosts a game. The other
   selects it, joins and clicks **Ready**. The host can then start. Game and host names are public, even
   when you set a password.
-- **Fullscreen** ? Press Alt+Enter or F11. Esc leaves fullscreen.
+- **Fullscreen** ? Press Alt+Enter or F11, or choose **Display: Full Screen** in **Game Settings**.
+  Esc leaves fullscreen.
 
 Original textures stream by default. Turn on 4x in Game Settings to load higher resolution textures.
-Saves stay in this browser on this device. See the [web client guide](tools/wasm/README.md) for controls
+Saves stay in this browser on this device. Enable autosaves in **Game Settings** under **Interface**. See the [web client guide](tools/wasm/README.md) for controls
 and save transfers, and the [Cloudflare workflow](.github/workflows/wasm.yml) for deployments from `rust`.
 
 ## Goals
