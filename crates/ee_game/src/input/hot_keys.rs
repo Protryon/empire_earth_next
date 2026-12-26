@@ -2,8 +2,9 @@
 //! HUD idle buttons preserve Shift from the click.
 
 use ee_data::known;
-use ee_sim::ids::{ClassId, FamilyId};
-use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitGoalKind};
+use ee_sim::ids::ClassId;
+#[cfg(test)]
+use ee_sim::unit_ids::{EEUnitActionID, EEUnitGoalKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAction {
@@ -19,36 +20,14 @@ pub enum Selection {
     AddUnit(u32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct UnitSelection {
-    unit_type: Option<ClassId>,
-    idle_workers: bool,
-    idle_military: bool,
-    select_all: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Aircraft {
-    Bomber,
-    AtomicBomber,
-    Fighter,
-    OtherFighter,
-    Space,
-    Planetary,
-}
-
+use ee_hud::shortcuts;
+pub(crate) use ee_hud::shortcuts::{Aircraft, UnitSelection};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shortcut {
     Group { action: GroupAction, group: u8 },
     PlayerEvent,
     Aircraft(Aircraft),
     Units(UnitSelection),
-}
-
-impl Aircraft {
-    /// In the order of their keys.
-    pub(crate) const ALL: [Self; 6] =
-        [Self::Bomber, Self::AtomicBomber, Self::Fighter, Self::OtherFighter, Self::Space, Self::Planetary];
 }
 
 impl Shortcut {
@@ -100,40 +79,7 @@ impl Shortcut {
 
 // Retained for the recorded screen operation trace.
 
-/// A unit of the current player's list as the hot keys see it. The unit's own fields (`unit_type`, `category`,
-/// `command`, `max_velocity`, `complex_id`, `selected`) are filled for a complex, living unit on a tile; the
-/// complex unit's (`c_*`, `distance`) for any unit with a complex unit, and `distance` only for the aircraft's
-/// snapshot (the squared distance from the point under the view's centre, z 0; a carried unit's its container's).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeScreensHotKeyUnit {
-    pub unit_id: u32,
-    pub complex_id: u32,
-    pub has_complex: bool,
-    pub alive: bool,
-    pub on_tile: bool,
-    /// The selected group contains the complex unit.
-    pub selected: bool,
-    pub unit_type: ClassId,
-    pub category: EEUnitCategory,
-    pub command: EEUnitActionID,
-    pub max_velocity: f32,
-    pub c_commandable: bool,
-    /// The complex unit's tile x is not -10000.
-    pub c_on_tile: bool,
-    pub c_contained: bool,
-    pub c_disabled: bool,
-    pub c_has_previous_part: bool,
-    /// The complex unit's class has the role `airplane`.
-    pub c_airplane: bool,
-    pub c_hit_points: i32,
-    /// `None` without a goal, `Some(None)` for one that is gone
-    pub c_goal_kind: Option<Option<EEUnitGoalKind>>,
-    pub c_family: FamilyId,
-    pub c_ammo: u32,
-    pub c_type: ClassId,
-    pub c_max_hit_points: i32,
-    pub distance: f32,
-}
+pub use ee_hud::shortcuts::EeScreensHotKeyUnit;
 
 // the unit categories, types, families, actions and goals (ee/EEUnitClassIDs.h, ee/EEUnitGoal.h)
 
@@ -189,67 +135,13 @@ fn select_units<H: HotKeyHost + ?Sized>(
     shift: Option<bool>,
     sim_world: &mut ee_sim::World,
 ) {
-    let UnitSelection { unit_type, idle_workers, idle_military, select_all } = selection;
+    let select_all = selection.select_all;
     h.update_selection(sim_world);
-    let special = unit_type == Some(known::unit::B_TOWN_CENTER);
-    // the candidates: (record index, complex unit's id, selected), once per matching rule as the original
-    let mut units: Vec<(usize, u32, bool)> = Vec::new();
-    let all = h.units(false, sim_world);
-    for (i, u) in all.iter().enumerate().filter(|(_, u)| u.has_complex && u.alive && u.on_tile) {
-        let entry = (i, u.complex_id, u.selected);
-        let citizen = u.category == EEUnitCategory::kUnitCategoryLandCitizen
-            || u.category == EEUnitCategory::kUnitCategoryNavalCitizen;
-        let idle = u.command == EEUnitActionID::kActionIdle;
-        if idle_workers && citizen && (idle || u.command == EEUnitActionID::kActionWaitForOpenPosition) {
-            units.push(entry);
-        }
-        if idle_military && !citizen && idle && u.max_velocity > 0.0 {
-            units.push(entry);
-        }
-        if special && (u.unit_type == known::unit::B_CAPITOL || u.unit_type == known::unit::B_TOWN_CENTER) {
-            units.push(entry);
-        }
-        if unit_type == Some(known::unit::B_GRANARY) && u.unit_type == known::unit::B_GRANARY_IMPROVED {
-            units.push(entry);
-        }
-        if !idle_workers && !idle_military && !special && unit_type == Some(u.unit_type) {
-            units.push(entry);
-        }
-    }
-    if units.is_empty() {
+    let selection = shortcuts::candidates(selection, &h.units(false, sim_world));
+    if selection.is_empty() {
         return;
     }
     h.reset_saved(sim_world);
-    let selection: Vec<(usize, u32)> = if !select_all {
-        let (mut lowest_selected, mut highest_selected, mut lowest_unselected) = (None, None, None);
-        let id = |u: Option<(usize, u32)>| u.map(|(_, id)| id);
-        for &(i, uid, selected) in &units {
-            if selected {
-                if id(lowest_selected).is_none_or(|l| uid < l) {
-                    lowest_selected = Some((i, uid));
-                }
-                if id(highest_selected).is_none_or(|l| uid > l) {
-                    highest_selected = Some((i, uid));
-                }
-            } else if id(lowest_unselected).is_none_or(|l| uid < l) {
-                lowest_unselected = Some((i, uid));
-            }
-        }
-        let next = if let Some((_, highest)) = highest_selected {
-            let mut next: Option<(usize, u32)> = None;
-            for &(i, uid, selected) in &units {
-                if uid > highest && id(next).is_none_or(|n| uid < n) && !selected {
-                    next = Some((i, uid));
-                }
-            }
-            next.or(lowest_unselected).or(lowest_selected)
-        } else {
-            lowest_unselected
-        };
-        vec![next.expect("a candidate")]
-    } else {
-        units.iter().rev().map(|&(i, uid, _)| (i, uid)).collect()
-    };
     let add = shift.unwrap_or_else(|| h.shift_value() > 0);
     // the original popped its selection from the back
     for (count, &(i, uid)) in selection.iter().rev().enumerate() {
@@ -264,52 +156,15 @@ fn select_units<H: HotKeyHost + ?Sized>(
     }
 }
 
-/// `IsSelectableAircraft`: a living, commandable, free aircraft of the kind (bombers, atomic bombers, two fighter
-/// groups, space or planetary fighters); one inside a container only at full hit points.
-fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
-    if !u.has_complex || !u.c_airplane {
-        return false;
-    }
-    let free = u.c_hit_points > 0
-        && u.c_commandable
-        && (u.c_on_tile || u.c_contained)
-        && !u.c_disabled
-        && !u.c_has_previous_part
-        && u.c_goal_kind.is_none_or(|goal| goal == Some(EEUnitGoalKind::kGoalLocation));
-    if !free {
-        return false;
-    }
-    let ammo = u.c_ammo;
-    let is = |family| u.c_family == family;
-    let kind_matches = match kind {
-        Aircraft::Bomber => is(known::family::BOMBER) && ammo == 0x1f,
-        Aircraft::AtomicBomber => is(known::family::ATOMIC_BOMBER) && ammo == 0x1f,
-        Aircraft::Fighter => is(known::family::AIRCRAFT) && ammo == 0xc,
-        Aircraft::OtherFighter => is(known::family::AIRCRAFT) && (ammo == 0x28 || ammo == 0x1e || ammo == 0x29),
-        Aircraft::Space => u.c_type == known::unit::SP15_SPACE_FIGHTER,
-        Aircraft::Planetary => u.c_type == known::unit::A_FIGHTER15_PLANETARY_FIGHTER,
-    };
-    kind_matches && (!u.c_contained || u.c_hit_points == u.c_max_hit_points)
-}
-
 /// `EEUIESelectClosestAircraft`: the matching aircraft closest to the point under the view's centre (Shift: one not
 /// yet selected, added); the hot key alarm when there is none.
 fn select_aircraft<H: HotKeyHost + ?Sized>(h: &mut H, kind: Aircraft, sim_world: &mut ee_sim::World) {
     let replace = h.shift_value() == 0;
     let units = h.units(true, sim_world);
-    let mut closest: Option<(u32, f32)> = None;
-    for u in &units {
-        if !selectable_aircraft(u, kind) || (!replace && u.selected) {
-            continue;
-        }
-        let distance = u.distance;
-        if closest.is_none_or(|(_, best)| distance < best) {
-            closest = Some((u.unit_id, distance));
-        }
-    }
+    let closest = shortcuts::closest_aircraft(&units, kind, replace);
     match closest {
-        Some((id, _)) if replace => h.send(Selection::SelectUnit(id)),
-        Some((id, _)) => h.send(Selection::AddUnit(id)),
+        Some(id) if replace => h.send(Selection::SelectUnit(id)),
+        Some(id) => h.send(Selection::AddUnit(id)),
         None => h.alarm(),
     };
 }

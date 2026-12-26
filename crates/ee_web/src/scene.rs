@@ -284,29 +284,51 @@ fn overlays(game: &Game, list: &mut DrawList) {
         c[3] = ping.remaining * 1.25;
         b.ellipse(cam, [x, y, 0.03], r, r * 0.58, 2.4, c);
     }
-    if game.intent == "build" {
+    if matches!(game.intent.as_str(), "place" | "gate" | "wall") {
         if let Some(choice) = game.choice(game.tech) {
             let size = game.assets.class(choice.product).tiles.max(1) as i32;
             let p = cam.pick(&game.terrain, game.cursor);
-            let x = p[0].floor() as i32 - size / 2;
-            let y = p[1].floor() as i32 - size / 2;
-            for i in x..x + size {
-                for j in y..y + size {
-                    let clear = camera::index(&game.terrain, i, j).is_some_and(|k| {
-                        game.frame.visibility.as_bytes()[k] == b'2' && !matches!(game.terrain.ground[k], 1 | 9 | 10)
-                    }) && !game.frame.actors.iter().any(|a| {
-                        let obj = game.assets.object(a);
-                        let r = obj.tiles.max(1) as f32 * 0.5;
-                        !obj.mobile && (a.pos[0] - i as f32 - 0.5).abs() < r && (a.pos[1] - j as f32 - 0.5).abs() < r
-                    });
-                    let tint = if clear { [0.39, 1., 0.61, 0.52] } else { [1., 0.24, 0.12, 0.6] };
-                    let corners = [[0.025, 0.025], [0.975, 0.025], [0.975, 0.975], [0.025, 0.975]].map(|[dx, dy]| {
-                        let at = [i as f32 + dx, j as f32 + dy];
-                        let [px, py, _] = cam.project([at[0], at[1], camera::height(&game.terrain, at)]);
-                        cam.clip([px, py, 0.03])
-                    });
-                    b.quad(corners, tint);
+            let center = p.map(|v| v.floor() as i32);
+            let mut tiles = Vec::new();
+            if choice.gate {
+                let [dx, dy] = match game.gate_direction {
+                    1 => [1, 0],
+                    2 => [0, 1],
+                    3 => [-1, 1],
+                    _ => [1, 1],
+                };
+                tiles.extend((-2..=2).map(|i| [center[0] + dx * i, center[1] + dy * i]));
+            } else if let Some(from) = game.wall_start {
+                let [x, y] = from.map(|v| v.floor() as i32);
+                let delta = [center[0] - x, center[1] - y];
+                let steps = delta[0].abs().max(delta[1].abs()).max(1).min(game.terrain.side as i32);
+                for i in 0..=steps {
+                    let [dx, dy] = delta.map(|d| (d as f32 * i as f32 / steps as f32).round() as i32);
+                    tiles.push([x + dx, y + dy]);
                 }
+            } else {
+                let [x, y] = center.map(|v| v - size / 2);
+                tiles.extend((x..x + size).flat_map(|i| (y..y + size).map(move |j| [i, j])));
+            }
+            for [i, j] in tiles {
+                let clear = camera::index(&game.terrain, i, j)
+                    .is_some_and(|k| game.frame.visibility.as_bytes()[k] == b'2')
+                    && choice.gate
+                        == game.frame.actors.iter().any(|a| {
+                            let obj = game.assets.object(a);
+                            let r = obj.tiles.max(1) as f32 * 0.5;
+                            !obj.mobile
+                                && (!choice.gate || a.owner == game.frame.local && obj.family == "walls" && a.built)
+                                && (a.pos[0] - i as f32 - 0.5).abs() < r
+                                && (a.pos[1] - j as f32 - 0.5).abs() < r
+                        });
+                let tint = if clear { [0.39, 1., 0.61, 0.52] } else { [1., 0.24, 0.12, 0.6] };
+                let corners = [[0.025, 0.025], [0.975, 0.025], [0.975, 0.975], [0.025, 0.975]].map(|[dx, dy]| {
+                    let at = [i as f32 + dx, j as f32 + dy];
+                    let [px, py, _] = cam.project([at[0], at[1], camera::height(&game.terrain, at)]);
+                    cam.clip([px, py, 0.03])
+                });
+                b.quad(corners, tint);
             }
         }
     }

@@ -92,7 +92,7 @@ def build(data, high, site):
         names[row["id"]] = label
         objects[row["row"]] = dict(
             name=label, icon=icon(row), family=row["mFamily"], tiles=int(row["mTileSize"] or 1),
-            building=row["mCategory"] in ("2", "19"), mobile=float(row["mMaxVelocity"] or 0) > 0,
+            building=row["mCategory"] in ("2", "19", "21", "24", "25", "29", "30", "32"), mobile=float(row["mMaxVelocity"] or 0) > 0,
             select=sample(row["mSelectionSound1"]), confirm=sample(row["mAcknowledgeSound1"]),
             create=sample(row["mCreationSound"]),
         )

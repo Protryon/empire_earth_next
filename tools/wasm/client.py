@@ -215,7 +215,7 @@ def main():
             site.serve_forever()
     else:
         verify()
-        tests = [("worker", []), ("save", []), ("play", []), ("play", ["--gl"])]
+        tests = [("worker", []), ("controls", []), ("save", []), ("play", []), ("play", ["--gl"])]
         if args.all_maps:
             tests.append(("maps", []))
         for name, flags in tests:

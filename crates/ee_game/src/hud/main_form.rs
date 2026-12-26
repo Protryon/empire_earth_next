@@ -820,7 +820,7 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     out.push(press(KeyCode::D, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::StandGround))));
     out.push(press(KeyCode::G, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Guard))));
     out.push(press(KeyCode::A, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Aggressive))));
-    let aircraft = [KeyCode::B, KeyCode::A, KeyCode::F, KeyCode::D, KeyCode::S, KeyCode::W];
+    let aircraft = ee_hud::shortcuts::AIRCRAFT_KEYS;
     for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
         out.push(press(k, None, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
@@ -864,21 +864,17 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     ));
     out.push(press(KeyCode::Period, None, game(MainGameEvent::Follow)));
     let building = |k: KeyCode, t: ClassId| press(k, Some(KeyCode::Control), select(Some(t), false, false, false));
-    out.push(building(KeyCode::A, known::unit::B_ARCHERY_RANGE));
-    out.push(building(KeyCode::B, known::unit::B_BARRACKS));
-    out.push(building(KeyCode::C, known::unit::B_SIEGE_FACTORY));
+    for &(key, class) in ee_hud::shortcuts::RANGES {
+        out.push(building(key, class));
+    }
     out.push(press(KeyCode::F, Some(KeyCode::Alt), game(MainGameEvent::Flare)));
-    out.push(building(KeyCode::F, known::unit::B_TANK_FACTORY));
-    out.push(building(KeyCode::G, known::unit::B_GRANARY));
+    for &(key, class) in ee_hud::shortcuts::FACTORIES {
+        out.push(building(key, class));
+    }
     out.push(press(KeyCode::H, None, select(Some(known::unit::B_TOWN_CENTER), false, false, false)));
-    out.push(building(KeyCode::I, known::unit::X_MISSILE_BASE));
-    out.push(building(KeyCode::N, known::unit::B_SETTLEMENT));
-    out.push(building(KeyCode::Q, known::unit::B_AIRPORT));
-    out.push(building(KeyCode::R, known::unit::B_CYBER_FACTORY));
-    out.push(building(KeyCode::S, known::unit::B_STABLE));
-    out.push(building(KeyCode::V, known::unit::B_NAVY_YARD));
-    out.push(building(KeyCode::X, known::unit::B_CYBER_LABORATORY));
-    out.push(building(KeyCode::Y, known::unit::B_TEMPLE));
+    for &(key, class) in ee_hud::shortcuts::BUILDINGS {
+        out.push(building(key, class));
+    }
     out.push(key(
         KeyCode::Z,
         Some(KeyCode::Control),
@@ -900,11 +896,9 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     out.push(press(KeyCode::F1, None, game(MainGameEvent::EnterEditor)));
     out.push(press(KeyCode::F2, None, game(MainGameEvent::Perspective)));
     out.push(press(KeyCode::F3, None, game(MainGameEvent::Pause)));
-    out.push(building(KeyCode::Backslash, known::unit::CP_MISSILE_BASE));
-    out.push(building(KeyCode::Slash, known::unit::B_PRIEST_TOWER));
-    out.push(building(KeyCode::M, known::unit::B_MARKET_CP));
-    out.push(building(KeyCode::U, known::unit::B_UNIVERSITY));
-    out.push(building(KeyCode::Z, known::unit::B_HOSPITAL));
+    for &(key, class) in ee_hud::shortcuts::SPECIAL {
+        out.push(building(key, class));
+    }
     out.push(press(KeyCode::F4, None, game(MainGameEvent::QuickSave)));
     out.push(press(KeyCode::F4, Some(KeyCode::Shift), game(MainGameEvent::QuickLoad(QuickSave::Last))));
     out.push(press(KeyCode::F4, Some(KeyCode::Control), game(MainGameEvent::QuickLoad(QuickSave::Auto))));

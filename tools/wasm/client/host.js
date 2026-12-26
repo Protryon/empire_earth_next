@@ -354,8 +354,32 @@ function describe() {
     const hp = a.hp[1] > 0 ? a.hp[0] + " / " + a.hp[1] + " HP" : "";
     card.append(node("p", [hp, a.status].filter(Boolean).join(" · "), "status"));
     if (a.amount > 0) card.append(node("p", a.amount + " " + (resources[a.resource] || "remaining")));
-    if (a.current) card.append(node("p", a.current + " · " + Math.ceil(a.remaining / 1000) + "s"));
-    if (a.queue.length) card.append(node("p", "Queue · " + a.queue.join(", ")));
+    if (a.abilities.garrison_limit) {
+        card.append(node("p", "Garrison " + a.garrisoned + " / " + a.abilities.garrison_limit));
+    }
+    if (a.abilities.transport) card.append(node("p", "Cargo " + a.cargo + " / " + a.abilities.capacity));
+    if (a.current) {
+        if (a.building && a.owner === state.local) {
+            const current = control("cancel-current", a.current + " \u00b7 " + a.remaining + "s  \u00d7", a.tech);
+            current.className = "production";
+            current.title = "Cancel current production";
+            card.append(current);
+        } else card.append(node("p", a.current + " \u00b7 " + a.remaining + "s"));
+    }
+    if (a.queue.length) {
+        const list = node("div", undefined, "queued");
+        const byTech = new Map();
+        for (const [id,name] of a.queue) {
+            if (!byTech.has(id)) byTech.set(id, { name, count: 0 });
+            byTech.get(id).count++;
+        }
+        for (const [id, { name, count }] of byTech) {
+            const remove = control("cancel-queued", count + " " + name + "  \u00d7", id);
+            remove.title = "Remove one from the queue. Shift-click to remove up to five.";
+            list.append(remove);
+        }
+        card.append(list);
+    }
     if (state.count > 1) {
         const list = node("div", undefined, "unitline");
         for (const [id, name, icon] of state.units) {
@@ -393,22 +417,58 @@ function commandButtons() {
         button.append(item.icon ? picture(item.icon) : node("em", "↑"), node("span", item.name, "label"));
         panel.append(button);
     }
+    const can = a.abilities;
     if (a.mobile) {
-        add("move", "Move", "↗", "Move (M)");
-        add("stop", "Stop", "■", "Stop (X)");
-        if (a.worker) {
-            add("gather", "Gather", "⚒", "Gather from a resource (G)");
-            add("repair", "Repair", "✚");
-            add("drop", "Drop off", "⇥");
-        } else {
-            add("attack", "Attack", "⚔");
-            add("ground", "Target", "◎", "Attack ground");
+        add("move", "Move", "\u2197", "Move (M)");
+        add("stop", "Stop", "\u25a0", "Stop (X)");
+        if (can.gather) {
+            add("gather", "Gather", "\u2692", "Gather from a resource (G)");
+            if (a.worker) add("repair", "Repair", "\u271a", "Repair or finish a building (R)");
+            add("drop", "Drop off", "\u21e5");
+        } else if (can.heal) {
+            add("heal", "Heal", "\u271a");
+        } else if (can.convert) {
+            add("convert", "Convert", "\u2725");
+        } else if (!can.transport) {
+            add("attack", "Attack", "\u2694");
         }
-        add("explore", "Explore", "✧");
-        add("garrison", "Enter", "⛫", "Garrison");
-    } else if (a.building) {
-        add("rally", "Rally", "⚑", "Set rally point");
+        if (can.attack_ground) add("ground", "Target", "\u25ce", "Attack ground");
+        if (can.patrol) add("patrol", "Patrol", "\u21c4", "Shift-click to add points to a patrol route");
+        add("explore", "Explore", "\u2727", "Explore (F)");
+        if (can.garrison) add("garrison", "Garrison", "\u26eb", "Add citizens permanently to a building's population");
+        if (!can.transport) add("board", "Board", "\u21e8", "Board a transport or enter a fortress");
+    } else if (a.building && a.built) {
+        if (can.rally) add("rally", "Rally", "\u2691", "Set rally point");
+        if (can.tower) add("attack", "Attack", "\u2694");
+        if (can.granary) add("replant", "Replant", "\u2698", "Replant farms");
+        if (can.gate) add(a.locked ? "unlock" : "lock", a.locked ? "Unlock" : "Lock", "\u26bf");
     }
+    if (can.transport) add("unload", "Unload", "\u21e9", "Choose a landing point");
+    function choose(type, title, options, current) {
+        const label = node("label", title, "tactics");
+        const menu = node("select");
+        menu.setAttribute("aria-label", title);
+        const prompt = new Option(title, "");
+        prompt.disabled = true;
+        menu.append(prompt);
+        for (const [value, text] of options) menu.append(new Option(text, value));
+        menu.value = current == null ? "" : String(current);
+        menu.onchange = () => {
+            if (menu.value) action(type, Number(menu.value));
+            menu.blur();
+            canvas.focus({preventScroll:true});
+            if (current == null) menu.value = "";
+        };
+        label.append(menu);
+        panel.append(label);
+    }
+    if (can.behavior) choose("behavior", "Stance", [[0,"Scout"], [1,"Stand ground"], [2,"Guard"], [5,"Aggressive"]], a.behavior);
+    if (can.formation && state.count > 1) choose("formation", "Formation", [
+        "Short line", "Long line", "Loose line", "Staggered line", "Deep wedge", "Shallow wedge", "Inward circle", "Outward circle"
+    ].map((text,id) => [id,text]));
+    if (can.disband) add("disband", "Disband", "\u21a9", "Disband the selection for a partial refund");
+    if (can.delete) add("delete", "Delete", "\u00d7", "Remove selected units (Delete)");
+    if (state.intent === "gate") add("turn-gate", "Rotate", "\u21bb", "Rotate gate (Tab)");
     if (state.intent) add("cancel", "Cancel", "×", "Cancel (Esc)");
 }
 
@@ -430,7 +490,8 @@ function refresh() {
     if (hover) $("focus").textContent = hover.name + (hover.amount > 0 ? " · " + hover.amount : "");
     const ui = JSON.stringify([state.selected, state.units, state.count]);
     if (lastUi !== ui) { lastUi = ui; describe(); }
-    const commands = JSON.stringify([state.selected?.class, state.selected?.owner, state.intent, state.choices,
+    const commands = JSON.stringify([state.selected?.class, state.selected?.owner, state.selected?.built,
+        state.selected?.behavior, state.selected?.locked, state.count, state.intent, state.choices,
         state.choices.map(c => c.cost.some((n, i) => n > player.resources[i]))]);
     if (commands !== lastCommands) { lastCommands = commands; commandButtons(); }
     const groups = state.groups.join();
@@ -493,6 +554,16 @@ function resume() {
 }
 
 function action(key, value = 0, e = {}) {
+    if (key === "delete" || key === "disband") {
+        const can = state.selected?.abilities;
+        if (state.selected?.owner !== state.local || !can?.[key]) return;
+        ask((key === "disband" ? "Disband " : "Delete ") + (state.count > 1 ? state.count + " selected units" : state.selected.name) + "?", () => {
+            resume();
+            driver.action(key, 0, false, false);
+            refresh();
+        });
+        return;
+    }
     driver.action(key, value, Boolean(e.shiftKey), Boolean(e.ctrlKey || e.metaKey));
     refresh();
 }
@@ -617,7 +688,7 @@ const keys = {Home: "home", Period: "idle", Space: "center", KeyX: "stop", KeyG:
     KeyM: "move", KeyR: "repair", KeyF: "explore", F4: "health"};
 const builds = {KeyB: 1071, KeyH: 1069, KeyT: 1074};
 window.addEventListener("keydown", e => {
-    if (!state || settled || dialog.open || e.altKey) return;
+    if (!state || settled || dialog.open || e.altKey || e.target instanceof HTMLSelectElement) return;
     const key = e.code;
     const group = /^Digit[0-9]$/.test(key);
     if ((e.ctrlKey || e.metaKey) && !group) return;
@@ -629,6 +700,8 @@ window.addEventListener("keydown", e => {
             else menu();
         } else if (key === "F1") menu("help");
         else if (key === "F3" || key === "KeyP") setPaused(!paused);
+        else if (key === "Delete") action("delete");
+        else if (key === "Tab" && state.intent === "gate") action("turn-gate");
         else if (group) action("group", Number(key.at(-1)), e);
         else if (keys[key]) action(keys[key], 0, e);
         else if (builds[key]) action("tech", builds[key], e);

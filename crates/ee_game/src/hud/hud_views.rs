@@ -20,8 +20,6 @@ use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::units::group_obj::PlayerGroups;
 use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
-use ee_base::math::types::Ge3DPoint;
-
 use crate::computer_menu::ComputerChoice;
 use crate::hud::attributes::{EeScreensHudUnit, ARMOR_KINDS};
 use crate::hud::icon_bar::{IconUnit, UNKNOWN_ICON};
@@ -504,72 +502,11 @@ pub(crate) fn hot_key_units(
     complexes: &mut Vec<Option<ee_sim::ids::UnitId>>,
     sim_world: &ee_sim::World,
 ) -> Vec<EeScreensHotKeyUnit> {
-    use crate::gamecpp::records::{read_unit_in, UnitKey};
     complexes.clear();
-    {
-        let Some(player) = current(sim_world) else { return Vec::new() };
-        let first = player.player().objects.first_unit;
-        let group = player.selected_group_id();
-        let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
-        // The selection, unit chain and all related views belong to one world.
-        // No host calls or world reacquisition during the walk.
-        read_unit_in(
-            UnitKey::of(first),
-            |world, head| {
-                let selected = group.and_then(|id| world.groups().get(id)).map_or(&[][..], |g| g.units.as_slice());
-                let mut out = Vec::new();
-                let chain = std::iter::successors(Some(head), |u| world.units().get(u.rts.next?));
-                for u in chain {
-                    let mut r = EeScreensHotKeyUnit { unit_id: u.rts.unit_id, ..Default::default() };
-                    let complex = u.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id));
-                    complexes.push(complex.and(u.unit.complex_unit));
-                    let Some(c) = complex else {
-                        out.push(r);
-                        continue;
-                    };
-                    r.has_complex = true;
-                    r.alive = u.unit.hit_points > 0;
-                    r.on_tile = u.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
-                    if r.alive && r.on_tile {
-                        // the unit selection's fields
-                        r.complex_id = c.id();
-                        if let Some(class) = u.unit.unit_class.and_then(|id| world.class(id)) {
-                            r.unit_type = class.fields.unit_type;
-                            r.category = class.fields.category;
-                        }
-                        r.command = c.command_type();
-                        r.max_velocity =
-                            u.unit.stats.and_then(|id| world.upgrade(id)).map_or(0.0, |s| s.fields.max_velocity);
-                    }
-                    r.selected = selected.contains(&c.key());
-                    // the aircraft's fields (of the complex unit)
-                    let cc = c.class();
-                    r.c_airplane =
-                        cc.is_some_and(|k| k.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane));
-                    r.c_hit_points = c.hit_points() as i32;
-                    r.c_commandable = c.commandable();
-                    r.c_on_tile = c.tile_xy().is_some();
-                    r.c_contained = c.container_id().is_some();
-                    r.c_disabled = c.complex_fields().is_disabled;
-                    r.c_has_previous_part = c.previous_part_key().is_some();
-                    r.c_goal_kind = c.goal().map(|(kind, _)| kind);
-                    r.c_family = cc.map(|k| k.family()).unwrap_or_default();
-                    r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
-                    r.c_type = cc.map(|k| k.unit_type()).unwrap_or_default();
-                    r.c_max_hit_points =
-                        c.unit_fields().stats.and_then(|id| world.upgrade(id)).map_or(0, |s| s.fields.max_hit_points);
-                    if aircraft {
-                        let at = c.container().unwrap_or(c).location();
-                        r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target);
-                    }
-                    out.push(r);
-                }
-                Some(out)
-            },
-            sim_world,
-        )
-        .unwrap_or_default()
-    }
+    let Some(player) = current(sim_world) else { return Vec::new() };
+    let selected =
+        player.selected_group_id().and_then(|id| sim_world.groups().get(id)).map_or(&[][..], |g| g.units.as_slice());
+    ee_hud::shortcuts::snapshot(sim_world, player.player_id(), selected, aircraft, target, complexes)
 }
 
 /// The player `player` of the world as the diplomacy form reads it (`human`:
