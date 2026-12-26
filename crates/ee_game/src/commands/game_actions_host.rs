@@ -11,10 +11,8 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
-use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
-    CalamityClassHandle, ClassId, DoppelgangerId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle,
-    UnitClassHandle, UnitHandle,
+    CalamityClassHandle, ClassId, DoppelgangerId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitHandle,
 };
 use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
@@ -53,6 +51,8 @@ pub trait SelectHost {
 
 /// The orders of a right click and the mini map for the current player's selected group.
 pub trait OrderHost: SelectHost {
+    fn targeting(&mut self) -> impl ee_sim::controls::TargetHost + '_;
+
     /// The message given as this machine's input (the session's from here).
     fn send(&mut self, message: NetMessage);
     /// The current player's saved group 0x15 reset (`mSavedGroups.Reset(0x15, 1)`).
@@ -69,8 +69,6 @@ pub trait OrderHost: SelectHost {
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle>;
     fn player_id(&mut self, world: &World) -> Option<PlayerId>;
-    /// Whether the current player counts `player` an enemy.
-    fn is_enemy(&mut self, player: PlayerId, world: &World) -> bool;
 
     // the selected group
     fn group_size(&mut self, world: &World) -> usize;
@@ -79,9 +77,6 @@ pub trait OrderHost: SelectHost {
     fn group_count_of(&mut self, category: EEUnitCategory, world: &World) -> usize;
     fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle>;
     fn group_type_count(&mut self, unit_type: ClassId, world: &World) -> i64;
-    fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle>;
-    fn group_first_with(&mut self, kind: UnitKinds, world: &World) -> Option<UnitHandle>;
-    fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool;
     /// Whether all of it can enter a forest.
     fn group_enters_forest(&mut self, world: &World) -> bool;
     fn group_center(&mut self, world: &World) -> [f32; 2];
@@ -91,57 +86,19 @@ pub trait OrderHost: SelectHost {
 
     // a unit
     fn world_unit(&mut self, id: i32, world: &World) -> Option<UnitHandle>;
-    fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle>;
-    /// The unit's player. A unit without one counts as Gaia's.
-    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId;
-    /// The unit as a complex unit (none for a tree or another plain resource).
-    fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle>;
-    /// Whether it stands on the map.
-    fn on_tile(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn unit_tile_x(&mut self, unit: UnitHandle, world: &World) -> i32;
-    fn unit_tile_y(&mut self, unit: UnitHandle, world: &World) -> i32;
-    fn hit_points(&mut self, unit: UnitHandle, world: &World) -> i64;
-    fn max_hit_points(&mut self, unit: UnitHandle, world: &World) -> i64;
-    fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn is_animal_on_map(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn is_disabled(&mut self, unit: UnitHandle, world: &World) -> bool;
     /// Disabled by a protection (it can still be clicked).
     fn is_protected(&mut self, unit: UnitHandle, world: &World) -> bool;
-    /// Whether the unit's complex unit is built.
-    fn is_built(&mut self, unit: UnitHandle, world: &World) -> bool;
-    /// [`Self::is_built`] for a unit that is itself the complex unit.
-    fn is_complex_built(&mut self, unit: UnitHandle, world: &World) -> bool;
     /// Whether the current player sees it now.
     fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileHandle>;
-    /// Its complex unit's place on the ground.
-    fn location(&mut self, unit: UnitHandle, world: &World) -> [f32; 2];
-    fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, world: &World) -> bool;
-    /// Whether the mods let the player's workers gather from it.
-    fn may_gather(&mut self, _target: UnitHandle, _world: &World) -> bool {
-        true
-    }
-    fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool;
-    /// The id of the farm's drop site when it has exactly one.
-    fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32>;
 
     // a unit's class
-    fn class(&mut self, unit: UnitHandle, world: &World) -> Option<UnitClassHandle>;
-    fn unit_type(&mut self, unit: UnitHandle, world: &World) -> ClassId;
-    fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory>;
-    fn family(&mut self, unit: UnitHandle, world: &World) -> FamilyId;
-    fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn can_rally(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn is_tower(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn is_tree(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn is_land_building(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn is_drop_site(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn is_transport(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn is_air_base(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn is_medic(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn is_targetable(&mut self, unit: UnitHandle, world: &World) -> bool;
 
     // the map

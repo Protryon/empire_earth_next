@@ -294,13 +294,14 @@ pub(crate) fn sbt_send_unload(rec: &FormCallHead, sim_world: &ee_sim::World) {
     send(M::UnloadTransport, &[id_of(first, sim_world), V::integer(x.into()), V::integer(y.into())]);
 }
 pub(crate) fn send_research(unit: u32, technology: TechnologyId, shift: bool) {
-    let values = [V::integer(unit as i64), V::integer(technology.raw().into()), V::integer(shift as i64)];
-    send(M::ResearchTechnology, &values);
+    send_command(ee_sim::controls::Command::research(unit, technology.raw(), shift));
 }
 pub(crate) fn send_remove_research(unit: u32, technology: TechnologyId, shift: bool) {
-    let values =
-        [V::integer(unit as i64), V::integer(technology.raw().into()), V::integer(0), V::integer(shift as i64)];
-    send(M::RemoveTechnology, &values);
+    send_command(ee_sim::controls::Command::cancel(unit, technology.raw(), false, shift));
+}
+
+fn send_command(cmd: ee_sim::controls::Command) {
+    es_direct::send_local(crate::gamecpp::mrecord::action_record(cmd.kind, &cmd.values));
 }
 /// `gUnitClassTable[index]`.
 pub(crate) fn sbt_class(rec: &FormCallHead, class: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {

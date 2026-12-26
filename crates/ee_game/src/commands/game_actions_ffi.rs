@@ -8,12 +8,9 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
-use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
-use ee_sim::ids::{
-    CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
-};
-use ee_sim::ids::{ClassId, FamilyId};
+use ee_sim::ids::ClassId;
+use ee_sim::ids::{CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitHandle};
 use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
@@ -176,7 +173,71 @@ impl SelectHost for CommandContext<'_> {
     }
 }
 
+struct TargetQueries<'a, 'b>(&'a mut CommandContext<'b>);
+impl ee_sim::controls::TargetHost for TargetQueries<'_, '_> {
+    fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, world: &World) -> bool {
+        self.0.owner.is_some()
+            && records::with_unit_in(
+                target,
+                |unit| {
+                    let units = (Some(worker), Some(target));
+                    let tile = unit.rts.tile_or_far().map(i64::from).into();
+                    ee_sim::units::eu_body::gather_class_in(world, units, tile, (false, false)).is_some()
+                },
+                world,
+            )
+    }
+    fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
+        use ee_sim::units::uu_fill::game::unit_can_heal;
+        self.0.owner.is_some_and(|owner| unit_can_heal(owner, healer, patient, world) != 0)
+    }
+    fn first_selected(&mut self, world: &World) -> Option<UnitHandle> {
+        self.0.first_selected(world)
+    }
+    fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool {
+        selected_group(world).is_some_and(|group| group_obj::contains(world, group, unit))
+    }
+    fn group_count_of(&mut self, category: EEUnitCategory, world: &World) -> usize {
+        self.0.group_count_of(category, world)
+    }
+    fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle> {
+        group_obj::find_unit_of_category(world, selected_group(world)?, category)
+    }
+    fn group_first_with(&mut self, kind: UnitKinds, world: &World) -> Option<UnitHandle> {
+        group_obj::first_of_kinds(world, selected_group(world)?, kind)
+    }
+    fn group_size(&mut self, world: &World) -> usize {
+        self.0.group_size(world)
+    }
+    fn is_enemy(&mut self, player: PlayerId, world: &World) -> bool {
+        let enemies = current_player(world).map(|current| current.player().saved.enemies);
+        enemies.is_some_and(|enemies| enemies.get(player.index()).is_some_and(|&enemy| enemy != 0))
+    }
+    fn may_gather(&mut self, target: UnitHandle, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, target)
+    }
+    fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
+        match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
+            [site] => Some(records::with_unit(site, |unit| unit.rts.unit_id, world)),
+            _ => None,
+        }
+    }
+    fn unit_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
+        self.0.unit_id(unit, world)
+    }
+    fn valid_tile(&mut self, at: [i32; 2], world: &World) -> bool {
+        self.0.valid_tile(at, world)
+    }
+    fn world_unit(&mut self, id: i32, world: &World) -> Option<UnitHandle> {
+        self.0.world_unit(id, world)
+    }
+}
+
 impl OrderHost for CommandContext<'_> {
+    fn targeting(&mut self) -> impl ee_sim::controls::TargetHost + '_ {
+        TargetQueries(self)
+    }
+
     fn send(&mut self, message: NetMessage) {
         if let Some(given) = &mut self.given {
             given.messages.push(message);
@@ -212,10 +273,6 @@ impl OrderHost for CommandContext<'_> {
     fn player_id(&mut self, world: &World) -> Option<PlayerId> {
         current_player(world).map(|p| p.player_id())
     }
-    fn is_enemy(&mut self, player: PlayerId, world: &World) -> bool {
-        let enemies = current_player(world).map(|current| current.player().saved.enemies);
-        enemies.is_some_and(|enemies| enemies.get(player.index()).is_some_and(|&enemy| enemy != 0))
-    }
 
     fn group_size(&mut self, world: &World) -> usize {
         selected_group(world).map_or(0, |group| group_obj::len(world, group))
@@ -231,15 +288,6 @@ impl OrderHost for CommandContext<'_> {
     }
     fn group_type_count(&mut self, unit_type: ClassId, world: &World) -> i64 {
         selected_group(world).map_or(0, |group| group_obj::unit_type_count(world, group, unit_type))
-    }
-    fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle> {
-        group_obj::find_unit_of_category(world, selected_group(world)?, category)
-    }
-    fn group_first_with(&mut self, kind: UnitKinds, world: &World) -> Option<UnitHandle> {
-        group_obj::first_of_kinds(world, selected_group(world)?, kind)
-    }
-    fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool {
-        selected_group(world).is_some_and(|group| group_obj::contains(world, group, unit))
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
         selected_group(world)
@@ -265,36 +313,6 @@ impl OrderHost for CommandContext<'_> {
     fn world_unit(&mut self, id: i32, world: &World) -> Option<UnitHandle> {
         map::unit_by_id(id as u32, world)
     }
-    fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle> {
-        Some(unit_view(unit, world)?.player()?.key())
-    }
-    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId {
-        unit_view(unit, world).and_then(|unit| unit.player()).map_or(PlayerId::GAIA, |owner| owner.player_id())
-    }
-    fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
-        unit_view(unit, world)?.complex_key()
-    }
-    fn on_tile(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.has_tile_node())
-    }
-    fn unit_tile_x(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        unit_view(unit, world).map_or(0, |unit| unit.tile_or_far().0 as i32)
-    }
-    fn unit_tile_y(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        unit_view(unit, world).map_or(0, |unit| unit.tile_or_far().1 as i32)
-    }
-    fn hit_points(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        unit_view(unit, world).map_or(0, |unit| unit.hit_points())
-    }
-    fn max_hit_points(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        unit_view(unit, world).and_then(|unit| unit.stats()).map_or(0, |stats| stats.max_hit_points())
-    }
-    fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.resource_type() != ResourceType::NONE)
-    }
-    fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        unit_view(unit, world).map_or(0, |unit| unit.resource_amount())
-    }
     fn is_animal_on_map(&mut self, unit: UnitHandle, world: &World) -> bool {
         self.owner.is_some() && ee_sim::cp::herd_world::game::is_animal_on_map_in(world, unit, false)
     }
@@ -303,12 +321,6 @@ impl OrderHost for CommandContext<'_> {
     }
     fn is_protected(&mut self, unit: UnitHandle, world: &World) -> bool {
         complex_view(unit, world).is_some_and(|unit| unit.complex_fields().is_in_a_spell())
-    }
-    fn is_built(&mut self, unit: UnitHandle, world: &World) -> bool {
-        complex_view(unit, world).is_some_and(|unit| unit.is_built())
-    }
-    fn is_complex_built(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.is_built())
     }
     fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = records::current_player_in(world);
@@ -321,54 +333,7 @@ impl OrderHost for CommandContext<'_> {
     fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileHandle> {
         unit_view(unit, world)?.tile()?.as_tile().key()
     }
-    fn location(&mut self, unit: UnitHandle, world: &World) -> [f32; 2] {
-        let [x, y, _] = complex_view(unit, world).map_or([0.0; 3], |unit| unit.location());
-        [x, y]
-    }
-    fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, world: &World) -> bool {
-        self.owner.is_some()
-            && records::with_unit_in(
-                target,
-                |unit| {
-                    let units = (Some(worker), Some(target));
-                    let tile = unit.rts.tile_or_far().map(i64::from).into();
-                    ee_sim::units::eu_body::gather_class_in(world, units, tile, (false, false)).is_some()
-                },
-                world,
-            )
-    }
-    fn may_gather(&mut self, target: UnitHandle, world: &World) -> bool {
-        crate::mods::presentation::gathers(world, target)
-    }
-    fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
-        use ee_sim::units::uu_fill::game::unit_can_heal;
-        self.owner.is_some_and(|owner| unit_can_heal(owner, healer, patient, world) != 0)
-    }
-    fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
-        match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
-            [site] => Some(records::with_unit(site, |unit| unit.rts.unit_id, world)),
-            _ => None,
-        }
-    }
 
-    fn class(&mut self, unit: UnitHandle, world: &World) -> Option<UnitClassHandle> {
-        class_view(unit, world).map(|class| class.handle())
-    }
-    fn unit_type(&mut self, unit: UnitHandle, world: &World) -> ClassId {
-        class_view(unit, world).map(|class| class.unit_type()).unwrap_or_default()
-    }
-    fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory> {
-        class_view(unit, world).map(|class| class.category())
-    }
-    fn family(&mut self, unit: UnitHandle, world: &World) -> FamilyId {
-        class_view(unit, world).map(|class| class.family()).unwrap_or_default()
-    }
-    fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.is_animal())
-    }
-    fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.air_traffic_type != 0)
-    }
     fn can_rally(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.can_set_rally_point)
     }
@@ -377,21 +342,6 @@ impl OrderHost for CommandContext<'_> {
     }
     fn is_tree(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.is_tree)
-    }
-    fn is_land_building(&mut self, unit: UnitHandle, world: &World) -> bool {
-        class_view(unit, world).is_some_and(|class| ee_sim::units::cls_dispatch::is_land_building(class.category()))
-    }
-    fn is_drop_site(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.is_drop_site())
-    }
-    fn is_transport(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.is_transport())
-    }
-    fn is_air_base(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.is_air_base())
-    }
-    fn is_medic(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.is_medic)
     }
     fn is_targetable(&mut self, unit: UnitHandle, world: &World) -> bool {
         self.owner.is_some() && of_class(unit, world, ee_sim::units::uu_reads::targetable_class)
