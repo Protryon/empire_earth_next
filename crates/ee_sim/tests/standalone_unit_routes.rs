@@ -180,6 +180,7 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"LookForEnemies",
         b"RepairBuilding",
         b"WaitForTransport",
+        b"GetContainerProgress",
         b"ResourcesRotting",
         b"ResourcesDepleting",
     ] {
@@ -1571,6 +1572,12 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
             let command =
                 script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"WaitForTransport"));
             w.units_mut().get_mut(first).unwrap().complex.command = Some(command.unwrap());
+            let progress =
+                script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"GetContainerProgress"))
+                    .unwrap();
+            let passenger = &mut w.units_mut().get_mut(second).unwrap().complex;
+            passenger.is_citizen = true;
+            passenger.command = Some(progress);
             UnitArchive::capture(w).unwrap().encode().unwrap()
         });
         let checksum = source.update(|sim_world| {
@@ -1589,7 +1596,21 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
         // A duplicate would invent an extra hold. Reordering is valid for
         // a fresh installation, but cannot silently rebind a live queue.
         let manifest = [carrier.raw(), 2, other.raw(), saved().raw()].map(u32::to_le_bytes).concat();
-        let at = bytes.windows(manifest.len()).position(|window| window == manifest).unwrap();
+        // Preserve the three distinct IDs but make the unit checking
+        // progress the carrier. Counts alone cannot catch the role swap.
+        let mut swapped = bytes.clone();
+        let copies: Vec<_> = bytes
+            .windows(manifest.len())
+            .enumerate()
+            .filter_map(|(at, window)| (window == manifest).then_some(at))
+            .collect();
+        assert_eq!(copies.len(), 3);
+        for &at in &copies {
+            swapped[at..at + 4].copy_from_slice(&other.raw().to_le_bytes());
+            swapped[at + 8..at + 12].copy_from_slice(&carrier.raw().to_le_bytes());
+        }
+        assert_eq!(UnitArchive::decode(&swapped).unwrap_err(), "container progress requires a passenger");
+        let at = copies[0];
         let mut changed = bytes.clone();
         changed[at + 12..at + 16].copy_from_slice(&other.raw().to_le_bytes());
         assert_eq!(UnitArchive::decode(&changed).unwrap_err(), "invalid boarding participants");
@@ -1597,6 +1618,8 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
         assert!(UnitArchive::decode(&changed).unwrap().restore(&mut dest).is_err());
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
         let keys = [carrier, saved(), other].map(|id| dest.units().id_by_saved(id).unwrap());
+        let progress = dest.units().get(keys[2]).unwrap().complex.command;
+        assert_eq!(script::registered_command(&dest, progress), Some(script::action_id(b"GetContainerProgress")));
         let handles = keys.map(|key| dest.units().key_of(key).unwrap());
         let goals = keys.map(|key| dest.units().get(key).unwrap().complex.goal_state.unwrap());
         for _ in 0..2 {
