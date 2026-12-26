@@ -518,13 +518,17 @@ fn add_enemy_seat(world: &mut World) {
 }
 
 fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldStore {
+    let (mut source, key) = actor();
+    add_enemy_seat(&mut source);
+    configure(&mut source);
+    issue_attack(source, key)
+}
+
+fn issue_attack(mut source: World, key: UnitId) -> ee_sim::world::game_hooks::WorldStore {
     use ee_sim::{
         units::{placement::link_in, sweep_game::UnitSweepHost, unit_sweep::Order},
         world::game_hooks::WorldStore,
     };
-    let (mut source, key) = actor();
-    add_enemy_seat(&mut source);
-    configure(&mut source);
     let attacker = source.units_mut().get_mut(key).unwrap();
     grow_unit_goal_queues(attacker, 1);
     let actor = attacker.key().unwrap();
@@ -689,6 +693,64 @@ fn last_attacker_has_a_separate_hold_and_repeated_restore_never_adds_another() {
         assert!(before.restore(&mut dest).is_err());
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
+}
+
+#[test]
+fn a_full_turn_can_rebind_an_attack_without_charging_the_target_again() {
+    use ee_sim::{
+        units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
+        world::game_hooks::WorldStore,
+    };
+    fn world(roster: &Roster) -> World {
+        let mut world = prepared();
+        world.take_player(owner());
+        roster.install(&mut world).unwrap();
+        world.set_standalone_rate(4, 1.);
+        world.start_offline_projectiles();
+        drop(world.take_outputs());
+        world
+    }
+    let mut source = world(&Roster {
+        seats: vec![Seat::computer(owner(), Default::default()), Seat::human(victim_id().player().unwrap())],
+        teams: Vec::new(),
+    });
+    let shooter = add_actor(&mut source);
+    let game = issue_attack(source, shooter);
+    let save = |store: &WorldStore| {
+        MatchArchive::save(
+            store,
+            &Server::default(),
+            MatchSections { units: MatchUnits::All, ai: false, terrain: false, round: None },
+        )
+    };
+    let target = game.update(|w| {
+        drop(w.take_outputs());
+        let key = w.units().id_by_saved(victim_id()).unwrap();
+        w.units_mut().get_mut(key).unwrap().complex.num_attackers = 0;
+        assert!(UnitArchive::capture(w).is_err());
+        key
+    });
+    let bytes = save(&game).unwrap();
+    game.update(|w| w.units_mut().release_holder(target).unwrap());
+    assert!(save(&game).is_err());
+    game.update(|w| {
+        w.units_mut().add_holder(target).unwrap();
+        w.player_mut(owner()).unwrap().fields.num_attacks = 0;
+    });
+    assert!(save(&game).is_err());
+
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let mut dest = world(&archive.roster);
+    let units = archive.units.unwrap();
+    units.install(&mut dest).unwrap();
+    let victim = dest.units().id_by_saved(victim_id()).unwrap();
+    for _ in 0..2 {
+        units.restore(&mut dest).unwrap();
+        assert_eq!(dest.units().holders(victim), Some(2));
+        assert_eq!(dest.units().get(victim).unwrap().complex.num_attackers, 0);
+        assert_eq!(dest.player(owner()).unwrap().fields.num_attacks, 1);
+    }
+    assert_eq!(save(&WorldStore::new(dest)).unwrap(), bytes);
 }
 
 #[test]
@@ -1497,6 +1559,42 @@ fn loaded_fortress() -> (World, [UnitId; 3]) {
 }
 
 #[test]
+fn spell_departures_keep_one_off_map_hold_without_a_carrier() {
+    use ee_sim::units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo};
+    for reason in [3, 4] {
+        let (mut w, key) = actor();
+        let unit = ImageLink::to(w.units().key_of(key));
+        let record = EeUnitsOffMapInfo { location: [4, 8], unit, time: 92, reason };
+        w.player_mut(owner()).unwrap().lists.get_or_insert_with(Default::default).off_map.push(record);
+        assert!(UnitArchive::capture(&w).is_err());
+        w.units_mut().add_holder(key).unwrap();
+        let bytes = UnitArchive::capture(&w).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut dest = prepared();
+        archive.install(&mut dest).unwrap();
+        let actor = dest.units().id_by_saved(saved()).unwrap();
+        for _ in 0..2 {
+            archive.restore(&mut dest).unwrap();
+            let rows = &dest.player(owner()).unwrap().lists.as_ref().unwrap().off_map;
+            assert_eq!(rows.len(), 1);
+            assert_eq!((rows[0].location, rows[0].time, rows[0].reason), ([4, 8], 92, reason));
+            assert_eq!(rows[0].unit.live(), dest.units().key_of(actor));
+            assert_eq!(dest.units().holders(actor), Some(2));
+            assert!(dest.units().get(actor).unwrap().complex.container.is_none());
+            assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        }
+        w.units_mut().get_mut(key).unwrap().rts.tile_xy = Some([4, 8]);
+        assert!(UnitArchive::capture(&w).is_err());
+        w.units_mut().get_mut(key).unwrap().rts.tile_xy = None;
+        w.player_mut(owner()).unwrap().lists.as_mut().unwrap().off_map[0].reason = 1;
+        assert!(UnitArchive::capture(&w).is_err());
+    }
+    let (mut w, _) = loaded_fortress();
+    w.player_mut(owner()).unwrap().lists.as_mut().unwrap().off_map[0].reason = 3;
+    assert!(UnitArchive::capture(&w).is_err());
+}
+
+#[test]
 fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
     use ee_sim::{
         units::{cu_body::game::Game, cu_cargo::release_cargo},
@@ -1991,6 +2089,47 @@ fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() 
         assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
         source.units_mut().get_mut(key).unwrap().complex.rotting_away_time = time + 1;
         assert!(UnitArchive::capture(&source).is_err());
+    }
+}
+
+#[test]
+fn special_attack_survives_independently_of_group_and_disable_reason() {
+    use ee_sim::ids::CalamityId;
+
+    for reason in [None, Some(CalamityId::new(u16::MAX))] {
+        let (mut source, key) = actor();
+        let write = |world: &World| UnitArchive::capture(world).unwrap().encode().unwrap();
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.disabled_reason = reason;
+        cx.is_disabled = reason.is_some();
+        // Keep a status record even with both options clear.
+        cx.experience = 7;
+        let before = write(&source);
+        source.units_mut().get_mut(key).unwrap().complex.is_special_attack = true;
+        let bytes = write(&source);
+        assert_eq!(before.len(), bytes.len());
+        let changes: Vec<_> = bytes
+            .iter()
+            .zip(&before)
+            .enumerate()
+            .filter_map(|(i, (new, old))| (new != old).then_some((i, new ^ old)))
+            .collect();
+        assert_eq!(changes.len(), 1);
+        let (offset, bit) = changes[0];
+        assert_eq!(bit, 0x80);
+        let mut bad = bytes.clone();
+        bad[offset] |= 0x40;
+        assert!(UnitArchive::decode(&bad).is_err());
+
+        let mut dest = prepared();
+        UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+        let restored = &dest.units().get_by_saved(saved()).unwrap().complex;
+        assert!(restored.is_special_attack);
+        assert_eq!(restored.disabled_reason, reason);
+        assert_eq!(write(&dest), bytes);
+        UnitArchive::decode(&before).unwrap().restore(&mut dest).unwrap();
+        assert!(!dest.units().get_by_saved(saved()).unwrap().complex.is_special_attack);
+        assert_eq!(write(&dest), before);
     }
 }
 

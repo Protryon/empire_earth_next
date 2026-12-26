@@ -136,6 +136,7 @@ impl UnitArchive {
 
         // All recoverable errors precede publication. Each new node links
         // directly to the previous allocation, even if IDs are unordered.
+        let mut dying = Vec::new();
         let mut previous = None;
         for (id, row, stats, command) in plan {
             let b = &row.binding;
@@ -153,6 +154,10 @@ impl UnitArchive {
             models.apply(id, &mut u);
             let units = world.units_mut();
             let (key, _) = units.insert(u, false);
+            // Retired attackers are deliberately absent from the live ID index.
+            if row.dying {
+                dying.push(key);
+            }
             let handle = units.key_of(key).expect("a new unit has a handle");
             if complex {
                 units.get_mut(key).unwrap().unit.complex_unit = Some(key);
@@ -216,11 +221,8 @@ impl UnitArchive {
         }
         // Pool and holder restoration can reset an entry to Live.
         // Apply saved death state only after rebuilding those links.
-        for (&id, row) in &self.rows {
-            if row.dying {
-                let key = world.units().id_by_saved(id).ok_or("missing dying unit")?;
-                world.units_mut().mark_dying(key);
-            }
+        for key in dying {
+            world.units_mut().mark_dying(key);
         }
         self.publish_units(world);
         if !self.activity.is_empty() {

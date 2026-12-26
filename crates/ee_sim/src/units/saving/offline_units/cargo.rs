@@ -1,11 +1,15 @@
 //! A carrier retains each passenger, and each passenger retains its carrier.
 //! The player's off-map list independently retains the passenger. Neither
 //! list can be reconstructed by sorting the other. Preserve both orders.
+//! Time warp and teleport need only the player's off-map reference.
 use super::{Row, UnitArchive};
 use crate::{
     ids::{PlayerId, SavedUnitId},
-    units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo},
-    world::unit::UnitsById,
+    units::{
+        obj_fields::ImageLink,
+        player_lists::{EeUnitsOffMapInfo, SpellDeparture},
+    },
+    world::{unit::UnitsById, unit_fields::EeUnitsRtsUnitFields},
     World,
 };
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
@@ -160,17 +164,29 @@ impl Cargo {
         if remaining != 0 {
             return Err("cyclic cargo links");
         }
-        if archive.placement.as_ref().is_some_and(|grid| grid.contains_tiled(&passengers)) {
-            return Err("passenger on terrain");
-        }
         let mut last = None;
+        let mut departed = BTreeSet::new();
         for rec in &self.away {
-            let seat = rec.unit.player().ok_or("invalid passenger owner")?.raw();
-            if !passengers.remove(&rec.unit) || last.is_some_and(|prev| prev > seat) || !matches!(rec.reason, 1 | 5 | 6)
-            {
+            let seat = rec.unit.player().ok_or("invalid off-map owner")?.raw();
+            if last.is_some_and(|prev| prev > seat) || !departed.insert(rec.unit) {
+                return Err("invalid off-map order");
+            }
+            if SpellDeparture::from_record(rec.reason).is_some() {
+                if passengers.contains(&rec.unit)
+                    || !complex(rec.unit)
+                    || archive.rows[&rec.unit].tile != [EeUnitsRtsUnitFields::OFF_MAP; 2]
+                    || archive.rows[&rec.unit].is_ghost()
+                {
+                    return Err("invalid spell departure");
+                }
+            } else if !passengers.contains(&rec.unit) || !matches!(rec.reason, 1 | 5 | 6) {
                 return Err("invalid off-map passenger");
             }
             last = Some(seat);
+        }
+        passengers.extend(departed);
+        if archive.placement.as_ref().is_some_and(|grid| grid.contains_tiled(&passengers)) {
+            return Err("off-map unit on terrain");
         }
         Ok(())
     }
@@ -271,7 +287,7 @@ impl Cargo {
     pub fn read(f: &mut MemoryBuffer, rows: usize) -> ee_base::fs::Result<Self> {
         let mut saved = Self::default();
         let count = f.read_u32()? as usize;
-        if count == 0 || count > rows {
+        if count > rows {
             return Err(Error::Failed);
         }
         let mut remaining = rows;
@@ -297,7 +313,8 @@ impl Cargo {
             saved.holds.insert(unit, Hold { capacity, room, garrison_capacity, count, population, passengers });
         }
         let n = f.read_u32()? as usize;
-        if n > rows - remaining {
+        // A spell can be the only departure, with no carrier records.
+        if n > rows || (count == 0 && n == 0) {
             return Err(Error::Failed);
         }
         for _ in 0..n {

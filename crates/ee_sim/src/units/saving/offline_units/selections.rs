@@ -202,6 +202,14 @@ impl Selections {
     pub fn has_orders(&self) -> bool {
         self.0.values().any(|s| s.slots.len() > SLOTS)
     }
+    pub fn gather_targets(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
+        self.0
+            .values()
+            .flat_map(|selection| &selection.slots)
+            .filter_map(|slot| slot.order.as_ref())
+            .flat_map(GroupOrder::gather_targets)
+    }
+
     pub fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
         self.0.values().flat_map(|s| {
             s.slots.iter().filter_map(|slot| Some((*slot.members.first()?, slot.order.as_ref()?.attack()?)))

@@ -1365,6 +1365,11 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
 
 #[test]
 fn a_victim_can_retain_its_dead_attacker_after_removal() {
+    check_dead_attacker(false);
+    check_dead_attacker(true);
+}
+
+fn check_dead_attacker(dying: bool) {
     use ee_sim::{
         unit_ids::EEUnitActionID::kActionDead,
         units::{ffi::UnitLookup, pm, script},
@@ -1402,8 +1407,16 @@ fn a_victim_can_retain_its_dead_attacker_after_removal() {
     // A fresh arena cannot register a lookup-only ID. Mark the saved
     // row retired as the native loader would after removing the unit.
     let retired = |world: &World| {
-        let mut bytes = b"EEUX".to_vec();
+        let mut bytes = Vec::new();
+        if dying {
+            bytes.extend(b"EUDY");
+        }
+        bytes.extend(b"EEUX");
         bytes.extend(UnitArchive::capture(world).unwrap().encode().unwrap());
+        if dying {
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend(saved.raw().to_le_bytes());
+        }
         bytes.extend(1u32.to_le_bytes());
         bytes.extend(saved.raw().to_le_bytes());
         bytes
@@ -1412,7 +1425,10 @@ fn a_victim_can_retain_its_dead_attacker_after_removal() {
     source.units_mut().get_mut(victim).unwrap().complex.last_attacker = Some(soldier);
     source.units_mut().add_holder(soldier);
     source.units_mut().get_mut(soldier).unwrap().complex.is_commandable = true;
-    assert_eq!(UnitArchive::decode(&retired(&source)).err(), Some("invalid retired unit class"));
+    assert_eq!(
+        UnitArchive::decode(&retired(&source)).err(),
+        Some(if dying { "invalid dying unit" } else { "invalid retired unit class" })
+    );
     source.units_mut().get_mut(soldier).unwrap().complex.is_commandable = false;
     let bytes = retired(&source);
     let archive = UnitArchive::decode(&bytes).unwrap();
@@ -1428,6 +1444,8 @@ fn a_victim_can_retain_its_dead_attacker_after_removal() {
     let victim = SavedUnitId::from_parts(seat(), 2);
     let dead = target.units().get_by_saved(victim).unwrap().complex.last_attacker.unwrap();
     let unit = target.units().get(dead).unwrap();
+    use ee_sim::world::UnitLife;
+    assert_eq!(target.units().life(dead), Some(if dying { UnitLife::Dying } else { UnitLife::Live }));
     assert_eq!(unit.rts.unit_id, saved.raw());
     assert!(unit.rts.is_queued_for_delete && !unit.rts.is_valid);
     assert_eq!(script::registered_command(&target, unit.complex.command), Some(kActionDead));

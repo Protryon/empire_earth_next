@@ -37,7 +37,7 @@ mod construction;
 mod gather;
 mod manifest;
 mod queued;
-use queued::QueuedGoals;
+use queued::{CountScope, QueuedGoals};
 mod resources;
 use resources::Resources;
 
@@ -616,11 +616,16 @@ impl UnitArchive {
                 *count = count.checked_sub(1).ok_or("missing tile reference")?;
             }
         }
-        queued.check_counts(world, ids, &selections, extra, &mut rows, player.is_none())?;
+        let scope = match (player, links) {
+            (Some(_), _) => CountScope::Player,
+            (None, TurnLinks::Standalone) => CountScope::Units,
+            (None, _) => CountScope::Turn,
+        };
+        queued.check_counts(world, ids, &selections, extra, &mut rows, scope)?;
         let past_attacks = attack_history::History::capture(
             world,
             queued.attacks().chain(selections.attacks()),
-            player.is_none() && !matches!(links, TurnLinks::Standalone),
+            scope == CountScope::Turn,
         )?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self {
@@ -697,7 +702,7 @@ impl UnitArchive {
             }
             row.resources.validate(self, id)?;
             let b = &row.binding;
-            if row.dying && (!row.valid || row.idle.is_none() || !b.registered || row.is_ghost()) {
+            if row.dying && !row.can_be_dying() {
                 return Err("invalid dying unit");
             }
             if b.stored && (!b.registered || !b.indexed) {
@@ -734,9 +739,7 @@ impl UnitArchive {
             {
                 return Err("unfinished worker path request");
             }
-            if row.idle.as_ref().and_then(|cx| cx.worker.as_deref()).is_some_and(|movement| {
-                b.class.as_ref().is_none_or(|class| !movement.accepts_class(class.kind, class.category))
-            }) {
+            if !row.valid_movement_class() {
                 return Err("wrong movement class");
             }
             if row.idle.is_some() && b.class.is_none() {
@@ -808,7 +811,11 @@ impl UnitArchive {
     pub(super) fn restore_with_images(&self, world: &mut World, images: &[SavedUnitId]) -> Result<(), &'static str> {
         self.validate_ghosts(images.iter().copied())?;
         let ids = UnitsById::read(world);
-        let links = if self.past_attacks.seats().next().is_some() {
+        // A repeated restore sees both the orders and their historical
+        // counters, even when no player has any past attacks.
+        let links = if self.past_attacks.seats().next().is_some()
+            || self.rows.values().filter_map(|row| row.idle.as_ref()).any(|cx| cx.status.has_prior_attackers())
+        {
             TurnLinks::BeforeRestore(self)
         } else {
             TurnLinks::Standalone
@@ -919,12 +926,6 @@ impl UnitArchive {
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
-    // A hunted animal remains a complex unit after the gatherers exhaust
-    // its food. A worker can still hold it until the load reaches storage.
-    fn spent_food(&self) -> bool {
-        self.hit_points <= 0 && self.amount == 0 && ResourceType::from_saved(self.resource) == ResourceType::FOOD
-    }
-
     fn is_ghost(&self) -> bool {
         self.retired || self.idle.as_ref().is_some_and(|idle| idle.status.ghost)
     }
