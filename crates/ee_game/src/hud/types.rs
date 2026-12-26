@@ -2,6 +2,8 @@
 //! displays. Both event loops route these values to the same controls.
 use ee_data::formation::FormationKind;
 
+pub(crate) mod bindings;
+
 /// The three states of the clock label on form 11.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ClockMode {

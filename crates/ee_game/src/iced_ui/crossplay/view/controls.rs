@@ -1,6 +1,6 @@
 //! Route game-window input through the same camera, selection and command
 //! handlers used by the canvas. The Iced HUD gets first use of its panels.
-use super::{Dialog, Input, Intent, Message, View};
+use super::{Dialog, Message, View};
 use ee_iced::Overlay;
 use ee_play::game::{Game, Modifiers};
 use iced_core::{
@@ -107,7 +107,15 @@ fn arrow(key: &Key) -> Option<usize> {
 fn command_key(key: &Key) -> Option<String> {
     Some(match key {
         Key::Named(Named::Tab) => "Tab".to_owned(),
+        Key::Named(Named::F2) => "F2".to_owned(),
+        Key::Named(Named::F3) => "F3".to_owned(),
         Key::Named(Named::F5) => "F5".to_owned(),
+        Key::Named(Named::F10) => "F10".to_owned(),
+        Key::Named(Named::Escape) => "Escape".to_owned(),
+        Key::Named(Named::Delete) => "Delete".to_owned(),
+        Key::Named(Named::Backspace) => "Backspace".to_owned(),
+        Key::Named(Named::PageUp) => "PageUp".to_owned(),
+        Key::Named(Named::Enter) => "Enter".to_owned(),
         Key::Named(Named::F11) => "F11".to_owned(),
         Key::Named(Named::Home) => "Home".to_owned(),
         Key::Named(Named::Space) => "Space".to_owned(),
@@ -128,6 +136,16 @@ fn command_key(key: &Key) -> Option<String> {
 }
 
 impl View {
+    fn game_key(&mut self, key: &Key, released: bool) {
+        let mut events = Vec::new();
+        if let (Some(game), Some(code)) = (&mut self.game, command_key(key)) {
+            self.hud.key(game, &code, self.controls.mods(), self.controls.modifiers.alt(), released, true, &mut events);
+        }
+        for intent in events {
+            self.intent(intent);
+        }
+    }
+
     fn key(&mut self, key: &Key, repeat: bool) -> bool {
         if self.match_forms.active.is_some() && self.dialog.is_none() {
             if matches!(key, Key::Named(Named::Escape)) && !repeat {
@@ -152,12 +170,8 @@ impl View {
                 self.composing = false;
             } else if self.menu {
                 self.menu = false;
-            } else if let Some(game) = &mut self.game {
-                if game.drag.is_some() || !game.intent.is_empty() {
-                    game.cancel();
-                } else if !self.hud.close_panel() {
-                    self.intent(Intent::Menu);
-                }
+            } else {
+                self.game_key(key, false);
             }
             return false;
         }
@@ -179,30 +193,13 @@ impl View {
             }
             return true;
         }
-        if let Key::Named(Named::F3) = key {
-            if !repeat {
-                self.send(Input::Pause(!self.paused));
-            }
-            return false;
-        }
         if self.menu {
             return true;
         }
         if let Some(i) = arrow(key) {
             self.controls.arrows[i] = true;
         } else if !repeat {
-            match key {
-                Key::Named(Named::F10) => self.intent(Intent::Menu),
-                Key::Named(Named::Delete) => self.intent(Intent::Disband),
-                Key::Named(Named::Enter) => self.intent(Intent::Chat),
-                _ => {
-                    if let (Some(game), Some(code)) = (&mut self.game, command_key(key)) {
-                        if !self.hud.shortcut(&code) {
-                            game.key(&code, self.controls.mods(), self.controls.modifiers.alt());
-                        }
-                    }
-                }
-            }
+            self.game_key(key, false);
         }
         false
     }
@@ -239,6 +236,14 @@ impl View {
                     self.controls.modifiers = *modifiers;
                     if let Some(i) = arrow(key) {
                         self.controls.arrows[i] = false;
+                    } else if !self.ended
+                        && !self.menu
+                        && !self.composing
+                        && !self.reading
+                        && self.dialog.is_none()
+                        && self.match_forms.active.is_none()
+                    {
+                        self.game_key(key, true);
                     }
                     true
                 }
@@ -250,7 +255,11 @@ impl View {
                         && self.match_forms.active.is_none()
                         && self.dialog.is_none() =>
                 {
-                    self.game.as_mut().is_some_and(|game| self.controls.mouse(game, point, e))
+                    let over_hud = self.game.as_mut().is_some_and(|game| self.controls.mouse(game, point, e));
+                    if !over_hud && matches!(e, mouse::Event::ButtonPressed(_)) {
+                        self.hud.close_panel();
+                    }
+                    over_hud
                 }
                 _ => true,
             };

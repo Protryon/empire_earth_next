@@ -38,7 +38,6 @@ enum Dialog {
     Confirm(OptionsEvent),
     MatchQuestion,
     Notice,
-    Disband,
 }
 
 pub(in crate::iced_ui) struct View {
@@ -113,7 +112,7 @@ impl View {
     }
 
     fn prompt(&mut self, dialog: Dialog, message: String) {
-        let confirm = matches!(dialog, Dialog::Confirm(_) | Dialog::Disband | Dialog::MatchQuestion);
+        let confirm = matches!(dialog, Dialog::Confirm(_) | Dialog::MatchQuestion);
         let mode = if confirm {
             modal::DialogMode::Question
         } else if matches!(dialog, Dialog::Loading) {
@@ -137,11 +136,6 @@ impl View {
             Some(Dialog::Loading | Dialog::Result) => self.session.exit(),
             Some(Dialog::MatchQuestion) => self.match_forms.answer(yes),
             Some(Dialog::Confirm(event)) if yes => self.options(event),
-            Some(Dialog::Disband) if yes => {
-                if let Some(game) = &mut self.game {
-                    game.action("disband", 0, Default::default());
-                }
-            }
             _ => {}
         }
     }
@@ -179,7 +173,8 @@ impl View {
                 self.menu = true;
                 self.pause.set_texts(pause_text(self.paused));
             }
-            Intent::Disband => self.prompt(Dialog::Disband, "Disband selected units?".into()),
+            Intent::Pause => self.send(Input::Pause(!self.paused)),
+            Intent::QuickSave | Intent::QuickLoad | Intent::AutoLoad => {}
             Intent::Messages => {
                 self.log.set_texts(self.hud.previous_messages(text));
                 self.reading = true;

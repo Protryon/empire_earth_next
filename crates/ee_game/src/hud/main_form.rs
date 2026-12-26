@@ -11,8 +11,8 @@
 //! label methods show it.
 
 use crate::hud::main_game::*;
-use crate::hud::main_group::Behavior;
 use crate::hud::resource::Resource;
+use crate::hud::types::bindings;
 use crate::iced_ui::hud::{Background, Control};
 use crate::input::camera::*;
 use crate::input::hot_keys::*;
@@ -781,6 +781,11 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         ScreenEvent::Shortcut(Shortcut::units(t, workers, military, all))
     };
     let game = ScreenEvent::Game;
+    let register = |b: &bindings::Binding| {
+        let mut events = [None; 4];
+        events[if b.release { 2 } else { 0 }] = Some(game(b.event));
+        key(b.key, b.modifiers[0], b.modifiers[1], events, b.always)
+    };
     use KeyCode::{Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9};
     const DIGITS: [KeyCode; 10] = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, Digit0];
     let mut out = Vec::new();
@@ -798,15 +803,12 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         out.push(press(digit, Some(KeyCode::Control), group(GroupAction::Create)));
         out.push(press(digit, Some(KeyCode::Alt), add));
     }
-    out.push(press(KeyCode::S, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Scout))));
-    out.push(press(KeyCode::D, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::StandGround))));
-    out.push(press(KeyCode::G, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Guard))));
-    out.push(press(KeyCode::A, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Aggressive))));
+    out.extend(bindings::BEHAVIORS.iter().map(register));
     let aircraft = ee_hud::shortcuts::AIRCRAFT_KEYS;
     for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
         out.push(press(k, None, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
-    out.push(key(KeyCode::Prior, None, None, [Some(game(MainGameEvent::PreviousMessages)), None, None, None], true));
+    out.extend(bindings::HISTORY.iter().map(register));
     for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
         out.push(press(k, Some(KeyCode::Shift), ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
@@ -821,16 +823,7 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         [Some(game(MainGameEvent::Shift(true))), None, Some(game(MainGameEvent::Shift(false))), None],
         true,
     ));
-    out.push(press(KeyCode::Delete, None, game(MainGameEvent::Kill { all: false })));
-    out.push(press(KeyCode::Delete, Some(KeyCode::Shift), game(MainGameEvent::Kill { all: true })));
-    // New: Backspace deletes too (a Mac keyboard's "delete" key is Backspace; it has no forward Delete key)
-    out.push(press(KeyCode::Back, None, game(MainGameEvent::Kill { all: false })));
-    out.push(press(KeyCode::Back, Some(KeyCode::Shift), game(MainGameEvent::Kill { all: true })));
-    out.push(press(KeyCode::Add, None, game(MainGameEvent::Speed { faster: true })));
-    out.push(press(KeyCode::Subtract, None, game(MainGameEvent::Speed { faster: false })));
-    out.push(press(KeyCode::Escape, None, game(MainGameEvent::Escape)));
-    out.push(press(KeyCode::Return, None, game(MainGameEvent::Chat)));
-    out.push(press(KeyCode::NumpadEnter, None, game(MainGameEvent::Chat)));
+    out.extend(bindings::ORDERS.iter().map(register));
     out.push(held(KeyCode::RBracket, CameraEvent::Zoom { out: false }));
     out.push(held(KeyCode::LBracket, CameraEvent::Zoom { out: true }));
     out.push(press(KeyCode::Comma, None, select(None, false, true, false)));
@@ -844,12 +837,12 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
             .map(|event| event.map(ScreenEvent::Camera)),
         true,
     ));
-    out.push(press(KeyCode::Period, None, game(MainGameEvent::Follow)));
+    out.extend(bindings::FOLLOW.iter().map(register));
     let building = |k: KeyCode, t: ClassId| press(k, Some(KeyCode::Control), select(Some(t), false, false, false));
     for &(key, class) in ee_hud::shortcuts::RANGES {
         out.push(building(key, class));
     }
-    out.push(press(KeyCode::F, Some(KeyCode::Alt), game(MainGameEvent::Flare)));
+    out.extend(bindings::FLARE.iter().map(register));
     for &(key, class) in ee_hud::shortcuts::FACTORIES {
         out.push(building(key, class));
     }
@@ -857,36 +850,16 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     for &(key, class) in ee_hud::shortcuts::BUILDINGS {
         out.push(building(key, class));
     }
-    out.push(key(
-        KeyCode::Z,
-        Some(KeyCode::Control),
-        Some(KeyCode::Alt),
-        [Some(game(MainGameEvent::Attack { allies: false })), None, None, None],
-        false,
-    ));
-    out.push(key(
-        KeyCode::Z,
-        Some(KeyCode::Control),
-        Some(KeyCode::Shift),
-        [Some(game(MainGameEvent::Attack { allies: true })), None, None, None],
-        false,
-    ));
+    out.extend(bindings::ATTACK.iter().map(register));
     out.push(press(KeyCode::Tab, None, select(Some(known::unit::CITIZEN), true, false, false)));
     out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(Some(known::unit::CITIZEN), true, false, false)));
     out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(Some(known::unit::CITIZEN), true, false, true)));
     out.push(press(KeyCode::Space, None, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
-    out.push(press(KeyCode::F1, None, game(MainGameEvent::EnterEditor)));
-    out.push(press(KeyCode::F2, None, game(MainGameEvent::Perspective)));
-    out.push(press(KeyCode::F3, None, game(MainGameEvent::Pause)));
+    out.extend(bindings::CAMERA.iter().map(register));
     for &(key, class) in ee_hud::shortcuts::SPECIAL {
         out.push(building(key, class));
     }
-    out.push(press(KeyCode::F4, None, game(MainGameEvent::QuickSave)));
-    out.push(press(KeyCode::F4, Some(KeyCode::Shift), game(MainGameEvent::QuickLoad(QuickSave::Last))));
-    out.push(press(KeyCode::F4, Some(KeyCode::Control), game(MainGameEvent::QuickLoad(QuickSave::Auto))));
-    out.push(press(KeyCode::F5, None, game(MainGameEvent::ToggleHidden)));
-    out.push(key(KeyCode::F10, None, None, [None, None, Some(game(MainGameEvent::Options)), None], false));
-    out.push(press(KeyCode::F11, None, game(MainGameEvent::ToggleClock)));
+    out.extend(bindings::GAME.iter().map(register));
     out
 }
 

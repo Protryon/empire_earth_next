@@ -58,9 +58,6 @@ impl Client {
     pub fn has_orders(&self) -> bool {
         !self.game.orders.is_empty()
     }
-    pub fn has_intent(&self) -> bool {
-        self.game.drag.is_some() || !self.game.intent.is_empty()
-    }
     pub fn backend(&self) -> String {
         self.gpu.backend.to_string()
     }
@@ -98,9 +95,6 @@ impl Client {
     }
     pub fn action(&mut self, key: &str, value: u32, shift: bool, ctrl: bool) {
         self.game.action(key, value, Modifiers { shift, ctrl })
-    }
-    pub fn key(&mut self, code: &str, shift: bool, ctrl: bool, alt: bool) -> bool {
-        self.game.key(code, Modifiers { shift, ctrl }, alt)
     }
     pub fn pan(&mut self, x: f32, y: f32) {
         self.game.follow = None;

@@ -454,6 +454,11 @@ pub fn encode(
         let [code, parameter] = order.cheat.ok_or("Missing cheat code")?;
         return Packet::player(slot, Command::new(Kind::CheatCode, &[code.into(), parameter.into()]), sequence);
     }
+    if matches!(order.kind.as_str(), "attack-all" | "attack-enemies") {
+        let command =
+            Command::new(Kind::AttackPlayers, &[(me.raw() as i32).into(), (order.kind == "attack-all").into()]);
+        return Packet::player(slot, command, sequence);
+    }
     if order.kind == "resign" {
         return Packet::player(slot, Command::new(Kind::Resign, &[]), sequence);
     }

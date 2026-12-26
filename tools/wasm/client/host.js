@@ -29,7 +29,7 @@ function remember(key, value) {
     try { localStorage.setItem("ee." + key, value); } catch { /* Session only. */ }
 }
 
-let quickSave, destination, fileMode;
+let destination, fileMode;
 let slots = [];
 function solo(map) {
     // Restart preserves the choices, but asks the game for a fresh random map.
@@ -56,10 +56,17 @@ function compatibleMap(record) {
         return;
     }
 }
-async function listSaves() {
-    const items = await saves.list();
-    quickSave = items.find(record => record.slot === "local" && compatibleMap(record));
-    return items;
+// Resolve the newest compatible record at the time of the request. An
+// autosave can rotate or another tab can replace the quick save.
+async function loadShortcut(quick) {
+    const token = run;
+    try {
+        const slot = (await saves.list()).find(record =>
+            (quick ? record.slot === "local" : record.slot.startsWith("auto:")) && compatibleMap(record));
+        if (token !== run || settled || frontEnd.running) return;
+        if (slot) await loadSlot(slot);
+        else notify(quick ? "No quick save" : "No autosave");
+    } catch (error) { if (token === run) saveError(error); }
 }
 
 function saveError(error) {
@@ -83,7 +90,7 @@ async function loadSlot(info) {
 async function openArchive(mode) {
     const token = run;
     let error;
-    try { slots = await listSaves(); }
+    try { slots = await saves.list(); }
     catch { slots = []; error = "Browser storage unavailable. You can still open an exported save."; }
     if (token !== run || !frontEnd.running) return;
     fileMode = mode;
@@ -167,7 +174,6 @@ async function savedData(checkpoint, frame) {
         const auto = (await saves.list()).filter(s => s.slot.startsWith("auto:"));
         for (const old of auto.slice(prefs.state.autosave_count)) await saves.remove(old.slot);
     }
-    await listSaves();
     return record;
 }
 
@@ -271,7 +277,7 @@ async function boot() {
     $("abort").hidden = false;
     frontEnd.show(true);
     try {
-        await listSaves();
+        await saves.list();
     } catch {
         frontNotice("Browser storage unavailable. You can still play without saving.");
     }
@@ -545,12 +551,20 @@ function drawHud(now) {
         }
     }
     if (ui.match_dialog()) return;
-    const update = hud.frame(driver, now);
+    dispatchHud(hud.frame(driver, now));
+}
+
+function dispatchHud(update) {
     if (!update) return;
     refresh();
     for (const event of JSON.parse(update)) {
         if (event === "menu") menu();
-        if (event === "disband") action("disband");
+        if (event === "pause") pause(!paused);
+        if (event === "quicksave" || event === "quickload" || event === "autoload") {
+            if (lobby.playing) notify("Saving is available in single player.");
+            else if (event === "quicksave") requestSave({slot:"local", name:"Quick save"});
+            else loadShortcut(event === "quickload");
+        }
         if (event === "messages" || event === "chat") menu(event);
         if (event === "flare") notify("No allied players in this game.");
     }
@@ -657,7 +671,6 @@ async function summary(token) {
 }
 
 function menu(which = "pause") {
-    if (which === "help") return tell("Select units with a click or box. Right-click for orders. Shift queues orders. Tab cycles idle citizens, H finds a town centre, and comma cycles idle military. Ctrl + a digit saves a group.\n\nF3 pauses. F4 saves. Shift+F4 loads. Esc opens the game menu. In Play Saved Game press Ctrl+O to open a file or Ctrl+S to export a selection.");
     if (which === "end") {
         frontEnd.ui.close_match_dialog();
         return summary(run);
@@ -677,19 +690,8 @@ function resume() {
     debt = 0;
 }
 
-function action(key, value = 0, e = {}) {
-    if (key === "delete" || key === "disband") {
-        const can = state.selected?.abilities;
-        if (state.selected?.owner !== state.local || !can?.[key]) return;
-        const all = key === "disband" || e.shiftKey;
-        const target = state.count === 1 ? state.selected.name : all ? state.count + " selected units" : "one selected unit";
-        ask((key === "disband" ? "Disband " : "Delete ") + target + "?", () => {
-            driver.action(all ? key : "delete-one", 0, false, false);
-            refresh();
-        });
-        return;
-    }
-    driver.action(key, value, Boolean(e.shiftKey), Boolean(e.ctrlKey || e.metaKey));
+function action(key) {
+    driver.action(key, 0, false, false);
     refresh();
 }
 
@@ -886,29 +888,22 @@ window.addEventListener("keydown", e => {
         controls.add(key);
     } else if (e.repeat) {
         if (!controls.has(key) && key !== "Tab" && !/^Key[A-Z]$/.test(key)) return;
-    } else if (key === "Escape") {
-        if (hud.close_panel()) panelDirty = true;
-        else if (driver.has_intent()) action("cancel");
-        else menu();
-    } else if (key === "F1") menu("help");
-    else if (key === "F10") menu();
-    else if ((key === "Enter" || key === "NumpadEnter") && (lobby.playing || state.cheats) && !e.altKey) menu("chat");
-    else if (key === "F3") pause(!paused);
-    else if (!ctrl && !e.altKey && hud.shortcut(key)) panelDirty = true;
-    else if (key === "F4" && !e.altKey && !ctrl) {
-        if (lobby.playing) notify("Saving is available in single player.");
-        else if (!e.shiftKey) requestSave({slot:"local", name:"Quick save"});
-        else if (quickSave) loadSlot(quickSave);
-        else notify("No quick save");
-    } else if (key === "Delete" || key === "Backspace") action("delete", 0, e);
-    else if (!lobby.playing && (key === "NumpadAdd" || key === "NumpadSubtract")) {
-        action(key === "NumpadAdd" ? "speed-up" : "speed-down");
-    } else if (driver.key(key, e.shiftKey, ctrl, e.altKey)) refresh();
-    else if (key === "Backquote" && !ctrl && !e.altKey) controls.add(e.shiftKey ? "reverse" : key);
-    else return;
+    } else if (key === "Backquote" && !ctrl && !e.altKey) controls.add(e.shiftKey ? "reverse" : key);
+    else {
+        const update = hud.key(driver, key, modifiers(e), false, lobby.playing);
+        if (!update) return;
+        dispatchHud(update);
+    }
     e.preventDefault();
 });
 window.addEventListener("keyup", e => {
+    if (state && !settled && !frontEnd.running) {
+        const update = hud.key(driver, e.code, modifiers(e), true, lobby.playing);
+        if (update) {
+            dispatchHud(update);
+            e.preventDefault();
+        }
+    }
     if (state && !frontEnd.running && ["Shift","Control","Alt"].includes(e.key)) hud.modifiers(modifiers(e));
     controls.delete(e.code);
     if (e.code === "Backquote") controls.delete("reverse");

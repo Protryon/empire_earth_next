@@ -76,10 +76,28 @@ mod tests {
         game.terrain.ground = vec![0; 36];
         game.frame.local = 1;
         game.frame.actors = vec![
-            Actor { id: 77, owner: 1, commandable: true, ..Default::default() },
-            Actor { id: 101, owner: 2, commandable: true, ..Default::default() },
+            Actor { id: 77, owner: 1, commandable: true, hp: [65, 65], ..Default::default() },
+            Actor { id: 101, owner: 2, commandable: true, hp: [65, 65], ..Default::default() },
         ];
         game
+    }
+
+    #[test]
+    fn death_drops_the_lead_and_follow_target_while_the_corpse_still_draws() {
+        let mut game = fixture();
+        game.selected = vec![77];
+        game.groups[3] = vec![77];
+        game.follow = Some(77);
+        let mut frame = game.frame.clone();
+        frame.visibility = "2".repeat(36);
+        frame.actors[0].hp[0] = 0;
+        game.receive(ee_web_api::Response { frame, ..Default::default() }, &[]).unwrap();
+        assert_eq!(game.frame.actors.len(), 2);
+        assert!(game.selected.is_empty());
+        assert!(game.groups[3].is_empty());
+        assert_eq!(game.follow, None);
+        game.frame.actors[0].amount = 10;
+        assert!(game.get(77).is_some());
     }
 
     #[test]

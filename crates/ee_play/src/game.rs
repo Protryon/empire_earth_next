@@ -102,7 +102,7 @@ impl Game {
                 .is_some_and(|i| reply.frame.visibility.as_bytes()[i] == b'1')
         };
         self.ghosts.retain(|_, a| hidden(a));
-        for a in &self.frame.actors {
+        for a in self.frame.selectable_on_map() {
             if a.owner != reply.frame.local
                 && (self.assets.object(a).building || a.owner == 0 && a.resource >= 0)
                 && hidden(a)
@@ -177,8 +177,7 @@ impl Game {
         self.follow = None;
         if let Some(a) = self
             .frame
-            .actors
-            .iter()
+            .selectable_on_map()
             .filter(|a| a.owner == self.frame.local)
             .max_by_key(|a| (self.assets.object(a).building, a.hp[1]))
         {
@@ -190,9 +189,9 @@ impl Game {
     pub fn hit(&self, p: Point) -> Option<u32> {
         let mut hit = None;
         let mut best = f32::MAX;
-        for a in &self.frame.actors {
+        for a in self.frame.selectable_on_map() {
             let object = self.assets.object(a);
-            if a.mesh.is_empty() && !a.commandable || a.hp[0] <= 0 && a.amount <= 0 {
+            if a.mesh.is_empty() && !a.commandable {
                 continue;
             }
             let [x, y, _] = self.camera.project(a.pos);
@@ -338,8 +337,7 @@ impl Game {
             {
                 ids = self
                     .frame
-                    .actors
-                    .iter()
+                    .selectable_on_map()
                     .filter(|a| {
                         let [x, y, _] = self.camera.project(a.pos);
                         a.owner == first.owner
@@ -357,7 +355,7 @@ impl Game {
         } else {
             let mut units = Vec::new();
             let mut buildings = Vec::new();
-            for a in &self.frame.actors {
+            for a in self.frame.selectable_on_map() {
                 if a.owner != self.frame.local || !a.commandable {
                     continue;
                 }
@@ -455,8 +453,9 @@ impl Game {
     }
 
     pub fn action(&mut self, action: &str, value: u32, mods: Modifiers) {
-        if matches!(action, "speed-up" | "speed-down") {
-            if !self.frame.speed_locked && self.frame.result.is_empty() && self.orders.len() < 64 {
+        let speed = matches!(action, "speed-up" | "speed-down");
+        if speed || matches!(action, "attack-all" | "attack-enemies") {
+            if !(speed && self.frame.speed_locked) && self.frame.result.is_empty() && self.orders.len() < 64 {
                 self.orders.push(Order { kind: action.to_owned(), ..Default::default() });
             }
             return;
@@ -488,8 +487,7 @@ impl Game {
             "army" => {
                 self.select(
                     self.frame
-                        .actors
-                        .iter()
+                        .selectable_on_map()
                         .filter(|a| {
                             a.owner == self.frame.local
                                 && a.commandable

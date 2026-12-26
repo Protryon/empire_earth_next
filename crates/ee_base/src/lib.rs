@@ -17,7 +17,6 @@ pub mod input;
 /// The JPEG decoder (libjpeg 6b's, in Rust; moved from ee_won_gui).
 pub mod jpeg;
 /// The low-level engine's named constants (input codes, error codes, file origins, music transitions).
-#[cfg(not(target_os = "unknown"))]
 pub mod lle_enums;
 pub mod math;
 /// Host name, IPv4 parsing/formatting, DNS resolution, reverse lookup, and local adapter enumeration.

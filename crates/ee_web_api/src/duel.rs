@@ -44,7 +44,7 @@ impl Turn {
         }
         for order in &self.orders {
             if order.cheat.is_some()
-                || matches!(order.kind.as_str(), "cheat" | "speed-up" | "speed-down")
+                || matches!(order.kind.as_str(), "cheat" | "speed-up" | "speed-down" | "attack-all" | "attack-enemies")
                 || (order.kind == "diplomacy") != order.diplomacy.is_some()
                 || order.diplomacy.is_some_and(|d| !d.bounded() || matches!(d, crate::Diplomacy::Computer { .. }))
                 || (order.kind == "civilization") != order.civilization.is_some()
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn single_player_commands_cannot_enter_the_relay() {
-        for kind in ["cheat", "speed-up", "speed-down"] {
+        for kind in ["cheat", "speed-up", "speed-down", "attack-all", "attack-enemies"] {
             let mut turn = proposal(1);
             turn.orders[0].kind = kind.to_owned();
             assert!(turn.validate().is_err());

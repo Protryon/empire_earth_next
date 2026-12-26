@@ -100,6 +100,15 @@ async function main(url, out, ...args) {
             .controls.some(c=>c.action==="clock"));
         const now = await iced.state(page);
         for (const key of ["pt","checksum","inputs","health"]) assert.equal(now[key],unchanged[key]);
+        await page.keyboard.down("F10");
+        assert.equal(await page.isVisible("#front"),false);
+        await page.keyboard.up("F10");
+        await iced.click(page, "return_to_game");
+        await page.waitForSelector("#front", {state:"hidden"});
+        await press("PageUp");
+        await iced.click(page, "close");
+        await page.waitForSelector("#front", {state:"hidden"});
+        await iced.paused(page);
         await capture("start");
         // The game centers the camera over this player's generated start.
         const [food, wood] = (await iced.state(page)).player.resources;

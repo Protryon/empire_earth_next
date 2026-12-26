@@ -149,24 +149,12 @@ impl Game {
             return true;
         }
         if alt {
-            let stance = match code {
-                "KeyS" => 0,
-                "KeyD" => 1,
-                "KeyG" => 2,
-                "KeyA" => 5,
-                _ => return false,
-            };
-            if self.mine().and_then(|a| self.frame.abilities.get(&a.class)).is_some_and(|a| a.behavior) {
-                self.action("behavior", stance, mods);
-                return true;
-            }
             return false;
         }
         match code {
             "Tab" if self.intent == "gate" => self.action("turn-gate", 0, mods),
             "Tab" => self.action("idle", 0, mods),
             "Comma" => self.action("military", 0, mods),
-            "Period" if !mods.ctrl => self.action("follow", 0, mods),
             "Home" if !mods.ctrl => self.action("home", 0, mods),
             "Space" if !mods.ctrl => self.action("center", 0, mods),
             _ => {
