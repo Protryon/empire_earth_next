@@ -99,7 +99,6 @@ def build(data, high, site):
             building=row["mCategory"] in ("2", "19", "21", "24", "25", "29", "30", "32"), mobile=float(row["mMaxVelocity"] or 0) > 0,
             select=sample(row["mSelectionSound1"]), confirm=sample(row["mAcknowledgeSound1"]),
             create=sample(row["mCreationSound"]),
-            commands=[int(row[f"mCommand{i}"]) for i in range(9) if row[f"mCommand{i}"] not in ("", "-1")],
         )
     tech = {}
     for row in entries(db / "dbtechtree.csv"):

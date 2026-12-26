@@ -58,7 +58,7 @@ impl Game {
         json!({"id":a.id,"class":a.class,"owner":a.owner,"name":obj.name,"icon":self.assets.url(root,&obj.icon),"hp":a.hp,
             "resource":a.resource,"amount":a.amount,"built":a.built,"building":obj.building,"mobile":obj.mobile,
             "worker":obj.family=="citizen","status":status,"current":current,"remaining":(a.production.max(0) as u32).div_ceil(1000),"queue":queue,
-            "tech":a.current,"abilities":abilities,"behavior":a.behavior,"cargo":a.cargo,"garrisoned":a.garrisoned,"locked":a.locked})
+            "tech":a.current,"power":a.power,"abilities":abilities,"behavior":a.behavior,"cargo":a.cargo,"garrisoned":a.garrisoned,"locked":a.locked})
     }
 
     fn option(&self, c: &Choice, root: &str) -> Option<Value> {
@@ -67,7 +67,9 @@ impl Game {
             return None;
         }
         let icon = tech.map_or("", |t| t.icon.as_str());
-        let action = if c.place {
+        let action = if c.spell.is_some() {
+            "Cast"
+        } else if c.place {
             "Build"
         } else if c.tech < 15 {
             "Advance to"
@@ -76,10 +78,15 @@ impl Game {
         } else {
             "Research"
         };
-        Some(json!({"id":c.tech,"name":self.technology(c.tech),"action":action,"icon":self.assets.url(root,icon),
+        let powered = c.spell.is_none_or(|spell| {
+            self.selected.iter().any(|&id| self.get(id).is_some_and(|a| a.class == c.producer && a.power >= spell.cost))
+        });
+        Some(
+            json!({"id":c.tech,"spell":c.spell,"name":self.technology(c.tech),"action":action,"icon":self.assets.url(root,icon),
             "key":tech.filter(|t|self.product(t.hotkey)==Some(c.tech)).and_then(|t|crate::input::label(t.hotkey)),
-            "progress":c.progress,"counts":c.counts,"available":c.available,"cost":c.price,
-            "duration":c.duration,"place":c.place}))
+            "progress":c.progress,"counts":c.counts,"available":c.available && powered,"cost":c.price,
+            "duration":c.duration,"place":c.place}),
+        )
     }
 
     pub fn hud(&self, root: &str) -> String {
@@ -110,6 +117,8 @@ impl Game {
         let hovered = self.hover.and_then(|id| self.get(id)).map(|a| self.describe(a, root));
         let mode = match self.intent.as_str() {
             "place" => format!("Place {}", self.technology(self.tech)),
+            "cast" => format!("Cast {}", self.technology(self.tech)),
+            "airport" => "Choose an aircraft target (Shift to queue)".into(),
             "wall" if self.wall_start.is_some() => "Choose the end of the wall".into(),
             "wall" => "Choose the start of the wall".into(),
             "gate" => format!("Place {} (Tab to rotate)", self.technology(self.tech)),
@@ -120,19 +129,11 @@ impl Game {
             _ => self.intent.clone(),
         };
         let idle = self.frame.shortcuts.idle_workers.len();
-        let keys = self
-            .command_keys()
-            .into_iter()
-            .map(|(name, number, key)| {
-                let icon = self.assets.command_icons.get(&number).map(|icon| self.assets.url(root, icon));
-                (name, json!({"key":crate::input::label(key),"icon":icon}))
-            })
-            .collect::<std::collections::BTreeMap<_, _>>();
         json!({
             "pt":self.frame.pt,"ms":self.frame.ms,"checksum":self.frame.checksum,"inputs":self.frame.inputs,
             "local":self.frame.local,"player":me,"epoch":age(me.map_or(0,|s|s.epoch)),"result":self.frame.result,
             "selected":selected,"count":self.selected.len(),"units":units,"choices":choices,"hover":hovered,
-            "keys":keys,"mode":mode,"intent":self.intent,"idle":idle,"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
+            "commands":self.commands(root),"mode":mode,"intent":self.intent,"idle":idle,"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
         }).to_string()
     }
 

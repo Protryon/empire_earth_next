@@ -67,6 +67,8 @@ pub struct Actor {
     pub garrisoned: i32,
     pub cargo: usize,
     pub locked: bool,
+    #[serde(default)]
+    pub power: i32,
     pub production: i32,
     pub queue: Vec<u32>,
     pub current: Option<u32>,
@@ -80,6 +82,8 @@ pub struct Choice {
     pub price: [i32; 5],
     pub duration: i32,
     pub kind: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell: Option<Spell>,
     pub place: bool,
     pub wall: bool,
     pub gate: bool,
@@ -90,10 +94,40 @@ pub struct Choice {
     pub counts: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct Spell {
+    pub cost: i32,
+    pub global: bool,
+    pub unit: bool,
+    pub range: i32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Upgrade {
+    pub kind: u32,
+    pub level: i32,
+    pub pending: usize,
+    pub running: bool,
+    pub affordable: bool,
+    pub maxed: bool,
+    pub cost: [i32; 5],
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Quote {
+    pub button: u32,
+    pub gold: i32,
+    pub affordable: bool,
+}
+
 /// Command capabilities from the actual installed classes. Shared by all
 /// visible actors of each class so a large selection adds no repeated flags.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Abilities {
+    #[serde(default)]
+    pub commands: [u32; 9],
+    #[serde(default)]
+    pub market: bool,
     pub rally: bool,
     pub gather: bool,
     pub drop_site: bool,
@@ -129,6 +163,10 @@ pub struct Frame {
     pub actors: Vec<Actor>,
     pub abilities: std::collections::BTreeMap<u16, Abilities>,
     pub choices: Vec<Choice>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub upgrades: std::collections::BTreeMap<u16, Vec<Upgrade>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trades: Vec<Quote>,
     pub result: String,
     pub notices: Vec<String>,
 }

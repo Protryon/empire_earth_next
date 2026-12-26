@@ -119,6 +119,8 @@ fn frame(world: &World, local: PlayerId) -> Frame {
                 let Some(c) = world.class(class) else { return Abilities::default() };
                 let f = &c.fields;
                 Abilities {
+                    commands: f.commands,
+                    market: class == known::B_MARKET_CP,
                     rally: f.can_set_rally_point,
                     gather: matches!(
                         f.category,
@@ -177,6 +179,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             garrisoned: unit.complex.garrison_count,
             cargo: unit.complex.cargo.iter().flatten().count(),
             locked: unit.complex.is_locked,
+            power: if owner == local.raw() && is_complex { unit.complex.power } else { 0 },
             production: unit.complex.production_time,
             queue: if owner == local.raw() && is_complex {
                 (0..view.build_queue_len())
@@ -189,7 +192,18 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         });
     }
     let choices = crate::technology::menu(world, local, &actors);
+    let upgrades = abilities
+        .keys()
+        .filter_map(|&id| {
+            let items = crate::technology::upgrades(world, local, ee_sim::ids::ClassId::new(id));
+            (!items.is_empty()).then_some((id, items))
+        })
+        .collect();
+    let trades =
+        if abilities.values().any(|a| a.market) { crate::technology::trades(world, local) } else { Vec::new() };
     Frame {
+        upgrades,
+        trades,
         shortcuts: shortcuts(world, local),
         choices,
         abilities,
