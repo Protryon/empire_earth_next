@@ -18,6 +18,7 @@ pub(super) struct Canvas {
     renderer: Renderer,
     target: CanvasRenderingContext2d,
     pixels: Pixmap,
+    overlay: Option<Pixmap>,
     mask: Mask,
 }
 
@@ -30,6 +31,7 @@ impl Canvas {
             renderer: Renderer::new(Font::DEFAULT, Pixels(16.0)),
             target,
             pixels: Pixmap::new(1, 1).unwrap(),
+            overlay: None,
             mask: Mask::new(1, 1).unwrap(),
             dirty: true,
         }
@@ -38,6 +40,7 @@ impl Canvas {
     pub fn resize(&mut self, width: u32, height: u32, logical: Size) -> Result<(), JsValue> {
         self.size = logical;
         if self.pixels.width() != width || self.pixels.height() != height {
+            self.overlay = None;
             self.pixels = Pixmap::new(width, height).ok_or("Invalid screen size")?;
             self.mask = Mask::new(width, height).ok_or("Invalid screen size")?;
         }
@@ -77,7 +80,7 @@ impl Canvas {
     }
 
     pub fn needs_draw(&self) -> bool {
-        self.dirty || !self.session.stands(self.position)
+        self.dirty || !self.session.static_layers_stand(self.position)
     }
 
     pub fn draw<M>(&mut self, layers: Vec<Layer<'_, M, Renderer, ScreenId>>) -> Result<Vec<M>, JsValue> {
@@ -87,14 +90,30 @@ impl Canvas {
         let all = Rectangle::with_size(self.size);
         let pixels = &mut self.pixels;
         let mask = &mut self.mask;
+        let overlay = &mut self.overlay;
+        if layers.len() > 1 && overlay.is_none() {
+            *overlay = Some(Pixmap::new(w, h).ok_or("Invalid overlay size")?);
+        }
         let messages = self.session.run(
             &mut self.renderer,
             self.size,
             self.position,
             layers,
             &mut iced_core::clipboard::Null,
-            |renderer, _| {
-                renderer.draw(&mut pixels.as_mut(), mask, &viewport, &[all], Color::TRANSPARENT);
+            |renderer, index| {
+                if index == 0 {
+                    renderer.draw(&mut pixels.as_mut(), mask, &viewport, &[all], Color::TRANSPARENT);
+                } else if let Some(layer) = overlay.as_mut() {
+                    renderer.draw(&mut layer.as_mut(), mask, &viewport, &[all], Color::TRANSPARENT);
+                    pixels.draw_pixmap(
+                        0,
+                        0,
+                        layer.as_ref(),
+                        &Default::default(),
+                        tiny_skia::Transform::identity(),
+                        None,
+                    );
+                }
             },
         );
         // Iced's software buffer is premultiplied BGRA. ImageData uses straight RGBA.

@@ -1,10 +1,14 @@
 //! Browser host for ee_game's Iced screens. Only media delivery, input, and
 //! carrying a request to browser storage or the simulation cross into JS.
 mod canvas;
+mod dialogs;
 mod setup;
 
 use canvas::Canvas;
-use ee_game::iced_ui::{main_menu, random_map, single_player, theme, ui_db::UiDb, ScreenId};
+use ee_game::iced_ui::{
+    file_picker, main_menu, modal_dialog, pause_menu, random_map, save_game, single_player, theme, ui_db::UiDb,
+    ScreenId,
+};
 use ee_game::lobby::setup::Command;
 use ee_game::menu::command::MenuCommand;
 use ee_iced::{Layer, Rgba};
@@ -27,12 +31,21 @@ enum Message {
     Main(main_menu::Message),
     Single(single_player::Message),
     Setup(random_map::Message),
+    Pause(pause_menu::Message),
+    Load(file_picker::Message),
+    Save(save_game::Message),
+    Dialog(modal_dialog::Message),
 }
 
 struct Forms {
     main: main_menu::MainMenu,
     single: single_player::SinglePlayer,
     setup: random_map::RandomMap,
+    pause: pause_menu::PauseMenu,
+    picker: file_picker::FilePicker,
+    picker_assets: file_picker::Assets,
+    save: save_game::SaveGameDialog,
+    dialog: modal_dialog::ModalDialogScreen,
 }
 
 #[wasm_bindgen]
@@ -48,6 +61,9 @@ pub struct BrowserUi {
     last_hover: Option<u64>,
     hover_since: f64,
     tip: bool,
+    scale: f32,
+    popup: Option<dialogs::Response>,
+    pending: Vec<Value>,
 }
 
 #[wasm_bindgen]
@@ -76,6 +92,9 @@ impl BrowserUi {
             last_hover: None,
             hover_since: 0.0,
             tip: false,
+            scale: 1.0,
+            popup: None,
+            pending: Vec::new(),
         })
     }
 
@@ -97,7 +116,24 @@ impl BrowserUi {
     pub fn ready(&mut self) -> Result<(), JsValue> {
         let text = |id| self.strings.get(&id).cloned().unwrap_or_default();
         let forms = theme::with_pictures(std::mem::take(&mut self.pictures), || -> Result<Forms, String> {
+            let picker_assets = file_picker::Assets::load(&self.db)?;
+            let kind = file_picker::FilePickerKind::LoadGame;
             Ok(Forms {
+                pause: pause_menu::PauseMenu::new(
+                    pause_menu::Assets::load(&self.db)?,
+                    pause_menu::Texts::skirmish(text, false),
+                ),
+                dialog: modal_dialog::ModalDialogScreen::new(modal_dialog::Assets::load(&self.db)?, Default::default()),
+                picker: file_picker::FilePicker::new(
+                    kind,
+                    picker_assets.clone(),
+                    file_picker::Snapshot::localized(kind, text),
+                ),
+                picker_assets,
+                save: save_game::SaveGameDialog::new(
+                    save_game::Assets::load()?,
+                    save_game::Snapshot::localized(false, text),
+                ),
                 main: main_menu::MainMenu::new(
                     main_menu::Assets::load()?,
                     main_menu::Texts::from_strings(text, ee_game::menu::command::BUILD_VERSION.to_owned()),
@@ -119,7 +155,11 @@ impl BrowserUi {
 
     pub fn resize(&mut self, width: u32, height: u32, x: f32, y: f32) -> Result<(), JsValue> {
         if let Some(forms) = &mut self.forms {
-            forms.setup.set_render_scale(height as f32 / y);
+            self.scale = height as f32 / y;
+            forms.setup.set_render_scale(self.scale);
+            forms.pause.set_render_scale(self.scale);
+            forms.picker.set_render_scale(self.scale);
+            forms.dialog.set_render_scale(self.scale);
         }
         self.canvas.resize(width, height, Size::new(x, y))
     }
@@ -135,22 +175,24 @@ impl BrowserUi {
 
     pub fn key(&mut self, virtual_key: u32, text: &str, flags: u8, down: bool, repeat: bool) {
         if down && virtual_key == 27 {
-            match self.screen {
-                ScreenId::SinglePlayer => self.show(ScreenId::MainMenu),
-                ScreenId::RandomMap => {
-                    let Some(forms) = &mut self.forms else { return };
-                    if let Some(choice) = forms.setup.open_combo() {
-                        forms.setup.update(random_map::Message::ToggleCombo(choice));
-                        self.canvas.dirty = true;
-                    } else {
-                        self.show(ScreenId::SinglePlayer);
-                    }
-                }
-                _ => {}
+            if let Some(event) = self.escape() {
+                self.pending.push(event);
+                self.canvas.dirty = true;
+            }
+            return;
+        }
+        if down && self.popup.is_some() && virtual_key == 13 {
+            if let Some(event) = self.answer(true) {
+                self.pending.push(event);
+                self.canvas.dirty = true;
             }
             return;
         }
         self.canvas.key(virtual_key, text, flags, down, repeat);
+    }
+
+    pub fn single(&mut self) {
+        self.show(ScreenId::SinglePlayer);
     }
 
     pub fn home(&mut self) {
@@ -160,6 +202,7 @@ impl BrowserUi {
     pub fn frame(&mut self, now: f64) -> Result<String, JsValue> {
         let Some(forms) = self.forms.as_mut() else { return Ok(String::new()) };
         let help = match self.screen {
+            ScreenId::PauseMenu => forms.pause.help_key(),
             ScreenId::MainMenu => forms.main.help_key(),
             ScreenId::SinglePlayer => forms.single.help_key(),
             _ => None,
@@ -172,6 +215,7 @@ impl BrowserUi {
         }
         let elapsed = Duration::from_millis((now - self.hover_since) as u64);
         let delay = match self.screen {
+            ScreenId::PauseMenu => pause_menu::HELP_DELAY,
             ScreenId::MainMenu => main_menu::HELP_DELAY,
             _ => single_player::HELP_DELAY,
         };
@@ -183,21 +227,42 @@ impl BrowserUi {
             return Ok(String::new());
         }
         let size = self.canvas.size;
-        let element = match self.screen {
-            ScreenId::MainMenu => {
-                forms.main.set_pointer_rest(elapsed, self.canvas.position);
-                forms.main.view(size).map(Message::Main)
-            }
-            ScreenId::SinglePlayer => {
-                forms.single.set_pointer_rest(elapsed, self.canvas.position);
-                forms.single.view(size).map(Message::Single)
-            }
-            ScreenId::RandomMap => forms.setup.view(size).map(Message::Setup),
-            _ => return Err("Unknown menu".into()),
+        let mut layers = Vec::new();
+        if self.screen != ScreenId::Hud {
+            let element = match self.screen {
+                ScreenId::PauseMenu => {
+                    forms.pause.set_pointer_rest(elapsed, self.canvas.position);
+                    forms.pause.view(size).map(Message::Pause)
+                }
+                ScreenId::LoadSave | ScreenId::InGameLoad => forms.picker.view(size).map(Message::Load),
+                ScreenId::SaveGame => forms.save.view(size).map(Message::Save),
+                ScreenId::MainMenu => {
+                    forms.main.set_pointer_rest(elapsed, self.canvas.position);
+                    forms.main.view(size).map(Message::Main)
+                }
+                ScreenId::SinglePlayer => {
+                    forms.single.set_pointer_rest(elapsed, self.canvas.position);
+                    forms.single.view(size).map(Message::Single)
+                }
+                ScreenId::RandomMap => forms.setup.view(size).map(Message::Setup),
+                _ => return Err("Unknown menu".into()),
+            };
+            layers.push(Layer { key: self.screen, initial_focus: None, element });
+        }
+        if self.popup.is_some() {
+            layers.push(Layer {
+                key: ScreenId::ModalDialog,
+                initial_focus: None,
+                element: forms.dialog.view(size).map(Message::Dialog),
+            });
+        }
+        let messages = if layers.is_empty() {
+            drop(layers);
+            Vec::new()
+        } else {
+            self.canvas.draw(layers)?
         };
-        let layer = Layer { key: self.screen, initial_focus: None, element };
-        let messages = self.canvas.draw(vec![layer])?;
-        let mut events = Vec::new();
+        let mut events = std::mem::take(&mut self.pending);
         for message in messages {
             self.canvas.dirty = true;
             if let Some(action) = self.update(message) {
@@ -219,13 +284,25 @@ impl BrowserUi {
                 json!([p.key, p.label, r.x, r.y, r.width, r.height])
             })
             .collect();
-        json!({"screen":self.screen.name(),"widgets":widgets,"focused":self.canvas.session.text_focused()}).to_string()
+        let screen = if self.popup.is_some() { ScreenId::ModalDialog } else { self.screen };
+        let mut report =
+            json!({"screen":screen.name(), "widgets":widgets,"focused":self.canvas.session.text_focused()});
+        if let Some(forms) = &self.forms {
+            match screen {
+                ScreenId::ModalDialog => report["message"] = json!(forms.dialog.message()),
+                ScreenId::InGameLoad | ScreenId::LoadSave => report["count"] = json!(forms.picker.files().len()),
+                _ => {}
+            }
+        }
+        report.to_string()
     }
 }
 
 impl BrowserUi {
     fn show(&mut self, screen: ScreenId) {
         self.screen = screen;
+        self.popup = None;
+        self.pending.clear();
         self.canvas.session.reset();
         self.canvas.dirty = true;
         self.last_hover = None;
@@ -245,6 +322,12 @@ impl BrowserUi {
     fn update(&mut self, message: Message) -> Option<Value> {
         let forms = self.forms.as_mut()?;
         let command = match message {
+            Message::Pause(msg) => {
+                let command = forms.pause.update(msg)?;
+                return self.options(command);
+            }
+            Message::Load(_) | Message::Save(_) => return forms.file_action(message, self.screen),
+            Message::Dialog(msg) => return self.modal(msg),
             Message::Main(msg) => forms.main.update(msg)?,
             Message::Single(msg) => match forms.single.update(msg)? {
                 single_player::Action::Command(cmd) => cmd,

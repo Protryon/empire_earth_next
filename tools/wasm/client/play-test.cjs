@@ -42,6 +42,7 @@ async function main(url, out, ...args) {
         await press("F3");
         await page.waitForSelector("#paused");
         await menu();
+        await iced.click(page, "game_settings");
         await until("#graphics", "[1-9][0-9]* originals · 0 enhanced · [^0-9]*$|[1-9][0-9]* originals · 0 enhanced$");
         const status = await page.textContent("#graphics");
         if (gl) assert.match(status, /WebGL 2/);
@@ -52,6 +53,8 @@ async function main(url, out, ...args) {
         await click("#high");
         await until("#graphics", "0 enhanced");
         await click("#resume");
+        await iced.click(page, "return_to_game");
+        await page.waitForSelector("#lobby", {state:"hidden"});
         await capture("start");
         // At this viewport Green Valley starts centered over the Capitol.
         await target(0, -15);
@@ -112,10 +115,9 @@ async function main(url, out, ...args) {
         await page.waitForSelector("#paused", { state: "hidden" });
         await until("#clock", "00:0[5-9]|00:[1-9]");
         await press("F3");
-        await menu();
-        await click("#save");
-        await until("#save", "Saved|Save failed");
-        assert.match(await page.textContent("#save"), /^Saved/);
+        await press("F4");
+        await until("#notice", "Saved|Save failed");
+        assert.match(await page.textContent("#notice"), /^Saved/);
         const clock = await page.textContent("#clock");
         await page.reload();
         await iced.load(page);
@@ -133,10 +135,10 @@ async function main(url, out, ...args) {
         await page.mouse.wheel(0, -120);
         await capture("selection");
         await menu();
-        await click("#resign");
-        await click("#accept");
-        await until("#heading", "Defeat");
-        await click("#exit");
+        await iced.click(page, "resign");
+        await iced.click(page, "ok");
+        await iced.message(page, "Defeat");
+        await iced.click(page, "ok");
         await iced.widget(page, "single_player");
         assert.deepEqual(errors, []);
         console.log("PASS", browser.version(), status, original.size, "original PNGs,", upgrades.size,

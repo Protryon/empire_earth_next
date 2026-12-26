@@ -201,6 +201,10 @@ impl ModalDialogScreen {
         self.snapshot.mode
     }
 
+    pub fn message(&self) -> &str {
+        &self.snapshot.message
+    }
+
     pub fn edit_text(&self) -> &str {
         &self.snapshot.edit_text
     }

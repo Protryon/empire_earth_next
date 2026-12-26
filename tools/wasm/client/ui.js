@@ -4,10 +4,10 @@ import {read} from "./network.js";
 
 export async function menus(canvas, assets, games, root, player, action, failed) {
     const ui = new BrowserUi(canvas.getContext("2d"), JSON.stringify(assets.ui), JSON.stringify(games), player);
-    const names = ["eegenericbutton_gold", "eegenericback", "uicontrols"];
-    for (const prefix of ["bkg_title", "bkg_caesar_battle"]) {
-        for (let row = 1; row <= 3; row++) {
-            for (let col = 1; col <= 4; col++) names.push(prefix + "_" + row + "_" + col);
+    const names = ["eegenericbutton_gold", "eegenericback", "eegenericback_gold", "uicontrols"];
+    for (const [prefix, w, h] of [["bkg_title", 4, 3], ["bkg_caesar_battle", 4, 3], ["eebackground", 3, 2]]) {
+        for (let row = 1; row <= h; row++) {
+            for (let col = 1; col <= w; col++) names.push(prefix + "_" + row + "_" + col);
         }
     }
     await Promise.all(names.map(async name => {
@@ -27,7 +27,8 @@ export async function menus(canvas, assets, games, root, player, action, failed)
                 const report = ui.widgets();
                 if (report !== canvas.dataset.controls) {
                     canvas.dataset.controls = report;
-                    canvas.setAttribute("aria-label", JSON.parse(report).screen);
+                    const {screen, message} = JSON.parse(report);
+                    canvas.setAttribute("aria-label", message || screen);
                 }
                 for (const event of JSON.parse(update)) action(event);
             }
@@ -36,7 +37,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
             failed(e);
             return;
         }
-        token = requestAnimationFrame(frame);
+        if (running) token = requestAnimationFrame(frame);
     }
     function resize() {
         if (!running) return;
@@ -80,6 +81,8 @@ export async function menus(canvas, assets, games, root, player, action, failed)
         e.preventDefault();
     };
     return {
+        ui,
+        get running() { return running; },
         show(home) {
             if (home) ui.home();
             canvas.focus({preventScroll:true});

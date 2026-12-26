@@ -11,7 +11,8 @@ python -I tools/wasm/client.py serve
 
 Open [the local game](http://127.0.0.1:8787/). Choose **Single Player**, then **Play Random Map**.
 Pick the map type, starting epoch, difficulty and the computer's AI in Game Setup. Press **Start Game**.
-The title, single-player and setup screens use the desktop game's Iced views, layout, art, text and events.
+The title, single-player, setup and pause screens, confirmations, save dialog and file pickers
+use the desktop game's Iced views, layout, art, text and events.
 The browser plays one human against Age of AI or Classic on four Tiny maps. There are 360 EE-SIM
 openings across 15 epochs and three difficulties. Restarting repeats the initial terrain and seed.
 Other setup parameters are fixed by these saves. The browser runs the simulation locally.
@@ -44,11 +45,12 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   the selection. Tap a digit twice to center. Production and unit commands use the database keys
   shown on their buttons. Delete removes one unit and Shift+Delete removes the selection.
 - Use F1 for controls, F3 to pause and F10 or Esc for the menu. F4 saves in IndexedDB on the
-  current browser origin. Shift+F4 loads that quick save with confirmation. Saved games lets
-  you add named saves, which quick saves leave intact. Camera, selection, follow mode and
+  current browser origin. Shift+F4 loads that quick save with confirmation. Choose **Save Game**
+  in the pause menu to create a named save. Camera, selection, follow mode and
   control groups are kept with each game. Use **Single Player** and **Play Saved Game** to load one.
-- To play on another device or origin, export a game from Saved games. Choose Open file
-  from **Play Saved Game** on the same game build. The `.eeweb` file contains
+- To play on another device or origin, select a game in **Play Saved Game** and press Ctrl+S
+  to export. At the title screen, use **Single Player**, **Play Saved Game**, Ctrl+O to open
+  that file in the same build, or drop it on the title screen. The `.eeweb` file contains
   a browser checkpoint and input history. Opening it leaves existing browser saves intact.
 - Original textures load first. Enable 4x in Game Settings or the game menu to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder

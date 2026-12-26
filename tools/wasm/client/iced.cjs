@@ -24,12 +24,29 @@ async function start(page) {
 async function saved(page) {
     await click(page, "single_player");
     await click(page, "load_game");
-    await page.waitForSelector("#archive[open]");
+    await widget(page, "file_list");
 }
 
 async function load(page) {
     await saved(page);
-    await page.locator("button.slot:enabled").first().click();
+    await click(page, "load");
 }
 
-module.exports = {widget, click, start, saved, load};
+async function message(page, text) {
+    await page.waitForFunction(text => {
+        const canvas = document.querySelector("#front");
+        const data = canvas?.dataset.controls;
+        return data && canvas.clientWidth && JSON.parse(data).message?.includes(text);
+    }, text);
+}
+
+async function list(page, count) {
+    await page.waitForFunction(count => {
+        const canvas = document.querySelector("#front");
+        const data = canvas?.dataset.controls;
+        return data && canvas.clientWidth && JSON.parse(data).count === count;
+    }, count);
+    return widget(page, "file_list");
+}
+
+module.exports = {widget, click, start, saved, load, message, list};

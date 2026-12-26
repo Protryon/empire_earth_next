@@ -10,6 +10,7 @@ button:active:enabled,.active{background:#162027;box-shadow:inset 0 0 4px 2px #0
 button:disabled{cursor:default;opacity:.5}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #f6d79a;outline-offset:2px}
 button.primary{color:#201708;font-weight:740;letter-spacing:.03em;min-height:46px;background:linear-gradient(#f2d499,#bc8c41);border-color:#ffe7ad;box-shadow:0 2px 4px #0007,inset 0 0 0 2px #65451663}
+#lobby.in-game{position:fixed;inset:0;z-index:5;background:transparent}
 #lobby{position:relative;width:100%;height:100dvh;background:black}
 #front{width:100%;height:100%;display:block;outline:none;touch-action:none;user-select:none}
 #loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
@@ -17,7 +18,7 @@ h2,p{margin:0}
 .panel{background:linear-gradient(140deg,#203442fa,#101a24fa 67%,#15222efc);border:1px solid var(--gold);border-radius:3px;box-shadow:0 12px 55px #000b,inset 0 0 0 4px #121c25,inset 0 0 0 5px #88745496;padding:clamp(22px,4.5vh,44px) clamp(24px,3.15vw,48px);width:min(392px,94vw);color:var(--cream)}
 small{font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.24em;font-weight:650}
 h2{font:normal 36px/1.25 Georgia,serif;letter-spacing:.01em;margin:.08em 0 .52em;border-bottom:1px solid #a891663f;padding-bottom:.38em}
-form,#options,.panel[open],#loading,#confirm{display:grid;gap:12px}
+.panel[open],#loading{display:grid;gap:12px}
 label{display:block;color:#d1d8d9;font-size:13px;font-weight:500}
 .toggle{display:flex;align-items:center;gap:9px;margin:7px 0;cursor:pointer}
 .toggle span{color:#a6b6be;font-weight:400;margin-left:auto;font-size:12px}
@@ -95,19 +96,6 @@ dialog h2{margin:0 0 4px}
 dl{margin:0 0 16px;font-size:14px;line-height:1.85}
 dt{float:left;color:var(--gold)}dd{margin-left:31%}
 #close-help{width:100%}
-#archive{width:min(94vw,600px)}
-#archive-status,#slots p{font-size:14px;color:var(--gold)}
-#archive-status:empty{display:none}
-#save-as,#slots article{display:flex;align-items:end;gap:8px}
-#save-as label{flex:1;min-width:0}
-#save-name{font:inherit;color:inherit;font-size:16px;display:block;background:#0b161c;border:1px solid #65717a;border-radius:3px;width:100%;padding:11px 9px;margin-top:5px}
-#slots{overflow:auto;max-height:47dvh;padding:3px;display:grid;gap:10px}
-#slots article{align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px}
-#slots .slot{display:grid;gap:3px;flex:1;text-align:left;min-width:0}
-#slots .slot strong,#slots .slot span{overflow-wrap:anywhere}
-#slots .slot span{color:var(--muted);font-size:12px}
-#slots article button:not(.slot){font-size:13px;padding:.5em}
-@media(max-width:510px){#slots article{display:grid;grid-template-columns:1fr 1fr}#slots .slot{grid-column:1/-1}}
 @media(max-width:850px){
     #epoch{display:none}#clock{font-size:12px}
     #battle{--base:146px}footer{padding:7px;gap:7px}#selection{width:26%;padding:3px 7px}

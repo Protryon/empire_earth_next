@@ -31,6 +31,7 @@ pub mod menu_event;
 pub mod menus;
 #[cfg(not(test))]
 pub(crate) mod menus_ffi;
+pub(crate) mod numbers;
 pub mod post_game;
 pub(crate) mod post_game_calls;
 #[cfg(not(test))]
