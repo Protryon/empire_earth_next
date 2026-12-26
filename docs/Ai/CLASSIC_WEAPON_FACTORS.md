@@ -1,9 +1,9 @@
 # What one weapon can do to a particular target
 
 Lua can now call `ai.damage(attacker_type, target_type)` with two class
-names or IDs. The result is a percentage of the attacker's base hit.
+names or IDs. The result is the target family's percentage multiplier.
 A phalanx and a Sampson both get 100% against a Bronze tower, but only
-one can hurt the defenders. A tower does just 12% against the catapult
+one can hurt the defenders. A tower gets just 12% against the catapult,
 which gets 300% in return.
 
 | Attacker | Citizen | Horseman | Catapult | Bronze tower | Barracks |
@@ -16,9 +16,13 @@ which gets 300% in return.
 | Bronze tower | 100 | 100 | 12 | 100 | 12 |
 
 This helps explain the [early tower fights](CLASSIC_SAMPSONS.md).
-An escort must handle the guards. Even a perfect multiplier leaves
-attack strength, armor, projectile travel, range, reload, movement,
-repair and difficulty to account for. Measure actual combat before
+An escort must handle the guards. To estimate an actual hit, also
+apply the [weapon matchup](../../data/db/dbweapontohit.csv) to the
+attack strength before armor. A bow against a phalanx gets 100% from
+the family table and another 150% from the weapon matchup. The
+[reserve test](CLASSIC_RESERVE_CHOICE.md) uses both factors.
+Projectile travel, range, reload, movement, repair and difficulty
+also affect the outcome. Measure actual combat before
 using a prediction to buy units or cancel a raid.
 
 ## What changes
