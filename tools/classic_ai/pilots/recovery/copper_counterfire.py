@@ -49,6 +49,7 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "crewLate": ("army.lua", "build.lua", "units.lua"),
              "standoff": ("units.lua", "siege.lua", "lib/groups.lua"),
              "stockCount": ("units.lua", "siege.lua", "lib/groups.lua", "army.lua"),
+             "helpBattery": ("army.lua",),
              "bothorders": ("units.lua", "siege.lua", "lib/groups.lua")}
 
 
@@ -287,7 +288,7 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
             original = ("units.lua",)
         # The post-Copper planner trials use the typed departure log on both sides.
         orders = replace_after == "army.lua" and baseline in (
-            "receipt", "crewGuns", "crewLate", "fieldLine", "escortRatio", "shipPair")
+            "receipt", "crewGuns", "crewLate", "fieldLine", "escortRatio", "shipPair", "helpBattery")
         opening = (baseline in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower", "stockWaveMeet")
                    and replace_after == "militia.lua")
         if (trial == baseline or replace_siege or replace_army or from_start != opening or (opening and offset) or
@@ -434,6 +435,27 @@ def pending_trainer(reference, trial, seat, *, barracks_only=False):
     return i == len(reference)
 
 
+def same_column(reference, trial, seat):
+    """A column can die before issuing the first move toward a new destination."""
+    if len(reference) != len(trial):
+        return False
+    note = re.compile(rf"EE-AI (\d+) p{seat} next next\.print classic_lua army\."
+                      r"(task|roster) id=(\d+) (mission=2 territory|lost=\d+) at=(\d+,\d+) units=")
+    changes = {}
+    for before, after in zip(reference, trial):
+        if before == after:
+            continue
+        a, b = note.match(before), note.match(after)
+        if not a or not b or a.groups()[:4] != b.groups()[:4] or before[a.end():] != after[b.end():]:
+            return False
+        key, coords = (a[1], a[3]), (a[5], b[5])
+        if a[2] == "task" and a[4] == "mission=2 territory" and key not in changes:
+            changes[key] = coords
+        elif a[2] != "roster" or not a[4].startswith("lost=") or changes.get(key) != coords:
+            return False
+    return True
+
+
 def same_reserve(reference, trial, seat, *, fixed=False):
     """Only the desired mix may differ on an otherwise identical purchase."""
     marker = re.compile(rf"EE-AI (\d+) p{seat} next next\.print classic_lua watch\.mix ")
@@ -473,7 +495,11 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
     army_plan = from_start and tuple(modules) == ("army.lua",)
     rows = opening_rows(runs, logs if army_plan else None) if from_start else list(audit.score(runs, versus=baseline))
     if rows[1].get("order_ms") is None and rows[1].get("improve_ms") is None:
-        if passive_marker(baseline, trial, modules) == "watch.mix":
+        if (baseline, trial, tuple(modules)) == ("home", "townGoal", ("army.lua",)):
+            if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
+                    or not same_column(*logs, seat)):
+                raise ValueError("changed more than an unissued land destination")
+        elif passive_marker(baseline, trial, modules) == "watch.mix":
             if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
                     or not same_reserve(*logs, seat, fixed=trial in ("squadBow", "shieldBow"))):
                 raise ValueError("reserve changed more than the reported training quota")

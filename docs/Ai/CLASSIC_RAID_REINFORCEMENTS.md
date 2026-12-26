@@ -12,6 +12,10 @@ to the guns before they leave town? All changes here are pilot scripts.
 
 ## What happened to the guns?
 
+The building totals below include individual wall sections and farms.
+The [destination trials](CLASSIC_WALL_OBJECTIVES.md) separate those
+from towers and other structures and track both groups on one clock.
+
 The [departure records](results/classic_battery_columns.csv) cover
 both seats in 16 Low openings and the High opening from game five.
 Of 60 marches with ranged siege weapons and known classes, 50 had ten

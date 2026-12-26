@@ -15,6 +15,18 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_no_move_allows_only_the_planned_point_on_the_same_task_and_roster(self):
+        common = "EE-AI 77 p1 next next.print classic_lua army."
+        old = [common+"task id=11 mission=2 territory at=65,71 units=1 | w=10",
+               common+"roster id=11 lost=3 at=65,71 units=99 | w=10"]
+        new = [s.replace("65,71", "39,51") for s in old]
+        self.assertTrue(cf.same_column(old, new, 1))
+        for trial in [new[:1], [old[0], new[1]], [new[0], new[1].replace("39,51", "39,52")]]:
+            self.assertFalse(cf.same_column(old, trial, 1))
+        for key, value in [("p1", "p2"), ("territory", "peace"), ("=99", "=88"), ("w=10", "w=20"),
+                           ("77", "78"), ("id=11", "id=12"), ("lost=3", "lost=4")]:
+            self.assertFalse(cf.same_column(old, [s.replace(key,value) for s in new], 1))
+
     def test_field_weapons_leave_the_count_but_cannot_change_the_battery(self):
         line = ("EE-AI 700 p1 next next.print classic_lua fort.mix crew=135 had=0 held=0 rams=12 "
                 "want=6 changes=12 gun=gun_siege04_catapult foot=inf04_phalanx | f=20")
@@ -336,6 +348,8 @@ class Combat(unittest.TestCase):
 
     def test_replace_army_changes_one_private_planner_only(self):
         names = ("army.lua",)
+        self.assertEqual(cf.policies("helpBattery", "helpTown", names, 0, False, False, replace_after="army.lua"),
+                         (names, names))
         self.assertEqual(cf.policies("stockCount", "new", names, 0, True, False, True),
                          (cf.BASELINES["stockCount"],)*2)
         for ref, mods, offset, start, siege in [

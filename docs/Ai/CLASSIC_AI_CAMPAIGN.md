@@ -11,8 +11,9 @@ Keep a raid that has a good destination. In the
 Catapults changed five openings. The same soldiers killed 41 → 297
 workers on one map and 99 → 3 on another across four draws. On the
 latter, the guns spent 95% of their damage on walls and gates. The
-attack was headed for a wall tile. Test the army's destination and
-use spare soldiers from raids that have already given up.
+attack was headed for a wall tile. [Skipping walls as destinations](CLASSIC_WALL_OBJECTIVES.md)
+helped those guns but cut worker kills from 71 to 34 in repeated
+departures on three other maps. Keep the original orders.
 
 Keep normal Classic orders for the [second rank of archers at a
 wall](CLASSIC_WALL_POSTS.md). Longbows sometimes benefited from a

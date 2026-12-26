@@ -68,6 +68,9 @@ against the current player before changing those switches.
    a productive raid to help the guns could cost most of its kills.
    Soldiers from a raid that had already given up made good escorts
    on the one map where that happened.
+   [Changing the destination](CLASSIC_WALL_OBJECTIVES.md) saved
+   two guns on the problem map but left fewer workers dead on
+   three other maps combined.
    Keep an immediate response for a lone gun in reach at home. The
    [counterattack trials](CLASSIC_COUNTERATTACKS.md) show the cost
    of making every defender wait.

@@ -1,0 +1,44 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -227,7 +227,8 @@
+         local c = cls(m.type)
+         if m.building then
+             if c.domain ~= "sea" then
+-                buildings[#buildings + 1] = {x = m.x, y = m.y, id = m.id, influence = c.influence or 0}
++                buildings[#buildings + 1] = {x = m.x, y = m.y, id = m.id, influence = c.influence or 0,
++                    wall = G.is_wall(m.type) or nil}
+             end
+         elseif c.category == "citizen" then
+             gatherers = gatherers + 1
+@@ -2000,12 +2001,20 @@
+
+ -- the target regions of a player (EECPIntelligencePlayerFile::GetTargets): one remembered land building per
+ -- 9-tile region, by the player's influence within 2 regions around, the strongest first
+-local function target_regions(memory, player)
++local function target_regions(memory, player, land_attack)
+     local f = file_of(memory, player)
++    -- A wall may block the approach without being the objective. Keep
++    -- it in the strength estimate. If it is all we know, still pursue it.
++    local beyond = false
++    if land_attack then
++        for _, bld in ipairs(f.buildings or {}) do
++            if not bld.wall then beyond = true break end
++        end
++    end
+     local regions, infl = {}, {}
+     for _, bld in ipairs(f.buildings or {}) do
+         local key = (bld.x // REGION) * 1000 + bld.y // REGION
+-        if regions[key] == nil or bld.id < regions[key].id then
++        if not (beyond and bld.wall) and (regions[key] == nil or bld.id < regions[key].id) then
+             regions[key] = bld
+         end
+         infl[key] = (infl[key] or 0) + bld.influence
+@@ -2334,7 +2343,7 @@
+         guard_town(g, home)
+         why = "aid"
+     elseif g.mission == 2 or g.mission == 0 then
+-        local regions = target_regions(memory, g.enemy)
++        local regions = target_regions(memory, g.enemy, not g.sea and not g.air and not g.spaceship)
+         local pick = regions[#regions]
+         if pick ~= nil and g.last_x == pick.x and g.last_y == pick.y then
+             -- (IsTerritoryTaskValid: a region reached and still known is done; the next one)

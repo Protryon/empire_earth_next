@@ -142,7 +142,7 @@ def members_after_upgrades(lines, seat, group, start, team):
 
 
 def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, departed=None, follow=False,
-          walls=None):
+          walls=None, structures=False):
     """Honor actual kill credit. Do not attribute other fights to this group."""
     if opponents is None:
         if seat not in (1, 2):
@@ -180,6 +180,9 @@ def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, 
         elif verb == "building.lost" and player in opponents and d["last"] in team and d["built"] == "1":
             totals["buildings"] += 1
             totals["towers"] += d["unit"].startswith("b_guard_tower_")
+            if structures:
+                totals["barriers"] += d["unit"].startswith(("b_wall_", "b_gate_"))
+                totals["farms"] += d["unit"] in ("b_farm", "b_robotic_farm")
         elif verb in ("unit.death", "next.death") and d["unit"] != "pathpoint":
             if player == seat and d["id"] in team:
                 if member[d["id"]] in fallen:
@@ -196,6 +199,9 @@ def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, 
                                     "guns_lost", "by_tower", "citizens")}
     if walls is not None:
         result["wall_damage"] = totals["wall_damage"]
+    if structures:
+        result.update(barriers=totals["barriers"], farms=totals["farms"],
+                      other_buildings=totals["buildings"]-totals["barriers"]-totals["farms"]-totals["towers"])
     return result | dict(first_hit_ms=first_hit, shooters=len(fired), dead=len(fallen),
                          lost=own["military"], killed=foe["military"], exchange=foe["military"]-own["military"])
 

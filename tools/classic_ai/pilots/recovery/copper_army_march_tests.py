@@ -79,6 +79,18 @@ class Launch(unittest.TestCase):
                                      by_tower=1,citizens=1,first_hit_ms=1,shooters=1,dead=1,
                                      lost=60,killed=120,exchange=60))
 
+    def test_wall_sections_and_fields_are_separate_from_town_buildings(self):
+        team = {"1": "gun_siege04_catapult"}
+        losses = ["b_gate_dark", "b_wall_dark", "b_farm", "b_robotic_farm", "b_guard_tower_dark",
+                  "b_granary", "b_archery_range"]
+        lines = [f"EE-AI 20 p2 cp building.lost unit={u} id={i} last=1 built=1"
+                 for i, u in enumerate(losses, 300)]
+        lines += [lines[0].replace("built=1", "built=0"), lines[1].replace("last=1", "last=3")]
+        result = march.fight(lines, 1, team, 10, 30, {}, structures=True)
+        self.assertEqual([result[k] for k in ("buildings", "barriers", "farms", "towers", "other_buildings")],
+                         [7, 2, 2, 1, 2])
+        self.assertNotIn("barriers", march.fight(lines, 1, team, 10, 30, {}))
+
     def test_anonymous_upgrades_are_limited_to_raid_and_push_records(self):
         start = {"1": ""}
         for role in ("party", "push"):
