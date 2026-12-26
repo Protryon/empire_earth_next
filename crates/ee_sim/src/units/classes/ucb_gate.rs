@@ -367,6 +367,20 @@ pub fn highlight_gate_walls<H: GateConstruction + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     clear_gate_highlights(&mut *h, player, kind, sim_world);
+    for (wall, direction) in gate_highlights(h, player, kind, sim_world) {
+        h.face(Some(wall), WallFacing::Highlight(direction), sim_world);
+    }
+}
+
+/// A remote viewer needs the same highlight decisions without changing
+/// the wall colours and gate directions stored in the shared simulation.
+pub fn gate_highlights<H: GateConstruction + ?Sized>(
+    h: &mut H,
+    player: Option<PlayerHandle>,
+    kind: ClassId,
+    sim_world: &crate::World,
+) -> Vec<(UnitHandle, u32)> {
+    let mut highlights = Vec::new();
     for u in h.player_walls(kind, player, sim_world) {
         let mut sides: [Vec<UnitHandle>; 4] = Default::default();
         let fits: [bool; 4] = std::array::from_fn(|d| {
@@ -378,10 +392,11 @@ pub fn highlight_gate_walls<H: GateConstruction + ?Sized>(
                 let side = &sides[d];
                 let n = side.len();
                 let middle = if n.is_multiple_of(2) { n / 2 - 1 } else { n / 2 };
-                h.face(Some(side[middle]), WallFacing::Highlight(d as u32 + 1), sim_world);
+                highlights.push((side[middle], d as u32 + 1));
             }
         }
     }
+    highlights
 }
 
 /// `EEFindGateWall(tile, direction)`: a highlighted living wall on the tile that can take a gate, its direction.

@@ -213,6 +213,24 @@ pub fn placement_lines(
     usable: &[[bool; PLACEMENT_GRID]; PLACEMENT_GRID],
     mut emit: impl FnMut(PlacementLine),
 ) {
+    placement_edges(size, [tile_x, tile_y], heights, usable, |blocked, a, b| {
+        emit(PlacementLine {
+            blocked,
+            start: screen_point(vp, orthographic, a),
+            end: screen_point(vp, orthographic, b),
+        });
+    });
+}
+
+/// World-space edges before projection. A second camera can draw the
+/// same footprint without repeating the rules for blocked cells.
+pub fn placement_edges(
+    size: i32,
+    [tile_x, tile_y]: [i32; 2],
+    heights: &[[f32; PLACEMENT_GRID]; PLACEMENT_GRID],
+    usable: &[[bool; PLACEMENT_GRID]; PLACEMENT_GRID],
+    mut emit: impl FnMut(bool, Ge3DPoint, Ge3DPoint),
+) {
     if !(1..PLACEMENT_GRID as i32).contains(&size) {
         return;
     }
@@ -224,13 +242,13 @@ pub fn placement_lines(
         let (ju, xu) = (j as usize, x as usize);
         let line_x = j as f32 + left;
         let line_y = x as f32 + top;
-        let start = screen_point(vp, orthographic, Ge3DPoint { x: line_x, y: line_y, z: heights[ju][xu] });
+        let start = Ge3DPoint { x: line_x, y: line_y, z: heights[ju][xu] };
         let end = if along_x {
-            screen_point(vp, orthographic, Ge3DPoint { x: line_x + 1.0, y: line_y, z: heights[ju + 1][xu] })
+            Ge3DPoint { x: line_x + 1.0, y: line_y, z: heights[ju + 1][xu] }
         } else {
-            screen_point(vp, orthographic, Ge3DPoint { x: line_x, y: line_y + 1.0, z: heights[ju][xu + 1] })
+            Ge3DPoint { x: line_x, y: line_y + 1.0, z: heights[ju][xu + 1] }
         };
-        emit(PlacementLine { blocked, start, end });
+        emit(blocked, start, end);
     };
     for x in 0..=size {
         for j in 0..=size {

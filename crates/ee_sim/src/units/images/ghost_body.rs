@@ -386,7 +386,17 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
         return;
     }
     h.changed(true);
-    let (on_map, mut position) = h.ground(sim_world);
+    let (on_map, position) = h.ground(sim_world);
+    preview_position(h, on_map, position, sim_world);
+}
+
+/// The same placement pass for a ground point already picked by the host.
+pub fn preview_position<H: GhostHost + ?Sized>(
+    h: &mut H,
+    on_map: bool,
+    mut position: [f32; 3],
+    sim_world: &mut crate::World,
+) {
     let [x, y, _] = position.map(|v| v as i32);
     let mut direction = 0;
     let mut i = 0;
@@ -538,9 +548,26 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64, sim_w
 }
 
 fn place_gate(h: &mut impl GhostRecords, tile: [i32; 2], direction: &mut i64) {
-    let Some(GateSite { ghosts: [left, middle, right], marked, points }) = h.gate_site(tile, *direction) else {
-        return;
-    };
+    if let Some(site) = h.gate_site(tile, *direction) {
+        place_gate_on(h, tile, direction, site);
+    }
+}
+
+/// The viewer holds the highlight separately from the wall record.
+pub fn preview_marked_gate(h: &mut impl GhostRecords, tile: [i32; 2], direction: u32) {
+    let mut direction = i64::from(direction);
+    if let Some(mut site) = h.gate_site(tile, direction) {
+        site.marked = Some(direction);
+        place_gate_on(h, tile, &mut direction, site);
+    }
+}
+
+fn place_gate_on(
+    h: &mut impl GhostRecords,
+    tile: [i32; 2],
+    direction: &mut i64,
+    GateSite { ghosts: [left, middle, right], marked, points }: GateSite,
+) {
     if let Some(d) = marked {
         *direction = d;
     }

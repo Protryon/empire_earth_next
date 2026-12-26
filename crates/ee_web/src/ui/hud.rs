@@ -156,10 +156,17 @@ impl HudCanvas {
         }
     }
 
-    pub fn sync(&mut self, ui: &mut BrowserUi, client: &mut Client, reply: &str) -> Result<String, JsValue> {
-        let shown = serde_json::from_str::<remote::Envelope<remote::Presentation>>(reply)
+    pub fn sync(
+        &mut self,
+        ui: &mut BrowserUi,
+        client: &mut Client,
+        reply: &str,
+        models: Vec<u8>,
+    ) -> Result<String, JsValue> {
+        let mut shown = serde_json::from_str::<remote::Envelope<remote::Presentation>>(reply)
             .map_err(|e| format!("Invalid HUD response: {e}"))?;
         let dialogs = ui.forms.as_mut().and_then(|f| f.match_forms.as_mut()).ok_or("Missing game dialogs")?;
+        shown.interface.model_bytes = models;
         let changed = shown.interface.dialog.is_some();
         let presented = self.hud.present(&mut client.game, dialogs, shown.interface);
         if changed {

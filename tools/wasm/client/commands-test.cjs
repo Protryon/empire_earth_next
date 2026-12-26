@@ -20,6 +20,16 @@ async function play({start, test}) {
             orders = [];
         } while (total > 0);
     }
+    // Only real orders enter the journal. Desktop replay skips every
+    // pointer movement and must still reproduce the subsequent checksums.
+    async function preview(targeting, tech, selected, tile, start = null) {
+        const query = {targeting, selected, command:tech, size:[1280,800], cursor:{tile, start, tech}};
+        const {reply, models} = await match.send(JSON.stringify({interface:query}));
+        const {interface:ui, error} = JSON.parse(reply);
+        if (error) throw Error(error);
+        if (Boolean(models?.length) !== Boolean(ui.models?.length)) throw Error("Missing placement geometry");
+        return ui.placement;
+    }
     const owned = (...classes) => frame.actors.filter(a =>
         a.owner === frame.local && a.commandable && classes.includes(a.class));
     const ids = (...classes) => owned(...classes).map(a => a.id);
@@ -32,6 +42,13 @@ async function play({start, test}) {
         const build = (tech, at) => ({kind: "place", units: workers, tech, at});
         const results = {};
         if (test === "upgrades") {
+            const clear = await preview("place", 1069, workers, [45, 51]);
+            const blocked = await preview("place", 1069, workers, [48, 54]);
+            const outside = await preview("place", 1069, workers, [-1, 51]);
+            const house = clear.pieces[0];
+            if (outside || !house.allowed || !house.model.mesh || clear.edges.some(e => e.blocked)
+                || blocked.pieces[0].allowed || !blocked.edges.some(e => e.blocked))
+                throw Error("House footprint did not follow the selected site");
             await run(400, build(1071, [46, 52]));
             await run(1100, train(34, 1073));
             const attack = () => frame.upgrades[20].find(a => a.kind === 1);
@@ -46,9 +63,17 @@ async function play({start, test}) {
             await run(950, order);
             results.level = attack().level;
         } else if (test === "gates") {
+            const wall = await preview("wall", 6052, workers, [44, 56], [44, 49]);
+            if (wall.pieces.length !== 8 || wall.pieces.filter(p => p.allowed).length !== 6)
+                throw Error("Wall preview must include the blocked ends");
             await run(1200, {kind: "wall", units: workers, tech: 6052, at: [44, 49], end: [44, 56]});
             const gate = frame.choices.find(c => c.gate && c.producer === 469);
-            await run(480, {kind: "gate", units: ids(469), tech: gate.tech, value: 2, at: [44.5, 52.5]});
+            const plan = await preview("gate", gate.tech, ids(469), [44, 52]);
+            const site = plan.gates.find(g => g.tile[0] === 44 && g.tile[1] === 52);
+            const off = await preview("gate", gate.tech, ids(469), [50, 56]);
+            if (site?.direction !== 2 || plan.pieces.length !== 3 || !plan.pieces.every(p => p.allowed)
+                || off.pieces.length) throw Error("Gate did not snap to an eligible wall");
+            await run(480, {kind: "gate", units: ids(469), tech: gate.tech, value: site.direction, at: [44.5, 52.5]});
             const units = ids(gate.product);
             results.parts = units.length;
             for (const kind of ["lock", "unlock"]) {

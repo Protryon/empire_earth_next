@@ -45,7 +45,7 @@ pub struct Game {
     pub intent: String,
     pub tech: u32,
     pub wall_start: Option<Point>,
-    pub gate_direction: u32,
+    pub(crate) placement: Option<crate::placement::Preview>,
     pub ping: Option<Ping>,
     flare: Option<(Point, i32)>,
     pub notice: String,
@@ -77,7 +77,7 @@ impl Game {
             intent: String::new(),
             tech: 0,
             wall_start: None,
-            gate_direction: 2,
+            placement: None,
             ping: None,
             flare: None,
             notice: String::new(),
@@ -301,6 +301,7 @@ impl Game {
         self.intent.clear();
         self.tech = 0;
         self.wall_start = None;
+        self.placement = None;
         self.dirty = true;
     }
 
@@ -449,7 +450,7 @@ impl Game {
         self.issue("context", at, target, 0, mods);
     }
 
-    fn issue(&mut self, kind: &str, at: Point, target: Option<u32>, arg: u32, mods: Modifiers) {
+    fn issue(&mut self, kind: &str, mut at: Point, target: Option<u32>, arg: u32, mods: Modifiers) {
         if !self.frame.result.is_empty() || self.orders.len() >= 64 {
             return;
         }
@@ -488,7 +489,12 @@ impl Game {
         let (tech, value) = match kind {
             "formation" | "behavior" | "upgrade" | "cancel-upgrade" | "exchange" | "airport" | "release"
             | "rally-timer" => (0, arg),
-            "gate" => (arg, self.gate_direction),
+            "gate" => {
+                let Some(cursor) = self.placement_cursor() else { return };
+                let Some(site) = self.gate_sites().iter().find(|g| g.tile == cursor.tile) else { return };
+                at = site.tile.map(|v| v as f32 + 0.5);
+                (arg, site.direction)
+            }
             "cancel-current" | "cancel-queued" | "research" | "cast" | "place" | "wall" => (arg, 0),
             _ => (0, 0),
         };
@@ -525,11 +531,6 @@ impl Game {
             if !(speed && self.frame.speed_locked) && self.frame.result.is_empty() && self.orders.len() < 64 {
                 self.orders.push(Order { kind: action.to_owned(), ..Default::default() });
             }
-            return;
-        }
-        if action == "turn-gate" && self.intent == "gate" {
-            self.gate_direction = self.gate_direction % 4 + 1;
-            self.dirty = true;
             return;
         }
         self.cancel();

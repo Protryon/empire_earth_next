@@ -440,7 +440,7 @@ async function begin(map, save, duel = false) {
                 } else if (data.interface) {
                     const ui = frontEnd.ui;
                     const wasOpen = ui.match_dialog();
-                    const report = hud.sync(ui, driver, data.interface);
+                    const report = hud.sync(ui, driver, data.interface, data.models || empty);
                     if (ui.match_dialog() !== wasOpen) {
                         if (wasOpen) resume();
                         else showOverGame();

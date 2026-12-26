@@ -11,6 +11,7 @@ use crate::ui_runtime::world_form::{self, FormKey};
 use ee_sim::{ids::SavedUnitId, World};
 
 mod dialogs;
+mod placement;
 pub(crate) use dialogs::diplomacy::resolve as diplomacy;
 
 pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool) -> ee_web_sim::Interface {
@@ -21,7 +22,7 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool
     let mut pixels = Vec::new();
     let mut forms = dialogs::Forms::default();
     let mut form: Option<FormKey> = None;
-    Box::new(move |session, seat, input| {
+    Box::new(move |session, seat, input, models| {
         let mut q: Query = serde_json::from_value(input).map_err(|e| e.to_string())?;
         // A target can leave sight while a selection request is in flight.
         session.inspect(|world| {
@@ -43,6 +44,10 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool
             let (command, notice) = forms.tick(command, seat, world);
             let mut shown = present(key, first, &q, world)?;
             shown.notice = notice;
+            shown.placement = placement::read(cell, world, seat, &q);
+            if let Some(preview) = &shown.placement {
+                models.add(preview.pieces.iter().map(|p| &p.model), &mut shown.models);
+            }
             // The standalone driver has no persistent published viewer,
             // so read that viewer's layers only inside this presentation.
             if map_tick != Some(q.map_tick) {

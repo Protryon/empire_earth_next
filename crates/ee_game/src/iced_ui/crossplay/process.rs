@@ -58,7 +58,8 @@ impl Simulation {
     }
 
     pub(super) fn interface(&mut self, query: Query) -> Result<Presentation, String> {
-        let (response, _): (Envelope<Presentation>, _) = self.exchange(&Envelope { interface: query })?;
+        let (mut response, bytes): (Envelope<Presentation>, _) = self.exchange(&Envelope { interface: query })?;
+        response.interface.model_bytes = bytes;
         Ok(response.interface)
     }
 

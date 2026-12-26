@@ -137,7 +137,15 @@ fn terrain(game: &Game, list: &mut DrawList) {
     }
 }
 
-fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Appearance {
+    Live,
+    LastSeen,
+    Placement { allowed: bool },
+}
+
+fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
+    let preview = matches!(appearance, Appearance::Placement { .. });
     let cam = &game.camera;
     let origin = cam.project(a.pos);
     let [x, y, z] = origin;
@@ -154,9 +162,10 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
     if x < -margin || x > cam.size[0] + margin || y < -margin || y > cam.size[1] + margin * 2. {
         return;
     }
-    let selected = !ghost && game.selected.contains(&a.id);
-    let hovered = !ghost && game.hover == Some(a.id);
-    let shade = if ghost {
+    let selected = appearance == Appearance::Live && game.selected.contains(&a.id);
+    let hovered = appearance == Appearance::Live && game.hover == Some(a.id);
+    let gate = appearance == Appearance::Live && game.gate_sites().iter().any(|g| g.wall == a.id);
+    let shade = if appearance == Appearance::LastSeen {
         0.35
     } else if hovered {
         1.3
@@ -169,7 +178,7 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
     let ground = cam.project([a.pos[0], a.pos[1], camera::height(&game.terrain, [a.pos[0], a.pos[1]])]);
     let layer = list.entry((1, String::new())).or_default();
     let r = (size * radius).max(4.);
-    if game.graphics.shadows {
+    if game.graphics.shadows && !preview {
         layer.ellipse(
             cam,
             [ground[0] + 0.08 * r, ground[1] + r * 0.11, ground[2] - 0.00015],
@@ -203,8 +212,14 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
     if let Some(mesh) = game.meshes.get(&a.mesh) {
         // Draw occluders after opaque units so a unit behind a building
         // remains visible through it regardless of texture batch ordering.
-        let alpha = game.opacity.get(&a.id).copied().unwrap_or(1.);
-        let layer = if alpha < 1. { 3 } else { 2 };
+        let alpha = if preview { 1. } else { game.opacity.get(&a.id).copied().unwrap_or(1.) };
+        let layer = if preview {
+            4
+        } else if alpha < 1. {
+            3
+        } else {
+            2
+        };
         let pose = mesh.pose(a.frame);
         let (s, c) = a.yaw.sin_cos();
         let scale = if a.scale > 0. { a.scale } else { 1. };
@@ -244,7 +259,13 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
                     top = top.min(screen[1]);
                     let mut clip = cam.clip(screen);
                     clip[2] -= 0.00032;
-                    batch.vertices.push(Vertex { clip, uv: [u, v], color: [n, n, n, alpha] });
+                    let color = match appearance {
+                        // DrawPlacement's red fog band on an unusable site.
+                        Appearance::Placement { allowed: false } => [0.4 * n + 0.6, 0.4 * n, 0.4 * n, alpha],
+                        _ if gate => [0., n, 0., alpha],
+                        _ => [n, n, n, alpha],
+                    };
+                    batch.vertices.push(Vertex { clip, uv: [u, v], color });
                 }
                 offsets.insert(key, start);
                 start
@@ -257,7 +278,7 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
         let b = list.entry((2, String::new())).or_default();
         b.ellipse(cam, [x, y - r * 0.48, z - 0.001], r * 0.43, r * 0.54, r, color);
     }
-    if !ghost
+    if appearance == Appearance::Live
         && a.hp[1] > 0
         && (selected || hovered || game.show_health || !a.built || a.owner != 0 && a.hp[0] < a.hp[1])
     {
@@ -286,52 +307,19 @@ fn overlays(game: &Game, list: &mut DrawList) {
         c[3] = ping.remaining * 1.25;
         b.ellipse(cam, [x, y, 0.03], r, r * 0.58, 2.4, c);
     }
-    if matches!(game.intent.as_str(), "place" | "gate" | "wall") {
-        if let Some(choice) = game.choice(game.tech) {
-            let size = game.assets.class(choice.product).tiles.max(1) as i32;
-            let p = cam.pick(&game.terrain, game.cursor);
-            let center = p.map(|v| v.floor() as i32);
-            let mut tiles = Vec::new();
-            if choice.gate {
-                let [dx, dy] = match game.gate_direction {
-                    1 => [1, 0],
-                    2 => [0, 1],
-                    3 => [-1, 1],
-                    _ => [1, 1],
-                };
-                tiles.extend((-2..=2).map(|i| [center[0] + dx * i, center[1] + dy * i]));
-            } else if let Some(from) = game.wall_start {
-                let [x, y] = from.map(|v| v.floor() as i32);
-                let delta = [center[0] - x, center[1] - y];
-                let steps = delta[0].abs().max(delta[1].abs()).max(1).min(game.terrain.side as i32);
-                for i in 0..=steps {
-                    let [dx, dy] = delta.map(|d| (d as f32 * i as f32 / steps as f32).round() as i32);
-                    tiles.push([x + dx, y + dy]);
-                }
-            } else {
-                let [x, y] = center.map(|v| v - size / 2);
-                tiles.extend((x..x + size).flat_map(|i| (y..y + size).map(move |j| [i, j])));
+    if let Some(preview) = game.preview() {
+        for edge in &preview.edges {
+            let [x, y, _] = cam.project(edge.from);
+            let [u, v, _] = cam.project(edge.to);
+            let length = (u - x).hypot(v - y);
+            if length < 0.01 {
+                continue;
             }
-            for [i, j] in tiles {
-                let clear = camera::index(&game.terrain, i, j)
-                    .is_some_and(|k| game.frame.visibility.as_bytes()[k] == b'2')
-                    && choice.gate
-                        == game.frame.actors.iter().any(|a| {
-                            let obj = game.assets.object(a);
-                            let r = obj.tiles.max(1) as f32 * 0.5;
-                            !obj.mobile
-                                && (!choice.gate || a.owner == game.frame.local && obj.family == "walls" && a.built)
-                                && (a.pos[0] - i as f32 - 0.5).abs() < r
-                                && (a.pos[1] - j as f32 - 0.5).abs() < r
-                        });
-                let tint = if clear { [0.39, 1., 0.61, 0.52] } else { [1., 0.24, 0.12, 0.6] };
-                let corners = [[0.025, 0.025], [0.975, 0.025], [0.975, 0.975], [0.025, 0.975]].map(|[dx, dy]| {
-                    let at = [i as f32 + dx, j as f32 + dy];
-                    let [px, py, _] = cam.project([at[0], at[1], camera::height(&game.terrain, at)]);
-                    cam.clip([px, py, 0.03])
-                });
-                b.quad(corners, tint);
-            }
+            let dx = (v - y) * 0.8 / length;
+            let dy = (x - u) * 0.8 / length;
+            let pixels = [[x + dx, y + dy], [u + dx, v + dy], [u - dx, v - dy], [x - dx, y - dy]];
+            let color = if edge.blocked { [1., 0., 0., 1.] } else { [0., 1., 0., 1.] };
+            b.quad(pixels.map(|[x, y]| cam.clip([x, y, 0.03])), color);
         }
     }
     if let Some([ax, ay]) = game.drag {
@@ -352,11 +340,18 @@ pub fn build(game: &Game) -> DrawList {
     let mut list = DrawList::new();
     terrain(game, &mut list);
     for a in game.ghosts.values() {
-        actor(game, a, true, &mut list)
+        actor(game, a, Appearance::LastSeen, &mut list)
     }
     for a in &game.frame.actors {
         if !a.mesh.is_empty() || a.commandable || a.resource >= 0 {
-            actor(game, a, false, &mut list)
+            actor(game, a, Appearance::Live, &mut list)
+        }
+    }
+    if let Some(preview) = game.preview() {
+        for piece in &preview.pieces {
+            if piece.model.scale != 0. {
+                actor(game, &piece.model, Appearance::Placement { allowed: piece.allowed }, &mut list);
+            }
         }
     }
     overlays(game, &mut list);

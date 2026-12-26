@@ -587,10 +587,16 @@ fn preview_wall(h: &mut impl FormHost, world: &mut World) {
     if h.wall_state() == 1 {
         end = Ge2DPoint::new(end.x + 0.5, end.y + 0.5);
         let start = h.wall_start();
-        let mut tiles = Vec::new();
-        Ge2DPoint::new(start[0], start[1]).interpolate_to(end, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-        h.preview_wall(&tiles, world);
+        h.preview_wall(&wall_tiles(start, end), world);
     }
+}
+
+/// The wall tool follows a path through tile centres, before the engine
+/// drops repeated cells and joins diagonal corners.
+pub(crate) fn wall_tiles(start: [f32; 2], end: Ge2DPoint) -> Vec<[i32; 2]> {
+    let mut tiles = Vec::new();
+    Ge2DPoint::new(start[0], start[1]).interpolate_to(end, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
+    tiles
 }
 
 /// `EEUIFMainGame::RefreshStatus` (0x266a3b).

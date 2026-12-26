@@ -311,7 +311,7 @@ pub struct Response {
 /// Geometry travels in a transferable buffer. Each model starts with its
 /// materials' triangle indices followed by all frames of interleaved vertices.
 /// All indices and coordinates use little-endian 32-bit words.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Model {
     pub name: String,
     pub vertices: u32,
@@ -319,7 +319,7 @@ pub struct Model {
     pub materials: Vec<Material>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Material {
     pub texture: u32,
     pub count: u32,

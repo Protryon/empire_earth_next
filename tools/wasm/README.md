@@ -39,7 +39,8 @@ files ship as game data. The browser runs the desktop random map generator and L
 Web Worker, starting the world at tick zero. The site contains no starting saves.
 
 - Click or box-select citizens and right-click terrain or resources. Choose a building
-  button and left-click to place it. Select the Capitol to train citizens. Hold Shift to
+  button and move the mouse to see the building and its footprint. Red edges mark
+  blocked tiles. Left-click to place it. Select the Capitol to train citizens. Hold Shift to
   train five. Click the portrait to cancel current production. Right-click a training button
   to remove its last queued order.
 - Hover over the age button at a Capitol or town center to see your progress. Hover over a
@@ -54,7 +55,8 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
 - Select an airport for fighter or bomber orders. Click a parked plane to launch it.
   With no conflicting training key, F selects a fighter at a base or in the air. Right-click to direct it.
 - Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
-  Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
+  Select two ends to build a wall. To add a gate, select the wall, choose the gate and
+  click a highlighted section. Gates align automatically across five level, completed wall segments.
 - F2 cycles through Normal, Epic and Isometric camera modes. Pan with the arrows or middle
   drag. Zoom with the wheel or brackets. Hold the backquote key
   to rotate, with Shift for the other direction. Shift and the wheel also rotate.

@@ -54,9 +54,15 @@ impl Library {
     }
 
     pub fn visible(&mut self, response: &mut Response) {
+        self.add(response.frame.actors.iter(), &mut response.models);
+    }
+
+    /// Models seen first as a placement preview use the same binary
+    /// stream and cache as units that are already in the world.
+    pub fn add<'a>(&mut self, actors: impl Iterator<Item = &'a ee_web_api::Actor>, models: &mut Vec<Model>) {
         self.bytes.clear();
-        for actor in &response.frame.actors {
-            if self.bytes.len() > 4 << 20 || response.models.len() >= 8 {
+        for actor in actors {
+            if self.bytes.len() > 4 << 20 || models.len() >= 8 {
                 break;
             }
             if actor.mesh.is_empty() || !self.sent.insert(actor.mesh.clone()) {
@@ -64,7 +70,7 @@ impl Library {
             }
             let start = self.bytes.len();
             if let Some(model) = self.decode(&actor.mesh).and_then(|m| encode(&m, &actor.mesh, &mut self.bytes)) {
-                response.models.push(model);
+                models.push(model);
             } else {
                 self.bytes.truncate(start);
             }

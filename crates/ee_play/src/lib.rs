@@ -8,6 +8,7 @@ pub mod camera_input;
 pub mod game;
 pub mod input;
 mod match_state;
+pub mod placement;
 pub mod scene;
 mod view;
 

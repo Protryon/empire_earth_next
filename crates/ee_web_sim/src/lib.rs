@@ -1,10 +1,11 @@
 //! The same local match authority in the browser worker and the desktop game.
 #![forbid(unsafe_code)]
-mod models;
+pub mod models;
 mod orders;
 pub use orders::visible as visible_target;
 mod presentation;
 mod technology;
+pub use technology::choice as production_choice;
 
 use ee_native_catalog::Catalog;
 use ee_sim::{
@@ -36,8 +37,14 @@ pub type ScoreReport = Box<dyn FnOnce(&mut NativeSession, PlayerId, &str) -> Res
 
 /// The simulation process hosts the regular desktop UI model. The renderer
 /// can query it while paused without advancing a tick or recording input.
-pub type Interface =
-    Box<dyn FnMut(&mut NativeSession, PlayerId, serde_json::Value) -> Result<serde_json::Value, String>>;
+pub type Interface = Box<
+    dyn FnMut(
+        &mut NativeSession,
+        PlayerId,
+        serde_json::Value,
+        &mut models::Library,
+    ) -> Result<serde_json::Value, String>,
+>;
 
 /// A desktop diplomacy message with its optional resolved manifest id.
 pub struct Negotiation {
@@ -408,7 +415,7 @@ impl Game {
                 {
                     return Err("A form request cannot carry simulation input".to_owned());
                 }
-                let output = (self.host.interface)(&mut self.session, self.viewer, input)?;
+                let output = (self.host.interface)(&mut self.session, self.viewer, input, &mut self.models)?;
                 return serde_json::to_vec(&serde_json::json!({"interface":output})).map_err(|e| e.to_string());
             }
             serde_json::to_vec(&self.step(request)?).map_err(|e| e.to_string())

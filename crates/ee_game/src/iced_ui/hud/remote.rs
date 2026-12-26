@@ -19,6 +19,8 @@ pub struct Query {
     pub marked: Vec<u32>,
     pub size: [f32; 2],
     pub targeting: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<ee_play::placement::Cursor>,
     pub command: u32,
     pub toggle_hidden: bool,
     pub dialog: Option<super::dialogs::Command>,
@@ -48,6 +50,12 @@ pub enum Target {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Presentation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<ee_play::placement::Preview>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<ee_web_api::Model>,
+    #[serde(skip)]
+    pub model_bytes: Vec<u8>,
     pub map: Option<map::Image>,
     pub snapshot: Snapshot,
     pub targets: BTreeMap<Control, Target>,
@@ -244,6 +252,7 @@ impl Session {
             marked: self.marked.clone(),
             size: [size.width, size.height],
             targeting: game.intent.clone(),
+            cursor: game.placement_cursor(),
             command: game.tech,
             dialog: self.open.take().or_else(|| dialogs.next()),
             toggle_hidden: std::mem::take(&mut self.toggle_hidden),
@@ -271,6 +280,12 @@ impl Session {
 
     pub fn present(&mut self, game: &mut Game, dialogs: &mut super::dialogs::View, mut shown: Presentation) -> bool {
         self.pending = false;
+        // Consume geometry even if a new selection superseded this response.
+        // A model travels just once per simulation.
+        if let Err(error) = ee_play::assets::unpack(shown.models, &shown.model_bytes, &mut game.meshes) {
+            self.message(String::new(), error.to_owned(), 0);
+            return false;
+        }
         if let Some(image) = shown.map.take() {
             self.map.replace(image);
         }
@@ -291,6 +306,7 @@ impl Session {
             self.last = None;
             return false;
         }
+        game.show_preview(shown.placement);
         self.selection.clone_from(&last.selected);
         self.units = shown.units;
         self.targets = shown.targets;

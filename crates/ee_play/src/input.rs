@@ -152,7 +152,6 @@ impl Game {
             return false;
         }
         match code {
-            "Tab" if self.intent == "gate" => self.action("turn-gate", 0, mods),
             "Tab" => self.action("idle", 0, mods),
             "Comma" => self.action("military", 0, mods),
             "Home" if !mods.ctrl => self.action("home", 0, mods),
