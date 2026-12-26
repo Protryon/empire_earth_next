@@ -86,7 +86,7 @@ impl Default for SavedWorld {
 
 impl SavedWorld {
     pub(super) fn capture(zoom: f32, sim_world: &ee_sim::World) -> Self {
-        let snapshot = ee_sim::app::teams_ffi::snapshot_with_wonders(sim_world, 0);
+        let snapshot = ee_sim::app::teams_ffi::snapshot(sim_world);
         let world = sim_world.world_record;
         let rts = sim_world.rts_record;
         Self {

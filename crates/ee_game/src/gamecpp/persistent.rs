@@ -564,7 +564,7 @@ mod tests {
             teams::append_in(&mut source, vec![vec![player]]);
             let mut chunk = WorldChunk::default();
             assert!(chunk.snapshot.fields.cheats_enabled, "the helper's defaults");
-            chunk.snapshot.teams = teams::snapshot_with_wonders(&source, 0).teams;
+            chunk.snapshot.teams = teams::snapshot(&source).teams;
             chunks.push(chunk);
         }
         teams::clear_in(&mut source);

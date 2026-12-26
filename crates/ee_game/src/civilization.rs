@@ -105,16 +105,12 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(PlayerHandle,
         return Vec::new();
     }
     let time_ms = crate::gamecpp::records::PhysicsStatus::of(sim_world).game_ms as u32;
-    {
-        let world = sim_world;
-        ee_sim::units::game_over::wonder_countdowns(world, needed, time_ms)
-            .into_iter()
-            .filter_map(|(_, slot, seconds)| {
-                let player = crate::gamecpp::records::player_in(sim_world, slot.index())?;
-                Some((player, seconds))
-            })
-            .collect()
-    }
+    ee_sim::units::game_over::wonder_countdowns(sim_world, needed, time_ms)
+        .filter_map(|row| {
+            let player = crate::gamecpp::records::player_in(sim_world, row.player.index())?;
+            Some((player, row.seconds))
+        })
+        .collect()
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
