@@ -30,6 +30,7 @@ function ai.find_site(kind, x, y, opts)
     assert(#sites <= 16)
     if kind == C.granary then
         assert(opts.farms and opts.safe)
+        if room == "partial" and opts.max == 13 then return 61, 26, 4 end
         if room == "full" and opts.margin then return 55, 28, 8 end
         if not opts.margin and room then return 61, 26, 4 end
     elseif kind == C.siege_factory and room then
@@ -85,6 +86,25 @@ start(16)
 step()
 room = "full"
 assert(step() == 100 and started == C.granary and #sites == 1)
+
+-- A long search on a busy turn can exhaust the instruction share
+-- before the site's call limit. A four-plot candidate must wait for
+-- the comparison with the rest of the town.
+start(1)
+room = "partial"
+function ai.used() return #sites >= 2 and 1400001 or 1400000, 2000000 end
+assert(step() == 200 and #sites == 2 and R.site_budget_spent())
+assert(not started and memory.rm.claim_steps == 0 and memory.bm.granary_first)
+assert(not R.find_site(C.barracks, 0, 0, {}) and #sites == 2)
+room = "full"
+assert(step() == 100 and started == C.granary and #sites == 1)
+
+-- The same share limit applies when only the tight footprint is left.
+start(0)
+assert(step() == 200 and #sites == 2 and R.site_budget_spent() and not started)
+function ai.used() return 0, 2000000 end
+assert(step() == 100 and #sites == 3 and started == C.granary)
+ai.used = nil
 
 -- A request with enough searches starts in normal order on the same step.
 start(13)

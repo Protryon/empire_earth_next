@@ -771,6 +771,9 @@ local function find_granary_site(view, memory, backup)
     end
     search(4, near, true)
     if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
+    -- A partial comparison can make a cramped plot look like the best
+    -- one in town. Retry before committing the builder or expanding.
+    if R.site_budget_spent() then return nil end
     local detail = ""
     if (plots or 0) < 4 then
         -- On a cramped coast try the exact footprints without an extra
@@ -783,6 +786,7 @@ local function find_granary_site(view, memory, backup)
                 if (plots or 0) >= 7 or R.site_budget_spent() then break end
             end
         end
+        if R.site_budget_spent() then return nil end
         if plots and plots < 4 then
             if claim < R.CLAIM_MAX then return nil end
             local wait
