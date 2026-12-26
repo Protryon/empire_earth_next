@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Keep normal Classic orders for the [second rank of archers at a
+wall](CLASSIC_WALL_POSTS.md). Longbows sometimes benefited from a
+short wait against Pikemen. They struggled to cover towers out front.
+Crossbows lost all eight towers against Catapults when held behind a
+wall and saved all eight when free to move.
+
 The [Age of AI review](CLASSIC_AGE_OF_AI_TACTICS.md) suggests buying
 reinforcements for the next fight. In [560 new battles](CLASSIC_RESERVE_CHOICE.md),
 the strongest evidence against recorded Classic attacks came in Dark

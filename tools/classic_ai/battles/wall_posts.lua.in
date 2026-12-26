@@ -1,0 +1,134 @@
+-- Battle fixture. Keep the second rank of ranged defenders at their starting positions.
+local function post_archers(view, m)
+    if not m.rear then
+        m.rear, m.wall = {}, {}
+        for _, id in ipairs(m.all) do
+            local u = ai.unit(id)
+            if u and u.type:find("b_wall_", 1, true) == 1 then
+                m.wall[#m.wall+1] = id
+            elseif u and u.category == "soldier" and (u.range or 0) >= 300 then
+                m.rear[id] = true
+            end
+        end
+        local ids = ai.keys(m.rear)
+        print(string.format("classic_lua wall.posts held=%d walls=%d", #ids, #m.wall))
+        if #ids > 0 then
+            ai.stop(ids)
+            ai.stance(ids, 1)
+        end
+    end
+    local mi = m.militia or {}
+    m.militia = mi
+    mi.fight = mi.fight or {}
+    local freed, live = false, {}
+    for _, id in ipairs(m.wall) do if not ai.unit(id) then freed = true break end end
+    for _, id in ipairs(ai.keys(m.rear)) do
+        if ai.unit(id) then
+            live[#live+1] = id
+            mi.fight[id] = not freed and view.time + 1 or nil
+        end
+    end
+-- @delay
+    if not freed and #live > 0 then
+        local foes = ai.seen{enemy=true, armed=true, category="soldier", near={m.hx, m.hy, 13}}
+        local reach, inside = false, false
+        for _, oid in ipairs(foes) do
+            local enemy = ai.unit(oid)
+            if enemy then
+                local forward = ((enemy.x-m.hx)*m.dx + (enemy.y-m.hy)*m.dy)*m.sign
+                if forward < -2 then inside = true break end
+                for _, id in ipairs(live) do
+                    local u = ai.unit(id)
+                    if ((u.x-enemy.x)^2+(u.y-enemy.y)^2)*10000 <= u.range^2 then reach = true break end
+                end
+            end
+        end
+        if reach or #foes == 0 then
+            m.far_since = nil
+        elseif not m.far_since then
+            m.far_since = view.time
+        end
+        freed = inside or (m.far_since and view.time-m.far_since >= 8000)
+    end
+-- @range
+    if not freed and #live > 0 then
+        local foes = ai.seen{enemy=true, armed=true, category="soldier", near={m.hx, m.hy, 8}}
+        if #foes > 0 then
+            local release = {}
+            for _, id in ipairs(live) do
+                local u = ai.unit(id)
+                local covered = false
+                for _, oid in ipairs(foes) do
+                    local enemy = ai.unit(oid)
+                    if enemy and ((u.px-enemy.px)^2+(u.py-enemy.py)^2) <= (u.range-25)^2 then
+                        covered = true
+                        break
+                    end
+                end
+                if not covered then
+                    m.rear[id], mi.fight[id] = nil, nil
+                    release[#release+1] = id
+                end
+            end
+            if #release > 0 then
+                ai.stance(release, 5)
+                print(string.format("classic_lua wall.posts released=%d", #release))
+            end
+        end
+    end
+-- @front
+    if not freed and #live > 0 then
+        local foes = ai.seen{enemy=true, armed=true, category="soldier", near={m.hx, m.hy, 13}}
+        local front, targets = false, {}
+        for _, oid in ipairs(foes) do
+            local e = ai.unit(oid)
+            if e then
+                local forward = ((e.x-m.hx)*m.dx + (e.y-m.hy)*m.dy)*m.sign
+                if forward < -2 then freed = true break end
+                if forward <= 2 then front = true end
+                targets[#targets+1] = e
+            end
+        end
+        if not freed and front then
+            local release = {}
+            for _, id in ipairs(live) do
+                local u = ai.unit(id)
+                local best, d2 = nil, (u.range-25)^2
+                for _, e in ipairs(targets) do
+                    local d = (u.px-e.px)^2 + (u.py-e.py)^2
+                    if d <= d2 then best, d2 = e, d end
+                end
+                if best then
+                    if u.action ~= "attack" or u.target ~= best.id then ai.attack({id}, best.id) end
+                else
+                    m.rear[id], mi.fight[id] = nil, nil
+                    release[#release+1] = id
+                end
+            end
+            if #release > 0 then
+                ai.stance(release, 5)
+                print(string.format("classic_lua wall.posts released=%d", #release))
+            end
+        end
+    end
+-- @release next
+    if not freed and #live > 0 then
+        local foes = ai.seen{enemy=true, armed=true, category="soldier", near={m.hx, m.hy, 13}}
+        for _, oid in ipairs(foes) do
+            local e = ai.unit(oid)
+            if e and ((e.x-m.hx)*m.dx + (e.y-m.hy)*m.dy)*m.sign <= 2 then
+                freed = true
+-- @release
+                for _, id in ipairs(live) do mi.fight[id] = nil end
+-- @release next
+                break
+            end
+        end
+    end
+-- @end
+    if freed and #live > 0 then
+        ai.stance(live, 5)
+        print(string.format("classic_lua wall.posts released=%d", #live))
+        m.rear = {}
+    end
+end
