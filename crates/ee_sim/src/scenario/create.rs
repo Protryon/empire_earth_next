@@ -148,7 +148,9 @@ fn installed_near(
     let lists = records.lists();
     let Some(source) = lists.object(f.near_object as usize) else { return false };
     let anchor = &source.fields;
-    if !matches!(f.near_mode, 0 | 2)
+    use super::placement::NearMode;
+    let mode = NearMode::from_record(f.near_mode);
+    if !matches!(mode, NearMode::Sight | NearMode::Adjacent)
         || anchor.near_check != 0
         || anchor.parent != 0
         || (!anchor.is_select_on_map && f.max_count > 1)
@@ -169,7 +171,7 @@ fn installed_near(
         };
         candidates.members
     };
-    members.into_iter().all(|id| valid_source(map, super::world_views::placement_source(world, None, id, f.near_mode)))
+    members.into_iter().all(|id| valid_source(map, super::world_views::placement_source(world, None, id, mode)))
 }
 
 #[cfg(not(test))]

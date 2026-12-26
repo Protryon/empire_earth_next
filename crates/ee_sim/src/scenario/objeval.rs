@@ -11,7 +11,7 @@ use crate::scenario::host::*;
 #[cfg(test)]
 use crate::scenario::object::accepts_class;
 use crate::scenario::object::EeScenarioObjectFilter;
-use crate::scenario::placement::near_unit;
+use crate::scenario::placement::{near_unit, NearMode};
 use crate::unit_ids::EEUnitActionID;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -200,7 +200,7 @@ pub(super) enum Boundary {
     Selected(Candidate, u32),
     Visible(i32, u32),
     Area(i32),
-    Near(i32, i32),
+    Near(i32, NearMode),
     Shuffle(Vec<u32>),
     Complete(bool),
 }
@@ -308,7 +308,7 @@ impl Scan {
                     let fields = object.selection(None).fields;
                     let passed = inside == i64::from(fields.in_area_check == 1);
                     if passed && fields.near_check != 0 {
-                        return Boundary::Near(id, fields.near_mode as i32);
+                        return Boundary::Near(id, NearMode::from_record(fields.near_mode));
                     }
                     passed
                 }
@@ -343,7 +343,7 @@ fn area_or_near(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
     if fields.in_area_check != 0 {
         Some(Boundary::Area(id))
     } else if fields.near_check != 0 {
-        Some(Boundary::Near(id, fields.near_mode as i32))
+        Some(Boundary::Near(id, NearMode::from_record(fields.near_mode)))
     } else {
         None
     }

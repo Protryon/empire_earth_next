@@ -5,7 +5,7 @@ use super::condition::PlayerCapture;
 use crate::game_ids::ResourceType;
 use crate::ids::PlayerId;
 use crate::ids::{ClassId, UnitHandle};
-use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
+use crate::scenario::placement::{NearMode, NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
 use crate::units::player_stats::Statistic;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -119,7 +119,7 @@ pub trait Host {
     fn placement_sources(
         &mut self,
         _object: i32,
-        _mode: u32,
+        _mode: NearMode,
         _sim_world: &crate::World,
     ) -> Vec<super::placement::PlacementSource> {
         panic!("unexpected placement query")
@@ -296,7 +296,7 @@ impl Host for EeScenarioHost<'_> {
     fn placement_sources(
         &mut self,
         object: i32,
-        mode: u32,
+        mode: NearMode,
         sim_world: &crate::World,
     ) -> Vec<super::placement::PlacementSource> {
         self.scene.records(|records| records.placement_sources(object as usize, mode), sim_world)
