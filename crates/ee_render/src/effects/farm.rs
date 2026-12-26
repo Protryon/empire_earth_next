@@ -8,6 +8,7 @@ use crate::effects::host::{EffectHost, MeshHost};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+use ee_sim::app::map::PaintRect;
 use ee_sim::save_versions::SaveFeature;
 
 use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
@@ -180,6 +181,17 @@ pub trait FarmHost: EffectHost + MeshHost {
 /// The record's farm.
 fn f<'a>(r: &'a mut EffectOf<'_, EffectFarm>) -> &'a mut EffectFarm {
     r.own
+}
+
+impl EffectFarm {
+    /// Both rectangles include their edges. The editor's bottom and the
+    /// field's top are the low ends of their respective y ranges.
+    pub(super) fn overlaps(&self, region: PaintRect) -> bool {
+        region.left as f32 <= self.area.right
+            && region.right as f32 >= self.area.left
+            && region.bottom as f32 <= self.area.bottom
+            && region.top as f32 >= self.area.top
+    }
 }
 
 /// `PlaceArea`: the tile rectangle, centre and vertex row length from the unit's tile and size.

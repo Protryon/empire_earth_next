@@ -239,3 +239,46 @@ have inclusive ends in the same order for terrain and save readers.
 The mesh has an extra column of points. A map script resets both random
 streams from its seed and counts Gaia among the slots. Checking river
 spacing in one pass keeps the number of random draws unchanged.
+
+## Editor geography and desktop bounds (batches 161 through 168 and 175 through 177)
+
+The [area drag](../../crates/ee_game/src/editor/editor_actions.rs) keeps both
+corners. Crossing an axis changes the rectangle without moving the anchor.
+Painting the same tile twice during a drag has no effect. Shoreline and
+underwater edits still visit the same columns in order. The farm preview
+and the field use opposite vertical directions and agree on edge contact.
+
+[Diplomacy controls](../../crates/ee_game/src/editor/editor_players/diplomacy.rs)
+share a grid for drawing, help and clicks. Tests check gaps, both edges
+and hidden players across 120 buttons. Trigger controls keep both ends of
+the slider range. Each camera and flare selector keeps its own buttons.
+The toolbar crops active pictures only for selectable tabs.
+
+Technology help can have no unit class. The start screen keeps each
+bitmap's width and height together. The minimap capture writes the same
+bounds it used to read the pixels.
+
+## Texture filters and terrain geometry (batches 169 through 174)
+
+The [filter](../../crates/ee_render/src/renderer/filter.rs) knows the pixel
+format, source rectangle and destination size. [Halving an image](../../crates/ee_render/src/renderer/textures.rs)
+reads RGBA directly and writes the smaller buffer. It keeps the filter's
+sampling and accumulation order. A local comparison matched all 1,024
+pitched copies with fractional bounds across eight formats. All 36,864
+mipmap chains matched across 9,012,152 output pixels. For a single
+4,096 by 4,096 image halved in its own Linux process, peak resident memory
+fell from 161.7 to 81.8 MiB. Two runs in opposite orders
+gave the same output.
+
+The [visibility pass](../../crates/ee_render/src/renderer/terrain_visible.rs)
+borrows the map's texture sets and clips a tile once for its layers.
+The water and land triangles go directly into their destination lists.
+The terrain skirt uses the first vertex of each section.
+
+A local CPU comparison compiled the two polygon builders with `rustc -O`.
+The baseline came from `8a6db7390e`. Four clipping configurations with both
+land and water matched on 1,310,720 layers and all 2,607,388 polygons in
+order. In twelve alternating trials of 65,536 tiles, one to four layers
+each, the median fell from 7.30 to 2.45 ms. The test times triangle
+selection and list construction only. It excludes drawing and the rest of
+a game frame.

@@ -535,6 +535,22 @@ fn a_field_moved_back_is_shown_as_before_the_preview() {
 }
 
 #[test]
+fn the_editor_and_the_field_use_opposite_vertical_edges() {
+    let (r, _, _) = made();
+    let farm = &own!(r, Farm);
+    let touches = |left, bottom, right, top| farm.overlaps(PaintRect { left, bottom, right, top });
+    // The field spans x 10 through 11 and y 20 through 21.
+    assert!(touches(6, 15, 10, 20));
+    assert!(touches(11, 21, 15, 26));
+    assert!(touches(8, 19, 13, 24));
+    assert!(touches(10, 21, 10, 21));
+    assert!(!touches(6, 15, 10, 19));
+    assert!(!touches(6, 15, 9, 20));
+    assert!(!touches(11, 22, 15, 26));
+    assert!(!touches(12, 21, 15, 26));
+}
+
+#[test]
 fn a_field_larger_than_its_farm_is_not_loaded() {
     let version = SaveVersion::minor(288);
     let (mut r, mut h, mut x) = made();

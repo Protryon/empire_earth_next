@@ -63,8 +63,7 @@ impl ObjectTypes {
                     c,
                     IDS_OBJECT_EFFECT,
                     300.0,
-                    IDS_TRIGGER_OBJECT_EFFECT_FIRST,
-                    IDS_CLASS_ATTRIBUTE,
+                    IDS_TRIGGER_OBJECT_EFFECT_FIRST..=IDS_CLASS_ATTRIBUTE,
                     sim_world,
                 );
                 label(c, 2, IDS_TRIGGER_SCREEN_TAB_OBJECT, 220.0, 641.0, 200.0, 20.0, sim_world);

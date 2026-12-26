@@ -1,6 +1,7 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
+use crate::commands::game_actions::CastFeedback;
 use crate::commands::game_actions_host::PointedTile;
 use crate::editor::editor_paint::{PointPick, TilePick};
 use crate::hud::command_panel::PanelMode;
@@ -542,6 +543,13 @@ macro_rules! rets {
     ($($t:ty),*) => { $(impl ShimRet for $t { fn from_fake(v: i64) -> Self { v as $t } })* };
 }
 rets!(u8, u32, i32, u64, i64, usize, isize, f32);
+
+#[cfg(test)]
+impl ShimRet for CastFeedback {
+    fn from_fake(v: i64) -> Self {
+        Self::from_record(v as i32)
+    }
+}
 
 /// The fake's answer is the form's number (0: none).
 #[cfg(test)]
@@ -1771,7 +1779,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn md_order_at_complex(rec: &FormCallHead, x: f32, y: f32) = screen_actions::md_order_at_complex;
     @sim_world: &mut ee_sim::World; fn md_calamity_effect(rec: &FormCallHead, x: f32, y: f32, z: f32) = screen_actions::md_calamity_effect;
     @sim_world: &mut ee_sim::World; fn md_preview(rec: &FormCallHead) = screen_actions::md_preview;
-    @sim_world: &mut ee_sim::World; fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32) -> i64 = hud_controls::md_calamity_check;
+    @sim_world: &mut ee_sim::World; fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32) -> CastFeedback = hud_controls::md_calamity_check;
     fn md_in_game_view(rec: &FormCallHead, x: f32, y: f32) -> bool = hud_controls::md_in_game_view;
     fn md_entity_enabled(rec: &FormCallHead, group: ControlGroup) -> bool = tk_direct::md_entity_enabled;
     @sim_world: &mut ee_sim::World; fn md_set_entity_group(rec: &FormCallHead, group: ControlGroup) = hud_controls::md_set_entity_group;

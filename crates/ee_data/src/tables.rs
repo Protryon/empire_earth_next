@@ -724,12 +724,30 @@ pub struct EeDataTerrainFields {
     pub color_type: i32,
     pub ambient_unit_chance: i32,
     pub water_depth: i32,
-    /// `columns * rows`.
-    pub num_textures: i32,
     pub is_water: bool,
     pub is_in_editor: bool,
     pub has_alpha: bool,
     pub is_ambients_only: bool,
+}
+
+impl EeDataTerrainFields {
+    /// File numbers run from one to this product. Invalid grids have no files.
+    pub fn texture_count(&self) -> i32 {
+        if self.columns > 0 && self.rows > 0 {
+            self.columns.checked_mul(self.rows).unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    /// The renderer allocates the same grid that the media loader enumerates.
+    pub fn texture_size(&self) -> [u32; 2] {
+        if self.texture_count() > 0 {
+            [self.columns as u32, self.rows as u32]
+        } else {
+            [0, 0]
+        }
+    }
 }
 
 /// What a terrain record gives the loader besides its plain members.
@@ -762,7 +780,6 @@ pub fn terrain_fields(r: &DbTerrain) -> EeDataTerrainFields {
         color_type: r.color_type,
         ambient_unit_chance: r.ambient_unit_chance,
         water_depth: r.water_depth,
-        num_textures: r.columns.wrapping_mul(r.rows),
         is_water: r.is_water != 0,
         is_in_editor: r.is_in_editor != 0,
         has_alpha: r.has_alpha != 0,
@@ -2550,7 +2567,7 @@ mod tests_round3 {
         r.last = [12, 9, 5];
         let record = DbTerrain::from_bytes(&r.to_bytes());
         let (f, e) = (terrain_fields(&record), terrain_extra(&record));
-        assert_eq!((f.id, f.columns, f.rows, f.num_textures, f.color_type), (7, 3, 2, 6, 4));
+        assert_eq!((f.id, f.columns, f.rows, f.texture_count(), f.color_type), (7, 3, 2, 6, 4));
         assert!(f.is_water && f.is_ambients_only && !f.has_alpha);
         assert_eq!(name_of(&e.name), b"Grass");
         assert_eq!(e.color, [1.0, 0.0, 51.0 / 255.0]);
@@ -2560,6 +2577,19 @@ mod tests_round3 {
         r.name = [b'x'; 0x68];
         let e = terrain_extra(&DbTerrain::from_bytes(&r.to_bytes()));
         assert_eq!(e.name.as_bytes().len(), 0x68);
+    }
+
+    #[test]
+    fn texture_file_numbers_and_grid_dimensions_agree() {
+        let mut r = DbTerrain::zeroed();
+        for (columns, rows) in [(-1, 4), (3, -5), (-3, -7), (0, 4), (3, 0), (i32::MAX, 2), (65537, 65537)] {
+            (r.columns, r.rows) = (columns, rows);
+            let terrain = terrain_fields(&r);
+            assert_eq!((terrain.texture_count(), terrain.texture_size()), (0, [0, 0]));
+        }
+        (r.columns, r.rows) = (3, 2);
+        let terrain = terrain_fields(&r);
+        assert_eq!((terrain.texture_count(), terrain.texture_size()), (6, [3, 2]));
     }
 
     #[test]

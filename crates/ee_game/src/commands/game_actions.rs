@@ -5,6 +5,7 @@
 //! operations, so the next operation sees changes to the original record.
 
 use ee_data::known;
+use ee_sim::tech::calamity_cast::CastDecision;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Arc;
 
@@ -57,6 +58,35 @@ pub enum ActionKind {
     EditorWhole = 26,
 }
 
+/// The live command always receives a decision from the simulation. Some
+/// original action traces return a different number. The cursor ignores
+/// it and the next action record still contains that exact number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastFeedback {
+    Checked(CastDecision),
+    #[cfg(test)]
+    Recorded(i32),
+}
+
+#[cfg(test)]
+impl CastFeedback {
+    pub(crate) fn from_record(number: i32) -> Self {
+        match number {
+            0 => Self::Checked(CastDecision::Allowed),
+            1 => Self::Checked(CastDecision::Refused),
+            2 => Self::Checked(CastDecision::Immune),
+            other => Self::Recorded(other),
+        }
+    }
+
+    pub(crate) fn number(self) -> i32 {
+        match self {
+            Self::Checked(result) => result.number(),
+            Self::Recorded(number) => number,
+        }
+    }
+}
+
 /// An action's plain members.
 #[derive(Debug, Clone)]
 pub struct GaState {
@@ -73,11 +103,8 @@ pub struct GaState {
     pub technology: Option<TechnologyId>,
     pub target_id: i32,
     pub caster_id: i32,
-    /// The calamity's target tile.
-    pub x: i32,
-    pub y: i32,
-    /// The calamity's last check (nonzero: castable).
-    pub valid: i32,
+    pub calamity_tile: [i32; 2],
+    pub cast_feedback: CastFeedback,
     /// The camera's target (`GE3DPoint`) and the camera object followed (-1: the point).
     pub location: [f32; 3],
     pub unit_id: i32,
@@ -161,7 +188,7 @@ impl GaState {
     /// The kind's members that do not start at zero.
     pub fn set_defaults(&mut self) {
         match self.kind {
-            ActionKind::Calamity => self.valid = 1,
+            ActionKind::Calamity => self.cast_feedback = CastFeedback::Checked(CastDecision::Refused),
             ActionKind::Scroll => self.accelerate = true,
             _ => {}
         }
@@ -177,9 +204,8 @@ impl GaState {
             technology: None,
             target_id: 0,
             caster_id: 0,
-            x: 0,
-            y: 0,
-            valid: 0,
+            calamity_tile: [0, 0],
+            cast_feedback: CastFeedback::Checked(CastDecision::Allowed),
             location: [0.0; 3],
             unit_id: 0,
             mode: 0,
@@ -1048,14 +1074,14 @@ impl<H: CalamityHost> Ga<'_, H> {
     /// The point under the screen point `at`: (on a unit, the world point); `x`, `y` the tile.
     fn calamity_point(&mut self, at: [f32; 2], world: &World) -> (bool, [f32; 3]) {
         let pointed = self.h.point_tile(at, true, world);
-        [self.r.x, self.r.y] = pointed.at;
+        self.r.calamity_tile = pointed.at;
         (pointed.hit, self.h.world_point(at, world))
     }
     /// The unit's tile, else the record's.
     fn tile_or_record(&mut self, unit: Option<UnitHandle>, world: &World) -> [i32; 2] {
         match unit {
             Some(unit) => [self.h.unit_tile_x(unit, world), self.h.unit_tile_y(unit, world)],
-            None => [self.r.x, self.r.y],
+            None => self.r.calamity_tile,
         }
     }
 
@@ -1081,12 +1107,13 @@ impl<H: CalamityHost> Ga<'_, H> {
         self.post_message(message);
     }
 
-    /// `Check`: whether the active group's casters can cast at a screen point (`valid`, answered); the target tile.
-    pub fn check(&mut self, at: [f32; 2], world: &mut World) -> i32 {
+    /// The first success ends the search. Otherwise the cursor shows
+    /// the last eligible caster's refusal.
+    pub fn check(&mut self, at: [f32; 2], world: &mut World) -> CastFeedback {
         let caster = self.h.world_unit(self.r.caster_id, world);
-        self.r.valid = 1;
+        self.r.cast_feedback = CastFeedback::Checked(CastDecision::Refused);
         if caster.and_then(|caster| self.h.complex_unit(caster, world)).is_none() {
-            return 1;
+            return self.r.cast_feedback;
         }
         let (on_unit, point) = self.calamity_point(at, world);
         let id = self.h.default_target(self.r.calamity_class, world);
@@ -1100,17 +1127,17 @@ impl<H: CalamityHost> Ga<'_, H> {
         let tile = self.tile_or_record(target, world);
         let technology = self.r.technology;
         for k in 0..self.h.active_group_size(world) {
-            if self.r.valid == 0 {
+            if self.r.cast_feedback == CastFeedback::Checked(CastDecision::Allowed) {
                 break;
             }
             let Some(caster) = self.h.active_group_unit(k, world) else { continue };
             let unit_type = self.h.unit_type(caster, world);
             if technology.is_some_and(|technology| self.h.technology_has_type(technology, unit_type, world)) {
                 let cast = CastAt { caster, tile, on_unit, target, point };
-                self.r.valid = self.h.can_cast(self.r.calamity_class, &cast, world);
+                self.r.cast_feedback = self.h.can_cast(self.r.calamity_class, &cast, world);
             }
         }
-        self.r.valid
+        self.r.cast_feedback
     }
 }
 

@@ -48,7 +48,8 @@ impl EffectSlider {
         self.resize(x, y, (r - l) as f32, (b - t) as f32);
     }
 
-    pub fn range(&mut self, low: i32, high: i32) {
+    pub fn range(&mut self, limits: std::ops::RangeInclusive<i32>) {
+        let (low, high) = limits.into_inner();
         self.track = PlayerSlider::new(self.track.rect, [low, high, self.track.value]);
     }
 
@@ -112,12 +113,12 @@ mod tests {
     fn geometry_survives_page_switches_and_negative_ranges() {
         let mut slider = EffectSlider::default();
         slider.resize(634.0, 637.0, 110.0, 20.0);
-        slider.range(0, 11);
+        slider.range(0..=11);
         slider.track.drag(1000);
         assert_eq!(slider.track.value, 11);
         slider.locate(220.0, 666.0);
         assert_eq!(slider.track.rect, [220, 666, 330, 686]);
-        slider.range(-10, 10);
+        slider.range(-10..=10);
         assert_eq!(slider.track.thumb(), [311, 666, 331, 686]);
         slider.track.page(221, 671);
         assert_eq!(slider.track.value, 9);
@@ -128,7 +129,7 @@ mod tests {
     #[test]
     fn captions_match_named_steps_and_scaled_values() {
         let mut slider = EffectSlider::default();
-        slider.range(0, 999);
+        slider.range(0..=999);
         let mut caption = |role, value| {
             slider.role = role;
             slider.track.set(value);

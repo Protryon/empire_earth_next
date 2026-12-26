@@ -452,7 +452,7 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
         let terrain = db_media::terrain_get(i as i32);
         let textures = terrain.map(|terrain| {
             let tf = crate::gamecpp::records::terrain_record(terrain);
-            TerrainTextureSet::new(tf.columns as u32, tf.rows as u32, tf.texture_tile_coverage as u32)
+            TerrainTextureSet::new(tf.texture_size(), tf.texture_tile_coverage.max(0) as u32)
         });
         let id = render.register_texture_set(textures);
         // (a set is registered only for a terrain)

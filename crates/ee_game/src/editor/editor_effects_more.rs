@@ -56,8 +56,7 @@ impl MediaTypes {
                 c,
                 IDS_MEDIA_EFFECT,
                 206.0,
-                IDS_TRIGGER_MEDIA_EFFECT_FIRST,
-                IDS_SEND_CHAT_MESSAGE,
+                IDS_TRIGGER_MEDIA_EFFECT_FIRST..=IDS_SEND_CHAT_MESSAGE,
                 sim_world,
             ),
             DetailEvent::UpdateName => {
@@ -214,7 +213,7 @@ fn media<H: DetailHost + ?Sized>(
             c.set_rect(Slider, 0, x, y, 110.0, 20.0);
             c.show(Slider, 0);
             c.set_role(0, SliderRole::Dialogue);
-            c.range(0, 0, 0xb, sim_world);
+            c.range(0, 0..=11, sim_world);
             c.set_slider(0, 0, sim_world);
             let x2 = c.right(Slider, 0) + 1.0;
             c.set_rect(Caption, 8, x2, y, 49.0, 20.0);
@@ -330,7 +329,7 @@ impl GameTypes {
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
             DetailEvent::Show => {
-                show_actions(c, IDS_GAME_EFFECT, 206.0, IDS_TRIGGER_GAME_EFFECT_FIRST, IDS_AMBIENT_WEATHER, sim_world)
+                show_actions(c, IDS_GAME_EFFECT, 206.0, IDS_TRIGGER_GAME_EFFECT_FIRST..=IDS_AMBIENT_WEATHER, sim_world)
             }
             DetailEvent::UpdateName => {
                 rename_by_action(c, cur().map(|action| action.code() + IDS_TRIGGER_GAME_EFFECT_FIRST), sim_world)
@@ -387,7 +386,7 @@ fn hour_slider<H: DetailHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: DetailE
             c.align(2, TextAlignment::Center);
             c.show(Caption, 2);
             let y = c.bottom(Caption, 2) + 5.0;
-            c.range(0, 0, if speed { 0x1d } else { 0x17 }, sim_world);
+            c.range(0, 0..=if speed { 29 } else { 23 }, sim_world);
             c.locate(Slider, 0, 220.0, y);
             c.show(Slider, 0);
             c.set_role(0, if speed { SliderRole::Speed } else { SliderRole::Hour });
@@ -608,7 +607,7 @@ impl AiTypes {
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
             DetailEvent::Show => {
-                show_actions(c, IDS_AI_EFFECT, 206.0, IDS_TRIGGER_AI_EFFECT_FIRST, IDS_SET_FAVORITE_UNITS, sim_world);
+                show_actions(c, IDS_AI_EFFECT, 206.0, IDS_TRIGGER_AI_EFFECT_FIRST..=IDS_SET_FAVORITE_UNITS, sim_world);
                 label(c, 2, IDS_SE_PLAYER, 220.0, 641.0, 175.0, 20.0, sim_world);
                 c.locate_player(0, 220.0, 666.0);
                 c.player_flags(0, 0x94);
@@ -848,9 +847,9 @@ impl AiTypes {
                 continue;
             }
             c.text(range, format!("{lo}:{hi}").as_bytes());
+            c.range(k, lo..=hi, sim_world);
+            c.set_slider(k, lo, sim_world);
             if k < 2 {
-                c.range(k, lo, hi, sim_world);
-                c.set_slider(k, lo, sim_world);
                 let v = c.slider(k);
                 c.number(value, v);
             } else {
@@ -858,8 +857,6 @@ impl AiTypes {
                 if scale == 0 {
                     scale = 1;
                 }
-                c.range(k, lo, hi, sim_world);
-                c.set_slider(k, lo, sim_world);
                 c.set_role(k, SliderRole::Attribute { label: value, scale });
                 let scale = scale as f32;
                 let v = c.slider(k);

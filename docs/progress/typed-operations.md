@@ -895,3 +895,13 @@ current selection. A picked part can differ from its parent, an older
 generation can be stale, and a missing target differs from unit zero.
 Rally and airport orders copy the target before releasing the pick.
 The recorded target word stays signed and the building ID stays unsigned.
+
+## Calamity decisions (batches 178 through 180)
+
+The [cast tests](../../crates/ee_sim/src/tech/calamity_cast.rs) distinguish
+permission, refusal and immunity. A special attack can bypass immunity.
+The check still stops on the first failure. Terrain can be absent and the
+tile coordinates can be negative along a volcano's rim. Each world query
+now takes its own arguments and returns its own answer. The cursor uses
+the same decision as the command. The action and CCAS records keep the
+numbers zero, one and two.

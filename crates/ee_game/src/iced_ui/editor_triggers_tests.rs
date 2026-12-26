@@ -1517,7 +1517,7 @@ fn only_visible_effect_sliders_supply_their_model_thumb() {
     host.active_sub = Some(TriggerSubScreen::Effects);
     let slider = &mut host.draft.effect_sliders[0];
     slider.resize(634.0, 637.0, 110.0, 20.0);
-    slider.range(0, 11);
+    slider.range(0..=11);
     slider.track.set(11);
     slider.visible = true;
     let snapshot = Snapshot::read(&mut host);

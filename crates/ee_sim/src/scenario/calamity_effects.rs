@@ -198,7 +198,7 @@ fn issue_checked(
     use crate::tech::calamity_cast_world::Cast;
     let Some(cast) = Cast::prepare(world, state.calamity, [None, unit]) else { return CastStep::Skip };
     let p = state.point;
-    if cast.check(&[p.x, p.y, p.z], tile, true) != 0 {
+    if !cast.check(&[p.x, p.y, p.z], tile.map(|v| v as i32), true).allowed() {
         return CastStep::Skip;
     }
     // A permitted attempt counts as seen even if execution fails.
@@ -256,7 +256,7 @@ impl<'a> CalamityChoices<'a> {
         let mut cast = calamity_cast_world::Cast::read(w, class, complex.map(|v| v.0), destination, false);
         let valid = match target {
             TaskTarget::Unit(_) => cast.valid_target(),
-            TaskTarget::Tile(x, y) => cast.location(x as u32, y as u32),
+            TaskTarget::Tile(x, y) => cast.location([x, y]),
         };
         if !valid {
             return None;

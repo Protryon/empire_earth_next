@@ -1,6 +1,6 @@
 # Idiomatic Rust across the workspace
 
-On 2026-12-25 at `52aa61cb8e`, the 21 crates contain 2,794 Rust files and 1,080,807 lines,
+On 2026-12-25 at `50d05ff978`, the 21 crates contain 2,796 Rust files and 1,080,973 lines,
 including tests and generated code. See [the progress index](progress/README.md) and
 [the record of the passes](progress/modernization-passes.md) for what changed.
 
@@ -10,7 +10,7 @@ recorded IDs and commands as plain integers.
 
 ## The counts
 
-| Source pattern | Dec 6, 4444de19ab | Dec 16, 57eba22f6a | Dec 24, 251231af5f | 2026-12-25, 52aa61cb8e |
+| Source pattern | Dec 6, 4444de19ab | Dec 16, 57eba22f6a | Dec 24, 251231af5f | 2026-12-25, 50d05ff978 |
 | --- | ---: | ---: | ---: | ---: |
 | Explicit `unsafe {}` blocks | 15,275 | 2,392 | 50 | 40 |
 | Raw pointer type matches | 26,796 | 7,001 | 140 | 138 |
@@ -29,32 +29,32 @@ test files. A function can appear in both of the first two columns.
 
 | Crate | At least 3 integer parameters | Dispatch by number | C type mentions |
 | --- | ---: | ---: | ---: |
-| `ee_sim` | 64 | 54 | 41 |
-| `ee_game` | 46 | 59 | 11 |
-| `ee_render` | 22 | 4 | 0 |
+| `ee_sim` | 62 | 54 | 41 |
+| `ee_game` | 33 | 59 | 11 |
 | `ee_base` | 10 | 5 | 6 |
+| `ee_render` | 8 | 4 | 0 |
 | `ee_lua` | 5 | 1 | 36 |
 | `ee_audio` | 4 | 1 | 0 |
 | `ee_net` | 2 | 2 | 0 |
 | `ee_data` | 1 | 2 | 0 |
 | `ee_game_platform` | 1 | 3 | 9 |
-| **Total** | 155 | 131 | 103 |
+| **Total** | 126 | 131 | 103 |
 
 The remaining crates had no matches in these columns. The pull request check with `--ratchet`
 compares each crate to the base branch.
 
 ## Comparing modernization passes
 
-To compare the first survey, the handoff at batch 33 and batch 160, run the following from
+To compare the first survey, the handoff at batch 33 and batch 180, run the following from
 the repository root. Any local commits, including `HEAD`, can be compared without switching branches.
 
 ```sh
-python3 -I tools/port/modernization_counts.py --interfaces 5ddfb5eebf 138db18df0 52aa61cb8e
+python3 -I tools/port/modernization_counts.py --interfaces 5ddfb5eebf 138db18df0 50d05ff978
 ```
 
-| Measure | First survey | Batch 33 | Batch 160 |
+| Measure | First survey | Batch 33 | Batch 180 |
 | --- | ---: | ---: | ---: |
-| Numeric constants | 10,713 | 1,701 | 1,658 |
+| Numeric constants | 10,713 | 1,701 | 1,666 |
 | Global locks | 221 | 65 | 65 |
 | Global atomics | 82 | 31 | 30 |
 | Thread locals | 41 | 31 | 23 |
@@ -63,7 +63,7 @@ python3 -I tools/port/modernization_counts.py --interfaces 5ddfb5eebf 138db18df0
 | `mFoo` fields | 4,683 | 0 | 0 |
 | Files over 1,500 lines | 97 | 25 | 24 |
 | Unsafe blocks | 62 | 40 | 40 |
-| Functions with at least three integer parameters | 982 | 357 | 155 |
+| Functions with at least three integer parameters | 982 | 357 | 126 |
 | Numeric dispatch | 755 | 175 | 131 |
 | C type mentions | 578 | 366 | 103 |
 | Signatures with u64 (including tests) | 10,458 | 581 | 565 |
@@ -83,17 +83,17 @@ return types in all Rust files, including tests, and counts each matching signat
 
 | Crate | Lines | State |
 | --- | ---: | --- |
-| `ee_sim` | 579,124 | Typed arenas, saved identities and live handles. A tick borrows its world. |
-| `ee_game` | 281,049 | Screen models, UI hosts, editor, simulation driver and lobby. |
-| `ee_render` | 78,437 | The renderer owns the scene, draw state and effects. |
+| `ee_sim` | 579,115 | Typed arenas, saved identities and live handles. A tick borrows its world. |
+| `ee_game` | 281,199 | Screen models, UI hosts, editor, simulation driver and lobby. |
+| `ee_render` | 78,431 | The renderer owns the scene, draw state and effects. |
 | `ee_base` | 37,644 | OS calls and shared utilities. 16 explicit unsafe blocks. |
-| `ee_data` | 18,398 | Record layouts and conversion to Rust values. |
+| `ee_data` | 18,428 | Record layouts and conversion to Rust values. |
 | `ee_net` | 15,146 | Typed connections, events and errors. |
 | `ee_mods` | 15,439 | The mod loader and its data model. |
 | `ee_audio` | 14,018 | Mixer, music, sound effects and the playback engine. |
 | `ee_iced` | 10,042 | Widgets, text layout and drawing. |
 | `ee_lobby_*` (six crates) | 18,716 | Lobby API, server, clients and room management. |
-| `ee_models`, `ee_fuzz`, `ee_lua`, `ee_net_tcp`, `ee_game_platform`, `xtask` | 12,794 | Models, test tools, transport, platform and Lua interfaces. |
+| `ee_models`, `ee_fuzz`, `ee_lua`, `ee_net_tcp`, `ee_game_platform`, `xtask` | 12,795 | Models, test tools, transport, platform and Lua interfaces. |
 
 The full scan finds 40 explicit unsafe blocks. Of these, 16 are in
 `ee_base`, 19 in `ee_game_platform` and 5 in `ee_lua`. See [workspace
@@ -163,7 +163,7 @@ patterns = {
     "tls": rb"thread_local!",
     "static_mut": rb"\bstatic mut\b",
 }
-for rev in ("4444de19ab", "57eba22f6a", "251231af5f", "52aa61cb8e"):
+for rev in ("4444de19ab", "57eba22f6a", "251231af5f", "50d05ff978"):
     counts = collections.defaultdict(collections.Counter)
     with subprocess.Popen(["git", "archive", rev, "crates"], stdout=subprocess.PIPE) as git:
         with tarfile.open(fileobj=git.stdout, mode="r|") as archive:

@@ -14,7 +14,13 @@ fn strip_help(x: i32, y: i32) -> Option<i64> {
     if inside(CIV_LEFT as i32, 735) {
         return Some(string_ids::IDS_CIVILIZATION_BUILDER_TOOL.into());
     }
-    TOOLBAR_BUTTONS.iter().find(|b| inside(b.x as i32, b.y as i32)).map(|b| b.help.into())
+    TOOLBAR_BUTTONS
+        .iter()
+        .find(|b| {
+            let [x, y] = b.origin();
+            inside(x as i32, y as i32)
+        })
+        .map(|b| b.help.into())
 }
 
 impl EditorModel {
@@ -61,7 +67,7 @@ impl EditorModel {
         self.help.pointer = [x, y];
         let previous = self.diplomacy.hovered;
         self.diplomacy.hovered = if self.current_tab == EditorPage::Players && self.player_page == PlayerPage::Options {
-            DiplomacyGrid::hit(x, y, self.player_counts.count())
+            DiplomacyGrid::hit(self.help.pointer, self.player_counts.count())
         } else {
             None
         };

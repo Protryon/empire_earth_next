@@ -8,10 +8,10 @@ pub struct EditorChromeAssets {
     pub(super) unit_art: super::super::hud::UnitArt,
     pub panel_bg: iced_core::image::Handle,
     pub unit_panel_bg: iced_core::image::Handle,
-    /// `(normal, pressed)` 32x32 sprites for the 7 `EDITOR_TABS` + Civ Builder (index 7).
-    pub tab_icons: [(iced_core::image::Handle, iced_core::image::Handle); 8],
-    /// `(normal, pressed)` 32x32 sprites for the 6 `TOOLBAR_BUTTONS`.
-    pub toolbar_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
+    /// Tabs show the pressed sprite while their page is selected.
+    pub tab_icons: [(iced_core::image::Handle, iced_core::image::Handle); EDITOR_TABS.len()],
+    pub civ_builder: iced_core::image::Handle,
+    pub toolbar_icons: [iced_core::image::Handle; TOOLBAR_BUTTONS.len()],
     /// `(normal, pressed)` 37x25 sprites for the 6 Units-tab palette buttons in palette order.
     pub unit_type_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
     /// 50x50 straight rotation arrow (`0..50, 0..50` of `se buttons.png`).
@@ -51,18 +51,15 @@ impl EditorChromeAssets {
             buttons_rgba.cut(x0..(x + w).min(bw), y0..(y + h).min(bh)).handle()
         };
         let cut32 = |x: u32, y: u32| cut_wh(x, y, 32, 32);
-        let mut tab_icons: Vec<(iced_core::image::Handle, iced_core::image::Handle)> = Vec::with_capacity(8);
-        for t in &EDITOR_TABS {
-            tab_icons
-                .push((cut32(t.normal[0] as u32, t.normal[1] as u32), cut32(t.pressed[0] as u32, t.pressed[1] as u32)));
-        }
-        // Civ Builder button (editor_form.rs:727-728)
-        tab_icons.push((cut32(192, 116), cut32(224, 116)));
-
-        let mut toolbar_icons: Vec<(iced_core::image::Handle, iced_core::image::Handle)> = Vec::with_capacity(6);
-        for t in &TOOLBAR_BUTTONS {
-            toolbar_icons.push((cut32(t.normal[0], t.normal[1]), cut32(t.pressed[0], t.pressed[1])));
-        }
+        let tab_icons = EDITOR_TABS.map(|tab| {
+            let [x, y] = tab.icon;
+            (cut32(x, y), cut32(x + 32, y))
+        });
+        let civ_builder = cut32(192, 116);
+        let toolbar_icons = TOOLBAR_BUTTONS.map(|button| {
+            let [x, y] = button.icon;
+            cut32(x, y)
+        });
         const UNIT_TYPE_CELLS: [(u32, u32, u32, u32); 6] = [
             (0, 146, 37, 146),
             (74, 146, 111, 146),
@@ -106,8 +103,9 @@ impl EditorChromeAssets {
         Self {
             panel_bg,
             unit_panel_bg,
-            tab_icons: tab_icons.try_into().expect("8 tab icons"),
-            toolbar_icons: toolbar_icons.try_into().expect("6 toolbar icons"),
+            tab_icons,
+            civ_builder,
+            toolbar_icons,
             unit_art: Default::default(),
             unit_type_icons,
             rotation_arrow,
@@ -186,7 +184,7 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         height: 32.0 * sy,
     };
     let civ_btn = button(
-        image::Image::new(chrome.tab_icons[7].0.clone())
+        image::Image::new(chrome.civ_builder.clone())
             .width(Length::Fill)
             .height(Length::Fill)
             .content_fit(ContentFit::Fill),
@@ -200,9 +198,10 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
 
     // 6 Toolbar buttons at their exact `TOOLBAR_BUTTONS` positions
     for (i, tb) in TOOLBAR_BUTTONS.iter().enumerate() {
-        let rect = Rectangle { x: tb.x as f32 * sx, y: tb.y as f32 * sy, width: 32.0 * sx, height: 32.0 * sy };
+        let [x, y] = tb.origin();
+        let rect = Rectangle { x: x as f32 * sx, y: y as f32 * sy, width: 32.0 * sx, height: 32.0 * sy };
         let btn = button(
-            image::Image::new(chrome.toolbar_icons[i].0.clone())
+            image::Image::new(chrome.toolbar_icons[i].clone())
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .content_fit(ContentFit::Fill),

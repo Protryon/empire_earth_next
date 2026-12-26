@@ -78,7 +78,7 @@ mod tests {
         FadeIn,
         Players(TabKey),
         Sounds,
-        Edges(i32),
+        Edges(u32),
         EditorView(bool),
         View,
         GameView([f32; 4]),
@@ -109,7 +109,7 @@ mod tests {
             self.step(Step::Sounds);
         }
         fn scroll_at_window_edges(&mut self, scroll: &mut GameAction) {
-            self.step(Step::Edges(scroll.x));
+            self.step(Step::Edges(scroll.elapsed));
         }
         fn set_editor_view(&mut self, _: &CameraTargets, on: bool) {
             self.step(Step::EditorView(on));
@@ -147,7 +147,7 @@ mod tests {
         let form = crate::ui_runtime::world_form::FormKey::from_word(0x305).unwrap();
         let players = TabKey { form, page: crate::editor::editor_groups::EditorPage::Players };
         let mut scroll = GameAction::new(ActionKind::Scroll);
-        scroll.x = 0x44;
+        scroll.elapsed = 0x44;
         let mut stage = Rec(&camera, Vec::new());
         let saved = open_world(&mut stage, &camera, players, Some(&mut scroll), &mut ee_sim::World::new());
         assert_eq!(saved, [0.0, 25.0, 1023.0, 783.0]);

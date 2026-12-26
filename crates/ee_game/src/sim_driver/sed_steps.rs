@@ -592,7 +592,7 @@ fn with_command(
             paint(a, [l(3), l(4), l(5), l(6)], sim_world);
         }),
         "area" => Box::new(|_, sim_world| {
-            let a = sea_new(SewKind::paint_area(l(1), l(2)), sim_world);
+            let a = sea_new(SewKind::paint_area([l(1), l(2)]), sim_world);
             #[cfg(not(test))]
             a.area_corner([l(3), l(4)]);
             #[cfg(test)]
@@ -1860,12 +1860,8 @@ fn with_command(
             // ChangeSelection. Both fire the operator event, which may have advanced the rows.
             #[cfg(not(test))]
             {
-                let id = match w1.strip_prefix('%').map(strtoul_0) {
-                    Some(index @ 128..=137) => 0x9ce + index - 128,
-                    _ => strtoul_0(w1),
-                };
                 use crate::editor::editor_trigger::ClauseEdit;
-                if let Some(edit) = ClauseEdit::from_combo(id, l(2) as u32) {
+                if let Some(edit) = super::sed_trigger::combo(w1, l(2) as u32) {
                     crate::editor::editor_form_ffi::edit_clause(edit.clone(), sim_world);
                     if matches!(edit, ClauseEdit::Operator(..)) {
                         crate::editor::editor_form_ffi::edit_clause(edit, sim_world);
@@ -1936,11 +1932,7 @@ fn with_command(
             if x::unit_palette(w1).is_some() {
                 return x::fire_palette(sim_world);
             }
-            let id = match w1.strip_prefix('%').map(strtoul_0) {
-                Some(index @ 138..=145) => 0x9d8 + index - 138,
-                _ => strtoul_0(w1),
-            };
-            if let Some(action) = crate::editor::editor_trigger::StatementAction::from_control(id) {
+            if let Some(action) = super::sed_trigger::button(w1) {
                 x::statement_action(action, sim_world);
                 return;
             }
