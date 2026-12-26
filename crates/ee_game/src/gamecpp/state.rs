@@ -465,23 +465,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
     for (player, has_ally) in chat {
         super::records::with_player_mut(player, |p| p.saved.chat_type = u32::from(has_ally), sim_world);
     }
-    // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
-    let rules = super::options::option_rules();
-    let speeds = rules.speeds.len() as u32;
-    let speed = if options.fields.game_speed < speeds { options.fields.game_speed } else { rules.speed_default as u32 };
-    sim_world.staged_game.fields.game_speed = {
-        let n = crate::gamecpp::database::data().rules.game_options.speeds[speed as usize].factor;
-        if n.world_row < 0 {
-            n.float
-        } else {
-            let e = crate::gamecpp::database::data().entry(n.world_row as u32);
-            if n.world_value == 0 {
-                e.float_value
-            } else {
-                e.float_value2
-            }
-        }
-    };
+    sim_world.staged_game.fields.game_speed = super::options::speed_factor(options.fields.game_speed);
     let (width, height) = super::options::map_dimensions(options.fields.map_size);
     let terrain = super::db_media::default_terrain();
     let (map, session) = super::map_more::map_new(

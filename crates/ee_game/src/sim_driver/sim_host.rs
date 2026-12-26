@@ -480,6 +480,23 @@ pub fn cancel_game() {
     crate::ui_runtime::ui_objects::UiSignal::CancelGame.post();
 }
 
+/// Capture the initial player-facing form, before choosing a benchmark
+/// preset. Values, visible AI ids and speed factors all come from the game.
+#[cfg(not(test))]
+pub(crate) fn desktop_setup(world: &mut ee_sim::World) -> Vec<u8> {
+    use crate::{cp_engine, gamecpp::options, iced_ui::random_map::Snapshot, lobby::lobby_form_ffi::LobbyFormHost};
+    let choices = cp_engine::EngineMenu::new(cp_engine::ais()).choices;
+    let snapshot = Snapshot::read_with_engines(&mut LobbyFormHost, world, &choices);
+    let engines = choices
+        .iter()
+        .map(|&choice| cp_engine::entry_by_choice(choice).map(|entry| String::from_utf8_lossy(&entry.id).into_owned()))
+        .collect::<Vec<_>>();
+    let speeds = (0..options::option_rules().speeds.len()).map(|i| options::speed_factor(i as u32)).collect::<Vec<_>>();
+    let colors = std::array::from_fn(|i| crate::iced_ui::random_map::player_rgb(i as u32));
+    serde_json::to_vec(&crate::iced_ui::random_map::selection::Defaults { snapshot, engines, speeds, colors })
+        .expect("a serializable desktop setup")
+}
+
 /// The AI manifest's ids.
 pub fn engine_ids() -> Vec<String> {
     crate::cp_engine::engine_ids()

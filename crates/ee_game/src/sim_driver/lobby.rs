@@ -87,6 +87,10 @@ pub fn lobby_options(
             set(&mut options, control, value);
         }
     }
+    if o.desktop_defaults {
+        // The browser asks for the visible game defaults, not the test driver's presets.
+        options.clear();
+    }
     for (c, v) in &o.lobby {
         set(&mut options, *c, v);
     }
@@ -96,10 +100,10 @@ pub fn lobby_options(
     for seat in seats() {
         let (team, citizens) = (Control::Team(seat), Control::Citizens(seat));
         let missing = (!given(&options, team), !given(&options, citizens));
-        if missing.0 {
+        if missing.0 && !o.desktop_defaults {
             options.push((team, "-".into()));
         }
-        if missing.1 {
+        if missing.1 && !o.desktop_defaults {
             options.push((citizens, "5".into()));
         }
     }

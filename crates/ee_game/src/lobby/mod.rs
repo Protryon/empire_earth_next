@@ -17,6 +17,7 @@ pub mod prefs;
 pub mod setup;
 pub mod setup_model;
 pub mod shell;
+pub mod start;
 pub mod strings;
 pub mod types;
 

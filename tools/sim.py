@@ -180,11 +180,11 @@ def command(exe, stage, args, config=None):
 # EE-SIM's options that belong to one game (EESim.cpp GameOption; the value-less ones in GAME_FLAGS): a batch process
 # takes them per game, the rest (--set, --cheats, --personality, --ai-trace, --pt-rate, --autosave-ms, --port-offset,
 # --data, --config, --quiet) hold for the process
-GAME_VALUED = {"--seed", "--ai", "--map-size", "--map-type", "--difficulty", "--lobby", "--game-seconds",
+GAME_VALUED = {"--export-setup", "--seed", "--ai", "--map-size", "--map-type", "--difficulty", "--lobby", "--game-seconds",
                "--sample-seconds", "--wall-timeout", "--flare", "--volcano", "--engine", "--local-ai", "--local-civ",
                "--opponent-civ", "--report", "--trace", "--log",
                "--err", "--out", "--id"}
-GAME_FLAGS = {"--human-defeat", "--no-human-defeat", "--keep-human", "--two-humans"}
+GAME_FLAGS = {"--human-defeat", "--no-human-defeat", "--keep-human", "--two-humans", "--desktop-defaults"}
 PROCESS_VALUED = {"--set", "--cheats", "--personality", "--pt-rate", "--autosave-ms", "--port-offset", "--data",
                   "--config"}
 

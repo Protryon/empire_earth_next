@@ -6,6 +6,8 @@
 //! never touching the world directly. Layout coordinates follow `dbuicontrols.csv` and `ui_manager.rs`'s
 //! `LOBBY_PLAYER_SHRINK` / engine column, designed at 1024 x 768 and scaled to the viewport.
 
+pub mod selection;
+
 use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{BevelRect, Element, FlatButton, PanelSkin, PlacedText, ProbeWrap, SkinnedPanel, UiRenderer};
@@ -20,7 +22,6 @@ use crate::lobby::lobby_form;
 use crate::lobby::lobby_form::{LobbyRule, LobbySource, SetupValues};
 #[cfg(not(target_os = "unknown"))]
 use crate::lobby::options::unit_limit_line;
-#[cfg(not(target_os = "unknown"))]
 use crate::lobby::players::TypeMenu;
 pub use crate::lobby::setup::Command as Action;
 use crate::lobby::setup::{Choice, Flag, Seat};
@@ -218,10 +219,36 @@ pub fn engine_rect(seat: Seat, size: Size) -> Rectangle {
     theme::scale_rect([416.0, y0, 509.0, y1], size)
 }
 
+// The desktop setup snapshot crosses the boundary to the browser's Iced
+// instance. Keep the checked seat constructor and the stored player numbers.
+mod wire_seat {
+    use super::Seat;
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(value: &Seat, out: S) -> Result<S::Ok, S::Error> {
+        out.serialize_u8(value.raw())
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Seat, D::Error> {
+        Seat::new(usize::from(u8::deserialize(input)?)).ok_or_else(|| serde::de::Error::custom("Invalid seat"))
+    }
+}
+
+mod wire_kind {
+    use super::PlayerKind;
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(value: &PlayerKind, out: S) -> Result<S::Ok, S::Error> {
+        out.serialize_u32(*value as u32)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<PlayerKind, D::Error> {
+        Ok(PlayerKind::from_number(u32::deserialize(input)?))
+    }
+}
+
 /// One player slot's snapshot.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlayerSlot {
+    #[serde(with = "wire_seat")]
     pub seat: Seat,
+    #[serde(with = "wire_kind")]
     pub kind: PlayerKind,
     pub is_local: bool,
     pub name: String,
@@ -236,8 +263,22 @@ pub struct PlayerSlot {
     pub engine: usize,
 }
 
+impl PlayerSlot {
+    fn set_kind(&mut self, kind: PlayerKind, options: &[String]) {
+        self.kind = kind;
+        self.type_selected = TypeMenu::Free.line_of(kind) as usize;
+        if !self.is_local && kind != PlayerKind::Human {
+            self.name = options.get(self.type_selected).cloned().unwrap_or_default();
+        }
+        self.show_team = matches!(kind, PlayerKind::Human | PlayerKind::Computer);
+        self.show_color = kind == PlayerKind::Human;
+        self.show_citizens = self.show_team;
+        self.show_engine = kind == PlayerKind::Computer;
+    }
+}
+
 /// One Game Options combo box's snapshot.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OptionCombo {
     pub label: String,
     pub options: Vec<String>,
@@ -245,14 +286,14 @@ pub struct OptionCombo {
 }
 
 /// One Game Options checkbox's snapshot.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OptionCheck {
     pub label: String,
     pub checked: bool,
 }
 
 /// Complete state snapshot read on the UI thread from [`SetupValues`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub title: String,
     pub header_players: String,
@@ -279,7 +320,7 @@ fn utf8(bytes: Vec<u8>) -> String {
 }
 
 #[cfg(not(target_os = "unknown"))]
-fn player_rgb(color_index: u32) -> [u8; 3] {
+pub(crate) fn player_rgb(color_index: u32) -> [u8; 3] {
     #[cfg(not(test))]
     {
         let rgb = crate::gamecpp::database::data().player_color(color_index as usize, 0);
@@ -312,7 +353,7 @@ fn option_place(choice: Choice) -> Option<usize> {
 
 impl Snapshot {
     /// The line a combo box shows.
-    fn selected(&self, choice: Choice) -> Option<usize> {
+    pub fn selected(&self, choice: Choice) -> Option<usize> {
         let slot = |seat: Seat| self.slots.get(seat.place());
         match choice {
             Choice::PlayerType(seat) => slot(seat).map(|slot| slot.type_selected),
@@ -332,6 +373,46 @@ impl Snapshot {
             Choice::Engine(seat) => slots.get_mut(seat.place()).map(|slot| &mut slot.engine),
             option => self.combos.get_mut(option_place(option)?).map(|combo| &mut combo.selected),
         }
+    }
+
+    pub fn option(&self, choice: Choice) -> Option<&OptionCombo> {
+        self.combos.get(option_place(choice)?)
+    }
+
+    /// Keep dependent fields in sync until the host sends its next snapshot.
+    /// The final start entry is Random and has every epoch as a valid end.
+    fn select_line(&mut self, choice: Choice, line: u32) -> Option<()> {
+        let index = line as usize;
+        let available = match choice {
+            Choice::PlayerType(_) => &self.player_type_options,
+            Choice::Team(_) => &self.team_options,
+            Choice::Citizens(_) => &self.citizens_options,
+            Choice::Engine(_) => &self.engine_options,
+            option => &self.option(option)?.options,
+        };
+        available.get(index)?;
+        match choice {
+            Choice::EpochStart => {
+                let starts = self.option(choice)?;
+                let count = starts.options.len().checked_sub(1)?;
+                let first = crate::lobby::setup::first_end_epoch(line, count as u32) as usize;
+                let lines = starts.options[first..count].to_vec();
+                let end = self.combos.get_mut(option_place(Choice::EpochEnd)?)?;
+                let old = count.saturating_sub(end.options.len()) + end.selected;
+                end.selected = old.saturating_sub(first);
+                end.options = lines;
+            }
+            Choice::PlayerType(seat) => {
+                let row = self.slots.get_mut(seat.place())?;
+                if row.is_local {
+                    return None;
+                }
+                row.set_kind(TypeMenu::Free.kind_of(line)?, &self.player_type_options);
+            }
+            _ => {}
+        }
+        *self.selected_mut(choice)? = index;
+        Some(())
     }
 
     pub fn player_types(mut string: impl FnMut(u32) -> String) -> Vec<String> {
@@ -404,45 +485,44 @@ impl Snapshot {
     /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
     #[cfg(not(target_os = "unknown"))]
     pub fn read(host: &mut impl SetupValues, sim_world: &ee_sim::World) -> Snapshot {
+        Self::read_with_engines(host, sim_world, host.engine_choices())
+    }
+
+    /// EE-SIM exposes hidden benchmark engines by number to its driver.
+    /// An exported menu uses the same public list as the desktop game.
+    #[cfg(not(target_os = "unknown"))]
+    pub(crate) fn read_with_engines(
+        host: &mut impl SetupValues,
+        sim_world: &ee_sim::World,
+        engines: &[ee_data::player::ComputerEngine],
+    ) -> Snapshot {
         let player_type_options = Self::player_types(|id| utf8(host.string(id)));
-        let engines = host.engine_choices();
         let engine_options: Vec<String> = engines.iter().map(|&choice| utf8(host.engine_name(choice))).collect();
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
         for seat in Seat::all() {
             let p = host.player(LobbySource::Lobby, seat.into(), sim_world);
             let kind = p.r.kind;
-            let type_selected = TypeMenu::Free.line_of(kind) as usize;
-            let plays = matches!(kind, PlayerKind::Human | PlayerKind::Computer);
-            let show_team = plays;
-            let show_color = kind == PlayerKind::Human;
-            let show_citizens = plays;
-            let show_engine = kind == PlayerKind::Computer;
-            let name = if p.r.is_local || kind == PlayerKind::Human {
-                utf8(p.name)
-            } else {
-                player_type_options.get(type_selected).cloned().unwrap_or_default()
-            };
-            let engine = crate::lobby::players::engine_line(p.r.engine, engines) as usize;
-            slots.push(PlayerSlot {
+            let mut row = PlayerSlot {
                 seat,
                 kind,
                 is_local: p.r.is_local,
-                name,
-                type_selected,
-                show_team,
+                name: utf8(p.name),
+                type_selected: 0,
+                show_team: false,
                 team: (p.r.team as usize).min(4),
-                show_color,
+                show_color: false,
                 color_rgb: player_rgb(p.r.color),
-                show_citizens,
+                show_citizens: false,
                 citizens: (p.r.citizens.saturating_sub(1) as usize).min(19),
-                show_engine,
-                engine,
-            });
+                show_engine: false,
+                engine: crate::lobby::players::engine_line(p.r.engine, engines) as usize,
+            };
+            row.set_kind(kind, &player_type_options);
+            slots.push(row);
         }
 
         let o = host.options(LobbySource::Lobby, sim_world);
-
         let map_sizes: Vec<String> = (0..host.rule(LobbyRule::MapSizes))
             .map(|i| {
                 let id = host.rule(LobbyRule::MapSizeName(i));
@@ -468,7 +548,7 @@ impl Snapshot {
         // lobby_form::update_epoch_end trims earlier epochs. The lobby adds the start back to the
         // selected line, except for a random start (the final start-only entry).
         let epoch_start = o.epoch_start.max(0) as usize;
-        let first_end = if epoch_start < epoch_count as usize { epoch_start } else { 0 };
+        let first_end = crate::lobby::setup::first_end_epoch(epoch_start as u32, epoch_count as u32) as usize;
         let epoch_ends = epoch_starts[first_end..epoch_count as usize].to_vec();
         let epoch_end = (o.epoch_end.max(0) as usize).saturating_sub(first_end);
 
@@ -709,6 +789,10 @@ impl RandomMap {
         self.snapshot = snapshot;
     }
 
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
     pub fn open_combo(&self) -> Option<Choice> {
         self.open_combo
     }
@@ -734,7 +818,7 @@ impl RandomMap {
             Message::SelectCombo(choice, index) => {
                 self.open_combo = None;
                 let line = u32::try_from(index).ok()?;
-                *self.snapshot.selected_mut(choice)? = index;
+                self.snapshot.select_line(choice, line)?;
                 Some(Action::Select { choice, line })
             }
             Message::ToggleCheck(flag) => {

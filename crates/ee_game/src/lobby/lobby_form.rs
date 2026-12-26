@@ -26,7 +26,7 @@ use ee_sim::ids::LobbySeat;
 use std::cell::RefCell;
 
 use crate::lobby::options::{
-    self, EeScreensLobbyOptionState, EeScreensLobbyOptionsView, EeScreensLobbyStartSlot, GameSource, StartProblem,
+    self, EeScreensLobbyOptionState, EeScreensLobbyOptionsView, EeScreensLobbyStartSlot, GameSource,
 };
 use crate::lobby::players::{self, SlotText, TypeMenu};
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};

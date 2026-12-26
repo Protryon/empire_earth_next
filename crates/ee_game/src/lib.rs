@@ -278,5 +278,7 @@ pub mod lobby {
         mod controls;
         pub use controls::Control;
     }
+    pub mod players;
     pub mod setup;
+    pub mod start;
 }

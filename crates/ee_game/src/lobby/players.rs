@@ -1,8 +1,8 @@
 //! A player's row of the setup: the menu of its type box and the line of it, and whether its team can be changed.
 
+#[cfg(not(target_os = "unknown"))]
 use crate::lobby::lobby_form::EeScreensLobbyPlayerRecord;
-use ee_sim::ai::seat::ComputerEngine;
-use ee_sim::app::options_fields::PlayerKind;
+use ee_data::player::{ComputerEngine, PlayerKind};
 
 /// A line of a type menu (`LobbyFillPlayerTypes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +90,7 @@ pub struct Row {
 
 /// A slot's row as the host sees it (`LobbyShowHostRow`). `load_type`: 0 a new random map, 1 a scenario, 2 a saved
 /// game.
+#[cfg(not(target_os = "unknown"))]
 pub fn host_row(p: &EeScreensLobbyPlayerRecord, load_type: u32) -> Row {
     let person = p.kind.is_person();
     let menu = match load_type {
@@ -109,6 +110,7 @@ pub fn host_row(p: &EeScreensLobbyPlayerRecord, load_type: u32) -> Row {
 }
 
 /// A slot's row as a joined player sees it (`LobbyShowClientRow`).
+#[cfg(not(target_os = "unknown"))]
 pub fn client_row(p: &EeScreensLobbyPlayerRecord, load_type: u32) -> Row {
     let menu = if load_type == 0 && p.is_local { TypeMenu::Own } else { TypeMenu::Free };
     Row { menu, edits_team: p.kind == PlayerKind::Human && p.is_local }
